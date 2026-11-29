@@ -1,14 +1,14 @@
 //! 构建代理设置中的插件检索、详情与管理页面。
 
 use super::browser::{
-    DetailActionStyle, catalog_panel_style, detail_action_button, empty_state, header_panel_style,
-    loading_banner, status_banner,
+    DetailActionStyle, detail_action_button, empty_state, loading_banner, status_banner,
 };
-use super::catalog::{catalog_item_button_style, icon_svg, section_card_style, skill_badge};
+use super::catalog::{catalog_item_button_style, icon_svg};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::{
-    SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_page_heading_with_help,
-    settings_muted_text_style, settings_text_input_style, settings_value_badge,
+    SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_icon_tile_style,
+    settings_muted_text_style, settings_page_heading_with_help, settings_panel_style,
+    settings_text_input_style, settings_value_badge,
 };
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use crate::types::PluginCatalogItem;
@@ -16,7 +16,7 @@ use crate::Event as Message;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, responsive, row, scrollable, text, text_input};
-use iced::{Alignment, Background, Border, Element, Length};
+use iced::{Alignment, Element, Length};
 use config_ui::DesktopLocale;
 
 /// 在插件标识、名称、版本、说明和来源路径中执行不区分大小写的匹配。
@@ -96,12 +96,7 @@ pub fn plugin_catalog_item(
                 .size(15)
                 .width(Length::Fill)
                 .wrapping(iced::widget::text::Wrapping::Glyph),
-            skill_badge(format!("v{version}"), false),
-            if is_selected {
-                skill_badge(tr(locale, "当前"), true)
-            } else {
-                skill_badge(tr(locale, "查看"), false)
-            },
+            settings_value_badge(status),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -112,9 +107,12 @@ pub fn plugin_catalog_item(
             .wrapping(iced::widget::text::Wrapping::Glyph)
             .style(settings_muted_text_style),
         row![
-            skill_badge(plugin_id.clone(), false),
-            skill_badge(component_text, false),
-            skill_badge(status, plugin.enabled),
+            text(plugin_id)
+                .size(12)
+                .wrapping(iced::widget::text::Wrapping::Glyph)
+                .style(settings_muted_text_style),
+            text(format!("v{version}")).size(12).style(settings_muted_text_style),
+            text(component_text).size(12).style(settings_muted_text_style),
         ]
         .spacing(6)
         .align_y(Alignment::Center)
@@ -130,19 +128,7 @@ pub fn plugin_catalog_item(
                 .height(44)
                 .align_x(Horizontal::Center)
                 .align_y(Vertical::Center)
-                .style(move |theme: &iced::Theme| {
-                    let palette = theme.extended_palette();
-                    iced::widget::container::Style {
-                        text_color: Some(theme.palette().text),
-                        background: Some(Background::Color(if plugin.enabled {
-                            palette.success.weak.color.scale_alpha(0.55)
-                        } else {
-                            palette.background.weak.color.scale_alpha(0.24)
-                        })),
-                        border: Border { radius: 12.0.into(), ..Default::default() },
-                        ..Default::default()
-                    }
-                }),
+                .style(settings_icon_tile_style),
             details,
         ]
         .spacing(14)
@@ -154,7 +140,13 @@ pub fn plugin_catalog_item(
         .width(Length::Fill)
         .padding([12, 14])
         .on_press(Message::PluginsSelected(plugin.id))
-        .style(move |theme, status| catalog_item_button_style(theme, status, is_selected))
+        .style(move |theme, status| {
+            let mut style = catalog_item_button_style(theme, status, is_selected);
+            if !is_selected {
+                style.border.width = 0.0;
+            }
+            style
+        })
         .into()
 }
 
@@ -243,19 +235,22 @@ pub fn plugin_detail_panel(
             .spacing(10)
             .align_y(Alignment::Center),
             row![
-                settings_value_badge(format!("v{version}")),
+                text(format!("v{version}")).size(12).style(settings_muted_text_style),
                 settings_value_badge(if enabled {
                     tr(locale, "已启用")
                 } else {
                     tr(locale, "已禁用")
                 }),
-                settings_value_badge(
+                text(
                     desktop_i18n::__!(desktop_i18n::I18n::new(locale), "%u 个组件", component_count)
-                        .expect("valid skills display template")
-                ),
+                        .expect("valid skills display template"),
+                )
+                .size(12)
+                .style(settings_muted_text_style),
             ]
             .spacing(8)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .wrap(),
             text(source_label(locale, plugin))
                 .size(12)
                 .wrapping(iced::widget::text::Wrapping::Glyph),
@@ -269,7 +264,7 @@ pub fn plugin_detail_panel(
     )
     .padding([16, 18])
     .width(Length::Fill)
-    .style(section_card_style)
+    .style(settings_panel_style)
     .into()
 }
 
@@ -297,47 +292,42 @@ pub fn view<'a>(app: ViewState<'a>) -> Element<'a, Message> {
         .style(settings_text_input_style)
         .width(Length::Fill);
 
-    let header = container(
-        column![
-            settings_page_heading_with_help(
-                I18n::new(locale),
-                app.app_theme,
-                tr(locale, "插件"),
-                tr(locale, "原包来源、依赖观察与信任状态；文件存在不代表运行兼容。"),
+    let header = column![
+        settings_page_heading_with_help(
+            I18n::new(locale),
+            app.app_theme,
+            tr(locale, "插件"),
+            tr(locale, "原包来源、依赖观察与信任状态；文件存在不代表运行兼容。"),
+        ),
+        row![
+            detail_action_button(
+                locale,
+                tr(locale, "安装插件"),
+                Icon::Box,
+                DetailActionStyle::Primary,
+                (!s.plugin_loading).then_some(Message::PluginsInstallOpen),
             ),
-            row![
-                detail_action_button(
-                    locale,
-                    if s.plugin_loading { tr(locale, "刷新中") } else { tr(locale, "刷新") },
-                    Icon::ArrowRepeat,
-                    DetailActionStyle::Secondary,
-                    (!s.plugin_loading)
-                        .then_some(Message::PluginsRefresh),
-                ),
-                detail_action_button(
-                    locale,
-                    tr(locale, "安装插件"),
-                    Icon::Box,
-                    DetailActionStyle::Primary,
-                    (!s.plugin_loading)
-                        .then_some(Message::PluginsInstallOpen)
-                ),
-                skill_badge(
-                    desktop_i18n::__!(desktop_i18n::I18n::new(locale), "%u 个插件", plugins.len())
-                        .expect("valid skills display template"),
-                    true
-                ),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .wrap(),
-            search_input,
+            detail_action_button(
+                locale,
+                if s.plugin_loading { tr(locale, "刷新中") } else { tr(locale, "刷新") },
+                Icon::ArrowRepeat,
+                DetailActionStyle::Secondary,
+                (!s.plugin_loading).then_some(Message::PluginsRefresh),
+            ),
+            text(
+                desktop_i18n::__!(I18n::new(locale), "%u 个插件", plugins.len())
+                    .expect("valid skills display template"),
+            )
+            .size(12)
+            .style(settings_muted_text_style),
         ]
-        .spacing(12),
-    )
-    .padding([18, 20])
-    .width(Length::Fill)
-    .style(header_panel_style);
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .wrap(),
+        search_input,
+    ]
+    .spacing(16)
+    .width(Length::Fill);
 
     let mut content = column![header].spacing(16).width(Length::Fill);
 
@@ -380,10 +370,8 @@ pub fn view<'a>(app: ViewState<'a>) -> Element<'a, Message> {
                     .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
                     .height(Length::Shrink),
             )
-            .padding([12, 8])
             .max_height(if stacked { 244 } else { 484 })
-            .width(Length::FillPortion(3))
-            .style(catalog_panel_style);
+            .width(Length::FillPortion(3));
             let detail_panel =
                 container(plugin_detail_panel(locale, selected.as_ref(), s.plugin_loading))
                     .width(Length::FillPortion(2));

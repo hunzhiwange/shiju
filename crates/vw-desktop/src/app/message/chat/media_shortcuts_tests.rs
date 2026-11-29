@@ -1,21 +1,37 @@
 use super::*;
+use super::super::media_jobs::{self, Event};
 use iced::widget::text_editor;
+use vw_gateway_client::media::MediaOperation;
 
 #[test]
-fn media_shortcut_appends_to_the_chat_draft_without_sending() {
+fn default_media_shortcut_appends_to_draft_without_loading_a_picker_or_sending() {
     let mut app = App::new().0;
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
     app.session_state.session_runtime_states.clear();
     app.session_state.input_editor = text_editor::Content::with_text("原有草稿");
     app.session_state.files = vec!["/tmp/reference.png".into()];
     app.session_state.input_popovers.set_media_shortcuts(true);
 
-    let _ =
-        app.update(Message::Chat(ChatMessage::MediaPromptSelected("帮我生成一张图片：".into())));
+    let _ = app.update(media_jobs::message(Event::ModelPicked {
+        operation: MediaOperation::ImageGenerate,
+        selection: None,
+    }));
 
     assert!(!app.session_state.input_popovers.media_shortcuts);
+    assert!(media_jobs::model_picker(&app, media_jobs::PickerLocation::Shortcuts).is_none());
+    assert!(app.current_session_runtime().pending_media_model.is_none());
+    assert_eq!(media_jobs::draft_operation(&app), Some(MediaOperation::ImageGenerate));
     assert!(!app.current_session_runtime().request_lifecycle.is_requesting);
     assert_eq!(app.session_state.input_editor.text().trim_end(), "原有草稿\n帮我生成一张图片：",);
     assert_eq!(app.session_state.files, ["/tmp/reference.png"]);
+
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let _ = app.update(media_jobs::message(Event::ModelPicked {
+        operation: MediaOperation::VideoGenerate,
+        selection: None,
+    }));
+    assert_eq!(media_jobs::draft_operation(&app), Some(MediaOperation::VideoGenerate));
+    assert_eq!(app.session_state.input_editor.text().trim_end(), "原有草稿\n帮我生成一段视频：");
 }
 
 #[test]

@@ -175,6 +175,11 @@ pub fn view<'a>(
         column![
             select,
             force_model,
+            draft.force_model_selection.then(|| {
+                text(label("新会话固定使用所选模型。"))
+                    .size(12)
+                    .style(settings_muted_text_style)
+            }),
             model_source_message.map(|message| {
                 column![
                     text(label(message)).size(12).style(settings_muted_text_style),
@@ -192,9 +197,13 @@ pub fn view<'a>(
         .width(Length::Fill)
     };
     let model = if matches!(draft.runtime, AgentRuntime::Acp { .. }) {
-        let description = label(
-            "会话模型来源下，显式选择优先于智能体默认；继承会话模型在无选择时使用环境默认。CLI 本地配置是独立来源，由会话单独选择。",
-        );
+        let description = if draft.force_model_selection {
+            label("新会话固定使用所选模型。")
+        } else {
+            label(
+                "会话模型来源下，显式选择优先于智能体默认；继承会话模型在无选择时使用环境默认。CLI 本地配置是独立来源，由会话单独选择。",
+            )
+        };
         responsive(move |size| {
             if size.width >= 600.0 {
                 settings_flexible_row_with_help(input.help,

@@ -44,7 +44,7 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
     }
 
     let items = match app.media_models {
-        Some(picker) => model_list(app.i18n, picker),
+        Some(picker) => model_list(app.i18n, picker, true),
         None => operations(app),
     };
     shortcut_menu(trigger, items, Message::MediaShortcutMenuChanged(false))
@@ -53,20 +53,20 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
 fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     let can_select_skill = !matches!(app.installed, LoadState::Loading { .. });
     let mut items = vec![
-        item(
+        operation_item(
             app.i18n.__("生图"),
             Icon::Image,
-            Some(Message::OpenMediaModelPicker(MediaOperation::ImageGenerate)),
+            MediaOperation::ImageGenerate,
         ),
-        item(
+        operation_item(
             app.i18n.__("生视频"),
             Icon::ArrowRight,
-            Some(Message::OpenMediaModelPicker(MediaOperation::VideoGenerate)),
+            MediaOperation::VideoGenerate,
         ),
-        item(
+        operation_item(
             app.i18n.__("识图"),
             Icon::Eye,
-            Some(Message::OpenMediaModelPicker(MediaOperation::ImageUnderstand)),
+            MediaOperation::ImageUnderstand,
         ),
     ];
     items.extend(PROMPTS.into_iter().map(|(label, icon, prompt)| {
@@ -98,27 +98,55 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     shortcut_menu_items(items, count).into()
 }
 
-fn model_list(i18n: I18n, picker: MediaModelPicker<'_>) -> Element<'_, Message> {
-    let title = match picker.operation {
+fn operation_item(label: &str, icon: Icon, operation: MediaOperation) -> Element<'_, Message> {
+    let default = item(
+        label,
+        icon,
+        Some(Message::MediaModelPicked { operation, selection: None }),
+    );
+    let chevron = super::icons::icon_svg(Icon::ChevronRight, 14.0).style(|theme: &Theme, _| {
+        svg::Style { color: Some(super::styles::selector_chevron_color(theme, false)) }
+    });
+    let picker = button(chevron)
+        .padding([8, 10])
+        .style(|theme, status| styles::quick_message_button_style(theme, status, false))
+        .on_press(Message::OpenMediaModelPicker(operation));
+    row![default, picker].spacing(3).align_y(Alignment::Center).into()
+}
+
+pub fn model_label(operation: MediaOperation) -> Option<&'static str> {
+    Some(match operation {
         MediaOperation::ImageGenerate => "生图模型",
         MediaOperation::VideoGenerate => "生视频模型",
         MediaOperation::ImageUnderstand => "识图模型",
-        _ => return column![].into(),
+        _ => return None,
+    })
+}
+
+pub fn model_list(i18n: I18n, picker: MediaModelPicker<'_>, show_back: bool) -> Element<'_, Message> {
+    let Some(title) = model_label(picker.operation) else {
+        return column![].into();
     };
-    let back = button(super::icons::icon_svg(Icon::ChevronLeft, 13.0))
-        .padding([6, 8])
-        .style(|theme, status| styles::quick_message_button_style(theme, status, false))
-        .on_press(Message::BackFromMediaModelPicker);
-    let header =
-        row![back, text(i18n.__(title)).size(13).font(super::styles::selector_label_font()),]
-            .spacing(7)
-            .align_y(Alignment::Center);
-    let auto = item(i18n.__("自动选择"), Icon::Sliders, Some(Message::MediaModelPicked(None)));
+    let mut header = row![].spacing(7).align_y(Alignment::Center);
+    if show_back {
+        header = header.push(
+            button(super::icons::icon_svg(Icon::ChevronLeft, 13.0))
+                .padding([6, 8])
+                .style(|theme, status| styles::quick_message_button_style(theme, status, false))
+                .on_press(Message::BackFromMediaModelPicker),
+        );
+    }
+    let header = header.push(text(i18n.__(title)).size(13).font(super::styles::selector_label_font()));
+    let auto = item(
+        i18n.__("自动选择"),
+        Icon::Sliders,
+        Some(Message::MediaModelPicked { operation: picker.operation, selection: None }),
+    );
     let status = |label| {
         container(text(i18n.__(label)).size(12).style(settings_muted_text_style)).padding([8, 10])
     };
     let list: Element<'_, Message> = match picker.catalog {
-        MediaModelCatalog::Loading => status("正在加载媒体模型…").into(),
+        MediaModelCatalog::Loading => column![].into(),
         MediaModelCatalog::Failed => status("无法加载媒体模型").into(),
         MediaModelCatalog::Ready([]) => status("没有支持当前操作的媒体模型").into(),
         MediaModelCatalog::Ready(models) => {
@@ -147,13 +175,14 @@ fn model_list(i18n: I18n, picker: MediaModelPicker<'_>) -> Element<'_, Message> 
                     .padding([8, 10])
                     .width(Length::Fill)
                     .style(|theme, status| styles::quick_message_button_style(theme, status, false))
-                    .on_press(Message::MediaModelPicked(Some(
-                        MediaModelSelection {
+                    .on_press(Message::MediaModelPicked {
+                        operation: picker.operation,
+                        selection: Some(MediaModelSelection {
                             operation: picker.operation,
                             deployment_id: model.deployment_id.clone(),
                             model_id: model.model_id.clone(),
-                        },
-                    ))),
+                        }),
+                    }),
                 );
             }
             container(shortcut_menu_items(rows, models.len())).max_height(224).into()
@@ -167,15 +196,8 @@ fn item(label: &str, icon: Icon, message: Option<Message>) -> Element<'_, Messag
     let icon = super::icons::icon_svg(icon, 14.0).style(move |theme: &Theme, _| svg::Style {
         color: Some(theme.palette().text.scale_alpha(if enabled { 0.72 } else { 0.38 })),
     });
-    let mut content =
+    let content =
         row![icon, text(label).size(12).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
-    if matches!(&message, Some(Message::OpenMediaModelPicker(_))) {
-        content = content.push(super::icons::icon_svg(Icon::ChevronRight, 11.0).style(
-            |theme: &Theme, _| svg::Style {
-                color: Some(super::styles::selector_chevron_color(theme, false)),
-            },
-        ));
-    }
 
     button(content)
         .padding([8, 10])

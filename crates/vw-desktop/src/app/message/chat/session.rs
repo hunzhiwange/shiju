@@ -686,13 +686,17 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             | ChatMessage::ModelSelected(_)
             | ChatMessage::ModelInputChanged(_)
             | ChatMessage::AcpModelSourceSelected(_)
-    ) && app.current_session_has_started()
-    {
-        return app.show_localized_toast(
-            crate::app::state::ToastKind::Warning,
-            "会话开始后不能切换模型",
-            vec![],
-        );
+    ) {
+        let locked = if app.current_session_has_started() {
+            Some("会话开始后不能切换模型")
+        } else if app.forced_draft_model().is_some() {
+            Some("当前模型由智能体配置固定")
+        } else {
+            None
+        };
+        if let Some(message) = locked {
+            return app.show_localized_toast(crate::app::state::ToastKind::Warning, message, vec![]);
+        }
     }
     match message {
         ChatMessage::SendPressed => {
@@ -1528,7 +1532,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
 
 /// 模块内可见函数，执行 start 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
-pub(super) fn start(app: &mut App, item: QueueItem, keep: bool) -> Task<Message> {
+pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Message> {
     use desktop_session::message::chat::lifecycle::{StartGate, gate_start};
     #[cfg(not(target_arch = "wasm32"))]
     if crate::app::digital_employees::chat_picker::is_open(app) {
@@ -1545,6 +1549,16 @@ pub(super) fn start(app: &mut App, item: QueueItem, keep: bool) -> Task<Message>
     #[cfg(not(target_arch = "wasm32"))]
     if employee_chat && crate::app::digital_employees::chat::credential(app, &crate::app::config::gateway_client_endpoint()).is_none() {
         return app.show_localized_toast(crate::app::state::ToastKind::Error, "当前识矩账号无法访问该数字员工会话", vec![]);
+    }
+    if item.media_model.is_none()
+        && let Some(model) = app.forced_draft_model()
+    {
+        if item.acp_agent.is_none() {
+            let options = crate::app::components::input_panel::reasoning_selector::model_reasoning_effort_options(app, &model);
+            item.reasoning_effort = item.reasoning_effort.filter(|effort| options.contains(&Some(*effort)));
+        }
+        item.model = Some(model);
+        item.acp_model_source = AcpModelSource::SessionModel;
     }
     let active = app.session_state.active_session_id.is_some();
     let preparing = app.chat_view.active_session_view_state.ui_preparing;

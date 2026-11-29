@@ -165,6 +165,7 @@ pub async fn native_agent_defaults<H: NativeDefaultsHost + crate::admission_host
         || agent.skill_policy == DelegateCapabilityPolicy::Strict
         || mcp_fixed
         || permission_fixed
+        || agent.force_model_selection
         || matches!(agent.defaults.model, AgentDefault::Fixed(_)))
     {
         return Ok(None);

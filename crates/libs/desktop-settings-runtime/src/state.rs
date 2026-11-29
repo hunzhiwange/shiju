@@ -130,7 +130,7 @@ pub struct MultimodalSettingsState {
     pub model_supports_images: bool,
     pub ocr_model: String,
     pub media_models: config_tools::MediaModelDefaults,
-    pub media_catalog: Option<Result<vw_api_media::MediaModels, ()>>,
+    pub media_catalog: Option<Result<vw_api_media::MediaModels, &'static str>>,
     pub media_catalog_request: u64,
     pub saving_media_model: bool,
     pub save_error: Option<String>,

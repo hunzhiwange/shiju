@@ -34,6 +34,9 @@ pub(super) fn source_controls(app: &App) -> Element<'_, Message> {
 }
 fn source_controls_for<'a>(app: &'a App, runtime: &crate::app::state::SessionRuntimeState) -> Element<'a, Message> {
     let input = state(app, runtime);
+    if app.forced_draft_model().is_some() {
+        return iced::widget::text(input.i18n.__("当前模型由智能体配置固定")).size(13).into();
+    }
     shared::source_controls(
         &input,
         app.current_session_has_started(),

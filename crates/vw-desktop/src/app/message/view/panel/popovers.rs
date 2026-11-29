@@ -5,6 +5,14 @@ use desktop_chat_input::popovers::Popover;
 use desktop_navigation::panel::popovers as domain;
 use iced::Task;
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(&message, ViewMessage::ToggleModelPopover) {
+        use crate::app::message::chat::media_jobs;
+
+        if let Some(operation) = media_jobs::draft_operation(app) {
+            return media_jobs::toggle_composer_model_picker(app, operation);
+        }
+    }
     let message = match message {
         ViewMessage::SelectChatSendBehavior(behavior) => {
             app.session_state.chat_send_behavior = behavior;

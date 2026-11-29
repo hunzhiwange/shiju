@@ -1354,6 +1354,40 @@ fn agent_unified_selection_ignores_install_result_from_another_session() {
 }
 
 #[test]
+fn forced_agent_model_replaces_stale_draft_model_and_source_on_send() {
+    use config_agent_profile::AgentRuntime;
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+
+    for agent_runtime in [AgentRuntime::Native, AgentRuntime::Acp { backend: "codex".into() }] {
+        let (mut app, _) = crate::app::App::new();
+        app.navigation_tabs.project_path = Some("/workspace".into());
+        app.workspace_state.project_id = Some("workspace".into());
+        app.agents_settings.config_ready = true;
+        let main = app.agents_settings.entries.iter_mut().find(|entry| entry.key == "main").unwrap();
+        main.runtime = agent_runtime;
+        main.provider = "provider".into();
+        main.model = "forced/model".into();
+        main.force_model_selection = true;
+
+        let runtime = app.current_session_runtime_mut();
+        runtime.model = "provider/old-model".into();
+        runtime.auto_model = false;
+        runtime.acp_model_source = AcpModelSource::CliLocal;
+        runtime.input_editor = iced::widget::text_editor::Content::with_text("hello");
+        super::update(&mut app, super::ChatMessage::AutoModelToggled(true));
+        assert!(!app.current_session_runtime_ref().unwrap().auto_model);
+        assert_eq!(app.current_session_runtime().model, "provider/forced/model");
+
+        super::send_current_session_input_checked(&mut app);
+        let runtime = app.current_session_runtime();
+        let request = runtime.request_lifecycle.active_agent_request.as_ref().unwrap();
+        assert_eq!(request.model.as_deref(), Some("provider/forced/model"));
+        assert_eq!(request.acp_model_source, AcpModelSource::SessionModel);
+        assert_eq!(runtime.model, "provider/forced/model");
+    }
+}
+
+#[test]
 fn acp_model_source_ui_selection_preserves_native_and_provider_request_identity() {
     use vw_api_acp_model::acp_model_source::AcpModelSource;
     let (mut app, _) = crate::app::App::new();

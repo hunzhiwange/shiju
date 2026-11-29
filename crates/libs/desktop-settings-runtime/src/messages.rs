@@ -38,7 +38,7 @@ pub enum MultimodalMessage {
     MediaCatalogRefresh,
     MediaCatalogLoaded {
         request: u64,
-        result: Result<(vw_api_media::MediaModels, config_tools::MediaModelDefaults), ()>,
+        result: Result<(vw_api_media::MediaModels, config_tools::MediaModelDefaults), &'static str>,
     },
     MediaModelChanged {
         operation: config_tools::MediaDefaultOperation,

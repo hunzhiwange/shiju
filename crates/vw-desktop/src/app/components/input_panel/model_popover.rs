@@ -10,6 +10,10 @@ use desktop_chat_input::input_panel::reasoning_selector::{
     localized_reasoning_effort_label, reasoning_effort_control,
 };
 use super::reasoning_selector::session_reasoning;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::app::message::chat::media_jobs;
+#[cfg(not(target_arch = "wasm32"))]
+use desktop_chat_input::input_panel::media_shortcuts::{self, MediaModelCatalog, MediaModelPicker};
 fn emit(action: shared::Action) -> Message {
     match action {
         shared::Action::ToggleModelPopover => Message::View(message::ViewMessage::ToggleModelPopover),
@@ -45,8 +49,28 @@ pub fn model_toggle_button(app: &App, auto_model: bool, model: &str, expanded: b
             })
             .into();
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(label) = media_jobs::draft_operation(app).and_then(media_shortcuts::model_label) {
+        let label = runtime
+            .and_then(|runtime| runtime.pending_media_model.as_ref())
+            .map_or_else(|| i18n.__(label).to_owned(), |pending| pending.display_name.clone());
+        let icon = desktop_chat_input::input_panel::icons::icon_svg(
+            desktop_assets::assets::Icon::Sliders,
+            super::styles::BOTTOM_BAR_ICON_SIZE,
+        );
+        return shared::composer_model_button(
+            icon.into(),
+            label,
+            None,
+            expanded,
+            emit(shared::Action::ToggleModelPopover),
+        );
+    }
+    let forced = app.forced_draft_model();
+    let (auto_model, model) = forced.as_deref().map_or((auto_model, model), |model| (false, model));
     let acp = runtime.filter(|runtime| runtime.acp_agent.is_some());
-    let cli_local = acp.is_some_and(|runtime| runtime.acp_model_source == AcpModelSource::CliLocal);
+    let cli_local = forced.is_none()
+        && acp.is_some_and(|runtime| runtime.acp_model_source == AcpModelSource::CliLocal);
     let reasoning_label = if let Some(runtime) = acp {
         app.session_state
             .active_session_id
@@ -75,6 +99,20 @@ pub fn model_popover_content<'a>(app: &'a App, auto_model: bool, model: &str) ->
     }
     let started = app.current_session_has_started();
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(operation) = media_jobs::draft_operation(app) {
+        let picker = media_jobs::model_picker(app, media_jobs::PickerLocation::Composer)
+            .unwrap_or(MediaModelPicker { operation, catalog: MediaModelCatalog::Loading });
+        return iced::widget::container(
+            media_shortcuts::model_list(i18n, picker, false).map(super::quick_messages::map_message),
+        )
+        .style(desktop_chat_input::input_panel::styles::popover_style)
+        .padding(10)
+        .width(320)
+        .into();
+    }
+    let forced = app.forced_draft_model();
+    let model = forced.as_deref().unwrap_or(model);
     let can_select = shared::can_select_model(&super::acp_options::state(app, &runtime), started);
     let input = shared::ModelPopoverInput {
         settings: &app.model_settings, i18n,
@@ -97,6 +135,19 @@ pub fn model_popover_content<'a>(app: &'a App, auto_model: bool, model: &str) ->
             })
         })
     };
+    if forced.is_some() {
+        return iced::widget::container(
+            iced::widget::column![
+                iced::widget::text(i18n.__("当前模型由智能体配置固定")).size(13),
+                reasoning,
+            ]
+            .spacing(10),
+        )
+        .style(desktop_chat_input::input_panel::styles::popover_style)
+        .padding(10)
+        .width(320)
+        .into();
+    }
     shared::model_popover_content(
         input,
         auto_model,

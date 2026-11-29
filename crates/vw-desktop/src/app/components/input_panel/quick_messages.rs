@@ -25,7 +25,10 @@ fn input(app: &App) -> domain::QuickInput<'_> {
             .is_none_or(|runtime| runtime.acp_agent.is_none() && !runtime.is_employee_chat())
             .then_some(app.session_state.input_popovers.media_shortcuts),
         #[cfg(not(target_arch = "wasm32"))]
-        media_models: crate::app::message::chat::media_jobs::model_picker(app),
+        media_models: crate::app::message::chat::media_jobs::model_picker(
+            app,
+            crate::app::message::chat::media_jobs::PickerLocation::Shortcuts,
+        ),
         #[cfg(not(target_arch = "wasm32"))]
         selected_media_model: app.current_session_runtime_ref()
             .and_then(|runtime| runtime.pending_media_model.as_ref())
@@ -38,7 +41,7 @@ fn input(app: &App) -> domain::QuickInput<'_> {
         tool_selector: app.current_session_runtime_ref().map(|r| &r.tool_selector),
     }
 }
-fn map_message(msg: desktop_chat_input::input_panel::quick_message::Message) -> Message {
+pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::Message) -> Message {
     use desktop_chat_input::input_panel::quick_message::Message as Local;
     match msg {
         Local::QuickMessageSelected(value) => Message::Chat(message::ChatMessage::QuickMessageSelected(value)),
@@ -59,9 +62,10 @@ fn map_message(msg: desktop_chat_input::input_panel::quick_message::Message) -> 
             crate::app::message::chat::media_jobs::Event::BackFromModelPicker,
         ),
         #[cfg(not(target_arch = "wasm32"))]
-        Local::MediaModelPicked(selection) => crate::app::message::chat::media_jobs::message(
-            crate::app::message::chat::media_jobs::Event::ModelPicked(selection),
-        ),
+        Local::MediaModelPicked { operation, selection } =>
+            crate::app::message::chat::media_jobs::message(
+                crate::app::message::chat::media_jobs::Event::ModelPicked { operation, selection },
+            ),
         #[cfg(not(target_arch = "wasm32"))]
         Local::SelectVideoEditorSkill => Message::Chat(message::ChatMessage::SelectVideoEditorSkill),
         #[cfg(not(target_arch = "wasm32"))]

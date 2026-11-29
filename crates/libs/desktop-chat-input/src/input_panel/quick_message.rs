@@ -12,7 +12,10 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  BackFromMediaModelPicker,
  #[cfg(not(target_arch = "wasm32"))]
- MediaModelPicked(Option<vw_api_media::MediaModelSelection>),
+ MediaModelPicked {
+     operation: vw_api_media::MediaOperation,
+     selection: Option<vw_api_media::MediaModelSelection>,
+ },
  #[cfg(not(target_arch = "wasm32"))]
  SelectVideoEditorSkill,
  #[cfg(not(target_arch = "wasm32"))]

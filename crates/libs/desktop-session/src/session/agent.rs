@@ -88,6 +88,8 @@ pub struct SessionRuntimeState<RenderState> {
     pub stream_render_state: RenderState,
     /// 输入编辑器内容
     pub input_editor: text_editor::Content,
+    /// 已插入草稿的自动媒体操作和对应提示词。
+    pub draft_media_prompt: Option<(vw_api_media::MediaOperation, String)>,
     pub pending_media_model: Option<crate::message::chat::request::PendingMediaModel>,
     /// Attachments parked while another session owns the composer.
     pub parked_input_files: Option<Vec<String>>,
@@ -181,6 +183,7 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             stream_tail_state: StreamTailState::default(),
             stream_render_state: RenderState::default(),
             input_editor: text_editor::Content::new(),
+            draft_media_prompt: None,
             pending_media_model: None,
             parked_input_files: None,
             model,

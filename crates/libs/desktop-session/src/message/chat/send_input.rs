@@ -25,6 +25,7 @@ pub fn apply_inline_mode_command<R>(
 ) {
     runtime.task_mode_enabled = command == InlineModeCommand::TaskMode;
     runtime.input_editor = iced::widget::text_editor::Content::new();
+    runtime.draft_media_prompt = None;
     runtime.pending_media_model = None;
 }
 
@@ -89,6 +90,7 @@ pub fn prepare_send_input<R>(
         apply_inline_mode_command(runtime, command);
         return SendInputEffect::InlineMode;
     }
+    runtime.draft_media_prompt = None;
     let media_model = runtime.pending_media_model.take()
         .filter(|_| runtime.acp_agent.is_none());
     let workflow_mode_enabled = runtime.workflow_mode_enabled && !plan_run_child && media_model.is_none();

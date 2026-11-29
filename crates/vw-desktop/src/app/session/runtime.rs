@@ -174,8 +174,33 @@ impl App {
     pub(crate) fn current_session_runtime(&self) -> crate::app::state::SessionRuntimeState {
         match &self.session_state.active_session_id {
             Some(id) => self.get_session_runtime(id),
-            None => self.get_session_runtime(EMPTY_SESSION_ID),
+            None => {
+                let mut runtime = self.get_session_runtime(EMPTY_SESSION_ID);
+                if let Some(model) = self.forced_draft_model() {
+                    runtime.model = model;
+                    runtime.auto_model = false;
+                    runtime.acp_model_source = Default::default();
+                }
+                runtime
+            }
         }
+    }
+
+    pub(crate) fn forced_draft_model(&self) -> Option<String> {
+        if self.session_state.active_session_id.is_some() || !self.agents_settings.config_ready {
+            return None;
+        }
+        let runtime = self.current_session_runtime_ref();
+        if runtime.is_some_and(|runtime| runtime.is_employee_chat()) {
+            return None;
+        }
+        let key = runtime
+            .and_then(|runtime| runtime.agent.as_deref())
+            .unwrap_or(MAIN_AGENT_KEY);
+        let entry = self.agents_settings.entries.iter().find(|entry| entry.key == key)?;
+        let (provider, model) = (entry.provider.trim(), entry.model.trim());
+        (entry.force_model_selection && !provider.is_empty() && !model.is_empty())
+            .then(|| format!("{provider}/{model}"))
     }
 
     pub(crate) fn current_session_runtime_ref(

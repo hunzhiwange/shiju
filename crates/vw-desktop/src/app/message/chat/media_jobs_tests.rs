@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use vw_gateway_client::media::{MediaModel, MediaModels, MediaSubmit};
 
 #[test]
-fn media_picker_filters_operations_and_keeps_selection_with_normal_send() {
+fn composer_media_picker_filters_operations_and_keeps_selection_with_normal_send() {
     use desktop_chat_input::input_panel::media_shortcuts::MediaModelCatalog;
     use desktop_session::message::chat::{
         request::ChatSendBehavior,
@@ -20,7 +20,11 @@ fn media_picker_filters_operations_and_keeps_selection_with_normal_send() {
     runtime.input_editor = iced::widget::text_editor::Content::with_text("保留这段草稿");
 
     let operation = MediaOperation::VideoGenerate;
-    let _ = update(&mut app, Event::OpenModelPicker(operation));
+    let _ = update(&mut app, Event::ModelPicked { operation, selection: None });
+    assert_eq!(draft_operation(&app), Some(operation));
+    assert!(!app.session_state.input_popovers.media_shortcuts);
+    let _ = app.update(Message::View(crate::app::message::ViewMessage::ToggleModelPopover));
+    assert!(app.popover_visibility.model);
     let key = app.media_jobs.picker.as_ref().unwrap().key.clone();
     let video = MediaModel {
         deployment_id: "custom:video".into(),
@@ -38,7 +42,9 @@ fn media_picker_filters_operations_and_keeps_selection_with_normal_send() {
         &mut app,
         Event::ModelPickerLoaded(key, Ok(MediaModels { models: vec![image, video.clone()] })),
     );
-    let MediaModelCatalog::Ready(models) = model_picker(&app).unwrap().catalog else {
+    let MediaModelCatalog::Ready(models) =
+        model_picker(&app, PickerLocation::Composer).unwrap().catalog
+    else {
         panic!("expected filtered media models");
     };
     assert_eq!(models, [video.clone()]);
@@ -48,8 +54,9 @@ fn media_picker_filters_operations_and_keeps_selection_with_normal_send() {
         deployment_id: video.deployment_id,
         model_id: video.model_id,
     };
-    let _ = update(&mut app, Event::ModelPicked(Some(selection.clone())));
-    assert!(model_picker(&app).is_none());
+    let _ = update(&mut app, Event::ModelPicked { operation, selection: Some(selection.clone()) });
+    assert!(!app.popover_visibility.model);
+    assert!(model_picker(&app, PickerLocation::Composer).is_none());
     let runtime = app.current_session_runtime_mut();
     assert!(runtime.input_editor.text().contains("保留这段草稿"));
     runtime.input_editor = iced::widget::text_editor::Content::with_text("生成海边日落的视频");

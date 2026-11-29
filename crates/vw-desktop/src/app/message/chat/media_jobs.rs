@@ -34,6 +34,12 @@ pub(crate) struct State {
     picker: Option<Picker>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PickerLocation {
+    Shortcuts,
+    Composer,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PickerKey {
     epoch: u64,
@@ -41,6 +47,7 @@ pub(crate) struct PickerKey {
     navigation: u64,
     session_id: Option<String>,
     project_path: Option<String>,
+    location: PickerLocation,
 }
 
 impl PickerKey {
@@ -49,8 +56,16 @@ impl PickerKey {
             && self.navigation == app.session_state.session_view_cache.navigation_generation
             && self.session_id == app.session_state.active_session_id
             && self.project_path == app.navigation_tabs.project_path
-            && app.session_state.input_popovers.media_shortcuts
-            && app.media_jobs.picker.as_ref().is_some_and(|picker| picker.key == *self)
+            && app.media_jobs.picker.as_ref().is_some_and(|picker| {
+                picker.key == *self
+                    && match self.location {
+                        PickerLocation::Shortcuts => app.session_state.input_popovers.media_shortcuts,
+                        PickerLocation::Composer => {
+                            app.popover_visibility.model
+                                && draft_operation(app) == Some(picker.operation)
+                        }
+                    }
+            })
     }
 }
 
@@ -185,7 +200,7 @@ pub(crate) enum Event {
     OpenModelPicker(MediaOperation),
     BackFromModelPicker,
     ModelPickerLoaded(PickerKey, Result<MediaModels, MediaApiError>),
-    ModelPicked(Option<MediaModelSelection>),
+    ModelPicked { operation: MediaOperation, selection: Option<MediaModelSelection> },
     HistoryLoaded(SessionKey, Result<Vec<JobRef>, &'static str>),
     Refresh(SessionKey, MediaJobId),
     Cancel(SessionKey, MediaJobId),
@@ -213,10 +228,13 @@ pub(crate) fn message(event: Event) -> Message {
 
 pub(crate) fn model_picker(
     app: &App,
+    location: PickerLocation,
 ) -> Option<desktop_chat_input::input_panel::media_shortcuts::MediaModelPicker<'_>> {
     use desktop_chat_input::input_panel::media_shortcuts::{MediaModelCatalog, MediaModelPicker};
 
-    let picker = app.media_jobs.picker.as_ref().filter(|picker| picker.key.is_current(app))?;
+    let picker = app.media_jobs.picker.as_ref().filter(|picker| {
+        picker.key.location == location && picker.key.is_current(app)
+    })?;
     let catalog = match &picker.catalog {
         None => MediaModelCatalog::Loading,
         Some(Err(_)) => MediaModelCatalog::Failed,
@@ -229,15 +247,32 @@ pub(super) fn close_model_picker(app: &mut App) {
     app.media_jobs.picker = None;
 }
 
-fn open_model_picker(app: &mut App, operation: MediaOperation) -> Task<Message> {
-    if !app.session_state.input_popovers.media_shortcuts
-        || !matches!(
-            operation,
-            MediaOperation::ImageGenerate | MediaOperation::VideoGenerate | MediaOperation::ImageUnderstand
-        )
-    {
+pub(crate) fn draft_operation(app: &App) -> Option<MediaOperation> {
+    let runtime = app.current_session_runtime_ref()?;
+    if runtime.acp_agent.is_some() || runtime.is_employee_chat() {
+        return None;
+    }
+    if let Some(pending) = &runtime.pending_media_model {
+        return Some(pending.selection.operation);
+    }
+    let (operation, prompt) = runtime.draft_media_prompt.as_ref()?;
+    runtime.input_editor.text().contains(prompt.as_str()).then_some(*operation)
+}
+
+pub(crate) fn toggle_composer_model_picker(app: &mut App, operation: MediaOperation) -> Task<Message> {
+    use desktop_chat_input::popovers::{self, Popover};
+
+    app.popover_visibility = popovers::toggle(app.popover_visibility, Popover::Model);
+    app.model_popover_hover = None;
+    if !app.popover_visibility.model {
+        close_model_picker(app);
         return Task::none();
     }
+    app.session_state.input_popovers.set_media_shortcuts(false);
+    open_model_picker(app, operation, PickerLocation::Composer)
+}
+
+fn open_model_picker(app: &mut App, operation: MediaOperation, location: PickerLocation) -> Task<Message> {
     app.media_jobs.picker_generation = app.media_jobs.picker_generation.wrapping_add(1);
     let key = PickerKey {
         epoch: app.media_jobs.epoch,
@@ -245,6 +280,7 @@ fn open_model_picker(app: &mut App, operation: MediaOperation) -> Task<Message> 
         navigation: app.session_state.session_view_cache.navigation_generation,
         session_id: app.session_state.active_session_id.clone(),
         project_path: app.navigation_tabs.project_path.clone(),
+        location,
     };
     app.media_jobs.picker = Some(Picker { key: key.clone(), operation, catalog: None });
     let endpoint = crate::app::config::gateway_client_endpoint();
@@ -266,9 +302,9 @@ fn open_model_picker(app: &mut App, operation: MediaOperation) -> Task<Message> 
             let project_id = match project_id {
                 Some(project_id) => project_id,
                 None => {
-                    let path = request_key
-                        .project_path
-                        .ok_or(MediaApiError::Service(MediaErrorCode::NotFound))?;
+                    let Some(path) = request_key.project_path else {
+                        return client.global_media_models().await;
+                    };
                     crate::app::message::project::helpers::resolve_gateway_project(&path)
                         .await
                         .map_err(|_| MediaApiError::Transport)?
@@ -282,13 +318,19 @@ fn open_model_picker(app: &mut App, operation: MediaOperation) -> Task<Message> 
     )
 }
 
-fn pick_model(app: &mut App, selection: Option<MediaModelSelection>) -> Task<Message> {
-    let Some(picker) = app.media_jobs.picker.as_ref().filter(|picker| picker.key.is_current(app))
-    else {
+fn pick_model(
+    app: &mut App,
+    operation: MediaOperation,
+    selection: Option<MediaModelSelection>,
+) -> Task<Message> {
+    let picker = app.media_jobs.picker.as_ref().filter(|picker| {
+        picker.key.is_current(app) && picker.operation == operation
+    });
+    let composer = picker.is_some_and(|picker| picker.key.location == PickerLocation::Composer);
+    if !composer && !app.session_state.input_popovers.media_shortcuts {
         return Task::none();
-    };
+    }
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    let operation = picker.operation;
     let (default_prompt, selected_prompt) = match operation {
         MediaOperation::ImageGenerate => ("帮我生成一张图片：", Some("请用 %s 生成一张图片：")),
         MediaOperation::VideoGenerate => ("帮我生成一段视频：", Some("请用 %s 生成一段视频：")),
@@ -298,21 +340,26 @@ fn pick_model(app: &mut App, selection: Option<MediaModelSelection>) -> Task<Mes
     let default_prompt = i18n.__(default_prompt);
     let previous_prompt = app
         .current_session_runtime_ref()
-        .and_then(|runtime| runtime.pending_media_model.as_ref())
-        .filter(|pending| pending.selection.operation == operation)
-        .map_or_else(|| default_prompt.to_owned(), |pending| pending.prompt.clone());
+        .and_then(|runtime| {
+            runtime
+                .pending_media_model
+                .as_ref()
+                .map(|pending| &pending.prompt)
+                .or_else(|| runtime.draft_media_prompt.as_ref().map(|(_, prompt)| prompt))
+        })
+        .cloned()
+        .unwrap_or_else(|| default_prompt.to_owned());
     let (prompt, pending) = match selection {
         Some(selection) => {
-            let Some(model) =
-                picker.catalog.as_ref().and_then(|catalog| catalog.as_ref().ok()).and_then(
-                    |models| {
-                        models.iter().find(|model| {
-                            selection.operation == picker.operation
-                                && model.deployment_id == selection.deployment_id
-                                && model.model_id == selection.model_id
-                        })
-                    },
-                )
+            let Some(model) = picker
+                .and_then(|picker| picker.catalog.as_ref()?.as_ref().ok())
+                .and_then(|models| {
+                    models.iter().find(|model| {
+                        selection.operation == operation
+                            && model.deployment_id == selection.deployment_id
+                            && model.model_id == selection.model_id
+                    })
+                })
             else {
                 return Task::none();
             };
@@ -331,8 +378,12 @@ fn pick_model(app: &mut App, selection: Option<MediaModelSelection>) -> Task<Mes
         None => (default_prompt.to_owned(), None),
     };
     close_model_picker(app);
+    app.popover_visibility.model = false;
     let task = super::input::append_media_prompt(app, prompt, pending, Some(&previous_prompt));
     let runtime = app.current_session_runtime_mut();
+    if runtime.pending_media_model.is_none() {
+        runtime.draft_media_prompt = Some((operation, default_prompt.to_owned()));
+    }
     runtime.task_mode_enabled = false;
     runtime.workflow_mode_enabled = false;
     task
@@ -651,7 +702,14 @@ async fn materialize_asset(
 
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::OpenModelPicker(operation) => open_model_picker(app, operation),
+        Event::OpenModelPicker(operation) => {
+            if !app.session_state.input_popovers.media_shortcuts
+                || desktop_chat_input::input_panel::media_shortcuts::model_label(operation).is_none()
+            {
+                return Task::none();
+            }
+            open_model_picker(app, operation, PickerLocation::Shortcuts)
+        }
         Event::BackFromModelPicker => {
             close_model_picker(app);
             Task::none()
@@ -670,7 +728,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             Task::none()
         }
-        Event::ModelPicked(selection) => pick_model(app, selection),
+        Event::ModelPicked { operation, selection } => pick_model(app, operation, selection),
         Event::HistoryLoaded(key, result) => {
             if !key.is_active(app) {
                 return Task::none();

@@ -16,6 +16,7 @@ use axum::{Extension, Json};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
+use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_chat::chat::GatewayChatStreamRequest;
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_transport::id::TenantScope;
@@ -1138,8 +1139,6 @@ pub(crate) fn validate_public_acp_chat_options(options: Option<&Value>) -> Resul
 /// Carry the public model source into the processor's ACP runtime options.
 /// Older clients supplied the source only in options; keep that explicit choice.
 pub fn merge_acp_model_source(body: &mut GatewayChatStreamRequest) -> Result<(), ApiError> {
-    use vw_api_acp_model::acp_model_source::AcpModelSource;
-
     let mut options = match body.options.take() {
         None => Map::new(),
         Some(Value::Object(options)) => options,
@@ -1245,7 +1244,10 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     };
     let employee = acp_backend.as_deref() == Some("employee-acp");
     if employee {
-        body.acp_model_source = vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
+        body.acp_model_source = AcpModelSource::CliLocal;
+    } else if acp_backend.is_some() && binding.force_model_selection {
+        // CLI-local execution takes its model from the CLI's own configuration.
+        body.acp_model_source = AcpModelSource::SessionModel;
     }
     let model = if employee { None } else { session_model::<H>(body, &binding, session).await? };
     let explicit_full_access = options
@@ -1271,9 +1273,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         .as_object_mut()
         .ok_or_else(|| ApiError::bad_request("options must be an object"))?;
     values.insert("full_access".into(), Value::Bool(full_access));
-    if employee {
-        values.insert("acp_model_source".into(), serde_json::json!(body.acp_model_source));
-    }
+    values.insert("acp_model_source".into(), serde_json::json!(body.acp_model_source));
     if background_acp_access.is_some() {
         values
             .entry("acp_non_interactive_permissions")

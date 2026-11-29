@@ -6,6 +6,8 @@ use serde_json::json;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
+    use vw_gateway_client::media::{MediaApiError, MediaErrorCode};
+
     let state = &mut app.multimodal_settings;
     if state.saving_media_model {
         return Task::none();
@@ -16,17 +18,26 @@ pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
     let endpoint = crate::app::gateway_client_endpoint();
     Task::perform(
         async move {
-            let client = vw_gateway_client::GatewayClient::new(endpoint).map_err(|_| ())?;
+            let client = vw_gateway_client::GatewayClient::new(endpoint)
+                .map_err(|_| "无法连接媒体网关")?;
             let config = gateway_config::GatewayConfigClient::new(client.transport().clone());
             let (catalog, defaults) = tokio::join!(
                 client.global_media_models(),
                 config.global_config_get_path(&["multimodal", "media_models"]),
             );
-            let defaults = match defaults.map_err(|_| ())? {
-                Some(value) => serde_json::from_value(value).map_err(|_| ())?,
+            let catalog = catalog.map_err(|error| match error {
+                MediaApiError::Service(MediaErrorCode::Unauthorized | MediaErrorCode::Forbidden) => {
+                    "当前网关拒绝读取媒体模型目录。"
+                }
+                MediaApiError::Transport => "无法连接媒体网关",
+                MediaApiError::InvalidResponse => "媒体网关响应无效",
+                _ => "无法加载媒体模型",
+            })?;
+            let defaults = match defaults.map_err(|_| "无法加载媒体模型")? {
+                Some(value) => serde_json::from_value(value).map_err(|_| "无法加载媒体模型")?,
                 None => Default::default(),
             };
-            Ok((catalog.map_err(|_| ())?, defaults))
+            Ok((catalog, defaults))
         },
         move |result| {
             Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::MediaCatalogLoaded {

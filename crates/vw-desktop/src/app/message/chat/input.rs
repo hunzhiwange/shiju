@@ -64,6 +64,8 @@ pub(crate) fn fill_new_chat_draft(app: &mut App, draft: String) -> Task<Message>
     runtime.task_mode_enabled = false;
     runtime.workflow_mode_enabled = false;
     runtime.input_editor = iced::widget::text_editor::Content::with_text(&draft);
+    runtime.draft_media_prompt = None;
+    runtime.pending_media_model = None;
     app.session_state.input_text = draft;
     shared::sync_global_input_editor_if_needed(app);
     shared::focus_input_editor(app)
@@ -96,6 +98,7 @@ pub(super) fn append_media_prompt(
     } else {
         desktop_chat_input::input_panel::quick_actions::apply_draft(editor, &prompt, false);
     }
+    runtime.draft_media_prompt = None;
     runtime.pending_media_model = selection;
     app.session_state.input_text = editor.text().to_string();
     shared::sync_global_input_editor_if_needed(app);

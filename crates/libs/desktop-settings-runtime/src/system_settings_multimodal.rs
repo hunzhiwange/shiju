@@ -254,11 +254,6 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
         rows = rows.push(settings_flexible_row(i18n.__(label), "", 220.0, control));
     }
 
-    let status = match &state.media_catalog {
-        None => Some("正在加载媒体模型…"),
-        Some(Err(())) => Some("无法加载媒体模型"),
-        Some(Ok(_)) => None,
-    };
     let refresh = button(text(i18n.__("刷新")).size(SETTINGS_CONTROL_TEXT_SIZE))
         .padding([5, 10])
         .style(|theme, status| {
@@ -270,7 +265,7 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
             Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::MediaCatalogRefresh)),
         ));
     let mut actions = row![refresh].spacing(8).align_y(Alignment::Center);
-    if let Some(status) = status {
+    if let Some(Err(status)) = &state.media_catalog {
         actions = actions.push(text(i18n.__(status)).size(12).style(settings_muted_text_style));
     }
 

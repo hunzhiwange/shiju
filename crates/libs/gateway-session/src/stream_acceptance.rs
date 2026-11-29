@@ -321,6 +321,33 @@ pub async fn agent_model_inheritance_acp_new_and_reopened_sessions_preserve_prio
                 );
                 forced.model = Some("model-recovery/conflict".into());
                 assert!(prepare_gateway_agent_request::<H>(&mut forced, None).await.is_err());
+
+                use vw_api_acp_model::acp_model_source::AcpModelSource;
+                for (agent, source, expected_model) in [
+                    (
+                        "custom-forced",
+                        AcpModelSource::SessionModel,
+                        Some("model-recovery/original"),
+                    ),
+                    ("custom-inherit", AcpModelSource::CliLocal, None),
+                ] {
+                    let mut request = GatewayChatStreamRequest {
+                        agent: Some(agent.into()),
+                        ..Default::default()
+                    };
+                    for _ in 0..2 {
+                        request.acp_model_source = AcpModelSource::CliLocal;
+                        request.options = Some(serde_json::json!({"acp_model_source": "cli_local"}));
+                        let resolved =
+                            prepare_gateway_agent_request::<H>(&mut request, None).await.unwrap();
+                        assert_eq!(request.acp_model_source, source);
+                        assert_eq!(
+                            request.options.as_ref().unwrap()["acp_model_source"],
+                            serde_json::json!(source)
+                        );
+                        assert_eq!(resolved.model.as_deref(), expected_model);
+                    }
+                }
                 Ok(())
             })
         },

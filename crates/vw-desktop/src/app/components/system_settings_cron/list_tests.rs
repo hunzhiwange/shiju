@@ -2,7 +2,6 @@
 use config_ui::DesktopLocale;
 use iced::Theme;
 use super::*;
-use crate::app::components::system_settings::SystemTab;
 use crate::app::state::CronListFilter;
 
 fn list_fixture() -> App {
@@ -44,16 +43,6 @@ async fn cron_list_fills_available_content_width() {
             size,
             &format!("cron-list-full-{width}"),
             mouse::Cursor::Unavailable,
-        );
-        drop(ui);
-        app.navigation_panels.show_system_settings = true;
-        app.navigation_panels.system_settings_tab = SystemTab::Agents;
-        app.agents_settings.active_config_tab = crate::app::state::AgentConfigTab::Heartbeat;
-        let mut ui =
-            scene(crate::app::components::system_settings::view(&app), &mut renderer, size);
-        assert!(
-            geometry(&mut ui, &renderer).label("开启周期心跳").x
-                > if width == 1920 { 450.0 } else { 300.0 }
         );
     }
     assert!(widths[1] - widths[0] > 600.0);

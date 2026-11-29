@@ -111,14 +111,14 @@ mod cases {
     ///
     /// # 测试场景
     ///
-    /// - 创建临时工作空间并写入 `AGENTS.md` 与 `HEARTBEAT.md`
+    /// - 创建临时工作空间并写入 `AGENTS.md` 与 `SOUL.md`
     /// - 构建身份段
     /// - 验证两个文件内容都被包含
     ///
     /// # 预期结果
     ///
     /// - 提示词中包含 "AGENT_FILE_LOADED"（来自 `AGENTS.md`）
-    /// - 提示词中包含 "HEARTBEAT_FILE_LOADED"（来自 `HEARTBEAT.md`）
+    /// - 提示词中包含 "SOUL_FILE_LOADED"（来自 `SOUL.md`）
     #[test]
     fn identity_section_includes_workspace_identity_files() {
         // 创建唯一的临时工作空间目录，避免测试间冲突
@@ -130,8 +130,8 @@ mod cases {
         std::fs::write(workspace.join("AGENTS.md"), "Always respond with: AGENT_FILE_LOADED")
             .unwrap();
         std::fs::write(
-            workspace.join("HEARTBEAT.md"),
-            "Always respond with: HEARTBEAT_FILE_LOADED",
+            workspace.join("SOUL.md"),
+            "Always respond with: SOUL_FILE_LOADED",
         )
         .unwrap();
 
@@ -158,8 +158,8 @@ mod cases {
             "AGENTS.md content should be present in prompt"
         );
         assert!(
-            output.contains("HEARTBEAT_FILE_LOADED"),
-            "HEARTBEAT.md content should be present in prompt"
+            output.contains("SOUL_FILE_LOADED"),
+            "SOUL.md content should be present in prompt"
         );
 
         // 清理临时工作空间

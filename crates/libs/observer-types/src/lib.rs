@@ -84,8 +84,6 @@ pub enum ObserverEvent {
         /// 方向标识。
         direction: String,
     },
-    /// 心跳调度 tick。
-    HeartbeatTick,
     /// 组件级错误事件。
     Error {
         /// 组件名。

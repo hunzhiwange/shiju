@@ -1,7 +1,7 @@
 //! Agent configuration operations and ACP patch construction.
 use config_observability::ObservabilityConfig;
 use config_hooks::HooksConfig;
-use config_automation::{CronConfig, HeartbeatConfig, SchedulerConfig};
+use config_automation::{CronConfig, SchedulerConfig};
 use config_reliability::ReliabilityConfig;
 use config_runtime::RuntimeConfig;
 use iced::Task;
@@ -426,9 +426,6 @@ pub fn load_gateway_config(&self) -> GatewayConfig {
         GatewayConfig::default()
     })
 }
-pub fn load_heartbeat_config(&self) -> HeartbeatConfig {
-    self.load_agent_config_via_gateway().heartbeat
-}
 pub fn load_cron_config(&self) -> CronConfig {
     self.load_agent_config_via_gateway().cron
 }
@@ -590,25 +587,6 @@ pub fn update_delegate_agents_config_result(&self,
 }
 #[cfg(target_arch = "wasm32")]
 pub fn update_main_agent_overrides_from_delegate_agents(&self) {}
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_heartbeat_config_result(&self, update: impl FnOnce(&mut HeartbeatConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_result()?.heartbeat;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_agent_config_result(&["heartbeat"], value)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_heartbeat_config(&self, update: impl FnOnce(&mut HeartbeatConfig)) {
-                if let Err(err) = self.update_heartbeat_config_result(update) {
-                    tracing::warn!(target: "vw_desktop", error = %err, "failed to update agent config via gateway");
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_heartbeat_config_result(&self, _update: impl FnOnce(&mut HeartbeatConfig)) -> Result<(), String> {
-                Ok(())
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_heartbeat_config(&self, _update: impl FnOnce(&mut HeartbeatConfig)) {}
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_cron_config_result(&self, update: impl FnOnce(&mut CronConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_result()?.cron;
@@ -1007,12 +985,6 @@ pub fn update_main_agent_overrides_from_delegate_agents(&self) {}
             }
             #[cfg(target_arch = "wasm32")]
             pub fn update_autonomy_config(&self, _update: impl FnOnce(&mut AutonomyConfig)) {}
-pub async fn update_heartbeat_config_result_async(&self, update: impl FnOnce(&mut HeartbeatConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_async().await?.heartbeat;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_full_agent_config_async(serde_json::json!({ ["heartbeat"][0]: value })).await
-            }
 pub async fn update_cron_config_result_async(&self, update: impl FnOnce(&mut CronConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_async().await?.cron;
                 update(&mut cfg);
@@ -1137,11 +1109,6 @@ pub async fn update_autonomy_config_result_async(&self, update: impl FnOnce(&mut
                 update(&mut cfg);
                 let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
                 self.patch_full_agent_config_async(serde_json::json!({ ["autonomy"][0]: value })).await
-            }
-pub fn update_heartbeat_config_async(&self, update: impl FnOnce(&mut HeartbeatConfig) + Send + 'static) -> Task<ConfigSaved> {
-let access = self.clone();
-
-                spawn_gateway_task(["heartbeat"][0], async move { access.update_heartbeat_config_result_async(update).await })
             }
 pub fn update_cron_config_async(&self, update: impl FnOnce(&mut CronConfig) + Send + 'static) -> Task<ConfigSaved> {
 let access = self.clone();

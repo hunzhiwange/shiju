@@ -10,7 +10,6 @@ fn wire_rejects_invalid_names_workspace_and_directories() {
         "IDENTITY.md",
         "TOOLS.md",
         "MEMORY.md",
-        "HEARTBEAT.md",
         "BOOTSTRAP.md",
         "BOOT.md",
     ] {
@@ -22,6 +21,7 @@ fn wire_rejects_invalid_names_workspace_and_directories() {
     for name in [
         "agents.md",
         "OTHER.md",
+        "HEARTBEAT.md",
         "../AGENTS.md",
         "/AGENTS.md",
         "workspace/AGENTS.md",

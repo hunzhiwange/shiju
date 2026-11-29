@@ -34,14 +34,6 @@ pub fn show_status(config: &Config, version: &str) -> Result<()> {
         Some(&config.storage.provider.config),
     );
     println!(
-        "💓 Heartbeat:      {}",
-        if config.heartbeat.enabled {
-            format!("every {}min", config.heartbeat.interval_minutes)
-        } else {
-            "disabled".into()
-        }
-    );
-    println!(
         "Memory:         {} (auto-save: {})",
         effective_memory_backend,
         if config.memory.auto_save { "on" } else { "off" }

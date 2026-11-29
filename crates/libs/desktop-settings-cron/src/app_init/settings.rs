@@ -12,23 +12,6 @@ pub fn build_cron_settings(
     }
 }
 
-
-pub fn build_heartbeat_settings(
-    full_agent_cfg: &config_aggregate::Config,
-) -> crate::app_init::state::HeartbeatSettingsState {
-    let heartbeat_cfg = &full_agent_cfg.heartbeat;
-
-    crate::app_init::state::HeartbeatSettingsState {
-        enabled: heartbeat_cfg.enabled,
-        interval_minutes: heartbeat_cfg.interval_minutes.clamp(1, 1440),
-        message_input: heartbeat_cfg.message.clone().unwrap_or_default(),
-        target_input: heartbeat_cfg.target.clone().unwrap_or_default(),
-        to_input: heartbeat_cfg.to.clone().unwrap_or_default(),
-        show_help_modal: false,
-        save_error: None,
-    }
-}
-
 pub fn build_scheduler_settings(
     full_agent_cfg: &config_aggregate::Config,
 ) -> crate::app_init::state::SchedulerSettingsState {

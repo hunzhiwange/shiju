@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use config_agent::{DelegateAgentConfig, WorkspacesConfig};
-use config_automation::{CronConfig, HeartbeatConfig, SchedulerConfig};
+use config_automation::{CronConfig, SchedulerConfig};
 use config_channels::ChannelsConfig;
 use config_computer_control::ComputerControlConfig;
 use config_gateway::GatewayConfig;
@@ -178,9 +178,6 @@ pub struct Config {
 
     #[serde(default)]
     pub query_classification: QueryClassificationConfig,
-
-    #[serde(default)]
-    pub heartbeat: HeartbeatConfig,
 
     #[serde(default)]
     pub cron: CronConfig,
@@ -366,7 +363,6 @@ impl Default for Config {
             plugins: PluginsConfig::default(),
             model_routes: Vec::new(),
             embedding_routes: Vec::new(),
-            heartbeat: HeartbeatConfig::default(),
             cron: CronConfig::default(),
             channels_config: ChannelsConfig::default(),
             memory: MemoryConfig::default(),

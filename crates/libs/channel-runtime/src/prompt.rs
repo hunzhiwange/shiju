@@ -173,7 +173,6 @@ pub use channel_support::prompt::build_memory_context;
 /// - `TOOLS.md` — 工具使用指南
 /// - `IDENTITY.md` — 身份定义
 /// - `USER.md` — 用户特定配置
-/// - `HEARTBEAT.md` — 心跳状态与周期任务
 /// - `MEMORY.md` — 精选的长期记忆
 ///
 /// # 参数

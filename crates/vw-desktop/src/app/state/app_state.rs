@@ -169,9 +169,6 @@ pub struct App {
     pub(crate) model_routes_settings: ModelRoutesSettingsState,
     /// 查询分类设置状态
     pub(crate) query_classification_settings: QueryClassificationSettingsState,
-    /// 心跳设置状态
-    pub(crate) heartbeat_settings: HeartbeatSettingsState,
-    /// Cron 设置状态
     pub(crate) cron_settings: CronSettingsState,
     /// 调度器设置状态
     pub(crate) scheduler_settings: SchedulerSettingsState,

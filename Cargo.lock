@@ -703,8 +703,6 @@ version = "0.7.10"
 dependencies = [
  "agent-config",
  "agent-health",
- "agent-heartbeat",
- "agent-observability",
  "anyhow",
  "async-trait",
  "chrono",
@@ -939,19 +937,6 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
-]
-
-[[package]]
-name = "agent-heartbeat"
-version = "0.7.10"
-dependencies = [
- "agent-observability",
- "anyhow",
- "config-automation",
- "observer-types",
- "tempfile",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -7391,7 +7376,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "urlencoding",
  "vw-gateway-client",
 ]
 
@@ -21722,7 +21706,6 @@ dependencies = [
  "agent-format",
  "agent-gateway",
  "agent-health",
- "agent-heartbeat",
  "agent-hooks",
  "agent-identity",
  "agent-identity-loader",

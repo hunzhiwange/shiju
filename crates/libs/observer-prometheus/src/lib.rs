@@ -20,7 +20,6 @@ pub struct PrometheusObserver {
     tokens_output_total: IntCounterVec,
     tool_calls: IntCounterVec,
     channel_messages: IntCounterVec,
-    heartbeat_ticks: prometheus::IntCounter,
     errors: IntCounterVec,
 
     agent_duration: HistogramVec,
@@ -88,12 +87,6 @@ impl PrometheusObserver {
         )
         .expect("valid metric");
 
-        let heartbeat_ticks = prometheus::IntCounter::new(
-            "vibewindow_heartbeat_ticks_total",
-            "Total heartbeat ticks",
-        )
-        .expect("valid metric");
-
         let errors = IntCounterVec::new(
             prometheus::Opts::new("vibewindow_errors_total", "Total errors by component"),
             &["component"],
@@ -151,7 +144,6 @@ impl PrometheusObserver {
         registry.register(Box::new(tokens_output_total.clone())).ok();
         registry.register(Box::new(tool_calls.clone())).ok();
         registry.register(Box::new(channel_messages.clone())).ok();
-        registry.register(Box::new(heartbeat_ticks.clone())).ok();
         registry.register(Box::new(errors.clone())).ok();
         registry.register(Box::new(agent_duration.clone())).ok();
         registry.register(Box::new(tool_duration.clone())).ok();
@@ -168,7 +160,6 @@ impl PrometheusObserver {
             tokens_output_total,
             tool_calls,
             channel_messages,
-            heartbeat_ticks,
             errors,
             agent_duration,
             tool_duration,
@@ -247,9 +238,6 @@ impl Observer for PrometheusObserver {
             }
             ObserverEvent::ChannelMessage { channel, direction } => {
                 self.channel_messages.with_label_values(&[channel, direction]).inc();
-            }
-            ObserverEvent::HeartbeatTick => {
-                self.heartbeat_ticks.inc();
             }
             ObserverEvent::Error { component, message: _ } => {
                 // 错误消息可能含路径或上游文本，只按组件聚合计数。

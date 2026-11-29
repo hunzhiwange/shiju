@@ -21,8 +21,6 @@ pub enum WorkspaceFilename {
     Tools,
     #[serde(rename = "MEMORY.md")]
     Memory,
-    #[serde(rename = "HEARTBEAT.md")]
-    Heartbeat,
     #[serde(rename = "BOOTSTRAP.md")]
     Bootstrap,
     #[serde(rename = "BOOT.md")]
@@ -38,7 +36,6 @@ impl WorkspaceFilename {
             Self::Identity => "IDENTITY.md",
             Self::Tools => "TOOLS.md",
             Self::Memory => "MEMORY.md",
-            Self::Heartbeat => "HEARTBEAT.md",
             Self::Bootstrap => "BOOTSTRAP.md",
             Self::Boot => "BOOT.md",
         }
@@ -56,7 +53,6 @@ impl FromStr for WorkspaceFilename {
             "IDENTITY.md" => Ok(Self::Identity),
             "TOOLS.md" => Ok(Self::Tools),
             "MEMORY.md" => Ok(Self::Memory),
-            "HEARTBEAT.md" => Ok(Self::Heartbeat),
             "BOOTSTRAP.md" => Ok(Self::Bootstrap),
             "BOOT.md" => Ok(Self::Boot),
             _ => Err("invalid workspace filename"),

@@ -115,8 +115,6 @@ fn prompt_injects_safety() {
 /// - AGENTS.md（通过临时 system 消息注入，不并入基础 system prompt）
 /// - TOOLS.md（工具配置）
 /// - MEMORY.md（长期记忆）
-///
-/// 同时验证 HEARTBEAT.md 不会被注入（因为它是心跳文件，不应包含在频道提示中）
 #[test]
 fn prompt_injects_workspace_files() {
     let ws = make_workspace();
@@ -130,9 +128,6 @@ fn prompt_injects_workspace_files() {
     assert!(prompt.contains("### USER.md"), "missing USER.md");
     assert!(!prompt.contains("### AGENTS.md"), "AGENTS.md must not be in system prompt");
     assert!(prompt.contains("### TOOLS.md"), "missing TOOLS.md");
-
-    // HEARTBEAT.md 不应出现在频道提示中
-    assert!(!prompt.contains("### HEARTBEAT.md"), "HEARTBEAT.md should not be in channel prompt");
 
     assert!(prompt.contains("### MEMORY.md"), "missing MEMORY.md");
     assert!(prompt.contains("User likes Rust"), "missing MEMORY content");

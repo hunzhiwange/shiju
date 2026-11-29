@@ -122,7 +122,7 @@ fn multi_name() {
 #[test]
 fn multi_empty_no_panic() {
     let m = MultiObserver::new(vec![]);
-    m.record_event(&ObserverEvent::HeartbeatTick);
+    m.record_event(&ObserverEvent::TurnComplete);
     m.record_metric(&ObserverMetric::TokensUsed(10));
     m.flush();
 }
@@ -130,13 +130,13 @@ fn multi_empty_no_panic() {
 /// 测试事件的多播分发
 ///
 /// 验证 MultiObserver 能将事件正确分发至所有注册的子观察者。
-/// 创建两个 CountingObserver，各记录 3 次心跳事件，验证两者计数一致。
+/// 创建两个 CountingObserver，各记录 3 次单轮完成事件，验证两者计数一致。
 ///
 /// # 测试流程
 ///
 /// 1. 创建两组独立的原子计数器
 /// 2. 构造包含两个 CountingObserver 的 MultiObserver
-/// 3. 调用 3 次 `record_event` 记录心跳事件
+/// 3. 调用 3 次 `record_event` 记录单轮完成事件
 /// 4. 验证两个观察者的事件计数器均为 3
 #[test]
 fn multi_fans_out_events() {
@@ -156,10 +156,10 @@ fn multi_fans_out_events() {
         Box::new(CountingObserver::new(ec2.clone(), mc2.clone(), fc2.clone())),
     ]);
 
-    // 记录 3 次心跳事件
-    m.record_event(&ObserverEvent::HeartbeatTick);
-    m.record_event(&ObserverEvent::HeartbeatTick);
-    m.record_event(&ObserverEvent::HeartbeatTick);
+    // 记录 3 次单轮完成事件
+    m.record_event(&ObserverEvent::TurnComplete);
+    m.record_event(&ObserverEvent::TurnComplete);
+    m.record_event(&ObserverEvent::TurnComplete);
 
     // 验证两个观察者都收到了 3 次事件
     assert_eq!(ec1.load(Ordering::SeqCst), 3);

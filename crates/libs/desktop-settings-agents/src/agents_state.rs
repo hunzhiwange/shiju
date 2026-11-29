@@ -13,7 +13,6 @@ pub enum AgentConfigTab {
     Reliability,
     DialogueFlow,
     QuickMessages,
-    Heartbeat,
 }
 
 #[derive(Debug, Clone)]

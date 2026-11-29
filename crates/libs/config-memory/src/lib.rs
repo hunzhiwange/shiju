@@ -164,7 +164,7 @@ pub struct MemoryConfig {
     /// 是否定期将核心记忆导出到 `MEMORY_SNAPSHOT.md`。
     #[serde(default)]
     pub snapshot_enabled: bool,
-    /// 是否在清理流程中顺带执行快照导出（由 heartbeat 驱动）。
+    /// 是否在清理流程中顺带执行快照导出。
     #[serde(default)]
     pub snapshot_on_hygiene: bool,
     /// 当 `brain.db` 缺失时，是否自动从 `MEMORY_SNAPSHOT.md` 恢复。

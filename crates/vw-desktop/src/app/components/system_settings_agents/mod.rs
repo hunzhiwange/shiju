@@ -101,11 +101,6 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
         "快捷消息",
         &["quick messages", "chat", "输入框", "Git 操作", "创建新会话", "自定义消息"],
     ),
-    SettingsTabDescriptor::new(
-        AgentConfigTab::Heartbeat,
-        "心跳配置",
-        &["heartbeat", "monitor", "follow up", "执行间隔", "兜底消息", "目标通道", "接收者"],
-    ),
 ];
 
 pub(super) fn agent_project_options(app: &App) -> Vec<String> {
@@ -273,14 +268,6 @@ fn tab_content<'a>(
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(0)))
         .height(Length::Fill)
         .into(),
-        AgentConfigTab::Heartbeat => scrollable(
-            container(crate::app::components::system_settings_heartbeat::view(app))
-                .padding([0, 7])
-                .width(Length::Fill),
-        )
-        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-        .height(Length::Fill)
-        .into(),
     };
 
     let mut page = column![tabs].spacing(16).width(Length::Fill).height(Length::Fill);
@@ -318,7 +305,6 @@ fn tab_save_error(app: &App, tab: AgentConfigTab) -> Option<&str> {
         AgentConfigTab::Runtime => app.runtime_settings.save_error.as_deref(),
         AgentConfigTab::Acp => app.acp_settings.save_error.as_deref(),
         AgentConfigTab::Reliability => app.reliability_settings.save_error.as_deref(),
-        AgentConfigTab::Heartbeat => app.heartbeat_settings.save_error.as_deref(),
         AgentConfigTab::Channels
         | AgentConfigTab::Mcp
         | AgentConfigTab::Plugins

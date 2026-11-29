@@ -46,7 +46,6 @@ fn noop_observer_accepts_all_event_variants() {
         ObserverEvent::ToolCall { tool: "tool".into(), duration: Duration::ZERO, success: true },
         ObserverEvent::TurnComplete,
         ObserverEvent::ChannelMessage { channel: "channel".into(), direction: "inbound".into() },
-        ObserverEvent::HeartbeatTick,
         ObserverEvent::Error { component: "component".into(), message: "redacted error".into() },
     ];
 

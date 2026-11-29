@@ -22,7 +22,6 @@ mod embedding_routes;
 mod gateway;
 mod gateway_client;
 mod general;
-mod heartbeat;
 mod hooks;
 mod http_request;
 pub(crate) mod mcp;
@@ -83,10 +82,6 @@ fn apply_agent_config_saved(app: &mut App, tag: &'static str, result: Result<(),
     let save_error = raw_error.as_ref().map(server_config_unreachable_error);
 
     match tag {
-        "heartbeat" => desktop_settings_cron::save_feedback::heartbeat_saved(
-            &mut app.heartbeat_settings,
-            save_error,
-        ),
         "cron" => {
             desktop_settings_cron::save_feedback::cron_saved(&mut app.cron_settings, save_error)
         }
@@ -303,9 +298,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         }
         SettingsRoute::RecentProjectQueryChanged(message) => projects::update(app, message),
         SettingsRoute::SessionDelete(message) => sessions::update(app, message),
-        SettingsRoute::HeartbeatEnabledToggled(message) => {
-            update_config_panel(app, message, "heartbeat_settings", heartbeat::update)
-        }
         SettingsRoute::CronHistory(event) => cron_history::update(app, event),
         SettingsRoute::CronFullAccessConfirm(message) => {
             update_config_panel(app, message, "cron_settings", cron::update)

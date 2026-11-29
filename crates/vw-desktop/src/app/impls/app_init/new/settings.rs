@@ -8,7 +8,6 @@ pub(super) use desktop_settings_providers::app_init::settings::{build_embedding_
 
 pub(super) use desktop_settings_runtime::app_init::settings::build_query_classification_settings;
 
-pub(super) use desktop_settings_cron::app_init::settings::build_heartbeat_settings;
 
 pub(super) use desktop_settings_cron::app_init::settings::build_cron_settings;
 
@@ -80,7 +79,6 @@ pub(super) fn apply_bootstrap_agent_config(
         query_classification_settings,
         build_query_classification_settings(full_agent_cfg)
     );
-    apply_section!(heartbeat_settings, build_heartbeat_settings(full_agent_cfg));
     apply_section!(cron_settings, build_cron_settings(full_agent_cfg));
     apply_section!(scheduler_settings, build_scheduler_settings(full_agent_cfg));
     apply_section!(hooks_settings, build_hooks_settings(full_agent_cfg));

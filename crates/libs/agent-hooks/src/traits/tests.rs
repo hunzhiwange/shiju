@@ -162,7 +162,6 @@ mod cases {
         hook.on_llm_output(&response).await;
         hook.on_after_tool_call("shell", &result, std::time::Duration::from_millis(3)).await;
         hook.on_message_sent("cli", "user", "hello").await;
-        hook.on_heartbeat_tick().await;
 
         assert_eq!(hook.name(), "test");
     }

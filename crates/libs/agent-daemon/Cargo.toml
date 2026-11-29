@@ -7,12 +7,7 @@ license = "MIT"
 [lib]
 doctest = false
 
-[features]
-observability-otel = ["agent-observability/observability-otel"]
-
 [dependencies]
-agent-heartbeat = { path = "../agent-heartbeat" }
-agent-observability = { path = "../agent-observability" }
 agent-config = { path = "../agent-config" }
 agent-health = { path = "../agent-health" }
 anyhow = "1"

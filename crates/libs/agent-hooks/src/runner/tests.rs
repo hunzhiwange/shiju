@@ -21,7 +21,7 @@ mod cases {
 
     /// 计数钩子 - 用于追踪无返回值事件触发次数
     ///
-    /// 该钩子在心跳事件触发时递增计数器，主要用于测试钩子是否被正确调用。
+    /// 该钩子在网关停止事件触发时递增计数器，主要用于测试钩子是否被正确调用。
     struct CountingHook {
         /// 钩子名称
         name: String,
@@ -55,8 +55,8 @@ mod cases {
         fn priority(&self) -> i32 {
             self.priority
         }
-        /// 心跳事件处理 - 递增触发计数
-        async fn on_heartbeat_tick(&self) {
+        /// 网关停止事件处理 - 递增触发计数
+        async fn on_gateway_stop(&self) {
             self.fire_count.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -261,10 +261,6 @@ mod cases {
             self.record(format!("{}:message_sent:{channel}:{recipient}:{content}", self.name));
         }
 
-        async fn on_heartbeat_tick(&self) {
-            self.record(format!("{}:heartbeat", self.name));
-        }
-
         async fn before_model_resolve(
             &self,
             provider: String,
@@ -378,7 +374,7 @@ mod cases {
 
     /// 测试无返回值钩子的全部触发机制
     ///
-    /// 验证所有已注册钩子在心跳事件时都会被调用，
+    /// 验证所有已注册钩子在网关停止事件时都会被调用，
     /// 不受优先级影响（因为无返回值钩子不产生取消信号）。
     #[tokio::test]
     async fn void_hooks_fire_all_handlers() {
@@ -391,8 +387,8 @@ mod cases {
         runner.register(Box::new(h1));
         runner.register(Box::new(h2));
 
-        // 触发心跳事件
-        runner.fire_heartbeat_tick().await;
+        // 触发网关停止事件
+        runner.fire_gateway_stop().await;
 
         // 验证两个钩子的计数器都递增了
         assert_eq!(c1.load(Ordering::SeqCst), 1);
@@ -418,7 +414,6 @@ mod cases {
         runner.fire_llm_output(&response).await;
         runner.fire_after_tool_call("", &result, Duration::ZERO).await;
         runner.fire_message_sent("", "", "").await;
-        runner.fire_heartbeat_tick().await;
 
         assert!(runner.handlers.is_empty());
     }
@@ -506,7 +501,6 @@ mod cases {
             )
             .await;
         runner.fire_message_sent("slack", "user-1", "hi").await;
-        runner.fire_heartbeat_tick().await;
 
         let mut events = events_snapshot(&events);
         events.sort();
@@ -514,7 +508,6 @@ mod cases {
             "first:after_tool:shell:true:ok:42".to_string(),
             "first:gateway_start:127.0.0.1:8787".to_string(),
             "first:gateway_stop".to_string(),
-            "first:heartbeat".to_string(),
             "first:llm_input:1:model-a".to_string(),
             "first:llm_output:done".to_string(),
             "first:message_sent:slack:user-1:hi".to_string(),
@@ -523,7 +516,6 @@ mod cases {
             "second:after_tool:shell:true:ok:42".to_string(),
             "second:gateway_start:127.0.0.1:8787".to_string(),
             "second:gateway_stop".to_string(),
-            "second:heartbeat".to_string(),
             "second:llm_input:1:model-a".to_string(),
             "second:llm_output:done".to_string(),
             "second:message_sent:slack:user-1:hi".to_string(),

@@ -2,14 +2,6 @@ use crate::state::*;
 use iced::widget::text_editor;
 #[derive(Debug, Clone)]
 pub enum SettingsMessage {
-    HeartbeatEnabledToggled(bool),
-    HeartbeatIntervalChanged(u32),
-    HeartbeatMessageChanged(String),
-    HeartbeatTargetChanged(String),
-    HeartbeatToChanged(String),
-    HeartbeatSave,
-    HeartbeatHelpOpen,
-    HeartbeatHelpClose,
     CronPickerOpen {
         editing: bool,
     },

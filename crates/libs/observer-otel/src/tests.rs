@@ -55,7 +55,6 @@ fn otel_observer_name() {
 /// - `ToolCall`：工具调用完成（成功和失败两种情况）
 /// - `TurnComplete`：对话轮次完成
 /// - `ChannelMessage`：通道消息（入站方向）
-/// - `HeartbeatTick`：心跳信号
 /// - `Error`：错误事件，包含组件和消息
 ///
 /// # 目的
@@ -124,8 +123,6 @@ fn records_all_events_without_panic() {
         channel: "telegram".into(),
         direction: "inbound".into(),
     });
-    // 记录心跳事件
-    obs.record_event(&ObserverEvent::HeartbeatTick);
     // 记录错误事件
     obs.record_event(&ObserverEvent::Error {
         component: "provider".into(),
@@ -165,7 +162,7 @@ fn records_all_metrics_without_panic() {
 ///
 /// # 验证场景
 ///
-/// - 记录一个心跳事件后调用 flush
+/// - 记录一个错误事件后调用 flush
 /// - 验证 flush 操作能够正常完成
 ///
 /// # 目的
@@ -174,7 +171,10 @@ fn records_all_metrics_without_panic() {
 #[test]
 fn flush_does_not_panic() {
     let obs = test_observer();
-    obs.record_event(&ObserverEvent::HeartbeatTick);
+    obs.record_event(&ObserverEvent::Error {
+        component: "fixture".into(),
+        message: "fixture error".into(),
+    });
     obs.flush();
 }
 

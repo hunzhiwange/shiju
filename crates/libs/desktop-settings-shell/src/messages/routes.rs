@@ -53,7 +53,6 @@ pub enum SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
         SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>,
     ),
     SessionDelete(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    HeartbeatEnabledToggled(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     CronHistory(desktop_settings_cron::message::HistoryMessage),
     CronFullAccessConfirm(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     SchedulerEnabledToggled(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
@@ -251,14 +250,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::ProjectEnableWorktreeToggled(_, _)
         | SettingsMessage::ProjectWorktreeSaved(_) ) => SettingsRoute::RecentProjectQueryChanged(message),
             message @ (SettingsMessage::SessionDelete(_) | SettingsMessage::SessionCopy(_) ) => SettingsRoute::SessionDelete(message),
-            message @ (SettingsMessage::HeartbeatEnabledToggled(_)
-        | SettingsMessage::HeartbeatIntervalChanged(_)
-        | SettingsMessage::HeartbeatMessageChanged(_)
-        | SettingsMessage::HeartbeatTargetChanged(_)
-        | SettingsMessage::HeartbeatToChanged(_)
-        | SettingsMessage::HeartbeatSave
-        | SettingsMessage::HeartbeatHelpOpen
-        | SettingsMessage::HeartbeatHelpClose ) => SettingsRoute::HeartbeatEnabledToggled(message),
             SettingsMessage::CronHistory(event)  => SettingsRoute::CronHistory(event),
             message @ (SettingsMessage::CronFullAccessConfirm { .. }
         | SettingsMessage::CronFullAccessCancel { .. }

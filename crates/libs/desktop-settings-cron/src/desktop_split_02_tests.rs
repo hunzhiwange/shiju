@@ -73,18 +73,3 @@ fn scheduler_defaults_match_safe_runtime_limits() {
     assert!(scheduler.save_error.is_none());
 }
 }
-
-mod behavior_2 {
-use crate::app_init::state::HeartbeatSettingsState;
-#[test]
-fn route_classification_and_heartbeat_defaults_are_ready_to_edit_3() {
-    let heartbeat = HeartbeatSettingsState::default();
-    assert!(!heartbeat.enabled);
-    assert_eq!(heartbeat.interval_minutes, 30);
-    assert!(heartbeat.message_input.is_empty());
-    assert!(heartbeat.target_input.is_empty());
-    assert!(heartbeat.to_input.is_empty());
-    assert!(!heartbeat.show_help_modal);
-    assert!(heartbeat.save_error.is_none());
-}
-}

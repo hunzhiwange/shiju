@@ -8,8 +8,8 @@ pub mod instruction_cache;
 pub mod instruction_include;
 pub mod instruction_rules;
 use agent_security::SecurityPolicy;
-const WORKSPACE_IDENTITY_FILES: [&str; 7] =
-    ["AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "HEARTBEAT.md", "MEMORY.md"];
+const WORKSPACE_IDENTITY_FILES: [&str; 6] =
+    ["AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "MEMORY.md"];
 
 /// 单个项目实例内的指令加载状态。
 #[derive(Debug, Default)]

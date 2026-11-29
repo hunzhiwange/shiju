@@ -254,9 +254,6 @@ impl App {
                 &full_agent_cfg,
             ),
 
-            // ========== 心跳设置 ==========
-            heartbeat_settings: settings::build_heartbeat_settings(&full_agent_cfg),
-
             // ========== 定时任务设置 ==========
             cron_settings: settings::build_cron_settings(&full_agent_cfg),
 

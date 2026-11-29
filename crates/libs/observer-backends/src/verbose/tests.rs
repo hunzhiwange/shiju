@@ -41,7 +41,7 @@ fn verbose_events_do_not_panic() {
         success: true,
     });
     obs.record_event(&ObserverEvent::TurnComplete);
-    obs.record_event(&ObserverEvent::HeartbeatTick);
+    obs.record_event(&ObserverEvent::TurnComplete);
 }
 
 #[test]

@@ -188,7 +188,7 @@ fn unrelated_message_preserves_all_hooks_state() {
     app.hooks_settings.command_logger = true;
     app.hooks_settings.save_error = Some("old".to_string());
 
-    let _ = update(&mut app, SettingsMessage::HeartbeatHelpOpen);
+    let _ = update(&mut app, SettingsMessage::SchedulerHelpOpen);
 
     assert!(!app.hooks_settings.enabled);
     assert!(app.hooks_settings.command_logger);
@@ -208,6 +208,6 @@ fn hooks_edits_schedule_persistence_while_unrelated_messages_do_not() {
         update(&mut app, SettingsMessage::Hooks(HooksMessage::CommandLoggerToggled(true)));
     assert!(has_scheduled_action(logger_task));
 
-    let unrelated_task = update(&mut app, SettingsMessage::HeartbeatHelpOpen);
+    let unrelated_task = update(&mut app, SettingsMessage::SchedulerHelpOpen);
     assert!(!has_scheduled_action(unrelated_task));
 }

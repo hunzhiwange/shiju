@@ -128,7 +128,7 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
                     }}
                 })),
                 ("GET", "/v1/config") => {
-                    Some(json!({"heartbeat": {"enabled": false, "interval_minutes": 43}}))
+                    Some(json!({"cron": {"enabled": false, "max_run_history": 43}}))
                 }
                 ("GET", "/v1/global/config/acp") => Some(json!({"codex": {}})),
                 ("GET", "/v1/agent" | "/v1/session/ui-previews" | "/v1/session") => Some(json!([])),
@@ -172,7 +172,7 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
         assert_eq!(counts.get("/v1/tools"), Some(&1));
         assert!(app.session_state.archived_session_ids.contains("archive-1"));
         assert_eq!(app.gateway_settings.port, 19876);
-        assert_eq!(app.heartbeat_settings.interval_minutes, 43);
+        assert_eq!(app.cron_settings.max_run_history, 43);
         assert_eq!(app.session_state.acp_agents, ["codex"]);
         assert_eq!(app.agents_settings.available_tools, ["file_read"]);
         assert_eq!(app.appearance.app_theme.to_string(), iced::Theme::Dark.to_string());

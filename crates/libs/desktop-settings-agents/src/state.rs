@@ -2,13 +2,12 @@ use iced::widget::text_editor;
 use config_agent::{BuiltinAgentKind, DelegateAgentConfig, DelegateCapabilityPolicy, builtin_agent_config, builtin_agent_spec, builtin_agent_keys, is_retired_builtin_agent_key, merged_agent_configs};
 pub const MAIN_AGENT_KEY: &str = "main";
 pub const AGENT_PROMPT_SYSTEM_TAB: &str = "system_prompt";
-pub const WORKSPACE_IDENTITY_FILES: [(&str, &str); 7] = [
+pub const WORKSPACE_IDENTITY_FILES: [(&str, &str); 6] = [
     ("AGENTS.md", "智能体 AGENTS"),
     ("SOUL.md", "核心逻辑 SOUL"),
     ("TOOLS.md", "工具集 TOOLS"),
     ("IDENTITY.md", "身份机制 IDENTITY"),
     ("USER.md", "用户系统 USER"),
-    ("HEARTBEAT.md", "心跳机制 HEARTBEAT"),
     ("MEMORY.md", "记忆系统 MEMORY"),
 ];
 

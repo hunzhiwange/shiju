@@ -85,7 +85,7 @@ impl Observer for DummyObserver {
 /// 验证以下行为：
 /// - `record_event` 方法正确递增事件计数器
 /// - `record_metric` 方法正确递增指标计数器
-/// - 不同类型的事件（HeartbeatTick、Error）都能被正确记录
+/// - 不同类型的事件（TurnComplete、Error）都能被正确记录
 /// - 计数器准确反映调用次数
 #[test]
 fn observer_records_events_and_metrics() {
@@ -93,8 +93,8 @@ fn observer_records_events_and_metrics() {
     let observer = DummyObserver::default();
 
     // 记录两个不同类型的事件
-    // 第一个事件：心跳滴答
-    observer.record_event(&ObserverEvent::HeartbeatTick);
+    // 第一个事件：单轮完成
+    observer.record_event(&ObserverEvent::TurnComplete);
     // 第二个事件：错误事件，包含组件名和错误消息
     observer
         .record_event(&ObserverEvent::Error { component: "test".into(), message: "boom".into() });

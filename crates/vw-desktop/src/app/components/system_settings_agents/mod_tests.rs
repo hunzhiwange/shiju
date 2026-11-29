@@ -52,12 +52,10 @@ fn agents_error_banner_follows_agent_tabs() {
     app.runtime_settings.save_error = Some("runtime save failed".to_string());
     app.acp_settings.save_error = Some("acp save failed".to_string());
     app.reliability_settings.save_error = Some("reliability save failed".to_string());
-    app.heartbeat_settings.save_error = Some("heartbeat save failed".to_string());
     for (tab, expected) in [
         (crate::app::state::AgentConfigTab::Runtime, Some("runtime save failed")),
         (crate::app::state::AgentConfigTab::Acp, Some("acp save failed")),
         (crate::app::state::AgentConfigTab::Reliability, Some("reliability save failed")),
-        (crate::app::state::AgentConfigTab::Heartbeat, Some("heartbeat save failed")),
         (crate::app::state::AgentConfigTab::Channels, None),
         (crate::app::state::AgentConfigTab::Mcp, None),
         (crate::app::state::AgentConfigTab::Plugins, None),

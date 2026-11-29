@@ -65,30 +65,6 @@ impl Default for CronConfig {
     }
 }
 
-/// 心跳配置（`[heartbeat]` 配置段），用于周期性健康检查。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HeartbeatConfig {
-    /// 是否启用周期性心跳。默认值为 `false`。
-    pub enabled: bool,
-    /// 心跳发送间隔，单位为分钟。默认值为 `30`。
-    pub interval_minutes: u32,
-    /// 当 `HEARTBEAT.md` 中没有任务条目时使用的可选兜底消息。
-    #[serde(default)]
-    pub message: Option<String>,
-    /// 心跳输出使用的可选投递通道，例如 `telegram`。
-    #[serde(default, alias = "channel")]
-    pub target: Option<String>,
-    /// 可选的投递接收方或聊天标识；设置 `target` 时通常需要一并配置。
-    #[serde(default, alias = "recipient")]
-    pub to: Option<String>,
-}
-
-impl Default for HeartbeatConfig {
-    fn default() -> Self {
-        Self { enabled: false, interval_minutes: 30, message: None, target: None, to: None }
-    }
-}
-
 fn default_true() -> bool {
     true
 }

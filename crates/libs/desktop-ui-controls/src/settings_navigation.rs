@@ -12,7 +12,6 @@
 /// - `Models` - 模型设置，管理可用 AI 模型
 /// - `ModelRoutes` - 模型路由设置，配置模式到模型的映射
 /// - `QueryClassification` - 查询模型分类设置，配置匹配规则与模型路由目标
-/// - `Heartbeat` - 心跳设置，配置心跳检测参数
 /// - `Agents` - 对话流及相关运行配置
 /// - `Reliability` - 可靠性设置，配置容错与恢复机制
 /// - `Channels` - 通道设置，配置 CLI 与外部消息通道

@@ -39,7 +39,6 @@ fn prometheus_observer_name() {
 /// - `AgentEnd`：代理结束事件（包含 token 使用量和可选成本）
 /// - `ToolCall`：工具调用事件（成功和失败场景）
 /// - `ChannelMessage`：通道消息事件（入站方向）
-/// - `HeartbeatTick`：心跳计数事件
 /// - `Error`：错误事件（包含组件和消息）
 ///
 /// # 设计意图
@@ -94,9 +93,6 @@ fn records_all_events_without_panic() {
         direction: "inbound".into(),
     });
 
-    // 记录心跳计数
-    obs.record_event(&ObserverEvent::HeartbeatTick);
-
     // 记录组件错误
     obs.record_event(&ObserverEvent::Error {
         component: "provider".into(),
@@ -145,7 +141,7 @@ fn records_all_metrics_without_panic() {
 ///
 /// 1. 记录代理启动事件
 /// 2. 记录工具调用事件
-/// 3. 记录心跳事件
+/// 3. 记录通道消息事件
 /// 4. 记录请求延迟指标
 ///
 /// # 验证项
@@ -153,7 +149,7 @@ fn records_all_metrics_without_panic() {
 /// 输出应包含以下指标前缀：
 /// - `vibewindow_agent_starts_total`：代理启动计数器
 /// - `vibewindow_tool_calls_total`：工具调用计数器
-/// - `vibewindow_heartbeat_ticks_total`：心跳计数器
+/// - `vibewindow_channel_messages_total`：通道消息计数器
 /// - `vibewindow_request_latency_seconds`：请求延迟直方图/摘要
 #[test]
 fn encode_produces_prometheus_text_format() {
@@ -169,38 +165,44 @@ fn encode_produces_prometheus_text_format() {
         duration: Duration::from_millis(100),
         success: true,
     });
-    obs.record_event(&ObserverEvent::HeartbeatTick);
+    obs.record_event(&ObserverEvent::ChannelMessage {
+        channel: "cli".into(),
+        direction: "inbound".into(),
+    });
     obs.record_metric(&ObserverMetric::RequestLatency(Duration::from_millis(250)));
 
     // 编码并验证输出包含预期的指标名称
     let output = obs.encode();
     assert!(output.contains("vibewindow_agent_starts_total"));
     assert!(output.contains("vibewindow_tool_calls_total"));
-    assert!(output.contains("vibewindow_heartbeat_ticks_total"));
+    assert!(output.contains("vibewindow_channel_messages_total"));
     assert!(output.contains("vibewindow_request_latency_seconds"));
 }
 
 /// 测试计数器正确递增
 ///
 /// 此测试验证计数器类型的指标能够正确累加多次记录的值。
-/// 测试场景：连续记录 3 次心跳事件，验证计数器值为 3。
+/// 测试场景：连续记录 3 次通道消息事件，验证计数器值为 3。
 ///
 /// # 验证项
 ///
-/// 输出应包含 `vibewindow_heartbeat_ticks_total 3`，
+/// 输出应包含 `vibewindow_channel_messages_total{channel="cli",direction="inbound"} 3`，
 /// 证明计数器正确累加了 3 次事件记录。
 #[test]
 fn counters_increment_correctly() {
     let obs = PrometheusObserver::new();
 
-    // 连续记录 3 次心跳事件
+    // 连续记录 3 次通道消息事件
     for _ in 0..3 {
-        obs.record_event(&ObserverEvent::HeartbeatTick);
+        obs.record_event(&ObserverEvent::ChannelMessage {
+            channel: "cli".into(),
+            direction: "inbound".into(),
+        });
     }
 
     // 验证计数器累加到 3
     let output = obs.encode();
-    assert!(output.contains("vibewindow_heartbeat_ticks_total 3"));
+    assert!(output.contains(r#"vibewindow_channel_messages_total{channel="cli",direction="inbound"} 3"#));
 }
 
 /// 测试工具调用按成功/失败状态分别追踪

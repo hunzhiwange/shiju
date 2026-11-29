@@ -147,7 +147,10 @@ async fn metrics_renders_prometheus_backend_when_enabled() {
     let prom = Arc::new(observer_prometheus::PrometheusObserver::new());
     observer_types::Observer::record_event(
         prom.as_ref(),
-        &observer_types::ObserverEvent::HeartbeatTick,
+        &observer_types::ObserverEvent::ChannelMessage {
+            channel: "cli".into(),
+            direction: "inbound".into(),
+        },
     );
 
     let mut state = state_with_pairing(PairingGuard::new(false, &[]));
@@ -156,5 +159,5 @@ async fn metrics_renders_prometheus_backend_when_enabled() {
     let response = handle_metrics(State(state), loopback(), HeaderMap::new()).await;
 
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_text(response).await.contains("vibewindow_heartbeat_ticks_total 1"));
+    assert!(body_text(response).await.contains(r#"vibewindow_channel_messages_total{channel="cli",direction="inbound"} 1"#));
 }

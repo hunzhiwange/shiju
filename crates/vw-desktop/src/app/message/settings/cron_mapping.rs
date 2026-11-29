@@ -2,14 +2,6 @@
 use crate::app::message::settings::messages::SettingsMessage as Host;
 use desktop_settings_cron::update::messages::{SettingsMessage as Local, Message};
 pub(in crate::app::message::settings) fn event(event: Host) -> Local { match event {
-Host::HeartbeatEnabledToggled(v0) => Local::HeartbeatEnabledToggled(v0),
-Host::HeartbeatIntervalChanged(v0) => Local::HeartbeatIntervalChanged(v0),
-Host::HeartbeatMessageChanged(v0) => Local::HeartbeatMessageChanged(v0),
-Host::HeartbeatTargetChanged(v0) => Local::HeartbeatTargetChanged(v0),
-Host::HeartbeatToChanged(v0) => Local::HeartbeatToChanged(v0),
-Host::HeartbeatSave => Local::HeartbeatSave,
-Host::HeartbeatHelpOpen => Local::HeartbeatHelpOpen,
-Host::HeartbeatHelpClose => Local::HeartbeatHelpClose,
 Host::CronPickerOpen { editing } => Local::CronPickerOpen { editing },
 Host::CronPickerNavigate(v0) => Local::CronPickerNavigate(v0),
 Host::CronPickerDate(v0) => Local::CronPickerDate(v0),
@@ -117,14 +109,6 @@ pub(in crate::app::message::settings) fn message(message: Message) -> crate::app
  crate::app::Message::Settings(match message {
  Message::ConfigSaved(saved) => Host::AgentConfigSaved { tag: saved.tag, result: saved.result },
  Message::Settings(event) => match event {
-Local::HeartbeatEnabledToggled(v0) => Host::HeartbeatEnabledToggled(v0),
-Local::HeartbeatIntervalChanged(v0) => Host::HeartbeatIntervalChanged(v0),
-Local::HeartbeatMessageChanged(v0) => Host::HeartbeatMessageChanged(v0),
-Local::HeartbeatTargetChanged(v0) => Host::HeartbeatTargetChanged(v0),
-Local::HeartbeatToChanged(v0) => Host::HeartbeatToChanged(v0),
-Local::HeartbeatSave => Host::HeartbeatSave,
-Local::HeartbeatHelpOpen => Host::HeartbeatHelpOpen,
-Local::HeartbeatHelpClose => Host::HeartbeatHelpClose,
 Local::CronPickerOpen { editing } => Host::CronPickerOpen { editing },
 Local::CronPickerNavigate(v0) => Host::CronPickerNavigate(v0),
 Local::CronPickerDate(v0) => Host::CronPickerDate(v0),

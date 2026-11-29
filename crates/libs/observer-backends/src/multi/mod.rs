@@ -23,7 +23,7 @@
 //! let multi = MultiObserver::new(vec![log_obs, noop_obs]);
 //!
 //! // 广播事件到所有观察者
-//! multi.record_event(&ObserverEvent::HeartbeatTick);
+//! multi.record_event(&ObserverEvent::TurnComplete);
 //! ```
 
 use observer_types::{Observer, ObserverEvent, ObserverMetric};

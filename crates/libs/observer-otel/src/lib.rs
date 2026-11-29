@@ -101,9 +101,6 @@ pub struct OtelObserver {
     /// 通道消息计数器：记录通过各通道发送/接收的消息总数
     channel_messages: Counter<u64>,
 
-    /// 心跳计数器：记录心跳信号的触发次数
-    heartbeat_ticks: Counter<u64>,
-
     // ===== 错误相关指标 =====
     /// 错误计数器：按组件分类记录错误发生的总次数
     errors: Counter<u64>,
@@ -265,15 +262,10 @@ impl OtelObserver {
             .with_unit("s")
             .build();
 
-        // 创建通道和心跳指标
+        // 创建通道指标
         let channel_messages = meter
             .u64_counter("vibewindow.channel.messages")
             .with_description("Total channel messages")
-            .build();
-
-        let heartbeat_ticks = meter
-            .u64_counter("vibewindow.heartbeat.ticks")
-            .with_description("Total heartbeat ticks")
             .build();
 
         // 创建错误计数指标
@@ -316,7 +308,6 @@ impl OtelObserver {
             tool_calls,
             tool_duration,
             channel_messages,
-            heartbeat_ticks,
             errors,
             request_latency,
             tokens_used,
@@ -344,7 +335,6 @@ impl Observer for OtelObserver {
     /// - `AgentEnd`: 记录代理完成指标和追踪 Span
     /// - `ToolCall`: 记录工具调用指标和追踪 Span
     /// - `ChannelMessage`: 增加通道消息计数
-    /// - `HeartbeatTick`: 增加心跳计数
     /// - `Error`: 创建错误追踪 Span 并增加错误计数
     fn record_event(&self, event: &ObserverEvent) {
         // 获取全局 tracer 实例
@@ -505,11 +495,6 @@ impl Observer for OtelObserver {
                         KeyValue::new("direction", direction.clone()),
                     ],
                 );
-            }
-
-            // 心跳事件：记录心跳信号
-            ObserverEvent::HeartbeatTick => {
-                self.heartbeat_ticks.add(1, &[]);
             }
 
             // 错误事件：创建错误 Span 并增加错误计数

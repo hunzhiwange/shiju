@@ -38,8 +38,6 @@ pub(crate) mod agent {
     pub use crate::global;
 
     pub(crate) use crate::health;
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub(crate) use crate::heartbeat;
     pub use crate::hooks;
     #[cfg(any(test, target_arch = "wasm32"))]
     pub use crate::id;

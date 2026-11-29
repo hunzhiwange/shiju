@@ -18,7 +18,6 @@
 //! - LLM 交互事件（输入/输出）
 //! - 工具调用后事件
 //! - 消息发送事件
-//! - 心跳事件
 //!
 //! ## 修改型钩子
 //!
@@ -296,14 +295,6 @@ impl HookRunner {
     pub async fn fire_message_sent(&self, channel: &str, recipient: &str, content: &str) {
         let futs: Vec<_> =
             self.handlers.iter().map(|h| h.on_message_sent(channel, recipient, content)).collect();
-        join_all(futs).await;
-    }
-
-    /// 触发心跳事件
-    ///
-    /// 并行通知所有处理器心跳触发，用于定期健康检查或状态更新。
-    pub async fn fire_heartbeat_tick(&self) {
-        let futs: Vec<_> = self.handlers.iter().map(|h| h.on_heartbeat_tick()).collect();
         join_all(futs).await;
     }
 

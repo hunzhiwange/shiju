@@ -354,10 +354,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 crate::app::state::AgentConfigTab::DialogueFlow => {
                     Task::done(Message::Settings(SettingsMessage::DialogueFlowPermissionRefresh))
                 }
-                crate::app::state::AgentConfigTab::Heartbeat => {
-                    app.heartbeat_settings.save_error = None;
-                    Task::none()
-                }
                 AgentConfigTab::QuickMessages => Task::none(),
                 _ => unreachable!(),
             }

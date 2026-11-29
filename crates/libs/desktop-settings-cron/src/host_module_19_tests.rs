@@ -18,7 +18,6 @@ enum Message {
 }
 struct Fixture {
     cron_settings: CronSettingsState,
-    heartbeat_settings: crate::app_init::state::HeartbeatSettingsState,
     scheduler_settings: crate::app_init::state::SchedulerSettingsState,
     desktop_locale: config_ui::DesktopLocale,
     app_theme: Theme,
@@ -30,7 +29,6 @@ struct Fixture {
 fn fixture() -> Fixture {
     Fixture {
         cron_settings: Default::default(),
-        heartbeat_settings: Default::default(),
         scheduler_settings: Default::default(),
         desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
         app_theme: Theme::Dark,
@@ -101,22 +99,6 @@ fn help_cron<'a>(
         _ => unreachable!(),
     })
 }
-fn help_heartbeat<'a>(
-    title: &'a str,
-    body: std::borrow::Cow<'a, str>,
-    color: Option<iced::Color>,
-    i18n: desktop_i18n::I18n,
-) -> Element<'a, crate::system_settings_heartbeat::Message> {
-    desktop_chat_view::message_view::markdown_selection::selectable_titled_text::<Message>(
-        title, body, color, i18n,
-    )
-    .map(|m| match m {
-        Message::None => crate::system_settings_heartbeat::Message::None,
-        Message::CopyCode(v) => crate::system_settings_heartbeat::Message::CopyCode(v),
-        Message::View(ViewMessage::OpenUrlExternal(url)) => crate::system_settings_heartbeat::Message::OpenUrl(url),
-        _ => unreachable!(),
-    })
-}
 fn help_scheduler<'a>(
     title: &'a str,
     body: std::borrow::Cow<'a, str>,
@@ -131,42 +113,6 @@ fn help_scheduler<'a>(
         Message::CopyCode(v) => crate::system_settings_scheduler::Message::CopyCode(v),
         _ => unreachable!(),
     })
-}
-mod heartbeat {
-    use super::*;
-    use crate::system_settings_heartbeat as domain;
-    use domain::{Message as Local, SettingsMessage as Event};
-    fn data(app: &Fixture) -> domain::ViewData<'_> {
-        domain::ViewData {
-            heartbeat_settings: &app.heartbeat_settings,
-            desktop_locale: app.desktop_locale,
-            app_theme: &app.app_theme,
-            last_copied_code_hash: None,
-            help_content: help_heartbeat,
-        }
-    }
-    fn map(event: Local) -> Message {
-        match event {
-            Local::None => Message::None,
-            Local::CopyCode(v) => Message::CopyCode(v),
-            Local::OpenUrl(url) => Message::View(ViewMessage::OpenUrlExternal(url)),
-            Local::Settings(event) => Message::Settings(match event {
-                Event::HeartbeatHelpOpen => SettingsMessage::HeartbeatHelpOpen,
-                Event::HeartbeatHelpClose => SettingsMessage::HeartbeatHelpClose,
-                Event::HeartbeatEnabledToggled(v) => SettingsMessage::HeartbeatEnabledToggled(v),
-                Event::HeartbeatIntervalChanged(v) => SettingsMessage::HeartbeatIntervalChanged(v),
-                Event::HeartbeatMessageChanged(v) => SettingsMessage::HeartbeatMessageChanged(v),
-                Event::HeartbeatTargetChanged(v) => SettingsMessage::HeartbeatTargetChanged(v),
-                Event::HeartbeatToChanged(v) => SettingsMessage::HeartbeatToChanged(v),
-            }),
-        }
-    }
-    pub fn view(app: &Fixture) -> Element<'_, Message> {
-        domain::view(&data(app)).map(map)
-    }
-    pub fn view_overlays<'a>(app: &'a Fixture, base: Element<'a, Message>) -> Element<'a, Message> {
-        domain::view_overlays(&data(app), base, map)
-    }
 }
 mod scheduler {
     use super::*;

@@ -41,7 +41,6 @@ agent-doctor = { path = "../libs/agent-doctor" }
 agent-integrations = { path = "../libs/agent-integrations" }
 agent-installation = { path = "../libs/agent-installation" }
 agent-health = { path = "../libs/agent-health" }
-agent-heartbeat = { path = "../libs/agent-heartbeat" }
 agent-daemon = { path = "../libs/agent-daemon" }
 agent-cron = { path = "../libs/agent-cron" }
 tool-cron = { path = "../libs/tool-cron" }
@@ -484,7 +483,7 @@ firecrawl = ["tool-web/firecrawl"]
 probe = ["dep:probe-rs"]
 memory-postgres = ["dep:memory-postgres", "agent-memory/memory-postgres"]
 memory-mariadb = ["dep:memory-mariadb", "agent-memory/memory-mariadb"]
-observability-otel = ["agent-observability/observability-otel", "agent-daemon/observability-otel"]
+observability-otel = ["agent-observability/observability-otel"]
 sandbox-bubblewrap = ["process-sandbox/sandbox-bubblewrap", "agent-security/sandbox-bubblewrap", "tool-shell/sandbox-bubblewrap"]
 sandbox-landlock = ["process-sandbox/sandbox-landlock", "agent-security/sandbox-landlock", "tool-shell/sandbox-landlock"]
 shell-ast = ["dep:tree-sitter", "dep:tree-sitter-bash", "agent-security/shell-ast", "tool-shell/shell-ast"]

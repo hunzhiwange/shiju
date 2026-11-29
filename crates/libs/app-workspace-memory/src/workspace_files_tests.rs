@@ -4,7 +4,7 @@ use std::{fs, io::Read, os::unix::fs::symlink};
 use vw_api_workspace_memory::WorkspaceFilename;
 
 #[test]
-fn files_roundtrip_whitelist_all_nine_preserve_unicode_and_empty() {
+fn files_roundtrip_whitelist_all_eight_preserve_unicode_and_empty() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("openclaw/workspace");
     let global = home.path().join("MEMORY.md");
@@ -16,7 +16,6 @@ fn files_roundtrip_whitelist_all_nine_preserve_unicode_and_empty() {
         WorkspaceFilename::Identity,
         WorkspaceFilename::Tools,
         WorkspaceFilename::Memory,
-        WorkspaceFilename::Heartbeat,
         WorkspaceFilename::Bootstrap,
         WorkspaceFilename::Boot,
     ] {
@@ -32,7 +31,7 @@ fn files_roundtrip_whitelist_all_nine_preserve_unicode_and_empty() {
         }
     }
     assert_eq!(fs::read_to_string(global).unwrap(), "全局记忆不变");
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 9);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 8);
 }
 
 #[test]

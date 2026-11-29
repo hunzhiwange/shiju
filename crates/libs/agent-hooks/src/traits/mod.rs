@@ -317,12 +317,6 @@ pub trait HookHandler: HookHandlerBounds {
     /// - `_content`：发送的消息内容
     async fn on_message_sent(&self, _channel: &str, _recipient: &str, _content: &str) {}
 
-    /// 心跳定时器触发
-    ///
-    /// 周期性调用此钩子，用于执行定期任务，如健康检查、
-    /// 统计上报、缓存清理等。
-    async fn on_heartbeat_tick(&self) {}
-
     // ============ 修改型钩子（按优先级顺序执行，可取消）============
 
     /// 模型解析前触发

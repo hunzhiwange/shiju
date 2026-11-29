@@ -28,7 +28,6 @@ fn make_workspace() -> TempDir {
     std::fs::write(tmp.path().join("USER.md"), "# User\nName: Test User").unwrap();
     std::fs::write(tmp.path().join("AGENTS.md"), "# Agents\nFollow instructions.").unwrap();
     std::fs::write(tmp.path().join("TOOLS.md"), "# Tools\nUse shell carefully.").unwrap();
-    std::fs::write(tmp.path().join("HEARTBEAT.md"), "# Heartbeat\nCheck status.").unwrap();
     std::fs::write(tmp.path().join("MEMORY.md"), "# Memory\nUser likes Rust.").unwrap();
     tmp
 }

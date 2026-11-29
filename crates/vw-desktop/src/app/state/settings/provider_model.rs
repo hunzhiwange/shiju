@@ -12,11 +12,6 @@ pub(crate) use desktop_settings_providers::app_init::state::EmbeddingRoutesSetti
 
 pub use desktop_settings_providers::state::ModelRoutesSettingsState;
 
-/// 心跳设置面板状态
-///
-/// 管理心跳功能的配置，包括定时消息发送设置。
-pub(crate) use desktop_settings_cron::app_init::state::HeartbeatSettingsState;
-
 pub(crate) use desktop_settings_cron::state::{
     CronSettingsState,
     CronSettingsTab,

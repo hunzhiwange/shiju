@@ -9,14 +9,13 @@ use iced::{
 };
 use vw_api_workspace_memory::*;
 
-pub(super) const FILES: [WorkspaceFilename; 9] = [
+pub(super) const FILES: [WorkspaceFilename; 8] = [
     WorkspaceFilename::Agents,
     WorkspaceFilename::Soul,
     WorkspaceFilename::User,
     WorkspaceFilename::Identity,
     WorkspaceFilename::Tools,
     WorkspaceFilename::Memory,
-    WorkspaceFilename::Heartbeat,
     WorkspaceFilename::Bootstrap,
     WorkspaceFilename::Boot,
 ];

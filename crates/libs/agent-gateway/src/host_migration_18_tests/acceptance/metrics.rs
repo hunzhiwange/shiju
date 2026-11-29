@@ -59,10 +59,12 @@ async fn metrics_endpoint_returns_hint_when_prometheus_is_disabled() {
 #[tokio::test]
 async fn metrics_endpoint_renders_prometheus_output() {
     let prom = Arc::new(observer_prometheus::PrometheusObserver::new());
-    // 先记录一个确定事件，避免测试依赖后台心跳的时间窗口。
     observer_types::Observer::record_event(
         prom.as_ref(),
-        &observer_types::ObserverEvent::HeartbeatTick,
+        &observer_types::ObserverEvent::ChannelMessage {
+            channel: "cli".into(),
+            direction: "inbound".into(),
+        },
     );
 
     let observer: Arc<dyn observer_types::Observer> = prom;
@@ -99,7 +101,7 @@ async fn metrics_endpoint_renders_prometheus_output() {
 
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let text = String::from_utf8(body.to_vec()).unwrap();
-    assert!(text.contains("vibewindow_heartbeat_ticks_total 1"));
+    assert!(text.contains(r#"vibewindow_channel_messages_total{channel="cli",direction="inbound"} 1"#));
 }
 
 #[tokio::test]

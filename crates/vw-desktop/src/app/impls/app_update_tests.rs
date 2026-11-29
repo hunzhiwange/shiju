@@ -51,7 +51,7 @@ fn startup_agent_config_reload_rehydrates_gateway_backed_settings() {
     app.agents_settings.project_path = Some("/workspace/project".to_string());
 
     let mut config = config_aggregate::Config::default();
-    config.heartbeat.interval_minutes = 91;
+    config.cron.max_run_history = 91;
     config.gateway.port = 19_321;
     config.memory.backend = "markdown".to_string();
     config.channels_config.cli = true;
@@ -60,7 +60,7 @@ fn startup_agent_config_reload_rehydrates_gateway_backed_settings() {
 
     let _ = app.update(Message::StartupAgentConfigLoaded(Ok(Box::new(config))));
 
-    assert_eq!(app.heartbeat_settings.interval_minutes, 91);
+    assert_eq!(app.cron_settings.max_run_history, 91);
     assert_eq!(app.gateway_settings.port, 19_321);
     assert_eq!(app.memory_settings.backend, "markdown");
     assert!(app.channels_settings.cli);

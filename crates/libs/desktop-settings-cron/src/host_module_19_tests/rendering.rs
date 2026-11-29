@@ -364,8 +364,6 @@ async fn ui_refresh_27_preserves_values_and_disabled_states() {
     app.cron_settings.add_draft.job_type = CronAddJobType::Shell;
     app.cron_settings.add_draft.editor_tab = CronEditorTab::Delivery;
     app.cron_settings.add_draft.delivery_enabled = true;
-    app.heartbeat_settings.enabled = false;
-    app.heartbeat_settings.target_input = "telegram".into();
     app.scheduler_settings.enabled = false;
     for (locale, width, theme, tag) in [
         (DesktopLocale::English, 640, Theme::Light, "en-640-light"),
@@ -390,39 +388,23 @@ async fn ui_refresh_27_preserves_values_and_disabled_states() {
             &format!("add-{tag}"),
             mouse::Cursor::Unavailable,
         );
-        for (view, key, name) in [
-            (heartbeat::view(&app), "开启周期心跳", "heartbeat"),
-            (scheduler::embedded_view(&app), "开启内置调度器", "scheduler"),
-        ] {
-            let size = Size::new(width, 660);
-            let mut ui = scene(frame(view), &mut renderer, size);
-            let positions = geometry(&mut ui, &renderer);
-            let bounds = positions.label(tr.__(key));
-            if name == "heartbeat" {
-                let label = positions.label(tr.__("目标通道"));
-                let field = positions.input("telegram");
-                assert_fits(field, size);
-                assert!((field.center_y() - label.center_y()).abs() < 0.5);
-            }
-            assert_fits(bounds, size);
-            let messages = click(&mut ui, &mut renderer, bounds.center());
-            assert!(matches!(
-                (name, messages.as_slice()),
-                ("heartbeat", [Message::Settings(SettingsMessage::HeartbeatEnabledToggled(true))])
-                    | (
-                        "scheduler",
-                        [Message::Settings(SettingsMessage::SchedulerEnabledToggled(true))]
-                    )
-            ));
-            capture(
-                &mut ui,
-                &mut renderer,
-                &theme,
-                size,
-                &format!("{name}-{tag}"),
-                mouse::Cursor::Unavailable,
-            );
-        }
+        let size = Size::new(width, 660);
+        let mut ui = scene(frame(scheduler::embedded_view(&app)), &mut renderer, size);
+        let bounds = geometry(&mut ui, &renderer).label(tr.__("开启内置调度器"));
+        assert_fits(bounds, size);
+        let messages = click(&mut ui, &mut renderer, bounds.center());
+        assert!(matches!(
+            messages.as_slice(),
+            [Message::Settings(SettingsMessage::SchedulerEnabledToggled(true))]
+        ));
+        capture(
+            &mut ui,
+            &mut renderer,
+            &theme,
+            size,
+            &format!("scheduler-{tag}"),
+            mouse::Cursor::Unavailable,
+        );
     }
 
     // A missing provider catalog leaves an empty picker inert.
@@ -442,7 +424,6 @@ async fn ui_refresh_27_preserves_values_and_disabled_states() {
     app.cron_settings.active_tab = CronSettingsTab::Config;
     app.cron_settings.enabled = false;
     app.cron_settings.max_run_history = 500;
-    app.heartbeat_settings.show_help_modal = true;
     app.scheduler_settings.show_help_modal = true;
     let tr = I18n::new(app.desktop_locale);
     let size = Size::new(640, 640);
@@ -469,18 +450,6 @@ async fn ui_refresh_27_preserves_values_and_disabled_states() {
         &Theme::Light,
         Size::new(640, 1080),
         "scheduler-help-en-640",
-        mouse::Cursor::Unavailable,
-    );
-    let size = Size::new(420, 500);
-    let mut ui =
-        scene(heartbeat::view_overlays(&app, frame(heartbeat::view(&app))), &mut renderer, size);
-    assert_fits(geometry(&mut ui, &renderer).label(tr.__("Heartbeat 配置帮助")), size);
-    capture(
-        &mut ui,
-        &mut renderer,
-        &Theme::Dark,
-        size,
-        "heartbeat-help-en-420",
         mouse::Cursor::Unavailable,
     );
 }
@@ -636,43 +605,9 @@ fn assert_schedule_help(
     let open = capture(ui, renderer, theme, size, &format!("{prefix}-open"), away);
     assert!(idle != open, "{entry}: {title} pinned help must render");
 
-    if entry == "heartbeat" && keys.0 == "间隔分钟" && app.desktop_locale == DesktopLocale::English
-    {
-        assert_interval_help_actions(
-            ui,
-            renderer,
-            Point::new(icon.x + 29.0, icon.y + 5.0),
-            size,
-            explanation,
-        );
-    }
-
     assert!(key_at(ui, renderer, Named::Escape).is_empty(), "{entry}: Escape closed the parent");
     let closed = capture(ui, renderer, theme, size, &format!("{prefix}-closed"), away);
     assert!(idle == closed, "{entry}: {title} Escape must restore the initial frame");
-}
-
-fn assert_interval_help_actions(
-    ui: &mut Ui<'_>,
-    renderer: &mut Renderer,
-    body: Point,
-    size: Size<u32>,
-    explanation: &str,
-) {
-    let search = format!("https://www.google.com/search?q={}", urlencoding::encode(explanation));
-    for index in [0, 3] {
-        let messages = help_menu_action(ui, renderer, body, size, index);
-        assert!(
-            match (index, messages.as_slice()) {
-                (0, [Message::CopyCode(value)]) => value == explanation,
-                (3, [Message::View(ViewMessage::OpenUrlExternal(url))]) => {
-                    url == &search
-                }
-                _ => false,
-            },
-            "unexpected contextual help action: {messages:?}"
-        );
-    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -751,64 +686,6 @@ async fn help_rollout_15_renders_contextual_help() {
                 );
             }
         }
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn help_rollout_15_heartbeat_preserves_status_and_actions() {
-    if !isolated("help_rollout_15_heartbeat_preserves_status_and_actions") {
-        return;
-    }
-    let mut renderer = renderer().await;
-    let mut app = fixture();
-    let error = "fixture heartbeat validation failed";
-    app.heartbeat_settings.enabled = false;
-    app.heartbeat_settings.interval_minutes = 37;
-    app.heartbeat_settings.save_error = Some(error.into());
-    app.heartbeat_settings.to_input = "fixture-recipient".into();
-    for (locale, theme) in [
-        (DesktopLocale::SimplifiedChinese, Theme::Light),
-        (DesktopLocale::English, Theme::Dark),
-        (DesktopLocale::TraditionalChinese, Theme::Dark),
-    ] {
-        app.desktop_locale = locale;
-        app.app_theme = theme;
-        let tr = I18n::new(locale);
-        let size = Size::new(480, 860);
-        let mut ui = scene(frame(heartbeat::view(&app)), &mut renderer, size);
-        let positions = geometry(&mut ui, &renderer);
-        let interval =
-            desktop_i18n::__!(tr, "%u 分钟", app.heartbeat_settings.interval_minutes).unwrap();
-        assert_fits(positions.label(&interval), size);
-        // Save failures are shown by the host toast rather than an inline form label.
-        let toast = desktop_ui_controls::toast::Toast {
-            id: 1,
-            kind: desktop_ui_controls::toast::ToastKind::Error,
-            message: app.heartbeat_settings.save_error.clone().unwrap(),
-            localized_message: None,
-        };
-        let mut feedback = scene(
-            desktop_ui_controls::toast::view(Some(&toast), locale, None),
-            &mut renderer,
-            size,
-        );
-        assert_fits(geometry(&mut feedback, &renderer).label(&format!("{} · {error}", tr.__("操作失败"))), size);
-        capture(&mut feedback, &mut renderer, &app.app_theme, size, "heartbeat-error-toast", mouse::Cursor::Unavailable);
-        drop(feedback);
-        assert_fits(positions.input("fixture-recipient"), size);
-        assert_schedule_help(
-            &app,
-            &mut ui,
-            &mut renderer,
-            size,
-            "heartbeat",
-            ("间隔分钟", "周期性触发心跳的时间间隔。"),
-        );
-        assert!(matches!(
-            click(&mut ui, &mut renderer, positions.label(tr.__("开启周期心跳")).center())
-                .as_slice(),
-            [Message::Settings(SettingsMessage::HeartbeatEnabledToggled(true))]
-        ));
     }
 }
 

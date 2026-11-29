@@ -47,7 +47,6 @@ fn log_observer_name() {
 ///    - `ChannelMessage`：记录消息方向（入站/出站）
 ///
 /// 5. **系统事件**
-///    - `HeartbeatTick`：健康检查心跳
 ///    - `Error`：组件错误报告
 ///
 /// # 边界测试
@@ -121,9 +120,6 @@ fn log_observer_all_events_no_panic() {
         channel: "telegram".into(),
         direction: "outbound".into(),
     });
-
-    // 测试心跳事件
-    obs.record_event(&ObserverEvent::HeartbeatTick);
 
     // 测试错误事件
     obs.record_event(&ObserverEvent::Error {

@@ -1,7 +1,7 @@
 //! 守护进程管理模块
 //!
 //! 本模块提供 VibeWindow 代理的守护进程运行时管理功能，负责：
-//! - 启动和监督各个子系统组件（网关、通道、心跳、调度器）
+//! - 启动和监督各个子系统组件（网关、通道和调度器）
 //! - 处理优雅关闭和信号管理
 //! - 维护守护进程状态文件
 //! - 组件故障时的自动重启和退避策略
@@ -11,7 +11,6 @@
 //! 守护进程采用监督者模式运行多个组件：
 //! - **网关（Gateway）**: HTTP/WebSocket API 服务
 //! - **通道（Channels）**: 实时通信通道（Telegram、Discord、Slack 等）
-//! - **心跳（Heartbeat）**: 定期执行代理任务并报告状态
 //! - **调度器（Scheduler）**: 基于 cron 的任务调度
 //!
 //! # 关闭流程
@@ -41,8 +40,6 @@ pub trait DaemonHost: Send + Sync {
     async fn run_gateway(&self, host: &str, port: u16, config: Config, shutdown: CancellationToken) -> Result<()>;
     async fn start_channels(&self, config: Config) -> Result<()>;
     async fn run_scheduler(&self, config: Config) -> Result<()>;
-    async fn run_agent(&self, config: Config, message: Option<String>, provider: Option<String>, model: Option<String>, temperature: f64) -> Result<String>;
-    async fn deliver_announcement(&self, config: &Config, channel: &str, target: &str, announcement: &str) -> Result<()>;
 }
 
 /// 状态文件刷新间隔（秒）
@@ -149,9 +146,9 @@ pub async fn wait_for_shutdown_signal() -> Result<ShutdownSignal> {
 /// 启动守护进程主运行循环
 ///
 /// 这是守护进程的主入口点，负责：
-/// 1. 初始化健康状态和心跳文件
+/// 1. 初始化健康状态
 /// 2. 启动状态写入器
-/// 3. 启动并监督各个组件（网关、通道、心跳、调度器）
+/// 3. 启动并监督各个组件（网关、通道和调度器）
 /// 4. 等待关闭信号
 /// 5. 优雅关闭所有组件
 ///
@@ -172,12 +169,6 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
 
     // 标记守护进程组件为健康状态
     agent_health::mark_component_ok("daemon");
-
-    // 如果启用了心跳功能，确保心跳文件存在
-    if config.heartbeat.enabled {
-        let _ = agent_heartbeat::engine::HeartbeatEngine::ensure_heartbeat_file(&config.workspace_dir)
-        .await;
-    }
 
     // 收集所有组件的任务句柄
     let mut handles: Vec<JoinHandle<()>> = vec![spawn_state_writer(config.clone())];
@@ -238,22 +229,6 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
         }
     }));
 
-    // 启动心跳组件监督器（如果启用了心跳功能）
-    if config.heartbeat.enabled {
-        let heartbeat_cfg = config.clone();
-        let heartbeat_services = services.clone();
-        handles.push(spawn_component_supervisor(
-            "heartbeat",
-            initial_backoff,
-            max_backoff,
-            move || {
-                let cfg = heartbeat_cfg.clone();
-                let services = heartbeat_services.clone();
-                async move { Box::pin(run_heartbeat_worker(cfg, services)).await }
-            },
-        ));
-    }
-
     // 启动调度器组件监督器（如果启用了 cron）
     if config.cron.enabled {
         let scheduler_cfg = config.clone();
@@ -281,7 +256,7 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
     } else {
         println!("   Gateway:  http://{host}:{port}");
     }
-    println!("   Components: gateway, channels, heartbeat, scheduler");
+    println!("   Components: gateway, channels, scheduler");
     println!("   {}", shutdown_hint());
 
     // 等待关闭信号
@@ -560,213 +535,6 @@ fn is_non_retryable_component_error(name: &str, error: &anyhow::Error) -> bool {
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|io_error| io_error.kind() == ErrorKind::AddrInUse)
         })
-}
-
-/// 运行心跳工作器
-///
-/// 定期执行心跳任务，收集代理的任务列表并运行代理处理这些任务。
-/// 任务执行结果可以通过配置的通道（Telegram、Discord、Slack 等）发送。
-///
-/// # 参数
-///
-/// - `config`: 代理配置对象
-///
-/// # 返回值
-///
-/// 成功时循环运行直到被外部中止，失败时返回错误
-///
-/// # 工作流程
-///
-/// 1. 创建观察者引擎用于心跳任务收集
-/// 2. 定期触发（间隔由配置决定，至少 5 分钟）
-/// 3. 收集心跳任务文件中的任务
-/// 4. 对每个任务调用代理执行
-/// 5. 将执行结果通过配置的通道发送
-async fn run_heartbeat_worker(config: Config, services: std::sync::Arc<dyn DaemonHost>) -> Result<()> {
-    let observer = std::sync::Arc::from(agent_observability::create_observer(&config.observability));
-    let engine = agent_heartbeat::engine::HeartbeatEngine::new(
-        config.heartbeat.clone(), config.workspace_dir.clone(), observer,
-    );
-
-    // 获取心跳投递目标配置
-    let delivery = heartbeat_delivery_target(&config)?;
-
-    // 设置心跳间隔（至少 5 分钟）
-    let interval_mins = config.heartbeat.interval_minutes.max(5);
-    let mut interval = tokio::time::interval(Duration::from_secs(u64::from(interval_mins) * 60));
-
-    loop {
-        interval.tick().await;
-
-        // 收集心跳任务文件中的任务
-        let file_tasks = engine.collect_tasks().await?;
-        let tasks = heartbeat_tasks_for_tick(file_tasks, config.heartbeat.message.as_deref());
-        if tasks.is_empty() {
-            continue;
-        }
-
-        // 执行每个任务
-        for task in tasks {
-            let prompt = format!("[Heartbeat Task] {task}");
-            let temp = config.default_temperature;
-            match services.run_agent(config.clone(), Some(prompt), None, None, temp)
-                .await
-            {
-                Ok(output) => {
-                    // 任务执行成功
-                    agent_health::mark_component_ok("heartbeat");
-                    let announcement = if output.trim().is_empty() {
-                        "heartbeat task executed".to_string()
-                    } else {
-                        output
-                    };
-
-                    // 如果配置了投递目标，发送执行结果
-                    if let Some((channel, target)) = &delivery
-                        && let Err(e) = services.deliver_announcement(
-                            &config,
-                            channel,
-                            target,
-                            &announcement,
-                        )
-                        .await
-                        {
-                            agent_health::mark_component_error(
-                                "heartbeat",
-                                format!("delivery failed: {e}"),
-                            );
-                            tracing::warn!("Heartbeat delivery failed: {e}");
-                        }
-                }
-                Err(e) => {
-                    // 任务执行失败
-                    agent_health::mark_component_error("heartbeat", e.to_string());
-                    tracing::warn!("Heartbeat task failed: {e}");
-                }
-            }
-        }
-    }
-}
-
-/// 为当前心跳周期准备任务列表
-///
-/// 从文件任务列表或配置的回退消息中生成要执行的任务。
-/// 优先使用文件中的任务，如果文件为空则使用配置的消息。
-///
-/// # 参数
-///
-/// - `file_tasks`: 从心跳任务文件中收集的任务列表
-/// - `fallback_message`: 配置中的回退消息（当文件任务为空时使用）
-///
-/// # 返回值
-///
-/// 返回要执行的任务列表，可能为空
-fn heartbeat_tasks_for_tick(
-    file_tasks: Vec<String>,
-    fallback_message: Option<&str>,
-) -> Vec<String> {
-    // 优先使用文件中的任务
-    if !file_tasks.is_empty() {
-        return file_tasks;
-    }
-
-    // 文件为空时使用回退消息
-    fallback_message
-        .map(str::trim)
-        .filter(|message| !message.is_empty())
-        .map(|message| vec![message.to_string()])
-        .unwrap_or_default()
-}
-
-/// 获取心跳投递目标配置
-///
-/// 从配置中提取心跳结果的投递目标（通道和接收者），
-/// 并验证配置的完整性和有效性。
-///
-/// # 参数
-///
-/// - `config`: 代理配置对象
-///
-/// # 返回值
-///
-/// 成功时返回 `Some((channel, target))` 元组，如果未配置则返回 `None`
-///
-/// # 错误
-///
-/// - 仅配置了通道或接收者中的一个（必须同时配置或都不配置）
-/// - 配置的通道在 `channels_config` 中未启用
-/// - 配置了不支持的通道类型
-fn heartbeat_delivery_target(config: &Config) -> Result<Option<(String, String)>> {
-    // 提取并清理配置值
-    let channel =
-        config.heartbeat.target.as_deref().map(str::trim).filter(|value| !value.is_empty());
-    let target = config.heartbeat.to.as_deref().map(str::trim).filter(|value| !value.is_empty());
-
-    match (channel, target) {
-        (None, None) => Ok(None),
-        (Some(_), None) => anyhow::bail!("heartbeat.to is required when heartbeat.target is set"),
-        (None, Some(_)) => anyhow::bail!("heartbeat.target is required when heartbeat.to is set"),
-        (Some(channel), Some(target)) => {
-            // 验证通道配置是否有效
-            validate_heartbeat_channel_config(config, channel)?;
-            Ok(Some((channel.to_string(), target.to_string())))
-        }
-    }
-}
-
-/// 验证心跳通道配置
-///
-/// 检查配置的心跳通道在 `channels_config` 中是否已正确配置。
-///
-/// # 参数
-///
-/// - `config`: 代理配置对象
-/// - `channel`: 通道名称（如 "telegram"、"discord" 等）
-///
-/// # 返回值
-///
-/// 验证通过时返回 `Ok(())`，否则返回错误
-///
-/// # 支持的通道
-///
-/// - telegram
-/// - discord
-/// - slack
-/// - mattermost
-fn validate_heartbeat_channel_config(config: &Config, channel: &str) -> Result<()> {
-    match channel.to_ascii_lowercase().as_str() {
-        "telegram" => {
-            if config.channels_config.telegram.is_none() {
-                anyhow::bail!(
-                    "heartbeat.target is set to telegram but channels_config.telegram is not configured"
-                );
-            }
-        }
-        "discord" => {
-            if config.channels_config.discord.is_none() {
-                anyhow::bail!(
-                    "heartbeat.target is set to discord but channels_config.discord is not configured"
-                );
-            }
-        }
-        "slack" => {
-            if config.channels_config.slack.is_none() {
-                anyhow::bail!(
-                    "heartbeat.target is set to slack but channels_config.slack is not configured"
-                );
-            }
-        }
-        "mattermost" => {
-            if config.channels_config.mattermost.is_none() {
-                anyhow::bail!(
-                    "heartbeat.target is set to mattermost but channels_config.mattermost is not configured"
-                );
-            }
-        }
-        other => anyhow::bail!("unsupported heartbeat.target channel: {other}"),
-    }
-
-    Ok(())
 }
 
 /// 检查是否配置了需要监督的实时通道

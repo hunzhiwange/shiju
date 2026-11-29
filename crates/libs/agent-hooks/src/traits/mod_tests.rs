@@ -111,7 +111,6 @@ async fn default_void_hooks_accept_boundary_inputs_without_effects() {
     hook.on_llm_output(&response).await;
     hook.on_after_tool_call("", &result, Duration::ZERO).await;
     hook.on_message_sent("", "", "").await;
-    hook.on_heartbeat_tick().await;
 
     assert_eq!(hook.name(), "default");
 }

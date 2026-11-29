@@ -92,7 +92,6 @@ impl Observer for LogObserver {
     /// | `ToolCall` | `tool.call` | `tool`, `duration_ms`, `success` |
     /// | `TurnComplete` | `turn.complete` | (无) |
     /// | `ChannelMessage` | `channel.message` | `channel`, `direction` |
-    /// | `HeartbeatTick` | `heartbeat.tick` | (无) |
     /// | `Error` | `error` | `component`, `error` |
     /// | `LlmRequest` | `llm.request` | `provider`, `model`, `messages_count` |
     /// | `LlmResponse` | `llm.response` | `provider`, `model`, `duration_ms`, `success`, `error`, `input_tokens`, `output_tokens` |
@@ -124,10 +123,6 @@ impl Observer for LogObserver {
             // 通道消息事件：记录消息来源通道和方向（入站/出站）
             ObserverEvent::ChannelMessage { channel, direction } => {
                 info!(channel = %channel, direction = %direction, "channel.message");
-            }
-            // 心跳事件：用于存活检测和健康监控
-            ObserverEvent::HeartbeatTick => {
-                info!("heartbeat.tick");
             }
             // 错误事件：记录发生错误的组件和错误消息
             ObserverEvent::Error { component, message } => {

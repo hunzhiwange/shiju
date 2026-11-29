@@ -249,10 +249,10 @@ Examples:
         host: Option<String>,
     },
 
-    /// 启动长时间运行的自主运行时（网关 + 通道 + 心跳 + 调度器）
+    /// 启动长时间运行的自主运行时（网关 + 通道 + 调度器）
     ///
     /// 启动完整的 VibeWindow 运行时：网关服务器、所有已配置的通道
-    /// （Telegram、Discord、Slack 等）、心跳监控和 cron 调度器。
+    /// （Telegram、Discord、Slack 等）和 cron 调度器。
     /// 这是在生产环境中或将 VibeWindow 作为常驻助手运行的推荐方式。
     ///
     /// 使用 'shiju service install' 可将守护进程注册为操作系统
@@ -269,7 +269,7 @@ Examples:
 Start the long-running autonomous daemon.
 
 Launches the full VibeWindow runtime: gateway server, all configured \
-channels (Telegram, Discord, Slack, etc.), heartbeat monitor, and \
+channels (Telegram, Discord, Slack, etc.) and \
 the cron scheduler. This is the recommended way to run VibeWindow in \
 production or as an always-on assistant.
 

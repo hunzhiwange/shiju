@@ -11,7 +11,7 @@ fn test_module_is_wired() {
 }
 
 #[test]
-fn route_classification_and_heartbeat_defaults_are_ready_to_edit() {
+fn route_classification_defaults_are_ready_to_edit() {
     let route = ModelRoute::default();
     assert!(route.pattern.is_empty());
     assert!(route.provider.is_empty());

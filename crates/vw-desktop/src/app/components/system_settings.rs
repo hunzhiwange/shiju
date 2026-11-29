@@ -95,7 +95,6 @@ pub(super) fn active_tab_help_modal_open(app: &App, active_tab: SystemTab) -> bo
         help_tab,
     ) || match active_tab {
         SystemTab::Agents => match app.agents_settings.active_config_tab {
-            crate::app::state::AgentConfigTab::Heartbeat => app.heartbeat_settings.show_help_modal,
             crate::app::state::AgentConfigTab::Reliability => {
                 app.reliability_settings.show_help_modal
             }
@@ -131,9 +130,6 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         SystemTab::Agents => match app.agents_settings.active_config_tab {
             crate::app::state::AgentConfigTab::Runtime => {
                 app.runtime_settings.save_error.as_deref()
-            }
-            crate::app::state::AgentConfigTab::Heartbeat => {
-                app.heartbeat_settings.save_error.as_deref()
             }
             crate::app::state::AgentConfigTab::Reliability => {
                 app.reliability_settings.save_error.as_deref()
@@ -379,9 +375,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     if app.navigation_panels.system_settings_tab == SystemTab::Agents {
         dialog = match app.agents_settings.active_config_tab {
-            crate::app::state::AgentConfigTab::Heartbeat => {
-                crate::app::components::system_settings_heartbeat::view_overlays(app, dialog)
-            }
             crate::app::state::AgentConfigTab::Reliability => {
                 crate::app::components::system_settings_reliability::view_overlays(app, dialog)
             }

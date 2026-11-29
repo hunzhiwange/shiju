@@ -73,7 +73,7 @@ fn model_detail_and_model_settings_defaults_are_stable() {
 mod behavior_1 {
 use crate::app_init::state::*;
 #[test]
-fn route_classification_and_heartbeat_defaults_are_ready_to_edit_0() {
+fn route_classification_defaults_are_ready_to_edit_0() {
     let embedding = EmbeddingRouteDraft::default();
     assert!(embedding.pattern.is_empty());
     assert!(embedding.provider.is_empty());

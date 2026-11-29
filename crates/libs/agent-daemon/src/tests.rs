@@ -6,8 +6,6 @@
 //! - 优雅关闭机制
 //! - 组件监督器
 //! - 受监督通道检测
-//! - 心跳任务调度
-//! - 心跳投递目标验证
 
 use super::*;
 
@@ -16,8 +14,7 @@ mod cases {
     use super::*;
 
     use agent_config::schema::{
-        DiscordConfig, FeishuConfig, FeishuInstanceConfig, LarkConfig, LarkReceiveMode,
-        MattermostConfig, SlackConfig, WebhookConfig,
+        FeishuConfig, FeishuInstanceConfig, LarkConfig, LarkReceiveMode, WebhookConfig,
     };
     use tempfile::TempDir;
     use config_channel_services::{WeChatConfig, WeComConfig};
@@ -395,212 +392,6 @@ mod cases {
         assert!(has_supervised_channels(&config));
     }
 
-    /// 测试心跳任务应优先使用文件任务
-    ///
-    /// 验证 `heartbeat_tasks_for_tick` 函数在文件任务可用时
-    /// 使用文件任务，而不是配置中的回退消息
-    #[test]
-    fn heartbeat_tasks_use_file_tasks_when_available() {
-        // 文件任务列表非空，应使用文件任务
-        let tasks =
-            heartbeat_tasks_for_tick(vec!["From file".to_string()], Some("Fallback from config"));
-        assert_eq!(tasks, vec!["From file".to_string()]);
-    }
-
-    /// 测试心跳任务应回退到配置消息
-    ///
-    /// 验证 `heartbeat_tasks_for_tick` 函数在文件任务为空时
-    /// 使用配置中的回退消息，并自动去除空白
-    #[test]
-    fn heartbeat_tasks_fall_back_to_config_message() {
-        // 文件任务为空，应使用配置消息（去除前后空白）
-        let tasks = heartbeat_tasks_for_tick(vec![], Some("  check london time  "));
-        assert_eq!(tasks, vec!["check london time".to_string()]);
-    }
-
-    /// 测试心跳任务应忽略空白回退消息
-    ///
-    /// 验证 `heartbeat_tasks_for_tick` 函数在文件任务为空且
-    /// 配置回退消息仅含空白时，返回空列表
-    #[test]
-    fn heartbeat_tasks_ignore_empty_fallback_message() {
-        // 文件任务为空，配置消息仅含空白，应返回空列表
-        let tasks = heartbeat_tasks_for_tick(vec![], Some("   "));
-        assert!(tasks.is_empty());
-    }
-
-    #[test]
-    fn heartbeat_tasks_are_empty_without_file_tasks_or_fallback() {
-        let tasks = heartbeat_tasks_for_tick(Vec::new(), None);
-
-        assert!(tasks.is_empty());
-    }
-
-    /// 测试心跳投递目标在未配置时应返回 None
-    ///
-    /// 验证默认配置下 `heartbeat_delivery_target` 返回 `Ok(None)`
-    #[test]
-    fn heartbeat_delivery_target_none_when_unset() {
-        let config = Config::default();
-        let target = heartbeat_delivery_target(&config).unwrap();
-        assert!(target.is_none());
-    }
-
-    #[test]
-    fn heartbeat_delivery_target_treats_whitespace_fields_as_unset() {
-        let mut config = Config::default();
-        config.heartbeat.target = Some("   ".into());
-        config.heartbeat.to = Some("\t".into());
-
-        assert!(heartbeat_delivery_target(&config).unwrap().is_none());
-
-        config.heartbeat.to = Some("recipient".into());
-        let err = heartbeat_delivery_target(&config).unwrap_err();
-        assert!(err.to_string().contains("heartbeat.target is required"));
-
-        config.heartbeat.target = Some("telegram".into());
-        config.heartbeat.to = Some("\n".into());
-        let err = heartbeat_delivery_target(&config).unwrap_err();
-        assert!(err.to_string().contains("heartbeat.to is required"));
-    }
-
-    /// 测试心跳投递目标在缺少 to 字段时应报错
-    ///
-    /// 验证仅配置 target 而不配置 to 时，
-    /// `heartbeat_delivery_target` 返回包含明确错误提示的错误
-    #[test]
-    fn heartbeat_delivery_target_requires_to_field() {
-        let mut config = Config::default();
-        // 仅设置 target，不设置 to
-        config.heartbeat.target = Some("telegram".into());
-        let err = heartbeat_delivery_target(&config).unwrap_err();
-        assert!(err.to_string().contains("heartbeat.to is required when heartbeat.target is set"));
-    }
-
-    /// 测试心跳投递目标在缺少 target 字段时应报错
-    ///
-    /// 验证仅配置 to 而不配置 target 时，
-    /// `heartbeat_delivery_target` 返回包含明确错误提示的错误
-    #[test]
-    fn heartbeat_delivery_target_requires_target_field() {
-        let mut config = Config::default();
-        // 仅设置 to，不设置 target
-        config.heartbeat.to = Some("123456".into());
-        let err = heartbeat_delivery_target(&config).unwrap_err();
-        assert!(err.to_string().contains("heartbeat.target is required when heartbeat.to is set"));
-    }
-
-    /// 测试心跳投递目标应拒绝不支持的通道
-    ///
-    /// 验证配置不支持的通道类型（如 email）时，
-    /// `heartbeat_delivery_target` 返回包含明确错误提示的错误
-    #[test]
-    fn heartbeat_delivery_target_rejects_unsupported_channel() {
-        let mut config = Config::default();
-        // 设置不支持的通道类型
-        config.heartbeat.target = Some("email".into());
-        config.heartbeat.to = Some("ops@example.com".into());
-        let err = heartbeat_delivery_target(&config).unwrap_err();
-        assert!(err.to_string().contains("unsupported heartbeat.target channel"));
-    }
-
-    /// 测试心跳投递目标应要求通道配置
-    ///
-    /// 验证设置 heartbeat.target 为 telegram 但未配置
-    /// channels_config.telegram 时，返回包含明确错误提示的错误
-    #[test]
-    fn heartbeat_delivery_target_requires_channel_configuration() {
-        let mut config = Config::default();
-        // 设置 target 为 telegram，但未配置 telegram 通道
-        config.heartbeat.target = Some("telegram".into());
-        config.heartbeat.to = Some("123456".into());
-        let err = heartbeat_delivery_target(&config).unwrap_err();
-        assert!(err.to_string().contains("channels_config.telegram is not configured"));
-    }
-
-    #[test]
-    fn heartbeat_delivery_target_requires_each_supported_channel_configuration() {
-        for (channel, expected_field) in [
-            ("discord", "channels_config.discord"),
-            ("slack", "channels_config.slack"),
-            ("mattermost", "channels_config.mattermost"),
-        ] {
-            let mut config = Config::default();
-            config.heartbeat.target = Some(channel.into());
-            config.heartbeat.to = Some("recipient".into());
-
-            let err = heartbeat_delivery_target(&config).unwrap_err();
-            assert!(
-                err.to_string().contains(expected_field),
-                "{channel} should require {expected_field}"
-            );
-        }
-    }
-
-    /// 测试心跳投递目标应接受有效的 Telegram 配置
-    ///
-    /// 验证正确配置 target、to 和对应通道配置时，
-    /// `heartbeat_delivery_target` 返回正确的投递目标元组
-    #[test]
-    fn heartbeat_delivery_target_accepts_telegram_configuration() {
-        let mut config = Config::default();
-        // 完整配置：target、to 和 telegram 通道配置
-        config.heartbeat.target = Some("telegram".into());
-        config.heartbeat.to = Some("123456".into());
-        config.channels_config.telegram = Some(config_channel_types::TelegramConfig {
-            bot_token: "bot-token".into(),
-            allowed_users: vec![],
-            stream_mode: Default::default(),
-            draft_update_interval_ms: 1000,
-            interrupt_on_new_message: false,
-            mention_only: false,
-            group_reply: None,
-            base_url: None,
-        });
-
-        let target = heartbeat_delivery_target(&config).unwrap();
-        // 应返回 (通道名, 目标ID) 元组
-        assert_eq!(target, Some(("telegram".to_string(), "123456".to_string())));
-    }
-
-    #[test]
-    fn heartbeat_delivery_target_accepts_other_supported_channels() {
-        let mut config = Config::default();
-        config.heartbeat.to = Some("recipient".into());
-        config.channels_config.discord = Some(DiscordConfig {
-            bot_token: "bot-token".into(),
-            guild_id: None,
-            allowed_users: Vec::new(),
-            listen_to_bots: false,
-            mention_only: false,
-            group_reply: None,
-        });
-        config.channels_config.slack = Some(SlackConfig {
-            bot_token: "bot-token".into(),
-            app_token: None,
-            channel_id: None,
-            allowed_users: Vec::new(),
-            group_reply: None,
-        });
-        config.channels_config.mattermost = Some(MattermostConfig {
-            url: "https://mattermost.example.test".into(),
-            bot_token: "bot-token".into(),
-            channel_id: None,
-            allowed_users: Vec::new(),
-            thread_replies: None,
-            mention_only: None,
-            group_reply: None,
-        });
-
-        for channel in ["discord", "slack", "mattermost"] {
-            config.heartbeat.target = Some(channel.into());
-            assert_eq!(
-                heartbeat_delivery_target(&config).unwrap(),
-                Some((channel.to_string(), "recipient".to_string()))
-            );
-        }
-    }
-
     #[test]
     fn state_file_path_uses_current_directory_when_config_has_no_parent() {
         let config = Config {
@@ -704,23 +495,4 @@ mod cases {
         assert_eq!(json["components"]["daemon-test-state-writer"]["status"], "ok");
     }
 
-    #[test]
-    fn heartbeat_delivery_target_trims_channel_and_target() {
-        let mut config = Config::default();
-        config.heartbeat.target = Some(" telegram ".into());
-        config.heartbeat.to = Some(" 123456 ".into());
-        config.channels_config.telegram = Some(config_channel_types::TelegramConfig {
-            bot_token: "bot-token".into(),
-            allowed_users: vec![],
-            stream_mode: Default::default(),
-            draft_update_interval_ms: 1000,
-            interrupt_on_new_message: false,
-            mention_only: false,
-            group_reply: None,
-            base_url: None,
-        });
-
-        let target = heartbeat_delivery_target(&config).unwrap();
-        assert_eq!(target, Some(("telegram".to_string(), "123456".to_string())));
-    }
 }

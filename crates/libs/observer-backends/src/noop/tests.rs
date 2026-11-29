@@ -31,7 +31,6 @@ fn noop_name() {
 ///
 /// # 测试场景
 ///
-/// - `HeartbeatTick`: 心跳事件
 /// - `AgentStart`: 代理启动事件（包含 provider 和 model 信息）
 /// - `AgentEnd`: 代理结束事件（测试完整字段和部分字段为 None 的情况）
 /// - `ToolCall`: 工具调用事件（包含执行时长和成功状态）
@@ -41,8 +40,6 @@ fn noop_name() {
 fn noop_record_event_does_not_panic() {
     let obs = NoopObserver;
 
-    // 测试心跳事件
-    obs.record_event(&ObserverEvent::HeartbeatTick);
 
     // 测试代理启动事件
     obs.record_event(&ObserverEvent::AgentStart { provider: "test".into(), model: "test".into() });

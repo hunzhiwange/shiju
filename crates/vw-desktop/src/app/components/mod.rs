@@ -252,11 +252,6 @@ pub mod system_settings_gateway;
 /// 配置桌面客户端连接哪个网关，以及访问认证参数。
 pub mod system_settings_gateway_client;
 
-/// 系统设置：心跳监控
-///
-/// 配置代理健康检查、心跳间隔、故障检测等。
-pub mod system_settings_heartbeat;
-
 /// 系统设置：钩子配置
 ///
 /// 配置运行时 hooks 总开关和内置钩子行为。

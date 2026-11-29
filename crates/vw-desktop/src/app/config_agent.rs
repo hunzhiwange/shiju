@@ -2,7 +2,7 @@
 use crate::app::Message;
 use config_observability::ObservabilityConfig;
 use config_hooks::HooksConfig;
-use config_automation::{CronConfig, HeartbeatConfig, SchedulerConfig};
+use config_automation::{CronConfig, SchedulerConfig};
 use config_reliability::ReliabilityConfig;
 use config_runtime::RuntimeConfig;
 use iced::Task;
@@ -65,7 +65,6 @@ pub fn patch_agent_config_result(path: &[&str], value: serde_json::Value) -> Res
 pub fn update_gateway_config_result(update: impl FnOnce(&mut GatewayConfig)) -> Result<(), String> { access().update_gateway_config_result(update) }
 pub async fn remove_global_provider_via_gateway(provider_id: &str) -> Result<(), String> { access().remove_global_provider_via_gateway(provider_id).await }
 pub fn load_gateway_config() -> GatewayConfig { access().load_gateway_config() }
-pub fn load_heartbeat_config() -> HeartbeatConfig { access().load_heartbeat_config() }
 pub fn load_cron_config() -> CronConfig { access().load_cron_config() }
 pub fn load_scheduler_config() -> SchedulerConfig { access().load_scheduler_config() }
 pub fn load_reliability_config() -> ReliabilityConfig { access().load_reliability_config() }
@@ -141,14 +140,6 @@ pub fn update_delegate_agents_config_result(
 ) -> Result<(), String> { access().update_delegate_agents_config_result(_update) }
 #[cfg(target_arch = "wasm32")]
 pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main_agent_overrides_from_delegate_agents() }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_heartbeat_config_result(update: impl FnOnce(&mut HeartbeatConfig)) -> Result<(), String> { access().update_heartbeat_config_result(update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_heartbeat_config(update: impl FnOnce(&mut HeartbeatConfig)) { access().update_heartbeat_config(update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_heartbeat_config_result(_update: impl FnOnce(&mut HeartbeatConfig)) -> Result<(), String> { access().update_heartbeat_config_result(_update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_heartbeat_config(_update: impl FnOnce(&mut HeartbeatConfig)) { access().update_heartbeat_config(_update) }
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_cron_config_result(update: impl FnOnce(&mut CronConfig)) -> Result<(), String> { access().update_cron_config_result(update) }
             #[cfg(not(target_arch = "wasm32"))]
@@ -317,7 +308,6 @@ pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main
             pub fn update_autonomy_config_result(_update: impl FnOnce(&mut AutonomyConfig)) -> Result<(), String> { access().update_autonomy_config_result(_update) }
             #[cfg(target_arch = "wasm32")]
             pub fn update_autonomy_config(_update: impl FnOnce(&mut AutonomyConfig)) { access().update_autonomy_config(_update) }
-pub async fn update_heartbeat_config_result_async(update: impl FnOnce(&mut HeartbeatConfig)) -> Result<(), String> { access().update_heartbeat_config_result_async(update).await }
 pub async fn update_cron_config_result_async(update: impl FnOnce(&mut CronConfig)) -> Result<(), String> { access().update_cron_config_result_async(update).await }
 pub async fn update_scheduler_config_result_async(update: impl FnOnce(&mut SchedulerConfig)) -> Result<(), String> { access().update_scheduler_config_result_async(update).await }
 pub async fn update_reliability_config_result_async(update: impl FnOnce(&mut ReliabilityConfig)) -> Result<(), String> { access().update_reliability_config_result_async(update).await }
@@ -339,7 +329,6 @@ pub async fn update_model_routes_config_result_async(update: impl FnOnce(&mut Ve
 pub async fn update_embedding_routes_config_result_async(update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) -> Result<(), String> { access().update_embedding_routes_config_result_async(update).await }
 pub async fn update_query_classification_config_result_async(update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> { access().update_query_classification_config_result_async(update).await }
 pub async fn update_autonomy_config_result_async(update: impl FnOnce(&mut AutonomyConfig)) -> Result<(), String> { access().update_autonomy_config_result_async(update).await }
-pub fn update_heartbeat_config_async(update: impl FnOnce(&mut HeartbeatConfig) + Send + 'static) -> Task<Message> { access().update_heartbeat_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_cron_config_async(update: impl FnOnce(&mut CronConfig) + Send + 'static) -> Task<Message> { access().update_cron_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_scheduler_config_async(update: impl FnOnce(&mut SchedulerConfig) + Send + 'static) -> Task<Message> { access().update_scheduler_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_reliability_config_async(update: impl FnOnce(&mut ReliabilityConfig) + Send + 'static) -> Task<Message> { access().update_reliability_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }

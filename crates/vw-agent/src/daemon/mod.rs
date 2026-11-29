@@ -24,14 +24,6 @@ impl agent_daemon::DaemonHost for DaemonServices {
     async fn run_scheduler(&self, config: Config) -> Result<()> {
         crate::cron::scheduler::run(config).await
     }
-
-    async fn run_agent(&self, config: Config, message: Option<String>, provider: Option<String>, model: Option<String>, temperature: f64) -> Result<String> {
-        crate::agent::run(config, message, provider, model, temperature).await
-    }
-
-    async fn deliver_announcement(&self, config: &Config, channel: &str, target: &str, announcement: &str) -> Result<()> {
-        crate::cron::scheduler::deliver_announcement(config, channel, target, announcement).await
-    }
 }
 
 pub async fn run(config: Config, host: String, port: u16) -> Result<()> {

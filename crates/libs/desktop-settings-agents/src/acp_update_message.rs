@@ -40,6 +40,14 @@ pub enum AcpMessage {
     RemoveEnvironment(usize),
     Refresh,
     Loaded(Result<desktop_config::AcpSettingsSnapshot, String>),
+    CatalogLoaded {
+        generation: u64,
+        result: Result<desktop_config::AcpSettingsSnapshot, String>,
+    },
+    InstallStatusLoaded {
+        generation: u64,
+        result: Result<std::collections::BTreeMap<String, bool>, String>,
+    },
     NewAgentPanelToggled,
     NewAgentNameChanged(String),
     NewAgentCommandChanged(String),

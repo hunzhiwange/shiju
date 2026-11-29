@@ -54,6 +54,14 @@ pub struct AcpSettingsSnapshot {
     pub installed: BTreeMap<String, bool>,
 }
 
+#[derive(serde::Deserialize)]
+struct AcpCatalogResponse {
+    defaults: BTreeMap<String, AcpAgentConfig>,
+    catalog: HashMap<String, AcpAgentConfig>,
+    configured: HashMap<String, AcpAgentConfig>,
+    employee_enabled: bool,
+}
+
 const DEFAULT_ENABLED_ACP_AGENTS: &[&str] =
     &["claude", "gemini", "opencode", "codex", "openclaw", "copilot"];
 
@@ -204,12 +212,10 @@ pub async fn save_global_acp_agent_async(&self,
     agent_name: String,
     spec: AcpAgentConfig,
 ) -> Result<AcpSettingsSnapshot, String> {
-    let snapshot = self.load_acp_settings_snapshot_async().await?;
-    let catalog = snapshot.catalog.into_iter().collect();
-    let configured = self.fetch_global_agent_config_via_gateway().await?.acp;
+    let AcpCatalogResponse { catalog, configured, .. } = self.fetch_acp_catalog().await?;
     let patch = build_acp_agent_edit_patch(&agent_name, spec, &catalog, configured)?;
     self.patch_agent_config_via_gateway(&patch).await?;
-    self.load_acp_settings_snapshot_async().await
+    self.load_acp_catalog_async().await
 }
 async fn fetch_agent_config_via_gateway(&self) -> Result<Config, String> {
     let client = self.gateway_client()?;
@@ -321,15 +327,18 @@ pub async fn load_enabled_acp_config_async(&self) -> Result<HashMap<String, AcpA
     Ok(resolve_enabled_acp_config(&catalog, enabled))
 }
 pub async fn load_acp_settings_snapshot_async(&self) -> Result<AcpSettingsSnapshot, String> {
-    use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_PROFILE};
+    let mut snapshot = self.load_acp_catalog_async().await?;
+    snapshot.installed = self.load_acp_install_status_async().await.unwrap_or_default();
+    Ok(snapshot)
+}
 
-    let client = gateway_config::GatewayConfigClient::new(self.gateway_client()?.transport().clone());
-    let defaults = client.global_acp_defaults_get().await?;
-    let mut catalog = self.fetch_global_acp_config_via_gateway().await?;
-    let config = self.fetch_global_agent_config_via_gateway().await?;
-    catalog.extend(config.acp_saved);
-    let mut enabled = resolve_enabled_acp_config(&catalog, config.acp);
-    if config.agents.get(EMPLOYEE_ACP_PROFILE).is_none_or(|profile| profile.enabled)
+pub async fn load_acp_catalog_async(&self) -> Result<AcpSettingsSnapshot, String> {
+    use acp_agent_registry::EMPLOYEE_ACP_BACKEND;
+
+    let AcpCatalogResponse { defaults, catalog, configured, employee_enabled } =
+        self.fetch_acp_catalog().await?;
+    let mut enabled = resolve_enabled_acp_config(&catalog, configured);
+    if employee_enabled
         && let Some(spec) = catalog.get(EMPLOYEE_ACP_BACKEND)
     {
         enabled.insert(EMPLOYEE_ACP_BACKEND.into(), spec.clone());
@@ -339,8 +348,39 @@ pub async fn load_acp_settings_snapshot_async(&self) -> Result<AcpSettingsSnapsh
         defaults,
         catalog: catalog.into_iter().collect(),
         enabled: enabled.into_iter().collect(),
-        installed: client.global_acp_installed_get().await.unwrap_or_default(),
+        installed: BTreeMap::new(),
     })
+}
+
+async fn fetch_acp_catalog(&self) -> Result<AcpCatalogResponse, String> {
+    use acp_agent_registry::EMPLOYEE_ACP_PROFILE;
+
+    let client = gateway_config::GatewayConfigClient::new(self.gateway_client()?.transport().clone());
+    if let Some(response) = client.global_acp_catalog_get().await? {
+        return Ok(response);
+    }
+
+    // Older gateways serve these fields through separate endpoints.
+    let (defaults, mut catalog, global) = iced::futures::try_join!(
+        client.global_acp_defaults_get(),
+        client.global_acp_config_get::<HashMap<String, AcpAgentConfig>>(),
+        client.global_config_get(),
+    )?;
+    let config: Config = serde_json::from_value(global).map_err(|error| error.to_string())?;
+    catalog.extend(config.acp_saved);
+    Ok(AcpCatalogResponse {
+        defaults,
+        catalog,
+        configured: config.acp,
+        employee_enabled: config.agents.get(EMPLOYEE_ACP_PROFILE)
+            .is_none_or(|profile| profile.enabled),
+    })
+}
+
+pub async fn load_acp_install_status_async(&self) -> Result<BTreeMap<String, bool>, String> {
+    gateway_config::GatewayConfigClient::new(self.gateway_client()?.transport().clone())
+        .global_acp_installed_get()
+        .await
 }
 pub async fn set_global_acp_agent_enabled_async(&self,
     agent_name: String,
@@ -354,28 +394,26 @@ pub async fn set_global_acp_agent_enabled_async(&self,
             "agents": { (EMPLOYEE_ACP_PROFILE): { "enabled": enabled } }
         });
         self.patch_agent_config_via_gateway(&patch).await?;
-        return self.load_acp_settings_snapshot_async().await;
+        return self.load_acp_catalog_async().await;
     }
 
-    let catalog = self.fetch_global_acp_config_via_gateway().await?;
-    let configured = self.fetch_global_agent_config_via_gateway().await?.acp;
+    let AcpCatalogResponse { catalog, configured, .. } = self.fetch_acp_catalog().await?;
     let patch = build_acp_agent_enabled_patch(&agent_name, enabled, spec, &catalog, configured)?;
 
     self.patch_agent_config_via_gateway(&patch).await?;
 
-    self.load_acp_settings_snapshot_async().await
+    self.load_acp_catalog_async().await
 }
 pub async fn add_global_acp_agent_async(&self,
     agent_name: String,
     spec: AcpAgentConfig,
 ) -> Result<AcpSettingsSnapshot, String> {
-    let catalog = self.fetch_global_acp_config_via_gateway().await?;
-    let configured = self.fetch_global_agent_config_via_gateway().await?.acp;
+    let AcpCatalogResponse { catalog, configured, .. } = self.fetch_acp_catalog().await?;
     let patch = build_acp_agent_create_patch(&agent_name, spec, &catalog, configured)?;
 
     self.patch_agent_config_via_gateway(&patch).await?;
 
-    self.load_acp_settings_snapshot_async().await
+    self.load_acp_catalog_async().await
 }
 pub async fn patch_full_agent_config_async(&self, patch: serde_json::Value) -> Result<(), String> {
     self.patch_agent_config_via_gateway(&patch).await

@@ -68,6 +68,9 @@ pub struct AcpSettingsState {
     pub new_agent_command_input: String,
     pub new_agent_args_input: String,
     pub loading: bool,
+    pub(crate) catalog_generation: u64,
+    pub(crate) install_status_generation: u64,
+    pub(crate) install_status_loading: bool,
     pub adding_agent: bool,
     pub saving_agent: Option<String>,
     pub copied_agent: Option<String>,
@@ -78,6 +81,18 @@ pub struct AcpSettingsState {
 }
 
 impl AcpSettingsState {
+    pub fn show_catalog_loading(&self) -> bool {
+        self.loading && self.catalog.is_empty() && !self.new_agent_expanded
+    }
+
+    pub fn gateway_changed(&mut self) {
+        *self = Self {
+            catalog_generation: self.catalog_generation.wrapping_add(1),
+            install_status_generation: self.install_status_generation.wrapping_add(1),
+            ..Self::default()
+        };
+    }
+
     pub(crate) fn install_supported(&self, agent: &str) -> bool {
         self.install_instructions
             .get(agent)
@@ -117,6 +132,9 @@ impl Default for AcpSettingsState {
             new_agent_command_input: String::new(),
             new_agent_args_input: String::new(),
             loading: false,
+            catalog_generation: 0,
+            install_status_generation: 0,
+            install_status_loading: false,
             adding_agent: false,
             saving_agent: None,
             copied_agent: None,

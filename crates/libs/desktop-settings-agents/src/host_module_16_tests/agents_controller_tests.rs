@@ -511,8 +511,8 @@ fn saved_config_stays_clean_after_discard_refresh_in_either_response_order() {
             for _ in 0..2 {
                 let _ = update(&mut app, SettingsMessage::Agents(AgentsMessage::DiscardChanges));
                 let catalog = AgentsMessage::Loaded(Ok((vec![], vec![], vec!["read".into()])));
-                let config = AgentsMessage::ConfigLoaded {
-                    project_path: None,
+                let config = AgentsMessage::CatalogConfigLoaded {
+                    generation: app.agents_settings.refresh_generation,
                     result: Ok(Box::new(saved_config.clone())),
                 };
                 let responses = if catalog_first { [catalog, config] } else { [config, catalog] };

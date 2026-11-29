@@ -127,5 +127,6 @@ pub(super) fn agents(app: &ProfileFixture) -> Element<'_, Event> {
         state: &app.agents_settings,
         catalog: catalog_input(app),
         theme: &app.app_theme,
+        frame: 0,
     })
 }

@@ -19,13 +19,20 @@ pub fn sort_acp_agent_names(mut names: Vec<String>) -> Vec<String> {
     names
 }
 
-fn refresh_task(access: desktop_config::ConfigAccess) -> Task<Message> {
-    Task::perform(async move { access.load_acp_settings_snapshot_async().await }, |result| {
-        Message::Acp(AcpMessage::Loaded(result))
-    })
+fn refresh_install_status(app: &mut Update<'_>) -> Task<Message> {
+    let access = app.access.clone();
+    app.state.install_status_generation = app.state.install_status_generation.wrapping_add(1);
+    app.state.install_status_loading = true;
+    let generation = app.state.install_status_generation;
+    Task::perform(
+        async move { access.load_acp_install_status_async().await },
+        move |result| Message::Acp(AcpMessage::InstallStatusLoaded { generation, result }),
+    )
 }
 
-fn apply_snapshot(app: &mut Update, snapshot: AcpSettingsSnapshot) {
+fn apply_snapshot(app: &mut Update, mut snapshot: AcpSettingsSnapshot) {
+    app.state.install_status_generation = app.state.install_status_generation.wrapping_add(1);
+    app.state.install_status_loading = false;
     #[cfg(not(target_arch = "wasm32"))]
     { app.snapshot_applied = true; }
     app.state.diagnostic_results.retain(|agent, _| {
@@ -33,6 +40,13 @@ fn apply_snapshot(app: &mut Update, snapshot: AcpSettingsSnapshot) {
             |(old, new)| old.command == new.command && old.args == new.args && old.env == new.env,
         )
     });
+    if snapshot.installed.is_empty() {
+        snapshot.installed = std::mem::take(&mut app.state.installed);
+        snapshot.installed.retain(|agent, _| {
+            app.state.catalog.get(agent).zip(snapshot.catalog.get(agent))
+                .is_some_and(|(old, new)| old.command == new.command)
+        });
+    }
     app.state.defaults = snapshot.defaults;
     app.state.catalog = snapshot.catalog;
     app.state.installed = snapshot.installed;
@@ -252,7 +266,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             let task = if report.message == gateway_desktop_settings::ACP_INSTALL_CANCELLED {
                 app.show_info_toast(report.message.clone())
             } else if report.success {
-                let refresh = refresh_task(app.access.clone());
+                let refresh = refresh_install_status(app);
                 let toast = app.show_info_toast(report.message.clone());
                 Task::batch([refresh, toast])
             } else {
@@ -427,12 +441,44 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
         }
 
         AcpMessage::Refresh => {
+            if app.state.loading || app.state.adding_agent || app.state.saving_agent.is_some() {
+                return Task::none();
+            }
             app.state.loading = true;
             app.state.save_error = None;
             app.state.error_translation = None;
             app.state.status_message = None;
             app.state.status_translation = None;
-            refresh_task(app.access.clone())
+            app.state.catalog_generation = app.state.catalog_generation.wrapping_add(1);
+            let generation = app.state.catalog_generation;
+            let access = app.access.clone();
+            Task::perform(
+                async move { access.load_acp_catalog_async().await },
+                move |result| Message::Acp(AcpMessage::CatalogLoaded { generation, result }),
+            )
+        }
+        AcpMessage::CatalogLoaded { generation, result } => {
+            if generation != app.state.catalog_generation {
+                return Task::none();
+            }
+            let loaded = result.is_ok();
+            let finish = update(app, AcpMessage::Loaded(result));
+            if loaded {
+                Task::batch([finish, refresh_install_status(app)])
+            } else {
+                finish
+            }
+        }
+        AcpMessage::InstallStatusLoaded { generation, result } => {
+            if generation != app.state.install_status_generation {
+                return Task::none();
+            }
+            app.state.install_status_loading = false;
+            if let Ok(mut installed) = result {
+                installed.retain(|agent, _| app.state.catalog.contains_key(agent));
+                app.state.installed = installed;
+            }
+            Task::none()
         }
         AcpMessage::Loaded(result) => {
             app.state.loading = false;
@@ -481,6 +527,9 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             Task::none()
         }
         AcpMessage::AddAgent => {
+            if app.state.loading || app.state.adding_agent || app.state.saving_agent.is_some() {
+                return Task::none();
+            }
             let (agent, spec) = match request(app.state) {
                 Ok(request) => request,
                 Err(error) => {
@@ -535,12 +584,13 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                             vec![agent.clone().into()],
                         ));
                     app.state.status_message = Some(format!("{agent} 已保存"));
+                    refresh_install_status(app)
                 }
                 Err(error) => {
                     app.state.save_error = Some(error);
+                    Task::none()
                 }
             }
-            Task::none()
         }
         AcpMessage::CopyInstallReport { agent, content } => {
             let copied_at = std::time::Instant::now();
@@ -573,6 +623,9 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             Task::none()
         }
         AcpMessage::SetEnabled { agent, enabled } => {
+            if app.state.loading || app.state.adding_agent || app.state.saving_agent.is_some() {
+                return Task::none();
+            }
             let spec = app.state.catalog.get(&agent).cloned();
             app.state.saving_agent = Some(agent.clone());
             app.state.save_error = None;
@@ -603,12 +656,13 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                         ));
                     app.state.status_message =
                         Some(format!("{} 已{}", agent, if enabled { "启用" } else { "禁用" }));
+                    refresh_install_status(app)
                 }
                 Err(err) => {
                     app.state.save_error = Some(err);
+                    Task::none()
                 }
             }
-            Task::none()
         }
     };
     Task::batch([cancellation, task])

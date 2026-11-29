@@ -6,6 +6,11 @@ use super::GatewayConfigClient;
 use gateway_http::directory_query;
 
 impl GatewayConfigClient {
+    pub async fn global_agent_profiles(&self) -> Result<Value, String> {
+        let query = [("include_disabled".into(), "true".into()), ("global".into(), "true".into())];
+        self.transport.get_json("/v1/agent", &query).await
+    }
+
     /// 管理目录可显式包含未启用项；运行列表继续使用 system_agents。
     pub async fn agent_profiles(
         &self,
@@ -119,6 +124,10 @@ impl GatewayConfigClient {
     {
         let value = self.transport.get_json("/v1/global/config/acp", &[]).await?;
         serde_json::from_value(value).map_err(|err| err.to_string())
+    }
+
+    pub async fn global_acp_catalog_get<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
+        self.transport.get_json_with_404("/v1/global/config/acp/catalog", &[]).await
     }
 
     pub async fn global_config_get_path(

@@ -55,14 +55,10 @@ pub(crate) fn open_agent_management(
     }
     let refresh = match page {
         AgentManagementPage::Agents => {
-            app.agents_settings.loading = true;
-            app.agents_settings.save_error = None;
-            SettingsMessage::Agents(AgentsMessage::Refresh)
+            return super::agents::update(app, SettingsMessage::Agents(AgentsMessage::Refresh));
         }
         AgentManagementPage::Acp => {
-            app.acp_settings.loading = true;
-            app.acp_settings.save_error = None;
-            SettingsMessage::Acp(AcpMessage::Refresh)
+            return super::acp::update(app, SettingsMessage::Acp(AcpMessage::Refresh));
         }
         AgentManagementPage::Mcp => {
             app.mcp_settings.loading = true;

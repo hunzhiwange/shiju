@@ -425,6 +425,33 @@ fn refresh_marks_loading_and_clears_stale_error_before_task_runs() {
 }
 
 #[test]
+fn refresh_shows_catalog_preview_before_config_and_keeps_it_on_config_failure() {
+    let mut app = AgentsSettingsState::default();
+    let _ = update(&mut app, SettingsMessage::Agents(AgentsMessage::Refresh));
+    let generation = app.refresh_generation;
+    let _ = update(&mut app, SettingsMessage::Agents(AgentsMessage::Refresh));
+    assert_eq!(app.refresh_generation, generation);
+
+    let preview = DelegateAgentSettingsEntry::from_config("gateway-preview", None);
+    let _ = update(&mut app, SettingsMessage::Agents(AgentsMessage::CatalogPreviewLoaded {
+        generation,
+        entries: vec![preview],
+    }));
+    assert!(app.loading);
+    assert!(!app.config_ready);
+    assert_eq!(app.catalog_preview.as_ref().unwrap()[0].key, "gateway-preview");
+
+    let _ = update(&mut app, SettingsMessage::Agents(AgentsMessage::CatalogConfigLoaded {
+        generation,
+        result: Err("configuration unavailable".into()),
+    }));
+    assert!(!app.loading);
+    assert!(!app.config_ready);
+    assert!(app.catalog_preview.is_some());
+    assert_eq!(app.save_error.as_deref(), Some("configuration unavailable"));
+}
+
+#[test]
 fn select_agent_on_system_prompt_updates_selection_without_loading_file() {
     let mut app = test_app();
     app.save_error = Some("stale error".to_string());

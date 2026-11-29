@@ -76,7 +76,18 @@ impl DelegateAgentSettingsEntry {
             Some(BuiltinAgentKind::Specialist) => AgentSettingsEntryKind::BuiltinSpecialist,
             None => AgentSettingsEntryKind::Custom,
         };
-        let config = config.unwrap_or_else(|| default_agent_config_for_key(key));
+        let mut config = config.unwrap_or_else(|| default_agent_config_for_key(key));
+        if config.force_model_selection
+            && config.has_complete_model_binding()
+            && matches!(config.defaults.model, config_agent_profile::AgentDefault::Inherit)
+        {
+            config.defaults.model = config_agent_profile::AgentDefault::Fixed(
+                config_agent_profile::AgentModelReference {
+                    provider: config.provider.clone(),
+                    model: config.model.clone(),
+                },
+            );
+        }
 
         Self {
             key: key.to_string(),

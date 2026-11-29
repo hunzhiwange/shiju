@@ -32,6 +32,7 @@ impl CatalogFixture {
             state: &self.agents_settings,
             catalog: self.catalog_input(),
             theme: &THEME,
+            frame: 0,
         }
     }
 }

@@ -52,6 +52,7 @@ pub async fn agent_list_returns_keyed_agent_metadata<H: MiscHost>(tenant: Tenant
         Query(AgentListQuery {
             directory: Some(temp.path().to_string_lossy().into()),
             include_disabled: false,
+            global: false,
         }),
         HeaderMap::new(),
     )
@@ -95,6 +96,7 @@ pub async fn list_handlers_ignore_legacy_invalid_project_json<H: MiscHost>(tenan
         Query(AgentListQuery {
             directory: Some(temp.path().to_string_lossy().into()),
             include_disabled: false,
+            global: false,
         }),
         HeaderMap::new(),
     )
@@ -122,6 +124,7 @@ pub async fn agent_profile_api_catalog_includes_disabled_only_when_requested<H: 
             Query(AgentListQuery {
                 directory: Some(home.path().to_string_lossy().into()),
                 include_disabled,
+                global: false,
             }),
             HeaderMap::new(),
         )

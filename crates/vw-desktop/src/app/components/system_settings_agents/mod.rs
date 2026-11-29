@@ -367,8 +367,12 @@ fn tab_content<'a>(
 
 fn tab_save_error(app: &App, tab: AgentConfigTab) -> Option<&str> {
     match tab {
+        AgentConfigTab::Agents if app.agents_settings.loading && !app.agents_settings.config_ready => {
+            None
+        }
         AgentConfigTab::Agents => app.agents_settings.save_error.as_deref(),
         AgentConfigTab::Runtime => app.runtime_settings.save_error.as_deref(),
+        AgentConfigTab::Acp if app.acp_settings.loading => None,
         AgentConfigTab::Acp => app.acp_settings.save_error.as_deref(),
         AgentConfigTab::Reliability => app.reliability_settings.save_error.as_deref(),
         AgentConfigTab::Channels
@@ -384,6 +388,7 @@ fn agents_view(app: &App) -> Element<'_, Message> {
         state: &app.agents_settings,
         catalog: domain::catalog_input(app),
         theme: &app.appearance.app_theme,
+        frame: app.status_animation_frame,
     })
     .map(domain::event)
 }

@@ -19,7 +19,7 @@ use super::autonomy_help::*;
 
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
-    help::settings_help_button_with_tooltip, tabs::settings_tab_button_with_active_help,
+    help::settings_help_with_details, tabs::settings_tab_button_with_active_help,
 };
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
@@ -554,8 +554,9 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     };
 
     let tabs = settings_tab_row(AUTONOMY_TABS.iter().map(|descriptor| {
+        let label = i18n.__(descriptor.label);
         settings_tab_button_with_active_help(
-            i18n.__(descriptor.label),
+            label,
             s.active_tab == descriptor.tab,
             Message::AutonomyTabSelected(descriptor.tab),
             || {
@@ -565,7 +566,13 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
                     AutonomySettingsTab::ToolsAndPaths => "为 shell 命令、路径访问和自动审批设置边界。",
                     AutonomySettingsTab::NonCli => "控制外部通道中的工具暴露与审批人。",
                 };
-                settings_help_button_with_tooltip(i18n.__(description), Message::AutonomyHelpOpen)
+                let summary = desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
+                    label,
+                    i18n.__(description),
+                    Some(theme.palette().text),
+                    i18n,
+                );
+                settings_help_with_details(summary, i18n, Message::AutonomyHelpOpen)
             },
         )
         .into()

@@ -3,7 +3,7 @@
 //! 重点约束租户信息只通过请求头传递，并覆盖缺失值、编解码失败和网关错误。
 
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use {
     vw_api_transport::id::COMPANY_ID_HEADER,
     vw_api_transport::id::PLATFORM_ID_HEADER,
@@ -277,11 +277,13 @@ async fn agent_profile_api_preserves_catalog_query_and_patch_shape() {
     let server = test_support::server(vec![
         (200, json!([])),
         (200, json!([])),
+        (200, json!([])),
         (200, json!({"agents":{"acp-claude":profile}})),
         (200, json!({"key":"custom-new"})),
     ]);
     server.client().agent_profiles(Some("/tmp/project"), true).await.unwrap();
     server.client().agent_profiles(None, false).await.unwrap();
+    server.client().global_agent_profiles().await.unwrap();
     let patch = json!({"agents":{"acp-claude":profile}});
     let result = server.client().config_patch(Some("/tmp/project"), &patch).await.unwrap();
     assert_eq!(result["agents"]["acp-claude"], profile);
@@ -292,10 +294,25 @@ async fn agent_profile_api_preserves_catalog_query_and_patch_shape() {
         "/v1/agent?directory=%2Ftmp%2Fproject&include_disabled=true"
     );
     assert_eq!(server.take_request().path, "/v1/agent");
+    assert_eq!(server.take_request().path, "/v1/agent?include_disabled=true&global=true");
     let request = server.take_request();
     assert_eq!(request.method, "PATCH");
     assert_eq!(request.body, patch);
     assert_eq!(server.take_request().path, "/v1/agent/acp-claude/copy");
+    server.join();
+}
+
+#[tokio::test]
+async fn acp_catalog_request_supports_an_older_gateway() {
+    let catalog = json!({"defaults": {}, "catalog": {}, "configured": {}, "employee_enabled": true});
+    let server = test_support::server(vec![(200, catalog.clone()), (404, json!(null))]);
+    let client = server.client();
+
+    assert_eq!(client.global_acp_catalog_get::<Value>().await.unwrap(), Some(catalog));
+    assert_eq!(client.global_acp_catalog_get::<Value>().await.unwrap(), None);
+    for _ in 0..2 {
+        assert_eq!(server.take_request().path, "/v1/global/config/acp/catalog");
+    }
     server.join();
 }
 

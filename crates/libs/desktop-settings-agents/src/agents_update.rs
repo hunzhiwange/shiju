@@ -156,20 +156,55 @@ struct CatalogAgent {
 }
 
 async fn load_catalog_config(access: desktop_config::ConfigAccess, client: Client) -> Result<config_aggregate::Config, String> {
-    let mut config: config_aggregate::Config =
-        serde_json::from_value(access.load_global_config_value_async().await?)
-            .map_err(|error| error.to_string())?;
-    let value = gateway_config::GatewayConfigClient::new(client.clone()?.transport().clone()).agent_profiles(None, true).await?;
+    let client = gateway_config::GatewayConfigClient::new(client?.transport().clone());
+    let (global, value) = iced::futures::try_join!(
+        access.load_global_config_value_async(),
+        client.global_agent_profiles(),
+    )?;
+    let mut config = serde_json::from_value(global).map_err(|error| error.to_string())?;
     merge_catalog_profiles(&mut config, value)?;
     Ok(config)
+}
+
+fn refresh_catalog_task(access: desktop_config::ConfigAccess, client: Client, generation: u64, preview_needed: bool) -> Task<Message> {
+    use iced::futures::SinkExt;
+
+    let stream = iced::stream::channel(1, async move |mut output| {
+        let result = async {
+            let client = gateway_config::GatewayConfigClient::new(client?.transport().clone());
+            let profiles = async {
+                let catalog = parse_catalog_profiles(client.global_agent_profiles().await?)?;
+                if preview_needed {
+                    let entries = catalog.iter().map(|agent| {
+                        DelegateAgentSettingsEntry::from_config(&agent.key, Some(agent.definition.clone()))
+                    }).collect();
+                    let _ = output.send(AgentsMessage::CatalogPreviewLoaded { generation, entries }).await;
+                }
+                Ok::<_, String>(catalog)
+            };
+            let (global, profiles) = iced::futures::join!(access.load_global_config_value_async(), profiles);
+            let mut config = serde_json::from_value(global?).map_err(|error| error.to_string())?;
+            merge_catalog_definitions(&mut config, profiles?);
+            Ok(Box::new(config))
+        }.await;
+        let _ = output.send(AgentsMessage::CatalogConfigLoaded { generation, result }).await;
+    });
+    Task::run(stream, |event| Message::Settings(SettingsMessage::Agents(event)))
 }
 
 pub fn merge_catalog_profiles(
     config: &mut config_aggregate::Config,
     value: serde_json::Value,
 ) -> Result<(), String> {
-    let catalog: Vec<CatalogAgent> =
-        serde_json::from_value(value).map_err(|error| format!("智能体目录响应无效：{error}"))?;
+    merge_catalog_definitions(config, parse_catalog_profiles(value)?);
+    Ok(())
+}
+
+fn parse_catalog_profiles(value: serde_json::Value) -> Result<Vec<CatalogAgent>, String> {
+    serde_json::from_value(value).map_err(|error| format!("智能体目录响应无效：{error}"))
+}
+
+fn merge_catalog_definitions(config: &mut config_aggregate::Config, catalog: Vec<CatalogAgent>) {
     for mut agent in catalog {
         // The server owns official identities and backend bindings, including disabled presets.
         if let Some(original) = config.agents.get(&agent.key) {
@@ -178,7 +213,6 @@ pub fn merge_catalog_profiles(
         }
         config.agents.insert(agent.key, agent.definition);
     }
-    Ok(())
 }
 
 fn apply_config(app: &mut Update<'_>, config: &config_aggregate::Config) {
@@ -725,6 +759,9 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             update(app, SettingsMessage::Agents(AgentsMessage::Refresh))
         }
         AgentsMessage::Refresh => {
+            if app.state.refresh_in_flight || app.state.profile_modal.is_some() || app.state.profile_entering_key {
+                return Task::none();
+            }
             if app.state.dirty || app.state.save_in_flight {
                 return app.show_localized_toast(
                     ToastKind::Warning,
@@ -733,19 +770,19 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 );
             }
             app.state.loading = true;
+            app.state.refresh_in_flight = true;
+            app.state.refresh_generation = app.state.refresh_generation.wrapping_add(1);
+            app.state.catalog_cached |= app.state.config_ready;
             app.state.config_ready = false;
             app.state.registered_tools = None;
             app.state.save_error = None;
             app.state.project_path = None;
-            Task::batch(vec![refresh_task(access.clone(), client.clone()), config_task(access.clone(), client.clone(), app.state.project_path.clone())])
+            refresh_catalog_task(access, client, app.state.refresh_generation, !app.state.catalog_cached)
         }
         AgentsMessage::Loaded(res) => {
             // Catalog normalization is part of loading, not a user edit.
             match res {
                 Ok((providers, provider_models, available_tools)) => {
-                    if !app.state.dirty && !app.state.save_in_flight {
-                        app.state.save_error = None;
-                    }
                     app.state.providers = providers;
                     app.state.provider_models = provider_models;
                     if !available_tools.is_empty() {
@@ -757,9 +794,10 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                         );
                     }
                 }
-                Err(error) => {
+                Err(error) if app.state.config_ready => {
                     app.state.save_error = Some(error);
                 }
+                Err(_) => {}
             }
             Task::none()
         }
@@ -774,7 +812,7 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                     let available_tools = crate::state::filter_mcp_from_available_tools(
                         registered_tools.clone(),
                     );
-                    if !app.state.dirty && !app.state.save_in_flight {
+                    if !app.state.refresh_in_flight && !app.state.dirty && !app.state.save_in_flight {
                         if app.state.available_tools.is_empty()
                             && !available_tools.is_empty()
                         {
@@ -801,8 +839,26 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             }
             Task::none()
         }
+        AgentsMessage::CatalogPreviewLoaded { generation, entries } => {
+            if app.state.refresh_in_flight && app.state.refresh_generation == generation {
+                app.state.catalog_preview = Some(entries);
+            }
+            Task::none()
+        }
+        AgentsMessage::CatalogConfigLoaded { generation, result } => {
+            if !app.state.refresh_in_flight || app.state.refresh_generation != generation {
+                return Task::none();
+            }
+            app.state.refresh_in_flight = false;
+            let apply = update(app, SettingsMessage::Agents(AgentsMessage::ConfigLoaded { project_path: None, result }));
+            if app.state.config_ready {
+                Task::batch([apply, refresh_task(access, client)])
+            } else {
+                apply
+            }
+        }
         AgentsMessage::ConfigLoaded { project_path, result } => {
-            if app.state.dirty || app.state.save_in_flight {
+            if app.state.refresh_in_flight || app.state.dirty || app.state.save_in_flight {
                 return Task::none();
             }
             if project_path.is_some() {
@@ -814,6 +870,9 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 Ok(config) => {
                     apply_config(app, config.as_ref());
                     app.state.config_ready = true;
+                    app.state.catalog_cached = true;
+                    app.state.catalog_preview = None;
+                    app.state.save_error = None;
                 }
                 Err(error) => {
                     app.state.config_ready = false;

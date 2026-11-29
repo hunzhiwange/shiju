@@ -1,4 +1,4 @@
-use crate::help::{settings_hover_help_label, settings_page_heading_with_help, settings_group_heading_with_help};
+use crate::help::{settings_group_heading_with_help, settings_hover_help_label};
 use crate::message::{AcpMessage, AgentsMessage, Event};
 // 系统设置中 ACP 配置页面的界面拼装与交互消息转换。
 
@@ -43,7 +43,7 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
     let locale = input.locale;
     let tr = move |label: &'static str| I18n::new(locale).__(label);
 
-    let toggle_message = if saving {
+    let toggle_message = if input.state.loading || input.state.adding_agent || input.state.saving_agent.is_some() {
         None
     } else {
         Some(Event::Acp(AcpMessage::SetEnabled {
@@ -510,7 +510,10 @@ pub fn new_agent_form(input: Input<'_>) -> Element<'_, Event> {
         button(text(tr(if state.adding_agent { "保存中..." } else { "保存" })).size(13))
             .padding([8, 14])
             .style(primary_action_btn_style)
-            .on_press_maybe((!state.adding_agent).then(|| acp_message(AcpMessage::AddAgent))),
+            .on_press_maybe(
+                (!state.adding_agent && !state.loading && state.saving_agent.is_none())
+                    .then(|| acp_message(AcpMessage::AddAgent)),
+            ),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -575,17 +578,22 @@ fn catalog_filters(input: Input<'_>) -> Element<'_, Event> {
 
 /// 构建 ACP 系统设置页。
 pub fn view(input: Input<'_>) -> Element<'_, Event> {
-    let refresh_btn = button(
-        text(if input.state.loading {
-            I18n::new(input.locale).__("刷新中...")
-        } else {
-            I18n::new(input.locale).__("刷新")
-        })
-        .size(13),
-    )
-    .padding([7, 14])
-    .on_press(Event::Acp(AcpMessage::Refresh))
-    .style(rounded_action_btn_style);
+    let i18n = I18n::new(input.locale);
+    if input.state.show_catalog_loading() {
+        let loading = crate::shared::configuration_loading(i18n, input.theme, input.frame);
+        return container(loading)
+            .center(Length::Fill)
+            .padding([0, 7])
+            .into();
+    }
+
+    let refresh_btn = button(text(i18n.__(if input.state.loading { "刷新中..." } else { "刷新" })).size(13))
+        .padding([7, 14])
+        .on_press_maybe(
+            (!input.state.loading && !input.state.adding_agent && input.state.saving_agent.is_none())
+                .then_some(Event::Acp(AcpMessage::Refresh)),
+        )
+        .style(rounded_action_btn_style);
     let add_btn = button(
         text(if input.state.new_agent_expanded {
             I18n::new(input.locale).__("收起新增")
@@ -598,15 +606,8 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
     .on_press(Event::Acp(AcpMessage::NewAgentPanelToggled))
     .style(rounded_action_btn_style);
 
-    let i18n = I18n::new(input.locale);
     let title = i18n.__("可用 ACP");
     let mut content = column![
-        settings_page_heading_with_help(input.help,
-            i18n,
-            input.theme,
-            i18n.__("ACP 配置"),
-            i18n.__("查看可用 ACP 智能体，按需初始化本机环境，并通过网关更新启用状态。"),
-        ),
         row![add_btn, refresh_btn].spacing(8).align_y(Alignment::Center).wrap(),
         settings_group_card(
             column![
@@ -651,6 +652,8 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
     if agents.is_empty() {
         let message = if input.state.catalog.is_empty() {
             "暂未从网关加载到 ACP 目录，点击刷新后会重新读取。"
+        } else if input.state.install_status_loading && input.state.install_filter != AcpInstallFilter::All {
+            "检查中…"
         } else {
             "没有匹配的智能体"
         };

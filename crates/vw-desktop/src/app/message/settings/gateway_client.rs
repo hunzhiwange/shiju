@@ -3,6 +3,20 @@ use crate::app::{App, Message, update_gateway_client_config};
 use iced::Task;
 use super::messages::{SettingsMessage};
 use desktop_settings_network::message::gateway_client::{self, Effect};
+use gateway_endpoint::GatewayEndpoint;
+
+fn same_connection(left: &GatewayEndpoint, right: &GatewayEndpoint) -> bool {
+    left.base_url() == right.base_url()
+        && left.tenant_scope() == right.tenant_scope()
+        && left.auth.as_ref().and_then(|auth| auth.skey.as_ref())
+            == right.auth.as_ref().and_then(|auth| auth.skey.as_ref())
+}
+
+pub(super) fn is_current_endpoint(endpoint: &GatewayEndpoint) -> bool {
+    let current = crate::app::gateway_client_endpoint();
+    endpoint.user_id() == current.user_id() && same_connection(endpoint, &current)
+}
+
 pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let SettingsMessage::GatewayClient(message) = message else { return Task::none(); };
     let (draft, previous) = match gateway_client::update(&mut app.gateway_client_settings, desktop_settings_network::Message::GatewayClient(message)) {
@@ -23,11 +37,10 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     app.startup_configuration.select_endpoint(&endpoint);
     let user_changed = old_endpoint.user_id() != endpoint.user_id();
-    let connection_changed = old_endpoint.base_url() != endpoint.base_url()
-        || old_endpoint.tenant_scope() != endpoint.tenant_scope()
-        || old_endpoint.auth.as_ref().and_then(|auth| auth.skey.as_ref())
-            != endpoint.auth.as_ref().and_then(|auth| auth.skey.as_ref());
+    let connection_changed = !same_connection(&old_endpoint, &endpoint);
     let preferences = if connection_changed || user_changed {
+        app.agents_settings.gateway_changed();
+        app.acp_settings.gateway_changed();
         let archived = super::archived_chats::gateway_changed(app);
         app.session_state.last_llm_full_access = None;
         app.reset_draft_full_access();

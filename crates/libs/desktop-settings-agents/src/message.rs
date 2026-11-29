@@ -42,6 +42,14 @@ pub enum AgentsMessage {
     DiscardChanges,
     Loaded(super::agents_update_message::AgentsLoaded),
     ToolsLoaded(Result<Vec<String>, String>),
+    CatalogPreviewLoaded {
+        generation: u64,
+        entries: Vec<crate::state::DelegateAgentSettingsEntry>,
+    },
+    CatalogConfigLoaded {
+        generation: u64,
+        result: Result<Box<config_aggregate::Config>, String>,
+    },
     ConfigLoaded {
         project_path: Option<String>,
         result: Result<Box<config_aggregate::Config>, String>,

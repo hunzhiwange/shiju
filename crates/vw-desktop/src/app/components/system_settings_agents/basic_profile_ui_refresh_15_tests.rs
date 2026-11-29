@@ -284,6 +284,7 @@ async fn ui_refresh_15_host_tabs_and_errors() {
     }
 
     app.agents_settings.config_ready = false;
+    app.agents_settings.loading = false;
     app.agents_settings.save_error = Some("fixture load failed".into());
     let mut unavailable = Scene::new(
         super::management_view(&app, AgentManagementPage::Agents),

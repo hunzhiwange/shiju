@@ -3,6 +3,29 @@ pub use desktop_ui_controls::system_settings_common::{
 };
 use iced::widget::Button;
 use crate::message::Event;
+
+pub(crate) fn configuration_loading(
+    i18n: desktop_i18n::I18n,
+    theme: &Theme,
+    frame: usize,
+) -> iced::Element<'static, Event> {
+    use desktop_ui_controls::status_animation::session_spinner;
+    use desktop_ui_controls::system_settings_common::{
+        SETTINGS_CONTROL_TEXT_SIZE, settings_muted_text_style,
+    };
+    use iced::widget::{column, text};
+
+    column![
+        session_spinner(frame, 64.0, theme.palette().text),
+        text(i18n.__("正在加载…"))
+            .size(SETTINGS_CONTROL_TEXT_SIZE)
+            .style(settings_muted_text_style),
+    ]
+    .align_x(iced::Alignment::Center)
+    .spacing(12)
+    .into()
+}
+
 pub fn agent_tab_button(label: &str, selected: bool, message: Event) -> Button<'_, Event> {
     desktop_ui_controls::system_settings_common::settings_tab_button(label, selected, Some(message))
 }

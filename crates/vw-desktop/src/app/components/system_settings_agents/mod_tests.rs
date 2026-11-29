@@ -47,6 +47,11 @@ fn agent_config_tabs_render_each_existing_settings_page() {
 fn agents_error_banner_follows_agent_tabs() {
     let (mut app, _) = crate::app::App::new();
     app.agents_settings.save_error = Some("agents save failed".to_string());
+    app.agents_settings.loading = true;
+    app.agents_settings.config_ready = false;
+    assert_eq!(super::tab_save_error(&app, AgentConfigTab::Agents), None);
+
+    app.agents_settings.loading = false;
     assert_eq!(super::tab_save_error(&app, AgentConfigTab::Agents), Some("agents save failed"));
 
     app.runtime_settings.save_error = Some("runtime save failed".to_string());

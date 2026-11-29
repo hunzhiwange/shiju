@@ -205,7 +205,7 @@ async fn load_snapshot(endpoint: GatewayEndpoint, loaded: Loaded) -> StartupGate
                     let mut global = global_config()?;
                     let transport = client.as_ref().map_err(Clone::clone)?.transport().clone();
                     let profiles = gateway_config::GatewayConfigClient::new(transport)
-                        .agent_profiles(None, true)
+                        .global_agent_profiles()
                         .await?;
                     desktop_settings_agents::agents_update::merge_catalog_profiles(
                         &mut global,

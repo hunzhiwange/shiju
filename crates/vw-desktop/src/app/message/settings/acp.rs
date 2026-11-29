@@ -40,10 +40,16 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     if applied {
         app.note_startup_setting_edit("acp_agents");
     }
-    let task = task.then(|event| match event {
-        Local::Acp(message) => Task::done(Message::Settings(SettingsMessage::Acp(message))),
-        Local::After(duration, message) => {
-            crate::app::message::after(duration, Message::Settings(SettingsMessage::Acp(message)))
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let task = task.then(move |event| {
+        if !super::gateway_client::is_current_endpoint(&endpoint) {
+            return Task::none();
+        }
+        match event {
+            Local::Acp(message) => Task::done(Message::Settings(SettingsMessage::Acp(message))),
+            Local::After(duration, message) => {
+                crate::app::message::after(duration, Message::Settings(SettingsMessage::Acp(message)))
+            }
         }
     });
     let mut tasks = vec![task];

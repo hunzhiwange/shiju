@@ -87,7 +87,7 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
 }
 
 #[test]
-fn delegate_agent_entry_copies_force_model_selection() {
+fn delegate_agent_entry_displays_legacy_forced_model_as_fixed() {
     let config = DelegateAgentConfig {
         provider: "openai".to_string(),
         model: "gpt-5".to_string(),
@@ -98,6 +98,13 @@ fn delegate_agent_entry_copies_force_model_selection() {
     let entry = DelegateAgentSettingsEntry::from_config("custom", Some(config));
 
     assert!(entry.force_model_selection);
+    assert_eq!(
+        entry.defaults.model,
+        config_agent_profile::AgentDefault::Fixed(config_agent_profile::AgentModelReference {
+            provider: "openai".into(),
+            model: "gpt-5".into(),
+        })
+    );
 }
 
 #[test]

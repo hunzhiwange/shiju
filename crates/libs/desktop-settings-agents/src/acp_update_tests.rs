@@ -110,6 +110,33 @@ fn refresh_marks_loading_and_clears_previous_feedback() {
 }
 
 #[test]
+fn catalog_is_ready_before_install_status_and_discards_status_after_gateway_change() {
+    let (mut app, _) = Fixture::new();
+    let _ = update(&mut app, SettingsMessage::Acp(AcpMessage::Refresh));
+    let generation = app.acp_settings.catalog_generation;
+    let _ = update(&mut app, SettingsMessage::Acp(AcpMessage::CatalogLoaded {
+        generation,
+        result: Ok(snapshot(&[("codex", true)])),
+    }));
+    assert!(!app.acp_settings.loading);
+    assert!(app.acp_settings.catalog.contains_key("codex"));
+    assert!(app.acp_settings.installed.is_empty());
+
+    let generation = app.acp_settings.install_status_generation;
+    let status = AcpMessage::InstallStatusLoaded {
+        generation,
+        result: Ok(BTreeMap::from([("codex".into(), true)])),
+    };
+    let _ = update(&mut app, SettingsMessage::Acp(status.clone()));
+    assert_eq!(app.acp_settings.installed.get("codex"), Some(&true));
+
+    app.acp_settings.gateway_changed();
+    let _ = update(&mut app, SettingsMessage::Acp(status));
+    assert!(app.acp_settings.catalog.is_empty());
+    assert!(app.acp_settings.installed.is_empty());
+}
+
+#[test]
 fn loaded_snapshot_replaces_state_sorts_enabled_agents_and_clears_disabled_selection() {
     let (mut app, _) = Fixture::new();
     app.acp_settings.loading = true;

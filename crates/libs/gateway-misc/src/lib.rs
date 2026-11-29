@@ -51,6 +51,8 @@ pub struct AgentListQuery {
     pub directory: Option<String>,
     #[serde(default)]
     pub include_disabled: bool,
+    #[serde(default)]
+    pub global: bool,
 }
 
 pub async fn agent_list<H: MiscHost>(
@@ -58,30 +60,28 @@ pub async fn agent_list<H: MiscHost>(
     Query(query): Query<AgentListQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<AgentInfo>>, ApiError> {
+    if query.global && query.include_disabled {
+        let config = H::get_global(tenant)
+            .await
+            .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        return Ok(Json(agent_profile_catalog(&config)));
+    }
+
     let dir = H::resolve_directory(&InstanceQuery { directory: query.directory }, &headers);
     let result = H::with_tenant_scope(
         tenant,
         H::with_instance(dir, move || {
             Box::pin(async move {
-                let mut agents = if query.include_disabled {
+                if query.include_disabled {
                     let config = H::get_current()
                         .await
                         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-                    agent_config::catalog::merged_agent_catalog(&config.agents)
-                        .into_iter()
-                        .map(|(key, definition)| AgentInfo { key, definition })
-                        .collect::<Vec<_>>()
-                } else {
-                    H::agents().await
-                };
+                    return Ok(agent_profile_catalog(&config));
+                }
+                let mut agents = H::agents().await;
                 for agent in &mut agents {
                     agent.definition.api_key = None;
                     agent.definition.options.clear();
-                }
-                if query.include_disabled {
-                    agents.sort_by(|a, b| {
-                        (b.key == "main").cmp(&(a.key == "main")).then_with(|| a.key.cmp(&b.key))
-                    });
                 }
                 Ok(agents)
             })
@@ -89,6 +89,21 @@ pub async fn agent_list<H: MiscHost>(
     )
     .await?;
     Ok(Json(result))
+}
+
+fn agent_profile_catalog(config: &agent_config::runtime::Config) -> Vec<AgentInfo> {
+    let mut agents = agent_config::catalog::merged_agent_catalog(&config.agents)
+        .into_iter()
+        .map(|(key, mut definition)| {
+            definition.api_key = None;
+            definition.options.clear();
+            AgentInfo { key, definition }
+        })
+        .collect::<Vec<_>>();
+    agents.sort_by(|a, b| {
+        (b.key == "main").cmp(&(a.key == "main")).then_with(|| a.key.cmp(&b.key))
+    });
+    agents
 }
 
 pub async fn agent_copy<H: MiscHost>(

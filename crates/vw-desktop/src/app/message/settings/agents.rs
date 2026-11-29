@@ -8,7 +8,14 @@ fn event(message: Local) -> Message { match message {
  Local::ConfigSaved { tag, result } => Message::Settings(SettingsMessage::AgentConfigSaved { tag, result }),
 } }
 fn effects(app: &mut App, effects: Vec<Effect>, task: Task<Local>) -> Task<Message> {
- let mut tasks = vec![task.map(event)];
+ let endpoint = crate::app::config::gateway_client_endpoint();
+ let mut tasks = vec![task.then(move |message| {
+    if super::gateway_client::is_current_endpoint(&endpoint) {
+        Task::done(event(message))
+    } else {
+        Task::none()
+    }
+ })];
  for effect in effects { tasks.push(match effect {
  Effect::Toast(kind, text, args) => app.show_localized_toast(match kind { ToastKind::Error => crate::app::state::ToastKind::Error, ToastKind::Success => crate::app::state::ToastKind::Success, ToastKind::Warning => crate::app::state::ToastKind::Warning }, text, args),
  Effect::StartupEdit => { #[cfg(not(target_arch="wasm32"))] app.note_startup_setting_edit("agents_settings"); Task::none() },
@@ -40,7 +47,17 @@ fn inputs(app: &mut App, validation_error: Option<String>) -> domain::Update<'_>
  domain::Update { state: &mut app.agents_settings, access: crate::app::config::agent_config_access(), client: crate::app::config::gateway_client(), acp_agents: &app.session_state.acp_agents, acp_loading: app.acp_settings.loading, new_session_creating: app.workspace_state.new_session_creating, project_path: app.navigation_tabs.project_path.clone(), validation_error, effects: Vec::new() }
 }
 #[cfg(any(test, target_arch = "wasm32"))]
-pub(super) fn config_task(project_path: Option<String>) -> Task<Message> { domain::config_task(crate::app::config::agent_config_access(), crate::app::config::gateway_client(), project_path).map(event) }
+pub(super) fn config_task(project_path: Option<String>) -> Task<Message> {
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    domain::config_task(crate::app::config::agent_config_access(), crate::app::config::gateway_client(), project_path)
+        .then(move |message| {
+            if super::gateway_client::is_current_endpoint(&endpoint) {
+                Task::done(event(message))
+            } else {
+                Task::none()
+            }
+        })
+}
 pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
  let SettingsMessage::Agents(message) = message else { return Task::none(); };
  let validation = if matches!(message, AgentsMessage::ProfileSave) { app.agents_settings.profile_modal.as_ref().and_then(|draft| crate::app::components::system_settings_agents::defaults::validation_error(app, draft)) } else { None };

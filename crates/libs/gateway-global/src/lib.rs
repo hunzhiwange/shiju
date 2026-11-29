@@ -34,6 +34,10 @@ use agent_project as project;
 
 async fn merged_global_acp_config() -> HashMap<String, config::AcpAgentConfig> {
     let global_cfg = config::get_global().await;
+    merge_acp_config(&global_cfg)
+}
+
+fn merge_acp_config(global_cfg: &config::Config) -> HashMap<String, config::AcpAgentConfig> {
     let overrides = global_cfg
         .acp_saved
         .iter()
@@ -66,6 +70,12 @@ async fn merged_global_acp_config() -> HashMap<String, config::AcpAgentConfig> {
         .collect()
 }
 
+fn settings_acp_catalog(global_cfg: &config::Config) -> HashMap<String, config::AcpAgentConfig> {
+    let mut catalog = merge_acp_config(global_cfg);
+    catalog.extend(global_cfg.acp_saved.clone());
+    catalog
+}
+
 pub fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -76,6 +86,7 @@ where
         .route("/global/config", get(global_config_get).patch(global_config_patch))
         .route("/global/config/acp", get(global_config_acp_get))
         .route("/global/config/acp/defaults", get(global_config_acp_defaults_get))
+        .route("/global/config/acp/catalog", get(global_acp_catalog_get))
         .route("/global/config/acp/installed", get(global_acp_installed_get))
         .route("/global/dispose", post(global_dispose))
 }
@@ -92,6 +103,7 @@ where
         .route("/global/config", get(global_config_get).patch(global_config_patch_stateful::<E, C, H>))
         .route("/global/config/acp", get(global_config_acp_get))
         .route("/global/config/acp/defaults", get(global_config_acp_defaults_get))
+        .route("/global/config/acp/catalog", get(global_acp_catalog_get))
         .route("/global/config/acp/installed", get(global_acp_installed_get))
         .route("/global/dispose", post(global_dispose))
 }
@@ -167,6 +179,23 @@ pub async fn global_config_acp_get() -> Json<Value> {
     Json(serde_json::to_value(merged_global_acp_config().await).unwrap_or(Value::Null))
 }
 
+async fn global_acp_catalog_get(
+    Extension(tenant): Extension<TenantScope>,
+) -> Result<Json<Value>, ApiError> {
+    let global_cfg = config::get_global_for_tenant(&tenant)
+        .await
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let employee_enabled = global_cfg.agents
+        .get(acp_agent_registry::EMPLOYEE_ACP_PROFILE)
+        .is_none_or(|profile| profile.enabled);
+    Ok(Json(serde_json::json!({
+        "defaults": acp_agent_registry::built_in_agent_specs(),
+        "catalog": settings_acp_catalog(&global_cfg),
+        "configured": global_cfg.acp,
+        "employee_enabled": employee_enabled,
+    })))
+}
+
 pub async fn global_config_patch(
     Extension(tenant): Extension<TenantScope>,
     Json(patch): Json<Value>,
@@ -207,18 +236,23 @@ pub async fn global_dispose() -> Result<Json<bool>, ApiError> {
 }
 
 /// Report the bundled employee ACP and check external launch executables on the gateway.
-async fn global_acp_installed_get() -> Json<std::collections::BTreeMap<String, bool>> {
-    Json(
-        merged_global_acp_config()
-            .await
-            .into_iter()
-            .map(|(key, config)| {
-                let installed = key == acp_agent_registry::EMPLOYEE_ACP_BACKEND
-                    || acp_command_installed(&config.command);
-                (key, installed)
-            })
-            .collect(),
-    )
+async fn global_acp_installed_get(
+    Extension(tenant): Extension<TenantScope>,
+) -> Result<Json<std::collections::BTreeMap<String, bool>>, ApiError> {
+    let global_cfg = config::get_global_for_tenant(&tenant)
+        .await
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let catalog = settings_acp_catalog(&global_cfg);
+    let installed = tokio::task::spawn_blocking(move || {
+        catalog.into_iter().map(|(key, config)| {
+            let installed = key == acp_agent_registry::EMPLOYEE_ACP_BACKEND
+                || acp_command_installed(&config.command);
+            (key, installed)
+        }).collect()
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?;
+    Ok(Json(installed))
 }
 
 pub fn acp_command_installed(command: &str) -> bool {

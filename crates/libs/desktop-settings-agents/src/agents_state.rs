@@ -30,6 +30,10 @@ pub struct AgentsSettingsState {
     pub loading: bool,
     /// 只有从 Gateway 成功加载全局配置后，界面状态才可作为保存来源。
     pub config_ready: bool,
+    pub catalog_cached: bool,
+    pub catalog_preview: Option<Vec<DelegateAgentSettingsEntry>>,
+    pub(crate) refresh_generation: u64,
+    pub(crate) refresh_in_flight: bool,
     /// 兼容旧刷新消息；智能体定义的读写始终使用租户全局端点。
     pub project_path: Option<String>,
     pub skill_directory: Option<String>,
@@ -55,6 +59,22 @@ pub struct AgentsSettingsState {
     pub dirty: bool,
 }
 
+impl AgentsSettingsState {
+    pub fn has_catalog_for_display(&self) -> bool {
+        self.config_ready || self.catalog_cached || self.catalog_preview.is_some()
+    }
+
+    pub fn gateway_changed(&mut self) {
+        *self = Self {
+            active_config_tab: self.active_config_tab,
+            refresh_generation: self.refresh_generation.wrapping_add(1),
+            skill_catalog_generation: self.skill_catalog_generation.wrapping_add(1),
+            profile_model_source_generation: self.profile_model_source_generation.wrapping_add(1),
+            ..Self::default()
+        };
+    }
+}
+
 impl Default for AgentsSettingsState {
     fn default() -> Self {
         Self {
@@ -70,6 +90,10 @@ impl Default for AgentsSettingsState {
             profile_deleting: false,
             loading: true,
             config_ready: false,
+            catalog_cached: false,
+            catalog_preview: None,
+            refresh_generation: 0,
+            refresh_in_flight: false,
             project_path: None,
             skill_directory: None,
             skill_catalog_generation: 0,

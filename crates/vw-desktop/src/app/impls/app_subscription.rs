@@ -78,6 +78,27 @@ fn cron_history_subscription(app: &App) -> Subscription<Message> {
 }
 
 fn needs_activity_animation_tick(app: &App, startup_transition_active: bool) -> bool {
+    use crate::app::components::{system_settings::SystemTab, system_settings_agents};
+    use desktop_ui_controls::settings_navigation::AgentManagementPage;
+
+    let loading_page = if app.navigation_panels.show_system_settings
+        && app.navigation_panels.system_settings_tab == SystemTab::Agents
+    {
+        message::settings::management_page(app.agents_settings.active_config_tab)
+    } else {
+        system_settings_agents::visible_page(app)
+    };
+    let configuration_loading = match loading_page {
+        Some(AgentManagementPage::Agents) => {
+            app.agents_settings.loading && !app.agents_settings.has_catalog_for_display()
+        }
+        Some(AgentManagementPage::Acp) => app.acp_settings.show_catalog_loading(),
+        _ => false,
+    };
+    if configuration_loading {
+        return true;
+    }
+
     if crate::app::views::usage::center::is_visible(app) && app.usage_center.scan.is_syncing() {
         return true;
     }
@@ -354,9 +375,8 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let startup_transition_active = false;
 
-        // Thinking headers and session indicators need ticks even while awaiting tokens.
-        // Restrict request-driven ticks to the conversation screen; tick messages preserve
-        // the expensive session projections in prepare_session_ui_projection.
+        // Visible loading and activity indicators share these ticks. Tick messages
+        // preserve the expensive session projections in prepare_session_ui_projection.
         let activity_animation_tick =
             if needs_activity_animation_tick(self, startup_transition_active) {
                 iced::time::every(std::time::Duration::from_millis(ACTIVITY_ANIMATION_INTERVAL_MS))

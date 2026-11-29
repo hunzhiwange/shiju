@@ -681,10 +681,10 @@ async fn ui_refresh_26_proxy_scope_hover_and_help() {
         [Message::NetworkTabSelected(crate::NetworkTab::Browser)]
     ));
     let label = positions.label(desktop_i18n::settings_models::connection_text::text(locale, "代理"));
-    assert!(matches!(
-        click(&mut ui, &mut renderer, Point::new(label.x + label.width + 17.0, label.center_y())).as_slice(),
-        [Message::ProxyHelpOpen]
-    ));
+    assert!(
+        click(&mut ui, &mut renderer, Point::new(label.x + label.width + 17.0, label.center_y()))
+            .is_empty()
+    );
     drop(ui);
 
     app.proxy_settings.show_help_modal = true;

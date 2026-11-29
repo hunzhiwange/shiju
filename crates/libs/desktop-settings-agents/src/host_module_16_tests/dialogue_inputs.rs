@@ -49,7 +49,7 @@ pub(super) fn view(app: &DialogueFixture) -> Element<'_, Message> {
         desktop_locale: app.desktop_locale,
         app_theme: &app.app_theme,
         help_text: |i18n, theme, title, label, body| {
-            desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
+            desktop_ui_controls::system_settings_common::help::settings_click_help_label(
                 label,
                 desktop_chat_view::message_view::markdown_selection::selectable_titled_text::<
                     Message,

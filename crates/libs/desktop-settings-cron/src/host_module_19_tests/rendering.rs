@@ -599,8 +599,8 @@ fn assert_schedule_help(
         send(ui, renderer, at(icon), &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    let hover = capture(ui, renderer, theme, size, &format!("{prefix}-hover"), at(icon));
-    assert!(idle != hover, "{entry}: {title} hover preview must render");
+    let hover = capture(ui, renderer, theme, size, &format!("{prefix}-hover"), away);
+    assert!(idle == hover, "{entry}: {title} hover must keep help closed");
     assert!(click(ui, renderer, icon).is_empty());
     let open = capture(ui, renderer, theme, size, &format!("{prefix}-open"), away);
     assert!(idle != open, "{entry}: {title} pinned help must render");
@@ -863,8 +863,8 @@ fn assert_gap_10_help(
         send(ui, renderer, at(icon), &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    let hover = capture(ui, renderer, &app.app_theme, size, &format!("{tag}-hover"), at(icon));
-    assert!(idle != hover, "{title}: hover did not render");
+    let hover = capture(ui, renderer, &app.app_theme, size, &format!("{tag}-hover"), mouse::Cursor::Unavailable);
+    assert!(idle == hover, "{title}: hover must keep help closed");
     assert!(click(ui, renderer, icon).is_empty());
     let pinned = capture(
         ui,

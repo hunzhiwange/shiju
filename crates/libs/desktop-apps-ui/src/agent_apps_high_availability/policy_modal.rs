@@ -1,4 +1,4 @@
-use desktop_ui_controls::system_settings_common::{*, help::settings_hover_help_label};
+use desktop_ui_controls::system_settings_common::{*, help::settings_selectable_click_help_label};
 type Message = Event;
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -6,6 +6,8 @@ pub enum Event {
     Edit(usize, String),
     Save,
     Reload,
+    CopyHelp(String),
+    None,
 }
 pub struct State<'a> {
     pub open: bool,
@@ -116,9 +118,12 @@ fn policy_field(
     editable: bool,
 ) -> Element<'_, Message> {
     column![
-        settings_hover_help_label(
+        settings_selectable_click_help_label(
+            i18n,
+            None,
+            i18n.__(LABELS[index]),
             settings_field_label(i18n.__(LABELS[index])),
-            text(i18n.__(FIELD_HELP[index])).size(13).into(),
+            i18n.__(FIELD_HELP[index]),
         ),
         settings_text_input("", value)
             .on_input_maybe(editable.then_some(move |value| Event::Edit(index, value))),
@@ -134,9 +139,12 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n, state: State<'a>, base: Element<'a,
     }
     let close = message(Event::Close);
     let header = settings_modal_header(
-        settings_hover_help_label(
+        settings_selectable_click_help_label(
+            i18n,
+            None,
+            i18n.__("高可用策略"),
             text(i18n.__("高可用策略")).size(20),
-            text(overview(i18n)).size(13).into(),
+            overview(i18n),
         ),
         Some(settings_close_button(close.clone())),
     );
@@ -169,4 +177,26 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n, state: State<'a>, base: Element<'a,
             .width(620)
             .height(660);
     settings_modal_overlay(Some(base), close, container(card).padding(12).center(Length::Fill))
+}
+
+impl desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage for Event {
+    fn none() -> Self {
+        Self::None
+    }
+
+    fn copy(text: String) -> Self {
+        Self::CopyHelp(text)
+    }
+
+    fn context(effect: desktop_ui_controls::text_editor_context_menu::TextContextEffect) -> Self {
+        use desktop_ui_controls::text_editor_context_menu::TextContextEffect;
+        match effect {
+            TextContextEffect::Copy(text) => Self::CopyHelp(text),
+            _ => Self::None,
+        }
+    }
+
+    fn selection(_: String, _: usize, _: usize, _: Option<String>) -> Self {
+        Self::None
+    }
 }

@@ -51,6 +51,8 @@ fn map(event: Event<Message>) -> Message {
     use crate::app::message::agent_apps_auth::{self as auth, Event as E, actions::ActionEvent as A, browser::LinkAction as L};
     let event = match event {
         Event::Usage(message) => return message,
+        Event::CopyHelp(text) => return Message::CopyCode(text),
+        Event::None => return Message::None,
         Event::Open => E::Open,
         Event::Close => E::Close,
         Event::Connect => E::Connect,

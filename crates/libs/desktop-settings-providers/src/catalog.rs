@@ -468,7 +468,7 @@ pub struct CatalogStyle<'a> {
 }
 impl CatalogStyle<'_> {
  pub(super) fn help_label<'a>(self, title: &'a str, label: iced::widget::Text<'a>, description: impl Into<std::borrow::Cow<'a, str>>) -> iced::widget::Row<'a, Message> {
-  desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, (self.help_text)(title, description.into(), Some(self.theme.palette().text), self.i18n))
+  desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, (self.help_text)(title, description.into(), Some(self.theme.palette().text), self.i18n))
  }
  fn field<'a>(self, title: &'a str, description: impl Into<std::borrow::Cow<'a,str>>, width: f32, input: impl Into<Element<'a,Message>>) -> iced::widget::Container<'a,Message> {
   desktop_ui_controls::system_settings_common::settings_flexible_row_with_label(self.help_label(title, desktop_ui_controls::system_settings_common::settings_field_label(title), description).width(Length::Fill).wrap(), width, input)

@@ -28,7 +28,7 @@ pub(super) fn field_row_with_help<'a>(
     let help = app.help_content;
     let color = app.app_theme.palette().text;
     iced::widget::responsive(move |size| {
-        let label = desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
+        let label = desktop_ui_controls::system_settings_common::help::settings_click_help_label(
             settings_field_label(label),
             help(label, description.into(), Some(color), i18n),
         );

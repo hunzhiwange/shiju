@@ -139,32 +139,16 @@ fn skill_header(app: &ViewInput<'_>) -> Element<'static, Message> {
         .width(Length::Fill)
         .wrap();
 
-    let mut title = column![
-        text(i18n.__("技能"))
-            .size(26)
-            .font(Font { weight: iced::font::Weight::Bold, ..Font::default() }),
-    ]
-    .spacing(5)
-    .width(Length::Fill);
-    let mut selectors = row![tabs].spacing(10).align_y(Alignment::Center);
-    if !local {
-        title = title.push(
-            text(i18n.__("发现适合当前工作的公开技能与套件"))
-                .size(13)
-                .style(styles::muted_text_style),
-        );
-        selectors = selectors.push(source_selector(i18n, state));
-    }
     let mut header = column![
         row![
-            title,
+            tabs,
             button(text(i18n.__("我安装的")).size(13))
                 .on_press(public_message(PublicSkillMessage::OpenInstalled))
                 .padding([9, 14])
                 .style(styles::quiet_button_style),
         ]
+        .spacing(10)
         .align_y(Alignment::Center),
-        selectors,
     ]
     .spacing(14);
     if !local {
@@ -179,6 +163,7 @@ fn skill_header(app: &ViewInput<'_>) -> Element<'static, Message> {
                     .on_press(public_message(PublicSkillMessage::SubmitQuery))
                     .padding([10, 18])
                     .style(styles::action_button_style),
+                    source_selector(i18n, state),
             ]
             .spacing(8)
             .align_y(Alignment::Center)

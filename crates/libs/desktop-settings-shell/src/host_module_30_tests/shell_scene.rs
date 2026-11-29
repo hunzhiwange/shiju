@@ -296,22 +296,18 @@ impl<Message: SceneMessage + 'static> Scene<'_, Message> {
             self.dispatch(Event::Mouse(mouse::Event::CursorMoved { position: point }), cursor)
                 .is_empty()
         );
-        let card = self.overlay_bounds().expect("hover opens the help card");
-        assert!(card.x >= 0.0 && card.x + card.width <= self.viewport.width);
-        assert!(card.y >= 0.0 && card.y + card.height <= self.viewport.height);
-        assert!(self.snapshot(theme, cursor, "") != idle, "the card is drawn");
-        assert!(
-            self.dispatch(Event::Mouse(mouse::Event::CursorLeft), mouse::Cursor::Unavailable)
-                .is_empty()
-        );
         assert!(self.overlay_bounds().is_none());
+        assert!(self.snapshot(theme, cursor, "") == idle);
 
         assert!(self.click(point).is_empty());
         assert!(
             self.dispatch(Event::Mouse(mouse::Event::CursorLeft), mouse::Cursor::Unavailable)
                 .is_empty()
         );
-        assert!(self.overlay_bounds().is_some(), "click pins the card");
+        let card = self.overlay_bounds().expect("click pins the card");
+        assert!(card.x >= 0.0 && card.x + card.width <= self.viewport.width);
+        assert!(card.y >= 0.0 && card.y + card.height <= self.viewport.height);
+        assert!(self.snapshot(theme, cursor, "") != idle, "the card is drawn");
 
         let start = Point::new(card.x + 12.5, card.y + 15.0);
         let end = Point::new(card.x + card.width - 1.0, card.y + card.height - 1.0);

@@ -58,7 +58,7 @@ pub fn update(app: &mut Input<'_>, event: Event) -> Task<Message> {
         Event::Query(value) => { app.prompts.query = value.clone(); app.prompts.menu = None; return Task::none(); }
         Event::Menu(menu) => {
             if menu.is_none() || (!app.prompts.mutating && (!app.prompts.loading
-                || matches!(menu, Some(super::list::Menu::Apps | super::list::Menu::Help)))) {
+                || matches!(menu, Some(super::list::Menu::Apps)))) {
                 app.prompts.menu = menu.clone();
             }
             return Task::none();

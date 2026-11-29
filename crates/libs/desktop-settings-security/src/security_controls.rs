@@ -1,4 +1,5 @@
 use super::*;
+use iced::Alignment;
 use iced::widget::column;
 
 pub(super) const CONTROL_WIDTH: f32 = 240.0;

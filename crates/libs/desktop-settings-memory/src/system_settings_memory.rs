@@ -1,6 +1,6 @@
-use desktop_ui_controls::system_settings_common::help::settings_selectable_help_label as settings_hover_help_label;
+use desktop_ui_controls::system_settings_common::help::settings_selectable_click_help_label as settings_hover_help_label;
 use desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text;
-use desktop_ui_controls::system_settings_common::{help::settings_hover_help, tabs::settings_tab_button_with_active_help};
+use desktop_ui_controls::system_settings_common::{help::settings_click_help, tabs::settings_tab_button_with_active_help};
 use crate::{fields::*, state::*, messages::{MemoryMessage, PageMessage}};
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::{I18n, settings_runtime::text as runtime_text};
@@ -438,7 +438,7 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
                     MemorySettingsTab::Storage => "统一配置后端、保留策略、缓存和向量检索参数。",
                     MemorySettingsTab::Qdrant => "仅在 backend=qdrant 时显示，用于配置向量数据库地址、集合和 API Key。",
                 };
-                settings_hover_help(selectable_titled_text(
+                settings_click_help(selectable_titled_text(
                     label,
                     runtime_text(locale, description),
                     Some(theme.palette().text),

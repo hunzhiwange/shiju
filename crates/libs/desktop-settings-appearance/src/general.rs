@@ -2,7 +2,7 @@ use crate::general_fields::{self, GeneralSettingField};
 use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 use desktop_ui_controls::system_settings_common::*;
 use crate::headings::{HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help};
-use desktop_ui_controls::system_settings_common::{help::settings_hover_help, tabs::settings_tab_button_with_active_help};
+use desktop_ui_controls::system_settings_common::{help::settings_click_help, tabs::settings_tab_button_with_active_help};
 use desktop_i18n::I18n;
 use config_ui::PreviewAutoSaveMode;
 use desktop_theme::{theme_store_from_home, to_iced_theme};
@@ -205,7 +205,7 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
                     GeneralSettingsTab::Themes => "浏览内置、预设与自定义主题，应用或管理本地主题包。",
                     _ => "通过标签切换界面、终端、编辑器与主题配置。",
                 };
-                settings_hover_help(help(
+                settings_click_help(help(
                     label,
                     i18n.__(description).into(),
                     Some(app.app_theme.palette().text),

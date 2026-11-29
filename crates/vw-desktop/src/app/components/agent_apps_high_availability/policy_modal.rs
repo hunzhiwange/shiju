@@ -9,6 +9,8 @@ fn message(event: domain::Event) -> Message {
         domain::Event::Edit(i, v) => policy::Event::Edit(i, v),
         domain::Event::Save => policy::Event::Save,
         domain::Event::Reload => policy::Event::Reload,
+        domain::Event::CopyHelp(text) => return Message::CopyCode(text),
+        domain::Event::None => return Message::None,
     })
 }
 pub(crate) fn inline(i18n: desktop_i18n::I18n, state: &State) -> Element<'_, Message> {

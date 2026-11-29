@@ -631,7 +631,7 @@ fn assert_help_card(
         send(ui, renderer, cursor, &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    assert!(idle != frame(ui, renderer, "hover", cursor), "{title}: hovering must preview help");
+    assert!(idle == frame(ui, renderer, "hover", mouse::Cursor::Unavailable), "{title}: hover must keep help closed");
     assert!(click(ui, renderer, icon).is_empty());
     let open = frame(ui, renderer, "open", mouse::Cursor::Unavailable);
     assert!(idle != open, "{title}: clicking the question mark must pin the help card");

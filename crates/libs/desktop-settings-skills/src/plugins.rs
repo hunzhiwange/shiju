@@ -19,6 +19,8 @@ use iced::widget::{button, column, container, responsive, row, scrollable, text,
 use iced::{Alignment, Element, Length};
 use config_ui::DesktopLocale;
 
+pub const PLUGINS_HELP: &str = "原包来源、依赖观察与信任状态；文件存在不代表运行兼容。";
+
 /// 在插件标识、名称、版本、说明和来源路径中执行不区分大小写的匹配。
 pub fn plugin_matches_query(
     locale: DesktopLocale,
@@ -270,6 +272,14 @@ pub fn plugin_detail_panel(
 
 /// 组合插件搜索、目录与详情面板的完整设置页面。
 pub fn view<'a>(app: ViewState<'a>) -> Element<'a, Message> {
+    view_with_heading(app, true)
+}
+
+pub fn embedded_view(app: ViewState<'_>) -> Element<'_, Message> {
+    view_with_heading(app, false)
+}
+
+fn view_with_heading(app: ViewState<'_>, show_heading: bool) -> Element<'_, Message> {
     let locale = app.desktop_locale;
     let s = app;
     let plugins = s
@@ -292,14 +302,17 @@ pub fn view<'a>(app: ViewState<'a>) -> Element<'a, Message> {
         .style(settings_text_input_style)
         .width(Length::Fill);
 
-    let header = column![
-        settings_page_heading_with_help(
+    let mut header = column![].spacing(16).width(Length::Fill);
+    if show_heading {
+        header = header.push(settings_page_heading_with_help(
             I18n::new(locale),
             app.app_theme,
             tr(locale, "插件"),
-            tr(locale, "原包来源、依赖观察与信任状态；文件存在不代表运行兼容。"),
-        ),
-        row![
+            tr(locale, PLUGINS_HELP),
+        ));
+    }
+    let header = header
+        .push(row![
             detail_action_button(
                 locale,
                 tr(locale, "安装插件"),
@@ -323,11 +336,8 @@ pub fn view<'a>(app: ViewState<'a>) -> Element<'a, Message> {
         ]
         .spacing(8)
         .align_y(Alignment::Center)
-        .wrap(),
-        search_input,
-    ]
-    .spacing(16)
-    .width(Length::Fill);
+        .wrap())
+        .push(search_input);
 
     let mut content = column![header].spacing(16).width(Length::Fill);
 

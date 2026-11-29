@@ -340,7 +340,7 @@ mod tab_appearance {
         pixels.get_pixel(bounds.x as u32 + 5, bounds.center_y() as u32)
     }
 
-    fn assert_hover_help(
+    fn assert_click_help(
         ui: &mut Ui<'_>,
         renderer: &mut Renderer,
         theme: &Theme,
@@ -349,40 +349,20 @@ mod tab_appearance {
         title: &str,
         description: &str,
     ) {
-        let mut hover = |ui: &mut Ui<'_>, point| {
-            let cursor = mouse::Cursor::Available(point);
-            assert!(
-                send(
-                    ui,
-                    renderer,
-                    cursor,
-                    Event::Mouse(mouse::Event::CursorMoved { position: point })
-                )
-                .is_empty()
-            );
-        };
         let trigger = icon.center();
-        let gap = Point::new(icon.x + icon.width + 2.0, trigger.y);
-        let card = Point::new(gap.x + 20.0, trigger.y);
-        hover(ui, trigger);
-        hover(ui, gap);
-        hover(ui, card);
-        let cursor = mouse::Cursor::Available(card);
-        let open = capture(ui, renderer, theme, cursor);
-        assert!(open != *idle, "hover help is drawn");
         let outside = Point::new(icon.x, 0.0);
         assert!(
             send(
                 ui,
                 renderer,
-                mouse::Cursor::Available(outside),
-                Event::Mouse(mouse::Event::CursorMoved { position: outside }),
+                mouse::Cursor::Available(trigger),
+                Event::Mouse(mouse::Event::CursorMoved { position: trigger }),
             )
             .is_empty()
         );
         assert!(
             capture(ui, renderer, theme, mouse::Cursor::Unavailable) == *idle,
-            "help closes on pointer exit"
+            "hover leaves help closed"
         );
 
         let left = mouse::Button::Left;
@@ -595,13 +575,25 @@ mod tab_appearance {
             )
             .is_empty()
         );
-        let opened = capture_at_size(&mut ui, &mut renderer, &app.app_theme, cursor, size);
+        let hovered = capture_at_size(
+            &mut ui, &mut renderer, &app.app_theme, mouse::Cursor::Unavailable, size,
+        );
+        assert!(idle == hovered, "{name}: hover must keep help closed");
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            assert!(send(&mut ui, &mut renderer, cursor, Event::Mouse(event)).is_empty());
+        }
+        let opened = capture_at_size(
+            &mut ui, &mut renderer, &app.app_theme, mouse::Cursor::Unavailable, size,
+        );
         if let Some(directory) = std::env::var_os("SHIJU_HELP_ROLLOUT_03_SCREENSHOTS") {
             let directory = std::path::PathBuf::from(directory);
             idle.save(directory.join(format!("{name}-idle.png"))).unwrap();
             opened.save(directory.join(format!("{name}-open.png"))).unwrap();
         }
-        assert!(idle != opened, "{name}: hovering beside {title:?} must draw the help card");
+        assert!(idle != opened, "{name}: clicking beside {title:?} must draw the help card");
         assert!(
             labels.0.iter().all(|(label, _)| label != i18n.__(description)),
             "{name}: optional explanation is visible while idle"
@@ -893,7 +885,7 @@ mod tab_appearance {
                         assert!(
                             !labels.0.iter().any(|label| label == i18n.__("应用外观与预览行为。"))
                         );
-                        assert_hover_help(
+                        assert_click_help(
                             &mut ui,
                             &mut renderer,
                             &theme,

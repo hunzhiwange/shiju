@@ -342,7 +342,12 @@ pub fn channel_tabs(
 /// # 错误处理
 ///
 /// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
-pub fn view<'a, M: Clone + 'static>(app: ViewState<'a>, selected_panel: Element<'a, M>, map: fn(Message) -> M) -> Element<'a, M> {
+pub fn view<'a, M: Clone + 'static>(
+    app: ViewState<'a>,
+    selected_panel: Element<'a, M>,
+    map: fn(Message) -> M,
+    show_heading: bool,
+) -> Element<'a, M> {
     let locale = app.desktop_locale;
     let i18n = I18n::new(locale);
     let enabled = enabled_channels(app);
@@ -363,7 +368,6 @@ pub fn view<'a, M: Clone + 'static>(app: ViewState<'a>, selected_panel: Element<
 
     let active_tab = app.channels_settings.active_tab;
 
-    let page_title = tr(locale, "通道配置");
     let section = |title, description| {
         let heading = settings_hover_help_label(
             i18n,
@@ -375,27 +379,31 @@ pub fn view<'a, M: Clone + 'static>(app: ViewState<'a>, selected_panel: Element<
         .wrap();
         settings_group_header(heading).map(map)
     };
-    let mut content = column![
-        Element::from(settings_hover_help_label(
+    let mut content = column![].spacing(16).width(Length::Fill);
+    if show_heading {
+        let page_title = tr(locale, "通道配置");
+        let heading = settings_hover_help_label(
             i18n,
             app.app_theme,
             page_title,
             text(page_title).size(SETTINGS_PAGE_TITLE_SIZE),
-            tr(locale, "集中配置 CLI 与外部消息通道的接入参数。")
+            tr(locale, "集中配置 CLI 与外部消息通道的接入参数。"),
         )
-        .wrap()).map(map),
-        section(
+        .wrap();
+        content = content.push(Element::from(heading).map(map));
+    }
+    content = content
+        .push(section(
             tr(locale, "已启用通道"),
-            tr(locale, "快速查看当前已打开的入口，便于核对多通道部署状态。")
-        ),
-        settings_section_content(column![
+            tr(locale, "快速查看当前已打开的入口，便于核对多通道部署状态。"),
+        ))
+        .push(settings_section_content(column![
             text(enabled_text).size(12).style(settings_muted_text_style)
-        ]),
-        section(tr(locale, "通道"), tr(locale, "选择一个通道进行配置。")),
-        channel_tabs(locale, active_tab).map(map),
-    ]
-    .spacing(16)
-    .width(Length::Fill);
+        ]));
+    if show_heading {
+        content = content.push(section(tr(locale, "通道"), tr(locale, "选择一个通道进行配置。")));
+    }
+    content = content.push(channel_tabs(locale, active_tab).map(map));
 
     if let Some(error) = &app.channels_settings.save_error {
         content = content

@@ -48,6 +48,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
     desktop_settings_channels::view::view(view_state(app)).map(map_message)
 }
 
+pub(super) fn embedded_view(app: &App) -> Element<'_, Message> {
+    desktop_settings_channels::view::embedded_view(view_state(app)).map(map_message)
+}
+
 #[cfg(test)]
 #[path = "system_settings_channels_ui_refresh_17_tests.rs"]
 mod ui_refresh_17_tests;

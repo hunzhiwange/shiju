@@ -634,12 +634,10 @@ async fn help_rollout_18_renders_contextual_help() {
         settings.label(SAVE_ERROR);
         settings.label("Fixture: service status");
         settings.label(t("若 host 非本地地址，建议仅在可信反向代理或隧道环境下使用。"));
-        let label = settings.label(t("配置"));
-        let help = iced::Point::new(label.x + label.width + 17.0, label.center_y());
-        assert!(matches!(
-            settings.click(help).as_slice(),
-            [Message::Gateway(GatewayMessage::HelpOpen)]
-        ));
+        settings.help(
+            t("配置"),
+            t("配置 Gateway 的监听地址、skey 鉴权和限流。"),
+        );
         for (title, description) in [
             ("服务管理", "通过本机 gateway 调用 shiju service 管理 OS 服务生命周期。"),
             ("主机地址", "控制服务端 Gateway 的监听地址。"),
@@ -732,15 +730,10 @@ fn assert_help_frames(
             .contains(*point)
     })
     .find(|&position| {
-        let cursor = mouse::Cursor::Available(position);
-        assert!(
-            send(ui, renderer, cursor, &[Event::Mouse(mouse::Event::CursorMoved { position })])
-                .is_empty()
-        );
-        capture(ui, renderer, theme, size, &format!("{name}-hover"), cursor) != idle
+        click(ui, renderer, position).is_empty()
+            && capture(ui, renderer, theme, size, &format!("{name}-open"), away) != idle
     })
-    .unwrap_or_else(|| panic!("{title}: hovering beside the label must open help"));
-    assert!(click(ui, renderer, icon).is_empty());
+    .unwrap_or_else(|| panic!("{title}: clicking beside the label must open help"));
     assert!(
         capture(ui, renderer, theme, size, &format!("{name}-open"), away) != idle,
         "{title}: clicking must keep help open when the pointer leaves"

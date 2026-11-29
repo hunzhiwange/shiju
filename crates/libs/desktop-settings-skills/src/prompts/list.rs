@@ -44,10 +44,9 @@ pub enum Menu {
     Apps,
     Page,
     Entry(String),
-    Help,
 }
 
-pub fn view<'a, M: Clone + 'static, C: Clone + 'a>(i18n: desktop_i18n::I18n,
+pub fn view<'a, M: desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage + 'static, C: Clone + 'a>(i18n: desktop_i18n::I18n,
     state: &'a State<C>,
     id: AppId,
     application: &str,
@@ -144,17 +143,13 @@ pub fn view<'a, M: Clone + 'static, C: Clone + 'a>(i18n: desktop_i18n::I18n,
         text(i18n.__("提示词"))
             .size(SETTINGS_PAGE_TITLE_SIZE)
             .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
-        prompt_menu(
-            icon_btn(Icon::QuestionCircle, i18n.__("提示词帮助"), Some(toggle(Menu::Help))),
-            container(
-                text(i18n.__("启用提示词会写入当前应用的目标文件。复制到其他应用后，提示词保持停用。"))
-                    .size(13)
-            )
-            .padding(10)
-            .into(),
-            &Menu::Help,
-            state.menu == Some(Menu::Help),
-            close.clone(),
+        desktop_ui_controls::system_settings_common::help::settings_click_help(
+            desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
+                i18n.__("提示词帮助"),
+                i18n.__("启用提示词会写入当前应用的目标文件。复制到其他应用后，提示词保持停用。"),
+                None,
+                i18n,
+            ),
         ),
         Space::new().width(Length::Fill),
         button(
@@ -500,7 +495,6 @@ pub fn prompt_menu<'a, M: Clone + 'static>(
         Menu::Apps => 300,
         Menu::Page => 290,
         Menu::Entry(_) => 234,
-        Menu::Help => 260,
     };
     let menu = container(
         scrollable(container(items).padding([0, 7]))

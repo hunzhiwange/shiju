@@ -567,20 +567,10 @@ fn assert_help_frame(
     let icon = icons
         .into_iter()
         .find(|&icon| {
-            assert!(
-                send(
-                    ui,
-                    renderer,
-                    at(icon),
-                    &[Event::Mouse(mouse::Event::CursorMoved { position: icon })]
-                )
-                .is_empty()
-            );
-            let hover = capture(ui, renderer, theme, size, &format!("{prefix}-hover"), at(icon));
-            idle != hover
+            click(ui, renderer, icon).is_empty()
+                && capture(ui, renderer, theme, size, &format!("{prefix}-open"), away) != idle
         })
-        .unwrap_or_else(|| panic!("{title}: hovering must render help"));
-    assert!(click(ui, renderer, icon).is_empty());
+        .unwrap_or_else(|| panic!("{title}: clicking must render help"));
     let open = capture(ui, renderer, theme, size, &format!("{prefix}-open"), away);
     assert!(idle != open, "{title}: pinned help must render with the pointer away");
     assert!(key_at(ui, renderer, Named::Escape).is_empty());
@@ -637,12 +627,29 @@ async fn help_rollout_16_renders_contextual_help() {
         app.web_search_settings.provider = "brave".into();
         let t = |key| tr(locale, key);
         let mut ui = scene(page(&app), &mut renderer, size);
+        let frame = |ui: &mut Ui<'_>, renderer: &mut Renderer, state| {
+            capture(
+                ui,
+                renderer,
+                &app.app_theme,
+                size,
+                &format!("rollout-16-search-tab-{locale:?}-{state}"),
+                mouse::Cursor::Unavailable,
+            )
+        };
+        let closed = frame(&mut ui, &mut renderer, "closed");
         let label = geometry(&mut ui, &renderer).label(connection_text::text(locale, "网页搜索"));
-        let tab_help = Point::new(label.x + label.width + 17.0, label.center_y());
-        assert!(matches!(
-            click(&mut ui, &mut renderer, tab_help).as_slice(),
-            [Message::NetworkHelpOpen(crate::NetworkTab::WebSearch)]
-        ));
+        let icon = Point::new(label.x + label.width + 17.0, label.center_y());
+        let description = desktop_i18n::I18n::new(locale)
+            .__("配置网页搜索工具的提供方、鉴权信息和请求参数。");
+        if locale == config_ui::DesktopLocale::English {
+            assert_help_actions(&mut ui, &mut renderer, icon, description);
+        } else {
+            assert!(click(&mut ui, &mut renderer, icon).is_empty());
+            assert!(closed != frame(&mut ui, &mut renderer, "open"));
+            assert!(key_at(&mut ui, &mut renderer, Named::Escape).is_empty());
+        }
+        assert!(closed == frame(&mut ui, &mut renderer, "dismissed"));
         let heading_icon = assert_help_frame(
             &app,
             &mut ui,

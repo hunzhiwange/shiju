@@ -212,13 +212,10 @@ mod rollout {
         ]
         .into_iter()
         .find(|&position| {
-            let cursor = mouse::Cursor::Available(position);
-            let hover = Event::Mouse(mouse::Event::CursorMoved { position });
-            assert!(send(ui, renderer, cursor, &[hover]).is_empty());
-            idle != frame(ui, renderer, "hover", cursor)
+            click(ui, renderer, position).is_empty()
+                && frame(ui, renderer, "open", mouse::Cursor::Unavailable) != idle
         })
-        .unwrap_or_else(|| panic!("{title}: hover preview at {label:?}"));
-        assert!(click(ui, renderer, icon).is_empty());
+        .unwrap_or_else(|| panic!("{title}: help did not open at {label:?}"));
         assert!(
             idle != frame(ui, renderer, "open", mouse::Cursor::Unavailable),
             "{title}: pinned help card"

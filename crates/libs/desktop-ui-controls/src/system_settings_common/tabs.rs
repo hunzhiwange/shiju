@@ -1,6 +1,7 @@
 //! 系统设置和配置弹窗的内容切换标签。
 
 use super::styles::rounded_action_btn_style;
+use desktop_assets::assets::Icon;
 use iced::alignment::Vertical;
 use iced::widget::{Button, Row, button, row, text};
 use iced::{Alignment, Border, Element, Padding, Theme};
@@ -55,6 +56,19 @@ pub fn settings_tab_button_with_active_help<'a, Message: Clone + 'a>(
     } else {
         settings_tab_button(label, false, Some(on_press))
     }
+}
+
+/// Opens a tab's help dialog without showing a tooltip on pointer entry.
+pub fn settings_tab_help_button<Message: Clone + 'static>(
+    on_press: Message,
+) -> Element<'static, Message> {
+    use super::icons::{icon_btn_style, icon_btn_svg_style, icon_svg};
+
+    button(icon_svg(Icon::QuestionCircle, 14.0).style(icon_btn_svg_style))
+        .padding([4, 6])
+        .style(icon_btn_style)
+        .on_press(on_press)
+        .into()
 }
 
 /// 创建适用于紧凑布局的标签按钮。

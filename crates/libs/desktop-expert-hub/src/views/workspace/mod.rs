@@ -29,14 +29,26 @@ fn section_tabs<M: Clone + 'static>(
         Screen::ShijuApps => shell::Screen::ShijuApps,
         _ => shell::Screen::Other,
     };
-    shell::section_tabs(app.desktop_locale, app.expert_hub.section, screen, |message| match message
-    {
-        Navigation::SelectSection(section) => {
-            Message::SkillHub(SkillHubMessage::SelectSection(section))
-        }
-        Navigation::OpenShijuSkills => Message::SkillHub(SkillHubMessage::OpenShijuSkills),
-        Navigation::OpenShijuApps => Message::ShijuApps(ShijuAppsMessage::Open),
-    })
+    shell::section_tabs(
+        app.desktop_locale,
+        app.expert_hub.section,
+        screen,
+        |message| match message {
+            Navigation::SelectSection(section) => {
+                Message::SkillHub(SkillHubMessage::SelectSection(section))
+            }
+            Navigation::OpenShijuSkills => Message::SkillHub(SkillHubMessage::OpenShijuSkills),
+            Navigation::OpenShijuApps => Message::ShijuApps(ShijuAppsMessage::Open),
+        },
+        |label, description| {
+            desktop_chat_view::message_view::markdown_selection::selectable_titled_text(
+                label,
+                description,
+                Some(app.app_theme.palette().text),
+                desktop_i18n::I18n::new(app.desktop_locale),
+            )
+        },
+    )
     .map(map)
 }
 

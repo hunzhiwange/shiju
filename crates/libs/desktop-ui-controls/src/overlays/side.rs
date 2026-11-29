@@ -134,7 +134,14 @@ pub struct SideOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Renderer> 
     align_y_start: bool,
     on_close: Option<Message>,
     on_mouse_exit: Option<Message>,
-    hover_and_click: bool,
+    trigger: Trigger,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    External,
+    Click,
+    HoverAndClick,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -186,7 +193,7 @@ impl<'a, Message, ThemeT, RendererT> SideOverlay<'a, Message, ThemeT, RendererT>
             align_y_start: false,
             on_close: None,
             on_mouse_exit: None,
-            hover_and_click: false,
+            trigger: Trigger::External,
         }
     }
 
@@ -290,7 +297,13 @@ impl<'a, Message, ThemeT, RendererT> SideOverlay<'a, Message, ThemeT, RendererT>
 
     /// Opens on hover and lets a click keep the overlay open for interaction.
     pub fn hover_and_click(mut self) -> Self {
-        self.hover_and_click = true;
+        self.trigger = Trigger::HoverAndClick;
+        self
+    }
+
+    /// Opens only when the user clicks the trigger.
+    pub fn click_only(mut self) -> Self {
+        self.trigger = Trigger::Click;
         self
     }
 
@@ -323,7 +336,7 @@ where
     Message: Clone,
 {
     fn tag(&self) -> widget::tree::Tag {
-        if self.hover_and_click {
+        if self.trigger != Trigger::External {
             widget::tree::Tag::of::<HoverState>()
         } else {
             widget::tree::Tag::stateless()
@@ -331,7 +344,7 @@ where
     }
 
     fn state(&self) -> widget::tree::State {
-        if self.hover_and_click {
+        if self.trigger != Trigger::External {
             widget::tree::State::new(HoverState::default())
         } else {
             widget::tree::State::None
@@ -451,10 +464,15 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if self.hover_and_click && cursor.is_over(*viewport) && cursor.is_over(layout.bounds()) {
+        if self.trigger != Trigger::External
+            && cursor.is_over(*viewport)
+            && cursor.is_over(layout.bounds())
+        {
             let hover = tree.state.downcast_mut::<HoverState>();
             let next = match event {
-                Event::Mouse(mouse::Event::CursorMoved { .. }) if *hover == HoverState::Closed => {
+                Event::Mouse(mouse::Event::CursorMoved { .. })
+                    if self.trigger == Trigger::HoverAndClick && *hover == HoverState::Closed =>
+                {
                     HoverState::Hovered
                 }
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
@@ -558,7 +576,8 @@ where
 
         // 如果启用了显示，创建侧边覆盖层元素
         let position = layout.position() + translation;
-        let mut hover = self.hover_and_click.then(|| tree.state.downcast_mut::<HoverState>());
+        let mut hover =
+            (self.trigger != Trigger::External).then(|| tree.state.downcast_mut::<HoverState>());
         let overlay_tree = children.next().unwrap();
         if let Some(hover) = &mut hover
             && **hover != HoverState::Closed

@@ -56,11 +56,18 @@ pub fn skills_tab_button(
         Message::SkillsTabChanged(tab),
         || {
             let description = match tab {
-                SkillsSettingsTab::Skills => "帮助",
-                SkillsSettingsTab::DiscoveryOrder => "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。",
-                SkillsSettingsTab::SystemConfig => "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。",
+                SkillsSettingsTab::Skills => tr(locale, "浏览、搜索和导入技能，查看发现顺序并调整系统配置。"),
+                SkillsSettingsTab::DiscoveryOrder => tr(locale, "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。"),
+                SkillsSettingsTab::SystemConfig => tr(locale, "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。"),
             };
-            help::settings_help_button_with_tooltip(tr(locale, description), Message::HelpOpen)
+            let i18n = I18n::new(locale);
+            let summary = desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
+                tr(locale, label),
+                description,
+                None,
+                i18n,
+            );
+            help::settings_help_with_details(summary, i18n, Message::HelpOpen)
         },
     )
     .into()

@@ -3,6 +3,7 @@ use super::list::cards;
 use super::styles;
 use super::ViewInput;
 use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::system_settings_common::help::settings_click_help_label_with_icon_color;
 use desktop_i18n::I18n;
 use crate::message::connectors::ConnectorMessage;
 use desktop_skill_hub::skill_hub::{
@@ -17,7 +18,7 @@ fn help_label<'a, M: Clone + 'static>(render: HelpRenderer<M>, i18n: I18n, theme
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container, responsive, row, scrollable, text, tooltip};
-use iced::{Alignment, Background, Element, Length, Theme};
+use iced::{Alignment, Background, Color, Element, Length, Theme};
 use gateway_shiju_connector::{
     ShijuConnector, ShijuConnectorCatalogEntry, ShijuConnectorCatalogScope,
     ShijuConnectorCatalogStatus,
@@ -36,32 +37,15 @@ pub fn view<'a, M: Clone + 'static>(app: &ViewInput<'a>, help: HelpRenderer<M>, 
     let state = &app.expert_hub.connectors;
     let showing_accounts = state.tab == ConnectorsTab::Accounts;
     let loading = if showing_accounts { state.list_loading } else { state.catalog_loading };
-    let title = i18n.__(if showing_accounts { "连接器账号" } else { "连接器" });
-    let heading: Element<'_, M> = if showing_accounts {
-        help_label(
-            help,
-            i18n,
-            app.app_theme,
-            title,
-            text(title).size(22),
-            i18n.__("查看并授权你自己的连接器账号。"),
-        )
-        .wrap()
-        .into()
-    } else {
-        text(title).size(22).into()
-    };
-    let mut header = row![heading, Space::new().width(Length::Fill)]
-        .align_y(Alignment::Center)
-        .spacing(12);
+    let mut actions = row![].align_y(Alignment::Center).spacing(8);
     if !showing_accounts {
-        header = header.push(
+        actions = actions.push(
             settings_text_input(i18n.__("搜索连接器"), &state.query)
                 .width(Length::Fixed(220.0))
                 .on_input(move |query| message(ConnectorMessage::Search(query))),
         );
     }
-    let header = header.push(
+    let actions = actions.push(
         button(
             text(if loading {
                 i18n.__("刷新中…")
@@ -81,8 +65,24 @@ pub fn view<'a, M: Clone + 'static>(app: &ViewInput<'a>, help: HelpRenderer<M>, 
         ("自定义连接器", ConnectorsTab::Catalog(ShijuConnectorCatalogScope::Custom)),
     ] {
         let selected = state.tab == tab;
+        let label = i18n.__(label);
+        let label: Element<'_, M> = if selected && showing_accounts {
+            settings_click_help_label_with_icon_color(
+                text(label).size(14),
+                help(
+                    label,
+                    i18n.__("查看并授权你自己的连接器账号。").into(),
+                    Some(app.app_theme.palette().text),
+                    i18n,
+                ),
+                Color::WHITE,
+            )
+            .into()
+        } else {
+            text(label).size(14).into()
+        };
         tabs = tabs.push(
-            button(text(i18n.__(label)).size(14))
+            button(label)
                 .padding([8, 12])
                 .style(move |theme, status| styles::selected_tab_style(theme, status, selected))
                 .on_press(message(ConnectorMessage::SelectTab(tab))),
@@ -97,7 +97,11 @@ pub fn view<'a, M: Clone + 'static>(app: &ViewInput<'a>, help: HelpRenderer<M>, 
             catalog_grid(app, items, message)
         })
     };
-    column![header, tabs.wrap(), body]
+    let toolbar = row![tabs.wrap(), actions.wrap()]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .wrap();
+    column![toolbar, body]
         .spacing(18)
         .width(Length::Fill)
         .height(Length::Fill)

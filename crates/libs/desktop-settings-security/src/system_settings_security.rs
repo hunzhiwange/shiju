@@ -20,7 +20,7 @@
 use desktop_ui_controls::system_settings_common::*;
 use crate::security_help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help, with_settings_help_modal};
 use desktop_ui_controls::system_settings_common::{
-    help::settings_help_button_with_tooltip, tabs::settings_tab_button_with_active_help,
+    help::settings_help_with_details, tabs::settings_tab_button_with_active_help,
 };
 use crate::security_state::*;
 use crate::security_message::{Message};
@@ -698,21 +698,26 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
     }
 
     let tabs = settings_tab_row(SECURITY_TABS.iter().map(|descriptor| {
+        let label = security_tab_label(locale, descriptor.tab);
         settings_tab_button_with_active_help(
-            security_tab_label(locale, descriptor.tab),
+            label,
             s.active_tab == descriptor.tab,
             Message::SecurityTabSelected(descriptor.tab),
-            || settings_help_button_with_tooltip(
-                security_text(
-                    locale,
-                    if descriptor.tab == SecuritySettingsTab::Guard {
-                        "配置 Canary Token 与语义注入防护。"
-                    } else {
-                        "配置沙箱、资源限制、审计与安全门控策略。"
-                    },
-                ),
-                Message::SecurityHelpOpen,
-            ),
+            || {
+                let description = if descriptor.tab == SecuritySettingsTab::Guard {
+                    "配置 Canary Token 与语义注入防护。"
+                } else {
+                    "配置沙箱、资源限制、审计与安全门控策略。"
+                };
+                let i18n = desktop_i18n::I18n::new(locale);
+                let summary = (app.help_text)(
+                    label,
+                    security_text(locale, description).into(),
+                    Some(app.app_theme.palette().text),
+                    i18n,
+                );
+                settings_help_with_details(summary, i18n, Message::SecurityHelpOpen)
+            },
         )
         .into()
     }))

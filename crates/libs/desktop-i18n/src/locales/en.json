@@ -2923,6 +2923,7 @@
   "没有可展示的网页结果": "No web results to display",
   "查看详情": "View details",
   "子代理正在执行": "Subagent running",
+  "管理外部消息通道及其连接。": "Manage external messaging channels and their connections.",
   "正在等待子代理": "Waiting for subagent",
   "子代理执行完成": "Subagent completed",
   "子代理执行失败": "Subagent failed",

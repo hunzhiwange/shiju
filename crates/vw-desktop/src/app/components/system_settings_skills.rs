@@ -150,5 +150,5 @@ fn help<'a>(
         Message::None => desktop_settings_skills::page::Message::None,
         _ => unreachable!("plain selectable help only emits copy or no-op events"),
     });
-    desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, content)
+    desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, content)
 }

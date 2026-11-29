@@ -102,7 +102,7 @@ fn configuration_transfer_actions(app: &App) -> Vec<Element<'_, Message>> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     use crate::app::message::settings::mcp::transfer::message;
     use desktop_settings_mcp::{configuration_transfer::Message as Event, toolbar_button};
-    use desktop_ui_controls::system_settings_common::help::settings_hover_help;
+    use desktop_ui_controls::system_settings_common::help::settings_click_help;
     use iced::widget::{text, text::Wrapping};
 
     let state = &app.mcp_settings.page;
@@ -115,7 +115,7 @@ fn configuration_transfer_actions(app: &App) -> Vec<Element<'_, Message>> {
         actions.push(
             toolbar_button(i18n.__("导出 JSON 备份"), ready.then(|| message(Event::Export))).into(),
         );
-        actions.push(settings_hover_help(
+        actions.push(settings_click_help(
             text(i18n.__("支持 Codex config.toml、Claude Code .mcp.json、Cursor mcp.json 和识矩全局 MCP 备份。导入后检查草稿并保存。备份包含编辑器中的全局服务器配置，可能含有凭据。"))
                 .size(13)
                 .wrapping(Wrapping::WordOrGlyph)

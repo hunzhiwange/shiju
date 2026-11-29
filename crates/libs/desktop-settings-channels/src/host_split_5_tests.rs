@@ -124,6 +124,7 @@ async fn ui_refresh_17_preserves_values_and_disabled_states() {
                 app.view(),
                 basic_channels::webhook_panel(app.view()),
                 std::convert::identity,
+                true,
             ),
             &mut renderer,
             size,

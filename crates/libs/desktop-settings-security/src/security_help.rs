@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use desktop_ui_controls::system_settings_common::*;
 pub fn settings_hover_help_label<'a>(view: &SecurityView<'_>, title: &'a str, label: Text<'a>, description: impl Into<Cow<'a, str>>) -> Row<'a, Message> {
     let content = (view.help_text)(title, description.into(), Some(view.app_theme.palette().text), desktop_i18n::I18n::new(view.desktop_locale));
-    desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, content)
+    desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, content)
 }
 pub fn settings_group_heading_with_help<'a>(view: &SecurityView<'_>, title: &'a str, description: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     desktop_ui_controls::system_settings_common::settings_group_header(

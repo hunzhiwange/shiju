@@ -159,9 +159,13 @@ fn failover(app: &App) -> Element<'_, Message> {
                 .style(settings_muted_text_style),
         );
     }
-    let heading = help::settings_hover_help_label(
-        text(i18n.__("自动故障转移")).size(18),
-        text(agent_apps_high_availability_policy::overview(i18n)).size(13).into(),
+    let title = i18n.__("自动故障转移");
+    let heading = help::settings_selectable_click_help_label(
+        i18n,
+        &app.appearance.app_theme,
+        title,
+        text(title).size(18),
+        agent_apps_high_availability_policy::overview(i18n),
     );
     column![settings_group_header(heading.wrap()), settings_group_card(content).padding([18, 0])]
         .spacing(12)

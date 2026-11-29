@@ -135,5 +135,5 @@ pub(in crate::app::components) fn help<'a>(
         }
         _ => unreachable!("plain selectable help emitted an unsupported action"),
     });
-    desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, content)
+    desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, content)
 }

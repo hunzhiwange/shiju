@@ -5,6 +5,8 @@ use types::*;
 #[derive(Clone)]
 pub enum Event<U = ()> {
     Usage(U),
+    CopyHelp(String),
+    None,
     Open,
     Close,
     Host(String),
@@ -26,6 +28,28 @@ pub enum Event<U = ()> {
     LoadBinding(u64),
     SaveBinding(u64),
     AccountAction(ActionEvent),
+}
+
+impl<U: Clone> desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage for Event<U> {
+    fn none() -> Self {
+        Self::None
+    }
+
+    fn copy(text: String) -> Self {
+        Self::CopyHelp(text)
+    }
+
+    fn context(effect: desktop_ui_controls::text_editor_context_menu::TextContextEffect) -> Self {
+        use desktop_ui_controls::text_editor_context_menu::TextContextEffect;
+        match effect {
+            TextContextEffect::Copy(text) => Self::CopyHelp(text),
+            _ => Self::None,
+        }
+    }
+
+    fn selection(_: String, _: usize, _: usize, _: Option<String>) -> Self {
+        Self::None
+    }
 }
 
 #[derive(Clone)]

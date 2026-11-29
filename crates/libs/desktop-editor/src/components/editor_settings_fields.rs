@@ -5,7 +5,7 @@ use desktop_i18n::I18n;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_lsp::install::Server;
 use desktop_ui_controls::system_settings_common::{
-    help::settings_hover_help_label, panels::settings_flexible_row_with_label,
+    help::settings_click_help_label, panels::settings_flexible_row_with_label,
 };
 use desktop_ui_controls::system_settings_common::{
     settings_checkbox_style, settings_divider, settings_field_label, settings_group_card,
@@ -171,7 +171,7 @@ pub fn view<Help: Clone + 'static>(
     .spacing(0);
 
     let group_label = |title: &'static str, description: Cow<'static, str>| {
-        settings_hover_help_label(
+        settings_click_help_label(
             text(title).size(17),
             render_help(title, description).map(Message::Help),
         )
@@ -278,7 +278,7 @@ fn lsp_install_guide<Help: Clone + 'static>(
         };
         let command = server.manual_command();
         let name = server.label();
-        let mut label = settings_hover_help_label(
+        let mut label = settings_click_help_label(
             settings_field_label(name),
             render_help(name, format!("{command}\n\n{requirement}").into()).map(Message::Help),
         )
@@ -366,7 +366,7 @@ fn settings_row_with_help<Help: Clone + 'static>(
     control: impl Into<Element<'static, Message<Help>>>,
     render_help: &impl Fn(&'static str, Cow<'static, str>) -> Element<'static, Help>,
 ) -> iced::widget::Container<'static, Message<Help>> {
-    let label = settings_hover_help_label(
+    let label = settings_click_help_label(
         settings_field_label(label),
         render_help(label, description.into()).map(Message::Help),
     )

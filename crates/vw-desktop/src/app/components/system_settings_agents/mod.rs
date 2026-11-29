@@ -24,10 +24,10 @@ use crate::app::message::settings::{AgentConfigTabMessage, SettingsMessage};
 use crate::app::state::AgentConfigTab;
 use crate::app::{App, Message, Screen};
 use crate::app::message::ViewMessage;
-use desktop_assets::assets::Icon;
 use desktop_ui_controls::settings_navigation::AgentManagementPage;
 use desktop_ui_controls::system_settings_common::{
-    help::settings_hover_help, icon_btn, tabs::settings_tab_button_with_trailing,
+    help::{settings_click_help, settings_help_with_details},
+    tabs::settings_tab_button_with_trailing,
 };
 use iced::widget::{
     column, container, scrollable,
@@ -148,36 +148,42 @@ pub fn view(app: &App) -> Element<'_, Message> {
 }
 
 fn tab_help(app: &App, tab: AgentConfigTab, label: &'static str) -> Option<Element<'static, Message>> {
-    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let description = match tab {
         AgentConfigTab::DialogueFlow => "配置时间线中的推理摘要、工具展开和跟进行为。",
         AgentConfigTab::QuickMessages => "配置聊天输入框上方的常用消息、摘要接力与 Git 动作。",
-        AgentConfigTab::Runtime => {
-            return Some(icon_btn(
-                Icon::QuestionCircle,
-                i18n.__("配置 native、docker 执行环境及推理覆盖项。"),
-                Some(Message::Settings(SettingsMessage::SystemHelpOpen(
-                    super::system_settings::SystemTab::Runtime,
-                ))),
-            ));
-        }
+        AgentConfigTab::Runtime => "配置 native、docker 执行环境及推理覆盖项。",
         AgentConfigTab::Reliability => {
-            return Some(icon_btn(
-                Icon::QuestionCircle,
-                i18n.__("统一配置 provider 重试、频道重连退避和调度重试策略。"),
-                Some(Message::Settings(SettingsMessage::ReliabilityHelpOpen)),
-            ));
+            "统一配置 provider 重试、频道重连退避和调度重试策略。"
         }
         _ => return None,
     };
-    Some(settings_hover_help(
-        crate::app::components::chat_panel::message_view::selectable_titled_text(
-            label,
-            i18n.__(description),
-            Some(app.appearance.app_theme.palette().text),
-            i18n,
-        ),
-    ))
+    let summary = tab_description(app, label, description);
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let details = match tab {
+        AgentConfigTab::Runtime => Some(SettingsMessage::SystemHelpOpen(
+            super::system_settings::SystemTab::Runtime,
+        )),
+        AgentConfigTab::Reliability => Some(SettingsMessage::ReliabilityHelpOpen),
+        _ => None,
+    };
+    Some(match details {
+        Some(details) => settings_help_with_details(summary, i18n, Message::Settings(details)),
+        None => settings_click_help(summary),
+    })
+}
+
+fn tab_description(
+    app: &App,
+    label: &'static str,
+    description: &'static str,
+) -> Element<'static, Message> {
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    crate::app::components::chat_panel::message_view::selectable_titled_text(
+        label,
+        i18n.__(description),
+        Some(app.appearance.app_theme.palette().text),
+        i18n,
+    )
 }
 
 pub(crate) fn visible_page(app: &App) -> Option<AgentManagementPage> {
@@ -195,22 +201,14 @@ pub(crate) fn visible_page(app: &App) -> Option<AgentManagementPage> {
 
 pub(crate) fn management_view(app: &App, page: AgentManagementPage) -> Element<'_, Message> {
     let locale = app.general_settings.desktop_locale;
-    let mut tabs = settings_tab_row(AgentManagementPage::ALL.map(|tab| {
-        shared::agent_tab_button(
-            tr(locale, tab.label()),
-            tab == page,
-            Message::View(ViewMessage::OpenAgentManagement(Some(tab))),
-        )
-        .into()
+    let tabs = settings_tab_row(AgentManagementPage::ALL.map(|tab| {
+        let label = tr(locale, tab.label());
+        let on_press = Message::View(ViewMessage::OpenAgentManagement(Some(tab)));
+        if tab == page && let Some(help) = management_tab_help(app, tab, label) {
+            return settings_tab_button_with_trailing(label, help, true, on_press).into();
+        }
+        shared::agent_tab_button(label, tab == page, on_press).into()
     }));
-    if page == AgentManagementPage::Channels
-        && let Some(help) = super::system_settings_help::help_button(
-            locale,
-            super::system_settings::SystemTab::Channels,
-        )
-    {
-        tabs = tabs.push(help);
-    }
 
     let tab = match page {
         AgentManagementPage::Agents => AgentConfigTab::Agents,
@@ -223,7 +221,7 @@ pub(crate) fn management_view(app: &App, page: AgentManagementPage) -> Element<'
     let (side_padding, section_spacing) = if mobile {
         (0, 16)
     } else {
-        (28 - desktop_settings_shell::SETTINGS_SCROLL_GUTTER, 24)
+        (28 - desktop_settings_shell::SETTINGS_SCROLL_GUTTER, 12)
     };
     let content = desktop_settings_shell::content_page(
         column![tab_content(app, tabs.wrap().into(), tab, section_spacing)],
@@ -235,6 +233,30 @@ pub(crate) fn management_view(app: &App, page: AgentManagementPage) -> Element<'
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+fn management_tab_help(
+    app: &App,
+    page: AgentManagementPage,
+    label: &'static str,
+) -> Option<Element<'static, Message>> {
+    let description = match page {
+        AgentManagementPage::Agents => {
+            desktop_settings_agents::profile_modal::AGENT_CONFIGURATION_HELP
+        }
+        AgentManagementPage::Acp => "查看可用 ACP 智能体，按需初始化本机环境，并通过网关更新启用状态。",
+        AgentManagementPage::Mcp => "管理 MCP 服务器、运行时连接和第三方同步。",
+        AgentManagementPage::Plugins => desktop_settings_skills::plugins::PLUGINS_HELP,
+        AgentManagementPage::Channels => {
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            let summary = tab_description(app, label, "管理外部消息通道及其连接。");
+            let details = Message::Settings(SettingsMessage::SystemHelpOpen(
+                super::system_settings::SystemTab::Channels,
+            ));
+            return Some(settings_help_with_details(summary, i18n, details));
+        }
+    };
+    Some(settings_click_help(tab_description(app, label, description)))
 }
 
 pub(crate) fn management_overlays<'a>(
@@ -266,7 +288,7 @@ fn tab_content<'a>(
     let content = match active_tab {
         AgentConfigTab::Agents => agents_view(app),
         AgentConfigTab::Channels => {
-            scrollable(container(crate::app::components::system_settings_channels::view(app)))
+            scrollable(container(super::system_settings_channels::embedded_view(app)))
                 .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
                 .height(Length::Fill)
                 .into()
@@ -286,8 +308,7 @@ fn tab_content<'a>(
                 .into()
         }
         AgentConfigTab::Plugins => scrollable(
-            container(crate::app::components::system_settings_skills::plugins::view(app))
-                .padding([0, 7]),
+            container(super::system_settings_skills::plugins::embedded_view(app)).padding([0, 7]),
         )
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .height(Length::Fill)

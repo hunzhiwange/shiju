@@ -168,16 +168,10 @@ impl<'a> Scene<'a> {
             Rectangle::with_size(Size::from((SIZE.width, SIZE.height))).contains(*point)
         })
         .find(|&position| {
-            let cursor = mouse::Cursor::Available(position);
-            assert!(
-                self.send(cursor, &[Event::Mouse(mouse::Event::CursorMoved { position })])
-                    .is_empty()
-            );
-            self.frame(&format!("{title}-hover"), cursor) != idle
+            self.click(position).is_empty()
+                && self.frame(&format!("{title}-open"), away) != idle
         })
-        .unwrap_or_else(|| panic!("{}: hovering beside {title} must open help", self.name));
-
-        assert!(self.click(point).is_empty());
+        .unwrap_or_else(|| panic!("{}: clicking beside {title} must open help", self.name));
         let open = self.frame(&format!("{title}-open"), away);
         assert!(open != idle, "{title}: clicking must keep help open when the pointer leaves");
         assert!(self.key(iced::keyboard::key::Named::Escape).is_empty());

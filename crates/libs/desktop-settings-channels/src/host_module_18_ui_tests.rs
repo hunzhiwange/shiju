@@ -531,7 +531,7 @@ fn assert_channel_help(
         send(ui, renderer, cursor, &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    assert!(idle != frame(ui, renderer, "hover", cursor), "{scene_name}/{title}: hover preview");
+    assert!(idle == frame(ui, renderer, "hover", mouse::Cursor::Unavailable), "{scene_name}/{title}: hover must keep help closed");
     assert!(click(ui, renderer, icon).is_empty());
     assert!(
         idle != frame(ui, renderer, "open", mouse::Cursor::Unavailable),

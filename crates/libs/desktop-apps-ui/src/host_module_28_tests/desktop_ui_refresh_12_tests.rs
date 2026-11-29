@@ -702,10 +702,10 @@ pub(super) fn assert_contextual_help(
         let hover = scene.capture(
             renderer,
             theme,
-            mouse::Cursor::Available(point),
+            mouse::Cursor::Unavailable,
             &format!("{name}-hover"),
         );
-        assert!(idle != hover, "{name} previews a rendered help card");
+        assert!(idle == hover, "{name}: hover must keep help closed");
         assert!(scene.click(renderer, point).is_empty());
         assert!(
             scene

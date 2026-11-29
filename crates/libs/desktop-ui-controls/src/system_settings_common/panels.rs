@@ -768,7 +768,7 @@ pub fn settings_page_heading_with_help<
     title: &'a str,
     description: impl Into<Cow<'a, str>>,
 ) -> Element<'a, Message> {
-    super::help::settings_selectable_help_label(
+    super::help::settings_selectable_click_help_label(
         i18n,
         theme,
         title,
@@ -789,7 +789,7 @@ pub fn settings_group_heading_with_help<
     description: impl Into<Cow<'a, str>>,
 ) -> Element<'a, Message> {
     settings_group_header(
-        super::help::settings_selectable_help_label(
+        super::help::settings_selectable_click_help_label(
             i18n,
             theme,
             title,
@@ -810,7 +810,7 @@ pub fn settings_flexible_row_with_help<
     max_control_width: f32,
     control: impl Into<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
-    let label = super::help::settings_selectable_help_label(
+    let label = super::help::settings_selectable_click_help_label(
         i18n,
         theme,
         label,

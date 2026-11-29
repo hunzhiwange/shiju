@@ -484,8 +484,8 @@ fn assert_contextual_help(
             )
             .is_empty()
         );
-        let preview = capture(&mut ui, renderer, theme, size, &format!("{prefix}-hover"), hover);
-        assert!(idle != preview, "{title}: hover preview must render");
+        let preview = capture(&mut ui, renderer, theme, size, &format!("{prefix}-hover"), cursor);
+        assert!(idle == preview, "{title}: hover must keep help closed");
         assert!(click(&mut ui, renderer, icon).is_empty());
         let open = capture(&mut ui, renderer, theme, size, &format!("{prefix}-open"), cursor);
         assert!(idle != open, "{title}: pinned help must render away from the cursor");
@@ -576,7 +576,7 @@ fn assert_help_card(
             )
             .is_empty()
         );
-        idle != capture(ui, renderer, theme, size, &format!("{prefix}-hover"), hover)
+        idle != capture(ui, renderer, theme, size, &format!("{prefix}-hover"), cursor)
     })
     .unwrap_or_else(|| panic!("{title}: hover help did not render at {bounds:?}"));
     assert!(click(ui, renderer, icon).is_empty());

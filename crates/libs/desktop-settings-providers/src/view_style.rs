@@ -15,7 +15,7 @@ pub struct ViewStyle<'a> {
 }
 impl ViewStyle<'_> {
     pub fn help_label<'a>(self, title: &'a str, label: widget::Text<'a>, description: impl Into<Cow<'a,str>>) -> widget::Row<'a, Message> {
-        help::settings_hover_help_label(label, (self.help_text)(title, description.into(), Some(self.theme.palette().text), I18n::new(self.locale)))
+        help::settings_click_help_label(label, (self.help_text)(title, description.into(), Some(self.theme.palette().text), I18n::new(self.locale)))
     }
     pub fn page_heading<'a>(self, title: &'a str, description: impl Into<Cow<'a,str>>) -> Element<'a,Message> {
         self.help_label(title, text(title).size(SETTINGS_PAGE_TITLE_SIZE), description).wrap().into()

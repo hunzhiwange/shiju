@@ -337,7 +337,7 @@ fn click(ui: &mut Ui<'_>, renderer: &mut Renderer, point: iced::Point) -> Vec<Me
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn help_rollout_13_renders_contextual_help() {
-    use crate::app::components::{system_settings::SystemTab, system_settings_agents};
+    use crate::app::components::system_settings_agents;
     use crate::app::state::AgentConfigTab;
     use iced::{Point, keyboard::key::Named};
     if !isolated("help_rollout_13_renders_contextual_help") {
@@ -390,9 +390,9 @@ async fn help_rollout_13_renders_contextual_help() {
             &theme,
             size,
             &format!("rollout-{locale:?}-hover"),
-            cursor,
+            mouse::Cursor::Unavailable,
         );
-        assert!(idle != preview, "{title}: hover preview must render");
+        assert!(idle == preview, "{title}: hover must keep help closed");
         assert!(click(&mut ui, &mut renderer, icon).is_empty());
         let open = capture(
             &mut ui,
@@ -449,24 +449,43 @@ async fn help_rollout_13_renders_contextual_help() {
         assert!(idle == closed, "{title}: Escape must restore the initial frame");
         drop(ui);
         for (tab, label) in [
+            (AgentConfigTab::DialogueFlow, "对话流"),
             (AgentConfigTab::Runtime, "运行时"),
             (AgentConfigTab::Reliability, "可靠性"),
         ] {
             app.agents_settings.active_config_tab = tab;
             let mut ui = scene(system_settings_agents::view(&app), &mut renderer, size);
+            let frame = |ui: &mut Ui<'_>, renderer: &mut Renderer, state| {
+                capture(
+                    ui,
+                    renderer,
+                    &theme,
+                    size,
+                    &format!("tab-{tab:?}-{locale:?}-{state}"),
+                    mouse::Cursor::Unavailable,
+                )
+            };
+            let closed = frame(&mut ui, &mut renderer, "closed");
             let positions = geometry(&mut ui, &renderer);
             let label = positions.label(i18n.__(label));
             let help = Point::new(label.x + label.width + 17.0, label.center_y());
-            assert!(matches!(
-                (tab, click(&mut ui, &mut renderer, help).as_slice()),
-                (
-                    AgentConfigTab::Runtime,
-                    [Message::Settings(message::SettingsMessage::SystemHelpOpen(SystemTab::Runtime))]
-                ) | (
-                    AgentConfigTab::Reliability,
-                    [Message::Settings(message::SettingsMessage::ReliabilityHelpOpen)]
+            assert!(
+                send(
+                    &mut ui,
+                    &mut renderer,
+                    mouse::Cursor::Available(help),
+                    &[Event::Mouse(mouse::Event::CursorMoved { position: help })],
                 )
-            ));
+                .is_empty()
+            );
+            assert!(closed == frame(&mut ui, &mut renderer, "hover"), "{tab:?}");
+            assert!(click(&mut ui, &mut renderer, help).is_empty());
+            assert!(closed != frame(&mut ui, &mut renderer, "open"), "{tab:?}");
+            assert!(
+                send(&mut ui, &mut renderer, mouse::Cursor::Unavailable, &[key(Named::Escape)])
+                    .is_empty()
+            );
+            assert!(closed == frame(&mut ui, &mut renderer, "dismissed"), "{tab:?}");
         }
     }
 }

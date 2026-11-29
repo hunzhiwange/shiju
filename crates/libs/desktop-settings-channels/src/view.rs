@@ -5,6 +5,14 @@ use crate::{
 };
 use iced::Element;
 pub fn view(app: ViewState<'_>) -> Element<'_, Message> {
+    view_with_heading(app, true)
+}
+
+pub fn embedded_view(app: ViewState<'_>) -> Element<'_, Message> {
+    view_with_heading(app, false)
+}
+
+fn view_with_heading(app: ViewState<'_>, show_heading: bool) -> Element<'_, Message> {
     let selected_panel: Element<'_, Message> = match app.channels_settings.active_tab {
         ChannelsSettingsTab::Global => overview::global_settings_content(app),
         ChannelsSettingsTab::Telegram => basic_channels::telegram_panel(app),
@@ -34,5 +42,5 @@ pub fn view(app: ViewState<'_>) -> Element<'_, Message> {
         ChannelsSettingsTab::ClawdTalk => enterprise_channels::clawdtalk_panel(app),
     };
 
-    overview::view(app, selected_panel, std::convert::identity)
+    overview::view(app, selected_panel, std::convert::identity, show_heading)
 }

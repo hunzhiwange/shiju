@@ -665,8 +665,9 @@ fn check_contextual_help(
     size: Size<u32>,
     title: &str,
     description: &str,
-    preview: &str,
+    preview: (&str, bool),
 ) -> Point {
+    let (preview, opens_on_hover) = preview;
     let geometry = bounds(ui, renderer);
     assert!(
         geometry.labels.iter().all(|(label, _)| label != description),
@@ -682,8 +683,9 @@ fn check_contextual_help(
         send(ui, renderer, icon, &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    let hover = capture(ui, renderer, theme, size, &format!("{preview}-hover"), icon);
-    assert!(idle != hover, "{title}: hovering the question mark must show help");
+    let hover_cursor = if opens_on_hover { icon } else { Point::ORIGIN };
+    let hover = capture(ui, renderer, theme, size, &format!("{preview}-hover"), hover_cursor);
+    assert_eq!(idle != hover, opens_on_hover, "{title}: unexpected hover behavior");
     assert!(click(ui, renderer, icon).is_empty());
     let pinned = capture(ui, renderer, theme, size, &format!("{preview}-pinned"), Point::ORIGIN);
     assert!(idle != pinned, "{title}: clicking the question mark must pin help");
@@ -745,7 +747,7 @@ async fn help_rollout_23_renders_contextual_help() {
                 size,
                 i18n.__(title),
                 i18n.__(description),
-                &format!("connector-{locale:?}-{id}"),
+                (&format!("connector-{locale:?}-{id}"), true),
             );
         }
         let geometry = bounds(&mut ui, &renderer);
@@ -789,14 +791,17 @@ async fn help_rollout_23_connector_page_uses_only_static_menu_text() {
         iced::widget::Space::new().into()
     });
     let mut ui = scene(page, &mut renderer, size);
+    let account_tab = i18n.__("连接器账号");
+    let geometry = bounds(&mut ui, &renderer);
+    assert_eq!(geometry.labels.iter().filter(|(label, _)| label == account_tab).count(), 1);
     let icon = check_contextual_help(
         &mut ui,
         &mut renderer,
         &app,
         size,
-        i18n.__("连接器账号"),
+        account_tab,
         description,
-        "connector-page",
+        ("connector-page", false),
     );
 
     assert!(click(&mut ui, &mut renderer, icon).is_empty());
@@ -877,7 +882,7 @@ async fn help_rollout_23_installed_skills_renders_contextual_help() {
             size,
             i18n.__("我安装的技能"),
             i18n.__("管理当前目录范围内可启用、关闭或卸载的本地技能"),
-            &format!("installed-skills-{locale:?}"),
+            (&format!("installed-skills-{locale:?}"), true),
         );
         let geometry = bounds(&mut ui, &renderer);
         position(&geometry.labels, i18n.__("已启用"));

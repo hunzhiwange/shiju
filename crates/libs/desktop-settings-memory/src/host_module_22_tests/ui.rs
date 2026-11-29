@@ -646,20 +646,10 @@ fn check_gap_help(
     ]
     .into_iter()
     .find(|&icon| {
-        let cursor = mouse::Cursor::Available(icon);
-        assert!(
-            send(
-                &mut ui,
-                renderer,
-                cursor,
-                &[Event::Mouse(mouse::Event::CursorMoved { position: icon })]
-            )
-            .is_empty()
-        );
-        idle != capture(&mut ui, renderer, &app.app_theme, size, &format!("{prefix}-hover"), cursor)
+        click(&mut ui, renderer, icon).is_empty()
+            && capture(&mut ui, renderer, &app.app_theme, size, &format!("{prefix}-open"), away) != idle
     })
-    .unwrap_or_else(|| panic!("{title}: hovering must render help"));
-    assert!(click(&mut ui, renderer, icon).is_empty());
+    .unwrap_or_else(|| panic!("{title}: clicking must render help"));
     let open = capture(&mut ui, renderer, &app.app_theme, size, &format!("{prefix}-open"), away);
     assert!(idle != open, "{title}: pinned help must remain visible");
     if size.width == 960 {

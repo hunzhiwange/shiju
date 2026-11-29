@@ -9,7 +9,7 @@ use crate::help::{
     settings_hover_help_label,
 };
 use desktop_ui_controls::system_settings_common::{
-    help::settings_help_button_with_tooltip, tabs::settings_tab_button_with_active_help,
+    help::settings_help_with_details, tabs::settings_tab_button_with_active_help,
 };
 use desktop_i18n::I18n;
 use desktop_i18n::settings_models::connection_text::text as connection_text;
@@ -407,14 +407,20 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     skey_management = skey_management.push(skeys_list);
 
     let tab_bar = settings_tab_row(gateway_tab_labels().iter().map(|(label, tab)| {
+        let label = connection_text(app.desktop_locale, label);
         settings_tab_button_with_active_help(
-            connection_text(app.desktop_locale, label),
+            label,
             *tab == s.active_tab,
             Message::Gateway(GatewayMessage::TabSelected(*tab)),
-            || settings_help_button_with_tooltip(
-                connection_text(app.desktop_locale, "配置 Gateway 的监听地址、skey 鉴权和限流。"),
-                Message::Gateway(GatewayMessage::HelpOpen),
-            ),
+            || {
+                let summary = (app.render_help)(
+                    label,
+                    connection_text(app.desktop_locale, "配置 Gateway 的监听地址、skey 鉴权和限流。").into(),
+                    Some(theme.palette().text),
+                    i18n,
+                );
+                settings_help_with_details(summary, i18n, Message::Gateway(GatewayMessage::HelpOpen))
+            },
         )
         .into()
     }))

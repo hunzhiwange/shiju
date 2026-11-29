@@ -11,7 +11,7 @@ pub fn settings_hover_help_label<'a, 'theme, Message: Clone + 'static>(
     render: HelpRenderer<Message>, i18n: I18n, theme: impl Into<Option<&'theme Theme>>,
     title: &'a str, label: Text<'a>, description: impl Into<Cow<'a, str>>,
 ) -> Row<'a, Message> {
-    shared::settings_hover_help_label(label, render(title, description.into(), theme.into().map(|t| t.palette().text), i18n))
+    shared::settings_click_help_label(label, render(title, description.into(), theme.into().map(|t| t.palette().text), i18n))
 }
 pub fn settings_group_heading_with_help<'a, 'theme, Message: Clone + 'static>(render: HelpRenderer<Message>, i18n: I18n, theme: impl Into<Option<&'theme Theme>>, title: &'a str, description: impl Into<Cow<'a, str>>) -> Element<'a, Message> {
     panels::settings_group_header(

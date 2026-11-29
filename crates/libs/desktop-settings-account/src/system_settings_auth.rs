@@ -273,15 +273,18 @@ fn service_summary<U: Clone + 'static>(i18n: I18n, service: &ServiceAccounts) ->
         AuthService::AgyOauth => i18n.__("前往浏览器完成 Antigravity 登录和授权。"),
         AuthService::DshAccount => i18n.__("在浏览器中登录 DeepSeek 账号并完成授权。"),
     };
-    let name = help::settings_hover_help_label(
-        title(service_name(i18n, service.service), 16),
-        column![
-            title(desktop_i18n::__!(i18n, "%s 登录方式", (service_name(i18n, service.service)).to_string()).expect("valid settings message"), 14),
-            text(i18n.__(help_text)).size(13).style(settings_muted_text_style),
-        ]
-        .spacing(5)
-        .into(),
+    let service_name = service_name(i18n, service.service);
+    let help_title = desktop_i18n::__!(i18n, "%s 登录方式", service_name.to_string())
+        .expect("valid settings message");
+    let help_content = desktop_ui_controls::selectable_text::markdown_selection::selectable_readonly_text(
+        i18n.__(help_text),
+        Length::Fill,
+        Font::DEFAULT,
+        &[],
+        i18n,
     );
+    let help_content = column![title(help_title, 14), help_content].spacing(5);
+    let name = help::settings_click_help_label(title(service_name, 16), help_content.into());
     row![
         container(logo).center_x(34).center_y(34).style(settings_icon_tile_style),
         name.width(Length::Fill),

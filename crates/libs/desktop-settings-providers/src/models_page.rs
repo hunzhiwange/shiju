@@ -1,7 +1,7 @@
 //! Model configuration page layout; sibling page content is supplied by the host.
 use crate::state::ModelConfigTab;
 use desktop_i18n::I18n;
-use desktop_ui_controls::system_settings_common::help::settings_hover_help;
+use desktop_ui_controls::system_settings_common::help::settings_click_help;
 use desktop_ui_controls::system_settings_common::settings_error_banner;
 use desktop_ui_controls::system_settings_common::tabs::{
     settings_tab_button, settings_tab_button_with_trailing, settings_tab_row,
@@ -83,7 +83,7 @@ pub fn view<'a, M: Clone + 'static>(
         let label = i18n.__(descriptor.label);
         let on_press = selected(descriptor.tab);
         if descriptor.tab == active {
-            let help = settings_hover_help(render_help(label, i18n.__(descriptor.help)));
+            let help = settings_click_help(render_help(label, i18n.__(descriptor.help)));
             settings_tab_button_with_trailing(label, help, true, on_press).into()
         } else {
             settings_tab_button(label, false, Some(on_press)).into()

@@ -546,8 +546,9 @@ async fn ui_refresh_19_layout_and_interaction() {
         press_label(&mut ui, &mut renderer, "默认加载项目技能").as_slice(),
         [Message::Page(crate::page::Message::SkillsProjectAutoLoadToggled(false))]
     ));
+    assert!(press_label(&mut ui, &mut renderer, "注入技能标题和描述").is_empty());
     assert!(matches!(
-        press_label(&mut ui, &mut renderer, "使用 full（关闭时为 compact）").as_slice(),
+        send(&mut ui, &mut renderer, keyboard, &[key(Named::Home), key(Named::Enter)]).as_slice(),
         [Message::Page(crate::page::Message::SkillsPromptInjectionModeChanged(
             SkillsPromptInjectionMode::Full
         ))]
@@ -748,7 +749,7 @@ async fn help_rollout_10_renders_contextual_help() {
         for (title, description) in [
             ("系统配置", "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。"),
             ("项目技能", "自动向委托代理提供项目及父级 skills、.agents/skills；无需逐项选择。"),
-            ("提示注入模式", "compact 更省上下文，full 会注入完整技能内容。"),
+            ("提示注入模式", "选择发送给模型的技能内容。"),
         ] {
             assert_contextual_help(&mut ui, &mut renderer, context, title, description);
         }

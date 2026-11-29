@@ -134,6 +134,7 @@ fn agent_config(mode: &str, enabled: bool, allowed_skills: Vec<String>) -> Deleg
         agentic: false,
         allowed_tools: Vec::new(),
         skill_policy: Default::default(),
+        skill_prompt_injection_mode: None,
         allowed_skills,
         options: HashMap::new(),
         permission: serde_json::Value::Null,

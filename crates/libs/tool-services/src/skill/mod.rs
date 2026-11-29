@@ -688,6 +688,13 @@ pub fn accessible_skills<H: SkillHost>(
     skills
         .into_iter()
         .filter(|skill| {
+            if context.is_some_and(|context| {
+                context.delegated_skill_rules().iter().any(|rules| {
+                    skill_permission_rule(skill, rules).action == permission_next::Action::Deny
+                })
+            }) {
+                return false;
+            }
             context.is_some_and(|context| skill_is_explicitly_requested(context, skill))
                 || !matches!(
                     skill_permission_rule(skill, &ruleset).action,

@@ -5488,6 +5488,7 @@ name = "config-agent"
 version = "0.7.10"
 dependencies = [
  "config-agent-profile",
+ "config-skills",
  "config-tools",
  "schemars",
  "serde",
@@ -7216,6 +7217,7 @@ dependencies = [
  "config-aggregate",
  "config-runtime-paths",
  "config-security",
+ "config-skills",
  "config-tools",
  "config-ui",
  "desktop-assets",

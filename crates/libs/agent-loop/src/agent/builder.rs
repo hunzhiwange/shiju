@@ -272,11 +272,16 @@ impl<H: super::AgentHost> AgentBuilder<H> {
         let workspace_dir = self.workspace_dir.unwrap_or_else(|| std::path::PathBuf::from("."));
         let skills = self.skills.unwrap_or_default();
         let config = self.config.unwrap_or_default();
-        let skill_session = crate::core::skills::CoreSkillSession::<H>::new(
+        let skills_prompt_mode = config
+            .skill_prompt_injection_mode
+            .or(self.skills_prompt_mode)
+            .unwrap_or_default();
+        let mut skill_session = crate::core::skills::CoreSkillSession::<H>::new(
             workspace_dir.clone(),
             skills.clone(),
             config.clone(),
         );
+        skill_session.skills_prompt_mode = skills_prompt_mode;
 
         Ok(Agent {
             provider: self.provider.ok_or_else(|| anyhow::anyhow!("provider is required"))?,
@@ -297,7 +302,7 @@ impl<H: super::AgentHost> AgentBuilder<H> {
             temperature: self.temperature.unwrap_or(0.7),
             workspace_dir,
             skills,
-            skills_prompt_mode: self.skills_prompt_mode.unwrap_or_default(),
+            skills_prompt_mode,
             auto_save: self.auto_save.unwrap_or(false),
             history: Vec::new(),
             classification_config: self.classification_config.unwrap_or_default(),

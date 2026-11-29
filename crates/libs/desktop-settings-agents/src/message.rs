@@ -19,6 +19,7 @@ pub enum AgentsMessage {
     ProfileCancel,
     ProfileNameChanged(String),
     ProfileDefaultsChanged(config_agent_profile::AgentDefaults),
+    ProfileSkillPromptInjectionModeChanged(Option<config_skills::SkillsPromptInjectionMode>),
     ProfileModelChanged(
         config_agent_profile::AgentDefault<config_agent_profile::AgentModelReference>,
     ),

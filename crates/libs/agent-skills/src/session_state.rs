@@ -2,7 +2,7 @@
 
 use crate::{invoked::{InvokedSkillRecord, InvokedSkillReplay}, types::Skill, listing};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::listing::SkillListingReminder;
 
@@ -169,6 +169,38 @@ impl SkillListingSessionState {
             .get(agent_id)
             .map(|records| records.iter().map(InvokedSkillRecord::replay).collect())
             .unwrap_or_else(|| Ok(Vec::new()))
+    }
+
+    /// 完整模式的正文只用于本次请求，不登记为已调用技能。
+    pub fn full_skill_context(
+        &self,
+        agent_id: &str,
+        skills: &[Skill],
+    ) -> Result<Vec<InvokedSkillReplay>, String> {
+        let mut names = HashSet::new();
+        let mut sources = self
+            .invoked_records(agent_id)
+            .iter()
+            .map(|record| record.source.clone())
+            .collect::<HashSet<_>>();
+        let mut preloaded = Vec::new();
+        for skill in skills {
+            let name = skill.invocation_name();
+            if !names.insert(name.clone())
+                || skill.disable_model_invocation
+                || !skill.paths.is_empty()
+            {
+                continue;
+            }
+            let Some(source) = skill.location.as_deref() else {
+                continue;
+            };
+            let record = InvokedSkillRecord::new(name, source, None)?;
+            if sources.insert(record.source.clone()) {
+                preloaded.push(record.preload()?);
+            }
+        }
+        Ok(preloaded)
     }
 
     /// fork 复制会话状态，使新会话可确定性地重放同一组已调用技能。

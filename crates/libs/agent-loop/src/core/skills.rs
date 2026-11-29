@@ -1,6 +1,7 @@
 //! The core entry points reuse the processor's trusted catalog and source replay.
 
 use agent_config::runtime::Config;
+use agent_config::runtime_schema::SkillsPromptInjectionMode;
 use model_types::ChatMessage;
 use agent_skills::{types::Skill, session_state::SkillListingSessionState};
 use tool_types::ToolSpec;
@@ -19,6 +20,7 @@ pub struct CoreSkillSession<H: CoreSkillHost> {
     pub(crate) config: Option<Arc<Config>>,
     pub(crate) context_window_tokens: usize,
     pub(crate) session_id: Option<String>,
+    pub(crate) skills_prompt_mode: SkillsPromptInjectionMode,
     workspace_dir: PathBuf,
     skills: Vec<Skill>,
     definition: AgentDefinitionConfig,
@@ -39,6 +41,7 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
             config: None,
             context_window_tokens: 0,
             session_id: None,
+            skills_prompt_mode: SkillsPromptInjectionMode::default(),
             workspace_dir,
             skills,
             definition,
@@ -59,6 +62,10 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
             Vec::new(),
             config_agent::effective_main_agent_config(&config.agents),
         );
+        session.skills_prompt_mode = session
+            .definition
+            .skill_prompt_injection_mode
+            .unwrap_or(config.skills.prompt_injection_mode);
         session.config = Some(config);
         session.session_id = Some(session_id.to_string());
         session.context_window_tokens = context_window_tokens;
@@ -209,18 +216,24 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
 
     pub fn messages(&mut self, skill_tool_enabled: bool) -> Result<Vec<ChatMessage>> {
         self.state.validate_invoked_sources("main", &self.skills).map_err(anyhow::Error::msg)?;
-        self.state.prepare("main", &self.skills, skill_tool_enabled, self.context_window_tokens);
+        let full_mode = self.skills_prompt_mode == SkillsPromptInjectionMode::Full;
+        self.state.prepare(
+            "main",
+            &self.skills,
+            skill_tool_enabled && !full_mode,
+            self.context_window_tokens,
+        );
         let mut messages = Vec::new();
         if let Some((content, _)) = self.state.sent_catalog("main") {
             messages.push(ChatMessage { role: "developer".into(), content });
         }
-        messages.extend(
-            self.state
-                .restore_invoked("main")
-                .map_err(anyhow::Error::msg)?
-                .into_iter()
-                .map(|replay| ChatMessage::user(replay.content)),
-        );
+        let mut skill_context = self.state.restore_invoked("main").map_err(anyhow::Error::msg)?;
+        if full_mode && skill_tool_enabled {
+            skill_context.extend(
+                self.state.full_skill_context("main", &self.skills).map_err(anyhow::Error::msg)?,
+            );
+        }
+        messages.extend(skill_context.into_iter().map(|replay| ChatMessage::user(replay.content)));
         Ok(messages)
     }
 

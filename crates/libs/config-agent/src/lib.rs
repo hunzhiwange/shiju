@@ -1,3 +1,4 @@
+use config_skills::SkillsPromptInjectionMode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -123,6 +124,9 @@ pub struct AgentDefinitionConfig {
     /// 委托代理技能的访问策略。
     #[serde(default)]
     pub skill_policy: DelegateCapabilityPolicy,
+    /// 未覆盖时继承系统的技能提示注入模式。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_prompt_injection_mode: Option<SkillsPromptInjectionMode>,
     /// 委托代理提示词中注入的默认技能选择。
     #[serde(default, alias = "skills")]
     pub allowed_skills: Vec<String>,
@@ -206,6 +210,7 @@ impl Default for AgentDefinitionConfig {
             agentic: default_delegate_agentic(),
             allowed_tools: Vec::new(),
             skill_policy: DelegateCapabilityPolicy::default(),
+            skill_prompt_injection_mode: None,
             allowed_skills: Vec::new(),
             options: HashMap::new(),
             permission: Value::Null,
@@ -244,6 +249,7 @@ impl std::fmt::Debug for AgentDefinitionConfig {
             .field("agentic", &self.agentic)
             .field("allowed_tools", &self.allowed_tools)
             .field("skill_policy", &self.skill_policy)
+            .field("skill_prompt_injection_mode", &self.skill_prompt_injection_mode)
             .field("allowed_skills", &self.allowed_skills)
             .field("options", &self.options)
             .field("permission", &self.permission)
@@ -698,6 +704,7 @@ pub fn merged_agent_configs(
                 builtin.allowed_skills.clone_from(&value.allowed_skills);
             }
             builtin.skill_policy = value.skill_policy;
+            builtin.skill_prompt_injection_mode = value.skill_prompt_injection_mode;
             builtin.options = value.options.clone();
             builtin.compact_context = value.compact_context;
             builtin.max_history_messages = value.max_history_messages;

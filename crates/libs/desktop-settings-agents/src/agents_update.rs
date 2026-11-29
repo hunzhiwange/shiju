@@ -410,6 +410,10 @@ pub fn build_agents_settings_patch(
             .expect("agent settings patch is an object")
             .clone();
         }
+        agent.insert(
+            "skill_prompt_injection_mode".to_string(),
+            serde_json::json!(entry.skill_prompt_injection_mode),
+        );
         agent.insert("compact_context".to_string(), serde_json::json!(entry.compact_context));
         agent.insert(
             "max_history_messages".to_string(),

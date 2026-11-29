@@ -43,6 +43,7 @@ pub struct DelegateAgentSettingsEntry {
     pub agentic: bool,
     pub allowed_tools: Vec<String>,
     pub skill_policy: DelegateCapabilityPolicy,
+    pub skill_prompt_injection_mode: Option<config_skills::SkillsPromptInjectionMode>,
     pub allowed_skills: Vec<String>,
     pub max_iterations: u32,
 }
@@ -117,6 +118,7 @@ impl DelegateAgentSettingsEntry {
             agentic: config.agentic,
             allowed_tools: config.allowed_tools,
             skill_policy: config.skill_policy,
+            skill_prompt_injection_mode: config.skill_prompt_injection_mode,
             allowed_skills: config.allowed_skills,
             max_iterations: u32::try_from(config.max_iterations).unwrap_or(u32::MAX).max(1),
         }
@@ -324,6 +326,7 @@ pub fn agent_settings_entries_from_config(
                 agentic: config.agentic,
                 allowed_tools: config.allowed_tools,
                 skill_policy: config.skill_policy,
+                skill_prompt_injection_mode: config.skill_prompt_injection_mode,
                 allowed_skills: config.allowed_skills,
                 options: config.options,
                 permission: config.permission,

@@ -171,6 +171,7 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
         }
         AgentsMessage::ProfileModelChanged(_)
         | AgentsMessage::ProfileDefaultsChanged(_)
+        | AgentsMessage::ProfileSkillPromptInjectionModeChanged(_)
         | AgentsMessage::ProfileNameChanged(_)
         | AgentsMessage::ProfileDescriptionAction(_)
         | AgentsMessage::ProfileRuntimeChanged(_)
@@ -186,6 +187,9 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
             };
             match message {
                 AgentsMessage::ProfileDefaultsChanged(value) => draft.defaults = value,
+                AgentsMessage::ProfileSkillPromptInjectionModeChanged(value) => {
+                    draft.skill_prompt_injection_mode = value;
+                }
                 AgentsMessage::ProfileModelChanged(value) => {
                     match &value {
                         config_agent_profile::AgentDefault::Fixed(model) => {

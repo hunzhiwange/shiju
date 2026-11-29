@@ -105,6 +105,29 @@ fn skill_capability_policy_defaults_to_unrestricted_and_round_trips() {
 }
 
 #[test]
+fn builtin_agent_preserves_skill_prompt_override_and_legacy_inheritance() {
+    use config_skills::SkillsPromptInjectionMode;
+    use serde_json::json;
+
+    let mut agents = serde_json::from_value(json!({
+        "main": {"provider": "", "model": ""},
+        "coder": {"provider": "", "model": "", "skill_prompt_injection_mode": "full"}
+    }))
+    .unwrap();
+    assert_eq!(super::effective_main_agent_config(&agents).skill_prompt_injection_mode, None);
+    assert_eq!(
+        super::merged_agent_configs(&agents)["coder"].skill_prompt_injection_mode,
+        Some(SkillsPromptInjectionMode::Full),
+    );
+    agents.get_mut("main").unwrap().skill_prompt_injection_mode =
+        Some(SkillsPromptInjectionMode::Compact);
+    assert_eq!(
+        super::effective_main_agent_config(&agents).skill_prompt_injection_mode,
+        Some(SkillsPromptInjectionMode::Compact),
+    );
+}
+
+#[test]
 fn agent_definition_force_model_selection_defaults_off() {
     let definition: super::AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
         "provider": "openai",

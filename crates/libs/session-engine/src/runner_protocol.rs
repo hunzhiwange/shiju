@@ -3,6 +3,7 @@ use crate::{context_governance, llm_messages};
 use crate::helpers::is_acp_request;
 use crate::session_memory::Session;
 use crate::processor_events::StreamEvent;
+use agent_config::runtime_schema::SkillsPromptInjectionMode;
 use session_port::CompactionPhase;
 use serde_json::{Value, json};
 use std::borrow::Cow;
@@ -30,6 +31,7 @@ pub struct DesktopSessionProtocol {
     pub skills: Vec<agent_skills::Skill>,
     pub skill_state: agent_skills::session_state::SkillListingSessionState,
     pub agent_id: String,
+    pub skills_prompt_mode: SkillsPromptInjectionMode,
     context_window_tokens: usize,
     pub hidden_prefetch: std::ops::Range<usize>,
     pub native_call_ids: HashSet<String>,
@@ -50,25 +52,33 @@ impl DesktopSessionProtocol {
         &mut self,
         history: &[Value],
         instructions: &[session_instructions::Resolved],
-        skill_tool_enabled: bool,
+        skill_context_enabled: bool,
     ) -> Result<llm_messages::AssembledProtocolMessages, String> {
         self.skill_state.validate_invoked_sources(&self.agent_id, &self.skills)?;
-        let invoked_skill_messages = self
-            .skill_state
-            .restore_invoked(&self.agent_id)?
+        let mut skill_context = self.skill_state.restore_invoked(&self.agent_id)?;
+        let full_mode = self.skills_prompt_mode == SkillsPromptInjectionMode::Full;
+        let invoked_count = skill_context.len();
+        if full_mode && skill_context_enabled {
+            skill_context.extend(
+                self.skill_state.full_skill_context(&self.agent_id, &self.skills)?,
+            );
+        }
+        let skill_messages = skill_context
             .into_iter()
-            .map(|replay| {
+            .enumerate()
+            .map(|(index, replay)| {
                 let entries = vec![replay.stable_id];
+                let kind = if index < invoked_count { "invoked_skill" } else { "preloaded_skill" };
                 llm_messages::sourced_protocol_message(
                     json!({ "role": "user", "content": replay.content }),
-                    llm_messages::context_message_source("invoked_skill", &entries),
+                    llm_messages::context_message_source(kind, &entries),
                 )
             })
             .collect::<Vec<_>>();
         if let Some(delta) = self.skill_state.prepare(
             &self.agent_id,
             &self.skills,
-            skill_tool_enabled,
+            skill_context_enabled && !full_mode,
             self.context_window_tokens,
         ) {
             tracing::trace!(
@@ -91,7 +101,7 @@ impl DesktopSessionProtocol {
         Ok(llm_messages::assemble_session_protocol_messages_with_sources(
             history,
             instructions,
-            &invoked_skill_messages,
+            &skill_messages,
             skill_listing,
         ))
     }
@@ -101,11 +111,11 @@ impl DesktopSessionProtocol {
         &mut self,
         history: &[Value],
         instructions: &[session_instructions::Resolved],
-        skill_tool_enabled: bool,
+        skill_context_enabled: bool,
     ) -> Result<llm_messages::AssembledProtocolMessages, String> {
         let previous = self.skill_state.clone();
         self.skill_state.reset_catalog(&self.agent_id);
-        let assembled = self.assemble(history, instructions, skill_tool_enabled);
+        let assembled = self.assemble(history, instructions, skill_context_enabled);
         self.skill_state = previous;
         assembled
     }

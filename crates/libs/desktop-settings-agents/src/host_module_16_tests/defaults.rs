@@ -1,6 +1,35 @@
 use super::profile_update::{ProfileFixture, defaults_input, dispatch, validation_error};
 use crate::{agents_update_message::AgentsMessage, state::DelegateAgentSettingsEntry};
 use config_agent_profile::{AgentDefault, AgentDefaults, AgentRuntime};
+
+#[test]
+fn agent_skill_prompt_mode_round_trips_through_profile_patch() {
+    use config_skills::SkillsPromptInjectionMode::{Compact, Full};
+
+    let mut app = ProfileFixture::default();
+    app.agents_settings.config_ready = true;
+    dispatch(&mut app, AgentsMessage::ProfileOpen("main".into()));
+    assert_eq!(
+        app.agents_settings.profile_modal.as_ref().unwrap().skill_prompt_injection_mode,
+        None,
+    );
+
+    for (mode, expected) in [
+        (Some(Full), serde_json::json!("full")),
+        (Some(Compact), serde_json::json!("compact")),
+        (None, serde_json::Value::Null),
+    ] {
+        dispatch(&mut app, AgentsMessage::ProfileSkillPromptInjectionModeChanged(mode));
+        let draft = app.agents_settings.profile_modal.as_ref().unwrap();
+        let patch = crate::agents_update::build_agents_settings_patch(std::slice::from_ref(draft))
+            .unwrap();
+        assert_eq!(patch["agents"]["main"]["skill_prompt_injection_mode"], expected);
+        let saved = serde_json::from_value(patch["agents"]["main"].clone()).unwrap();
+        let reloaded = DelegateAgentSettingsEntry::from_config("main", Some(saved));
+        assert_eq!(reloaded.skill_prompt_injection_mode, mode);
+    }
+}
+
 #[test]
 fn agent_defaults_form_switch_preserves_invalid_draft_and_prevents_save() {
     let mut app = ProfileFixture::default();

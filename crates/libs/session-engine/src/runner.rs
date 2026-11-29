@@ -222,6 +222,11 @@ pub fn run<H: RunnerHost>(
         agent_key.as_deref().unwrap_or("main"),
         usize::try_from(selected_model.limit.context).unwrap_or(usize::MAX),
     );
+    session_protocol.skills_prompt_mode = config
+        .agents
+        .get(agent_key.as_deref().unwrap_or("main"))
+        .and_then(|agent| agent.skill_prompt_injection_mode)
+        .unwrap_or(config.skills.prompt_injection_mode);
     session_protocol.persisted_history = persisted_history.unwrap_or_default();
     session_protocol.persisted_history_len = persisted_history_len;
     #[cfg(not(target_arch = "wasm32"))]
@@ -517,8 +522,13 @@ pub fn run<H: RunnerHost>(
         let exposed_tools =
             tool_specs_for_context.iter().map(|spec| spec.id.clone()).collect::<HashSet<_>>();
         let tools_for_step = &exposed_tools;
-        if step_index > 0
+        let skill_context_enabled = !is_acp
             && (tools_for_step.contains("skill")
+                || (session_protocol.skills_prompt_mode
+                    == agent_config::runtime_schema::SkillsPromptInjectionMode::Full
+                    && allowed_tools.contains("skill")));
+        if step_index > 0
+            && (skill_context_enabled
                 || !session_protocol
                     .skill_state
                     .invoked_records(&session_protocol.agent_id)
@@ -609,7 +619,7 @@ pub fn run<H: RunnerHost>(
             let assembled_messages = match session_protocol.assemble(
                 &llm_messages,
                 base_system.instruction_context(),
-                !is_acp && tools_for_step.contains("skill"),
+                skill_context_enabled,
             ) {
                 Ok(messages) => messages,
                 Err(message) => {
@@ -674,7 +684,7 @@ pub fn run<H: RunnerHost>(
                         .assemble_after_compaction(
                             history,
                             base_system.instruction_context(),
-                            !is_acp && tools_for_step.contains("skill"),
+                            skill_context_enabled,
                         )?
                         .messages;
                     candidate.extend_from_slice(&hook_messages);

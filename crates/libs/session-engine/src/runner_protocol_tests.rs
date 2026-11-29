@@ -1,6 +1,60 @@
 //! Context preflight uses the library protocol directly.
 
 #[test]
+fn skill_prompt_mode_controls_transient_provider_context() {
+    use agent_config::runtime_schema::SkillsPromptInjectionMode;
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("SKILL.md");
+    std::fs::write(&source, "# Review\nREVIEW_INSTRUCTIONS $ARGUMENTS").unwrap();
+    let hidden_source = root.path().join("hidden/SKILL.md");
+    std::fs::create_dir_all(hidden_source.parent().unwrap()).unwrap();
+    std::fs::write(&hidden_source, "HIDDEN_INSTRUCTIONS").unwrap();
+    let skills = vec![
+        agent_skills::Skill {
+            name: "review".into(),
+            description: "Review metadata".into(),
+            location: Some(source.clone()),
+            ..Default::default()
+        },
+        agent_skills::Skill {
+            name: "hidden".into(),
+            location: Some(hidden_source),
+            disable_model_invocation: true,
+            ..Default::default()
+        },
+    ];
+    let mut protocol = super::DesktopSessionProtocol::new(skills, "main", 100_000);
+    let history = vec![json!({"role": "user", "content": "Review this change"})];
+
+    let compact = protocol.assemble(&history, &[], true).unwrap();
+    assert!(compact.messages.iter().any(|message| {
+        message["role"] == "developer"
+            && message["content"].as_str().unwrap().contains("Review metadata")
+    }));
+    assert!(!compact.messages.iter().any(|message| {
+        message["content"].as_str().unwrap().contains("REVIEW_INSTRUCTIONS")
+    }));
+
+    protocol.skills_prompt_mode = SkillsPromptInjectionMode::Full;
+    let full = protocol.assemble(&history, &[], true).unwrap();
+    assert_eq!(full.messages.len(), 2);
+    assert_eq!(full.messages[0]["role"], "user");
+    assert!(full.messages[0]["content"].as_str().unwrap().contains("REVIEW_INSTRUCTIONS $ARGUMENTS"));
+    assert_eq!(full.messages[1], history[0]);
+    assert!(protocol.skill_state.invoked_records("main").is_empty());
+    assert_eq!(protocol.assemble(&history, &[], false).unwrap().messages, history);
+    assert_eq!(protocol.assemble_after_compaction(&history, &[], true).unwrap().messages, full.messages);
+
+    let record = agent_skills::invoked::InvokedSkillRecord::new("review", &source, Some("diff".into())).unwrap();
+    protocol.skill_state.register_invoked("main", record);
+    let invoked = protocol.assemble(&history, &[], true).unwrap();
+    assert_eq!(invoked.messages.len(), 2);
+    assert!(invoked.messages[0]["content"].as_str().unwrap().contains("REVIEW_INSTRUCTIONS diff"));
+}
+
+#[test]
 fn context_preflight_runs_before_next_llm_step_after_real_input_usage() {
     let mut messages = vec![serde_json::json!({"role": "system", "content": "system"})];
     for index in 0..9 {

@@ -77,39 +77,31 @@ pub fn system_config_view(app: ConfigContext<'_>) -> Element<'static, Message> {
             .style(settings_checkbox_style),
     );
 
-    let mode_full = matches!(s.prompt_injection_mode, SkillsPromptInjectionMode::Full);
+    let full_label = tr(app.desktop_locale, "注入完整技能");
+    let compact_label = tr(app.desktop_locale, "注入技能标题和描述");
+    let mode_label = match s.prompt_injection_mode {
+        SkillsPromptInjectionMode::Full => full_label,
+        SkillsPromptInjectionMode::Compact => compact_label,
+    };
     let mode_row = field_row(
         app,
         tr(app.desktop_locale, "提示注入模式"),
-        tr(app.desktop_locale, "compact 更省上下文，full 会注入完整技能内容。"),
-        checkbox(mode_full)
-            .label(tr(app.desktop_locale, "使用 full（关闭时为 compact）"))
-            .on_toggle(|v| {
-                Message::SkillsPromptInjectionModeChanged(if v {
+        tr(app.desktop_locale, "选择发送给模型的技能内容。"),
+        settings_select(
+            [full_label, compact_label],
+            Some(mode_label),
+            move |label| {
+                Message::SkillsPromptInjectionModeChanged(if label == full_label {
                     SkillsPromptInjectionMode::Full
                 } else {
                     SkillsPromptInjectionMode::Compact
                 })
-            })
-            .text_size(SETTINGS_CONTROL_TEXT_SIZE)
-            .style(settings_checkbox_style),
+            },
+        )
+        .width(Length::Fill),
     );
 
     let config_card = column![
-        desktop_ui_controls::system_settings_common::settings_group_header(
-            (app.help)(
-                I18n::new(app.desktop_locale),
-                Some(app.app_theme),
-                tr(app.desktop_locale, "系统配置"),
-                iced::widget::text(tr(app.desktop_locale, "系统配置")).size(17),
-                tr(
-                    app.desktop_locale,
-                    "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。",
-                )
-                .into(),
-            )
-            .wrap(),
-        ),
         settings_group_card(column![project_auto_load_row, mode_row]),
     ]
     .spacing(16)

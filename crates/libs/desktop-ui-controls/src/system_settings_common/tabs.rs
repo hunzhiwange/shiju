@@ -27,7 +27,34 @@ pub fn settings_tab_button<'a, Message: Clone + 'a>(
     selected: bool,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    tab_button(label, selected, on_press, 15.0, [8, 14].into())
+    let label = text(label).size(15).align_y(Vertical::Center);
+    tab_button(label, selected, on_press, [8, 14].into())
+}
+
+/// 将附加控件和标签文字放在同一个页签按钮内。
+pub fn settings_tab_button_with_trailing<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    trailing: Element<'a, Message>,
+    selected: bool,
+    on_press: Message,
+) -> Button<'a, Message> {
+    let label = text(label).size(15).align_y(Vertical::Center);
+    let content = row![label, trailing].spacing(4).align_y(Alignment::Center);
+    tab_button(content, selected, Some(on_press), [8, 14].into())
+}
+
+/// 仅为选中的页签构建并显示帮助入口。
+pub fn settings_tab_button_with_active_help<'a, Message: Clone + 'a>(
+    label: impl text::IntoFragment<'a>,
+    selected: bool,
+    on_press: Message,
+    help: impl FnOnce() -> Element<'a, Message>,
+) -> Button<'a, Message> {
+    if selected {
+        settings_tab_button_with_trailing(label, help(), true, on_press)
+    } else {
+        settings_tab_button(label, false, Some(on_press))
+    }
 }
 
 /// 创建适用于紧凑布局的标签按钮。
@@ -36,14 +63,14 @@ pub fn settings_compact_tab_button<'a, Message: Clone + 'a>(
     selected: bool,
     on_press: Message,
 ) -> Button<'a, Message> {
-    tab_button(label, selected, Some(on_press), 12.0, [7, 12].into())
+    let label = text(label).size(12).align_y(Vertical::Center);
+    tab_button(label, selected, Some(on_press), [7, 12].into())
 }
 
 fn tab_button<'a, Message: Clone + 'a>(
-    label: impl text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
     selected: bool,
     on_press: Option<Message>,
-    size: f32,
     mut padding: Padding,
 ) -> Button<'a, Message> {
     // macOS 默认的 Noto Sans CJK 字形略低于行框中心。
@@ -52,7 +79,7 @@ fn tab_button<'a, Message: Clone + 'a>(
         padding.bottom += 0.5;
     }
 
-    button(text(label).size(size).align_y(Vertical::Center))
+    button(content)
         .padding(padding)
         .style(move |theme, status| settings_tab_style(theme, status, selected))
         .on_press_maybe(on_press)

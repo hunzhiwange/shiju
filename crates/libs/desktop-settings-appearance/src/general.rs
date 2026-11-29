@@ -1,7 +1,8 @@
 use crate::general_fields::{self, GeneralSettingField};
 use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 use desktop_ui_controls::system_settings_common::*;
-use crate::headings::{HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help, settings_page_heading_with_help};
+use crate::headings::{HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help};
+use desktop_ui_controls::system_settings_common::{help::settings_hover_help, tabs::settings_tab_button_with_active_help};
 use desktop_i18n::I18n;
 use config_ui::PreviewAutoSaveMode;
 use desktop_theme::{theme_store_from_home, to_iced_theme};
@@ -194,12 +195,23 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
 
     let active_tab = app.general_settings_tab;
     let tabs = settings_tab_row(GENERAL_TABS.iter().map(|descriptor| {
-        settings_tab_button(
-            i18n.__(descriptor.label),
+        let label = i18n.__(descriptor.label);
+        settings_tab_button_with_active_help(
+            label,
             descriptor.tab == active_tab,
-            Some(event(Action::
-                TabSelected(descriptor.tab),
-            )),
+            event(Action::TabSelected(descriptor.tab)),
+            || {
+                let description = match descriptor.tab {
+                    GeneralSettingsTab::Themes => "浏览内置、预设与自定义主题，应用或管理本地主题包。",
+                    _ => "通过标签切换界面、终端、编辑器与主题配置。",
+                };
+                settings_hover_help(help(
+                    label,
+                    i18n.__(description).into(),
+                    Some(app.app_theme.palette().text),
+                    i18n,
+                ))
+            },
         )
         .into()
     }))
@@ -356,17 +368,7 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
         GeneralSettingsTab::Themes => subpage,
     };
 
-    column![
-        settings_page_heading_with_help(
-        help,
-            i18n,
-            app.app_theme,
-            i18n.__("常规"),
-            i18n.__("通过标签切换界面、终端、编辑器与主题配置。"),
-        ),
-        tabs,
-        content,
-    ]
+    column![tabs, content]
     .spacing(28)
     .padding([8, 7])
     .max_width(1040)

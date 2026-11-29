@@ -458,6 +458,8 @@ where
                     HoverState::Hovered
                 }
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                    // The help trigger can be inside a button, which must not handle this click.
+                    shell.capture_event();
                     if *hover == HoverState::Pinned {
                         HoverState::Closed
                     } else {

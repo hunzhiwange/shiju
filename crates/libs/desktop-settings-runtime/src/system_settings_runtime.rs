@@ -50,6 +50,14 @@ fn text_row<'a>(
 
 /// 渲染运行时类型、推理覆盖和 Docker 配置。
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
+    view_with_heading(app, true)
+}
+
+pub fn embedded_view(app: View<'_>) -> Element<'_, Message> {
+    view_with_heading(app, false)
+}
+
+fn view_with_heading(app: View<'_>, show_heading: bool) -> Element<'_, Message> {
     let s = &app.runtime_settings;
     let locale = app.desktop_locale;
     let i18n = I18n::new(locale);
@@ -244,18 +252,21 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     ]
     .spacing(16);
 
-    let mut content = column![
-        settings_page_heading_with_help(app.render_help, i18n,
+    let mut content = column![].spacing(16).width(Length::Fill);
+    if show_heading {
+        content = content.push(settings_page_heading_with_help(app.render_help, i18n,
             theme,
             runtime_text(locale, "运行时配置"),
             runtime_text(locale, "配置 native、docker 执行环境及推理覆盖项。")
-        ),
+        ));
+    }
+    let mut content = content.extend([
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
             runtime_text(locale, "基础行为"),
             runtime_text(locale, "运行时类型。")
         ),
-        settings_group_card(kind_row),
+        settings_group_card(kind_row).into(),
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
             runtime_text(locale, "推理覆盖"),
@@ -266,10 +277,9 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         ),
         settings_group_card(
             column![reasoning_enabled_row, settings_divider(), reasoning_level_row].spacing(0),
-        ),
-    ]
-    .spacing(16)
-    .width(Length::Fill);
+        )
+        .into(),
+    ]);
 
     if s.kind == "docker" {
         content = content.push(docker_section);

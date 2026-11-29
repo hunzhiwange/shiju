@@ -2,13 +2,11 @@
 use crate::state::ModelConfigTab;
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::help::settings_hover_help;
-use desktop_ui_controls::system_settings_common::{
-    settings_error_banner, settings_tab_button, settings_tab_row,
+use desktop_ui_controls::system_settings_common::settings_error_banner;
+use desktop_ui_controls::system_settings_common::tabs::{
+    settings_tab_button, settings_tab_button_with_trailing, settings_tab_row,
 };
-use iced::{
-    Alignment, Element, Length,
-    widget::{column, row},
-};
+use iced::{Element, Length, widget::column};
 #[derive(Clone, Copy)]
 pub struct ModelTabDescriptor {
     pub tab: ModelConfigTab,
@@ -78,27 +76,21 @@ pub fn view<'a, M: Clone + 'static>(
     content: Element<'a, M>,
     error: Option<String>,
     selected: fn(ModelConfigTab) -> M,
-    render_help: impl FnOnce(&'static str, &'static str) -> Element<'a, M>,
+    render_help: impl Fn(&'static str, &'static str) -> Element<'a, M>,
 ) -> Element<'a, M> {
     let i18n = I18n::new(locale);
     let tabs = settings_tab_row(MODEL_TABS.iter().map(|descriptor| {
-        settings_tab_button(
-            i18n.__(descriptor.label),
-            descriptor.tab == active,
-            Some(selected(descriptor.tab)),
-        )
-        .into()
+        let label = i18n.__(descriptor.label);
+        let on_press = selected(descriptor.tab);
+        if descriptor.tab == active {
+            let help = settings_hover_help(render_help(label, i18n.__(descriptor.help)));
+            settings_tab_button_with_trailing(label, help, true, on_press).into()
+        } else {
+            settings_tab_button(label, false, Some(on_press)).into()
+        }
     }))
-    .width(Length::Fill)
     .wrap();
-    let mut header = row![tabs].spacing(8).align_y(Alignment::Center);
-    if let Some(descriptor) = MODEL_TABS.iter().find(|descriptor| descriptor.tab == active) {
-        header = header.push(settings_hover_help(render_help(
-            i18n.__(descriptor.label),
-            i18n.__(descriptor.help),
-        )));
-    }
-    let mut sections = column![header].spacing(16).width(Length::Fill);
+    let mut sections = column![tabs].spacing(16).width(Length::Fill);
     if let Some(error) = error {
         sections = sections.push(settings_error_banner(error));
     }

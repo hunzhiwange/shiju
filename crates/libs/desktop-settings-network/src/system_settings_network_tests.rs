@@ -7,7 +7,7 @@ fn network_save_error_banner_follows_tabs_for_each_network_page() {
         ..Default::default()
     };
     assert_eq!(active_save_error(&app.inputs()), None);
-    assert_eq!(view(app.inputs()).as_widget().children().len(), 3);
+    assert_eq!(view(app.inputs()).as_widget().children().len(), 2);
 
     app.web_search_settings.save_error = Some("web search error".to_string());
     app.http_request_settings.save_error = Some("http request error".to_string());
@@ -26,8 +26,8 @@ fn network_save_error_banner_follows_tabs_for_each_network_page() {
         assert_eq!(active_save_error(&app.inputs()), Some(expected));
         let element = view(app.inputs());
         let tree = Tree::new(element.as_widget());
-        assert_eq!(tree.children.len(), 4);
-        assert_eq!(tree.children[1].children.len(), NETWORK_TABS.len());
+        assert_eq!(tree.children.len(), 3);
+        assert_eq!(tree.children[0].children.len(), NETWORK_TABS.len());
     }
 }
 

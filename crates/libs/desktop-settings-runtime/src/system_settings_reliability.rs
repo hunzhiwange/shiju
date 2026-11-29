@@ -17,9 +17,7 @@ use crate::help::*;
 // - 提供详细的帮助文档模态框说明各参数含义
 
 use desktop_ui_controls::system_settings_common::{
-    settings_divider,  settings_group_card,
-     settings_help_button_with_locale, settings_modal_header,
-     settings_value_badge,
+    settings_divider, settings_group_card, settings_value_badge,
 };
 use desktop_i18n::I18n;
 use crate::Message;
@@ -135,11 +133,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let s = &app.reliability_settings;
     let i18n = I18n::new(app.desktop_locale);
     let theme = app.app_theme;
-    let help = settings_help_button_with_locale(
-        app.desktop_locale,
-        Message::Settings(message::SettingsMessage::ReliabilityHelpOpen),
-    );
-
     let provider_retries = slider_row(
         app,
         i18n.__("Provider 重试"),
@@ -196,14 +189,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     );
 
     column![
-        settings_modal_header(
-            settings_page_heading_with_help(app.render_help, i18n,
-                theme,
-                i18n.__("可靠性配置"),
-                i18n.__("统一配置 provider 重试、频道重连退避和调度重试策略。"),
-            ),
-            help,
-        ),
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
             "Provider",

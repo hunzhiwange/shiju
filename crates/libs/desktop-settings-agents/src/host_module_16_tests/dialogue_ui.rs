@@ -294,7 +294,7 @@ async fn ui_refresh_29_layout_and_interaction() {
         let size = Size::new(width, 620);
         let mut ui = scene(view(&app), &mut renderer, size);
         let positions = geometry(&mut ui, &renderer);
-        assert_fits(positions.label(i18n.__("对话流")), size);
+        assert!(!positions.labels.iter().any(|(label, _)| label == i18n.__("对话流")));
         if let Some(status) = &app.dialogue_flow_settings_save_message {
             assert_fits(positions.label(status), size);
         }
@@ -531,7 +531,6 @@ async fn help_rollout_20_renders_contextual_help() {
         settings.label(FAILURE);
         for (title, description) in [
             ("显示推理摘要", "在时间线中显示模型推理摘要。"),
-            ("对话流", "配置时间线中的推理摘要、工具展开和跟进行为。"),
             ("展开 shell 工具", "默认在时间线中展开 shell 工具部分。"),
         ] {
             settings.help(i18n.__(title), i18n.__(description));

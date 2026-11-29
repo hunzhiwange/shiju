@@ -1,4 +1,4 @@
-use super::dialogue_flow_help::*;
+use super::dialogue_flow_help::settings_flexible_row_with_help;
 // 系统设置中的对话时间线显示选项。
 
 use desktop_ui_controls::system_settings_common::{
@@ -81,12 +81,6 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     );
 
     let mut col = column![
-        settings_page_heading_with_help(app.help_text,
-            i18n,
-            app.app_theme,
-            i18n.__("对话流"),
-            i18n.__("配置时间线中的推理摘要、工具展开和跟进行为。")
-        ),
         settings_group_card(
             column![
                 reasoning_row,

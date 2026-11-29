@@ -6,7 +6,10 @@
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{
     HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help,
-    settings_hover_help_label, settings_page_heading_with_help,
+    settings_hover_help_label,
+};
+use desktop_ui_controls::system_settings_common::{
+    help::settings_help_button_with_tooltip, tabs::settings_tab_button_with_active_help,
 };
 use desktop_i18n::I18n;
 use desktop_i18n::settings_models::connection_text::text as connection_text;
@@ -160,11 +163,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let s = app.gateway_settings;
     let i18n = I18n::new(app.desktop_locale);
     let theme = app.app_theme;
-
-    let help_btn = settings_help_button_with_locale(
-        app.desktop_locale,
-        Message::Gateway(GatewayMessage::HelpOpen),
-    );
 
     let port_row = number_row(
         app,
@@ -409,10 +407,14 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     skey_management = skey_management.push(skeys_list);
 
     let tab_bar = settings_tab_row(gateway_tab_labels().iter().map(|(label, tab)| {
-        settings_tab_button(
+        settings_tab_button_with_active_help(
             connection_text(app.desktop_locale, label),
             *tab == s.active_tab,
-            Some(Message::Gateway(GatewayMessage::TabSelected(*tab))),
+            Message::Gateway(GatewayMessage::TabSelected(*tab)),
+            || settings_help_button_with_tooltip(
+                connection_text(app.desktop_locale, "配置 Gateway 的监听地址、skey 鉴权和限流。"),
+                Message::Gateway(GatewayMessage::HelpOpen),
+            ),
         )
         .into()
     }))
@@ -513,25 +515,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         GatewaySettingsTab::Skeys => skeys_content,
     };
 
-    let mut content = column![
-        row![
-            container(settings_page_heading_with_help(app.render_help,
-                i18n,
-                theme,
-                connection_text(app.desktop_locale, "服务端网关配置"),
-                connection_text(
-                    app.desktop_locale,
-                    "配置 Gateway 的监听地址、skey 鉴权和限流。"
-                ),
-            ))
-            .width(Length::Fill),
-            container(help_btn).width(Length::Shrink),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Start)
-        .width(Length::Fill),
-        tab_bar,
-    ]
+    let mut content = column![tab_bar]
     .spacing(16)
     .width(Length::Fill);
 

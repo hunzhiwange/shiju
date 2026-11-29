@@ -740,14 +740,13 @@ async fn help_rollout_10_renders_contextual_help() {
         let context = (size, &theme, locale);
         app.skills_settings.active_tab = SkillsSettingsTab::SystemConfig;
         let mut ui = scene(view(&app), &mut renderer, size);
-        let title = geometry(&mut ui, &renderer).label(tr(locale, "本地技能配置"));
+        let title = geometry(&mut ui, &renderer).label(tr(locale, "系统配置"));
         let help_icon = iced::Point::new(title.x + title.width + 17.0, title.center_y());
         assert!(matches!(
             click(&mut ui, &mut renderer, help_icon).as_slice(),
             [Message::Page(crate::page::Message::HelpOpen)]
         ));
         for (title, description) in [
-            ("系统配置", "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。"),
             ("项目技能", "自动向委托代理提供项目及父级 skills、.agents/skills；无需逐项选择。"),
             ("提示注入模式", "选择发送给模型的技能内容。"),
         ] {
@@ -760,13 +759,12 @@ async fn help_rollout_10_renders_contextual_help() {
         drop(ui);
         app.skills_settings.active_tab = SkillsSettingsTab::DiscoveryOrder;
         let mut ui = scene(view(&app), &mut renderer, size);
-        assert_contextual_help(
-            &mut ui,
-            &mut renderer,
-            context,
-            "发现顺序",
-            "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。",
-        );
+        let title = geometry(&mut ui, &renderer).label(tr(locale, "顺序"));
+        let help_icon = iced::Point::new(title.x + title.width + 17.0, title.center_y());
+        assert!(matches!(
+            click(&mut ui, &mut renderer, help_icon).as_slice(),
+            [Message::Page(crate::page::Message::HelpOpen)]
+        ));
         geometry(&mut ui, &renderer).label(tr(locale, "项目已打开"));
     }
 }

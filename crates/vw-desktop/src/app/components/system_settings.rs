@@ -274,18 +274,27 @@ fn settings_shell(
     active_tab: SystemTab,
     help_tab: SystemTab,
 ) -> Element<'_, Message> {
+    let network_page = matches!(
+        active_tab,
+        SystemTab::WebSearch | SystemTab::HttpRequest | SystemTab::Browser | SystemTab::Proxy | SystemTab::Tunnel
+    );
+    let help = if network_page || (active_tab == SystemTab::Agents && help_tab == SystemTab::Runtime) {
+        None
+    } else {
+        system_settings_help::help_button(app.general_settings.desktop_locale, help_tab)
+    };
     if app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile {
         return desktop_settings_shell::mobile_shell(
             desktop_i18n::I18n::new(app.general_settings.desktop_locale),
             settings_content(app, active_tab),
-            system_settings_help::help_button(app.general_settings.desktop_locale, help_tab),
+            help,
             Message::View(message::ViewMessage::MobileBack),
             (active_tab == SystemTab::GatewayClient).then_some(Message::GatewayHealthTick),
         );
     }
     let close_message = Message::View(message::ViewMessage::ToggleSystemSettings);
     let mut actions = row![].spacing(6).align_y(Alignment::Center);
-    if let Some(help) = system_settings_help::help_button(app.general_settings.desktop_locale, help_tab) {
+    if let Some(help) = help {
         actions = actions.push(help);
     }
     let actions = container(actions.push(settings_close_button(close_message)))

@@ -9,6 +9,7 @@ pub mod help;
 #[derive(Debug, Clone)]
 pub enum Message {
     NetworkTabSelected(NetworkTab),
+    NetworkHelpOpen(NetworkTab),
     None,
     HttpRequest(messages::HttpRequestMessage),
     WebSearch(messages::WebSearchMessage),

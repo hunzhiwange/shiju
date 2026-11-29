@@ -578,7 +578,6 @@ async fn help_rollout_13_renders_contextual_help() {
                 positions.labels.iter().all(|(label, _)| label != explanation),
                 "{title}: static explanation is visible before opening help"
             );
-            // The retention heading follows the tab with the same title.
             let label = positions.labels.iter().rfind(|(label, _)| label == title).unwrap().1;
             let icon = iced::Point::new(label.x + label.width + 15.0, label.center_y());
             assert!(click(&mut ui, &mut renderer, icon).is_empty());

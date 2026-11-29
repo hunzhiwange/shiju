@@ -224,10 +224,10 @@ fn view_builds_default_disabled_firejail_and_threshold_states() {
 #[test]
 fn security_save_error_banner_follows_tabs() {
     let mut app = test_app();
-    assert_eq!(view(&app.inputs()).as_widget().children().len(), 3);
+    assert_eq!(view(&app.inputs()).as_widget().children().len(), 2);
 
     app.security_settings.save_error = Some("security save failed".to_string());
-    assert_eq!(view(&app.inputs()).as_widget().children().len(), 4);
+    assert_eq!(view(&app.inputs()).as_widget().children().len(), 3);
 }
 
 #[test]

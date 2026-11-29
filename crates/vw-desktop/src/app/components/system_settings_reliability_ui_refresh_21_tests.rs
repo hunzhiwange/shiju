@@ -337,6 +337,8 @@ fn click(ui: &mut Ui<'_>, renderer: &mut Renderer, point: iced::Point) -> Vec<Me
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn help_rollout_13_renders_contextual_help() {
+    use crate::app::components::{system_settings::SystemTab, system_settings_agents};
+    use crate::app::state::AgentConfigTab;
     use iced::{Point, keyboard::key::Named};
     if !isolated("help_rollout_13_renders_contextual_help") {
         return;
@@ -445,9 +447,26 @@ async fn help_rollout_13_renders_contextual_help() {
             mouse::Cursor::Unavailable,
         );
         assert!(idle == closed, "{title}: Escape must restore the initial frame");
-        assert!(matches!(
-            click(&mut ui, &mut renderer, Point::new(width as f32 - 16.0, 16.0)).as_slice(),
-            [Message::Settings(message::SettingsMessage::ReliabilityHelpOpen)]
-        ));
+        drop(ui);
+        for (tab, label) in [
+            (AgentConfigTab::Runtime, "运行时"),
+            (AgentConfigTab::Reliability, "可靠性"),
+        ] {
+            app.agents_settings.active_config_tab = tab;
+            let mut ui = scene(system_settings_agents::view(&app), &mut renderer, size);
+            let positions = geometry(&mut ui, &renderer);
+            let label = positions.label(i18n.__(label));
+            let help = Point::new(label.x + label.width + 17.0, label.center_y());
+            assert!(matches!(
+                (tab, click(&mut ui, &mut renderer, help).as_slice()),
+                (
+                    AgentConfigTab::Runtime,
+                    [Message::Settings(message::SettingsMessage::SystemHelpOpen(SystemTab::Runtime))]
+                ) | (
+                    AgentConfigTab::Reliability,
+                    [Message::Settings(message::SettingsMessage::ReliabilityHelpOpen)]
+                )
+            ));
+        }
     }
 }

@@ -131,10 +131,10 @@ fn gateway_tab_labels_returns_config_and_skeys_labels() {
 #[test]
 fn gateway_save_error_banner_follows_tabs() {
     let mut app = test_app();
-    assert_eq!(view(app.inputs()).as_widget().children().len(), 3);
+    assert_eq!(view(app.inputs()).as_widget().children().len(), 2);
 
     app.gateway_settings.save_error = Some(("gateway save failed".to_string()).into());
-    assert_eq!(view(app.inputs()).as_widget().children().len(), 4);
+    assert_eq!(view(app.inputs()).as_widget().children().len(), 3);
 }
 
 #[test]

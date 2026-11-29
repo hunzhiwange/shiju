@@ -13,6 +13,9 @@ select_focus_scope: super::system_settings::SELECT_FOCUS_SCOPE,
 pub fn view(app: &App) -> Element<'_, Message> {
  domain::view(inputs(app)).map(super::system_settings_hooks::map_message)
 }
+pub(super) fn embedded_view(app: &App) -> Element<'_, Message> {
+    domain::embedded_view(inputs(app)).map(super::system_settings_hooks::map_message)
+}
 #[cfg(test)]
 #[path = "system_settings_runtime_tests.rs"]
 mod system_settings_runtime_tests;

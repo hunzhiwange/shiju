@@ -6,6 +6,15 @@ use desktop_settings_network::{NetworkTab, system_settings_network as domain};
 #[cfg(test)]
 use desktop_i18n::settings_models::connection_text::text as connection_text;
 use iced::Element;
+pub(super) fn system_tab(tab: NetworkTab) -> SystemTab {
+    match tab {
+        NetworkTab::WebSearch => SystemTab::WebSearch,
+        NetworkTab::HttpRequest => SystemTab::HttpRequest,
+        NetworkTab::Browser => SystemTab::Browser,
+        NetworkTab::Proxy => SystemTab::Proxy,
+        NetworkTab::Tunnel => SystemTab::Tunnel,
+    }
+}
 pub(super) const NETWORK_TABS: &[SettingsTabDescriptor<SystemTab>] = &[
 SettingsTabDescriptor::new(SystemTab::WebSearch, domain::NETWORK_TABS[0].label, domain::NETWORK_TABS[0].keywords),
 SettingsTabDescriptor::new(SystemTab::HttpRequest, domain::NETWORK_TABS[1].label, domain::NETWORK_TABS[1].keywords),

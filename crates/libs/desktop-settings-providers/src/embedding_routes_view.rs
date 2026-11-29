@@ -80,14 +80,7 @@ fn template_button(
 pub fn embedded_view<'a>(s: &'a EmbeddingRoutesSettingsState, style: ViewStyle<'_>) -> Element<'a, Message> {
 
     let header = row![
-        container(style.page_heading(
-            connection_text(style.locale, "嵌入路由"),
-            connection_text(
-                style.locale,
-                "按场景配置嵌入提供商、模型、维度和 API Key；在“嵌入与检索”中用 hint:模式名 引用。"
-            ),
-        ))
-        .width(Length::Fill),
+        iced::widget::Space::new().width(Length::Fill),
         button(text(connection_text(style.locale, "添加路由")))
             .on_press(Message::Settings(SettingsMessage::EmbeddingRoutes(
                 EmbeddingRoutesMessage::AddRoute,

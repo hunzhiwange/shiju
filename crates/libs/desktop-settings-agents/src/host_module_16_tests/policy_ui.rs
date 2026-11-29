@@ -491,7 +491,7 @@ fn assert_contextual_help(
         assert!(idle != open, "{title}: pinned help must render away from the cursor");
 
         if locale == DesktopLocale::English
-            && title == desktop_i18n::I18n::new(locale).__("自治配置")
+            && title == desktop_i18n::I18n::new(locale).__("级别")
         {
             assert_help_menu(&mut ui, renderer, icon, explanation);
         }
@@ -684,15 +684,13 @@ async fn help_rollout_14_renders_contextual_help() {
                     "直接执行",
                 ][..],
                 &[
-                    ("自治配置", 0, "配置代理的权限边界、预算限制与审批规则。"),
-                    ("权限与审批", 1, "核心执行级别、审批阈值与重定向策略。"),
+                    ("级别", 0, "决定代理默认可执行的动作范围。"),
                 ][..],
             ),
             (
                 AutonomySettingsTab::Budget,
                 &[][..],
                 &[
-                    ("预算", 1, "限制单位时间的动作量与成本。"),
                     ("每小时动作上限", 0, "限制自治过程中每小时可执行的动作数量。"),
                     ("每日成本上限(分)", 0, "限制自治行为每天可消耗的成本预算。"),
                 ][..],
@@ -700,12 +698,12 @@ async fn help_rollout_14_renders_contextual_help() {
             (
                 AutonomySettingsTab::ToolsAndPaths,
                 &["确认删除该列表项？", "取消", "确认删除", "这些工具无需额外审批即可执行。"][..],
-                &[("工具与路径", 1, "为 shell 命令、路径访问和自动审批设置边界。")][..],
+                &[][..],
             ),
             (
                 AutonomySettingsTab::NonCli,
                 &["按通道填写用户"][..],
-                &[("非 CLI 暴露", 0, "控制外部通道中的工具暴露与审批人。")][..],
+                &[("自然语言审批", 0, "控制非 CLI 场景下自然语言请求的执行方式。")][..],
             ),
         ] {
             app.autonomy_settings.active_tab = tab;
@@ -752,7 +750,6 @@ async fn help_rollout_14_security_renders_contextual_help() {
                     "已保存，当前不生效",
                 ][..],
                 &[
-                    ("安全配置", 0, "配置沙箱、资源限制、审计与安全门控策略。"),
                     ("策略检查", 0, "命令、路径、风险与重定向策略。"),
                     ("Shell 语法检测", 0, "按 validator 独立控制 Shell 语法检查。"),
                 ][..],
@@ -797,7 +794,6 @@ async fn help_rollout_14_security_renders_contextual_help() {
                 SecuritySettingsTab::Guard,
                 &["启用蜜罐令牌与外泄检测。"][..],
                 &[
-                    ("防护", 1, "配置 Canary Token 与语义注入防护。"),
                     ("语义集合", 0, "指定用于语义分析的数据集合。"),
                 ][..],
             ),

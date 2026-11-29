@@ -3,6 +3,9 @@ use crate::*;
 use crate::state::{State, McpNewServerTransport, McpSettingsTab};
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::system_settings_common::{
+    help::settings_hover_help, tabs::settings_tab_button_with_active_help,
+};
 use config_ui::DesktopLocale;
 use iced::{Alignment, Element, Length, widget::{Space, button, checkbox, column, container, row, text}};
 use vw_api_mcp_inspect::{McpConnectionStatusDto, McpServerInspectDto};
@@ -61,10 +64,13 @@ pub(crate) fn mcp_tab_button<'a, Message: Clone + 'static>(event: fn(McpMessage)
     tab: McpSettingsTab,
     active_tab: McpSettingsTab,
 ) -> Element<'static, Message> {
-    settings_tab_button(
+    settings_tab_button_with_active_help(
         tr(locale, label),
         tab == active_tab,
-        Some(event(McpMessage::TabSelected(tab))),
+        event(McpMessage::TabSelected(tab)),
+        || settings_hover_help(
+            text(tr(locale, "管理 MCP 服务器、运行时连接和第三方同步。")).size(13).into(),
+        ),
     )
     .into()
 }
@@ -194,10 +200,6 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let i18n = I18n::new(locale);
     let mut content = column![
-        settings_page_heading(
-            tr(locale, "MCP 配置"),
-            tr(locale, "管理 MCP 服务器、运行时连接和第三方同步。"),
-        ),
         settings_tab_row(mcp_tab_labels().iter().map(|(label, tab)| mcp_tab_button(
             event,
             locale,

@@ -62,7 +62,13 @@ pub fn settings_help_button_with_locale<Message: Clone + 'static>(
     locale: config_ui::DesktopLocale,
     on_press: Message,
 ) -> Element<'static, Message> {
-    icon_btn(Icon::QuestionCircle, desktop_i18n::I18n::new(locale).__("帮助"), Some(on_press))
+    settings_help_button_with_tooltip(desktop_i18n::I18n::new(locale).__("帮助"), on_press)
+}
+pub fn settings_help_button_with_tooltip<Message: Clone + 'static>(
+    tooltip: &'static str,
+    on_press: Message,
+) -> Element<'static, Message> {
+    icon_btn(Icon::QuestionCircle, tooltip, Some(on_press))
 }
 pub fn settings_help_copy_state(
     last_copied_code_hash: Option<u64>,

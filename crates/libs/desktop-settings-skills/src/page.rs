@@ -2,6 +2,7 @@ use crate::types::SkillsSettingsTab;
 use config_skills::SkillsPromptInjectionMode;
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::system_settings_common::tabs::settings_tab_button_with_active_help;
 use iced::{
     Element, Length,
     widget::{checkbox, column},
@@ -118,11 +119,26 @@ pub fn view<'a, M: Clone + 'static>(
     content: Element<'a, M>,
     map: fn(Message) -> M,
 ) -> Element<'a, M> {
-    use iced::Alignment;
-    use iced::widget::{row, text};
-    let help_btn = settings_help_button_with_locale(app.desktop_locale, map(Message::HelpOpen));
+    #[cfg(not(target_arch = "wasm32"))]
+    use iced::{Alignment, widget::row};
     let tabs = settings_tab_row(skills_tab_labels().iter().map(|(label, tab)| {
-        skills_tab_button(tr(app.desktop_locale, label), *tab, active_tab).map(map)
+        settings_tab_button_with_active_help(
+            tr(app.desktop_locale, label),
+            *tab == active_tab,
+            map(Message::SkillsTabChanged(*tab)),
+            || match tab {
+                SkillsSettingsTab::SystemConfig => help::settings_help_button_with_tooltip(
+                    tr(app.desktop_locale, "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。"),
+                    map(Message::HelpOpen),
+                ),
+                SkillsSettingsTab::DiscoveryOrder => help::settings_help_button_with_tooltip(
+                    tr(app.desktop_locale, "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。"),
+                    map(Message::HelpOpen),
+                ),
+                SkillsSettingsTab::Skills => settings_help_button_with_locale(app.desktop_locale, map(Message::HelpOpen)),
+            },
+        )
+        .into()
     }))
     .wrap();
     #[cfg(not(target_arch = "wasm32"))]
@@ -139,15 +155,7 @@ pub fn view<'a, M: Clone + 'static>(
     .spacing(8)
     .align_y(Alignment::Center)
     .width(Length::Fill);
-    let mut page = column![
-        row![
-            text(tr(app.desktop_locale, "本地技能配置")).size(SETTINGS_PAGE_TITLE_SIZE),
-            help_btn,
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center),
-        tabs,
-    ]
+    let mut page = column![tabs]
     .spacing(16)
     .width(Length::Fill);
 

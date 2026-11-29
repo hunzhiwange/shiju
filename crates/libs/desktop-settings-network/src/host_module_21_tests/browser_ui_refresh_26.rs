@@ -680,9 +680,9 @@ async fn ui_refresh_26_proxy_scope_hover_and_help() {
         click(&mut ui, &mut renderer, underneath).as_slice(),
         [Message::NetworkTabSelected(crate::NetworkTab::Browser)]
     ));
-    let help = positions.label(tr(locale, "代理设置")).center_y();
+    let label = positions.label(desktop_i18n::settings_models::connection_text::text(locale, "代理"));
     assert!(matches!(
-        click(&mut ui, &mut renderer, Point::new(size.width as f32 - 20.0, help)).as_slice(),
+        click(&mut ui, &mut renderer, Point::new(label.x + label.width + 17.0, label.center_y())).as_slice(),
         [Message::ProxyHelpOpen]
     ));
     drop(ui);

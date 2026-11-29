@@ -1,4 +1,6 @@
 use desktop_ui_controls::system_settings_common::help::settings_selectable_help_label as settings_hover_help_label;
+use desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text;
+use desktop_ui_controls::system_settings_common::{help::settings_hover_help, tabs::settings_tab_button_with_active_help};
 use crate::{fields::*, state::*, messages::{MemoryMessage, PageMessage}};
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::{I18n, settings_runtime::text as runtime_text};
@@ -30,12 +32,6 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
     );
 
     let general_section = column![
-        settings_group_heading_with_help(
-            i18n,
-            theme,
-            runtime_text(locale, "基础行为"),
-            runtime_text(locale, "控制持久化、清理、快照和自动恢复等核心记忆行为。")
-        ),
         settings_group_card(
             column![
                 backend_row,
@@ -124,12 +120,6 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
     .spacing(16);
 
     let retention_section = column![
-        settings_group_heading_with_help(
-            i18n,
-            theme,
-            runtime_text(locale, "保留与缓存"),
-            runtime_text(locale, "配置归档、清理、SQLite 打开超时与缓存容量。")
-        ),
         settings_group_card(
             column![
                 number_row(
@@ -266,12 +256,6 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
     .spacing(16);
 
     let embedding_section = column![
-        settings_group_heading_with_help(
-            i18n,
-            theme,
-            runtime_text(locale, "嵌入与检索"),
-            runtime_text(locale, "配置 embedding provider/model、维度和混合检索权重。")
-        ),
         settings_group_card(
             column![
                 text_row_with_help(
@@ -386,15 +370,6 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
     let qdrant_section = if s.backend == "qdrant" {
         Some(
             column![
-                settings_group_heading_with_help(
-                    i18n,
-                    theme,
-                    runtime_text(locale, "Qdrant 连接"),
-                    runtime_text(
-                        locale,
-                        "仅在 backend=qdrant 时显示，用于配置向量数据库地址、集合和 API Key。"
-                    ),
-                ),
                 settings_group_card(
                     column![
                         text_row_with_help(
@@ -447,12 +422,29 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
 
     let qdrant_tabs = if s.backend == "qdrant" { QDRANT_TAB } else { &[] };
     let tabs = settings_tab_row(MEMORY_TABS.iter().chain(qdrant_tabs).map(|descriptor| {
-        settings_tab_button(
-            memory_tab_label(locale, descriptor.tab),
+        let label = memory_tab_label(locale, descriptor.tab);
+        settings_tab_button_with_active_help(
+            label,
             descriptor.tab == s.active_tab,
-            Some(PageMessage::Memory(MemoryMessage::TabSelected(
+            PageMessage::Memory(MemoryMessage::TabSelected(
                 descriptor.tab,
-            ))),
+            )),
+            || {
+                let description = match descriptor.tab {
+                    MemorySettingsTab::General => "控制持久化、清理、快照和自动恢复等核心记忆行为。",
+                    MemorySettingsTab::RetentionAndCache => "配置归档、清理、SQLite 打开超时与缓存容量。",
+                    MemorySettingsTab::Embedding => "配置 embedding provider/model、维度和混合检索权重。",
+                    MemorySettingsTab::EmbeddingRoutes => "按场景配置嵌入提供商、模型、维度和 API Key；在“嵌入与检索”中用 hint:模式名 引用。",
+                    MemorySettingsTab::Storage => "统一配置后端、保留策略、缓存和向量检索参数。",
+                    MemorySettingsTab::Qdrant => "仅在 backend=qdrant 时显示，用于配置向量数据库地址、集合和 API Key。",
+                };
+                settings_hover_help(selectable_titled_text(
+                    label,
+                    runtime_text(locale, description),
+                    Some(theme.palette().text),
+                    i18n,
+                ))
+            },
         )
         .into()
     }))
@@ -473,15 +465,7 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
         }
     };
 
-    let mut sections = column![
-        settings_page_heading_with_help(
-            i18n,
-            theme,
-            runtime_text(locale, "记忆系统配置"),
-            runtime_text(locale, "统一配置后端、保留策略、缓存和向量检索参数。")
-        ),
-        tabs,
-    ]
+    let mut sections = column![tabs]
     .spacing(16)
     .width(Length::Fill);
 

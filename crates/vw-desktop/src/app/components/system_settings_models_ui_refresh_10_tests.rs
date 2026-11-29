@@ -81,7 +81,7 @@ impl<'a> Scene<'a> {
         Self { ui, layout, size }
     }
 
-    fn bounds(&self, path: &[usize]) -> Rectangle {
+    fn layout_at(&self, path: &[usize]) -> Layout<'_> {
         path.iter()
             .fold(Layout::new(&self.layout), |layout, &index| {
                 layout
@@ -89,7 +89,10 @@ impl<'a> Scene<'a> {
                     .nth(index)
                     .unwrap_or_else(|| panic!("missing layout path {path:?}"))
             })
-            .bounds()
+    }
+
+    fn bounds(&self, path: &[usize]) -> Rectangle {
+        self.layout_at(path).bounds()
     }
 
     fn send(
@@ -162,14 +165,17 @@ async fn ui_refresh_10_layout_and_interaction() {
     app.general_settings.desktop_locale = DesktopLocale::English;
     for (index, descriptor) in MODEL_TABS.iter().enumerate() {
         let mut scene = Scene::new(view(&app), &mut renderer, Size::new(420, 760));
-        let tab = scene.bounds(&[0, 0, index]);
-        let help = scene.bounds(&[0, 1]);
+        let tab = scene.bounds(&[0, index]);
+        let label = if app.model_settings.active_tab == descriptor.tab {
+            scene.bounds(&[0, index, 0, 0])
+        } else {
+            scene.bounds(&[0, index, 0])
+        };
         assert!(tab.x + tab.width <= 420.0);
-        assert!(tab.x + tab.width <= help.x && help.x + help.width <= 420.0);
         if index == MODEL_TABS.len() - 1 {
-            assert!(tab.y > scene.bounds(&[0, 0, 0]).y);
+            assert!(tab.y > scene.bounds(&[0, 0]).y);
         }
-        let messages = scene.click(&mut renderer, tab.center());
+        let messages = scene.click(&mut renderer, label.center());
         assert!(matches!(
             messages.as_slice(),
             [Message::Settings(SettingsMessage::ModelConfigTab(ModelConfigTabMessage::Selected(tab)))]
@@ -178,12 +184,22 @@ async fn ui_refresh_10_layout_and_interaction() {
         drop(scene);
         apply(&mut app, messages);
         assert_eq!(app.model_settings.active_tab, descriptor.tab);
-        Scene::new(view(&app), &mut renderer, Size::new(640, 760)).capture(
+        let mut scene = Scene::new(view(&app), &mut renderer, Size::new(640, 760));
+        for inactive in (0..MODEL_TABS.len()).filter(|&tab| tab != index) {
+            assert_eq!(scene.layout_at(&[0, inactive, 0]).children().count(), 0);
+        }
+        let tab = scene.bounds(&[0, index]);
+        let label = scene.bounds(&[0, index, 0, 0]);
+        let help = scene.bounds(&[0, index, 0, 1]);
+        assert!(label.x + label.width <= help.x && help.x + help.width < tab.x + tab.width);
+        assert!(tab.contains(help.center()));
+        scene.capture(
             &mut renderer,
             &Theme::Light,
             mouse::Cursor::Unavailable,
             &format!("tab-{index}"),
         );
+        assert!(scene.click(&mut renderer, help.center()).is_empty());
     }
 }
 

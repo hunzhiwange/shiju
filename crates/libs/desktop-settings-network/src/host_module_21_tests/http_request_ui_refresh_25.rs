@@ -636,18 +636,22 @@ async fn help_rollout_16_renders_contextual_help() {
         app.system_settings_tab = SystemTab::WebSearch;
         app.web_search_settings.provider = "brave".into();
         let t = |key| tr(locale, key);
-        let heading = (
-            connection_text::text(locale, "网络配置"),
-            connection_text::text(
-                locale,
-                "通过标签切换网页搜索、网络请求、浏览器、代理与隧道配置。",
-            ),
-        );
         let mut ui = scene(page(&app), &mut renderer, size);
-        let heading_icon =
-            assert_help_frame(&app, &mut ui, &mut renderer, size, "network", heading);
+        let label = geometry(&mut ui, &renderer).label(connection_text::text(locale, "网页搜索"));
+        let tab_help = Point::new(label.x + label.width + 17.0, label.center_y());
+        assert!(matches!(
+            click(&mut ui, &mut renderer, tab_help).as_slice(),
+            [Message::NetworkHelpOpen(crate::NetworkTab::WebSearch)]
+        ));
+        let heading_icon = assert_help_frame(
+            &app,
+            &mut ui,
+            &mut renderer,
+            size,
+            "search",
+            (t("基础行为"), t("控制开关与默认搜索后端。")),
+        );
         for (title, description) in [
-            ("基础行为", "控制开关与默认搜索后端。"),
             ("Brave Search", "配置专用密钥、备用密钥和兼容接口地址。"),
             ("Brave 密钥", "Brave 优先使用 `brave_api_key`；留空时会回退到 `api_key`。"),
             ("搜索后端", "选择网页搜索使用的后端。"),
@@ -669,8 +673,6 @@ async fn help_rollout_16_renders_contextual_help() {
             [Message::WebSearch(Search::ApiKeyChanged(value))]
                 if value == "fixture-api-ke"
         ));
-        let switch = positions.label(connection_text::text(locale, "网络请求")).center();
-
         // An application-driven switch (such as settings search) has no outside click.
         assert!(click(&mut ui, &mut renderer, heading_icon).is_empty());
         let cache = ui.into_cache();
@@ -696,6 +698,9 @@ async fn help_rollout_16_renders_contextual_help() {
             ) == capture(&mut fresh, &mut renderer, &app.app_theme, size, "rollout-16-fresh", away),
             "programmatic tab switch must reset the pinned network help"
         );
+        let switch = geometry(&mut switched, &renderer)
+            .label(connection_text::text(locale, "网络请求"))
+            .center();
         assert!(matches!(
             click(&mut switched, &mut renderer, switch).as_slice(),
             [Message::NetworkTabSelected(crate::NetworkTab::HttpRequest)]

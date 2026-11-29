@@ -22,8 +22,8 @@ use desktop_ui_controls::system_settings_common::settings_help_button_with_local
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help};
 use desktop_i18n::I18n;
 use crate::Message;
-use iced::widget::{checkbox, column, container, row, text};
-use iced::{Alignment, Element, Length};
+use iced::widget::{checkbox, column, text};
+use iced::{Element, Length};
 use config_proxy::ProxyScope;
 
 const PROXY_SCOPE_OPTIONS: [&str; 3] = ["系统环境", "ShiJu", "指定服务"];
@@ -65,12 +65,15 @@ fn field_row_with_help<'a>(
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     column![
-        settings_page_heading_with_help(
-        app.render_help,
-            i18n,
-            app.app_theme,
-            i18n.__("代理配置"),
-            i18n.__("配置 HTTP、HTTPS、SOCKS5 代理以及生效范围。"),
+        settings_modal_header(
+            settings_page_heading_with_help(
+                app.render_help,
+                i18n,
+                app.app_theme,
+                i18n.__("代理配置"),
+                i18n.__("配置 HTTP、HTTPS、SOCKS5 代理以及生效范围。"),
+            ),
+            settings_help_button(app.desktop_locale, Message::ProxyHelpOpen),
         ),
         content(app),
     ]
@@ -82,11 +85,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
 pub fn content<'a>(app: View<'a>) -> Element<'a, Message> {
     let s = &app.proxy_settings;
     let i18n = I18n::new(app.desktop_locale);
-
-    let help_btn = settings_help_button(
-        app.desktop_locale,
-        Message::ProxyHelpOpen,
-    );
 
     let enabled_row = field_row_with_help(
         app,
@@ -163,8 +161,6 @@ pub fn content<'a>(app: View<'a>) -> Element<'a, Message> {
     );
 
     let col = column![
-        row![container(text(i18n.__("代理设置")).size(16)).width(Length::Fill), help_btn]
-            .align_y(Alignment::Center),
         settings_group_heading_with_help(
         app.render_help,
             i18n,

@@ -634,11 +634,13 @@ async fn help_rollout_18_renders_contextual_help() {
         settings.label(SAVE_ERROR);
         settings.label("Fixture: service status");
         settings.label(t("若 host 非本地地址，建议仅在可信反向代理或隧道环境下使用。"));
+        let label = settings.label(t("配置"));
+        let help = iced::Point::new(label.x + label.width + 17.0, label.center_y());
+        assert!(matches!(
+            settings.click(help).as_slice(),
+            [Message::Gateway(GatewayMessage::HelpOpen)]
+        ));
         for (title, description) in [
-            (
-                "服务端网关配置",
-                "配置 Gateway 的监听地址、skey 鉴权和限流。",
-            ),
             ("服务管理", "通过本机 gateway 调用 shiju service 管理 OS 服务生命周期。"),
             ("主机地址", "控制服务端 Gateway 的监听地址。"),
             ("安全开关", "控制 skey 鉴权、公网绑定与反向代理头信任策略。"),

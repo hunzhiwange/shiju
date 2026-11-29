@@ -53,7 +53,7 @@ async fn ui_refresh_04_layout_and_interaction() {
                 let expected_width = (panel.width - 2.0 * f32::from(SETTINGS_SCROLL_GUTTER))
                     .min(SETTINGS_CONTENT_MAX_WIDTH);
                 assert!((body.width - expected_width).abs() < 0.5, "{body:?}");
-                let label = scene.bounds(PANEL, &[0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0]);
+                let label = scene.bounds(PANEL, &[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]);
                 assert!(label.width > 90.0, "settings row label is cramped: {label:?}");
             }
         }
@@ -267,7 +267,7 @@ async fn ui_refresh_04_keeps_general_select_overlay_interactive() {
     let mut app = fixture();
     app.general_settings.desktop_locale = DesktopLocale::SimplifiedChinese;
     let mut scene = Scene::new(view(&app), 950, 760).await;
-    let trigger = scene.bounds(PANEL, &[0, 0, 0, 0, 0, 2, 1, 0, 4, 0, 1, 0, 0]).center();
+    let trigger = scene.bounds(PANEL, &[0, 0, 0, 0, 0, 1, 1, 0, 4, 0, 1, 0, 0]).center();
     assert!(scene.click(trigger).is_empty());
     let menu = scene.overlay_bounds().expect("locale menu opens");
     assert!(menu.x >= 0.0 && menu.x + menu.width <= scene.viewport.width + 0.5);
@@ -308,11 +308,10 @@ async fn ui_refresh_04_search_opens_the_language_control_row() {
     let task = message::settings::update(&mut app, selected);
     assert_eq!(app.general_settings.general_settings_tab, GeneralSettingsTab::Interface);
 
-    // The help card leaves the language row higher on the page.
-    let mut scene = Scene::new(view(&app), 420, 260).await;
-    let row_path = &[0, 0, 0, 0, 0, 2, 1, 0, 4];
+    let mut scene = Scene::new(view(&app), 420, 210).await;
+    let row_path = &[0, 0, 0, 0, 0, 1, 1, 0, 4];
     let field = scene.bounds(PANEL, row_path);
-    let trigger = scene.bounds(PANEL, &[0, 0, 0, 0, 0, 2, 1, 0, 4, 0, 1, 0, 0]).center();
+    let trigger = scene.bounds(PANEL, &[0, 0, 0, 0, 0, 1, 1, 0, 4, 0, 1, 0, 0]).center();
     assert!(trigger.y > scene.viewport.height);
 
     scene.apply_scroll_task(task).await;
@@ -341,10 +340,8 @@ async fn help_rollout_27_quick_messages_renders_contextual_help() {
 
         fn text(&mut self, _: Option<&Id>, bounds: Rectangle, value: &str) {
             assert_ne!(value, self.description, "optional copy is hidden while idle");
-            if value == self.title
-                && self.bounds.is_none_or(|previous| bounds.height > previous.height)
-            {
-                self.bounds = Some(bounds);
+            if value == self.title {
+                assert!(self.bounds.replace(bounds).is_none(), "duplicate page title");
             }
         }
     }
@@ -373,7 +370,7 @@ async fn help_rollout_27_quick_messages_renders_contextual_help() {
             &scene.renderer,
             &mut heading,
         );
-        let bounds = heading.bounds.expect("quick messages page heading");
+        let bounds = heading.bounds.expect("quick messages tab");
         let trigger = Point::new(bounds.x + bounds.width + 15.0, bounds.center_y());
         let idle = scene.snapshot(
             &theme,

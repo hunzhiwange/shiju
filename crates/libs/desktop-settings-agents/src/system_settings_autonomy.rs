@@ -19,10 +19,13 @@ use super::autonomy_help::*;
 
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
+    help::settings_help_button_with_tooltip, tabs::settings_tab_button_with_active_help,
+};
+use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
     settings_checkbox_style, settings_divider, settings_error_banner, settings_field_label,
-    settings_group_card, settings_help_button_with_locale as settings_help_button, settings_muted_text_style, settings_row_with_flexible_control,
-    settings_segment_button_style, settings_select, settings_tab_button, settings_tab_row,
+    settings_group_card, settings_muted_text_style, settings_row_with_flexible_control,
+    settings_segment_button_style, settings_select, settings_tab_row,
     settings_text_input,
 };
 use desktop_settings_security::SettingsTabDescriptor;
@@ -227,11 +230,6 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let theme = app.app_theme;
     let available_tools = app.available_tools;
-    let help_btn = settings_help_button(
-        app.desktop_locale,
-        Message::AutonomyHelpOpen,
-    );
-
     let level_row = || {
         settings_flexible_row_with_help(app.help_text,
             i18n,
@@ -556,23 +554,26 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     };
 
     let tabs = settings_tab_row(AUTONOMY_TABS.iter().map(|descriptor| {
-        settings_tab_button(
+        settings_tab_button_with_active_help(
             i18n.__(descriptor.label),
             s.active_tab == descriptor.tab,
-            Some(Message::AutonomyTabSelected(descriptor.tab)),
+            Message::AutonomyTabSelected(descriptor.tab),
+            || {
+                let description = match descriptor.tab {
+                    AutonomySettingsTab::Permissions => "核心执行级别、审批阈值与重定向策略。",
+                    AutonomySettingsTab::Budget => "限制单位时间的动作量与成本。",
+                    AutonomySettingsTab::ToolsAndPaths => "为 shell 命令、路径访问和自动审批设置边界。",
+                    AutonomySettingsTab::NonCli => "控制外部通道中的工具暴露与审批人。",
+                };
+                settings_help_button_with_tooltip(i18n.__(description), Message::AutonomyHelpOpen)
+            },
         )
         .into()
     }))
     .wrap();
 
-    let (section, panel): (Element<'_, Message>, Element<'_, Message>) = match s.active_tab {
-        AutonomySettingsTab::Permissions => (
-            settings_group_heading_with_help(app.help_text,
-                i18n,
-                theme,
-                i18n.__("权限与审批"),
-                i18n.__("核心执行级别、审批阈值与重定向策略。"),
-            ),
+    let panel: Element<'_, Message> = match s.active_tab {
+        AutonomySettingsTab::Permissions =>
             settings_group_card(
                 column![
                     level_row(),
@@ -590,26 +591,12 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
                 .spacing(0),
             )
             .into(),
-        ),
-        AutonomySettingsTab::Budget => (
-            settings_group_heading_with_help(app.help_text,
-                i18n,
-                theme,
-                i18n.__("预算"),
-                i18n.__("限制单位时间的动作量与成本。"),
-            ),
+        AutonomySettingsTab::Budget =>
             settings_group_card(
                 column![max_actions_row(), settings_divider(), max_cost_row()].spacing(0),
             )
             .into(),
-        ),
-        AutonomySettingsTab::ToolsAndPaths => (
-            settings_group_heading_with_help(app.help_text,
-                i18n,
-                theme,
-                i18n.__("工具与路径"),
-                i18n.__("为 shell 命令、路径访问和自动审批设置边界。"),
-            ),
+        AutonomySettingsTab::ToolsAndPaths =>
             settings_group_card(
                 column![
                     allowed_commands_row(),
@@ -627,14 +614,7 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
                 .spacing(0),
             )
             .into(),
-        ),
-        AutonomySettingsTab::NonCli => (
-            settings_group_heading_with_help(app.help_text,
-                i18n,
-                theme,
-                i18n.__("非 CLI 暴露"),
-                i18n.__("控制外部通道中的工具暴露与审批人。"),
-            ),
+        AutonomySettingsTab::NonCli =>
             settings_group_card(
                 column![
                     excluded_tools_row(),
@@ -646,24 +626,9 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
                 .spacing(0),
             )
             .into(),
-        ),
     };
 
-    let mut col = column![
-        row![
-            container(settings_page_heading_with_help(app.help_text,
-                i18n,
-                theme,
-                i18n.__("自治配置"),
-                i18n.__("配置代理的权限边界、预算限制与审批规则。")
-            ))
-            .width(Length::Fill),
-            help_btn,
-        ]
-        .spacing(12)
-        .align_y(Alignment::Start),
-        tabs,
-    ]
+    let mut col = column![tabs]
     .spacing(16)
     .width(Length::Fill);
 
@@ -680,7 +645,7 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
         ));
     }
 
-    col.push(section).push(panel).into()
+    col.push(panel).into()
 }
 
 pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a, M>, map: fn(Message) -> M) -> Element<'a, M> {

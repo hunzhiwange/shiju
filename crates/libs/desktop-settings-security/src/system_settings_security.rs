@@ -18,7 +18,10 @@
 //! 通过 [`view`] 函数创建安全设置界面的 UI 元素，该函数返回一个 Iced 框架的 `Element`。
 
 use desktop_ui_controls::system_settings_common::*;
-use crate::security_help::{settings_hover_help_label, settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help, with_settings_help_modal};
+use crate::security_help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help, with_settings_help_modal};
+use desktop_ui_controls::system_settings_common::{
+    help::settings_help_button_with_tooltip, tabs::settings_tab_button_with_active_help,
+};
 use crate::security_state::*;
 use crate::security_message::{Message};
 use desktop_i18n::settings_security::text as security_text;
@@ -297,8 +300,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
     let backend_options = sandbox_backend_options(locale, &s.sandbox_enabled_input);
     let backend_selected =
         backend_options.iter().find(|option| option.value == s.sandbox_backend_input).cloned();
-    let help_btn =
-        settings_help_button_with_locale(locale, Message::SecurityHelpOpen);
     let sandbox_enabled_row = field_row_with_help(
         app,
         security_text(locale, "沙箱启用"),
@@ -697,10 +698,21 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
     }
 
     let tabs = settings_tab_row(SECURITY_TABS.iter().map(|descriptor| {
-        settings_tab_button(
+        settings_tab_button_with_active_help(
             security_tab_label(locale, descriptor.tab),
             s.active_tab == descriptor.tab,
-            Some(Message::SecurityTabSelected(descriptor.tab)),
+            Message::SecurityTabSelected(descriptor.tab),
+            || settings_help_button_with_tooltip(
+                security_text(
+                    locale,
+                    if descriptor.tab == SecuritySettingsTab::Guard {
+                        "配置 Canary Token 与语义注入防护。"
+                    } else {
+                        "配置沙箱、资源限制、审计与安全门控策略。"
+                    },
+                ),
+                Message::SecurityHelpOpen,
+            ),
         )
         .into()
     }))
@@ -850,11 +862,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         .spacing(16)
         .into(),
         SecuritySettingsTab::Guard => column![
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "防护"),
-                security_text(locale, "配置 Canary Token 与语义注入防护。")
-            ),
             settings_group_card(
                 column![
                     canary_row,
@@ -872,20 +879,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         .into(),
     };
 
-    let mut col = column![
-        row![
-            container(settings_page_heading_with_help(
-                app,
-                security_text(locale, "安全配置"),
-                security_text(locale, "配置沙箱、资源限制、审计与安全门控策略。")
-            ))
-            .width(Length::Fill),
-            help_btn,
-        ]
-        .spacing(12)
-        .align_y(Alignment::Start),
-        tabs,
-    ]
+    let mut col = column![tabs]
     .spacing(16)
     .width(Length::Fill);
 

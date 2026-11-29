@@ -5,7 +5,7 @@ use crate::catalog::section_card_style;
 use crate::types::SkillsDirectoryScope;
 use config_skills::PROJECT_SKILL_SOURCE_PATHS;
 use config_ui::DesktopLocale;
-use desktop_i18n::{I18n, settings_extensions::text as tr};
+use desktop_i18n::settings_extensions::text as tr;
 use desktop_ui_controls::system_settings_common::settings_value_badge;
 use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
@@ -181,29 +181,14 @@ pub fn discovery_order_view<'a>(app: BrowserContext<'a>) -> Element<'a, Message>
         )
     });
 
-    let title = tr(locale, "发现顺序");
     column![
         container(
             column![
-                row![
-                    (app.help)(
-                        I18n::new(locale),
-                        Some(app.app_theme),
-                        title,
-                        text(title).size(22),
-                        tr(locale, "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。",)
-                            .into(),
-                    )
-                    .width(Length::Fill)
-                    .wrap(),
-                    settings_value_badge(if project_open {
-                        tr(locale, "项目已打开")
-                    } else {
-                        tr(locale, "未打开项目")
-                    }),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center),
+                settings_value_badge(if project_open {
+                    tr(locale, "项目已打开")
+                } else {
+                    tr(locale, "未打开项目")
+                }),
                 text(discovery_order_text(app))
                     .size(12)
                     .width(Length::Fill)

@@ -442,6 +442,17 @@ fn pagination_controls<Message: Clone + 'static>(app: &View<'_, Message>) -> Ele
 
 /// 渲染主题画廊视图。
 pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a, Message> {
+    view_with_heading(app, true)
+}
+
+pub fn embedded_view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a, Message> {
+    view_with_heading(app, false)
+}
+
+fn view_with_heading<'a, Message: Clone + 'static>(
+    app: &View<'a, Message>,
+    show_heading: bool,
+) -> Element<'a, Message> {
     let map = app.map;
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let total = app.themes_settings.entries.len();
@@ -486,14 +497,16 @@ pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a
     .align_y(Alignment::Center)
     .wrap();
 
-    let mut body = column![
-        settings_page_heading_with_help(app.help,
+    let mut body = column![].spacing(12);
+    if show_heading {
+        body = body.push(settings_page_heading_with_help(app.help,
             i18n,
             app.app_theme,
             i18n.__("主题"),
             i18n.__("浏览内置、预设与自定义主题，应用或管理本地主题包。"),
-        ),
-        settings_group_heading_with_help(app.help,
+        ));
+    }
+    body = body.push(settings_group_heading_with_help(app.help,
             i18n,
             app.app_theme,
             i18n.__("主题画廊"),
@@ -504,10 +517,8 @@ pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a
                 ),
                 i18n.__("内置主题的编辑保存为本地覆盖，可恢复默认。"),
             ),
-        ),
-        toolbar,
-    ]
-    .spacing(12);
+        ))
+        .push(toolbar);
 
     if app.themes_settings.mode == super::state::ThemesSettingsMode::List
         && let Some(error) = app.themes_settings.error.as_deref()

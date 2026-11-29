@@ -208,8 +208,8 @@ fn view_renders_only_selected_autonomy_tab() {
         let element = view(&inputs(&app));
         let tree = Tree::new(element.as_widget());
 
-        assert_eq!(tree.children.len(), 4);
-        assert_eq!(tree.children[3].children.len(), panel_children);
+        assert_eq!(tree.children.len(), 2);
+        assert_eq!(tree.children[1].children.len(), panel_children);
     }
 }
 

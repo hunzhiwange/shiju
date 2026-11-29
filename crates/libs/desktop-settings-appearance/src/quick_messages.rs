@@ -6,10 +6,9 @@ use desktop_ui_controls::system_settings_common::{
     settings_section_content, settings_select, settings_text_input,
 };
 use desktop_i18n::I18n;
-use crate::headings::{HelpRenderer, settings_page_heading_with_help};
 #[derive(Debug, Clone)]
 pub enum Message {
-    None, CopyCode(String), OpenUrlExternal(String), AppendText(String), Add, Remove(usize), TextChanged(usize, String),
+    Add, Remove(usize), TextChanged(usize, String),
     GroupChanged(usize, config_ui::QuickMessageGroup),
     KindChanged(usize, config_ui::QuickMessageKind),
     MoveUp(usize), MoveDown(usize), Save,
@@ -17,7 +16,6 @@ pub enum Message {
 pub struct View<'a> {
     pub quick_messages: &'a [config_ui::QuickMessageConfig],
     pub desktop_locale: config_ui::DesktopLocale,
-    pub app_theme: &'a iced::Theme,
 }
 use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length};
@@ -155,7 +153,7 @@ fn item_view<'a>(app: &View<'a>, index: usize) -> Element<'a, Message> {
 }
 
 /// 渲染快捷消息设置面板及其编辑控件。
-pub fn view<'a>(app: &View<'a>, help: HelpRenderer<Message>) -> Element<'a, Message> {
+pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let mut items = column![].spacing(10).width(Length::Fill);
     if app.quick_messages.is_empty() {
@@ -192,19 +190,7 @@ pub fn view<'a>(app: &View<'a>, help: HelpRenderer<Message>) -> Element<'a, Mess
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    column![
-        settings_page_heading_with_help(
-            help,
-            i18n,
-            app.app_theme,
-            i18n.__("快捷消息"),
-            i18n.__("配置聊天输入框上方的常用消息、摘要接力与 Git 动作。")
-        ),
-        settings_section_content(column![items, footer].spacing(14).width(Length::Fill)),
-    ]
-    .spacing(16)
-    .width(Length::Fill)
-    .into()
+    settings_section_content(column![items, footer].spacing(14).width(Length::Fill)).into()
 }
 
 

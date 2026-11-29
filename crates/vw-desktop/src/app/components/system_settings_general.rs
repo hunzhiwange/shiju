@@ -30,7 +30,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let subpage = match app.general_settings.general_settings_tab {
         GeneralSettingsTab::Editor => super::system_settings_editor::content(app),
         GeneralSettingsTab::Companion => super::system_settings_companion::content(app),
-        GeneralSettingsTab::Themes => super::system_settings_themes::view(app),
+        GeneralSettingsTab::Themes => super::system_settings_themes::embedded_view(app),
         _ => iced::widget::Space::new().into(),
     };
     domain::view(&inputs(app), map_message, render_help, subpage)

@@ -2,7 +2,9 @@
 
 use crate::NetworkTab as SystemTab;
 use desktop_ui_controls::system_settings_common::*;
-use crate::help::settings_page_heading_with_help;
+use desktop_ui_controls::system_settings_common::{
+    help::settings_help_button_with_tooltip, tabs::settings_tab_button_with_active_help,
+};
 use crate::NetworkTabDescriptor as SettingsTabDescriptor;
 use desktop_i18n::I18n;
 use desktop_i18n::settings_models::connection_text::text as connection_text;
@@ -97,11 +99,26 @@ pub const NETWORK_TABS: &[SettingsTabDescriptor] = &[
 /// 渲染网络配置及其内部标签。
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let active_tab = app.system_settings_tab;
+    let i18n = I18n::new(app.desktop_locale);
     let tabs = settings_tab_row(NETWORK_TABS.iter().map(|descriptor| {
-        settings_tab_button(
+        settings_tab_button_with_active_help(
             connection_text(app.desktop_locale, descriptor.label),
             descriptor.tab == active_tab,
-            Some(Message::NetworkTabSelected(descriptor.tab)),
+            Message::NetworkTabSelected(descriptor.tab),
+            || {
+                let description = match descriptor.tab {
+                    SystemTab::WebSearch => "配置网页搜索工具的提供方、鉴权信息和请求参数。",
+                    SystemTab::HttpRequest => "配置网络请求工具的开关、超时、响应大小限制和域名白名单。",
+                    SystemTab::Browser => "配置允许站点、打开方式与浏览器自动化后端。",
+                    SystemTab::Proxy => "配置 HTTP、HTTPS、SOCKS5 代理以及生效范围。",
+                    SystemTab::Tunnel => "配置网关的暴露方式与 provider 细节。",
+                };
+                let open = match descriptor.tab {
+                    SystemTab::Proxy => Message::ProxyHelpOpen,
+                    tab => Message::NetworkHelpOpen(tab),
+                };
+                settings_help_button_with_tooltip(i18n.__(description), open)
+            },
         )
         .into()
     }))
@@ -117,19 +134,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         _ => crate::system_settings_web_search::content(crate::system_settings_web_search::View { web_search_settings: app.web_search_settings, desktop_locale: app.desktop_locale, app_theme: app.app_theme, render_help: app.render_help }),
     };
 
-    let mut sections = column![
-        settings_page_heading_with_help(
-        app.render_help,
-            I18n::new(app.desktop_locale),
-            app.app_theme,
-            connection_text(app.desktop_locale, "网络配置"),
-            connection_text(
-                app.desktop_locale,
-                "通过标签切换网页搜索、网络请求、浏览器、代理与隧道配置。"
-            ),
-        ),
-        tabs,
-    ]
+    let mut sections = column![tabs]
     .spacing(16)
     .width(Length::Fill);
 

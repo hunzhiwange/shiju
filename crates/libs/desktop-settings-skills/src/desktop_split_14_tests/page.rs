@@ -65,8 +65,8 @@ fn system_config_view_keeps_two_config_rows_in_one_panel() {
     let element = system_config_view(app);
     let tree = Tree::new(element.as_widget());
 
-    assert_eq!(tree.children.len(), 2);
+    assert_eq!(tree.children.len(), 1);
     // The field rows have controls; separators have no children.
-    let fields = tree.children[1].children.iter().filter(|child| !child.children.is_empty());
+    let fields = tree.children[0].children.iter().filter(|child| !child.children.is_empty());
     assert_eq!(fields.count(), 2);
 }

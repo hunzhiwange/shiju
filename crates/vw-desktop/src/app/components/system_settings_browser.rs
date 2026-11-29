@@ -34,7 +34,12 @@ pub(super) fn map_message(message: desktop_settings_network::Message) -> Message
         Local::ProxyServicesChanged(value) => Message::Settings(SettingsMessage::ProxyServicesChanged(value)),
         Local::ProxyHelpOpen => Message::Settings(SettingsMessage::ProxyHelpOpen),
         Local::ProxyHelpClose => Message::Settings(SettingsMessage::ProxyHelpClose),
-        Local::NetworkTabSelected(tab) => Message::Settings(SettingsMessage::SystemTabSelected(match tab { desktop_settings_network::NetworkTab::WebSearch => super::system_settings::SystemTab::WebSearch,desktop_settings_network::NetworkTab::HttpRequest => super::system_settings::SystemTab::HttpRequest,desktop_settings_network::NetworkTab::Browser => super::system_settings::SystemTab::Browser,desktop_settings_network::NetworkTab::Proxy => super::system_settings::SystemTab::Proxy,desktop_settings_network::NetworkTab::Tunnel => super::system_settings::SystemTab::Tunnel, })),
+        Local::NetworkTabSelected(tab) => {
+            Message::Settings(SettingsMessage::SystemTabSelected(super::system_settings_network::system_tab(tab)))
+        }
+        Local::NetworkHelpOpen(tab) => {
+            Message::Settings(SettingsMessage::SystemHelpOpen(super::system_settings_network::system_tab(tab)))
+        }
         Local::None => Message::None,
         Local::Browser(message) => Message::Settings(SettingsMessage::Browser(message)),
         Local::Gateway(message) => Message::Settings(SettingsMessage::Gateway(message)),

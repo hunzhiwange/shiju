@@ -2,7 +2,7 @@
 //! 未安装、禁用和搜索无结果状态用于确认操作按钮不会越权出现。
 
 use super::skills::{
-    agent_skill_matches_scope, agent_skills_scope, capability_policy_label,
+    agent_skill_matches_scope, capability_policy_label,
     capability_policy_tooltip, enabled_skill_ids, scope_description,
     scope_source_matches, skill_card_button_style, skill_policy_message, skill_source_label,
 };
@@ -18,7 +18,7 @@ fn skill_source_label_maps_known_and_unknown_sources() {
     assert_eq!(skill_source_label("workspace"), "项目");
     assert_eq!(skill_source_label("ancestor"), "父级");
     assert_eq!(skill_source_label("global"), "全局");
-    assert_eq!(skill_source_label("bundled"), "待安装");
+    assert_eq!(skill_source_label("bundled"), "内置");
     assert_eq!(skill_source_label("remote"), "其他");
 }
 
@@ -48,6 +48,7 @@ fn scope_source_matches_each_directory_scope() {
     assert!(scope_source_matches(SkillsDirectoryScope::Ancestor, "ancestor"));
     assert!(scope_source_matches(SkillsDirectoryScope::Global, "global"));
     assert!(scope_source_matches(SkillsDirectoryScope::Bundled, "bundled"));
+    assert!(!scope_source_matches(SkillsDirectoryScope::Bundled, "global"));
     assert!(scope_source_matches(SkillsDirectoryScope::All, "anything"));
 }
 
@@ -59,7 +60,6 @@ fn agent_skill_filter_excludes_uninstalled_catalog_candidates() {
 
     assert!(agent_skill_matches_scope(&installed, SkillsDirectoryScope::All));
     assert!(!agent_skill_matches_scope(&candidate, SkillsDirectoryScope::All));
-    assert_eq!(agent_skills_scope(SkillsDirectoryScope::Bundled), SkillsDirectoryScope::All);
 }
 
 #[test]

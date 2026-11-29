@@ -827,6 +827,14 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             SettingsMessage::Agents(AgentsMessage::SkillDirectorySelected(Some(directory))),
         ),
         AgentsMessage::SkillDirectorySelected(directory) => {
+            if directory.is_none()
+                && matches!(
+                    app.state.skill_directory_scope,
+                    SkillsDirectoryScope::Project | SkillsDirectoryScope::Ancestor
+                )
+            {
+                app.state.skill_directory_scope = SkillsDirectoryScope::All;
+            }
             app.state.skill_directory = directory;
             refresh_skill_catalog(app)
         }

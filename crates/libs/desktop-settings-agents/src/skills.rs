@@ -112,15 +112,8 @@ pub fn skill_source_label(source: &str) -> &'static str {
         "workspace" => "项目",
         "ancestor" => "父级",
         "global" => "全局",
-        "bundled" => "待安装",
+        "bundled" => "内置",
         _ => "其他",
-    }
-}
-
-pub fn agent_skills_scope(scope: SkillsDirectoryScope) -> SkillsDirectoryScope {
-    match scope {
-        SkillsDirectoryScope::Bundled => SkillsDirectoryScope::All,
-        scope => scope,
     }
 }
 
@@ -157,7 +150,7 @@ pub fn scope_description(scope: SkillsDirectoryScope) -> &'static str {
                 "当前用户 ~/.shiju-harness/skills。"
             }
         }
-        SkillsDirectoryScope::Bundled => "当前页面仅显示已安装到技能目录的技能。",
+        SkillsDirectoryScope::Bundled => "查看随程序提供并默认可用的内置技能。",
         SkillsDirectoryScope::All => "按加载顺序汇总全部技能来源。",
     }
 }
@@ -183,7 +176,7 @@ fn scope_button(
     active_scope: SkillsDirectoryScope,
     enabled: bool,
 ) -> Element<'static, Message> {
-    let is_active = scope == active_scope;
+    let is_active = enabled && scope == active_scope;
     let mut button = button(text(label).size(12)).padding([8, 12]);
 
     if enabled {
@@ -193,7 +186,13 @@ fn scope_button(
     }
 
     button
-        .style(move |theme: &Theme, status| settings_segment_button_style(theme, status, is_active))
+        .style(move |theme: &Theme, status| {
+            let mut style = settings_segment_button_style(theme, status, is_active);
+            if status == button::Status::Disabled {
+                style.text_color = theme.palette().text.scale_alpha(0.5);
+            }
+            style
+        })
         .into()
 }
 
@@ -291,7 +290,7 @@ pub fn view<'a>(
     entry: &'a DelegateAgentSettingsEntry,
 ) -> Element<'a, Message> {
     let i18n = I18n::new(input.locale);
-    let active_scope = agent_skills_scope(input.skill_directory_scope);
+    let active_scope = input.skill_directory_scope;
     let skills = input
         .skill_catalog
         .iter()
@@ -355,6 +354,12 @@ pub fn view<'a>(
             scope_button(
                 tr(input.locale, "全局目录"),
                 SkillsDirectoryScope::Global,
+                active_scope,
+                true
+            ),
+            scope_button(
+                tr(input.locale, "内置技能"),
+                SkillsDirectoryScope::Bundled,
                 active_scope,
                 true
             ),

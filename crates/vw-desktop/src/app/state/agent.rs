@@ -33,7 +33,3 @@ pub(crate) use desktop_settings_agents::state::AGENT_DETAIL_BASIC_TAB;
 pub(crate) use desktop_settings_agents::state::AGENT_DETAIL_IDENTITY_TAB;
 #[cfg(test)]
 pub(crate) use desktop_settings_agents::state::AGENT_DETAIL_SKILLS_TAB;
-#[cfg(test)]
-pub(crate) use desktop_settings_agents::state::AGENT_PROMPT_SYSTEM_TAB;
-#[cfg(test)]
-pub(crate) use desktop_settings_agents::state::WORKSPACE_IDENTITY_FILES;

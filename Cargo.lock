@@ -7231,7 +7231,6 @@ dependencies = [
  "gateway-config",
  "gateway-desktop-settings",
  "gateway-endpoint",
- "gateway-files",
  "gateway-interaction",
  "gateway-model-provider",
  "iced",

@@ -354,68 +354,6 @@ fn agents_settings_patch_removes_legacy_general_entry() {
 }
 
 #[test]
-fn agents_settings_patch_normalizes_enabled_identity_files() {
-    let mut app = test_app();
-    entry_mut(&mut app, "main").enabled_identity_files = vec![
-        " SOUL.md ".to_string(),
-        String::new(),
-        "AGENTS.md".to_string(),
-        "SOUL.md".to_string(),
-        " \t ".to_string(),
-    ];
-
-    let patch = build_agents_settings_patch(&app.entries).expect("patch should serialize");
-
-    assert_eq!(
-        patch["agents"]["main"]["enabled_identity_files"],
-        serde_json::json!(["AGENTS.md", "SOUL.md"])
-    );
-}
-
-#[test]
-fn workspace_identity_enabled_toggle_adds_removes_deduplicates_and_isolates_agents() {
-    let mut app = test_app();
-
-    assert!(entry(&app, "main").enabled_identity_files.is_empty());
-    assert!(entry(&app, "coder").enabled_identity_files.is_empty());
-    app.selected_agent = "coder".to_string();
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityEnabledToggled {
-            agent_key: "main".to_string(),
-            file_name: "SOUL.md".to_string(),
-            enabled: true,
-        }),
-    );
-    assert!(app.dirty);
-    assert!(!app.save_in_flight);
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityEnabledToggled {
-            agent_key: "main".to_string(),
-            file_name: "SOUL.md".to_string(),
-            enabled: true,
-        }),
-    );
-
-    assert_eq!(entry(&app, "main").enabled_identity_files, vec!["SOUL.md"]);
-    assert!(entry(&app, "coder").enabled_identity_files.is_empty());
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityEnabledToggled {
-            agent_key: "main".to_string(),
-            file_name: "SOUL.md".to_string(),
-            enabled: false,
-        }),
-    );
-
-    assert!(entry(&app, "main").enabled_identity_files.is_empty());
-    assert!(entry(&app, "coder").enabled_identity_files.is_empty());
-}
-
-#[test]
 fn agent_subagent_messages_update_and_clamp() {
     let mut app = test_app();
 
@@ -489,7 +427,6 @@ fn refresh_marks_loading_and_clears_stale_error_before_task_runs() {
 #[test]
 fn select_agent_on_system_prompt_updates_selection_without_loading_file() {
     let mut app = test_app();
-    app.active_prompt_tab = AGENT_PROMPT_SYSTEM_TAB.to_string();
     app.save_error = Some("stale error".to_string());
 
     let _task = update(
@@ -570,237 +507,6 @@ fn add_agent_requested_rejects_duplicate_normalized_key() {
 
     assert_eq!(app.entries.len(), original_entries);
     assert_eq!(app.save_error.as_deref(), Some("智能体 main 已存在。"));
-}
-
-#[test]
-fn tab_selection_updates_state_without_loading_system_prompt() {
-    let mut app = test_app();
-    app.save_error = Some("stale error".to_string());
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::DetailTabSelected("tools".to_string())),
-    );
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::PromptTabSelected(
-            AGENT_PROMPT_SYSTEM_TAB.to_string(),
-        )),
-    );
-
-    assert_eq!(app.active_detail_tab, "tools");
-    assert_eq!(app.active_prompt_tab, AGENT_PROMPT_SYSTEM_TAB);
-    assert!(app.save_error.is_none());
-}
-
-#[test]
-fn workspace_identity_loaded_ignores_result_for_unselected_agent() {
-    let mut app = test_app();
-    app.selected_agent = "main".to_string();
-    app.workspace_identity_root_path = Some("original-root".to_string());
-    app.save_error = Some("original error".to_string());
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityLoaded {
-            agent_key: "other".to_string(),
-            file_name: "SOUL.md".to_string(),
-            workspace_root_path: Some("other-root".to_string()),
-            result: Ok(("other content".to_string(), Some(5), Some(6))),
-        }),
-    );
-
-    assert_eq!(app.workspace_identity_root_path.as_deref(), Some("original-root"));
-    assert_eq!(app.save_error.as_deref(), Some("original error"));
-    let file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "SOUL.md")
-        .expect("missing SOUL.md state");
-    assert!(file.editor.text().is_empty());
-}
-
-#[test]
-fn workspace_identity_loaded_updates_matching_file_and_metadata() {
-    let mut app = test_app();
-    app.save_error = Some("stale error".to_string());
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityLoaded {
-            agent_key: "main".to_string(),
-            file_name: "SOUL.md".to_string(),
-            workspace_root_path: Some("workspace-main".to_string()),
-            result: Ok(("new soul".to_string(), Some(8), Some(13))),
-        }),
-    );
-
-    assert_eq!(app.workspace_identity_root_path.as_deref(), Some("workspace-main"));
-    assert!(app.save_error.is_none());
-    let file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "SOUL.md")
-        .expect("missing SOUL.md state");
-    assert_eq!(file.editor.text(), "new soul");
-    assert_eq!(file.size_bytes, Some(8));
-    assert_eq!(file.modified_at_ms, Some(13));
-}
-
-#[test]
-fn workspace_identity_loaded_records_error_without_replacing_file() {
-    let mut app = test_app();
-    let file = app
-        .workspace_identity_files
-        .iter_mut()
-        .find(|file| file.file_name == "SOUL.md")
-        .expect("missing SOUL.md state");
-    file.editor = iced::widget::text_editor::Content::with_text("original soul");
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityLoaded {
-            agent_key: "main".to_string(),
-            file_name: "SOUL.md".to_string(),
-            workspace_root_path: Some("workspace-main".to_string()),
-            result: Err("read failed".to_string()),
-        }),
-    );
-
-    assert_eq!(app.save_error.as_deref(), Some("read failed"));
-    let file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "SOUL.md")
-        .expect("missing SOUL.md state");
-    assert_eq!(file.editor.text(), "original soul");
-}
-
-#[test]
-fn workspace_identity_default_restored_updates_matching_file() {
-    let mut app = test_app();
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityDefaultRestored {
-            agent_key: "main".to_string(),
-            file_name: "AGENTS.md".to_string(),
-            workspace_root_path: Some("workspace-main".to_string()),
-            result: Ok(("default agents".to_string(), Some(14), Some(21))),
-        }),
-    );
-
-    let file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "AGENTS.md")
-        .expect("missing AGENTS.md state");
-    assert_eq!(file.editor.text(), "default agents");
-    assert_eq!(file.size_bytes, Some(14));
-    assert_eq!(file.modified_at_ms, Some(21));
-    assert!(app.save_error.is_none());
-}
-
-#[test]
-fn workspace_identity_default_restored_ignores_stale_agent_response() {
-    let mut app = test_app();
-    app.selected_agent = "main".to_string();
-    app.workspace_identity_root_path = Some("original-root".to_string());
-    app.save_error = Some("original error".to_string());
-
-    let _task = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityDefaultRestored {
-            agent_key: "other".to_string(),
-            file_name: "AGENTS.md".to_string(),
-            workspace_root_path: Some("other-root".to_string()),
-            result: Ok(("other default".to_string(), Some(13), Some(21))),
-        }),
-    );
-
-    assert_eq!(app.workspace_identity_root_path.as_deref(), Some("original-root"));
-    assert_eq!(app.save_error.as_deref(), Some("original error"));
-    let file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "AGENTS.md")
-        .expect("missing AGENTS.md state");
-    assert!(file.editor.text().is_empty());
-}
-
-#[test]
-fn workspace_identity_default_restored_records_selected_agent_error() {
-    let mut app = test_app();
-    app.workspace_identity_root_path = Some("original-root".to_string());
-
-    let _task = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityDefaultRestored {
-            agent_key: "main".to_string(),
-            file_name: "AGENTS.md".to_string(),
-            workspace_root_path: Some("workspace-main".to_string()),
-            result: Err("restore failed".to_string()),
-        }),
-    );
-
-    assert_eq!(app.workspace_identity_root_path.as_deref(), Some("workspace-main"));
-    assert_eq!(app.save_error.as_deref(), Some("restore failed"));
-}
-
-#[test]
-fn workspace_identity_saved_updates_metadata_and_clears_error() {
-    let mut app = test_app();
-    app.save_error = Some("stale error".to_string());
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentitySaved {
-            file_name: "MEMORY.md".to_string(),
-            size_bytes: Some(34),
-            modified_at_ms: Some(55),
-            result: Ok(()),
-        }),
-    );
-
-    let file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "MEMORY.md")
-        .expect("missing MEMORY.md state");
-    assert_eq!(file.size_bytes, Some(34));
-    assert_eq!(file.modified_at_ms, Some(55));
-    assert!(app.save_error.is_none());
-}
-
-#[test]
-fn workspace_identity_saved_records_error_and_preserves_metadata() {
-    let mut app = test_app();
-    let file = app
-        .workspace_identity_files
-        .iter_mut()
-        .find(|file| file.file_name == "MEMORY.md")
-        .expect("missing MEMORY.md state");
-    file.size_bytes = Some(89);
-    file.modified_at_ms = Some(144);
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentitySaved {
-            file_name: "MEMORY.md".to_string(),
-            size_bytes: None,
-            modified_at_ms: None,
-            result: Err("write failed".to_string()),
-        }),
-    );
-
-    let file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "MEMORY.md")
-        .expect("missing MEMORY.md state");
-    assert_eq!(file.size_bytes, Some(89));
-    assert_eq!(file.modified_at_ms, Some(144));
-    assert_eq!(app.save_error.as_deref(), Some("write failed"));
 }
 
 #[test]
@@ -1314,7 +1020,7 @@ fn allowed_skill_messages_filter_by_scope_and_toggle_membership() {
 }
 
 #[test]
-fn editor_actions_persist_only_for_text_edits_and_leave_unknown_files_unchanged() {
+fn system_prompt_editor_actions_mark_only_text_edits() {
     let mut app = test_app();
     app.save_error = Some("keep".to_string());
 
@@ -1338,30 +1044,6 @@ fn editor_actions_persist_only_for_text_edits_and_leave_unknown_files_unchanged(
     );
     assert_eq!(entry(&app, "main").system_prompt_editor.text(), "system prompt");
     assert!(app.save_error.is_none());
-
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityEditorAction(
-            "USER.md".to_string(),
-            text_editor::Action::Edit(text_editor::Edit::Insert('u')),
-        )),
-    );
-    let user_file = app
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == "USER.md")
-        .expect("missing USER.md state");
-    assert_eq!(user_file.editor.text(), "u");
-
-    app.save_error = Some("unknown remains".to_string());
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityEditorAction(
-            "UNKNOWN.md".to_string(),
-            text_editor::Action::Edit(text_editor::Edit::Insert('x')),
-        )),
-    );
-    assert_eq!(app.save_error.as_deref(), Some("unknown remains"));
 }
 
 #[test]

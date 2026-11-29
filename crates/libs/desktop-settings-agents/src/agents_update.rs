@@ -4,7 +4,6 @@ use desktop_i18n::settings_models::messages::Feedback;
 use iced::{Task, widget::text_editor};
 use config_agent::builtin_agent_spec;
 use model_types::{self as provider_types, Info};
-#[cfg(not(target_arch = "wasm32"))] use std::{path::PathBuf, time::UNIX_EPOCH};
 use super::agents_update_message::{AgentsMessage, Message, SettingsMessage, Effect, ToastKind};
 type Client = Result<vw_gateway_client::GatewayClient, String>;
 type AgentsLoaded = Result<(Vec<ProviderSummary>, Vec<ProviderModelsSummary>, Vec<String>), String>;
@@ -331,214 +330,6 @@ fn normalize_agent_key(raw: &str) -> String {
     raw.trim().chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_').collect()
 }
 
-fn find_workspace_file_mut<'a>(
-    app: &'a mut Update<'_>,
-    file_name: &str,
-) -> Option<&'a mut WorkspaceIdentityFileState> {
-    app.state
-        .workspace_identity_files
-        .iter_mut()
-        .find(|entry| entry.file_name == file_name)
-}
-
-#[cfg(test)]
-fn bundled_workspace_identity_path(file_name: &str) -> String {
-    format!("assets/agent/{file_name}")
-}
-
-fn bundled_workspace_identity_content(file_name: &str) -> Option<&'static str> {
-    match file_name {
-        "AGENTS.md" => Some(include_str!("../../../../assets/agent/AGENTS.md")),
-        "SOUL.md" => Some(include_str!("../../../../assets/agent/SOUL.md")),
-        "TOOLS.md" => Some(include_str!("../../../../assets/agent/TOOLS.md")),
-        "IDENTITY.md" => Some(include_str!("../../../../assets/agent/IDENTITY.md")),
-        "USER.md" => Some(include_str!("../../../../assets/agent/USER.md")),
-        "MEMORY.md" => Some(include_str!("../../../../assets/agent/MEMORY.md")),
-        _ => None,
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn workspace_identity_file_metadata(
-    root_directory: &str,
-    file_name: &str,
-) -> (Option<u64>, Option<u64>) {
-    let path = PathBuf::from(root_directory).join(file_name);
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return (None, None);
-    };
-
-    let size_bytes = metadata.is_file().then_some(metadata.len());
-    let modified_at_ms = metadata
-        .modified()
-        .ok()
-        .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
-        .and_then(|duration| u64::try_from(duration.as_millis()).ok());
-    (size_bytes, modified_at_ms)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn workspace_identity_file_metadata(
-    _root_directory: &str,
-    _file_name: &str,
-) -> (Option<u64>, Option<u64>) {
-    (None, None)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn resolve_workspace_identity_root(agent_key: &str) -> Option<PathBuf> {
-    let normalized_agent_key = agent_key.trim();
-    let suffix = if normalized_agent_key == "main" {
-        String::new()
-    } else {
-        format!("-{normalized_agent_key}")
-    };
-    std::env::var_os("HOME").map(PathBuf::from).map(|home| {
-        config_runtime_paths::home_config_dir(home).join(format!("workspace{suffix}"))
-    })
-}
-
-fn load_workspace_identity_file_task(_access: desktop_config::ConfigAccess, client: Client, agent_key: String, file_name: String) -> Task<Message> {
-    #[cfg(not(target_arch = "wasm32"))]
-    let response_workspace_root_path =
-        resolve_workspace_identity_root(&agent_key).map(|path| path.to_string_lossy().into_owned());
-    #[cfg(target_arch = "wasm32")]
-    let response_workspace_root_path: Option<String> = None;
-    let request_workspace_root_path = response_workspace_root_path.clone();
-    let response_agent_key = agent_key.clone();
-    let response_file_name = file_name.clone();
-
-    Task::perform(
-        async move {
-            let client = client.clone()?;
-            let response = gateway_files::GatewayFilesClient::new(client.transport().clone())
-                .file_read_in_directory(
-                    request_workspace_root_path.as_deref(),
-                    Some(&agent_key),
-                    &file_name,
-                )
-                .await?;
-
-            let (size_bytes, modified_at_ms) =
-                workspace_identity_file_metadata(&response.root_directory, &file_name);
-            Ok((response.root_directory, response.content, size_bytes, modified_at_ms))
-        },
-        move |result| {
-            let (workspace_root_path, result) = match result {
-                Ok((workspace_root_path, content, size_bytes, modified_at_ms)) => {
-                    (Some(workspace_root_path), Ok((content, size_bytes, modified_at_ms)))
-                }
-                Err(error) => (response_workspace_root_path.clone(), Err(error)),
-            };
-            Message::Settings(SettingsMessage::Agents(AgentsMessage::WorkspaceIdentityLoaded {
-                agent_key: response_agent_key.clone(),
-                file_name: response_file_name.clone(),
-                workspace_root_path,
-                result,
-            }))
-        },
-    )
-}
-
-fn restore_workspace_identity_default_task(_access: desktop_config::ConfigAccess, client: Client, agent_key: String, file_name: String) -> Task<Message> {
-    #[cfg(not(target_arch = "wasm32"))]
-    let response_workspace_root_path =
-        resolve_workspace_identity_root(&agent_key).map(|path| path.to_string_lossy().into_owned());
-    #[cfg(target_arch = "wasm32")]
-    let response_workspace_root_path: Option<String> = None;
-    let request_workspace_root_path = response_workspace_root_path.clone();
-    let response_agent_key = agent_key.clone();
-    let response_file_name = file_name.clone();
-
-    Task::perform(
-        async move {
-            let bundled_content = bundled_workspace_identity_content(&file_name)
-                .map(str::to_string)
-                .ok_or_else(|| format!("未找到 {} 的默认模板。", file_name))?;
-
-            if bundled_content.trim().is_empty() {
-                return Err(format!("未找到 {} 的默认模板。", file_name));
-            }
-
-            let client = client.clone()?;
-
-            let response = gateway_files::GatewayFilesClient::new(client.transport().clone())
-                .file_write_in_directory(
-                    request_workspace_root_path.as_deref(),
-                    Some(&agent_key),
-                    &file_name,
-                    &bundled_content,
-                    true,
-                )
-                .await?;
-            let (size_bytes, modified_at_ms) =
-                workspace_identity_file_metadata(&response.root_directory, &file_name);
-            Ok((bundled_content, size_bytes, modified_at_ms))
-        },
-        move |result| {
-            Message::Settings(SettingsMessage::Agents(
-                AgentsMessage::WorkspaceIdentityDefaultRestored {
-                    agent_key: response_agent_key.clone(),
-                    file_name: response_file_name.clone(),
-                    workspace_root_path: response_workspace_root_path.clone(),
-                    result,
-                },
-            ))
-        },
-    )
-}
-
-fn save_workspace_identity_file_task(_access: desktop_config::ConfigAccess, client: Client,
-    agent_key: String,
-    file_name: String,
-    text: String,
-) -> Task<Message> {
-    let response_file_name = file_name.clone();
-    Task::perform(
-        async move {
-            #[cfg(not(target_arch = "wasm32"))]
-            let workspace_root = resolve_workspace_identity_root(&agent_key)
-                .map(|path| path.to_string_lossy().into_owned());
-            #[cfg(target_arch = "wasm32")]
-            let workspace_root: Option<String> = None;
-
-            let client = client.clone()?;
-            gateway_files::GatewayFilesClient::new(client.transport().clone())
-                .file_write_in_directory(
-                    workspace_root.as_deref(),
-                    Some(&agent_key),
-                    &file_name,
-                    &text,
-                    true,
-                )
-                .await
-                .map(|response| {
-                    let (size_bytes, modified_at_ms) =
-                        workspace_identity_file_metadata(&response.root_directory, &file_name);
-                    (size_bytes, modified_at_ms)
-                })
-        },
-        move |result| match result {
-            Ok((size_bytes, modified_at_ms)) => {
-                Message::Settings(SettingsMessage::Agents(AgentsMessage::WorkspaceIdentitySaved {
-                    file_name: response_file_name.clone(),
-                    size_bytes,
-                    modified_at_ms,
-                    result: Ok(()),
-                }))
-            }
-            Err(error) => {
-                Message::Settings(SettingsMessage::Agents(AgentsMessage::WorkspaceIdentitySaved {
-                    file_name: response_file_name.clone(),
-                    size_bytes: None,
-                    modified_at_ms: None,
-                    result: Err(error),
-                }))
-            }
-        },
-    )
-}
-
 pub fn build_agents_settings_patch(
     entries: &[DelegateAgentSettingsEntry],
 ) -> Result<serde_json::Value, String> {
@@ -562,14 +353,6 @@ pub fn build_agents_settings_patch(
             .map(|skill| skill.trim().to_string())
             .filter(|skill| !skill.is_empty())
             .collect::<Vec<_>>();
-        let mut enabled_identity_files = entry
-            .enabled_identity_files
-            .iter()
-            .map(|file_name| file_name.trim().to_string())
-            .filter(|file_name| !file_name.is_empty())
-            .collect::<Vec<_>>();
-        enabled_identity_files.sort();
-        enabled_identity_files.dedup();
         let mut agent = serde_json::Map::new();
         if builtin_agent_spec(&entry.key).is_some() {
             if entry.can_disable {
@@ -606,10 +389,6 @@ pub fn build_agents_settings_patch(
             agent.insert("allowed_tools".to_string(), serde_json::json!(allowed_tools));
             agent.insert("allowed_skills".to_string(), serde_json::json!(allowed_skills));
             agent.insert("skill_policy".to_string(), serde_json::json!(entry.skill_policy));
-            agent.insert(
-                "enabled_identity_files".to_string(),
-                serde_json::json!(enabled_identity_files),
-            );
         } else {
             agent = serde_json::json!({
                 "enabled": if entry.key == MAIN_AGENT_KEY { true } else { entry.enabled },
@@ -626,7 +405,6 @@ pub fn build_agents_settings_patch(
                 "allowed_tools": allowed_tools,
                 "skill_policy": entry.skill_policy,
                 "allowed_skills": allowed_skills,
-                "enabled_identity_files": enabled_identity_files,
             })
             .as_object()
             .expect("agent settings patch is an object")
@@ -1073,16 +851,9 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
         }
         AgentsMessage::ProjectConfigLoaded { .. } => Task::none(),
         AgentsMessage::SelectAgent(agent_key) => {
-            app.state.selected_agent = agent_key.clone();
+            app.state.selected_agent = agent_key;
             app.state.save_error = None;
-            if app.state.active_prompt_tab == AGENT_PROMPT_SYSTEM_TAB {
-                Task::none()
-            } else {
-                load_workspace_identity_file_task(access.clone(), client.clone(),
-                    agent_key,
-                    app.state.active_prompt_tab.clone(),
-                )
-            }
+            Task::none()
         }
         AgentsMessage::AddAgentOpened => {
             if catalog_can_write(app) {
@@ -1136,8 +907,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 std::slice::from_mut(&mut entry),
                 &app.state.available_tools,
             );
-            app.state.active_prompt_tab = AGENT_PROMPT_SYSTEM_TAB.to_string();
-            app.state.workspace_identity_root_path = None;
             app.state.profile_modal = Some(entry);
             app.state.profile_entering_key = false;
             app.state.new_agent_key_input.clear();
@@ -1165,125 +934,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                     tab_key
                 };
             app.state.save_error = None;
-            Task::none()
-        }
-        AgentsMessage::PromptTabSelected(tab_key) => {
-            app.state.active_prompt_tab = tab_key.clone();
-            app.state.save_error = None;
-            if tab_key == AGENT_PROMPT_SYSTEM_TAB {
-                Task::none()
-            } else {
-                load_workspace_identity_file_task(access.clone(), client.clone(),
-                    app.state.selected_agent.clone(),
-                    tab_key,
-                )
-            }
-        }
-        AgentsMessage::WorkspaceIdentityLoaded {
-            agent_key,
-            file_name,
-            workspace_root_path,
-            result,
-        } => {
-            if agent_key != app.state.selected_agent {
-                return Task::none();
-            }
-            app.state.workspace_identity_root_path = workspace_root_path;
-            match result {
-                Ok((content, size_bytes, modified_at_ms)) => {
-                    if let Some(file) = find_workspace_file_mut(app, &file_name) {
-                        file.editor = text_editor::Content::with_text(&content);
-                        file.size_bytes = size_bytes;
-                        file.modified_at_ms = modified_at_ms;
-                    }
-                    app.state.save_error = None;
-                }
-                Err(error) => {
-                    app.state.save_error = Some(error);
-                }
-            }
-            Task::none()
-        }
-        AgentsMessage::WorkspaceIdentityRestoreDefaultRequested(file_name) => {
-            app.state.save_error = None;
-            restore_workspace_identity_default_task(access.clone(), client.clone(),
-                app.state.selected_agent.clone(),
-                file_name,
-            )
-        }
-        AgentsMessage::WorkspaceIdentityEnabledToggled { agent_key, file_name, enabled } => {
-            if let Some(entry) = find_entry_mut(app, &agent_key) {
-                if enabled {
-                    if !entry
-                        .enabled_identity_files
-                        .iter()
-                        .any(|enabled_file| enabled_file == &file_name)
-                    {
-                        entry.enabled_identity_files.push(file_name);
-                        entry.enabled_identity_files.sort();
-                    }
-                } else {
-                    entry.enabled_identity_files.retain(|enabled_file| enabled_file != &file_name);
-                }
-            }
-            app.state.save_error = None;
-            mark_agents_settings_dirty(app)
-        }
-        AgentsMessage::WorkspaceIdentityDefaultRestored {
-            agent_key,
-            file_name,
-            workspace_root_path,
-            result,
-        } => {
-            if agent_key != app.state.selected_agent {
-                return Task::none();
-            }
-
-            app.state.workspace_identity_root_path = workspace_root_path;
-            match result {
-                Ok((content, size_bytes, modified_at_ms)) => {
-                    if let Some(file) = find_workspace_file_mut(app, &file_name) {
-                        file.editor = text_editor::Content::with_text(&content);
-                        file.size_bytes = size_bytes;
-                        file.modified_at_ms = modified_at_ms;
-                    }
-                    app.state.save_error = None;
-                }
-                Err(error) => {
-                    app.state.save_error = Some(error);
-                }
-            }
-            Task::none()
-        }
-        AgentsMessage::WorkspaceIdentityEditorAction(file_name, action) => {
-            let should_persist = matches!(action, text_editor::Action::Edit(_));
-            let mut pending_save = None;
-            if let Some(file) = find_workspace_file_mut(app, &file_name) {
-                file.editor.perform(action);
-                if should_persist {
-                    pending_save = Some(file.editor.text());
-                }
-            }
-            if let Some(text) = pending_save {
-                app.state.save_error = None;
-                return save_workspace_identity_file_task(access.clone(), client.clone(),
-                    app.state.selected_agent.clone(),
-                    file_name,
-                    text,
-                );
-            }
-            Task::none()
-        }
-        AgentsMessage::WorkspaceIdentitySaved { file_name, size_bytes, modified_at_ms, result } => {
-            if let Err(error) = result {
-                app.state.save_error = Some(error);
-            } else {
-                if let Some(file) = find_workspace_file_mut(app, &file_name) {
-                    file.size_bytes = size_bytes;
-                    file.modified_at_ms = modified_at_ms;
-                }
-                app.state.save_error = None;
-            }
             Task::none()
         }
         AgentsMessage::ProviderChanged(agent_key, provider) => {
@@ -1556,4 +1206,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
 
 #[path = "agents_profile.rs"] mod profile;
 
-#[cfg(test)] #[path="agents_update_tests.rs"] mod tests;
+#[cfg(test)]
+#[path = "agents_update_tests.rs"]
+mod tests;

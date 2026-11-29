@@ -156,22 +156,19 @@ fn channel_tool_descriptions_include_browser_open_when_not_disabled() {
 }
 
 #[test]
-fn bootstrap_and_listener_backoff_use_runtime_defaults() {
+fn listener_backoff_uses_runtime_defaults() {
     let mut config = Config::default();
     config.reliability.channel_initial_backoff_secs = 0;
     config.reliability.channel_max_backoff_secs = 0;
 
-    assert_eq!(bootstrap_max_chars(&config), None);
     assert_eq!(
         channel_listener_backoff_secs(&config),
         (DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS, DEFAULT_CHANNEL_MAX_BACKOFF_SECS)
     );
 
-    config_agent::ensure_main_agent_config(&mut config.agents).compact_context = true;
     config.reliability.channel_initial_backoff_secs = DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS + 7;
     config.reliability.channel_max_backoff_secs = DEFAULT_CHANNEL_MAX_BACKOFF_SECS + 9;
 
-    assert_eq!(bootstrap_max_chars(&config), Some(6000));
     assert_eq!(
         channel_listener_backoff_secs(&config),
         (DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS + 7, DEFAULT_CHANNEL_MAX_BACKOFF_SECS + 9)

@@ -2,23 +2,6 @@ use super::*;
 use std::collections::HashMap;
 use model_types::{ApiInfo, Capabilities, CapabilityIO, Info, InterleavedCapability, Model, ModelCost, ModelCostCache, ModelLimit, ProviderSource};
 #[test]
-fn bundled_workspace_identity_path_points_to_assets_agent() {
-    assert_eq!(bundled_workspace_identity_path("SOUL.md"), "assets/agent/SOUL.md");
-    assert_eq!(bundled_workspace_identity_path("MEMORY.md"), "assets/agent/MEMORY.md");
-}
-
-#[test]
-fn bundled_workspace_identity_content_is_embedded() {
-    let soul = bundled_workspace_identity_content("SOUL.md").expect("missing embedded SOUL.md");
-    let agents =
-        bundled_workspace_identity_content("AGENTS.md").expect("missing embedded AGENTS.md");
-
-    assert!(!soul.trim().is_empty());
-    assert!(!agents.trim().is_empty());
-    assert!(bundled_workspace_identity_content("UNKNOWN.md").is_none());
-}
-
-#[test]
 fn summarize_models_keeps_builtin_provider_models_even_when_all_disabled() {
     let model = Model {
         id: "gpt-4.1".to_string(),

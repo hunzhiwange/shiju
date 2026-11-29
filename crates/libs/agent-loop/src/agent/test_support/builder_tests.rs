@@ -6,7 +6,7 @@ use crate::memory_loader::MemoryLoader;
 use crate::prompt::SystemPromptBuilder;
 use agent_approval::ApprovalManager;
 use agent_config::runtime::{
-    AutonomyConfig, IdentityConfig, MultimodalConfig, QueryClassificationConfig,
+    AutonomyConfig, MultimodalConfig, QueryClassificationConfig,
     SkillsPromptInjectionMode,
 };
 use agent_memory::NoneMemory;
@@ -158,7 +158,6 @@ pub fn build_fills_defaults_when_optional_fields_are_absent<H: crate::agent::Age
     assert_eq!(agent.model_name, "anthropic/claude-sonnet-4-20250514");
     assert_eq!(agent.temperature, 0.7);
     assert_eq!(agent.workspace_dir, PathBuf::from("."));
-    assert_eq!(agent.identity_config.format, "openclaw");
     assert!(agent.security.is_none());
     assert!(agent.approval.is_none());
     assert_eq!(agent.skills_prompt_mode, SkillsPromptInjectionMode::Compact);
@@ -205,11 +204,6 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
     let classification_config = QueryClassificationConfig { enabled: true, rules: Vec::new() };
     let config =
         AgentDefinitionConfig { max_history_messages: 7, ..AgentDefinitionConfig::default() };
-    let identity_config = IdentityConfig {
-        format: "test-format".into(),
-        aieos_path: None,
-        aieos_inline: Some("inline identity".into()),
-    };
     let multimodal_config = MultimodalConfig {
         max_images: 2,
         max_image_size_mb: 3,
@@ -226,7 +220,6 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
         .model_name("test-model".into())
         .temperature(0.25)
         .workspace_dir(PathBuf::from("/tmp/testcov-0075"))
-        .identity_config(identity_config)
         .skills(vec![skill])
         .skills_prompt_mode(SkillsPromptInjectionMode::Compact)
         .auto_save(true)
@@ -244,7 +237,6 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
     assert_eq!(agent.model_name, "test-model");
     assert_eq!(agent.temperature, 0.25);
     assert_eq!(agent.workspace_dir, PathBuf::from("/tmp/testcov-0075"));
-    assert_eq!(agent.identity_config.format, "test-format");
     assert_eq!(agent.skills.len(), 1);
     assert_eq!(agent.skills[0].name, "test-skill");
     assert_eq!(agent.skills_prompt_mode, SkillsPromptInjectionMode::Compact);

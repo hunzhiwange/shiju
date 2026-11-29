@@ -1,5 +1,4 @@
 use crate::state::*;
-use iced::widget::text_editor;
 use config_agent::{builtin_agent_config, builtin_agent_keys};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AgentConfigTab {
@@ -47,9 +46,6 @@ pub struct AgentsSettingsState {
     pub active_config_tab: AgentConfigTab,
     pub active_detail_tab: String,
     pub active_tools_list_tab: String,
-    pub active_prompt_tab: String,
-    pub workspace_identity_files: Vec<WorkspaceIdentityFileState>,
-    pub workspace_identity_root_path: Option<String>,
     /// 网关成功返回的完整工具目录；`None` 表示本轮结果不可用于清理。
     pub registered_tools: Option<Vec<String>>,
     pub available_tools: Vec<String>,
@@ -97,18 +93,6 @@ impl Default for AgentsSettingsState {
             active_config_tab: AgentConfigTab::DialogueFlow,
             active_detail_tab: AGENT_DETAIL_BASIC_TAB.to_string(),
             active_tools_list_tab: AGENT_TOOLS_OPTIONAL_TAB.to_string(),
-            active_prompt_tab: AGENT_PROMPT_SYSTEM_TAB.to_string(),
-            workspace_identity_files: WORKSPACE_IDENTITY_FILES
-                .iter()
-                .map(|(file_name, label)| WorkspaceIdentityFileState {
-                    file_name: (*file_name).to_string(),
-                    label: (*label).to_string(),
-                    editor: text_editor::Content::with_text(""),
-                    size_bytes: None,
-                    modified_at_ms: None,
-                })
-                .collect(),
-            workspace_identity_root_path: None,
             registered_tools: None,
             available_tools: Vec::new(),
             save_error: None,

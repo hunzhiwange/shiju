@@ -60,31 +60,12 @@ fn basic_view<'a>(
     )
 }
 
-fn identity_view<'a>(
-    state: &'a AgentsSettingsState,
-    entry: &'a DelegateAgentSettingsEntry,
-) -> Element<'a, Event> {
-    let workspace_metadata = state
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == state.active_prompt_tab)
-        .and_then(|file| {
-            crate::identity::workspace_identity_meta_line(
-                DesktopLocale::SimplifiedChinese,
-                file.size_bytes,
-                file.modified_at_ms.map(|_| (0, 0)),
-            )
-        });
+fn identity_view(entry: &DelegateAgentSettingsEntry) -> Element<'_, Event> {
     crate::identity::view(
         crate::identity::Input {
             help,
             locale: DesktopLocale::SimplifiedChinese,
             theme: &THEME,
-            active_prompt_tab: &state.active_prompt_tab,
-            workspace_identity_files: &state.workspace_identity_files,
-            workspace_identity_root_path: state.workspace_identity_root_path.as_deref(),
-            selected_agent: &state.selected_agent,
-            workspace_metadata,
         },
         entry,
     )

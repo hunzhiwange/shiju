@@ -35,7 +35,6 @@ model-types = { path = "../model-types" }
 gateway-interaction = { path = "../gateway-interaction" }
 gateway-model-provider = { path = "../gateway-model-provider" }
 gateway-config = { path = "../gateway-config" }
-gateway-files = { path = "../gateway-files" }
 desktop-settings-providers = { path = "../desktop-settings-providers" }
 serde = { version = "1", features = ["derive"] }
 

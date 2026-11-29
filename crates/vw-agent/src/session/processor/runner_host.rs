@@ -143,10 +143,8 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
     fn system_prompt(
         model: Option<&str>,
         root: Option<&str>,
-        agent: Option<&str>,
-        identity: &[String],
     ) -> Self::Prompt {
-        prompt::system_with_agent_metadata(model, root, agent, identity)
+        prompt::system_with_metadata(model, root)
     }
     fn runtime_prompt(
         prompt: Self::Prompt,

@@ -165,47 +165,9 @@ pub use channel_support::prompt::should_skip_memory_context_entry;
 /// ```
 pub use channel_support::prompt::build_memory_context;
 
-/// 加载 OpenClaw 格式的引导文件到提示中
-///
-/// OpenClaw 框架使用一组标准的 Markdown 文件来定义代理的身份、行为和上下文：
-/// - `AGENTS.md` — 代理工程协议和工作指南
-/// - `SOUL.md` — 核心身份和价值观
-/// - `TOOLS.md` — 工具使用指南
-/// - `IDENTITY.md` — 身份定义
-/// - `USER.md` — 用户特定配置
-/// - `MEMORY.md` — 精选的长期记忆
-///
-/// # 参数
-///
-/// * `prompt` - 要追加内容的目标提示字符串（可变引用）
-/// * `workspace_dir` - 工作空间目录路径
-/// * `max_chars_per_file` - 每个文件的最大字符数限制
-///
-/// # 注意
-///
-/// 这些文件会在提示中声明"已注入"，提示代理不要尝试再次读取它们。
-/// 日常记忆文件（`memory/*.md`）不会在此加载，而是通过 `memory_recall` / `memory_search` 工具按需访问。
-pub use channel_support::prompt::load_openclaw_bootstrap_files;
-
-pub use channel_support::prompt::build_workspace_identity_context;
-
 /// 构建完整的系统提示
 ///
-/// 加载工作空间身份文件并构建系统提示。默认遵循 `OpenClaw` 框架结构：
-///
-/// 1. **工具** — 工具列表及描述
-/// 2. **安全** — 操作护栏提醒
-/// 3. **技能** — 完整的技能指令和工具元数据
-/// 4. **工作空间** — 工作目录
-/// 5. **身份文件** — AGENTS、SOUL、TOOLS、IDENTITY、USER、MEMORY
-/// 6. **日期时间** — 时区信息（用于缓存稳定性）
-/// 7. **运行时** — 主机、操作系统、模型
-///
-/// 当 `identity_config` 设置为 AIEOS 格式时，引导文件部分将被替换为
-/// 从文件或内联 JSON 加载的 AIEOS 身份数据。
-///
-/// 日常记忆文件（`memory/*.md`）**不会**在此注入 — 它们通过
-/// `memory_recall` / `memory_search` 工具按需访问。
+/// 构建工具、安全、工作空间、时区及运行时提示。
 ///
 /// # 参数
 ///
@@ -213,8 +175,6 @@ pub use channel_support::prompt::build_workspace_identity_context;
 /// * `model_name` - 当前使用的模型名称
 /// * `tools` - 工具列表，每项为 (名称, 描述) 元组
 /// * `skills` - 技能列表
-/// * `identity_config` - 身份配置（可选），支持 OpenClaw 或 AIEOS 格式
-/// * `bootstrap_max_chars` - 引导文件的最大字符数限制（可选）
 ///
 /// # 返回值
 ///
@@ -231,8 +191,7 @@ pub use channel_support::prompt::build_workspace_identity_context;
 ///     "gpt-4",
 ///     &[("read", "读取文件"), ("write", "写入文件")],
 ///     &[],
-///     None,
-///     Some(10000),
+///     runtime_time::zones::SHANGHAI,
 /// );
 /// ```
 pub fn build_system_prompt(
@@ -240,8 +199,6 @@ pub fn build_system_prompt(
     model_name: &str,
     tools: &[(&str, &str)],
     skills: &[skills::Skill],
-    identity_config: Option<&agent_config::runtime_schema::IdentityConfig>,
-    bootstrap_max_chars: Option<usize>,
     timezone: runtime_time::zones::NamedTimeZone,
 ) -> String {
     // 使用默认模式调用完整版本的构建函数
@@ -250,8 +207,6 @@ pub fn build_system_prompt(
         model_name,
         tools,
         skills,
-        identity_config,
-        bootstrap_max_chars,
         false,                                                      // 不使用原生工具调用
         agent_config::runtime_schema::SkillsPromptInjectionMode::Full, // 完整技能提示
         timezone,
@@ -269,8 +224,6 @@ pub fn build_system_prompt(
 /// * `model_name` - 当前使用的模型名称
 /// * `tools` - 工具列表，每项为 (名称, 描述) 元组
 /// * `skills` - 技能列表
-/// * `identity_config` - 身份配置（可选），支持 OpenClaw 或 AIEOS 格式
-/// * `bootstrap_max_chars` - 引导文件的最大字符数限制（可选）
 /// * `native_tools` - 是否使用原生工具调用（provider 的 function-calling）
 /// * `skills_prompt_mode` - 技能提示注入模式（Full 或 Compact）
 ///
@@ -286,46 +239,9 @@ pub fn build_system_prompt(
 /// 3. 安全章节 — 操作护栏
 /// 4. 技能章节 — 技能定义（根据模式）
 /// 5. 工作空间章节 — 当前目录
-/// 6. 项目上下文章节 — 引导文件或 AIEOS 身份
-/// 7. 日期时间章节 — 当前时间
-/// 8. 运行时章节 — 主机信息
-/// 9. 通道能力章节 — 消息通道特性
-pub fn build_system_prompt_with_mode(workspace_dir: &Path, model_name: &str, tools: &[(&str, &str)], skills: &[skills::Skill], identity_config: Option<&agent_config::runtime_schema::IdentityConfig>, bootstrap_max_chars: Option<usize>, native_tools: bool, skills_prompt_mode: agent_config::runtime_schema::SkillsPromptInjectionMode, timezone: runtime_time::zones::NamedTimeZone) -> String {
-    channel_support::prompt::build_system_prompt_with_mode(workspace_dir, model_name, tools, skills, identity_config, bootstrap_max_chars, native_tools, skills_prompt_mode, timezone, agent_loop::prompt::multi_agent::recursive_orchestration_policy())
+/// 6. 日期时间章节 — 当前时间
+/// 7. 运行时章节 — 主机信息
+/// 8. 通道能力章节 — 消息通道特性
+pub fn build_system_prompt_with_mode(workspace_dir: &Path, model_name: &str, tools: &[(&str, &str)], skills: &[skills::Skill], native_tools: bool, skills_prompt_mode: agent_config::runtime_schema::SkillsPromptInjectionMode, timezone: runtime_time::zones::NamedTimeZone) -> String {
+    channel_support::prompt::build_system_prompt_with_mode(workspace_dir, model_name, tools, skills, native_tools, skills_prompt_mode, timezone, agent_loop::prompt::multi_agent::recursive_orchestration_policy())
 }
-
-/// 将单个工作空间文件注入到提示中
-///
-/// 读取指定的工作空间文件，并将其内容追加到提示字符串中。
-/// 如果文件过长会进行截断，如果文件不存在会添加缺失标记。
-///
-/// # 参数
-///
-/// * `prompt` - 要追加内容的目标提示字符串（可变引用）
-/// * `workspace_dir` - 工作空间目录路径
-/// * `filename` - 要注入的文件名
-/// * `max_chars` - 文件内容的最大字符数限制
-///
-/// # 处理逻辑
-///
-/// - **文件存在且非空**：读取内容，如果超过字符限制则截断
-/// - **文件存在但为空**：跳过，不添加任何内容
-/// - **文件不存在**：添加 "[File not found: {filename}]" 标记
-///
-/// # 截断说明
-///
-/// 使用字符边界安全的截断方式，确保不会在 UTF-8 多字节字符中间截断。
-/// 截断后会添加提示信息，告知使用 `read` 工具查看完整文件。
-///
-/// # 示例
-///
-/// ```ignore
-/// let mut prompt = String::new();
-/// inject_workspace_file(
-///     &mut prompt,
-///     Path::new("/workspace"),
-///     "AGENTS.md",
-///     10000,
-/// );
-/// ```
-pub use channel_support::prompt::inject_workspace_file;

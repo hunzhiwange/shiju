@@ -74,8 +74,6 @@ fn native_tools_system_prompt_contains_zero_xml() {
         "test-model",
         &tool_summaries,
         &[],
-        None,
-        None,
         true,
         agent_config::runtime_schema::SkillsPromptInjectionMode::Full,
         runtime_time::zones::SHANGHAI,

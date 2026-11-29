@@ -8,9 +8,6 @@ pub mod instruction_cache;
 pub mod instruction_include;
 pub mod instruction_rules;
 use agent_security::SecurityPolicy;
-const WORKSPACE_IDENTITY_FILES: [&str; 6] =
-    ["AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "MEMORY.md"];
-
 /// 单个项目实例内的指令加载状态。
 #[derive(Debug, Default)]
 pub struct State {
@@ -71,38 +68,6 @@ pub fn agent_workspace_root(agent_key: Option<&str>) -> Option<PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).map(
         |home| config_runtime_paths::home_config_dir(home).join(format!("workspace{suffix}")),
     )
-}
-
-/// 读取指定委托代理工作区中已启用、实际存在且非空的身份文件。
-pub fn agent_workspace_identity(
-    agent_key: Option<&str>,
-    enabled_identity_files: &[String],
-) -> Vec<Resolved> {
-    let Some(root) = agent_workspace_root(agent_key) else {
-        return Vec::new();
-    };
-
-    WORKSPACE_IDENTITY_FILES
-        .into_iter()
-        .filter(|filename| enabled_identity_files.iter().any(|enabled| enabled == filename))
-        .filter_map(|filename| {
-            let filepath = root.join(filename);
-            if !filesystem::exists(&filepath) {
-                return None;
-            }
-            let filepath = normalize_str(filepath);
-            let content = std::fs::read_to_string(&filepath).unwrap_or_default();
-            if content.trim().is_empty() {
-                return None;
-            }
-            Some(Resolved {
-                filepath: filepath.clone(),
-                content: format!("Instructions from: {}\n{}", filepath, content),
-                sources: vec![InstructionSource { filepath, parent: None, conditions: Vec::new() }],
-                diagnostics: Vec::new(),
-            })
-        })
-        .collect()
 }
 
 /// 在指定目录查找优先级最高的 AGENTS 指令文件。

@@ -117,7 +117,7 @@ async fn agent_config_cleanup_mcp_renders_chinese_in_both_themes() {
         let mut labels = Labels::default();
         element.as_widget_mut().operate(&mut tree, Layout::new(&node), &renderer, &mut labels);
         assert_eq!(labels.0.iter().filter(|text| text.as_str() == "默认 MCP").count(), 1);
-        for label in ["基础参数", "身份", "工具", "技能", "MCP"] {
+        for label in ["基础参数", "系统提示词", "工具", "技能", "MCP"] {
             assert_eq!(labels.0.iter().filter(|text| text.as_str() == label).count(), 1);
         }
         element.as_widget().draw(

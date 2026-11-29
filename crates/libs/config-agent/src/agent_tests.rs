@@ -155,30 +155,6 @@ fn agent_definition_complete_model_binding_requires_non_blank_provider_and_model
 }
 
 #[test]
-fn agent_definition_identity_files_default_empty_and_round_trip() {
-    let legacy: super::AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
-        "provider": "openai",
-        "model": "gpt-test"
-    }))
-    .expect("legacy-shaped agent config should deserialize");
-
-    assert!(legacy.enabled_identity_files.is_empty());
-
-    let definition = super::AgentDefinitionConfig {
-        provider: "openai".to_string(),
-        model: "gpt-test".to_string(),
-        enabled_identity_files: vec!["SOUL.md".to_string(), "AGENTS.md".to_string()],
-        ..Default::default()
-    };
-    let value = serde_json::to_value(&definition).expect("agent config should serialize");
-    assert_eq!(value["enabled_identity_files"], serde_json::json!(["SOUL.md", "AGENTS.md"]));
-    let decoded: super::AgentDefinitionConfig =
-        serde_json::from_value(value).expect("agent config should deserialize");
-
-    assert_eq!(decoded.enabled_identity_files, vec!["SOUL.md", "AGENTS.md"]);
-}
-
-#[test]
 fn agent_definition_preserves_explicit_subagent_opt_out() {
     let definition: super::AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
         "provider": "openai",

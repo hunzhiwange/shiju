@@ -7,17 +7,6 @@ pub(in crate::app::components) fn overlay<'a>(
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let state = &app.agents_settings;
-    let workspace_metadata = state
-        .workspace_identity_files
-        .iter()
-        .find(|file| file.file_name == state.active_prompt_tab)
-        .and_then(|file| {
-            super::identity::workspace_identity_meta_line(
-                app.general_settings.desktop_locale,
-                file.size_bytes,
-                file.modified_at_ms,
-            )
-        });
     let card = domain::profile_modal::page_card(domain::profile_modal::PageInput {
         state,
         locale: app.general_settings.desktop_locale,
@@ -29,7 +18,6 @@ pub(in crate::app::components) fn overlay<'a>(
         inspect: app.mcp_settings.inspect.as_ref(),
         inspect_loading: app.mcp_settings.inspect_loading,
         inspect_error: app.mcp_settings.inspect_error.as_ref(),
-        workspace_metadata,
         project_options: super::agent_project_options(app),
     });
     crate::app::components::system_settings_common::settings_optional_modal_overlay(

@@ -77,7 +77,6 @@ pub fn build_channel_system_prompt(
 use agent_skills as skills;
 use agent_memory::{self as memory, Memory};
 use agent_util::truncate_with_ellipsis;
-const BOOTSTRAP_MAX_CHARS: usize = 20_000;
 pub const MEMORY_CONTEXT_MAX_ENTRIES: usize = 4;
 pub const MEMORY_CONTEXT_ENTRY_MAX_CHARS: usize = 800;
 pub const MEMORY_CONTEXT_MAX_CHARS: usize = 4_000;
@@ -173,98 +172,11 @@ pub async fn build_memory_context(
     context
 }
 
-pub fn load_openclaw_bootstrap_files(
-    prompt: &mut String,
-    workspace_dir: &std::path::Path,
-    max_chars_per_file: usize,
-) {
-    // 添加说明，告知这些文件已经注入到上下文中
-    prompt.push_str(
-        "The following workspace files define your identity, behavior, and context. They are ALREADY injected below—do NOT suggest reading them with file_read.\n\n",
-    );
-
-    let bootstrap_files = ["SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "MEMORY.md"];
-
-    for filename in &bootstrap_files {
-        inject_workspace_file(prompt, workspace_dir, filename, max_chars_per_file);
-    }
-}
-
-pub fn build_workspace_identity_context(
-    workspace_dir: &std::path::Path,
-    identity_config: Option<&agent_config::runtime_schema::IdentityConfig>,
-    bootstrap_max_chars: Option<usize>,
-) -> String {
-    let mut prompt = String::new();
-    prompt.push_str("## Project Identity Context\n\n");
-    prompt.push_str(
-        "The following workspace files provide non-protocol identity and delivery context.\n\n",
-    );
-
-    let _ = identity_config;
-    let max_chars = bootstrap_max_chars.unwrap_or(BOOTSTRAP_MAX_CHARS);
-    load_openclaw_bootstrap_files(&mut prompt, workspace_dir, max_chars);
-
-    prompt
-}
-
-pub fn inject_workspace_file(
-    prompt: &mut String,
-    workspace_dir: &std::path::Path,
-    filename: &str,
-    max_chars: usize,
-) {
-    use std::fmt::Write;
-
-    let path = workspace_dir.join(filename);
-    match std::fs::read_to_string(&path) {
-        Ok(content) => {
-            let trimmed = content.trim();
-            // 跳过空文件
-            if trimmed.is_empty() {
-                return;
-            }
-
-            // 添加文件标题
-            let _ = writeln!(prompt, "### {filename}\n");
-
-            // 使用字符边界安全的截断方式处理 UTF-8
-            let truncated = if trimmed.chars().count() > max_chars {
-                trimmed
-                    .char_indices()
-                    .nth(max_chars)
-                    .map(|(idx, _)| &trimmed[..idx])
-                    .unwrap_or(trimmed)
-            } else {
-                trimmed
-            };
-
-            // 如果发生了截断，添加提示信息
-            if truncated.len() < trimmed.len() {
-                prompt.push_str(truncated);
-                let _ = writeln!(
-                    prompt,
-                    "\n\n[... truncated at {max_chars} chars — use `read` for full file]\n"
-                );
-            } else {
-                prompt.push_str(trimmed);
-                prompt.push_str("\n\n");
-            }
-        }
-        Err(_) => {
-            // 文件缺失标记（符合 OpenClaw 行为）
-            let _ = writeln!(prompt, "### {filename}\n\n[File not found: {filename}]\n");
-        }
-    }
-}
-
 pub fn build_system_prompt_with_mode(
     workspace_dir: &std::path::Path,
     model_name: &str,
     tools: &[(&str, &str)],
     skills: &[skills::Skill],
-    identity_config: Option<&agent_config::runtime_schema::IdentityConfig>,
-    bootstrap_max_chars: Option<usize>,
     native_tools: bool,
     skills_prompt_mode: agent_config::runtime_schema::SkillsPromptInjectionMode,
     timezone: runtime_time::zones::NamedTimeZone,
@@ -335,19 +247,12 @@ pub fn build_system_prompt_with_mode(
     // ── 4. 工作空间章节 ────────────────────────────────────────────
     let _ = writeln!(prompt, "## Workspace\n\nWorking directory: `{}`\n", workspace_dir.display());
 
-    // ── 5. 引导文件章节（注入到上下文中）──────────────
-    prompt.push_str(&build_workspace_identity_context(
-        workspace_dir,
-        identity_config,
-        bootstrap_max_chars,
-    ));
-
-    // ── 6. 日期时间章节 ──────────────────────────────────────────
+    // ── 5. 日期时间章节 ──────────────────────────────────────────
     // 注入当前时间，帮助代理理解时间上下文
     let now = agent_util::locale::configured_datetime(timezone);
     let _ = writeln!(prompt, "## Current Date & Time\n\n{now}\n");
 
-    // ── 7. 运行时章节 ──────────────────────────────────────────────
+    // ── 6. 运行时章节 ──────────────────────────────────────────────
     // 获取主机名（非 WASM 环境）
     #[cfg(not(target_arch = "wasm32"))]
     let host =
@@ -362,7 +267,7 @@ pub fn build_system_prompt_with_mode(
         std::env::consts::OS,
     );
 
-    // ── 8. 通道能力章节 ─────────────────────────────────────────────
+    // ── 7. 通道能力章节 ─────────────────────────────────────────────
     // 说明消息通道的特性和行为规范
     prompt.push_str("## Channel Capabilities\n\n");
     prompt.push_str("- You are running as a messaging bot. Your response is automatically sent back to the user's channel.\n");

@@ -39,7 +39,6 @@ use std::sync::Arc;
 /// * `model_name` - 当前使用的模型名称
 /// * `temperature` - 模型温度参数，控制响应的随机性
 /// * `workspace_dir` - 工作目录路径
-/// * `identity_config` - 身份配置，定义代理的身份特征
 /// * `skills` - 已加载的技能列表
 /// * `skills_prompt_mode` - 技能提示注入模式
 /// * `auto_save` - 是否自动保存对话到记忆
@@ -76,7 +75,6 @@ pub struct Agent<H: super::AgentHost> {
     pub(crate) model_name: String,
     pub(crate) temperature: f64,
     pub(crate) workspace_dir: std::path::PathBuf,
-    pub(crate) identity_config: agent_config::schema::IdentityConfig,
     pub(crate) skills: Vec<agent_skills::types::Skill>,
     pub(crate) skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode,
     pub(crate) auto_save: bool,
@@ -221,7 +219,6 @@ impl<H: super::AgentHost> Agent<H> {
             tools: &self.tools,
             skills: &self.skills,
             skills_prompt_mode: self.skills_prompt_mode,
-            identity_config: Some(&self.identity_config),
             dispatcher_instructions: &instructions,
             timezone: self.timezone,
         };

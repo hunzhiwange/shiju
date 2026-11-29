@@ -113,8 +113,6 @@ pub trait RunnerHost:
     fn system_prompt(
         model: Option<&str>,
         root: Option<&str>,
-        agent: Option<&str>,
-        identity: &[String],
     ) -> Self::Prompt;
     fn runtime_prompt(
         prompt: Self::Prompt,

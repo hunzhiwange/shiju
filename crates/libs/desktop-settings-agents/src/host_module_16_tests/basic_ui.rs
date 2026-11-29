@@ -7,7 +7,7 @@ use crate::state::{
     AGENT_DETAIL_BASIC_TAB, AGENT_DETAIL_IDENTITY_TAB, AGENT_DETAIL_MCP_TAB,
     AGENT_DETAIL_SKILLS_TAB, AGENT_DETAIL_TOOLS_TAB, AGENT_TOOLS_BUILTIN_TAB,
     DelegateAgentSettingsEntry, ModelSummary, ProviderModelsSummary, ProviderSummary,
-    SkillsCatalogItem, WorkspaceIdentityFileState,
+    SkillsCatalogItem,
 };
 use config_agent::DelegateCapabilityPolicy;
 use config_agent_profile::{AgentDefault, AgentModelReference};
@@ -132,14 +132,6 @@ fn fixture() -> ProfileFixture {
     })
     .to_vec();
     settings.skill_directory = Some(format!("/示例/{}/项目", "long-test-directory".repeat(8)));
-    settings.workspace_identity_root_path = settings.skill_directory.clone();
-    settings.workspace_identity_files = vec![WorkspaceIdentityFileState {
-        file_name: "AGENTS.md".into(),
-        label: "智能体 AGENTS".into(),
-        editor: text_editor::Content::with_text("示例身份檔案\nExample identity file"),
-        size_bytes: Some(64),
-        modified_at_ms: None,
-    }];
     app.mcp_settings.inspect_loading = false;
     app.mcp_settings.inspect_error = None;
     app.mcp_settings.inspect = Some(serde_json::from_value::<McpInspectResponse>(serde_json::json!({
@@ -323,12 +315,11 @@ async fn ui_refresh_16_layout_and_interaction() {
     let mut renderer = renderer().await;
     let tabs = [
         (AGENT_DETAIL_BASIC_TAB, "基础参数"),
-        (AGENT_DETAIL_IDENTITY_TAB, "身份"),
+        (AGENT_DETAIL_IDENTITY_TAB, "系统提示词"),
         (AGENT_DETAIL_TOOLS_TAB, "工具"),
         (AGENT_DETAIL_SKILLS_TAB, "技能"),
         (AGENT_DETAIL_MCP_TAB, "MCP"),
     ];
-    app.agents_settings.active_prompt_tab = "AGENTS.md".into();
     for (theme, theme_name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
         for (locale, locale_name) in [
             (DesktopLocale::SimplifiedChinese, "zh-CN"),
@@ -604,17 +595,6 @@ async fn ui_refresh_16_preserves_values_and_disabled_states() {
             if id == AGENT && value == "fixture-secret追加"
         ));
     }
-    app.agents_settings.active_prompt_tab = "AGENTS.md".into();
-    {
-        let draft = app.agents_settings.profile_modal.as_ref().unwrap();
-        let mut scene = Scene::new(inputs::identity(&app, draft), &mut renderer, 420, 760);
-        let original = draft.enabled_identity_files.iter().any(|file| file == "AGENTS.md");
-        assert!(matches!(scene.click_label(&mut renderer, "启用后加载到提示词").as_slice(),
-            [Message::Agents(A::WorkspaceIdentityEnabledToggled {
-                agent_key, file_name, enabled
-            })] if agent_key == AGENT && file_name == "AGENTS.md" && *enabled != original
-        ));
-    }
     app.agents_settings.active_tools_list_tab = AGENT_TOOLS_BUILTIN_TAB.into();
     {
         let draft = app.agents_settings.profile_modal.as_ref().unwrap();
@@ -703,7 +683,7 @@ async fn help_rollout_08_renders_contextual_help() {
     }
     let mut app = fixture();
     let mut renderer = renderer().await;
-    let overview = "全局管理内建与自定义智能体的模型、身份文件、工具、技能和运行参数。";
+    let overview = "全局管理内建与自定义智能体的模型、系统提示词、工具、技能和运行参数。";
     for (locale, theme, width) in [
         (DesktopLocale::English, Theme::Light, 420),
         (DesktopLocale::SimplifiedChinese, Theme::Dark, 640),
@@ -721,7 +701,7 @@ async fn help_rollout_08_renders_contextual_help() {
         let mut modal = Scene::new(profile(&app), &mut renderer, width, 820);
         modal
             .geometry(&renderer)
-            .label(tr(locale, "身份文件正文即时保存；其余配置点击保存后生效。"));
+            .label(tr(locale, "修改后点击保存配置。"));
         assert_contextual_help(&mut modal, &mut renderer, &theme, locale, "智能体配置", overview);
         assert_help_dismissed(&mut modal, &mut renderer, &theme);
         assert!(matches!(
@@ -828,8 +808,7 @@ async fn help_rollout_08_identity_and_tools_keep_controls_visible() {
         let draft = app.agents_settings.profile_modal.as_ref().unwrap();
         let mut identity = Scene::new(profile(&app), &mut renderer, width, 840);
         for (title, description) in [
-            ("身份与提示词", "管理当前 Agent 的系统提示词，以及独立工作区身份文件。"),
-            ("系统提示词", "多行系统提示，将作为该 Agent 的专用角色提示。"),
+            ("提示词内容", "多行系统提示，将作为该 Agent 的专用角色提示。"),
         ] {
             assert_contextual_help(
                 &mut identity,
@@ -1003,7 +982,7 @@ async fn settings_help_gap_05_native_modal_moves_explanations_into_help() {
         }
         for text in [
             "更改后用于新会话。",
-            "身份文件正文即时保存；其余配置点击保存后生效。",
+            "修改后点击保存配置。",
             "关闭后不参与注册。",
             "关闭后不可被委托。",
             "权限始终受安全上限约束。",

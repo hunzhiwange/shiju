@@ -78,7 +78,6 @@ fn empty_context<'a>(workspace_dir: &'a Path, tools: &'a [Box<dyn Tool>]) -> Pro
         tools,
         skills: &[],
         skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-        identity_config: None,
         dispatcher_instructions: "",
         timezone: runtime_time::zones::SHANGHAI,
     }
@@ -86,7 +85,7 @@ fn empty_context<'a>(workspace_dir: &'a Path, tools: &'a [Box<dyn Tool>]) -> Pro
 
 #[test]
 fn section_names_are_stable() {
-    assert_eq!(IdentitySection.name(), "identity");
+    assert_eq!(ProjectInstructionsSection.name(), "project_instructions");
     assert_eq!(ToolsSection.name(), "tools");
     assert_eq!(ActionSection.name(), "action");
     assert_eq!(SafetySection.name(), "safety");
@@ -357,59 +356,26 @@ fn is_git_repo_detects_parent_repository() {
 }
 
 #[test]
-fn inject_workspace_file_handles_missing_empty_present_and_truncated_files() {
-    let workspace = workspace("vibewindow_prompt_inject");
-    let mut prompt = String::new();
+fn project_instructions_section_skips_missing_and_empty_agents_file() {
+    let workspace = workspace("vibewindow_prompt_missing_agents");
+    let ctx = empty_context(&workspace, &[]);
 
-    inject_workspace_file(&mut prompt, &workspace, "OPTIONAL.md", 20, true);
-    assert!(prompt.is_empty());
-
-    inject_workspace_file(&mut prompt, &workspace, "REQUIRED.md", 20, false);
-    assert!(prompt.contains("[File not found: REQUIRED.md]"));
-
-    std::fs::write(workspace.join("EMPTY.md"), "   \n").unwrap();
-    let before_empty = prompt.clone();
-    inject_workspace_file(&mut prompt, &workspace, "EMPTY.md", 20, false);
-    assert_eq!(prompt, before_empty);
-
-    std::fs::write(workspace.join("SHORT.md"), "short content").unwrap();
-    inject_workspace_file(&mut prompt, &workspace, "SHORT.md", 20, false);
-    assert!(prompt.contains("### SHORT.md"));
-    assert!(prompt.contains("short content"));
-
-    std::fs::write(workspace.join("LONG.md"), "abcdefghijklmnopqrstuvwxyz").unwrap();
-    inject_workspace_file(&mut prompt, &workspace, "LONG.md", 12, false);
-    assert!(prompt.contains("### LONG.md"));
-    assert!(prompt.contains("truncated at 12 chars"));
+    assert_eq!(ProjectInstructionsSection.build(&ctx).unwrap(), "");
+    std::fs::write(workspace.join("AGENTS.md"), "  \n").unwrap();
+    assert_eq!(ProjectInstructionsSection.build(&ctx).unwrap(), "");
 
     let _ = std::fs::remove_dir_all(workspace);
 }
 
 #[test]
-fn identity_section_includes_missing_markers_for_absent_identity_files() {
-    let workspace = workspace("vibewindow_prompt_identity_missing");
-    std::fs::write(workspace.join("AGENTS.md"), "project rules").unwrap();
-
-    let tools: Vec<Box<dyn Tool>> = Vec::new();
-    let ctx = empty_context(&workspace, &tools);
-    let rendered = IdentitySection.build(&ctx).unwrap();
-
-    assert!(rendered.contains("## Project Context"));
-    assert!(rendered.contains("project rules"));
-    assert!(rendered.contains("[File not found: SOUL.md]"));
-
-    let _ = std::fs::remove_dir_all(workspace);
-}
-
-#[test]
-fn identity_section_truncates_large_identity_files() {
-    let workspace = workspace("vibewindow_prompt_identity_large");
-    let content = "a".repeat(BOOTSTRAP_MAX_CHARS + 100);
+fn project_instructions_section_truncates_large_agents_file() {
+    let workspace = workspace("vibewindow_prompt_agents_large");
+    let content = "a".repeat(PROJECT_INSTRUCTIONS_MAX_CHARS + 100);
     std::fs::write(workspace.join("AGENTS.md"), content).unwrap();
 
     let tools: Vec<Box<dyn Tool>> = Vec::new();
     let ctx = empty_context(&workspace, &tools);
-    let rendered = IdentitySection.build(&ctx).unwrap();
+    let rendered = ProjectInstructionsSection.build(&ctx).unwrap();
 
     assert!(rendered.contains("### AGENTS.md"));
     assert!(rendered.contains("truncated at 20000 chars"));

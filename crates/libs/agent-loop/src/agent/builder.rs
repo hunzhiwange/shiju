@@ -72,7 +72,6 @@ pub struct AgentBuilder<H: super::AgentHost> {
     model_name: Option<String>,
     temperature: Option<f64>,
     workspace_dir: Option<std::path::PathBuf>,
-    identity_config: Option<agent_config::schema::IdentityConfig>,
     skills: Option<Vec<agent_skills::types::Skill>>,
     skills_prompt_mode: Option<agent_config::schema::SkillsPromptInjectionMode>,
     auto_save: Option<bool>,
@@ -112,7 +111,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
             model_name: None,
             temperature: None,
             workspace_dir: None,
-            identity_config: None,
             skills: None,
             skills_prompt_mode: None,
             auto_save: None,
@@ -181,14 +179,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
 
     pub fn workspace_dir(mut self, workspace_dir: std::path::PathBuf) -> Self {
         self.workspace_dir = Some(workspace_dir);
-        self
-    }
-
-    pub fn identity_config(
-        mut self,
-        identity_config: agent_config::schema::IdentityConfig,
-    ) -> Self {
-        self.identity_config = Some(identity_config);
         self
     }
 
@@ -306,7 +296,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
                 .unwrap_or_else(|| "anthropic/claude-sonnet-4-20250514".into()),
             temperature: self.temperature.unwrap_or(0.7),
             workspace_dir,
-            identity_config: self.identity_config.unwrap_or_default(),
             skills,
             skills_prompt_mode: self.skills_prompt_mode.unwrap_or_default(),
             auto_save: self.auto_save.unwrap_or(false),

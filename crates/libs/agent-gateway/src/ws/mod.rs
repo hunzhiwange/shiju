@@ -33,7 +33,7 @@ pub fn initial_history<S, C, H>(
     let timezone = agent_util::locale::parse_timezone(&timezone_name)?;
     let config = state.config.lock();
     let system_prompt = channel_runtime::prompt::build_system_prompt(
-        &config.workspace_dir, &state.model, &[], &[], Some(&config.identity), None, timezone,
+        &config.workspace_dir, &state.model, &[], &[], timezone,
     );
     let skill_tool_enabled = state.tools_registry_exec.iter()
         .any(|tool| tool.name().eq_ignore_ascii_case("skill"));

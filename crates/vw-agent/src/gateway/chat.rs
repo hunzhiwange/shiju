@@ -27,8 +27,6 @@ impl GatewayChatHost for Host {
             model,
             &[], // tools - 简单聊天不使用工具
             &[], // skills stay outside the system prompt
-            Some(&config_guard.identity),
-            None, // bootstrap_max_chars - 使用默认值
             timezone,
         );
         let skills = crate::app::agent::skills::load_skills_with_config(

@@ -27,7 +27,6 @@ DelegateAgentConfig {
             allowed_tools: Vec::new(),
             skill_policy: Default::default(),
             allowed_skills: Vec::new(),
-            enabled_identity_files: Vec::new(),
             options: HashMap::new(),
             permission: serde_json::Value::Null,
             max_iterations: 10,

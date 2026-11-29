@@ -8,13 +8,11 @@ use model_types::ChatMessage;
 use tool_types::{Tool, ToolResult};
 use std::time::Duration;
 use tempfile::TempDir;
-const BOOTSTRAP_MAX_CHARS: usize = 20_000;
 fn channel_system_prompt(
     workspace: &std::path::Path, model: &str, tools: &[(&str, &str)],
-    skills: &[agent_skills::Skill], identity: Option<&agent_config::runtime_schema::IdentityConfig>,
-    max: Option<usize>, timezone: runtime_time::zones::NamedTimeZone,
+    skills: &[agent_skills::Skill], timezone: runtime_time::zones::NamedTimeZone,
 ) -> String {
-    channel_support::prompt::build_system_prompt_with_mode(workspace, model, tools, skills, identity, max,
+    channel_support::prompt::build_system_prompt_with_mode(workspace, model, tools, skills,
         false, agent_config::runtime_schema::SkillsPromptInjectionMode::Full, timezone, "")
 }
 fn build_runtime_tool_visibility_prompt(tools: &[Box<dyn Tool>], excluded: &[String], native: bool) -> String {

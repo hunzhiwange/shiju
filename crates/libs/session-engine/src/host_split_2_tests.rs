@@ -1,5 +1,5 @@
 //! 纯提示词组成契约；已解析指令由端口提供，不验证真实文件读取。
-use super::{PromptHost, system_with_agent_metadata, system_with_metadata};
+use super::{PromptHost, system_with_metadata};
 
 struct Host;
 
@@ -60,24 +60,4 @@ fn agents_context_base_system_excludes_instruction_content() {
     assert!(!prompt.base_content.contains("agents instruction content"));
     assert_eq!(prompt.instruction_context().len(), 1);
     assert_eq!(prompt.instruction_context()[0].content, "agents instruction content");
-}
-
-#[test]
-fn system_prompt_keeps_project_agents_independent_from_empty_identity_whitelist() {
-    let project = tempfile::tempdir().expect("project workspace");
-    let prompt = system_with_agent_metadata::<Host>(
-        None,
-        project.path().to_str(),
-        Some("reviewer"),
-        &[],
-    );
-    let project_path = agent_util::filesystem::normalize_path(project.path().join("AGENTS.md"))
-        .to_string_lossy()
-        .into_owned();
-
-    assert!(!prompt.content.contains("agents instruction content"));
-    assert_eq!(prompt.visible_instruction_paths, vec![project_path]);
-    assert!(!prompt.base_content.contains("agents instruction content"));
-    assert_eq!(prompt.instruction_context().len(), 1);
-    assert!(prompt.instruction_context()[0].content.contains("agents instruction content"));
 }

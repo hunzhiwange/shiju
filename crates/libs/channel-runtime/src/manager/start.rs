@@ -140,15 +140,12 @@ pub async fn run_channels(
     let tool_descs = build_channel_tool_descriptions(&config, agent_tool_registered);
 
     // 构建系统提示
-    let bootstrap_max_chars = bootstrap_max_chars(&config);
     let native_tools = provider.supports_native_tools();
     let mut system_prompt = build_system_prompt_with_mode(
         &workspace,
         &model,
         &tool_descs,
         &skills,
-        Some(&config.identity),
-        bootstrap_max_chars,
         native_tools,
         config.skills.prompt_injection_mode,
         timezone,
@@ -395,12 +392,6 @@ pub fn build_channel_tool_descriptions(
     }
 
     tool_descs
-}
-
-pub fn bootstrap_max_chars(config: &Config) -> Option<usize> {
-    config_agent::effective_main_agent_config(&config.agents)
-        .compact_context
-        .then_some(6000)
 }
 
 pub fn channel_listener_backoff_secs(config: &Config) -> (u64, u64) {

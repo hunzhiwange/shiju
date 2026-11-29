@@ -73,7 +73,6 @@ fn sample_agents() -> HashMap<String, DelegateAgentConfig> {
             allowed_tools: Vec::new(),
             skill_policy: Default::default(),
             allowed_skills: Vec::new(),
-            enabled_identity_files: Vec::new(),
             options: HashMap::new(),
             permission: Value::Null,
             max_iterations: 10,
@@ -112,7 +111,6 @@ fn sample_agents() -> HashMap<String, DelegateAgentConfig> {
             allowed_tools: Vec::new(),
             skill_policy: Default::default(),
             allowed_skills: Vec::new(),
-            enabled_identity_files: Vec::new(),
             options: HashMap::new(),
             permission: Value::Null,
             max_iterations: 10,
@@ -354,7 +352,6 @@ fn agentic_config(allowed_tools: Vec<String>, max_iterations: usize) -> Delegate
         allowed_tools,
         skill_policy: Default::default(),
         allowed_skills: Vec::new(),
-        enabled_identity_files: Vec::new(),
         options: HashMap::new(),
         permission: Value::Null,
         max_iterations,
@@ -520,7 +517,6 @@ async fn invalid_provider_returns_error() {
             allowed_tools: Vec::new(),
             skill_policy: Default::default(),
             allowed_skills: Vec::new(),
-            enabled_identity_files: Vec::new(),
             options: HashMap::new(),
             permission: Value::Null,
             max_iterations: 10,
@@ -635,7 +631,6 @@ async fn delegate_context_is_prepended_to_prompt() {
             allowed_tools: Vec::new(),
             skill_policy: Default::default(),
             allowed_skills: Vec::new(),
-            enabled_identity_files: Vec::new(),
             options: HashMap::new(),
             permission: Value::Null,
             max_iterations: 10,
@@ -692,7 +687,6 @@ async fn delegate_empty_context_omits_prefix() {
             allowed_tools: Vec::new(),
             skill_policy: Default::default(),
             allowed_skills: Vec::new(),
-            enabled_identity_files: Vec::new(),
             options: HashMap::new(),
             permission: Value::Null,
             max_iterations: 10,
@@ -726,32 +720,8 @@ fn delegate_depth_construction() {
 }
 
 #[test]
-fn delegate_merges_workspace_identity_context_with_agent_prompt() {
+fn delegate_merges_skill_and_agent_sections_in_order() {
     let tool = DelegateTool::new(sample_agents(), None, test_security())
-        .with_workspace_identity_context("## Project Context\n\nAGENTS".to_string());
-
-    let merged =
-        tool.merged_system_prompt("researcher", Some("You are a research assistant.")).unwrap();
-
-    assert!(merged.contains("## Project Context"));
-    assert!(merged.contains("AGENTS"));
-    assert!(merged.contains("You are a research assistant."));
-}
-
-#[test]
-fn delegate_uses_workspace_identity_context_without_agent_prompt() {
-    let tool = DelegateTool::new(sample_agents(), None, test_security())
-        .with_workspace_identity_context("## Project Context\n\nIDENTITY".to_string());
-
-    let merged = tool.merged_system_prompt("researcher", None).unwrap();
-
-    assert_eq!(merged, "## Project Context\n\nIDENTITY");
-}
-
-#[test]
-fn delegate_merges_workspace_skill_and_agent_sections_in_order() {
-    let tool = DelegateTool::new(sample_agents(), None, test_security())
-        .with_workspace_identity_context("workspace identity".to_string())
         .with_skill_contexts(HashMap::from([(
             "researcher".to_string(),
             "skill instructions".to_string(),
@@ -759,7 +729,7 @@ fn delegate_merges_workspace_skill_and_agent_sections_in_order() {
 
     assert_eq!(
         tool.merged_system_prompt("researcher", Some("  agent prompt  ")).as_deref(),
-        Some("workspace identity\n\nskill instructions\n\nagent prompt")
+        Some("skill instructions\n\nagent prompt")
     );
 }
 

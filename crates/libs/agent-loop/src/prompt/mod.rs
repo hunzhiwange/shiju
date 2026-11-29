@@ -22,7 +22,7 @@
 //! | `ActionSection` | 行为指导（原生工具/分发器模式） |
 //! | `SafetySection` | 安全约束与最佳实践 |
 //! | `WorkspaceSection` | 工作区目录结构与 Git 状态 |
-//! | `IdentitySection` | 项目身份文件 |
+//! | `ProjectInstructionsSection` | 项目 AGENTS.md |
 //! | `DateTimeSection` | 当前日期时间 |
 //! | `RuntimeSection` | 运行时环境信息（主机、操作系统、模型） |
 //! | `ChannelMediaSection` | 通道媒体标记说明 |
@@ -39,7 +39,6 @@
 //!     tools: &tools,
 //!     skills: &skills,
 //!     skills_prompt_mode: SkillsPromptInjectionMode::Full,
-//!     identity_config: None,
 //!     dispatcher_instructions: "",
 //!     timezone: runtime_time::zones::SHANGHAI,
 //! };
@@ -57,7 +56,6 @@ pub const PROMPT_REVIEWER: &str = include_str!("reviewer.txt");
 #[cfg(test)]
 mod mod_tests;
 
-use agent_config::schema::IdentityConfig;
 use agent_skills::types::Skill;
 use tool_types::Tool;
 use anyhow::Result;
@@ -68,28 +66,12 @@ use std::path::Path;
 /// 单个工作区文件注入时的最大字符数限制
 ///
 /// 超过此限制的文件内容将被截断，并添加提示信息引导代理使用 `read` 工具获取完整内容。
-const BOOTSTRAP_MAX_CHARS: usize = 20_000;
-
-/// 工作区身份文件列表
-///
-/// 这些文件定义了代理的身份、行为规范和上下文信息。
-/// 系统会按顺序尝试加载这些文件并注入到系统提示词中。
-///
-/// # 文件用途说明
-///
-/// - `AGENTS.md` - 代理工程协议与编码规范
-/// - `SOUL.md` - 代理核心价值观与行为准则
-/// - `TOOLS.md` - 工具使用指南与最佳实践
-/// - `IDENTITY.md` - 项目身份与角色定义
-/// - `USER.md` - 用户偏好与定制化配置
-/// - `MEMORY.md` - 长期记忆与知识存储
-pub const WORKSPACE_IDENTITY_FILES: [&str; 6] =
-    ["AGENTS.md", "SOUL.md", "TOOLS.md", "IDENTITY.md", "USER.md", "MEMORY.md"];
+const PROJECT_INSTRUCTIONS_MAX_CHARS: usize = 20_000;
 
 /// 提示词构建上下文
 ///
 /// 包含构建系统提示词所需的所有信息，包括工作区路径、模型名称、
-/// 可用工具、技能列表、身份配置等。
+/// 可用工具和技能列表等。
 ///
 /// # 字段说明
 ///
@@ -98,7 +80,6 @@ pub const WORKSPACE_IDENTITY_FILES: [&str; 6] =
 /// - `tools` - 可用工具列表，将注入到工具部分
 /// - `skills` - 可用技能列表，根据注入模式渲染
 /// - `skills_prompt_mode` - 技能注入模式（完整/摘要/禁用）
-/// - `identity_config` - 可选的身份配置
 /// - `dispatcher_instructions` - 分发器指令（非空时切换行为模式）
 pub struct PromptContext<'a> {
     /// 当前工作区目录路径
@@ -111,8 +92,6 @@ pub struct PromptContext<'a> {
     pub skills: &'a [Skill],
     /// 技能注入模式
     pub skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode,
-    /// 可选的身份配置
-    pub identity_config: Option<&'a IdentityConfig>,
     /// 分发器指令（非空时启用分发器模式）
     pub dispatcher_instructions: &'a str,
     /// 已验证的聊天 IANA 时区
@@ -186,7 +165,7 @@ pub trait PromptSection: Send + Sync {
 /// 2. `ActionSection` - 行为指导
 /// 3. `SafetySection` - 安全规则
 /// 4. `WorkspaceSection` - 工作区信息
-/// 5. `IdentitySection` - 身份文件
+/// 5. `ProjectInstructionsSection` - 项目 AGENTS.md
 /// 6. `DateTimeSection` - 日期时间
 /// 7. `RuntimeSection` - 运行时信息
 /// 8. `ChannelMediaSection` - 通道媒体标记说明
@@ -219,7 +198,7 @@ impl SystemPromptBuilder {
                 Box::new(ActionSection),
                 Box::new(SafetySection),
                 Box::new(WorkspaceSection),
-                Box::new(IdentitySection),
+                Box::new(ProjectInstructionsSection),
                 Box::new(DateTimeSection),
                 Box::new(RuntimeSection),
                 Box::new(ChannelMediaSection),
@@ -286,10 +265,8 @@ impl SystemPromptBuilder {
     }
 }
 
-/// 身份片段 - 项目上下文与身份定义
-///
-/// 加载并渲染工作区身份文件。
-pub struct IdentitySection;
+/// 加载当前项目的 AGENTS.md。
+pub struct ProjectInstructionsSection;
 
 /// 工具片段 - 可用工具列表与参数定义
 ///
@@ -331,25 +308,28 @@ pub struct DateTimeSection;
 /// 说明来自各通道的媒体消息格式。
 pub struct ChannelMediaSection;
 
-impl PromptSection for IdentitySection {
+impl PromptSection for ProjectInstructionsSection {
     fn name(&self) -> &str {
-        "identity"
+        "project_instructions"
     }
 
     fn build(&self, ctx: &PromptContext<'_>) -> Result<String> {
-        let mut prompt = String::from("## Project Context\n\n");
-        let _ = ctx.identity_config;
-
-        prompt.push_str(
-            "The following workspace files define your identity, behavior, and context. \
-             You MUST follow these instructions at all times.\n\n",
-        );
-
-        for file in WORKSPACE_IDENTITY_FILES {
-            inject_workspace_file(&mut prompt, ctx.workspace_dir, file, BOOTSTRAP_MAX_CHARS, false);
+        let Ok(content) = std::fs::read_to_string(ctx.workspace_dir.join("AGENTS.md")) else {
+            return Ok(String::new());
+        };
+        let content = content.trim();
+        if content.is_empty() {
+            return Ok(String::new());
         }
 
-        Ok(prompt)
+        let truncated = agent_util::truncate_with_ellipsis(content, PROJECT_INSTRUCTIONS_MAX_CHARS);
+        if truncated.len() < content.len() {
+            return Ok(format!(
+                "### AGENTS.md\n\n{truncated}\n\n[... truncated at {PROJECT_INSTRUCTIONS_MAX_CHARS} chars — use `read` for full file]\n\n"
+            ));
+        }
+
+        Ok(format!("### AGENTS.md\n\n{content}\n\n"))
     }
 }
 
@@ -590,80 +570,6 @@ impl PromptSection for ChannelMediaSection {
             .into())
     }
 }
-
-/// 将单个工作区文件注入到提示词中
-///
-/// 读取指定文件内容并格式化追加到提示词字符串中。
-/// 支持内容截断和缺失文件标记。
-///
-/// # 参数
-///
-/// - `prompt` - 目标提示词字符串（可变引用）
-/// - `workspace_dir` - 工作区根目录
-/// - `filename` - 要注入的文件名
-/// - `max_chars` - 最大字符数限制，超出时截断
-/// - `optional` - 是否为可选文件（可选文件缺失时不显示标记）
-///
-/// # 处理逻辑
-///
-/// 1. 尝试读取文件内容
-/// 2. 空文件：直接跳过
-/// 3. 超长文件：截断并添加提示信息
-/// 4. 文件缺失：
-///    - 可选文件：静默跳过
-///    - 必需文件：添加 `[File not found: ...]` 标记
-fn inject_workspace_file(
-    prompt: &mut String,
-    workspace_dir: &std::path::Path,
-    filename: &str,
-    max_chars: usize,
-    optional: bool,
-) {
-    use std::fmt::Write;
-
-    let path = workspace_dir.join(filename);
-
-    match std::fs::read_to_string(&path) {
-        Ok(content) => {
-            let trimmed = content.trim();
-
-            // 跳过空文件
-            if trimmed.is_empty() {
-                return;
-            }
-
-            // 添加文件标题
-            let _ = writeln!(prompt, "### {filename}\n");
-
-            // 超长内容截断处理
-            let truncated = if trimmed.len() > max_chars {
-                agent_util::truncate_with_ellipsis(trimmed, max_chars)
-            } else {
-                trimmed.to_string()
-            };
-
-            // 如果发生了截断，添加提示信息
-            if truncated.len() < trimmed.len() {
-                prompt.push_str(&truncated);
-                let _ = writeln!(
-                    prompt,
-                    "\n\n[... truncated at {max_chars} chars — use `read` for full file]\n"
-                );
-            } else {
-                // 未截断，直接添加原文
-                prompt.push_str(trimmed);
-                prompt.push_str("\n\n");
-            }
-        }
-        Err(_) => {
-            // 必需文件缺失时添加标记（与 OpenClaw 行为一致）
-            if !optional {
-                let _ = writeln!(prompt, "### {filename}\n\n[File not found: {filename}]\n");
-            }
-        }
-    }
-}
-
 
 #[cfg(test)]
 #[path = "tests.rs"]

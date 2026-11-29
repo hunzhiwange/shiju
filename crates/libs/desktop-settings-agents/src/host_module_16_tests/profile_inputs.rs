@@ -28,31 +28,26 @@ pub(super) fn basic<'a>(
         providers,
     )
 }
-pub(super) fn identity<'a>(
-    app: &'a ProfileFixture,
-    draft: &'a DelegateAgentSettingsEntry,
-) -> Element<'a, Event> {
-    let state = &app.agents_settings;
-    crate::identity::view(
-        crate::identity::Input {
-            help: super::selectable_help,
-            locale: app.desktop_locale,
-            theme: &app.app_theme,
-            active_prompt_tab: &state.active_prompt_tab,
-            workspace_identity_files: &state.workspace_identity_files,
-            workspace_identity_root_path: state.workspace_identity_root_path.as_deref(),
-            selected_agent: &state.selected_agent,
-            workspace_metadata: None,
-        },
-        draft,
-    )
-}
 pub(super) fn defaults<'a>(
     app: &'a ProfileFixture,
     draft: &'a DelegateAgentSettingsEntry,
 ) -> Element<'a, Event> {
     crate::defaults::view(defaults_input(app, draft), draft)
 }
+pub(super) fn identity<'a>(
+    app: &'a ProfileFixture,
+    draft: &'a DelegateAgentSettingsEntry,
+) -> Element<'a, Event> {
+    crate::identity::view(
+        crate::identity::Input {
+            help: super::selectable_help,
+            locale: app.desktop_locale,
+            theme: &app.app_theme,
+        },
+        draft,
+    )
+}
+
 pub(super) fn tools<'a>(
     app: &'a ProfileFixture,
     draft: &'a DelegateAgentSettingsEntry,

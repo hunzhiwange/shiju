@@ -10,7 +10,6 @@ mod basic_profile_ui_refresh_15_tests;
 mod catalog_tests;
 pub(crate) mod defaults;
 pub(super) mod domain;
-mod identity;
 mod profile_modal;
 mod shared;
 
@@ -43,7 +42,7 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
             "新增智能体",
             "模型",
             "工具",
-            "身份",
+            "系统提示词",
             "提供商",
             "API 密钥",
             "最大深度",

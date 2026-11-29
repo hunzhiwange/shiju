@@ -86,7 +86,6 @@ fn check_workspace_reports_file_path_as_not_writable_workspace() {
 #[test]
 fn check_workspace_reports_writable_directory_disk_and_optional_docs() {
     let temp = tempfile::tempdir().expect("tempdir");
-    std::fs::write(temp.path().join("SOUL.md"), "soul").expect("write soul");
     std::fs::write(temp.path().join("AGENTS.md"), "agents").expect("write agents");
     let config = config_for_workspace(temp.path().to_path_buf());
     let mut items = Vec::<DiagItem>::new();
@@ -105,9 +104,6 @@ fn check_workspace_reports_writable_directory_disk_and_optional_docs() {
         item.severity == Severity::Ok && item.message == "disk space: 100 MB available"
     }));
     assert!(
-        items.iter().any(|item| item.severity == Severity::Ok && item.message == "SOUL.md present")
-    );
-    assert!(
         items
             .iter()
             .any(|item| { item.severity == Severity::Ok && item.message == "AGENTS.md present" })
@@ -125,9 +121,6 @@ fn check_workspace_warns_for_optional_docs_missing_from_writable_directory() {
 
     check_workspace_with_disk_probe(&config, &mut items, |_| None);
 
-    assert!(items.iter().any(|item| {
-        item.severity == Severity::Warn && item.message == "SOUL.md not found (optional)"
-    }));
     assert!(items.iter().any(|item| {
         item.severity == Severity::Warn && item.message == "AGENTS.md not found (optional)"
     }));

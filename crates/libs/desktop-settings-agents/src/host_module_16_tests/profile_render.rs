@@ -14,7 +14,6 @@ pub(super) fn overlay<'a>(app: &'a ProfileFixture, base: Element<'a, Event>) -> 
         inspect: app.mcp_settings.inspect.as_ref(),
         inspect_loading: app.mcp_settings.inspect_loading,
         inspect_error: app.mcp_settings.inspect_error.as_ref(),
-        workspace_metadata: None,
         project_options: crate::agents_view::agent_project_options(
             app.project_path.as_deref(),
             &app.recent_projects,
@@ -118,7 +117,7 @@ async fn agent_config_cleanup_five_tabs_render_in_both_themes() {
             let mut labels = Labels::default();
             element.as_widget_mut().operate(&mut tree, Layout::new(&node), &renderer, &mut labels);
             assert!(!labels.0.iter().any(|text| text == "资料与默认参数" || text == "规则"));
-            for label in ["基础参数", "身份", "工具", "技能", "MCP", "取消", "保存配置"]
+            for label in ["基础参数", "系统提示词", "工具", "技能", "MCP", "取消", "保存配置"]
             {
                 assert!(labels.0.iter().any(|text| text == label), "missing {label} on {tab}");
             }
@@ -134,9 +133,9 @@ async fn agent_config_cleanup_five_tabs_render_in_both_themes() {
                 assert_eq!(count("名称"), 1);
                 assert_eq!(count("描述"), 1);
                 assert_eq!(count("模型"), 1);
-                assert_eq!(count("系统提示词"), 0);
+                assert_eq!(count("系统提示词"), 1);
             } else if tab == crate::state::AGENT_DETAIL_IDENTITY_TAB {
-                assert_eq!(count("系统提示词"), 2); // tab and field label
+                assert_eq!(count("提示词内容"), 1);
                 assert_eq!(labels.1, 1); // a single editable system prompt
                 assert_eq!(count("描述"), 0);
             }
@@ -369,7 +368,7 @@ async fn agent_runtime_visibility_actual_modal_renders_native_and_acp_in_both_th
                     &mut labels,
                 );
                 let has = |label: &str| labels.0.iter().any(|s| s == label);
-                for label in ["基础参数", "身份", "技能", "MCP", "保存配置"] {
+                for label in ["基础参数", "系统提示词", "技能", "MCP", "保存配置"] {
                     assert!(has(label), "{backend}/{tab}: {label}");
                 }
                 assert_eq!(has("工具"), backend == "native");

@@ -14,8 +14,6 @@ pub(super) fn channel_runtime(state: &AppState) -> anyhow::Result<Arc<ChannelRun
                 model,
                 &[],
                 &skills,
-                Some(&config.identity),
-                None,
                 native_tools,
                 config.skills.prompt_injection_mode,
                 timezone,

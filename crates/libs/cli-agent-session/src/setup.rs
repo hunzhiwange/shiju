@@ -201,10 +201,6 @@ pub(super) fn build_tool_descriptions(
     tool_descs
 }
 
-pub(super) fn compact_context_max_chars(compact_context: bool) -> Option<usize> {
-    if compact_context { Some(6000) } else { None }
-}
-
 pub(super) fn setup_channel_name(interactive: bool) -> &'static str {
     if interactive { "cli" } else { "daemon" }
 }
@@ -407,12 +403,6 @@ pub(crate) fn setup_cli(
     let tool_descs =
         build_tool_descriptions(config.browser.enabled, has_agent_tool, has_session_tool);
 
-    // 确定上下文压缩设置
-    // 启用时会限制初始上下文大小以优化性能
-    let bootstrap_max_chars = compact_context_max_chars(
-        config_agent::effective_main_agent_config(&config.agents).compact_context,
-    );
-
     // 检查 Provider 是否支持原生工具调用
     let native_tools = provider.supports_native_tools();
     let timezone = vw_agent::util::locale::parse_timezone(&config.app_ui.system_settings.timezone)?;
@@ -423,8 +413,6 @@ pub(crate) fn setup_cli(
         &model_name,
         &tool_descs,
         &skills,
-        Some(&config.identity),
-        bootstrap_max_chars,
         native_tools,
         config.skills.prompt_injection_mode,
         timezone,

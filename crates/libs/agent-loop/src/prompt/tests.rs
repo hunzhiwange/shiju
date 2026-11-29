@@ -10,7 +10,7 @@
 //!
 //! # 测试覆盖范围
 //!
-//! - `IdentitySection`：身份文件的注入逻辑
+//! - `ProjectInstructionsSection`：项目指令的注入逻辑
 //! - `SystemPromptBuilder`：完整提示词的构建与组装
 //! - `SkillsSection`：技能信息在完整模式和精简模式下的渲染
 //! - `DateTimeSection`：当前时间戳和时区信息的格式化
@@ -118,9 +118,9 @@ mod cases {
     /// # 预期结果
     ///
     /// - 提示词中包含 "AGENT_FILE_LOADED"（来自 `AGENTS.md`）
-    /// - 提示词中包含 "SOUL_FILE_LOADED"（来自 `SOUL.md`）
+    /// - 提示词中不包含 "SOUL_FILE_LOADED"（来自 `SOUL.md`）
     #[test]
-    fn identity_section_includes_workspace_identity_files() {
+    fn project_instructions_only_includes_agents_file() {
         // 创建唯一的临时工作空间目录，避免测试间冲突
         let workspace =
             std::env::temp_dir().join(format!("vibewindow_prompt_test_{}", uuid::Uuid::new_v4()));
@@ -143,13 +143,12 @@ mod cases {
             tools: &tools,
             skills: &[],
             skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-            identity_config: None,
             dispatcher_instructions: "",
             timezone: runtime_time::zones::SHANGHAI,
         };
 
         // 执行身份段构建
-        let section = IdentitySection;
+        let section = ProjectInstructionsSection;
         let output = section.build(&ctx).unwrap();
 
         // 验证新的工作区身份文件内容被正确注入
@@ -158,8 +157,8 @@ mod cases {
             "AGENTS.md content should be present in prompt"
         );
         assert!(
-            output.contains("SOUL_FILE_LOADED"),
-            "SOUL.md content should be present in prompt"
+            !output.contains("SOUL_FILE_LOADED"),
+            "SOUL.md content should be absent from prompt"
         );
 
         // 清理临时工作空间
@@ -194,7 +193,6 @@ mod cases {
             tools: &tools,
             skills: &[],
             skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-            identity_config: None,
             dispatcher_instructions: "instr",
             timezone: runtime_time::zones::SHANGHAI,
         };
@@ -256,7 +254,6 @@ mod cases {
             tools: &tools,
             skills: &skills,
             skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-            identity_config: None,
             dispatcher_instructions: "",
             timezone: runtime_time::zones::SHANGHAI,
         };
@@ -315,7 +312,6 @@ mod cases {
             tools: &tools,
             skills: &skills,
             skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Compact,
-            identity_config: None,
             dispatcher_instructions: "",
             timezone: runtime_time::zones::SHANGHAI,
         };
@@ -353,7 +349,6 @@ mod cases {
             tools: &tools,
             skills: &[],
             skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-            identity_config: None,
             dispatcher_instructions: "instr",
             timezone: runtime_time::zones::SHANGHAI,
         };
@@ -384,7 +379,6 @@ mod cases {
             tools: &tools,
             skills: &[],
             skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-            identity_config: None,
             dispatcher_instructions: "",
             timezone: runtime_time::zones::NEW_YORK,
         };
@@ -452,7 +446,6 @@ mod cases {
             tools: &tools,
             skills: &skills,
             skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-            identity_config: None,
             dispatcher_instructions: "",
             timezone: runtime_time::zones::SHANGHAI,
         };

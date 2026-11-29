@@ -88,7 +88,6 @@ fn agentic_config() -> DelegateAgentConfig {
         allowed_tools: Vec::new(),
         skill_policy: Default::default(),
         allowed_skills: Vec::new(),
-        enabled_identity_files: Vec::new(),
         options: HashMap::new(),
         permission: Value::Null,
         max_iterations: 2,

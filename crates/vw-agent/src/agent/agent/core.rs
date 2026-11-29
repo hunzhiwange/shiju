@@ -110,7 +110,6 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
             .classification_config(config.query_classification.clone())
             .available_hints(available_hints)
             .route_model_by_hint(route_model_by_hint)
-            .identity_config(config.identity.clone())
             .skills(crate::app::agent::skills::load_skills_with_config(
                 &config.workspace_dir,
                 config,

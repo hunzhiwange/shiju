@@ -86,13 +86,6 @@ fn instruction_system<H: PromptHost>(root: Option<&str>) -> Vec<session_instruct
     }
 }
 
-fn agent_workspace_identity(
-    agent_key: Option<&str>,
-    enabled_identity_files: &[String],
-) -> Vec<session_instructions::Resolved> {
-    session_instructions::agent_workspace_identity(agent_key, enabled_identity_files)
-}
-
 /// 获取最大步骤约束文本
 ///
 /// 返回用于限制代理执行步骤数的约束文本。
@@ -214,29 +207,19 @@ impl SystemPrompt {
 
 /// 构建系统提示词，并单独保留所选项目的协议文件路径供界面展示。
 pub fn system_with_metadata<H: PromptHost>(model: Option<&str>, root: Option<&str>) -> SystemPrompt {
-    system_with_agent_metadata::<H>(model, root, None, &[])
-}
-
-/// 构建系统提示词，并加载当前委托代理工作区的身份文件。
-pub fn system_with_agent_metadata<H: PromptHost>(
-    model: Option<&str>,
-    root: Option<&str>,
-    agent_key: Option<&str>,
-    enabled_identity_files: &[String],
-) -> SystemPrompt {
     let mut parts = Vec::<String>::new();
 
     // 添加环境配置信息
     parts.extend(environment::<H>(model, root));
 
     // 添加系统指令
-    let mut instruction_context = instruction_system::<H>(root);
+    let instruction_context = instruction_system::<H>(root);
     let normalized_root = root
         .map(str::trim)
         .filter(|root| !root.is_empty())
         .map(std::path::PathBuf::from)
         .map(agent_util::filesystem::normalize_path);
-    let mut visible_instruction_paths = instruction_context
+    let visible_instruction_paths = instruction_context
         .iter()
         .filter(|resolved| {
             normalized_root
@@ -245,14 +228,6 @@ pub fn system_with_agent_metadata<H: PromptHost>(
         })
         .map(|resolved| resolved.filepath.clone())
         .collect::<Vec<_>>();
-    for agent_identity in agent_workspace_identity(agent_key, enabled_identity_files) {
-        if instruction_context.iter().any(|resolved| resolved.filepath == agent_identity.filepath) {
-            continue;
-        }
-        visible_instruction_paths.push(agent_identity.filepath.clone());
-        instruction_context.push(agent_identity);
-    }
-
     let base_content = join_non_empty_parts(parts);
     SystemPrompt {
         recursive_policy: H::recursive_policy(),

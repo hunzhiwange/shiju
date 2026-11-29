@@ -126,9 +126,6 @@ pub struct AgentDefinitionConfig {
     /// 委托代理提示词中注入的默认技能选择。
     #[serde(default, alias = "skills")]
     pub allowed_skills: Vec<String>,
-    /// 允许加载到提示词中的工作区身份文件白名单。
-    #[serde(default)]
-    pub enabled_identity_files: Vec<String>,
     /// 额外模型选项。
     #[serde(default)]
     pub options: HashMap<String, Value>,
@@ -210,7 +207,6 @@ impl Default for AgentDefinitionConfig {
             allowed_tools: Vec::new(),
             skill_policy: DelegateCapabilityPolicy::default(),
             allowed_skills: Vec::new(),
-            enabled_identity_files: Vec::new(),
             options: HashMap::new(),
             permission: Value::Null,
             max_iterations: default_max_iterations(),
@@ -249,7 +245,6 @@ impl std::fmt::Debug for AgentDefinitionConfig {
             .field("allowed_tools", &self.allowed_tools)
             .field("skill_policy", &self.skill_policy)
             .field("allowed_skills", &self.allowed_skills)
-            .field("enabled_identity_files", &self.enabled_identity_files)
             .field("options", &self.options)
             .field("permission", &self.permission)
             .field("max_iterations", &self.max_iterations)
@@ -703,7 +698,6 @@ pub fn merged_agent_configs(
                 builtin.allowed_skills.clone_from(&value.allowed_skills);
             }
             builtin.skill_policy = value.skill_policy;
-            builtin.enabled_identity_files = value.enabled_identity_files.clone();
             builtin.options = value.options.clone();
             builtin.compact_context = value.compact_context;
             builtin.max_history_messages = value.max_history_messages;

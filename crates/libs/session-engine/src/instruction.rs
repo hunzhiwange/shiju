@@ -10,7 +10,7 @@ use agent_security::SecurityPolicy;
 use crate::message;
 use agent_util::filesystem;
 use agent_log as log;
-pub use session_instructions::{Resolved, InstructionSource, State, agent_workspace_root, agent_workspace_identity, find};
+pub use session_instructions::{Resolved, InstructionSource, State, find};
 use session_instructions::{normalize_str, resolved_file};
 use serde_json::{Map, Value};
 use std::collections::HashSet;

@@ -40,8 +40,6 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                 app.state.entries.iter().find(|entry| entry.key == key).cloned();
             if let Some(draft) = app.state.profile_modal.as_mut() {
                 draft.description_editor = text_editor::Content::with_text(&draft.description);
-                app.state.active_prompt_tab = AGENT_PROMPT_SYSTEM_TAB.to_string();
-                app.state.workspace_identity_root_path = None;
                 app.state.selected_agent = key;
                 app.state.active_detail_tab =
                     crate::state::AGENT_DETAIL_BASIC_TAB.to_string();

@@ -1,8 +1,8 @@
 //! 宿主组合状态与领域条目的接线检查；纯领域断言随实现迁移。
 use super::AgentsSettingsState;
 use crate::state::{
-    AGENT_DETAIL_BASIC_TAB, AGENT_PROMPT_SYSTEM_TAB, AGENT_TOOLS_OPTIONAL_TAB, AgentConfigTab,
-    AgentSettingsEntryKind, MAIN_AGENT_KEY, WORKSPACE_IDENTITY_FILES,
+    AGENT_DETAIL_BASIC_TAB, AGENT_TOOLS_OPTIONAL_TAB, AgentConfigTab,
+    AgentSettingsEntryKind, MAIN_AGENT_KEY,
 };
 use config_agent::builtin_agent_keys;
 
@@ -37,10 +37,8 @@ fn agents_settings_default_waits_for_config_before_allowing_save() {
     assert_eq!(config_tabs.len(), 9);
     assert_eq!(state.active_detail_tab, AGENT_DETAIL_BASIC_TAB);
     assert_eq!(state.active_tools_list_tab, AGENT_TOOLS_OPTIONAL_TAB);
-    assert_eq!(state.active_prompt_tab, AGENT_PROMPT_SYSTEM_TAB);
     assert!(state.new_agent_key_input.is_empty());
     assert!(state.available_tools.is_empty());
-    assert!(state.workspace_identity_root_path.is_none());
     assert!(state.save_error.is_none());
     assert!(!state.save_in_flight);
     assert!(!state.dirty);
@@ -62,16 +60,5 @@ fn agents_settings_default_waits_for_config_before_allowing_save() {
         let enabled_by_default = matches!(entry.key.as_str(), "task-plan-master" | "shiju-native");
         assert_eq!(entry.enabled, enabled_by_default);
         assert_eq!(entry.can_start_session(), enabled_by_default);
-    }
-
-    assert_eq!(state.workspace_identity_files.len(), WORKSPACE_IDENTITY_FILES.len());
-    for (file, (expected_name, expected_label)) in
-        state.workspace_identity_files.iter().zip(WORKSPACE_IDENTITY_FILES)
-    {
-        assert_eq!(file.file_name, expected_name);
-        assert_eq!(file.label, expected_label);
-        assert_eq!(file.editor.text(), "");
-        assert!(file.size_bytes.is_none());
-        assert!(file.modified_at_ms.is_none());
     }
 }

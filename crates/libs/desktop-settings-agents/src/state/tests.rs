@@ -61,7 +61,6 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
         agentic: true,
         allowed_tools: vec!["read".to_string()],
         allowed_skills: vec!["skill-a".to_string()],
-        enabled_identity_files: vec!["SOUL.md".to_string(), "MEMORY.md".to_string()],
         ..Default::default()
     };
 
@@ -82,7 +81,6 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
     assert!(entry.agentic);
     assert_eq!(entry.allowed_tools, vec!["read"]);
     assert_eq!(entry.allowed_skills, vec!["skill-a"]);
-    assert_eq!(entry.enabled_identity_files, vec!["SOUL.md", "MEMORY.md"]);
     assert!(!entry.compact_context);
     assert_eq!(entry.max_history_messages, 100);
     assert!(!entry.parallel_tools);

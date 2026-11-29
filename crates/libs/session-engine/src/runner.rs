@@ -242,12 +242,9 @@ pub fn run<H: RunnerHost>(
     }
 
     let turn_policy = ChatTurnPolicy::from_config(&config, agent_key.as_deref());
-    let enabled_identity_files = enabled_identity_files_for_agent(&config, agent_key.as_deref());
     let mut base_system = H::system_prompt(
         selected_model.step_event_model(),
         req.root.as_deref(),
-        agent_key.as_deref(),
-        &enabled_identity_files,
     );
     let agents_referenced_skills = tool_services::skill::explicitly_referenced_skill_names(
         &session_protocol.skills,

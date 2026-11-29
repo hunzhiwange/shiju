@@ -35,7 +35,6 @@ fn entry(key: &str, kind: AgentSettingsEntryKind) -> DelegateAgentSettingsEntry 
         allowed_tools: Vec::new(),
         skill_policy: config_agent::DelegateCapabilityPolicy::default(),
         allowed_skills: Vec::new(),
-        enabled_identity_files: Vec::new(),
         max_iterations: 50_000,
     }
 }

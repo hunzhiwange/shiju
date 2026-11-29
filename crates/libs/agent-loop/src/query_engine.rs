@@ -247,7 +247,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             H::load_skills_with_config(&config.workspace_dir, &config);
         let tool_descs = build_tool_descriptions(&config);
         let main_agent = config_agent::effective_main_agent_config(&config.agents);
-        let bootstrap_max_chars = main_agent.compact_context.then_some(6000);
         let native_tools = provider.supports_native_tools();
 
         let mut system_prompt = channel_support::prompt::build_system_prompt_with_mode(
@@ -255,8 +254,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             &model_name,
             &tool_descs,
             &skills,
-            Some(&config.identity),
-            bootstrap_max_chars,
             native_tools,
             config.skills.prompt_injection_mode,
             timezone,

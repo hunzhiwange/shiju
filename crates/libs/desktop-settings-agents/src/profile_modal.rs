@@ -61,7 +61,7 @@ fn profile_form<'a>(
     let tabs = settings_tab_row(
         [
             Some(detail_tab(label("基础参数"), crate::state::AGENT_DETAIL_BASIC_TAB)),
-            Some(detail_tab(label("身份"), crate::state::AGENT_DETAIL_IDENTITY_TAB)),
+            Some(detail_tab(label("系统提示词"), crate::state::AGENT_DETAIL_IDENTITY_TAB)),
             native.then(|| detail_tab(label("工具"), crate::state::AGENT_DETAIL_TOOLS_TAB)),
             Some(detail_tab(label("技能"), crate::state::AGENT_DETAIL_SKILLS_TAB)),
             Some(detail_tab("MCP", crate::state::AGENT_DETAIL_MCP_TAB)),
@@ -83,7 +83,7 @@ fn profile_form<'a>(
     let header = column![
         header(&input, label("智能体配置")),
         tabs,
-        text(label("身份文件正文即时保存；其余配置点击保存后生效。"))
+        text(label("修改后点击保存配置。"))
             .size(12)
             .style(settings_muted_text_style),
     ]
@@ -130,7 +130,7 @@ fn action(label: &'static str, value: Option<AgentsMessage>) -> Element<'static,
 }
 
 pub const AGENT_CONFIGURATION_HELP: &str =
-    "全局管理内建与自定义智能体的模型、身份文件、工具、技能和运行参数。";
+    "全局管理内建与自定义智能体的模型、系统提示词、工具、技能和运行参数。";
 pub struct Input<'a> { pub help: crate::help::Renderer, pub locale: config_ui::DesktopLocale, pub theme: &'a iced::Theme, pub config_ready: bool, pub profile_entering_key: bool, pub new_agent_key_input: &'a str, pub draft: Option<&'a DelegateAgentSettingsEntry>, pub profile_saving: bool, pub active_detail_tab: &'a str }
 
 /// Borrowed page context for the profile and its resource catalogs.
@@ -145,7 +145,6 @@ pub struct PageInput<'a> {
     pub inspect: Option<&'a vw_api_mcp_inspect::McpInspectResponse>,
     pub inspect_loading: bool,
     pub inspect_error: Option<&'a String>,
-    pub workspace_metadata: Option<String>,
     pub project_options: Vec<String>,
 }
 pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
@@ -170,11 +169,6 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
                     help: input.help,
                     locale: input.locale,
                     theme: input.theme,
-                    active_prompt_tab: &state.active_prompt_tab,
-                    workspace_identity_files: &state.workspace_identity_files,
-                    workspace_identity_root_path: state.workspace_identity_root_path.as_deref(),
-                    selected_agent: &state.selected_agent,
-                    workspace_metadata: input.workspace_metadata,
                 },
                 entry,
             ),

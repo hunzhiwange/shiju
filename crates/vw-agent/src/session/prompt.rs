@@ -8,7 +8,6 @@ impl session_engine::prompt::PromptHost for Host {
     fn recursive_policy() -> &'static str { crate::agent::prompt::multi_agent::recursive_orchestration_policy() }
 }
 pub fn system_with_metadata(model: Option<&str>, root: Option<&str>) -> SystemPrompt { session_engine::prompt::system_with_metadata::<Host>(model, root) }
-pub fn system_with_agent_metadata(model: Option<&str>, root: Option<&str>, agent_key: Option<&str>, enabled_identity_files: &[String]) -> SystemPrompt { session_engine::prompt::system_with_agent_metadata::<Host>(model, root, agent_key, enabled_identity_files) }
 pub fn system(model: Option<&str>, root: Option<&str>) -> String { session_engine::prompt::system::<Host>(model, root) }
 #[cfg(test)]
 fn environment(model: Option<&str>, root: Option<&str>) -> Vec<String> { vec![block_on(super::system::environment_from_ref(model, root))] }

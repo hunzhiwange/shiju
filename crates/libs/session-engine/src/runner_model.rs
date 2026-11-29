@@ -124,18 +124,6 @@ pub fn resolve_request_model<H: RunnerHost>(
     ))
 }
 
-pub fn enabled_identity_files_for_agent(
-    config: &agent_config::runtime_schema::Config,
-    agent_key: Option<&str>,
-) -> Vec<String> {
-    let agent_key = agent_key.map(str::trim).filter(|key| !key.is_empty()).unwrap_or("main");
-    config
-        .agents
-        .get(agent_key)
-        .map(|agent| agent.enabled_identity_files.clone())
-        .unwrap_or_default()
-}
-
 pub fn ensure_persistent_request_message_id<H: RunnerHost>(
     req: &mut Request<H>,
 ) -> Result<(), String> {

@@ -60,7 +60,6 @@ pub(super) fn check_workspace_with_disk_probe(
 
     append_disk_space_check(disk_probe(workspace_dir), cat, items);
 
-    check_file_exists(workspace_dir, "SOUL.md", false, cat, items);
     check_file_exists(workspace_dir, "AGENTS.md", false, cat, items);
 }
 

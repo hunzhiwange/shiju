@@ -34,7 +34,6 @@ pub struct DelegateTool<H: DelegateHost> {
     depth: u32,
     parent_tools: Arc<Vec<Arc<dyn Tool>>>,
     multimodal_config: config_tools::MultimodalConfig,
-    workspace_identity_context: String,
     skill_contexts: HashMap<String, String>,
 }
 
@@ -75,7 +74,6 @@ impl<H: DelegateHost> DelegateTool<H> {
             depth: 0,
             parent_tools: Arc::new(Vec::new()),
             multimodal_config: config_tools::MultimodalConfig::default(),
-            workspace_identity_context: String::new(),
             skill_contexts: HashMap::new(),
         }
     }
@@ -111,7 +109,6 @@ impl<H: DelegateHost> DelegateTool<H> {
             depth,
             parent_tools: Arc::new(Vec::new()),
             multimodal_config: config_tools::MultimodalConfig::default(),
-            workspace_identity_context: String::new(),
             skill_contexts: HashMap::new(),
         }
     }
@@ -126,11 +123,6 @@ impl<H: DelegateHost> DelegateTool<H> {
         config: config_tools::MultimodalConfig,
     ) -> Self {
         self.multimodal_config = config;
-        self
-    }
-
-    pub fn with_workspace_identity_context(mut self, workspace_identity_context: String) -> Self {
-        self.workspace_identity_context = workspace_identity_context;
         self
     }
 
@@ -196,9 +188,6 @@ impl<H: DelegateHost> DelegateTool<H> {
         agent_system_prompt: Option<&str>,
     ) -> Option<String> {
         let mut sections = Vec::new();
-        if !self.workspace_identity_context.trim().is_empty() {
-            sections.push(self.workspace_identity_context.clone());
-        }
         if let Some(skill_context) =
             self.skill_contexts.get(agent_name).filter(|context| !context.trim().is_empty())
         {

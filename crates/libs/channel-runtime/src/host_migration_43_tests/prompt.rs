@@ -351,68 +351,6 @@ async fn memory_context_stops_when_total_character_budget_would_be_exceeded() {
 }
 
 #[test]
-fn inject_workspace_file_handles_present_missing_empty_and_truncated_files() {
-    let temp = tempfile::tempdir().unwrap();
-    std::fs::write(temp.path().join("AGENTS.md"), "abcdef").unwrap();
-    std::fs::write(temp.path().join("EMPTY.md"), "   \n").unwrap();
-
-    let mut prompt = String::new();
-    inject_workspace_file(&mut prompt, temp.path(), "AGENTS.md", 3);
-    inject_workspace_file(&mut prompt, temp.path(), "EMPTY.md", 3);
-    inject_workspace_file(&mut prompt, temp.path(), "MISSING.md", 3);
-
-    assert!(prompt.contains("### AGENTS.md"));
-    assert!(prompt.contains("abc"));
-    assert!(prompt.contains("truncated at 3 chars"));
-    assert!(!prompt.contains("### EMPTY.md"));
-    assert!(prompt.contains("[File not found: MISSING.md]"));
-}
-
-#[test]
-fn workspace_identity_context_loads_openclaw_bootstrap_files() {
-    let temp = tempfile::tempdir().unwrap();
-    std::fs::write(temp.path().join("AGENTS.md"), "agent notes").unwrap();
-
-    let prompt = build_workspace_identity_context(temp.path(), None, Some(200));
-
-    assert!(prompt.starts_with("## Project Identity Context"));
-    assert!(prompt.contains("ALREADY injected"));
-    assert!(!prompt.contains("agent notes"));
-    assert!(prompt.contains("[File not found: SOUL.md]"));
-}
-
-#[test]
-fn load_openclaw_bootstrap_files_does_not_include_bootstrap_file() {
-    let temp = tempfile::tempdir().unwrap();
-    std::fs::write(temp.path().join("AGENTS.md"), "agent notes").unwrap();
-    std::fs::write(temp.path().join("BOOTSTRAP.md"), "legacy bootstrap notes").unwrap();
-
-    let mut prompt = String::new();
-    load_openclaw_bootstrap_files(&mut prompt, temp.path(), 200);
-
-    assert!(!prompt.contains("agent notes"));
-    assert!(prompt.contains("[File not found: SOUL.md]"));
-    assert!(!prompt.contains("### BOOTSTRAP.md"));
-    assert!(!prompt.contains("legacy bootstrap notes"));
-}
-
-#[test]
-fn workspace_identity_context_accepts_identity_config_and_default_limit() {
-    let temp = tempfile::tempdir().unwrap();
-    std::fs::write(temp.path().join("AGENTS.md"), "agent notes").unwrap();
-    let identity_config = agent_config::runtime_schema::IdentityConfig {
-        format: "aieos".to_string(),
-        aieos_path: Some("identity.json".to_string()),
-        aieos_inline: None,
-    };
-
-    let prompt = build_workspace_identity_context(temp.path(), Some(&identity_config), None);
-
-    assert!(prompt.starts_with("## Project Identity Context"));
-    assert!(!prompt.contains("agent notes"));
-}
-
-#[test]
 fn system_prompt_includes_tools_workspace_runtime_and_execution_style() {
     let temp = tempfile::tempdir().unwrap();
     let prompt = build_system_prompt_with_mode(
@@ -420,8 +358,6 @@ fn system_prompt_includes_tools_workspace_runtime_and_execution_style() {
         "model-x",
         &[("read", "Read files")],
         &[],
-        None,
-        Some(20),
         true,
         agent_config::runtime_schema::SkillsPromptInjectionMode::Compact,
         runtime_time::zones::SHANGHAI,
@@ -449,8 +385,6 @@ fn system_prompt_adds_default_multi_agent_policy_only_when_agent_tool_available(
             "model-x",
             &[("read", "Read files"), ("AgentTool", "Delegate work")],
             &[],
-            None,
-            None,
             native_tools,
             agent_config::runtime_schema::SkillsPromptInjectionMode::Compact,
             runtime_time::zones::SHANGHAI,
@@ -477,8 +411,6 @@ fn system_prompt_adds_default_multi_agent_policy_only_when_agent_tool_available(
             "model-x",
             &[("read", "Read files")],
             &[],
-            None,
-            None,
             native_tools,
             agent_config::runtime_schema::SkillsPromptInjectionMode::Compact,
             runtime_time::zones::SHANGHAI,
@@ -497,8 +429,6 @@ fn system_prompt_teaches_event_driven_subagent_wait_and_synthesis() {
             "model-x",
             &[("AgentTool", "Delegate work")],
             &[],
-            None,
-            None,
             native_tools,
             agent_config::runtime_schema::SkillsPromptInjectionMode::Compact,
             runtime_time::zones::SHANGHAI,
@@ -528,8 +458,6 @@ fn system_prompt_teaches_event_driven_subagent_wait_and_synthesis() {
             "model-x",
             &[("read", "Read files")],
             &[],
-            None,
-            None,
             native_tools,
             agent_config::runtime_schema::SkillsPromptInjectionMode::Compact,
             runtime_time::zones::SHANGHAI,
@@ -575,8 +503,6 @@ fn system_prompt_with_compact_skill_mode_excludes_static_skill_content() {
         "model-z",
         &[],
         &[skill],
-        None,
-        Some(50),
         false,
         agent_config::runtime_schema::SkillsPromptInjectionMode::Compact,
         runtime_time::zones::SHANGHAI,

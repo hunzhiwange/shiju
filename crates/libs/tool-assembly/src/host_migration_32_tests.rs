@@ -52,7 +52,6 @@ fn agent_config(mode: &str, enabled: bool, allowed_skills: Vec<String>) -> Deleg
         allowed_tools: Vec::new(),
         skill_policy: Default::default(),
         allowed_skills,
-        enabled_identity_files: Vec::new(),
         options: HashMap::new(),
         permission: serde_json::Value::Null,
         max_iterations: 10,

@@ -55,7 +55,6 @@ fn empty_context<'a>(workspace_dir: &'a Path, tools: &'a [Box<dyn Tool>]) -> Pro
         tools,
         skills: &[],
         skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode::Full,
-        identity_config: None,
         dispatcher_instructions: "",
         timezone: runtime_time::zones::SHANGHAI,
     }
@@ -72,8 +71,6 @@ fn base_and_task_plan_prompts_share_recursive_orchestration_policy() {
         "model-x",
         &[("inspect", "Inspect workspace"), ("AgentTool", "Delegate work")],
         &[],
-        None,
-        None,
         true,
         agent_config::schema::SkillsPromptInjectionMode::Compact,
         runtime_time::zones::SHANGHAI,

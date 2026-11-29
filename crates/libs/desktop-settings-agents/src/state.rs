@@ -1,25 +1,6 @@
 use iced::widget::text_editor;
 use config_agent::{BuiltinAgentKind, DelegateAgentConfig, DelegateCapabilityPolicy, builtin_agent_config, builtin_agent_spec, builtin_agent_keys, is_retired_builtin_agent_key, merged_agent_configs};
 pub const MAIN_AGENT_KEY: &str = "main";
-pub const AGENT_PROMPT_SYSTEM_TAB: &str = "system_prompt";
-pub const WORKSPACE_IDENTITY_FILES: [(&str, &str); 6] = [
-    ("AGENTS.md", "智能体 AGENTS"),
-    ("SOUL.md", "核心逻辑 SOUL"),
-    ("TOOLS.md", "工具集 TOOLS"),
-    ("IDENTITY.md", "身份机制 IDENTITY"),
-    ("USER.md", "用户系统 USER"),
-    ("MEMORY.md", "记忆系统 MEMORY"),
-];
-
-#[derive(Debug, Clone)]
-pub struct WorkspaceIdentityFileState {
-    pub file_name: String,
-    pub label: String,
-    pub editor: text_editor::Content,
-    pub size_bytes: Option<u64>,
-    pub modified_at_ms: Option<u64>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentSettingsEntryKind {
     Main,
@@ -63,7 +44,6 @@ pub struct DelegateAgentSettingsEntry {
     pub allowed_tools: Vec<String>,
     pub skill_policy: DelegateCapabilityPolicy,
     pub allowed_skills: Vec<String>,
-    pub enabled_identity_files: Vec<String>,
     pub max_iterations: u32,
 }
 
@@ -138,7 +118,6 @@ impl DelegateAgentSettingsEntry {
             allowed_tools: config.allowed_tools,
             skill_policy: config.skill_policy,
             allowed_skills: config.allowed_skills,
-            enabled_identity_files: config.enabled_identity_files,
             max_iterations: u32::try_from(config.max_iterations).unwrap_or(u32::MAX).max(1),
         }
     }
@@ -346,7 +325,6 @@ pub fn agent_settings_entries_from_config(
                 allowed_tools: config.allowed_tools,
                 skill_policy: config.skill_policy,
                 allowed_skills: config.allowed_skills,
-                enabled_identity_files: config.enabled_identity_files,
                 options: config.options,
                 permission: config.permission,
                 max_iterations: config.max_iterations,

@@ -45,11 +45,20 @@ pub fn field_row<'a>(
 }
 
 pub fn skills_tab_button(
+    locale: config_ui::DesktopLocale,
     label: &'static str,
     tab: SkillsSettingsTab,
     active_tab: SkillsSettingsTab,
 ) -> Element<'static, Message> {
-    settings_tab_button(label, tab == active_tab, Some(Message::SkillsTabChanged(tab))).into()
+    settings_tab_button_with_active_help(tr(locale, label), tab == active_tab, Message::SkillsTabChanged(tab), || {
+        let description = match tab {
+            SkillsSettingsTab::Skills => "帮助",
+            SkillsSettingsTab::DiscoveryOrder => "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。",
+            SkillsSettingsTab::SystemConfig => "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。",
+        };
+        help::settings_help_button_with_tooltip(tr(locale, description), Message::HelpOpen)
+    })
+    .into()
 }
 
 pub const SKILLS_TAB_LABELS: &[(&str, SkillsSettingsTab)] = &[
@@ -122,23 +131,7 @@ pub fn view<'a, M: Clone + 'static>(
     #[cfg(not(target_arch = "wasm32"))]
     use iced::{Alignment, widget::row};
     let tabs = settings_tab_row(skills_tab_labels().iter().map(|(label, tab)| {
-        settings_tab_button_with_active_help(
-            tr(app.desktop_locale, label),
-            *tab == active_tab,
-            map(Message::SkillsTabChanged(*tab)),
-            || match tab {
-                SkillsSettingsTab::SystemConfig => help::settings_help_button_with_tooltip(
-                    tr(app.desktop_locale, "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。"),
-                    map(Message::HelpOpen),
-                ),
-                SkillsSettingsTab::DiscoveryOrder => help::settings_help_button_with_tooltip(
-                    tr(app.desktop_locale, "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。"),
-                    map(Message::HelpOpen),
-                ),
-                SkillsSettingsTab::Skills => settings_help_button_with_locale(app.desktop_locale, map(Message::HelpOpen)),
-            },
-        )
-        .into()
+        skills_tab_button(app.desktop_locale, label, *tab, active_tab).map(map)
     }))
     .wrap();
     #[cfg(not(target_arch = "wasm32"))]

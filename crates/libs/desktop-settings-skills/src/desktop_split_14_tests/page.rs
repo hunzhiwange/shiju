@@ -42,8 +42,8 @@ fn field_row_and_tab_buttons_build_active_and_inactive_states() {
         } else {
             SkillsSettingsTab::SystemConfig
         };
-        keep_element(skills_tab_button(label, *tab, *tab));
-        keep_element(skills_tab_button(label, *tab, inactive_tab));
+        keep_element(skills_tab_button(context().desktop_locale, label, *tab, *tab));
+        keep_element(skills_tab_button(context().desktop_locale, label, *tab, inactive_tab));
     }
 }
 

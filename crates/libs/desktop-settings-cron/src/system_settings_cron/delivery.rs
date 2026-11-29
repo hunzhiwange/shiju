@@ -113,7 +113,7 @@ pub(super) fn view<'a>(app: &ViewData<'_>, draft: &'a CronJobDraft) -> Element<'
             },
         ));
     }
-    let mut content = column![settings_group_card(fields)].spacing(12).width(Length::Fill);
+    let mut content = column![form::editor_group(fields)].spacing(12).width(Length::Fill);
     if let Err(error) = crate::delivery::validate(draft) {
         content =
             content.push(settings_error_banner(desktop_i18n::settings::message(i18n, &error)));

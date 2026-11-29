@@ -3,7 +3,26 @@ use super::*;
 use crate::message::SettingsMessage as S;
 use crate::state::{CronEditorTab, CronJobDraft};
 use desktop_ui_controls::system_settings_common::settings_responsive_row;
+use iced::Border;
 use iced::widget::column;
+
+// 定时任务编辑弹窗保留内容分组的边框。
+pub(super) fn editor_group<'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    container(content.into()).padding([0, 22]).width(Length::Fill).style(|theme: &Theme| {
+        let palette = theme.extended_palette();
+        container::Style {
+            background: Some(palette.background.base.color.into()),
+            border: Border {
+                color: palette.background.strong.color.scale_alpha(0.55),
+                width: 1.0,
+                radius: 18.0.into(),
+            },
+            ..Default::default()
+        }
+    })
+}
 
 pub fn view<'a>(app: &ViewData<'a>, editing: bool) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
@@ -103,7 +122,7 @@ fn advanced_fields<'a>(app: &ViewData<'_>, draft: &'a CronJobDraft) -> Element<'
                 .into()
         },
     ));
-    settings_group_card(fields).into()
+    editor_group(fields).into()
 }
 
 fn for_add(message: Message) -> Message {

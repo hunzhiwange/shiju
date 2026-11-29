@@ -5848,7 +5848,6 @@
   "没有匹配的智能体": "No matching agents",
   "基础参数": "Basics",
   "删除智能体": "Delete agent",
-  "修改后点击保存配置。": "Select Save configuration to apply changes.",
   "新建智能体": "Create agent",
   "全局管理内建与自定义智能体的模型、系统提示词、工具、技能和运行参数。": "Manage models, system prompts, tools, skills, and runtime settings for built-in and custom agents.",
   "默认配置": "Defaults",

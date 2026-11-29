@@ -699,9 +699,6 @@ async fn help_rollout_08_renders_contextual_help() {
         drop(page);
         app.agents_settings.profile_modal = draft;
         let mut modal = Scene::new(profile(&app), &mut renderer, width, 820);
-        modal
-            .geometry(&renderer)
-            .label(tr(locale, "修改后点击保存配置。"));
         assert_contextual_help(&mut modal, &mut renderer, &theme, locale, "智能体配置", overview);
         assert_help_dismissed(&mut modal, &mut renderer, &theme);
         assert!(matches!(
@@ -982,7 +979,6 @@ async fn settings_help_gap_05_native_modal_moves_explanations_into_help() {
         }
         for text in [
             "更改后用于新会话。",
-            "修改后点击保存配置。",
             "关闭后不参与注册。",
             "关闭后不可被委托。",
             "权限始终受安全上限约束。",

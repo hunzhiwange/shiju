@@ -80,14 +80,7 @@ fn profile_form<'a>(
         label(if busy { "保存中…" } else { "保存配置" }),
         (!busy).then_some(message(AgentsMessage::ProfileSave)),
     ));
-    let header = column![
-        header(&input, label("智能体配置")),
-        tabs,
-        text(label("修改后点击保存配置。"))
-            .size(12)
-            .style(settings_muted_text_style),
-    ]
-    .spacing(12);
+    let header = column![header(&input, label("智能体配置")), tabs].spacing(12);
     let card = settings_modal_layout(header, fields, Some(actions(footer)))
         .width(Length::Fixed(1000.0))
         .height(Length::Fill)

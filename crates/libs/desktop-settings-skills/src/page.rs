@@ -50,14 +50,19 @@ pub fn skills_tab_button(
     tab: SkillsSettingsTab,
     active_tab: SkillsSettingsTab,
 ) -> Element<'static, Message> {
-    settings_tab_button_with_active_help(tr(locale, label), tab == active_tab, Message::SkillsTabChanged(tab), || {
-        let description = match tab {
-            SkillsSettingsTab::Skills => "帮助",
-            SkillsSettingsTab::DiscoveryOrder => "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。",
-            SkillsSettingsTab::SystemConfig => "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。",
-        };
-        help::settings_help_button_with_tooltip(tr(locale, description), Message::HelpOpen)
-    })
+    settings_tab_button_with_active_help(
+        tr(locale, label),
+        tab == active_tab,
+        Message::SkillsTabChanged(tab),
+        || {
+            let description = match tab {
+                SkillsSettingsTab::Skills => "帮助",
+                SkillsSettingsTab::DiscoveryOrder => "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。",
+                SkillsSettingsTab::SystemConfig => "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。",
+            };
+            help::settings_help_button_with_tooltip(tr(locale, description), Message::HelpOpen)
+        },
+    )
     .into()
 }
 

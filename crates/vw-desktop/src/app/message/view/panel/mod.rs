@@ -77,6 +77,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 
         ViewMessage::ToggleSettingsPanel
         | ViewMessage::ProjectFileNewSession
+        | ViewMessage::NewSessionWorkspaceResolved { .. }
         | ViewMessage::ProjectFileNewProject
         | ViewMessage::ProjectFileShowSessions
         | ViewMessage::ProjectFileShowProjects

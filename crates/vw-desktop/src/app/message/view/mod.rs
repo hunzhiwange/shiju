@@ -101,6 +101,12 @@ pub enum ViewMessage {
     ToggleSettingsPanel,
     /// 创建新的会话
     ProjectFileNewSession,
+    NewSessionWorkspaceResolved {
+        gateway_user_generation: u64,
+        navigation_generation: u64,
+        screen: crate::app::Screen,
+        result: Result<String, String>,
+    },
     /// 创建新的项目
     ProjectFileNewProject,
     /// 显示会话列表
@@ -1125,6 +1131,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         // 这些消息统一委托给 panel 子模块处理
         ViewMessage::ToggleSettingsPanel
         | ViewMessage::ProjectFileNewSession
+        | ViewMessage::NewSessionWorkspaceResolved { .. }
         | ViewMessage::ProjectFileNewProject
         | ViewMessage::ProjectFileShowSessions
         | ViewMessage::ProjectFileShowProjects

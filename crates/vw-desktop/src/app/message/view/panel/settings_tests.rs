@@ -12,6 +12,33 @@ fn test_module_is_wired() {
 }
 
 #[test]
+fn new_task_selects_the_gateway_workspace_when_no_project_is_selected() {
+    use crate::app::{App, Message, Screen, message::ViewMessage};
+
+    let mut app = App::new().0;
+    app.navigation_tabs.screen = Screen::Projects;
+    let path = "/gateway/default-workspace";
+    let gateway_user_generation = app.session_state.gateway_user_generation;
+    let navigation_generation = app.session_state.session_view_cache.navigation_generation;
+    let resolved = |gateway_user_generation| {
+        Message::View(ViewMessage::NewSessionWorkspaceResolved {
+            gateway_user_generation,
+            navigation_generation,
+            screen: Screen::Projects,
+            result: Ok(path.to_owned()),
+        })
+    };
+
+    let _ = app.update(resolved(gateway_user_generation.wrapping_add(1)));
+    assert!(app.navigation_tabs.project_path.is_none());
+
+    let _ = app.update(resolved(gateway_user_generation));
+    assert_eq!(app.navigation_tabs.screen, Screen::Project);
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(path));
+    assert_eq!(app.workspace_state.new_session_last_directory.as_deref(), Some(path));
+}
+
+#[test]
 fn main_window_close_starts_shutdown_once() {
     let mut app = crate::app::App::new().0;
 

@@ -43,6 +43,32 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         return update_navigation(app, local, target);
     }
     match message {
+        ViewMessage::NewSessionWorkspaceResolved {
+            gateway_user_generation,
+            navigation_generation,
+            screen,
+            result,
+        } => {
+            if gateway_user_generation != app.session_state.gateway_user_generation
+                || navigation_generation != app.session_state.session_view_cache.navigation_generation
+                || screen != app.navigation_tabs.screen
+                || app.navigation_tabs.project_path.is_some()
+                || app.workspace_state.new_session_creating
+            {
+                return Task::none();
+            }
+            match result {
+                Ok(path) => crate::app::message::project::update(
+                    app,
+                    ProjectMessage::ProjectCreateSession(path),
+                ),
+                Err(_) => app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "无法打开默认工作区项目",
+                    vec![],
+                ),
+            }
+        }
         ViewMessage::RestartApp => {
             app.navigation_panels.close_menu();
             #[cfg(not(target_arch = "wasm32"))]
@@ -565,18 +591,33 @@ fn update_navigation(
     target: Option<SystemSettingsSearchTarget>,
 ) -> Task<Message> {
     use desktop_navigation::panel::settings as domain;
-    #[cfg(not(target_arch = "wasm32"))]
     if matches!(message, domain::Message::ProjectFileNewSession)
-        && app.navigation_tabs.screen.shows_workspace_session_sidebar()
         && app.navigation_tabs.project_path.is_none()
     {
         if app.workspace_state.new_session_creating {
             return Task::none();
         }
-        return match desktop_workspace::basic::pick_folder() {
-            Some(path) => Task::done(Message::Project(ProjectMessage::ProjectCreateSession(path))),
-            None => Task::none(),
-        };
+        let gateway_user_generation = app.session_state.gateway_user_generation;
+        let navigation_generation = app.session_state.session_view_cache.navigation_generation;
+        let screen = app.navigation_tabs.screen;
+        let client = crate::app::config::gateway_client();
+        return Task::perform(
+            async move {
+                let client = client?;
+                let response = client
+                    .project_resolve_workspace(client.endpoint().tenant_scope())
+                    .await?;
+                Ok(response.project.directory)
+            },
+            move |result| {
+                Message::View(ViewMessage::NewSessionWorkspaceResolved {
+                    gateway_user_generation,
+                    navigation_generation,
+                    screen,
+                    result,
+                })
+            },
+        );
     }
     let effect = domain::update(
         domain::Context {

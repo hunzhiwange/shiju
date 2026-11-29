@@ -7,11 +7,14 @@ use crate::app::components::workbench_sidebar::{
 use crate::app::message::git::GitMessage;
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
+use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
 use desktop_editor::components::preview_panel::view::{editor_popovers, header_tabs};
 use desktop_git_ui::git_panel::types::GitWorktreeOption;
 use desktop_git_ui::page;
 use desktop_i18n::I18n;
 use desktop_ui_controls::icons::icon_svg;
+use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button,
@@ -281,18 +284,55 @@ fn file_manager(app: &App) -> Element<'_, Message> {
 }
 
 fn file_preview<'a>(i18n: I18n, state: &'a Workbench) -> Element<'a, Message> {
-    let Some(file) = state.files.active_preview() else {
-        return centered(i18n.__("未选择文件"));
-    };
+    let active = state.files.active_preview();
     let tabs = state.files.previews.iter().map(|tab| header_tabs::FileTab {
         key: tab.id,
         title: tab.path().and_then(|path| path.rsplit('/').next()).unwrap_or(&tab.title),
         path: &tab.title,
-        selected: tab.id == file.id,
+        selected: active.is_some_and(|file| tab.id == file.id),
         select: state.file_message(files::Event::SelectPreview(tab.id)),
         close: state.file_message(files::Event::ClosePreview(tab.id)),
     });
-    let tabs = header_tabs::file_tab_strip(tabs.collect(), None, |_, tab| tab);
+    let tabs = header_tabs::file_tab_strip(
+        tabs.collect(),
+        Some(state.file_message(files::Event::PickFile)),
+        move |&id, tab| {
+            let tab = RightClickArea::new(
+                tab,
+                Box::new(move |position| {
+                    state.file_message(files::Event::ShowPreviewMenu(id, position))
+                }),
+            )
+            .preserve_on_right_click();
+            let Some((target, position)) = state.files.preview_menu else {
+                return tab.into();
+            };
+            if id != target {
+                return tab.into();
+            }
+            use files::{Event as FileEvent, PreviewGroup};
+            let menu = preview_tab_menu(
+                i18n,
+                [
+                    FileEvent::ClosePreview(id),
+                    FileEvent::ClosePreviews(PreviewGroup::LeftOf(id)),
+                    FileEvent::ClosePreviews(PreviewGroup::RightOf(id)),
+                    FileEvent::ClosePreviews(PreviewGroup::All),
+                ]
+                .map(|event| state.file_message(event)),
+            );
+            PointBelowOverlay::new(tab, menu)
+                .show(true)
+                .anchor(position)
+                .on_close(state.file_message(FileEvent::DismissPreviewMenu))
+                .close_on_target_click(true)
+                .capture_keyboard()
+                .into()
+        },
+    );
+    let Some(file) = active else {
+        return panel(column![tabs, centered(i18n.__("未选择文件"))].spacing(8), 9);
+    };
     let editor = file.editor().map(|document| &document.editor.inner);
     let open_standalone =
         state.local() && file.path().is_some() && matches!(&file.content, Some(Ok(_)));

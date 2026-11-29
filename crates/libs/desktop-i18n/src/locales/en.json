@@ -2373,6 +2373,7 @@
   "ACP 名称已存在: %s": "ACP name already exists: %s",
   "ACP 启动命令不能为空": "ACP launch command cannot be empty",
   "打开文件": "Open file",
+  "请选择当前检出目录内的文件": "Choose a file inside the current checkout",
   "打开文件夹": "Open folder",
   "启用 Worktree": "Enable Worktree",
   "请先打开项目": "Open a project",

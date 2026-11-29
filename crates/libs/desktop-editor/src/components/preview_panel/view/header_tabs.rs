@@ -251,14 +251,13 @@ where
                 .style(close_button_style)
         });
 
-        if visible.iter().any(Option::is_none) {
-            let dropdown = overflow_dropdown(&tabs, &visible);
+        let dropdown =
+            visible.iter().any(Option::is_none).then(|| overflow_dropdown(&tabs, &visible));
+        if open_button.is_some() || dropdown.is_some() {
             let actions =
                 row![open_button, dropdown].spacing(TAB_SPACING).align_y(iced::Alignment::Center);
             strip = strip
                 .push(container(actions).width(Length::Fill).align_x(alignment::Horizontal::Right));
-        } else if let Some(open_button) = open_button {
-            strip = strip.push(open_button);
         }
 
         strip.into()

@@ -226,6 +226,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::ShowEditor(show) => {
             app.git_workbench.show_editor = show;
             app.git_workbench.files.editor_popover = None;
+            app.git_workbench.files.preview_menu = None;
             Task::none()
         }
         Event::RefreshCheckout => {

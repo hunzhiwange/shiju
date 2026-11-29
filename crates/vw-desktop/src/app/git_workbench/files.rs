@@ -1,5 +1,5 @@
 //! 将文件管理器事件和网关读取绑定到当前 Git 检出目录。
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 
 use super::{Workbench, message, update_git};
@@ -30,11 +30,24 @@ pub(crate) enum Event {
     Editor(u64, iced_code_editor::Message),
     EditorTool(u64, EditorTool),
     Saved(u64, String, Result<(), String>),
+    PickFile,
+    #[cfg(not(target_arch = "wasm32"))]
+    FilePicked(String),
     SelectPreview(u64),
+    ShowPreviewMenu(u64, Point),
+    DismissPreviewMenu,
+    ClosePreviews(PreviewGroup),
     ClosePreview(u64),
     ConfirmClosePreview(bool),
     RefreshTick,
     SearchReady(Box<desktop_workspace::project_message::tasks::SearchCompletion>),
+}
+
+#[derive(Clone)]
+pub(crate) enum PreviewGroup {
+    LeftOf(u64),
+    RightOf(u64),
+    All,
 }
 
 #[derive(Default)]
@@ -47,7 +60,9 @@ pub(super) struct State {
     pub(super) previews: Vec<Preview>,
     active_preview_id: Option<u64>,
     pub(super) editor_popover: Option<EditorPopover>,
+    pub(super) preview_menu: Option<(u64, Point)>,
     pub(super) closing_preview_id: Option<u64>,
+    pending_preview_closes: VecDeque<u64>,
     pub(super) refresh_frame: usize,
     pub(super) changes_refreshing: bool,
     pub(super) files_refreshing: bool,
@@ -146,6 +161,25 @@ impl State {
             self.previews.get(index).or_else(|| self.previews.last()).map(|tab| tab.id);
         self.editor_popover = None;
         Self::reset_preview_scroll()
+    }
+
+    fn continue_closing_previews(&mut self) -> Task<Message> {
+        let mut tasks = Vec::new();
+        while let Some(id) = self.pending_preview_closes.pop_front() {
+            if let Some(document) =
+                self.previews.iter().find(|tab| tab.id == id).and_then(Preview::editor)
+            {
+                if document.saving {
+                    continue;
+                }
+                if document.dirty {
+                    self.closing_preview_id = Some(id);
+                    break;
+                }
+            }
+            tasks.push(self.close_preview(id));
+        }
+        Task::batch(tasks)
     }
 
     fn reset_preview_scroll() -> Task<Message> {
@@ -256,20 +290,80 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Editor(id, event) => return editor_update(state, id, event),
         Event::EditorTool(id, action) => return editor_tool(app, id, action),
         Event::Saved(id, content, result) => return finish_save(app, id, content, result),
-        Event::SelectPreview(id) => return state.files.select_preview(id),
-        Event::ClosePreview(id) => {
-            if let Some(document) =
-                state.files.previews.iter().find(|tab| tab.id == id).and_then(Preview::editor)
+        Event::PickFile if state.show_editor && !state.switching_branch => {
+            state.files.preview_menu = None;
+            state.files.editor_popover = None;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(directory) =
+                state.checkout_directory().filter(|_| state.local()).map(str::to_owned)
             {
-                if document.saving {
-                    return Task::none();
-                }
-                if document.dirty {
-                    state.files.closing_preview_id = Some(id);
-                    return Task::none();
-                }
+                let epoch = state.epoch;
+                return Task::perform(
+                    async move {
+                        rfd::AsyncFileDialog::new().set_directory(directory).pick_file().await
+                    },
+                    move |file| {
+                        file.map_or(Message::None, |file| {
+                            message(super::Event::Files(
+                                epoch,
+                                Event::FilePicked(file.path().to_string_lossy().into_owned()),
+                            ))
+                        })
+                    },
+                );
             }
-            return state.files.close_preview(id);
+            return select_tree_mode(state, true);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::FilePicked(path) if state.show_editor && !state.switching_branch => {
+            if let Some(path) = state
+                .checkout_directory()
+                .and_then(|directory| relative_path(directory, &path))
+                .filter(|path| !path.is_empty())
+            {
+                return open_file(state, path, None);
+            }
+            return app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "请选择当前检出目录内的文件",
+                vec![],
+            );
+        }
+        Event::SelectPreview(id) => {
+            state.files.preview_menu = None;
+            return state.files.select_preview(id);
+        }
+        Event::ShowPreviewMenu(id, position)
+            if state.files.previews.iter().any(|tab| tab.id == id) =>
+        {
+            state.files.editor_popover = None;
+            state.files.preview_menu = Some((id, position));
+        }
+        Event::DismissPreviewMenu => state.files.preview_menu = None,
+        Event::ClosePreviews(group) => {
+            let files = &mut state.files;
+            files.preview_menu = None;
+            let tabs = &files.previews;
+            let targets = match group {
+                PreviewGroup::All => tabs.as_slice(),
+                PreviewGroup::LeftOf(id) | PreviewGroup::RightOf(id) => {
+                    let Some(index) = tabs.iter().position(|tab| tab.id == id) else {
+                        return Task::none();
+                    };
+                    if matches!(group, PreviewGroup::LeftOf(_)) {
+                        &tabs[..index]
+                    } else {
+                        &tabs[index + 1..]
+                    }
+                }
+            };
+            files.pending_preview_closes = targets.iter().map(|tab| tab.id).collect();
+            return files.continue_closing_previews();
+        }
+        Event::ClosePreview(id) => {
+            state.files.preview_menu = None;
+            state.files.pending_preview_closes = VecDeque::from([id]);
+            return state.files.continue_closing_previews();
         }
         Event::ConfirmClosePreview(discard) => {
             if let Some(id) = state.files.closing_preview_id.take()
@@ -280,8 +374,12 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                     .iter()
                     .any(|tab| tab.id == id && tab.editor().is_some_and(|document| document.saving))
             {
-                return state.files.close_preview(id);
+                return Task::batch([
+                    state.files.close_preview(id),
+                    state.files.continue_closing_previews(),
+                ]);
             }
+            state.files.pending_preview_closes.clear();
         }
         Event::RefreshTick => {
             if state.files.files_refreshing || state.files.changes_refreshing {
@@ -290,7 +388,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::SearchReady(completion) => super::find::complete(state, *completion),
-        Event::FolderReady(..) => {}
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::FilePicked(_) => {}
+        Event::FolderReady(..) | Event::PickFile | Event::ShowPreviewMenu(..) => {}
     }
     Task::none()
 }
@@ -408,6 +508,7 @@ fn open_changed(app: &mut App, path: String) -> Task<Message> {
     if state.repo.is_some() {
         state.show_editor = false;
         state.files.editor_popover = None;
+        state.files.preview_menu = None;
         state.git.git_repository.history = false;
         state.git.git_diff_scroll_offset_y = 0.0;
         return update_git(app, GitMessage::FocusFile(path));
@@ -571,6 +672,7 @@ pub(super) fn open_file(
     }
     state.show_editor = true;
     state.files.editor_popover = None;
+    state.files.preview_menu = None;
     state.git.git_focused_file = Some(path.clone());
     if let Some(root) = state.files.root.as_deref() {
         state.files.interaction.file_tree_selection.select(

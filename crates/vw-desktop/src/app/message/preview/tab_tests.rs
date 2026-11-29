@@ -87,7 +87,7 @@ fn opening_multiple_files_outside_project_shares_one_editor_tab() {
     let preview_tabs =
         app.navigation_tabs.open_tabs.iter().filter(|tab| tab.screen == Screen::Preview).collect::<Vec<_>>();
     assert_eq!(preview_tabs.len(), 1);
-    assert_eq!(preview_tabs[0].title, "编辑器");
+    assert_eq!(preview_tabs[0].title, "文件编辑器");
     assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some(EDITOR_TAB_ID));
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/tmp/b.txt"));
     assert_eq!(app.navigation_tabs.preview_tabs.len(), 2);

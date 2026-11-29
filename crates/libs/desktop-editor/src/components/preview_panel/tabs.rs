@@ -85,9 +85,14 @@ pub fn build_preview_tab_menu<'a>(
     i18n: desktop_i18n::I18n,
     path: &str,
 ) -> Element<'a, Message> {
-    let [close, close_left, close_right, close_all] = preview_tab_menu_messages(path);
+    preview_tab_menu(i18n, preview_tab_menu_messages(path))
+}
 
-    let menu_btn = |label: String, msg: Message| -> Element<'a, Message> {
+pub fn preview_tab_menu<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    [close, close_left, close_right, close_all]: [M; 4],
+) -> Element<'a, M> {
+    let menu_btn = |label: String, msg: M| -> Element<'a, M> {
         button(container(text(label).size(13)).width(Length::Fill).padding([2, 8]))
             .on_press(msg)
             .style(preview_tab_menu_button_style)
@@ -95,7 +100,7 @@ pub fn build_preview_tab_menu<'a>(
             .into()
     };
 
-    let separator = || -> Element<'a, Message> {
+    let separator = || -> Element<'a, M> {
         container(Space::new())
             .width(Length::Fill)
             .height(Length::Fixed(1.0))

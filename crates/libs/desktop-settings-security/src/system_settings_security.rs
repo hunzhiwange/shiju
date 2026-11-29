@@ -29,7 +29,7 @@ use crate::SecurityView;
 use crate::SettingsTabDescriptor;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Checkbox, button, checkbox, column, container, row, scrollable, slider, text};
-use iced::{Alignment, Element, Length};
+use iced::{Element, Length};
 use config_ui::DesktopLocale;
 
 #[path = "security_controls.rs"]

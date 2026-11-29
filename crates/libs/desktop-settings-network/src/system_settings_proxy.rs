@@ -22,7 +22,7 @@ use desktop_ui_controls::system_settings_common::settings_help_button_with_local
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help};
 use desktop_i18n::I18n;
 use crate::Message;
-use iced::widget::{checkbox, column, text};
+use iced::widget::{checkbox, column};
 use iced::{Element, Length};
 use config_proxy::ProxyScope;
 

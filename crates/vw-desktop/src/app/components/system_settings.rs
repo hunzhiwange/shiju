@@ -274,11 +274,9 @@ fn settings_shell(
     active_tab: SystemTab,
     help_tab: SystemTab,
 ) -> Element<'_, Message> {
-    let network_page = matches!(
-        active_tab,
-        SystemTab::WebSearch | SystemTab::HttpRequest | SystemTab::Browser | SystemTab::Proxy | SystemTab::Tunnel
-    );
-    let help = if network_page || (active_tab == SystemTab::Agents && help_tab == SystemTab::Runtime) {
+    let help = if is_network_tab(active_tab)
+        || (active_tab == SystemTab::Agents && help_tab == SystemTab::Runtime)
+    {
         None
     } else {
         system_settings_help::help_button(app.general_settings.desktop_locale, help_tab)

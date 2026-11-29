@@ -194,7 +194,12 @@ fn observe_protection(
         Err(error) => return Err(error),
     }
     let snapshot = snapshot.ok_or_else(|| invalid("Cleanup protection metadata is unavailable"))?;
-    if repository_is_shared(primary, &entry.record, &snapshot.foreign_directories)? {
+    if repository_is_shared(
+        primary,
+        &entry.record.common_dir,
+        entry.record.scope.tenant_scope(),
+        &snapshot.foreign_directories,
+    )? {
         entry.reasons.push(ProtectionReason::SharedRepository);
     }
     if matches!(
@@ -242,9 +247,10 @@ fn observe_protection(
     Ok(())
 }
 
-fn repository_is_shared(
+pub(super) fn repository_is_shared(
     primary: &Path,
-    record: &Record,
+    common_dir: &Path,
+    tenant: &vw_api_transport::TenantScope,
     foreign_directories: &[String],
 ) -> Result<bool, Error> {
     for directory in foreign_directories {
@@ -257,7 +263,7 @@ fn repository_is_shared(
             Err(error) if error.code() == git2::ErrorCode::NotFound => continue,
             Err(error) => return Err(invalid(error)),
         };
-        if std::fs::canonicalize(repo.commondir())? == record.common_dir {
+        if std::fs::canonicalize(repo.commondir())? == common_dir {
             return Ok(true);
         }
     }
@@ -268,7 +274,7 @@ fn repository_is_shared(
         let worktree = repo.find_worktree(name).map_err(invalid)?;
         let linked = git2::Repository::open(worktree.path()).map_err(invalid)?;
         if registry::ownership(linked.path())?
-            .is_some_and(|owner| owner.scope.tenant_scope() != record.scope.tenant_scope())
+            .is_some_and(|owner| owner.scope.tenant_scope() != tenant)
         {
             return Ok(true);
         }

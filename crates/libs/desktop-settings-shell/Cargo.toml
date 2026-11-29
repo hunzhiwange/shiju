@@ -29,7 +29,6 @@ desktop-settings-runtime = { path = "../desktop-settings-runtime" }
 desktop-settings-security = { path = "../desktop-settings-security" }
 desktop-settings-sessions = { path = "../desktop-settings-sessions" }
 desktop-settings-skills = { path = "../desktop-settings-skills" }
-desktop-settings-workspace = { path = "../desktop-settings-workspace" }
 gateway-cron = { path = "../gateway-cron" }
 gateway-desktop-settings = { path = "../gateway-desktop-settings" }
 

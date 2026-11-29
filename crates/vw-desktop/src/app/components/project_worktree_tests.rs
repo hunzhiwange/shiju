@@ -1,4 +1,4 @@
-use crate::app::state::ManagedWorktreeGroup;
+use crate::app::state::ProjectWorktreeInventory;
 use vw_api_project::ProjectDto;
 
 fn project(id: &str) -> ProjectDto {
@@ -9,8 +9,8 @@ fn project(id: &str) -> ProjectDto {
     }))
     .unwrap()
 }
-fn group(id: &str) -> ManagedWorktreeGroup {
-    ManagedWorktreeGroup { project: project(id), items: vec![], collapsed: false, error: None }
+fn group(id: &str) -> ProjectWorktreeInventory {
+    ProjectWorktreeInventory { project: project(id), items: vec![], git_items: vec![], error: None }
 }
 #[test]
 fn worktree_managed_ui_opens_chat_in_selected_existing_checkout() {
@@ -76,21 +76,22 @@ fn managed_app() -> crate::app::App {
     app.workspace_state.project_id = Some("same".into());
     let mut group = group("same");
     group.items = vec![item("same")];
-    app.worktree_settings.managed.groups = vec![group];
+    app.worktree_settings.selected_project = app.navigation_tabs.project_path.clone();
+    app.worktree_settings.managed.inventory = Some(group);
     app
 }
 fn update(
     app: &mut crate::app::App,
-    event: crate::app::message::settings::worktrees::ManagedMessage,
+    event: crate::app::message::project_worktrees::ManagedMessage,
 ) {
-    let _ = crate::app::message::settings::worktrees::update(
+    let _ = crate::app::message::project_worktrees::update(
         app,
-        crate::app::message::settings::worktrees::WorktreeSettingsMessage::Managed(event),
+        crate::app::message::project_worktrees::WorktreeSettingsMessage::Managed(event),
     );
 }
 #[test]
 fn worktree_managed_ui_deduplicates_and_preserves_session_on_failure() {
-    use crate::app::message::settings::worktrees::ManagedMessage as Event;
+    use crate::app::message::project_worktrees::ManagedMessage as Event;
     let mut app = managed_app();
     app.session_state.active_session_id = Some("keep".into());
     let identity = crate::app::state::worktree_identity(&app);
@@ -113,7 +114,7 @@ fn worktree_managed_ui_deduplicates_and_preserves_session_on_failure() {
 }
 #[test]
 fn worktree_managed_ui_rejects_stale_refresh_and_navigation() {
-    use crate::app::message::settings::worktrees::ManagedMessage as Event;
+    use crate::app::message::project_worktrees::ManagedMessage as Event;
     let mut app = managed_app();
     let identity = crate::app::state::worktree_identity(&app);
     update(&mut app, Event::Refresh);
@@ -121,7 +122,7 @@ fn worktree_managed_ui_rejects_stale_refresh_and_navigation() {
     update(&mut app, Event::Refresh);
     update(
         &mut app,
-        Event::Loaded { identity: identity.clone(), generation: old, result: Ok(vec![]) },
+        Event::Loaded { identity: identity.clone(), generation: old, result: Ok(group("stale")) },
     );
     let generation = app.worktree_settings.managed.generation;
     update(
@@ -129,6 +130,14 @@ fn worktree_managed_ui_rejects_stale_refresh_and_navigation() {
         Event::Loaded {
             identity: identity.clone(), generation, result: Err("刷新失败".into())
         },
+    );
+    update(&mut app, Event::Refresh);
+    let generation = app.worktree_settings.managed.generation;
+    let mut inventory = group("same");
+    inventory.items = vec![item("same")];
+    update(
+        &mut app,
+        Event::Loaded { identity: identity.clone(), generation, result: Ok(inventory) },
     );
     let navigation = app.session_state.session_view_cache.navigation_generation;
     update(&mut app, Event::Open { project: "same".into(), worktree: "checkout".into() });
@@ -147,14 +156,14 @@ fn worktree_managed_ui_rejects_stale_refresh_and_navigation() {
 }
 #[test]
 fn worktree_managed_ui_preflight_is_scoped_and_never_deletes() {
-    use crate::app::message::settings::worktrees::ManagedMessage as Event;
+    use crate::app::message::project_worktrees::ManagedMessage as Event;
     use vw_api_worktree::{WorktreeDeletionPreflight, WorktreeProtectionReason};
     let mut app = managed_app();
     let identity = crate::app::state::worktree_identity(&app);
-    app.worktree_settings.managed.groups[0].items[0].protection_reasons =
+    app.worktree_settings.managed.inventory.as_mut().unwrap().items[0].protection_reasons =
         vec![WorktreeProtectionReason::Pinned];
     update(&mut app, Event::Preflight { project: "same".into(), worktree: "checkout".into() });
-    app.worktree_settings.managed.groups[0].items[0].protection_reasons.clear();
+    app.worktree_settings.managed.inventory.as_mut().unwrap().items[0].protection_reasons.clear();
     update(&mut app, Event::Preflight { project: "same".into(), worktree: "checkout".into() });
     let generation = app.worktree_settings.managed.generation;
     update(

@@ -15,12 +15,22 @@ fn update(
     )
 }
 
-use crate::state::WorktreeRecoveryProject;
+use crate::state::{ProjectWorktreeInventory, WorktreeRecoveryProject};
 use vw_api_worktree::*;
 fn app() -> Fixture {
-    let mut app = Fixture::default();
+    let mut app = Fixture { project_path: Some("/project".into()), ..Default::default() };
     let identity = identity(&app);
     let state = &mut app.worktree_settings;
+    state.managed.inventory = Some(ProjectWorktreeInventory {
+        project: serde_json::from_value(serde_json::json!({
+            "id": "project", "name": "项目", "directory": "/project", "display_path": "/project",
+            "status": "ready", "created_at_ms": 1, "updated_at_ms": 2,
+            "git": {"is_repo": true, "has_uncommitted_changes": false}
+        })).unwrap(),
+        items: Vec::new(),
+        git_items: Vec::new(),
+        error: None,
+    });
     state.managed.identity = Some(identity.clone());
     state.recovery.identity = Some(identity);
     state.managed.preflight_target = Some(("project".into(), "tree".into()));
@@ -56,7 +66,7 @@ fn worktree_cleanup_flow_old_epoch_response_is_ignored() {
     app.worktree_settings.recovery.identity = Some(identity.clone());
     app.worktree_settings.recovery.loading = true;
     let _ =
-        update(&mut app, RecoveryMessage::Loaded { identity, generation: 0, result: Ok(vec![]) });
+        update(&mut app, RecoveryMessage::Loaded { identity, generation: 0, result: Ok(None) });
     assert!(!app.worktree_settings.recovery.loaded);
 }
 #[test]
@@ -144,7 +154,7 @@ fn worktree_cleanup_flow_restore_failure_can_retry_persisted_snapshot() {
     let mut app = app();
     let identity = identity(&app);
     let project = serde_json::from_value(serde_json::json!({"id":"project","name":"项目","directory":"/project","display_path":"/project","status":"ready","created_at_ms":1,"updated_at_ms":2,"git":{"is_repo":true,"has_uncommitted_changes":false}})).unwrap();
-    app.worktree_settings.recovery.projects = vec![WorktreeRecoveryProject {
+    app.worktree_settings.recovery.project = Some(WorktreeRecoveryProject {
         project,
         snapshots: Ok(vec![WorktreeSnapshotSummary {
             id: "snapshot".into(),
@@ -159,7 +169,7 @@ fn worktree_cleanup_flow_restore_failure_can_retry_persisted_snapshot() {
             protected: vec![],
             remaining_excess: 0,
         }),
-    }];
+    });
     assert_eq!(
         update(
             &mut app,
@@ -237,7 +247,7 @@ fn worktree_cleanup_flow_delete_revokes_inflight_snapshot_list() {
     let _ = update(&mut app, RecoveryMessage::Confirm);
     assert!(!app.worktree_settings.recovery.loading);
     let _ =
-        update(&mut app, RecoveryMessage::Loaded { identity, generation: 0, result: Ok(vec![]) });
+        update(&mut app, RecoveryMessage::Loaded { identity, generation: 0, result: Ok(None) });
     assert!(!app.worktree_settings.recovery.loaded);
     assert!(app.worktree_settings.recovery.pending.is_some());
 }

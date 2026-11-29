@@ -34,6 +34,7 @@ mod multimodal;
 mod observability;
 pub(crate) mod plugin_install;
 mod projects;
+pub(crate) use projects::environment_command_saved;
 pub(crate) mod providers;
 mod proxy;
 mod query_classification;
@@ -199,7 +200,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         SettingsRoute::Voice(event) => voice::update(app, event),
         SettingsRoute::ArchivedChats(message) => archived_chats::update(app, message),
-        SettingsRoute::Worktrees(message) => worktrees::update(app, message),
         SettingsRoute::AppsCatalog(message) => apps_catalog::update(app, message),
         #[cfg(not(target_arch = "wasm32"))]
         SettingsRoute::AgentAppsAuth(event) => {
@@ -325,7 +325,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
 
 pub(crate) mod aggregation_omp;
 
-pub(crate) mod worktrees;
 
 pub(crate) mod prompts;
 

@@ -34,6 +34,7 @@ pub mod knowledge_tool;
 pub mod notification;
 pub mod preview;
 pub mod project;
+pub(crate) mod project_worktrees;
 pub mod search;
 pub mod settings;
 #[cfg(not(target_arch = "wasm32"))]

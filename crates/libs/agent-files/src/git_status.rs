@@ -25,11 +25,8 @@ pub fn status_git(worktree: impl AsRef<Path>) -> Vec<Info> {
         return untracked_only(&repo, worktree);
     };
 
-    let mut opts = DiffOptions::new();
-    opts.include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .show_untracked_content(true)
-        .show_binary(true);
+    let mut opts = worktree_diff_options();
+    opts.show_untracked_content(true).show_binary(true);
 
     let Ok(diff) = repo.diff_tree_to_workdir_with_index(Some(&head_tree), Some(&mut opts)) else {
         return Vec::new();
@@ -83,21 +80,61 @@ pub fn status_git(worktree: impl AsRef<Path>) -> Vec<Info> {
     changed
 }
 
-fn untracked_only(repo: &Repository, worktree: &Path) -> Vec<Info> {
+/// 判断工作区是否有文件变更，无需生成补丁或统计行数。
+pub fn has_git_changes(worktree: impl AsRef<Path>) -> bool {
+    let Ok(repo) = Repository::open(worktree) else {
+        return false;
+    };
+    let Some(head_tree) = repo.head().ok().and_then(|head| head.peel_to_tree().ok()) else {
+        return repo.statuses(Some(&mut untracked_status_options())).is_ok_and(|statuses| {
+            statuses.iter().any(|entry| is_new(entry.status()) && entry.path().is_ok())
+        });
+    };
+
+    repo.diff_tree_to_workdir_with_index(Some(&head_tree), Some(&mut worktree_diff_options()))
+        .is_ok_and(|diff| {
+            diff.deltas().any(|delta| {
+                matches!(
+                    delta.status(),
+                    Delta::Untracked
+                        | Delta::Deleted
+                        | Delta::Added
+                        | Delta::Modified
+                        | Delta::Renamed
+                        | Delta::Copied
+                        | Delta::Typechange
+                ) && delta_path(&delta).is_some()
+            })
+        })
+}
+
+fn worktree_diff_options() -> DiffOptions {
+    let mut opts = DiffOptions::new();
+    opts.include_untracked(true).recurse_untracked_dirs(true);
+    opts
+}
+
+fn untracked_status_options() -> StatusOptions {
     let mut opts = StatusOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false)
         .show(StatusShow::IndexAndWorkdir);
+    opts
+}
 
-    let Ok(statuses) = repo.statuses(Some(&mut opts)) else {
+fn is_new(status: git2::Status) -> bool {
+    status.intersects(git2::Status::WT_NEW | git2::Status::INDEX_NEW)
+}
+
+fn untracked_only(repo: &Repository, worktree: &Path) -> Vec<Info> {
+    let Ok(statuses) = repo.statuses(Some(&mut untracked_status_options())) else {
         return Vec::new();
     };
 
     let mut changed = Vec::new();
     for entry in statuses.iter() {
-        let status = entry.status();
-        if !status.contains(git2::Status::WT_NEW) && !status.contains(git2::Status::INDEX_NEW) {
+        if !is_new(entry.status()) {
             continue;
         }
         let Ok(path) = entry.path() else {

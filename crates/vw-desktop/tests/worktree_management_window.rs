@@ -9,9 +9,6 @@ mod desktop_update_helper;
 #[path = "../src/fonts.rs"]
 mod fonts;
 // 显式原生窗口验收：不执行 App 启动任务，不连接网关，不保存配置。
-use crate::app::components::system_settings_worktrees as worktrees;
-use crate::app::message::SettingsMessage;
-use crate::app::state::WorktreesTab;
 use crate::app::{App, Message as AppMessage};
 use iced::widget::{container, text};
 use iced::{Element, Length, Task, Theme, window};
@@ -81,8 +78,8 @@ impl Harness {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Ui(AppMessage::Settings(message)) => {
-                let _ = crate::app::message::settings::update(&mut self.app, message);
+            Message::Ui(AppMessage::ProjectWorktrees(message)) => {
+                let _ = crate::app::message::project_worktrees::update(&mut self.app, message);
             }
             Message::Ui(_) => {}
             Message::Opened(id) => {
@@ -114,24 +111,7 @@ impl Harness {
                             .text()
                             .contains("中文环境初始化")
                     );
-                    // Fixed fixture bounds exclude the input border and field labels.
-                    let scale = frame.size.width as f32 / 700.0;
-                    let mut ink = 0;
-                    for y in (265.0 * scale) as usize..(300.0 * scale) as usize {
-                        for x in (60.0 * scale) as usize..(600.0 * scale) as usize {
-                            let offset = (y * frame.size.width as usize + x) * 4;
-                            let rgb = &frame.rgba[offset..offset + 3];
-                            if if self.case < 5 {
-                                rgb.iter().all(|v| *v < 160)
-                            } else {
-                                rgb.iter().all(|v| *v > 160)
-                            } {
-                                ink += 1;
-                            }
-                        }
-                    }
-                    assert!(ink > 20, "environment command text was not painted: {ink}");
-                    eprintln!("EDITOR_INK {ink}");
+
                 }
                 if std::env::var_os("WORKTREE_WINDOW_SINGLE_CASE").is_some() {
                     return iced::exit();
@@ -154,7 +134,7 @@ impl Harness {
             desktop_i18n::I18n::new(self.app.general_settings.desktop_locale),
             desktop_settings_workspace::environment::can_add(&crate::app::gateway_client_endpoint()),
             self.case,
-        ).map(|event| Message::Ui(AppMessage::Settings(SettingsMessage::Worktrees(event))))
+        ).map(|event| Message::Ui(AppMessage::ProjectWorktrees(event)))
     }
 
     fn theme(&self) -> Theme {

@@ -2,9 +2,6 @@
 use crate::app::{App, Message};
 use iced::Task;
 pub use desktop_settings_workspace::messages::RecoveryMessage;
-pub(crate) fn invalidate(app: &mut App) {
-    desktop_settings_workspace::recovery::invalidate(&mut app.worktree_settings);
-}
 pub(crate) fn update(app: &mut App, event: RecoveryMessage) -> Task<Message> {
     let current = crate::app::state::worktree_identity(app);
     let client = crate::app::gateway_client();

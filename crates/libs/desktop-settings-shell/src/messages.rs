@@ -86,7 +86,6 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     #[cfg(not(target_arch = "wasm32"))]
     Voice(desktop_settings_voice::Event),
     ArchivedChats(desktop_settings_sessions::archived_chats::ArchivedChatsMessage),
-    Worktrees(desktop_settings_workspace::messages::WorktreeSettingsMessage),
     AppsCatalog(AppsCatalog),
     #[cfg(not(target_arch = "wasm32"))]
     AgentAppsAuth(desktop_provider_apps::auth::Event),

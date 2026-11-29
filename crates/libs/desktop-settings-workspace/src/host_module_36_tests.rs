@@ -26,8 +26,8 @@ fn load(state: &mut State, current: &Identity, policy: WorktreeSettings) {
 }
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
-async fn worktree_settings_ui_renders_chinese_modal_in_both_themes() {
-    use crate::system_settings_worktrees::{editor_with, page};
+async fn worktree_configuration_renders_chinese_fields_in_both_themes() {
+    use crate::project_worktrees::configuration;
     use config_ui::DesktopLocale;
     use desktop_i18n::I18n;
     use iced::advanced::{
@@ -48,7 +48,6 @@ async fn worktree_settings_ui_renders_chinese_modal_in_both_themes() {
             .unwrap();
     let (mut state, id) = (State::default(), identity());
     load(&mut state, &id, WorktreeSettings::default());
-    apply(&mut state, Event::Edit, &id);
     apply(&mut state, Event::RootChanged("/项目/工作树".into()), &id);
     for locale in [
         DesktopLocale::SimplifiedChinese,
@@ -59,7 +58,7 @@ async fn worktree_settings_ui_renders_chinese_modal_in_both_themes() {
             let i18n = I18n::new(locale);
             let size = Size::new(860.0, 700.0);
             let mut ui = UserInterface::build(
-                editor_with(&state, i18n, page(&state, i18n, true), |message| message),
+                configuration(&state, i18n, true),
                 size,
                 Cache::new(),
                 &mut renderer,

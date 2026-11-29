@@ -46,6 +46,10 @@ where
         .route("/projects/{project_id}", get(project_get_v1).patch(project_update_v1))
         .route("/projects/{project_id}/change-records", get(project_change_records_v1))
         .route(
+            "/projects/{project_id}/git-worktrees/{worktree_id}",
+            axum::routing::delete(remove_git_checkout_v1),
+        )
+        .route(
             "/projects/{project_id}/worktrees",
             get(project_worktrees_v1).post(project_worktree_create_v1),
         )
@@ -154,31 +158,38 @@ pub fn collect_project_change_records(directory: &str) -> Vec<ProjectChangeRecor
 }
 
 pub fn map_project(info: &project::Info, host: ProjectHost) -> ProjectDto {
-    let directory = project_context_directory(info).unwrap_or_default();
-    let is_repo = matches!(info.vcs, Some(project::Vcs::Git));
-    let git = ProjectGitStateDto {
-        is_repo,
-        has_uncommitted_changes: is_repo && !file::status_git(&directory).is_empty(),
-        ahead: None,
-        behind: None,
-    };
-    let display_name = project_display_name(info, &directory);
-    let session_count = Some((host.session_count)(&directory));
+    let mut item = project_summary(info);
+    fill_project_details(&mut item, host);
+    item
+}
 
+fn project_summary(info: &project::Info) -> ProjectDto {
+    let directory = project_context_directory(info).unwrap_or_default();
     ProjectDto {
         id: info.id.as_str().into(),
-        name: display_name,
+        name: project_display_name(info, &directory),
         directory: directory.clone(),
-        display_path: directory.clone(),
+        display_path: directory,
         status: ProjectStatus::Ready,
         created_at_ms: timestamp_ms(info.time.created),
         updated_at_ms: timestamp_ms(info.time.updated),
         default_branch: None,
-        current_branch: current_branch(&directory),
-        git,
+        current_branch: None,
+        git: ProjectGitStateDto {
+            is_repo: matches!(info.vcs, Some(project::Vcs::Git)),
+            has_uncommitted_changes: false,
+            ahead: None,
+            behind: None,
+        },
         active_worktree_id: None,
-        session_count,
+        session_count: None,
     }
+}
+
+fn fill_project_details(item: &mut ProjectDto, host: ProjectHost) {
+    item.git.has_uncommitted_changes = item.git.is_repo && file::has_git_changes(&item.directory);
+    item.session_count = Some((host.session_count)(&item.directory));
+    item.current_branch = current_branch(&item.directory);
 }
 
 pub fn project_display_name(info: &project::Info, directory: &str) -> String {
@@ -273,11 +284,7 @@ pub async fn project_list_v1(
     Query(query): Query<ListProjectsRequest>,
 ) -> Result<Json<PaginatedResponse<ProjectDto>>, ApiError> {
     let projects = list_project_catalog(&tenant).await?;
-    let mut items = agent_database::run_isolated(move || {
-        projects.into_iter().map(|info| map_project(&info, host)).collect::<Vec<_>>()
-    })
-    .await
-    .map_err(|error| ApiError::internal(error.to_string()))?;
+    let mut items = projects.iter().map(project_summary).collect::<Vec<_>>();
     items.sort_by(|left, right| {
         right
             .updated_at_ms
@@ -311,9 +318,19 @@ pub async fn project_list_v1(
         })
         .unwrap_or(0);
     let limit = query.limit.unwrap_or(50).clamp(1, 200) as usize;
-    let sliced = items.into_iter().skip(start_index).collect::<Vec<_>>();
-    let next_cursor = (sliced.len() > limit).then(|| sliced[limit - 1].id.0.clone());
-    let items = sliced.into_iter().take(limit).collect::<Vec<_>>();
+    let next_cursor =
+        (items.len() - start_index > limit).then(|| items[start_index + limit - 1].id.0.clone());
+    let mut items = items.into_iter().skip(start_index).take(limit).collect::<Vec<_>>();
+    if !items.is_empty() {
+        items = agent_database::run_isolated(move || {
+            for item in &mut items {
+                fill_project_details(item, host);
+            }
+            items
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    }
     Ok(Json(PaginatedResponse { items, next_cursor }))
 }
 
@@ -492,6 +509,33 @@ pub async fn worktree_get_v1(
         return Err(ApiError::not_found("worktree not found"));
     }
     Ok(Json(GetWorktreeResponse { worktree: map_worktree(&project.id, &project, directory) }))
+}
+
+pub async fn remove_git_checkout_v1(
+    Extension(host): Extension<ProjectHost>,
+    Extension(tenant): Extension<TenantScope>,
+    Path((project_id, worktree_id)): Path<(String, String)>,
+) -> Result<Json<OperationAck>, ApiError> {
+    let scope = project_scope(tenant, project_id)?;
+    let project = load_project(&scope).await?;
+    let directory = directory_from_worktree_id(&worktree_id)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let context = project_context_directory(&project)?;
+        with_instance(host, context, move || {
+            Box::pin(async move {
+                worktree::remove_unmanaged_checkout(scope, directory)
+                    .await
+                    .map_err(|error| ApiError::bad_request(error.to_string()))
+            })
+        }).await?;
+        Ok(Json(OperationAck { ok: true, message: None }))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (host, project, directory);
+        Err(ApiError::bad_request("Git worktree removal is unavailable"))
+    }
 }
 
 pub async fn worktree_delete_v1(

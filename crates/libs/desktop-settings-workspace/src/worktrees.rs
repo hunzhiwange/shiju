@@ -18,6 +18,9 @@ pub fn apply(
             state.loading = false;
             match result {
                 Ok((policy, root)) => {
+                    if !state.policy_changed() {
+                        state.draft = Some(policy.clone().into());
+                    }
                     state.saved = Some(policy);
                     state.default_root = root;
                     state.error = None;
@@ -31,32 +34,17 @@ pub fn apply(
                 || generation != state.generation
                 || !state.saving
             {
-                if state.save_generation == Some(generation)
-                    && state.identity.as_ref() == Some(current)
-                    && identity.gateway == current.gateway
-                    && identity.tenant == current.tenant
-                    && identity.auth_fingerprint == current.auth_fingerprint
-                {
-                    state.saving = false;
-                    state.save_generation = None;
-                }
                 return None;
             }
             state.saving = false;
-            state.save_generation = None;
             match result {
                 Ok(policy) => {
+                    state.draft = Some(policy.clone().into());
                     state.saved = Some(policy);
-                    state.draft = None;
                     state.error = None;
                 }
                 Err(error) => state.error = Some(error),
             }
-        }
-        ContextChanged => {
-            state.generation += 1;
-            state.identity = Some(current.clone());
-            state.loading = false;
         }
         Refresh => {
             if state.saving {
@@ -70,8 +58,10 @@ pub fn apply(
                     || old.auth_fingerprint != current.auth_fingerprint
             }) {
                 let generation = state.generation;
+                let active_tab = state.active_tab;
                 *state = WorktreeSettingsState {
                     generation,
+                    active_tab,
                     environment: crate::state::WorktreeEnvironmentState {
                         generation: state.environment.generation + 1,
                         list_generation: state.environment.list_generation + 1,
@@ -94,14 +84,8 @@ pub fn apply(
             state.saving = false;
             state.error = None;
         }
-        TabSelected(tab) => state.active_tab = tab,
-        Edit if !state.saving && state.identity.as_ref() == Some(current) => {
-            if state.draft.is_none() {
-                state.draft = state.saved.clone().map(Into::into);
-            }
-        }
         Cancel if !state.saving => {
-            state.draft = None;
+            state.draft = state.saved.clone().map(Into::into);
             state.error = None;
         }
         Save if !state.saving && state.identity.as_ref() == Some(current) => {
@@ -111,7 +95,6 @@ pub fn apply(
                     state.generation += 1;
                     state.loading = false;
                     state.saving = true;
-                    state.save_generation = Some(state.generation);
                     state.error = None;
                     return Some(policy);
                 }
@@ -193,31 +176,23 @@ pub async fn load_policy(
 pub enum UpdatePlan {
     Ignore,
     Refresh,
-    Environment,
     Apply { policy: Option<WorktreeSettings>, refresh: bool, failed: bool, saved: bool },
 }
 pub fn prepare(
     state: &mut WorktreeSettingsState,
     event: WorktreeSettingsMessage,
     current: WorktreeSettingsIdentity,
-    visible: bool,
 ) -> UpdatePlan {
-    if matches!(event, WorktreeSettingsMessage::TabSelected(WorktreesTab::General)) {
-        state.active_tab = WorktreesTab::General;
-        return UpdatePlan::Refresh;
-    }
-    if matches!(event, WorktreeSettingsMessage::TabSelected(WorktreesTab::Environment)) {
-        state.active_tab = WorktreesTab::Environment;
-        return UpdatePlan::Environment;
-    }
     if state.identity.as_ref().is_some_and(|old| {
         old.gateway != current.gateway
             || old.tenant != current.tenant
             || old.auth_fingerprint != current.auth_fingerprint
     }) {
         let generation = state.generation + 1;
+        let active_tab = state.active_tab;
         *state = WorktreeSettingsState {
             generation,
+            active_tab,
             recovery: crate::state::WorktreeRecoveryState {
                 generation: state.recovery.generation + 1,
                 ..Default::default()
@@ -235,27 +210,6 @@ pub fn prepare(
         };
         return UpdatePlan::Refresh;
     }
-    if let WorktreeSettingsMessage::Saved { identity, generation, .. } = &event {
-        let same_host = identity.gateway == current.gateway
-            && identity.tenant == current.tenant
-            && identity.auth_fingerprint == current.auth_fingerprint;
-        if same_host
-            && state.save_generation == Some(*generation)
-            && (identity != &current || *generation != state.generation)
-        {
-            // The write has finished, but its old project response cannot update
-            // this view. Keep the draft and reload before allowing another save.
-            apply(state, event, &current);
-            return UpdatePlan::Refresh;
-        }
-    }
-    if matches!(event, WorktreeSettingsMessage::ContextChanged) {
-        apply(state, event, &current);
-        if !state.saving && visible {
-            return UpdatePlan::Refresh;
-        }
-        return UpdatePlan::Ignore;
-    }
     let response = match &event {
         WorktreeSettingsMessage::Loaded { identity, generation, .. } => {
             Some((identity, *generation, state.loading))
@@ -271,10 +225,6 @@ pub fn prepare(
             || generation != state.generation
             || !active)
         {
-            // Reconcile the new project context without accepting the old response.
-            if identity != &current && state.identity.as_ref() == Some(identity) {
-                return UpdatePlan::Refresh;
-            }
             return UpdatePlan::Ignore;
         }
     let refresh = matches!(event, WorktreeSettingsMessage::Refresh);
@@ -294,8 +244,10 @@ pub fn prepare(
 /// Reset every request generation when gateway identity changes.
 pub fn gateway_changed(state: &mut crate::state::WorktreeSettingsState) {
     let generation = state.generation + 1;
+    let active_tab = state.active_tab;
     *state = crate::state::WorktreeSettingsState {
         generation,
+        active_tab,
         recovery: crate::state::WorktreeRecoveryState {
             generation: state.recovery.generation + 1,
             ..Default::default()

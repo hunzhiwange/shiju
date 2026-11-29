@@ -27,7 +27,7 @@ fn reason(reason: cleanup::ProtectionReason) -> WorktreeProtectionReason {
         cleanup::ProtectionReason::SharedRepository => WorktreeProtectionReason::SharedRepository,
     }
 }
-async fn snapshot(scope: &ProjectScope) -> Result<cleanup::ProtectionSnapshot, Error> {
+pub(super) async fn snapshot(scope: &ProjectScope) -> Result<cleanup::ProtectionSnapshot, Error> {
     let scope = scope.clone();
     crate::global_database::run_isolated(move || cleanup::read_snapshot(&scope))
         .await

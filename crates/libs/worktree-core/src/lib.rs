@@ -19,7 +19,7 @@ pub mod host;
 mod worktree;
 pub use worktree::{CreateInput, Error, Info, RemoveInput, ResetInput, create, remove, reset, list_directories, event};
 #[cfg(not(target_arch = "wasm32"))]
-pub use worktree::{registry, environment, recovery, cleanup, management, cleanup_host, create_fork_checkout, remove_fork_checkout, retry_environment};
+pub use worktree::{registry, environment, recovery, cleanup, management, cleanup_host, create_fork_checkout, remove_fork_checkout, remove_unmanaged_checkout, retry_environment};
 
 /// Existing host integration tests require access to lifecycle preflight helpers.
 #[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]

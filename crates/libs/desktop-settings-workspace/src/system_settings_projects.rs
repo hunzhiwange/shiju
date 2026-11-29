@@ -1,55 +1,25 @@
-//! Recent project list and current project worktree control.
+//! Project management and recent project list.
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::{overlays::BelowOverlay, system_settings_common::*};
 use desktop_i18n::I18n;
-use iced::widget::{button, checkbox, column, container, row, svg, text, text_input};
+use iced::widget::{button, column, container, row, svg, text, text_input};
 use iced::{Alignment, Element, Length, Theme};
 #[derive(Debug, Clone)]
 pub enum Event {
-    ProjectEnableWorktreeToggled(String, bool),
     OpenRecentPressed(String), ProjectToolsMenuToggled(String), ProjectEditOpened(String),
     ProjectCopyPathPressed(String),
     ProjectToolsMenuClosed, RecentProjectDeleteRequested(usize), RecentProjectDeleteCanceled,
     RecentProjectDeleteConfirmed(usize), OpenFolderPressed, RecentProjectQueryChanged(String),
 }
 pub type Avatar<Host> = for<'a> fn(&'a str, &'a str, Option<&'a str>, Option<&'a str>, f32) -> Element<'a, Host>;
-pub type Help<Host> = for<'a> fn(I18n, &Theme, &'a str, &'a str, f32, Element<'a, Host>) -> iced::widget::Container<'a, Host>;
 pub struct ViewState<'a> {
     pub project_path: &'a Option<String>,
-    pub project_worktree_enabled: &'a std::collections::HashMap<String, bool>,
     pub project_tools_menu_path: &'a Option<String>,
     pub recent_projects: &'a [String],
     pub recent_projects_edits: &'a [String],
     pub recent_project_delete_confirm_idx: Option<usize>,
     pub recent_project_query: &'a str,
     pub desktop_locale: config_ui::DesktopLocale,
-    pub app_theme: &'a Theme,
-}
-pub fn current_project_worktree<'a, Host: Clone + 'static>(app: &ViewState<'a>, i18n: I18n, map: fn(Event) -> Host, help: Help<Host>) -> Element<'a, Host> {
-    let control: Element<'_, Host> = if let Some(path) = app.project_path.as_ref() {
-        let checked = app.project_worktree_enabled.get(path).copied().unwrap_or(false);
-        checkbox(checked)
-            .label(i18n.__("启用"))
-            .on_toggle(move |value| {
-                map(Event::ProjectEnableWorktreeToggled(
-                    path.clone(),
-                    value,
-                ))
-            })
-            .style(settings_checkbox_style)
-            .into()
-    } else {
-        text(i18n.__("请先打开项目")).size(12).style(settings_muted_text_style).into()
-    };
-    help(
-        i18n,
-        app.app_theme,
-        i18n.__("启用 Worktree"),
-        i18n.__("新建会话时可选工作区。"),
-        110.0,
-        control,
-    )
-    .into()
 }
 
 fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Style {
@@ -203,8 +173,8 @@ fn project_row<'a, Host: Clone + 'static>(
         .into()
 }
 
-/// 渲染项目管理、搜索和 Worktree 快捷设置。
-pub fn view<'a, Host: Clone + 'static>(app: &ViewState<'a>, map: fn(Event) -> Host, avatar: Avatar<Host>, help: Help<Host>, appearance: &dyn Fn(&str) -> (Option<&'a str>, Option<&'a str>)) -> Element<'a, Host> {
+/// 渲染项目管理和搜索。
+pub fn view<'a, Host: Clone + 'static>(app: &ViewState<'a>, map: fn(Event) -> Host, avatar: Avatar<Host>, appearance: &dyn Fn(&str) -> (Option<&'a str>, Option<&'a str>)) -> Element<'a, Host> {
     let i18n = I18n::new(app.desktop_locale);
     let open_folder = button(text(i18n.__("打开项目")).size(SETTINGS_CONTROL_TEXT_SIZE))
         .on_press(map(Event::OpenFolderPressed))
@@ -278,8 +248,6 @@ pub fn view<'a, Host: Clone + 'static>(app: &ViewState<'a>, map: fn(Event) -> Ho
             .spacing(12)
             .align_y(Alignment::Center),
         column![search, column![settings_group_header(list_heading), projects].spacing(10)].spacing(16),
-        settings_group_header(text(i18n.__("当前项目")).size(17)),
-        settings_group_card(current_project_worktree(app, i18n, map, help)),
     ]
     .spacing(16)
     .width(Length::Fill)

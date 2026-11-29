@@ -51,8 +51,6 @@ pub enum SystemTab {
     /// 项目设置标签页
     /// 当前网关所有项目的原生归档会话。
     ArchivedChats,
-    /// Gateway-owned worktree settings.
-    Worktrees,
     TaskWorkflow,
     TaskLabels,
     TaskProperties,
@@ -107,7 +105,6 @@ impl SystemTab {
             SystemTab::Themes => "主题",
             SystemTab::Editor => "编辑器",
             SystemTab::ArchivedChats => "已归档的聊天",
-            SystemTab::Worktrees => "工作树",
             SystemTab::TaskWorkflow => "工作流",
             SystemTab::TaskLabels => "标签",
             SystemTab::TaskProperties => "属性",
@@ -178,7 +175,6 @@ pub fn system_tab_keywords(tab: SystemTab) -> &'static [&'static str] {
             &["themes", "gallery", "palette", "custom", "builtin", "画廊", "配色", "色板"]
         }
         SystemTab::Editor => &["editor", "code", "编辑", "主题与显示", "字体大小", "行高"],
-        SystemTab::Worktrees => &["worktree", "工作树", "清理", "环境"],
         SystemTab::TaskWorkflow => &[
             "workflow",
             "task workflow",
@@ -229,7 +225,6 @@ pub const GROUPS: &[(&str, &[SystemTab])] = {
                 ComputerControl,
                 #[cfg(not(target_arch = "wasm32"))]
                 Voice,
-                Worktrees,
                 ArchivedChats,
             ],
         ),

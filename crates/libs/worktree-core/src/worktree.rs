@@ -20,7 +20,7 @@ mod types;
 pub use ops::retry_environment;
 pub use ops::{create, list_directories, remove, reset};
 #[cfg(not(target_arch = "wasm32"))]
-pub use ops::{create_fork_checkout, remove_fork_checkout};
+pub use ops::{create_fork_checkout, remove_fork_checkout, remove_unmanaged_checkout};
 pub use types::{CreateInput, Error, Info, RemoveInput, ResetInput};
 
 #[cfg(not(target_arch = "wasm32"))]

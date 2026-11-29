@@ -1,14 +1,14 @@
 //! Shared confirmation dialog and persistent recovery catalogue.
 use desktop_i18n::I18n;
 use super::Message;
-use super::{Event, message};
+use super::Event;
 use desktop_ui_controls::system_settings_common::*;
 use crate::messages::{ManagedMessage, RecoveryMessage};
 use crate::state::WorktreeSettingsState;
 use iced::widget::{Space, button, checkbox, column, row, text};
 use iced::{Alignment, Element, Length};
 fn event(value: RecoveryMessage) -> Message {
-    message(Event::Recovery(value))
+    Event::Recovery(value)
 }
 
 pub fn view(i18n: I18n, state: &WorktreeSettingsState) -> Element<'_, Message> {
@@ -44,7 +44,7 @@ pub fn view(i18n: I18n, state: &WorktreeSettingsState) -> Element<'_, Message> {
     }
     if let Some((project, worktree, directory)) = &recovery.restored {
         body = body.push(text(desktop_i18n::__!(i18n, "已恢复到：%s", (directory).to_string()).expect("valid settings message")));
-        let available = state.managed.groups.iter().any(|g| {
+        let available = state.managed.inventory.as_ref().is_some_and(|g| {
             g.project.id.as_ref() == project
                 && g.error.is_none()
                 && g.items.iter().any(|i| i.worktree.id.as_ref() == worktree)
@@ -54,21 +54,21 @@ pub fn view(i18n: I18n, state: &WorktreeSettingsState) -> Element<'_, Message> {
                 .style(primary_action_btn_style)
                 .padding([8, 14])
                 .on_press_maybe((available && !busy).then(|| {
-                    message(Event::Managed(ManagedMessage::Open {
+                    Event::Managed(ManagedMessage::Open {
                         project: project.clone(),
                         worktree: worktree.clone(),
-                    }))
+                    })
                 })),
         );
     }
     if recovery.loaded
-        && recovery.projects.is_empty()
+        && recovery.project.is_none()
         && recovery.error.is_none()
         && !recovery.loading
     {
         body = body.push(text(i18n.__("暂无项目与恢复快照。")));
     }
-    for project in &recovery.projects {
+    if let Some(project) = &recovery.project {
         let id = project.project.id.as_ref().to_owned();
         let mut group = column![text(project.project.name.clone()).size(16)].spacing(10);
         match &project.proposal {
@@ -89,10 +89,10 @@ pub fn view(i18n: I18n, state: &WorktreeSettingsState) -> Element<'_, Message> {
                                 .padding([8, 12])
                                 .on_press_maybe(
                                     (!busy && state.managed.preflight_target.is_none()).then(
-                                        || message(Event::Managed(ManagedMessage::Preflight {
+                                        || Event::Managed(ManagedMessage::Preflight {
                                             project: id.clone(),
                                             worktree: candidate.id.clone()
-                                        }))
+                                        })
                                     )
                                 )
                         ]
@@ -160,7 +160,7 @@ pub fn overlay_with<'a, Host: Clone + 'a>(
         text(i18n.__("确认删除工作树")).size(20),
         settings_close_button(close.clone()),
     );
-    let group = state.managed.groups.iter().find(|g| g.project.id.as_ref() == project);
+    let group = state.managed.inventory.as_ref().filter(|g| g.project.id.as_ref() == project);
     let item = group.and_then(|g| g.items.iter().find(|i| i.worktree.id.as_ref() == worktree));
     let mut body = column![
         text(desktop_i18n::__!(i18n, "项目：%s", (group.map(|g| g.project.name.as_str()).unwrap_or(project)).to_string()).expect("valid settings message")),
@@ -215,9 +215,9 @@ pub fn overlay_with<'a, Host: Clone + 'a>(
             .padding([8, 14])
             .on_press_maybe((!busy).then_some(close.clone())),
         button(text(i18n.__("重新预检"))).style(rounded_action_btn_style).padding([8, 14]).on_press_maybe(
-            (!busy && state.managed.preflight.is_some()).then(|| message(Event::Managed(
+            (!busy && state.managed.preflight.is_some()).then(|| Event::Managed(
                 ManagedMessage::Preflight { project: project.clone(), worktree: worktree.clone() }
-            )))
+            ))
         ),
         button(text(if busy { i18n.__("正在删除…") } else { i18n.__("确认删除") }))
             .style(primary_action_btn_style)

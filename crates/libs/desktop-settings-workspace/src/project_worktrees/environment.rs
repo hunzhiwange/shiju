@@ -1,7 +1,6 @@
-//! Project selection and the shared environment settings modal.
+//! Project environment commands displayed in the configuration page.
 use super::Message;
 use desktop_i18n::I18n;
-use super::message;
 use desktop_ui_controls::system_settings_common::*;
 use crate::messages::{
     WorktreeSettingsMessage,
@@ -11,11 +10,11 @@ use crate::state::WorktreeEnvironmentState;
 use iced::widget::{Space, button, column, row, text};
 use iced::{Alignment, Element, Length};
 fn event(value: Event) -> Message {
-    message(WorktreeSettingsMessage::Environment(value))
+    WorktreeSettingsMessage::Environment(value)
 }
 pub fn view<'a>(state: &'a WorktreeEnvironmentState, i18n: I18n, local: bool) -> Element<'a, Message> {
     let heading = row![
-        text(i18n.__("选择项目")).size(18).width(Length::Fill),
+        text(i18n.__("项目环境")).size(18).width(Length::Fill),
         button(text(i18n.__("刷新")))
             .padding([8, 14])
             .style(rounded_action_btn_style)
@@ -55,7 +54,7 @@ pub fn view<'a>(state: &'a WorktreeEnvironmentState, i18n: I18n, local: bool) ->
                 ]
                 .spacing(6)
                 .width(Length::Fill),
-                button(text("+").size(20))
+                button(text(i18n.__("编辑")).size(13))
                     .padding([8, 14])
                     .style(rounded_action_btn_style)
                     .on_press_maybe((!state.saving).then(|| event(Event::Edit(project.clone()))))
@@ -65,27 +64,19 @@ pub fn view<'a>(state: &'a WorktreeEnvironmentState, i18n: I18n, local: bool) ->
             .align_y(Alignment::Center),
         ));
     }
+    if let Some(project) = &state.selected {
+        body = body.push(settings_group_card(editor(state, project, i18n)));
+    }
     body.into()
 }
-pub fn editor_with<'a, Host: Clone + 'a>(
+
+fn editor<'a>(
     state: &'a WorktreeEnvironmentState,
+    project: &'a vw_api_project::ProjectDto,
     i18n: I18n,
-    base: Element<'a, Host>,
-    map: fn(Message) -> Host,
-) -> Element<'a, Host> {
-    let Some(project) = &state.selected else {
-        return base;
-    };
+) -> Element<'a, Message> {
     let close = event(Event::Cancel);
     let busy = state.loading || state.saving;
-    let mut header = column![settings_modal_header(
-        text(i18n.__("项目环境")).size(20),
-        settings_close_button(close.clone())
-    )]
-    .spacing(10);
-    if let Some(error) = &state.error {
-        header = header.push(settings_error_banner(desktop_i18n::settings::message(i18n, error)));
-    }
     let mut input = settings_text_editor(&state.editor).height(240);
     if !busy && state.loaded {
         input = input.on_action(|action| event(Event::Action(action)));
@@ -93,13 +84,17 @@ pub fn editor_with<'a, Host: Clone + 'a>(
     let mut body = column![
         text(&project.name).size(17),
         text(&project.directory).size(13).style(settings_muted_text_style),
-        text(i18n.__("初始化命令")),
-        text(i18n.__("仅在新建工作树时运行；保存不会执行命令。留空可清除。"))
-            .size(13)
-            .style(settings_muted_text_style),
-        input
+        settings_flexible_row(
+            i18n.__("初始化命令"),
+            i18n.__("仅在新建工作树时运行；保存不会执行命令。留空可清除。"),
+            520.0,
+            input,
+        ),
     ]
     .spacing(12);
+    if let Some(error) = &state.error {
+        body = body.push(settings_error_banner(desktop_i18n::settings::message(i18n, error)));
+    }
     if state.loading {
         body = body.push(text(i18n.__("正在加载…")));
     }
@@ -124,9 +119,5 @@ pub fn editor_with<'a, Host: Clone + 'a>(
     ]
     .spacing(10)
     .align_y(Alignment::Center);
-    settings_modal_overlay(
-        Some(base),
-        map(close),
-        Element::from(settings_modal_layout(header, body, Some(footer.into())).width(680).height(560)).map(map),
-    )
+    body.push(footer).into()
 }

@@ -104,9 +104,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.apps_catalog.daily_memory.invalidate();
             app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
-            if app.navigation_panels.system_settings_tab == SystemTab::Worktrees {
-                super::worktrees::recovery::invalidate(app);
-            }
             app.apps_catalog.drag = Default::default();
             app.navigation_panels.settings_tab = tab;
             app.navigation_panels.system_settings_help_tab = None;
@@ -130,9 +127,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.apps_catalog.daily_memory.invalidate();
             app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
-            if app.navigation_panels.system_settings_tab == SystemTab::Worktrees {
-                super::worktrees::recovery::invalidate(app);
-            }
             app.apps_catalog.drag = Default::default();
             app.navigation_panels.system_settings_tab = match tab {
                 SystemTab::Editor => {
@@ -168,8 +162,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 | SystemTab::TaskProperties | SystemTab::TaskQuickActions)
             {
                 crate::app::components::system_settings::task_settings::load(app, tab)
-            } else if tab == SystemTab::Worktrees {
-                super::worktrees::update(app, super::worktrees::WorktreeSettingsMessage::Refresh)
             } else if tab == SystemTab::ArchivedChats {
                 super::archived_chats::update(
                     app,

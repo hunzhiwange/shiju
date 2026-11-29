@@ -343,7 +343,14 @@ async fn project_list_filters_sorts_limits_and_cursors() {
     store_project(&alpha);
     store_project(&beta);
 
-    let Json(page) = project_list_v1(Extension(project_host()),
+    let host = crate::ProjectHost {
+        session_count: |directory| {
+            assert_eq!(FsPath::new(directory).file_name().unwrap(), "beta");
+            7
+        },
+        ..project_host()
+    };
+    let Json(page) = project_list_v1(Extension(host),
         default_tenant_scope(),
         Query(ListProjectsRequest {
             cursor: None,
@@ -356,6 +363,7 @@ async fn project_list_filters_sorts_limits_and_cursors() {
     .expect("projects should list");
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].id.0, beta_id);
+    assert_eq!(page.items[0].session_count, Some(7));
     assert_eq!(page.next_cursor.as_deref(), Some(beta_id.as_str()));
 
     let Json(next_page) = project_list_v1(Extension(project_host()),

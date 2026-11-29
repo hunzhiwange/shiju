@@ -249,6 +249,7 @@ impl App {
         ) {
             return Task::none();
         }
+        let project_management_was_visible = self.navigation_tabs.screen == Screen::Projects;
         let usage_was_visible = crate::app::views::usage::center::is_visible(self);
         let refresh_pins = self.prepare_session_ui_projection(&message);
         let task = match message {
@@ -356,6 +357,7 @@ impl App {
 
             // 设置相关消息
             Message::Settings(msg) => message::settings::update(self, msg),
+            Message::ProjectWorktrees(event) => message::project_worktrees::update(self, event),
             Message::TaskSettingsProjectSelected(path) => {
                 crate::app::components::system_settings::task_settings::select_project(self, path)
             }
@@ -512,6 +514,10 @@ impl App {
                 }
             }
         };
+
+        if project_management_was_visible && self.navigation_tabs.screen != Screen::Projects {
+            message::project_worktrees::deactivate(self);
+        }
 
         #[cfg(not(target_arch = "wasm32"))]
         crate::app::project_switcher::close_if_hidden(self);

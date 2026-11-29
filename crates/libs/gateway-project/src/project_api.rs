@@ -155,6 +155,20 @@ impl GatewayProjectClient {
         self.transport.get_json(&self.worktree_path(scope, worktree_id)?, &[]).await
     }
 
+    /// Remove a clean, unmanaged Git checkout while retaining its branch.
+    pub async fn remove_git_checkout(
+        &self,
+        scope: &ProjectScopeDto,
+        worktree_id: &str,
+    ) -> Result<OperationAck, String> {
+        let path = format!(
+            "{}/git-worktrees/{}",
+            self.project_scope_path(scope)?,
+            encode_path_segment(required_worktree_id(worktree_id)?),
+        );
+        self.transport.delete_json(&path, &[], &()).await
+    }
+
     /// 删除指定 worktree。
     pub async fn worktree_delete(
         &self,

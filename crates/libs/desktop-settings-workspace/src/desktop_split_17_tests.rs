@@ -1,13 +1,10 @@
 //! Project list shape uses only the domain view and explicit presentation callbacks.
 use crate::system_settings_projects::{self as domain, Event, ViewState};
-use desktop_i18n::I18n;
-use iced::{Element, Theme, advanced::widget::Tree, widget::text};
-use std::collections::HashMap;
+use iced::{Element, advanced::widget::Tree};
 
 #[derive(Default)]
 struct Projects {
     project_path: Option<String>,
-    project_worktree_enabled: HashMap<String, bool>,
     recent_projects: Vec<String>,
     recent_projects_edits: Vec<String>,
     recent_project_delete_confirm_idx: Option<usize>,
@@ -21,34 +18,17 @@ fn tree_node_count(tree: &Tree) -> usize {
 fn avatar<'a>(_: &str, _: &str, _: Option<&str>, _: Option<&str>, size: f32) -> Element<'a, Event> {
     iced::widget::Space::new().width(size).height(size).into()
 }
-fn help<'a>(
-    _: I18n,
-    _: &Theme,
-    label: &'a str,
-    _: &'a str,
-    width: f32,
-    control: Element<'a, Event>,
-) -> iced::widget::Container<'a, Event> {
-    desktop_ui_controls::system_settings_common::panels::settings_flexible_row_with_label(
-        text(label),
-        width,
-        control,
-    )
-}
 fn view_shape(app: &Projects) -> (usize, usize) {
-    let theme = Theme::Light;
     let state = ViewState {
         project_path: &app.project_path,
-        project_worktree_enabled: &app.project_worktree_enabled,
         project_tools_menu_path: &None,
         recent_projects: &app.recent_projects,
         recent_projects_edits: &app.recent_projects_edits,
         recent_project_delete_confirm_idx: app.recent_project_delete_confirm_idx,
         recent_project_query: "",
         desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
-        app_theme: &theme,
     };
-    let element = domain::view(&state, |event| event, avatar, help, &|_| (None, None));
+    let element = domain::view(&state, |event| event, avatar, &|_| (None, None));
     let children = element.as_widget().children();
     (children.len(), children.iter().map(tree_node_count).sum())
 }
@@ -57,20 +37,17 @@ fn view_shape(app: &Projects) -> (usize, usize) {
 fn view_without_project_builds_static_sections_and_open_project_action() {
     let app = test_app();
 
-    assert_eq!(view_shape(&app).0, 4);
+    assert_eq!(view_shape(&app).0, 2);
 }
 
 #[test]
-fn view_with_project_builds_worktree_toggle_for_default_and_enabled_states() {
+fn view_with_current_project_builds_only_the_header_and_project_list() {
     let mut app = test_app();
     let project_path = "/tmp/vibe-window-project".to_string();
-    app.project_path = Some(project_path.clone());
+    app.recent_projects = vec![project_path.clone()];
+    app.project_path = Some(project_path);
 
-    assert_eq!(view_shape(&app).0, 4);
-
-    app.project_worktree_enabled.insert(project_path, true);
-
-    assert_eq!(view_shape(&app).0, 4);
+    assert_eq!(view_shape(&app).0, 2);
 }
 
 #[test]

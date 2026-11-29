@@ -31,7 +31,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         let archived = super::archived_chats::gateway_changed(app);
         app.session_state.last_llm_full_access = None;
         app.reset_draft_full_access();
-        let worktrees = super::worktrees::gateway_changed(app);
+        let worktrees = crate::app::message::project_worktrees::gateway_changed(app);
         Task::batch([
             archived,
             worktrees,

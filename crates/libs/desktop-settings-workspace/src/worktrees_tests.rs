@@ -28,7 +28,6 @@ fn worktree_settings_ui_round_trips_policy() {
     let (mut state, id) = (State::default(), identity());
     load(&mut state, &id, WorktreeSettings::default());
     assert_eq!(state.default_root, "/server/default");
-    apply(&mut state, Event::Edit, &id);
     apply(&mut state, Event::RootChanged("/工作树".into()), &id);
     apply(&mut state, Event::CountChanged("7".into()), &id);
     apply(&mut state, Event::FetchChanged(true), &id);
@@ -60,20 +59,17 @@ fn worktree_settings_ui_round_trips_policy() {
         Event::Saved { identity: id.clone(), generation, result: Ok(policy.clone()) },
         &id,
     );
-    assert!(state.draft.is_none());
+    assert!(!state.policy_changed());
     load(&mut state, &id, policy.clone());
     assert_eq!(state.saved, Some(policy));
-    apply(&mut state, Event::Edit, &id);
     apply(&mut state, Event::CountChanged("99".into()), &id);
     apply(&mut state, Event::Cancel, &id);
-    apply(&mut state, Event::Edit, &id);
     assert_eq!(state.draft.unwrap().keep_count, "7");
 }
 #[test]
 fn worktree_settings_ui_rejects_invalid_count() {
     let (mut state, id) = (State::default(), identity());
     load(&mut state, &id, WorktreeSettings::default());
-    apply(&mut state, Event::Edit, &id);
     for count in ["0", "-1", "bad", "4294967296", ""] {
         apply(&mut state, Event::CountChanged(count.into()), &id);
         let generation = state.generation;
@@ -89,7 +85,6 @@ fn worktree_settings_ui_ignores_stale_load() {
     load(&mut state, &id, WorktreeSettings::default());
     apply(&mut state, Event::Refresh, &id);
     let old = state.generation;
-    apply(&mut state, Event::Edit, &id);
     apply(&mut state, Event::RootChanged("/draft".into()), &id);
     apply(
         &mut state,
@@ -128,7 +123,6 @@ fn worktree_settings_ui_ignores_stale_load() {
 fn worktree_settings_ui_save_blocks_edits_and_stale_responses() {
     let (mut state, id) = (State::default(), identity());
     load(&mut state, &id, WorktreeSettings::default());
-    apply(&mut state, Event::Edit, &id);
     apply(&mut state, Event::CountChanged("4".into()), &id);
     let policy = apply(&mut state, Event::Save, &id).unwrap();
     let generation = state.generation;
@@ -157,8 +151,7 @@ fn worktree_settings_ui_save_blocks_edits_and_stale_responses() {
     assert!(state.saving);
     apply(&mut state, Event::Saved { identity: id.clone(), generation, result: Ok(policy) }, &id);
     assert!(!state.saving);
-    assert!(state.draft.is_none());
-    apply(&mut state, Event::Edit, &id);
+    assert!(!state.policy_changed());
     apply(&mut state, Event::RootChanged("relative".into()), &id);
     assert!(apply(&mut state, Event::Save, &id).is_none());
     assert!(state.error.is_some());
@@ -169,17 +162,12 @@ fn worktree_settings_ui_save_blocks_edits_and_stale_responses() {
 
 
 #[test]
-fn worktree_settings_ui_project_round_trip_discards_prior_generation() {
+fn worktree_settings_ui_refresh_discards_prior_generation() {
     let (mut state, id) = (State::default(), identity());
     load(&mut state, &id, WorktreeSettings::default());
-    apply(&mut state, Event::Edit, &id);
     apply(&mut state, Event::RootChanged("/draft".into()), &id);
     apply(&mut state, Event::Refresh, &id);
     let old = state.generation;
-    let mut other = id.clone();
-    other.project = Some("/other".into());
-    apply(&mut state, Event::ContextChanged, &other);
-    apply(&mut state, Event::ContextChanged, &id);
     apply(&mut state, Event::Refresh, &id);
     let generation = state.generation;
     apply(
@@ -200,25 +188,4 @@ fn worktree_settings_ui_project_round_trip_discards_prior_generation() {
     assert!(!state.loading);
     assert_eq!(state.draft.as_ref().unwrap().policy.root, "/draft");
     assert_eq!(state.default_root, "/server/default");
-}
-
-#[test]
-fn worktree_settings_ui_project_switch_keeps_save_locked_until_acknowledged() {
-    let (mut state, id) = (State::default(), identity());
-    load(&mut state, &id, WorktreeSettings::default());
-    apply(&mut state, Event::Edit, &id);
-    apply(&mut state, Event::CountChanged("5".into()), &id);
-    let policy = apply(&mut state, Event::Save, &id).unwrap();
-    let generation = state.generation;
-    let mut other = id.clone();
-    other.project = Some("/other".into());
-    apply(&mut state, Event::ContextChanged, &other);
-    assert!(state.saving);
-    assert!(apply(&mut state, Event::Save, &other).is_none());
-    apply(&mut state, Event::Refresh, &other);
-    assert!(!state.loading);
-    apply(&mut state, Event::Saved { identity: id, generation, result: Ok(policy) }, &other);
-    assert!(!state.saving);
-    assert_eq!(state.saved.unwrap().keep_count, 15);
-    assert_eq!(state.draft.unwrap().keep_count, "5");
 }

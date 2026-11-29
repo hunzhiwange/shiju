@@ -1,16 +1,16 @@
 //! Project environment commands use the existing project API and never execute on save.
-use super::{SettingsMessage, WorktreeSettingsMessage};
+use super::WorktreeSettingsMessage;
 use crate::app::{App, Message};
 pub use desktop_settings_workspace::messages::EnvironmentMessage;
 use iced::Task;
 
 fn message(event: EnvironmentMessage) -> Message {
-    Message::Settings(SettingsMessage::Worktrees(WorktreeSettingsMessage::Environment(event)))
+    Message::ProjectWorktrees(WorktreeSettingsMessage::Environment(event))
 }
 use desktop_settings_workspace::environment::can_add;
 pub(crate) fn update(app: &mut App, event: EnvironmentMessage) -> Task<Message> {
     use desktop_settings_workspace::environment::EnvironmentEffect;
-    let current = crate::app::state::worktree_identity(app);
+    let current = crate::app::state::worktree_policy_identity();
     let mut effects = Vec::new();
     let task = desktop_settings_workspace::environment::update(
         &mut app.worktree_settings.environment,
@@ -26,7 +26,7 @@ pub(crate) fn update(app: &mut App, event: EnvironmentMessage) -> Task<Message> 
     for effect in effects {
         tasks.push(match effect {
             EnvironmentEffect::CommandSaved { path, command } => {
-                super::super::projects::environment_command_saved(app, &path, command);
+                super::super::settings::environment_command_saved(app, &path, command);
                 Task::none()
             }
             EnvironmentEffect::Toast { success, message: label } => app.show_localized_toast(

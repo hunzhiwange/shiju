@@ -73,6 +73,7 @@ pub enum Message {
     View(message::ViewMessage),
     Search(message::SearchMessage),
     Settings(message::SettingsMessage),
+    ProjectWorktrees(desktop_settings_workspace::messages::WorktreeSettingsMessage),
     TaskSettingsProjectSelected(String),
     TaskLabelSettings(crate::app::components::system_settings::task_settings::labels::Event),
     TaskPropertySettings(crate::app::components::system_settings::task_settings::properties::Event),

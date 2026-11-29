@@ -2,10 +2,11 @@
 use config_worktree::WorktreeSettings;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum WorktreesTab {
+pub enum ProjectManagementTab {
     #[default]
-    General,
-    Environment,
+    Projects,
+    Worktrees,
+    Configuration,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -64,7 +65,8 @@ impl WorktreePolicyDraft {
 }
 #[derive(Debug, Clone, Default)]
 pub struct WorktreeSettingsState {
-    pub active_tab: WorktreesTab,
+    pub active_tab: ProjectManagementTab,
+    pub selected_project: Option<String>,
     pub managed: ManagedWorktreesState,
     pub recovery: WorktreeRecoveryState,
     pub environment: WorktreeEnvironmentState,
@@ -73,25 +75,33 @@ pub struct WorktreeSettingsState {
     pub draft: Option<WorktreePolicyDraft>,
     pub loading: bool,
     pub saving: bool,
-    pub save_generation: Option<u64>,
     pub generation: u64,
     pub identity: Option<WorktreeSettingsIdentity>,
     pub error: Option<String>,
+}
+
+impl WorktreeSettingsState {
+    pub fn policy_changed(&self) -> bool {
+        self.draft.as_ref().is_some_and(|draft| {
+            self.saved.as_ref() != Some(&draft.policy)
+                || draft.keep_count != draft.policy.keep_count.to_string()
+        })
+    }
 }
 
 use vw_api_project::ProjectDto;
 use vw_api_worktree::{ManagedWorktreeDto, WorktreeDeletionPreflight};
 
 #[derive(Debug, Clone)]
-pub struct ManagedWorktreeGroup {
+pub struct ProjectWorktreeInventory {
     pub project: ProjectDto,
     pub items: Vec<ManagedWorktreeDto>,
-    pub collapsed: bool,
+    pub git_items: Vec<vw_api_worktree::WorktreeDto>,
     pub error: Option<String>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct ManagedWorktreesState {
-    pub groups: Vec<ManagedWorktreeGroup>,
+    pub inventory: Option<ProjectWorktreeInventory>,
     pub generation: u64,
     pub loading: bool,
     pub identity: Option<WorktreeSettingsIdentity>,
@@ -100,27 +110,10 @@ pub struct ManagedWorktreesState {
     pub retrying: Option<(String, String)>,
     pub preflight_target: Option<(String, String)>,
     pub preflight: Option<WorktreeDeletionPreflight>,
+    pub menu: Option<(String, iced::Point)>,
+    pub git_delete_target: Option<String>,
+    pub git_deleting: bool,
 }
-impl ManagedWorktreesState {
-    pub fn replace_groups(&mut self, mut incoming: Vec<ManagedWorktreeGroup>) {
-        let mut groups = Vec::new();
-        for mut old in std::mem::take(&mut self.groups) {
-            if let Some(index) = incoming.iter().position(|g| g.project.id == old.project.id) {
-                let mut next = incoming.remove(index);
-                next.collapsed = old.collapsed;
-                // A failed project refresh retains its last successful rows for context,
-                // but the error disables actions until a successful refresh.
-                if next.error.is_some() {
-                    next.items = std::mem::take(&mut old.items);
-                }
-                groups.push(next);
-            }
-        }
-        groups.extend(incoming);
-        self.groups = groups;
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct WorktreeEnvironmentState {
     pub projects: Vec<ProjectDto>,
@@ -145,7 +138,7 @@ pub struct WorktreeRecoveryState {
     pub identity: Option<WorktreeSettingsIdentity>,
     pub loading: bool,
     pub loaded: bool,
-    pub projects: Vec<WorktreeRecoveryProject>,
+    pub project: Option<WorktreeRecoveryProject>,
     pub error: Option<String>,
     pub ignored_acknowledged: bool,
     pub pending: Option<(String, String)>,

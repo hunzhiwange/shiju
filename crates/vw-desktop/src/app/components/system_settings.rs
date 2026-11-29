@@ -169,7 +169,6 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         | SystemTab::TaskProperties
         | SystemTab::TaskQuickActions
         | SystemTab::ArchivedChats
-        | SystemTab::Worktrees
         | SystemTab::Themes => None,
     }
 }
@@ -197,7 +196,6 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         | SystemTab::TaskProperties
         | SystemTab::TaskQuickActions => task_settings::view(app, active_tab),
         SystemTab::ArchivedChats => super::system_settings_archived_chats::view(app),
-        SystemTab::Worktrees => super::system_settings_worktrees::view(app),
         SystemTab::Providers => super::system_settings_providers::connected::view(app),
         SystemTab::Models => crate::app::components::system_settings_models::view(app),
         SystemTab::Agents => crate::app::components::system_settings_agents::view(app),
@@ -349,10 +347,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     } else {
         modal_content.into()
     };
-
-    if active_tab == SystemTab::Worktrees {
-        dialog = super::system_settings_worktrees::view_overlays(app, dialog);
-    }
 
     if editing_theme {
         dialog = super::system_settings_themes::editor_overlay(app, dialog);

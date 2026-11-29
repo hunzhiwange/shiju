@@ -55,8 +55,6 @@ fn update_worktrees(
 mod environment;
 mod recovery;
 
-mod projects_view;
-
 mod managed;
 
 mod project_events;

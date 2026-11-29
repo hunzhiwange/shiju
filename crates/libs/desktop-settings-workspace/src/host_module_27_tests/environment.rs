@@ -147,22 +147,16 @@ async fn worktree_environment_ui_renders_chinese_editor_in_both_themes() {
             .await
             .unwrap();
     let mut app = Fixture::default();
-    app.worktree_settings.active_tab = crate::state::WorktreesTab::Environment;
+    app.worktree_settings.active_tab = crate::state::ProjectManagementTab::Configuration;
     app.worktree_settings.environment.projects = vec![project("中文项目目录")];
     apply(&mut app, Event::Edit(project("中文项目目录")));
     loaded(&mut app, Some("echo 中文初始化命令\ncargo build"));
     app.worktree_settings.environment.error = Some("保存失败，输入已保留。".into());
     for theme in [Theme::Light, Theme::Dark] {
-        let base = crate::system_settings_worktrees::page(
-            &app.worktree_settings,
-            desktop_i18n::I18n::new(app.desktop_locale),
-            true,
-        );
-        let element = crate::system_settings_worktrees::environment::editor_with(
+        let element = crate::project_worktrees::environment::view(
             &app.worktree_settings.environment,
             desktop_i18n::I18n::new(app.desktop_locale),
-            base,
-            |event| event,
+            true,
         );
         let mut ui =
             UserInterface::build(element, Size::new(900.0, 800.0), Cache::new(), &mut renderer);
@@ -282,12 +276,12 @@ fn worktree_environment_ui_retry_blocks_chat_until_refreshed_ready() {
         "worktree":{"id":"failed","project_id":"a","name":"工作树","branch":"feature","directory":"/worktrees/a","status":"error","created_at_ms":1,"updated_at_ms":2},
         "title":"初始化失败","sessions":[],"protection_reasons":[],"recovered_from":null
     })).unwrap();
-    app.worktree_settings.managed.groups = vec![crate::state::ManagedWorktreeGroup {
+    app.worktree_settings.managed.inventory = Some(crate::state::ProjectWorktreeInventory {
         project: project("a"),
         items: vec![item],
-        collapsed: false,
+        git_items: vec![],
         error: None,
-    }];
+    });
     let event = |e| WorktreeSettingsMessage::Managed(e);
     let _ = update(
         &mut app,

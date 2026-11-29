@@ -304,10 +304,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Ok(projects) => {
                     let first_load = app.workbench_projects.catalog.is_none();
                     apply_catalog(app, projects);
+                    let inventory = crate::app::message::project_worktrees::catalog_changed(app);
                     if first_load && app.startup_state == crate::app::state::NativeStartupState::Ready
                     {
-                        return crate::app::message::terminal::workspace::reopen_project(app);
+                        return Task::batch([inventory, crate::app::message::terminal::workspace::reopen_project(app)]);
                     }
+                    return inventory;
                 }
                 Err(_) if show_error => {
                     return app.show_localized_toast(ToastKind::Error, "读取项目失败", vec![]);

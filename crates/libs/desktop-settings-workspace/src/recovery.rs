@@ -4,7 +4,6 @@ use crate::lifecycle::Effect;
 use iced::Task;
 use {
     vw_api_transport::id::ProjectScope,
-    vw_api_project::ListProjectsRequest,
     vw_api_worktree::*,
 };
 
@@ -140,6 +139,12 @@ pub fn update(
             }
         }
         RecoveryMessage::Refresh => {
+            let Some(project) = settings.managed.inventory.as_ref()
+                .filter(|inventory| inventory.project.git.is_repo)
+                .map(|inventory| inventory.project.clone())
+            else {
+                return Task::none();
+            };
             let state = &mut settings.recovery;
             if state.pending.is_some() || state.loading {
                 return Task::none();
@@ -149,49 +154,17 @@ pub fn update(
             state.loading = true;
             state.error = None;
             let generation = state.generation;
-            let client = client.clone();
             Task::perform(
                 async move {
                     let client = client?;
-                    let mut cursor = None;
-                    let mut seen = std::collections::HashSet::new();
-                    let mut projects = Vec::new();
-                    loop {
-                        let page = gateway_project::GatewayProjectClient::new(client.transport().clone()).project_list(
-                                client.endpoint().tenant_scope(),
-                                &ListProjectsRequest {
-                                    cursor,
-                                    limit: Some(100),
-                                    ..Default::default()
-                                },
-                            )
-                            .await?;
-                        for project in page.items {
-                            if projects
-                                .iter()
-                                .any(|p: &WorktreeRecoveryProject| p.project.id == project.id)
-                            {
-                                continue;
-                            }
-                            let scope = ProjectScope::new(
-                                client.endpoint().tenant_scope().clone(),
-                                project.id.clone(),
-                            )
-                            .map_err(|e| e.to_string())?;
-                            let snapshots =
-                                gateway_project::GatewayProjectClient::new(client.transport().clone()).worktree_snapshots(&scope).await.map(|list| list.items);
-                            let proposal = gateway_project::GatewayProjectClient::new(client.transport().clone()).worktree_cleanup_proposal(&scope).await;
-                            projects.push(WorktreeRecoveryProject { project, snapshots, proposal });
-                        }
-                        cursor = page.next_cursor.filter(|c| !c.is_empty());
-                        match &cursor {
-                            None => return Ok(projects),
-                            Some(c) if !seen.insert(c.clone()) => {
-                                return Err("项目分页游标重复，请刷新。".into());
-                            }
-                            _ => {}
-                        }
-                    }
+                    let scope = ProjectScope::new(
+                        client.endpoint().tenant_scope().clone(),
+                        project.id.clone(),
+                    ).map_err(|error| error.to_string())?;
+                    let api = gateway_project::GatewayProjectClient::new(client.transport().clone());
+                    let snapshots = api.worktree_snapshots(&scope).await.map(|list| list.items);
+                    let proposal = api.worktree_cleanup_proposal(&scope).await;
+                    Ok(Some(WorktreeRecoveryProject { project, snapshots, proposal }))
                 },
                 move |result| {
                     message(RecoveryMessage::Loaded {
@@ -209,10 +182,9 @@ pub fn update(
             let state = &mut settings.recovery;
             state.loading = false;
             match result {
-                Ok(projects) => {
-                    let failed =
-                        projects.iter().any(|p| p.snapshots.is_err() || p.proposal.is_err());
-                    state.projects = projects;
+                Ok(project) => {
+                    let failed = project.as_ref().is_some_and(|p| p.snapshots.is_err() || p.proposal.is_err());
+                    state.project = project;
                     state.loaded = true;
                     if failed {
                         return toast(effects, false);
@@ -231,7 +203,7 @@ pub fn update(
             {
                 return Task::none();
             }
-            let valid = state.projects.iter().any(|p| {
+            let valid = state.project.as_ref().is_some_and(|p| {
                 p.project.id.as_ref() == project
                     && p.snapshots
                         .as_ref()

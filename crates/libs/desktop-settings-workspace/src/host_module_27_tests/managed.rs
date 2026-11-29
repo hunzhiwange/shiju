@@ -1,4 +1,4 @@
-use crate::state::{ManagedWorktreeGroup, ManagedWorktreesState};
+use crate::state::ProjectWorktreeInventory;
 use vw_api_project::ProjectDto;
 fn project(id: &str) -> ProjectDto {
     serde_json::from_value(serde_json::json!({
@@ -8,8 +8,8 @@ fn project(id: &str) -> ProjectDto {
     }))
     .unwrap()
 }
-fn group(id: &str) -> ManagedWorktreeGroup {
-    ManagedWorktreeGroup { project: project(id), items: vec![], collapsed: false, error: None }
+fn group(id: &str) -> ProjectWorktreeInventory {
+    ProjectWorktreeInventory { project: project(id), items: vec![], git_items: vec![], error: None }
 }
 fn item(id: &str) -> vw_api_worktree::ManagedWorktreeDto {
     serde_json::from_value(serde_json::json!({
@@ -24,36 +24,9 @@ fn managed_app() -> super::Fixture {
         project_path: Some("/项目/same".into()),
         ..Default::default()
     };
-    app.worktree_settings.managed.groups = vec![group("same")];
-    app.worktree_settings.managed.groups[0].items = vec![item("same")];
+    app.worktree_settings.managed.inventory = Some(group("same"));
+    app.worktree_settings.managed.inventory.as_mut().unwrap().items = vec![item("same")];
     app
-}
-#[test]
-fn worktree_managed_ui_refresh_keeps_groups_stable() {
-    let mut state = ManagedWorktreesState::default();
-    let mut first = group("b");
-    first.collapsed = true;
-    state.groups = vec![first, group("a")];
-    state.replace_groups(vec![group("a"), group("b"), group("c")]);
-    assert_eq!(
-        state.groups.iter().map(|g| g.project.id.as_ref()).collect::<Vec<_>>(),
-        ["b", "a", "c"]
-    );
-    assert!(state.groups[0].collapsed);
-}
-#[test]
-fn worktree_managed_ui_partial_error_retains_rows_and_collapsed_groups() {
-    let mut state = ManagedWorktreesState::default();
-    let mut old = group("same");
-    old.items = vec![item("same")];
-    old.collapsed = true;
-    state.groups.push(old);
-    let mut failed = group("same");
-    failed.error = Some("部分项目加载失败".into());
-    state.replace_groups(vec![failed]);
-    assert!(state.groups[0].collapsed);
-    assert_eq!(state.groups[0].items.len(), 1);
-    assert_eq!(state.groups[0].error.as_deref(), Some("部分项目加载失败"));
 }
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
@@ -76,15 +49,14 @@ async fn worktree_managed_ui_renders_long_chinese_and_errors_in_both_themes() {
             .await
             .unwrap();
     let mut app = managed_app();
-    let mut failed = group("错误项目");
-    failed.error = Some("网关返回错误，原有数据保留，请刷新重试。".into());
-    app.worktree_settings.managed.groups.push(failed);
+    app.worktree_settings.managed.inventory.as_mut().unwrap().error = Some("网关返回错误，请刷新重试。".into());
     for theme in [Theme::Light, Theme::Dark] {
         let size = Size::new(640.0, 700.0);
         let mut ui = UserInterface::build(
-            crate::system_settings_worktrees::managed::view(
+            crate::project_worktrees::managed::view(
                 &app.worktree_settings.managed,
                 I18n::new(app.desktop_locale),
+                true,
             ),
             size,
             Cache::new(),
@@ -120,7 +92,7 @@ async fn worktree_managed_ui_renders_long_chinese_and_errors_in_both_themes() {
 }
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
-async fn worktree_managed_ui_paginates_all_projects_and_keeps_partial_failure() {
+async fn worktree_inventory_loads_only_selected_project_and_keeps_git_rows_on_metadata_failure() {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint =
@@ -129,33 +101,12 @@ async fn worktree_managed_ui_paginates_all_projects_and_keeps_partial_failure() 
     let server = std::thread::spawn(move || {
         listener.set_nonblocking(true).unwrap();
         let mut requests = Vec::new();
-        let mut exchanges = vec![(
-            "GET /v1/projects?limit=100 ".to_string(),
-            200,
-            serde_json::json!({"items":(0..50).map(|i|project(&format!("p{i}"))).collect::<Vec<_>>(),"next_cursor":"page2"}),
-        )];
-        for i in 0..50 {
-            exchanges.push((
-                format!("GET /v1/projects/p{i}/managed-worktrees "),
-                200,
-                serde_json::json!({"items":[]}),
-            ));
-        }
-        exchanges.push((
-            "GET /v1/projects?cursor=page2&limit=100 ".into(),
-            200,
-            serde_json::json!({"items":[project("p50"),project("p51")],"next_cursor":null}),
-        ));
-        exchanges.push((
-            "GET /v1/projects/p50/managed-worktrees ".into(),
-            500,
-            serde_json::json!({"error":"fixture failure"}),
-        ));
-        exchanges.push((
-            "GET /v1/projects/p51/managed-worktrees ".into(),
-            200,
-            serde_json::json!({"items":[]}),
-        ));
+        let selected = project("p50");
+        let exchanges = [
+            ("POST /v1/projects/resolve ", 200, serde_json::json!({"project":selected})),
+            ("GET /v1/projects/p50/worktrees ", 200, serde_json::json!({"items":[item("p50").worktree]})),
+            ("GET /v1/projects/p50/managed-worktrees ", 500, serde_json::json!({"error":"fixture failure"})),
+        ];
         for (expected, status, body) in exchanges {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
             let mut stream = loop {
@@ -181,17 +132,29 @@ async fn worktree_managed_ui_paginates_all_projects_and_keeps_partial_failure() 
             }
             let header = String::from_utf8(header).unwrap();
             assert!(header.starts_with(&expected), "{header}");
+            let length = header.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().unwrap())
+            }).unwrap_or_default();
+            let mut request_body = vec![0; length];
+            stream.read_exact(&mut request_body).unwrap();
+            if expected.starts_with("POST ") {
+                let request: vw_api_project::ResolveProjectRequest =
+                    serde_json::from_slice(&request_body).unwrap();
+                assert_eq!(request.directory, "/项目/p50");
+            }
             requests.push(header);
             let body = body.to_string();
             write!(stream,"HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
         }
         requests
     });
-    let groups = crate::managed::load_groups(&client).await.unwrap();
-    assert_eq!(groups.len(), 52);
-    assert!(groups[50].error.is_some());
-    assert!(groups[51].error.is_none());
-    assert_eq!(server.join().unwrap().len(), 54);
+    let group = crate::managed::load_project(&client, "/项目/p50".into()).await.unwrap();
+    assert_eq!(group.project.id.as_ref(), "p50");
+    assert_eq!(group.git_items.len(), 1);
+    assert!(group.error.is_some());
+    assert_eq!(server.join().unwrap().len(), 3);
 }
 
 #[test]
@@ -231,9 +194,9 @@ fn worktree_managed_ui_rejects_stale_refresh_and_navigation() {
     update(&mut app, Event::Refresh);
     update(
         &mut app,
-        Event::Loaded { identity: identity.clone(), generation: old, result: Ok(vec![]) },
+        Event::Loaded { identity: identity.clone(), generation: old, result: Ok(group("old")) },
     );
-    assert_eq!(app.worktree_settings.managed.groups.len(), 1);
+    assert!(app.worktree_settings.managed.inventory.is_some());
     assert!(app.worktree_settings.managed.loading);
     let generation = app.worktree_settings.managed.generation;
     update(
@@ -243,7 +206,15 @@ fn worktree_managed_ui_rejects_stale_refresh_and_navigation() {
         },
     );
     assert!(!app.worktree_settings.managed.loading);
-    assert_eq!(app.worktree_settings.managed.groups.len(), 1);
+    assert!(app.worktree_settings.managed.inventory.is_some());
+    update(&mut app, Event::Refresh);
+    let generation = app.worktree_settings.managed.generation;
+    let mut inventory = group("same");
+    inventory.items = vec![item("same")];
+    update(
+        &mut app,
+        Event::Loaded { identity: identity.clone(), generation, result: Ok(inventory) },
+    );
     let navigation = app.navigation_generation;
     update(&mut app, Event::Open { project: "same".into(), worktree: "checkout".into() });
     app.navigation_generation += 1;
@@ -266,11 +237,11 @@ fn worktree_managed_ui_preflight_is_scoped_and_never_deletes() {
     use vw_api_worktree::{WorktreeDeletionPreflight, WorktreeProtectionReason};
     let mut app = managed_app();
     let identity = super::identity(&app);
-    app.worktree_settings.managed.groups[0].items[0].protection_reasons =
+    app.worktree_settings.managed.inventory.as_mut().unwrap().items[0].protection_reasons =
         vec![WorktreeProtectionReason::Pinned];
     update(&mut app, Event::Preflight { project: "same".into(), worktree: "checkout".into() });
     assert!(app.worktree_settings.managed.preflight_target.is_none());
-    app.worktree_settings.managed.groups[0].items[0].protection_reasons.clear();
+    app.worktree_settings.managed.inventory.as_mut().unwrap().items[0].protection_reasons.clear();
     update(&mut app, Event::Preflight { project: "same".into(), worktree: "checkout".into() });
     let generation = app.worktree_settings.managed.generation;
     update(
@@ -290,7 +261,7 @@ fn worktree_managed_ui_preflight_is_scoped_and_never_deletes() {
         },
     );
     assert!(app.worktree_settings.managed.preflight.is_some());
-    assert_eq!(app.worktree_settings.managed.groups[0].items.len(), 1);
+    assert_eq!(app.worktree_settings.managed.inventory.as_mut().unwrap().items.len(), 1);
     assert!(
         !app.effects.iter().any(|effect| matches!(effect, crate::lifecycle::Effect::Open { .. }))
     );

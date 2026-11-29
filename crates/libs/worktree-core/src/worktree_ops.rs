@@ -174,6 +174,70 @@ pub async fn remove_for_tenant(
     remove_locked(input, &scope, std::path::Path::new(&primary)).await
 }
 
+/// Remove a Git-linked checkout without deleting its branch or forcing dirty files.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn remove_unmanaged_checkout(
+    scope: vw_api_transport::ProjectScope,
+    directory: String,
+) -> Result<(), Error> {
+    use std::path::Path;
+
+    let project = ensure_git_project()?;
+    if scope.project_id().as_ref() != project.id.as_str() {
+        return Err(Error::Invalid("Worktree project identity changed".into()));
+    }
+    if !Path::new(&directory).is_absolute() {
+        return Err(Error::Invalid("Invalid worktree directory".into()));
+    }
+    let primary = instance::worktree();
+    let lifecycle = super::registry::lifecycle_lock(Path::new(&primary))?;
+    let (directory, common_dir, git_dir, _) =
+        super::registry::checkout(Path::new(&primary), Path::new(&directory))?;
+    if super::registry::ownership(&git_dir)?.is_some()
+        || super::registry::record_for_path(&scope, &directory).await?.is_some()
+    {
+        return Err(Error::Invalid(
+            "Managed worktree deletion requires the deletion-preflight and snapshot API".into(),
+        ));
+    }
+    let snapshot = super::management::snapshot(&scope).await?;
+    if super::cleanup::repository_is_shared(
+        Path::new(&primary),
+        &common_dir,
+        scope.tenant_scope(),
+        &snapshot.foreign_directories,
+    )? || snapshot.sessions.iter().any(|session| {
+        let path = Path::new(&session.directory);
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).starts_with(&directory)
+            && (snapshot.busy.contains(&session.id)
+                || session.is_first_response_pending()
+                || snapshot.pinned.get(&session.project_id).is_none_or(|pins| pins.contains(&session.id)))
+    }) {
+        return Err(Error::Invalid("Worktree is protected by an active, pinned, or shared workspace".into()));
+    }
+    {
+        let git_error = |error: git2::Error| Error::Invalid(error.to_string());
+        let repo = git2::Repository::open(&directory).map_err(git_error)?;
+        let mut options = git2::StatusOptions::new();
+        options.include_untracked(true).include_ignored(true);
+        if !repo.statuses(Some(&mut options)).map_err(git_error)?.is_empty() {
+            return Err(Error::Invalid("Worktree has changed, untracked, or ignored files".into()));
+        }
+    }
+    let directory = directory.to_str()
+        .ok_or_else(|| Error::Invalid("Invalid worktree directory".into()))?;
+    let removed = super::native::run_git_guarded(
+        &["worktree", "remove", "--", directory],
+        &primary,
+        Some(lifecycle.try_clone()?),
+    ).await?;
+    if !removed.success {
+        return Err(Error::Invalid(removed.error_text("Failed to remove git worktree")));
+    }
+    let _ = project::remove_sandbox(&scope, directory).await;
+    Ok(())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) async fn remove_locked(
     input: RemoveInput,

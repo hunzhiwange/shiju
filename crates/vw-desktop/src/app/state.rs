@@ -33,6 +33,7 @@ mod app_state;
 mod knowledge;
 mod pet;
 mod presentation;
+mod project_worktrees;
 mod runtime_tools;
 mod settings;
 mod workspace;
@@ -59,6 +60,7 @@ pub(crate) use presentation::{
     WorkResourceMode, WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime,
     WorkSidebarTab, WorkspaceMode,
 };
+pub(crate) use project_worktrees::*;
 pub(crate) use runtime_tools::*;
 pub(crate) use settings::*;
 pub(crate) use workspace::*;

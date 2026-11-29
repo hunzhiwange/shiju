@@ -1,6 +1,6 @@
 // 覆盖 Git 工作区状态及文本行增删统计。
 
-use super::{Status, status_git};
+use super::{Status, has_git_changes, status_git};
 use git2::Repository;
 use std::path::Path;
 use tempfile::TempDir;
@@ -69,6 +69,26 @@ fn status_git_returns_empty_for_clean_repository() {
     commit_all(&repo, "initial");
 
     assert!(status_git(temp.path()).is_empty());
+    assert!(!has_git_changes(temp.path()));
+}
+
+#[test]
+fn has_git_changes_detects_nested_untracked_and_staged_files() {
+    let temp = TempDir::new().expect("temp dir");
+    let repo = init_repository(temp.path());
+    assert!(!has_git_changes(temp.path()));
+
+    std::fs::create_dir(temp.path().join("nested")).expect("nested directory");
+    write(temp.path().join("nested/new.txt"), "new\n");
+    assert!(has_git_changes(temp.path()));
+    stage_path(&repo, "nested/new.txt");
+    assert!(has_git_changes(temp.path()));
+
+    commit_all(&repo, "initial");
+    assert!(!has_git_changes(temp.path()));
+
+    write(temp.path().join("nested/untracked.txt"), "new\n");
+    assert!(has_git_changes(temp.path()));
 }
 
 #[test]

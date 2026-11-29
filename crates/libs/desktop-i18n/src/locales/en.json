@@ -333,7 +333,6 @@
   "视觉与多模态": "Vision and multimodal",
   "生图与生视频": "Image and video generation",
   "语音 TTS / ASR": "Speech TTS / ASR",
-  "向量与工具": "Embeddings and utilities",
   "输入上限": "Input limit",
   "请调整搜索关键词或能力筛选。": "Adjust the search or capability filter.",
   "按 provider 名称、provider ID、模型名称或模型 ID 过滤结果。": "Filter by provider name, provider ID, model name or model ID.",

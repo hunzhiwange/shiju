@@ -311,11 +311,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     };
 
     let content = column![
-        settings_page_heading_with_help(app.render_help, i18n,
-            theme,
-            i18n.__("多模态配置"),
-            i18n.__("设置图片输入限制、视觉理解和媒体任务默认模型。"),
-        ),
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
             i18n.__("图像输入限制"),

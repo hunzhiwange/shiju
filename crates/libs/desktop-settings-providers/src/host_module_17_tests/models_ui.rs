@@ -216,6 +216,7 @@ fn view(app: &App) -> Element<'_, Message> {
                 crate::settings_message::ModelConfigTabMessage::Selected(tab),
             ))
         },
+        |_, description| iced::widget::text(description).into(),
     )
 }
 fn view_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {

@@ -36,14 +36,7 @@ fn field_row<'a>(
 pub fn view<'a>(routes: &'a [crate::state::ModelRoute], style: ViewStyle<'a>) -> Element<'a, Message> {
 
     let header = row![
-        container(style.page_heading(
-            model_text(style.locale, "模型路由"),
-            model_text(
-                style.locale,
-                "将匹配模式映射到指定 provider/model，并与查询分类优先级保持一致。"
-            )
-        ))
-        .width(Length::Fill),
+        iced::widget::Space::new().width(Length::Fill),
         button(text(model_text(style.locale, "新增路由")))
             .on_press(Message::Settings(
                 SettingsMessage::ModelRoutes(ModelRoutesMessage::AddRoute,)

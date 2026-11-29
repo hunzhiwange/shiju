@@ -15,12 +15,12 @@ const CAPABILITY_FILTERS: [(ModelCapabilityFilter, &str); 6] = [
     (ModelCapabilityFilter::Vision, "视觉与多模态"),
     (ModelCapabilityFilter::Generation, "生图与生视频"),
     (ModelCapabilityFilter::Audio, "语音 TTS / ASR"),
-    (ModelCapabilityFilter::Utility, "向量与工具"),
+    (ModelCapabilityFilter::Embedding, "向量"),
 ];
 
 fn matches_capability(model: &ModelSummary, filter: ModelCapabilityFilter) -> bool {
-    use ModelCapabilityFilter::{All, Audio, Chat, Generation, Utility, Vision};
-    if filter == All || (filter == Utility && model.toolcall) {
+    use ModelCapabilityFilter::{All, Audio, Chat, Embedding, Generation, Vision};
+    if filter == All {
         return true;
     }
     let input = &model.detail["capabilities"]["input"];
@@ -41,14 +41,15 @@ fn matches_capability(model: &ModelSummary, filter: ModelCapabilityFilter) -> bo
         Generation
     } else if has(output, "audio") {
         Audio
-    } else if embedding
-        || (output.as_object().is_some_and(|fields| {
-            !fields.is_empty() && fields.values().all(|enabled| enabled.as_bool() == Some(false))
-        }) && input.as_object().is_some_and(|fields| {
-            fields.values().any(|enabled| enabled.as_bool() == Some(true))
-        }))
-    {
-        Utility
+    } else if embedding {
+        Embedding
+    } else if output.as_object().is_some_and(|fields| {
+        !fields.is_empty() && fields.values().all(|enabled| enabled.as_bool() == Some(false))
+    }) && input.as_object().is_some_and(|fields| {
+        fields.values().any(|enabled| enabled.as_bool() == Some(true))
+    }) {
+        // Models with no declared output, such as rerankers, are only shown under All.
+        return false;
     } else if ["image", "video", "pdf"].iter().any(|kind| has(input, kind)) {
         Vision
     } else if has(input, "audio") {
@@ -342,14 +343,7 @@ pub fn main_view<'a>(s: &'a crate::state::ModelSettingsState, style: ViewStyle<'
 
     let mut content = column![
         row![
-            container(style.page_heading(
-                model_text(style.locale, "模型配置"),
-                model_text(
-                    style.locale,
-                    "浏览已连接 provider 的模型目录，搜索、筛选并切换模型可用状态。",
-                ),
-            ))
-            .width(Length::Fill),
+            iced::widget::Space::new().width(Length::Fill),
             refresh_btn,
         ]
         .spacing(12)

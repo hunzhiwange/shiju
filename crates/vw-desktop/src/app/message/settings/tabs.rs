@@ -316,9 +316,10 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             Task::batch(tasks)
         }
         SettingsMessage::ModelConfigTab(ModelConfigTabMessage::Selected(tab)) => {
+            let changed = app.model_settings.active_tab != tab;
             app.model_settings.active_tab = tab;
             app.navigation_panels.system_settings_help_tab = None;
-            match tab {
+            let refresh = match tab {
                 crate::app::state::ModelConfigTab::Models => {
                     app.model_settings.loading = true;
                     app.model_settings.save_error = None;
@@ -332,11 +333,22 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app.multimodal_settings.save_error = None;
                     app.model_settings.loading = true;
                     app.model_settings.save_error = None;
+                    let refresh = models_refresh_task();
                     #[cfg(not(target_arch = "wasm32"))]
-                    return Task::batch([models_refresh_task(), super::multimodal::refresh_media_catalog(app)]);
-                    #[cfg(target_arch = "wasm32")]
-                    models_refresh_task()
+                    let refresh = Task::batch([refresh, super::multimodal::refresh_media_catalog(app)]);
+                    refresh
                 }
+            };
+            if changed {
+                Task::batch([
+                    refresh,
+                    iced::widget::operation::snap_to(
+                        SETTINGS_CONTENT_SCROLL,
+                        iced::widget::scrollable::RelativeOffset::START,
+                    ),
+                ])
+            } else {
+                refresh
             }
         }
         SettingsMessage::AgentConfigTab(AgentConfigTabMessage::Selected(tab)) => {

@@ -17,7 +17,7 @@ use crate::messages::{
 };
 
 use crate::Message;
-use iced::widget::{button, checkbox, column, container, row, text};
+use iced::widget::{Space, button, checkbox, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 fn field_row<'a>(
@@ -61,12 +61,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
 
     let i18n = I18n::new(app.desktop_locale);
     let header = row![
-        container(settings_page_heading_with_help(app.render_help, i18n,
-            app.app_theme,
-            i18n.__("查询模型分类"),
-            i18n.__("将请求 pattern 映射到已配置的模型路由。")
-        ))
-        .width(Length::Fill),
+        Space::new().width(Length::Fill),
         button(text(i18n.__("前往模型路由")))
             .on_press(Message::Settings(SettingsMessage::NavigateModelRoutes))
             .padding([8, 12])

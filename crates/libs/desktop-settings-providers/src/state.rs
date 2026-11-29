@@ -89,7 +89,7 @@ pub enum ModelCapabilityFilter {
     Vision,
     Generation,
     Audio,
-    Utility,
+    Embedding,
 }
 
 /// 模型设置面板状态

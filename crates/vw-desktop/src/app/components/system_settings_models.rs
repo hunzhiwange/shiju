@@ -65,6 +65,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
         |tab| {
             Message::Settings(SettingsMessage::ModelConfigTab(ModelConfigTabMessage::Selected(tab)))
         },
+        |title, description| {
+            crate::app::components::chat_panel::message_view::selectable_titled_text(
+                title,
+                description,
+                Some(app.appearance.app_theme.palette().text),
+                crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+            )
+        },
     )
 }
 

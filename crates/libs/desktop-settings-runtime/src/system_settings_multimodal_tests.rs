@@ -135,7 +135,10 @@ fn view_covers_loading_error_selected_and_empty_catalog_states() {
     app.multimodal_settings.ocr_enabled = true;
     let element = view(inputs(&app));
     assert_eq!(element.as_widget().size().width, Length::Fill);
-    assert_eq!(element.as_widget().children().len(), 5);
+    assert_eq!(
+        element.as_widget().children().len(),
+        if cfg!(target_arch = "wasm32") { 3 } else { 4 }
+    );
     drop(element);
 
     app.model_settings.providers.clear();

@@ -15,8 +15,8 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 use config_ui::DesktopLocale;
 use serde_json::json;
 
-const OCR_PICKER: &[usize] = &[4, 0, 4, 0, 1, 0, 0, 0];
-const REMOTE_FETCH: &[usize] = &[2, 0, 4, 0, 1, 0, 0];
+const OCR_PICKER: &[usize] = &[3, 0, 4, 0, 1, 0, 0, 0];
+const REMOTE_FETCH: &[usize] = &[1, 0, 4, 0, 1, 0, 0];
 const CATEGORY_ROW: &[usize] = &[4, 0, 1, 0, 1, 0];
 const RULE_PRIORITY: &[usize] = &[4, 0, 1, 0, 2, 0];
 
@@ -250,7 +250,7 @@ async fn ui_refresh_11_layout_and_interaction() {
         app.desktop_locale = locale;
         for (page, view, field) in [
             ("classification", system_settings_query_classification::view(&app), CATEGORY_ROW),
-            ("multimodal", system_settings_multimodal::view(&app), &[2, 0, 0, 0][..]),
+            ("multimodal", system_settings_multimodal::view(&app), &[1, 0, 0, 0][..]),
         ] {
             let mut scene = Scene::new(
                 view,
@@ -476,7 +476,7 @@ async fn ui_refresh_11_empty_catalog_and_numeric_limits_keep_existing_actions() 
                 if value.is_empty()
         )
     );
-    let max_images = [2, 0, 0, 0, 1, 0, 0];
+    let max_images = [1, 0, 0, 0, 1, 0, 0];
     assert!(matches!(
         multimodal.edit(&mut renderer, &max_images, "99").as_slice(),
         [Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::MaxImagesChanged(16)))]

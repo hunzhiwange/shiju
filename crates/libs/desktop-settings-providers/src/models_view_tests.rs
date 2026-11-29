@@ -49,7 +49,7 @@ fn provider_summary() -> ProviderModelsSummary {
 
 #[test]
 fn model_filters_distinguish_visual_input_from_media_output() {
-    use crate::state::ModelCapabilityFilter::{Audio, Chat, Generation, Utility, Vision};
+    use crate::state::ModelCapabilityFilter::{Audio, Chat, Generation, Vision};
     let mut model = provider_summary().models.remove(0);
     for (input, output, expected, chat) in [
         (json!({"image": true, "text": true}), json!({"text": true}), Vision, true),
@@ -57,7 +57,6 @@ fn model_filters_distinguish_visual_input_from_media_output() {
         (json!({"text": true}), json!({"image": true}), Generation, false),
         (json!({"audio": true}), json!({"text": true}), Audio, false),
         (json!({"text": true}), json!({"audio": true}), Audio, false),
-        (json!({"text": true}), json!({"text": false}), Utility, false),
     ] {
         model.detail = json!({"capabilities": {"input": input, "output": output}});
         assert!(super::matches_capability(&model, expected));
@@ -66,23 +65,25 @@ fn model_filters_distinguish_visual_input_from_media_output() {
 }
 
 #[test]
-fn utility_filter_includes_embeddings_and_models_with_tool_calling() {
-    use crate::state::ModelCapabilityFilter::{Chat, Utility};
+fn embedding_filter_excludes_tool_calling_chat_models_and_rerankers() {
+    use crate::state::ModelCapabilityFilter::{All, Chat, Embedding};
     let mut model = provider_summary().models.remove(0);
-    for (id, api_id, toolcall, utility, chat) in [
-        ("qwen3.7-text-embedding-flash", None, true, true, false),
-        ("qwen3.7-text-embedding", None, false, true, false),
-        ("my-vector-model", Some("Qwen/Qwen3-Embedding-4B"), false, true, false),
-        ("gpt-5", None, true, true, true),
-        ("embedded-chat", None, false, false, true),
+    for (id, api_id, toolcall, text_output, embedding, chat) in [
+        ("qwen3.7-text-embedding-flash", None, true, true, true, false),
+        ("text-embedding-v4", None, false, false, true, false),
+        ("my-vector-model", Some("Qwen/Qwen3-Embedding-4B"), false, true, true, false),
+        ("gpt-5", None, true, true, false, true),
+        ("embedded-chat", None, false, true, false, true),
+        ("gte-rerank-v2", None, false, false, false, false),
     ] {
         model.id = id.to_owned();
         model.toolcall = toolcall;
         model.detail = json!({
             "api": {"id": api_id},
-            "capabilities": {"input": {"text": true}, "output": {"text": true}},
+            "capabilities": {"input": {"text": true}, "output": {"text": text_output}},
         });
-        assert_eq!(super::matches_capability(&model, Utility), utility, "{id}");
+        assert!(super::matches_capability(&model, All), "{id}");
+        assert_eq!(super::matches_capability(&model, Embedding), embedding, "{id}");
         assert_eq!(super::matches_capability(&model, Chat), chat, "{id}");
     }
 }

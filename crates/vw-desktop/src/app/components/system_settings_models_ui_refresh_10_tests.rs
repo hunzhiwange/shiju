@@ -162,10 +162,12 @@ async fn ui_refresh_10_layout_and_interaction() {
     app.general_settings.desktop_locale = DesktopLocale::English;
     for (index, descriptor) in MODEL_TABS.iter().enumerate() {
         let mut scene = Scene::new(view(&app), &mut renderer, Size::new(420, 760));
-        let tab = scene.bounds(&[0, index]);
+        let tab = scene.bounds(&[0, 0, index]);
+        let help = scene.bounds(&[0, 1]);
         assert!(tab.x + tab.width <= 420.0);
+        assert!(tab.x + tab.width <= help.x && help.x + help.width <= 420.0);
         if index == MODEL_TABS.len() - 1 {
-            assert!(tab.y > scene.bounds(&[0, 0]).y);
+            assert!(tab.y > scene.bounds(&[0, 0, 0]).y);
         }
         let messages = scene.click(&mut renderer, tab.center());
         assert!(matches!(

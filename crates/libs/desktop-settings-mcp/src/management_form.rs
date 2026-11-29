@@ -14,11 +14,21 @@ use vw_api_mcp_management::{
 };
 use vw_gateway_client::GatewayClient;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FormTab {
+    #[default]
+    Basic,
+    Values,
+    Import,
+    Sync,
+}
+
 #[derive(Clone)]
 pub struct Draft {
     pub context: Context,
     pub(crate) global: global::GlobalDraft,
     pub sync_only: bool,
+    pub tab: FormTab,
     pub generation: u64,
     pub id: String,
     pub transport: String,
@@ -60,6 +70,7 @@ pub enum FormMessage {
         result: Result<Vec<SyncItem>, String>,
     },
     Close,
+    TabSelected(FormTab),
     Field(&'static str, String),
     Json(bool),
     Editor(text_editor::Action),
@@ -103,6 +114,7 @@ impl Draft {
             context,
             global: global::GlobalDraft::default(),
             sync_only: false,
+            tab: FormTab::Basic,
             generation: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             id: String::new(),
             transport: "stdio".into(),
@@ -164,6 +176,7 @@ impl Draft {
         }
         let mut next = Self::new(self.context);
         next.candidates = self.candidates;
+        next.tab = FormTab::Import;
         next.presets = self.presets;
         next.targets = self.targets.into_iter().map(|(app, _)| (app, false)).collect();
         Some(next)
@@ -366,6 +379,7 @@ impl Draft {
                             }
                             self.set_connection(connection);
                             self.json = false;
+                            self.tab = FormTab::Basic;
                             self.error = None;
                         }
                         Err(error) => self.error = Some(error),
@@ -389,6 +403,7 @@ impl Draft {
                     }
                     self.set_connection(preset.connection);
                     self.json = false;
+                    self.tab = FormTab::Basic;
                     self.error = None;
                 }
             }

@@ -5,6 +5,7 @@ use desktop_settings_mcp::management_context::Context;
 use gateway_mcp::{GatewayMcpClient, global_sync::SyncRequest};
 use iced::Task;
 
+use desktop_settings_mcp::management_form::FormTab;
 pub use desktop_settings_mcp::management_form::{Draft, FormMessage};
 
 pub(crate) fn context() -> Option<Context> {
@@ -69,6 +70,7 @@ pub(crate) fn update(app: &mut App, event: FormMessage) -> Task<Message> {
             M::OpenLink(candidates) => {
                 let mut draft = Draft::new(context);
                 draft.candidates = candidates;
+                draft.tab = FormTab::Import;
                 if draft.candidates.len() == 1 {
                     draft.edit(M::ChoosePaste(0));
                 }
@@ -104,6 +106,9 @@ pub(crate) fn update(app: &mut App, event: FormMessage) -> Task<Message> {
             }
             draft.saving = false;
             let saved = written.is_some();
+            if !requested.is_empty() && (saved || draft.sync_only || !draft.retry.is_empty()) {
+                draft.tab = FormTab::Sync;
+            }
             if let Some(server) = written {
                 draft.mark_saved(server);
             }
@@ -135,6 +140,9 @@ pub(crate) fn update(app: &mut App, event: FormMessage) -> Task<Message> {
             }
         }
         M::Close if !draft.saving => app.mcp_settings.connection_form = None,
+        M::TabSelected(tab) if !draft.sync_only && (tab != FormTab::Values || !draft.json) => {
+            draft.tab = tab;
+        }
         M::Save | M::Retry if !draft.saving => {
             let retry = matches!(event, M::Retry);
             let (original, definition, applications) = if retry {
@@ -151,6 +159,7 @@ pub(crate) fn update(app: &mut App, event: FormMessage) -> Task<Message> {
                     .iter()
                     .any(|(target, selected)| *selected && !draft.target_supported(target))
                 {
+                    draft.tab = FormTab::Sync;
                     draft.error = Some("目标不再可写或不支持当前传输，请取消勾选后保存".into());
                     return Task::none();
                 }

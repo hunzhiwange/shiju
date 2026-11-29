@@ -160,7 +160,7 @@ pub(super) fn configured_server_panel_with_sync<'a, Message: Clone + 'static>(
         .then(|| event(McpMessage::Connect(preview_key.clone())));
     let actions = row![enabled, preview_button(event, locale, preview_key, preview_expanded, connect), menu]
         .spacing(8)
-        .width(Length::Fill)
+        .width(Length::Shrink)
         .align_y(Alignment::Center)
         .wrap()
         .align_x(Horizontal::Right);
@@ -235,7 +235,7 @@ pub fn runtime_server_panel<'a, Message: Clone + 'static>(
         preview_button(event, locale, preview_key, preview_expanded, None),
     ]
     .spacing(8)
-    .width(Length::Fill)
+    .width(Length::Shrink)
     .align_y(Alignment::Center)
     .wrap()
     .align_x(Horizontal::Right);

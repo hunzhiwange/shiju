@@ -120,8 +120,10 @@ fn template_in_global_editor_preserves_the_server_identity() {
         },
         enabled: false,
     });
+    draft.tab = FormTab::Import;
     draft.edit(FormMessage::Preset(0));
 
+    assert_eq!(draft.tab, FormTab::Basic);
     let updated = global::server(&draft, &draft.global).unwrap();
     assert_eq!(updated["name"], "demo");
     assert_eq!(updated["type"], "http");

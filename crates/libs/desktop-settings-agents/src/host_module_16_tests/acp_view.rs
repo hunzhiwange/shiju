@@ -16,6 +16,7 @@ async fn acp_status_cards_and_editor_render_all_results_and_animate_in_both_them
     app.acp_settings.defaults.insert("codex".into(), AcpAgentConfig::default());
     app.acp_settings.new_agent_name_input = "中文代理".into();
     app.acp_settings.new_agent_command_input = config.command.clone();
+    app.acp_settings.expanded_cards.insert("中文代理".into());
     for theme in [Theme::Dark, Theme::Light] {
         let mut renderer =
             <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))

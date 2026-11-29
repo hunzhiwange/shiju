@@ -29,10 +29,9 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
     let enabled = input.state.enabled.contains(&agent);
     let installed = !employee && input.state.installed.get(&agent) == Some(&true);
     let saving = input.state.saving_agent.as_deref() == Some(agent.as_str());
-    let copied = input.state.copied_agent.as_deref() == Some(agent.as_str());
+    let expanded = input.state.expanded_cards.contains(&agent);
     let testing = input.state.diagnostic_agent.as_deref() == Some(agent.as_str())
         && input.state.diagnostic_id.is_some();
-    let command = command_line(config);
     let toggle_label = if saving {
         I18n::new(input.locale).__("保存中...")
     } else if enabled {
@@ -120,11 +119,15 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
                     primary_action_btn_style
                 })
                 .on_press_maybe(toggle_message.clone()),
+            button(text(tr(if expanded { "收起" } else { "展开" })).size(13))
+                .padding([7, 12])
+                .style(rounded_action_btn_style)
+                .on_press(acp_message(AcpMessage::ToggleCardDetails(summary_agent.clone()))),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
         .wrap();
-        if size.width >= 540.0 {
+        if size.width >= 620.0 {
             row![identity, actions].spacing(12).align_y(Alignment::Center).into()
         } else {
             column![identity, actions].spacing(8).into()
@@ -132,15 +135,8 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
     })
     .height(Length::Shrink);
 
-    if employee {
-        let mut content = column![
-            summary,
-            text(tr(EMPLOYEE_ACP_HINT)).size(12).style(settings_muted_text_style),
-        ]
-        .spacing(10);
-        if let Some(status) = input.state.diagnostic_results.get(&agent) {
-            content = content.push(diagnostic_status(*status, input.frame, locale));
-        }
+    let mut content = column![summary].spacing(10);
+    if !expanded {
         return container(content)
             .padding([16, 18])
             .width(Length::Fill)
@@ -148,51 +144,52 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
             .into();
     }
 
-    let installation = installation_section(input, &agent, builtin);
-
-    let mut content = column![
-        summary,
-        settings_divider(),
-        installation,
-        text(I18n::new(input.locale).__(setup_hint(&agent)))
-            .size(12)
-            .style(settings_muted_text_style),
-        container(
-            row![
-                text(command.clone()).size(12).width(Length::Fill),
-                button(
-                    text(if copied { "✓" } else { I18n::new(input.locale).__("复制") })
-                        .size(12)
+    if employee {
+        content = content.push(text(tr(EMPLOYEE_ACP_HINT)).size(12).style(settings_muted_text_style));
+    } else {
+        let copied = input.state.copied_agent.as_deref() == Some(agent.as_str());
+        let command = command_line(config);
+        content = content
+            .push(settings_divider())
+            .push(installation_section(input, &agent, builtin))
+            .push(text(tr(setup_hint(&agent))).size(12).style(settings_muted_text_style))
+            .push(
+                container(
+                    row![
+                        text(command.clone()).size(12).width(Length::Fill),
+                        button(
+                            text(if copied { "✓" } else { I18n::new(input.locale).__("复制") })
+                                .size(12)
+                        )
+                        .padding([5, 10])
+                        .on_press(Event::Acp(AcpMessage::CopyCommand {
+                            agent: agent.clone(),
+                            command
+                        }))
+                        .style(rounded_action_btn_style),
+                    ]
+                    .align_y(Alignment::Center)
+                    .spacing(8)
                 )
-                .padding([5, 10])
-                .on_press(Event::Acp(AcpMessage::CopyCommand {
-                    agent: agent.clone(),
-                    command
-                }))
-                .style(rounded_action_btn_style),
-            ]
-            .align_y(Alignment::Center)
-            .spacing(8)
-        )
-        .padding([9, 12])
-        .width(Length::Fill)
-        .style(|theme: &iced::Theme| {
-            let palette = theme.extended_palette();
-            iced::widget::container::Style {
-                text_color: Some(theme.palette().text.scale_alpha(0.92)),
-                background: Some(iced::Background::Color(
-                    palette.background.weak.color.scale_alpha(0.58),
-                )),
-                border: iced::Border {
-                    radius: 8.0.into(),
-                    width: 1.0,
-                    color: palette.background.strong.color.scale_alpha(0.55),
-                },
-                ..Default::default()
-            }
-        }),
-    ]
-    .spacing(10);
+                .padding([9, 12])
+                .width(Length::Fill)
+                .style(|theme: &iced::Theme| {
+                    let palette = theme.extended_palette();
+                    iced::widget::container::Style {
+                        text_color: Some(theme.palette().text.scale_alpha(0.92)),
+                        background: Some(iced::Background::Color(
+                            palette.background.weak.color.scale_alpha(0.58),
+                        )),
+                        border: iced::Border {
+                            radius: 8.0.into(),
+                            width: 1.0,
+                            color: palette.background.strong.color.scale_alpha(0.55),
+                        },
+                        ..Default::default()
+                    }
+                }),
+            );
+    }
     if let Some(status) = input.state.diagnostic_results.get(&agent) {
         content = content.push(diagnostic_status(*status, input.frame, locale));
     }

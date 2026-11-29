@@ -138,6 +138,7 @@ async fn agent_catalog_view_renders_long_chinese_cards_in_both_themes() {
         app.agents_settings.catalog_official = true;
         app.agents_settings.entries[0].label = "中文智能体长名称 English".repeat(8);
         app.agents_settings.entries[0].description = "中文长描述，默认配置与运行引擎。".repeat(16);
+        app.agents_settings.catalog_expanded.insert(app.agents_settings.entries[0].key.clone());
         let mut element = inputs::agents(&app);
         let mut renderer =
             <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))

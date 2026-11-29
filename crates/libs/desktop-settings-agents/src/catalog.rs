@@ -103,75 +103,11 @@ pub fn cards(input: Input<'_>) -> Vec<Element<'_, Event>> {
     entries(settings.entries, settings.catalog_official, settings.catalog_query)
         .into_iter()
         .map(|entry| {
-            let employee = entry.key == acp_agent_registry::EMPLOYEE_ACP_PROFILE;
+            let expanded = settings.catalog_expanded.contains(&entry.key);
             let engine = match &entry.runtime {
                 AgentRuntime::Native => label("识矩原生").to_string(),
                 AgentRuntime::Acp { backend } => format!("ACP · {backend}"),
             };
-            let status = match &entry.runtime {
-                AgentRuntime::Native => label("原生运行引擎").to_string(),
-                AgentRuntime::Acp { backend } => input.diagnostic_results
-                    .get(backend)
-                    .map(|status| match status {
-                        crate::acp_state::AcpDiagnosticStatus::Connected if employee => {
-                            label(status.description()).to_string()
-                        }
-                        crate::acp_state::AcpDiagnosticStatus::Connected => {
-                            label("已安装 · 已连接").to_string()
-                        }
-                        crate::acp_state::AcpDiagnosticStatus::AuthenticationRequired => {
-                            label("已安装 · 需要认证").to_string()
-                        }
-                        _ => label(status.description()).to_string(),
-                    })
-                    .unwrap_or_else(|| label(if employee {
-                        crate::acp::EMPLOYEE_ACP_HINT
-                    } else {
-                        "网关安装 / 认证状态待检测"
-                    }).into()),
-            };
-            let action = |label, value| {
-                button(text(label).size(SETTINGS_CONTROL_TEXT_SIZE))
-                    .padding([8, 11])
-                    .style(rounded_action_btn_style)
-                    .on_press_maybe((!busy).then_some(message(value)))
-            };
-            let mut actions = row![
-                action(label("编辑配置"), AgentsMessage::ProfileOpen(entry.key.clone())),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center);
-            if !employee {
-                actions = actions.push(action(
-                    label("复制"),
-                    AgentsMessage::CatalogCopy(entry.key.clone()),
-                ));
-            }
-            if entry.can_disable {
-                actions = actions.push(action(
-                    label(if entry.enabled { "停用智能体" } else { "启用智能体" }),
-                    AgentsMessage::CatalogToggle(entry.key.clone(), !entry.enabled),
-                ));
-            }
-            if let AgentRuntime::Acp { backend } = &entry.runtime {
-                actions = actions.push(
-                    button(text(label("运行设置")).size(SETTINGS_CONTROL_TEXT_SIZE))
-                        .padding([8, 11])
-                        .style(rounded_action_btn_style)
-                        .on_press(message(AgentsMessage::CatalogRuntimeSettings(backend.clone()))),
-                );
-            }
-            if entry.can_start_session() {
-                actions = actions.push(
-                    button(text(label("开始会话")).size(SETTINGS_CONTROL_TEXT_SIZE))
-                        .padding([8, 11])
-                        .style(primary_action_btn_style)
-                        .on_press_maybe(
-                            (!busy && !input.new_session_creating)
-                                .then(|| message(AgentsMessage::CatalogLaunch(entry.key.clone()))),
-                        ),
-                );
-            }
             let identity_icon: Element<'_, Event> = match &entry.runtime {
                 AgentRuntime::Native => icon_svg(Icon::Hexagon, 26.0)
                     .style(|theme: &Theme, _| iced::widget::svg::Style {
@@ -194,7 +130,10 @@ pub fn cards(input: Input<'_>) -> Vec<Element<'_, Event>> {
                             .style(settings_muted_text_style),
                     ]
                     .spacing(4)
-                    .width(Length::Fill)
+                    .width(Length::Fill),
+                    text(label(if expanded { "收起" } else { "展开" }))
+                        .size(SETTINGS_CONTROL_TEXT_SIZE)
+                        .wrapping(text::Wrapping::WordOrGlyph),
                 ]
                 .spacing(12)
                 .align_y(Alignment::Center),
@@ -208,7 +147,7 @@ pub fn cards(input: Input<'_>) -> Vec<Element<'_, Event>> {
                     settings.selected_agent == entry.key,
                 )
             })
-            .on_press(message(AgentsMessage::ProfileOpen(entry.key.clone())));
+            .on_press(message(AgentsMessage::CatalogCardToggled(entry.key.clone())));
             let metadata = row![
                 settings_value_badge(label(if entry.enabled { "已启用" } else { "已停用" })),
                 text(format!("{engine} · {}", label(super::shared::entry_kind_label(entry))))
@@ -219,17 +158,85 @@ pub fn cards(input: Input<'_>) -> Vec<Element<'_, Event>> {
             .align_y(Alignment::Center)
             .wrap();
             let mut body = column![header, metadata].spacing(10);
-            if !entry.description.trim().is_empty() {
-                body = body
-                    .push(text(i18n.__(&entry.description)).size(13).wrapping(text::Wrapping::WordOrGlyph));
+            if expanded {
+                let employee = entry.key == acp_agent_registry::EMPLOYEE_ACP_PROFILE;
+                let status = match &entry.runtime {
+                    AgentRuntime::Native => label("原生运行引擎").to_string(),
+                    AgentRuntime::Acp { backend } => input.diagnostic_results
+                        .get(backend)
+                        .map(|status| match status {
+                            crate::acp_state::AcpDiagnosticStatus::Connected if employee => {
+                                label(status.description()).to_string()
+                            }
+                            crate::acp_state::AcpDiagnosticStatus::Connected => {
+                                label("已安装 · 已连接").to_string()
+                            }
+                            crate::acp_state::AcpDiagnosticStatus::AuthenticationRequired => {
+                                label("已安装 · 需要认证").to_string()
+                            }
+                            _ => label(status.description()).to_string(),
+                        })
+                        .unwrap_or_else(|| label(if employee {
+                            crate::acp::EMPLOYEE_ACP_HINT
+                        } else {
+                            "网关安装 / 认证状态待检测"
+                        }).into()),
+                };
+                let action = |label, value| {
+                    button(text(label).size(SETTINGS_CONTROL_TEXT_SIZE))
+                        .padding([8, 11])
+                        .style(rounded_action_btn_style)
+                        .on_press_maybe((!busy).then_some(message(value)))
+                };
+                let mut actions = row![
+                    action(label("编辑配置"), AgentsMessage::ProfileOpen(entry.key.clone())),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center);
+                if !employee {
+                    actions = actions.push(action(
+                        label("复制"),
+                        AgentsMessage::CatalogCopy(entry.key.clone()),
+                    ));
+                }
+                if entry.can_disable {
+                    actions = actions.push(action(
+                        label(if entry.enabled { "停用智能体" } else { "启用智能体" }),
+                        AgentsMessage::CatalogToggle(entry.key.clone(), !entry.enabled),
+                    ));
+                }
+                if let AgentRuntime::Acp { backend } = &entry.runtime {
+                    actions = actions.push(
+                        button(text(label("运行设置")).size(SETTINGS_CONTROL_TEXT_SIZE))
+                            .padding([8, 11])
+                            .style(rounded_action_btn_style)
+                            .on_press(message(AgentsMessage::CatalogRuntimeSettings(backend.clone()))),
+                    );
+                }
+                if entry.can_start_session() {
+                    actions = actions.push(
+                        button(text(label("开始会话")).size(SETTINGS_CONTROL_TEXT_SIZE))
+                            .padding([8, 11])
+                            .style(primary_action_btn_style)
+                            .on_press_maybe(
+                                (!busy && !input.new_session_creating)
+                                    .then(|| message(AgentsMessage::CatalogLaunch(entry.key.clone()))),
+                            ),
+                    );
+                }
+                if !entry.description.trim().is_empty() {
+                    body = body
+                        .push(text(i18n.__(&entry.description)).size(13).wrapping(text::Wrapping::WordOrGlyph));
+                }
+                body = body.push(
+                    text(status)
+                        .size(12)
+                        .wrapping(text::Wrapping::WordOrGlyph)
+                        .style(settings_muted_text_style),
+                );
+                body = body.push(settings_divider()).push(actions.wrap());
             }
-            body = body.push(
-                text(status)
-                    .size(12)
-                    .wrapping(text::Wrapping::WordOrGlyph)
-                    .style(settings_muted_text_style),
-            );
-            container(body.push(settings_divider()).push(actions.wrap()))
+            container(body)
                 .padding([14, 16])
                 .width(Length::Fill)
                 .style(settings_panel_style)
@@ -260,6 +267,7 @@ pub struct Input<'a> {
     pub selected_agent: &'a str,
     pub catalog_official: bool,
     pub catalog_query: &'a str,
+    pub catalog_expanded: &'a std::collections::BTreeSet<String>,
     pub catalog_busy: bool,
     pub save_in_flight: bool,
     pub profile_saving: bool,

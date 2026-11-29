@@ -116,6 +116,7 @@ pub(super) fn catalog_input(app: &ProfileFixture) -> crate::catalog::Input<'_> {
         selected_agent: &state.selected_agent,
         catalog_official: state.catalog_official,
         catalog_query: &state.catalog_query,
+        catalog_expanded: &state.catalog_expanded,
         catalog_busy: state.catalog_busy,
         save_in_flight: state.save_in_flight,
         profile_saving: state.profile_saving,

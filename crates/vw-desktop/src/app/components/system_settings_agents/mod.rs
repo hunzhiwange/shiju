@@ -140,7 +140,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         });
     let tabs = settings_tab_row(tabs).wrap();
 
-    tab_content(app, tabs.into(), active_tab)
+    tab_content(app, tabs.into(), active_tab, 16)
 }
 
 pub(crate) fn visible_page(app: &App) -> Option<AgentManagementPage> {
@@ -182,13 +182,19 @@ pub(crate) fn management_view(app: &App, page: AgentManagementPage) -> Element<'
         AgentManagementPage::Plugins => AgentConfigTab::Plugins,
         AgentManagementPage::Channels => AgentConfigTab::Channels,
     };
+    let mobile = app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;
+    let (side_padding, section_spacing) = if mobile {
+        (0, 16)
+    } else {
+        (28 - desktop_settings_shell::SETTINGS_SCROLL_GUTTER, 24)
+    };
     let content = desktop_settings_shell::content_page(
-        column![tab_content(app, tabs.wrap().into(), tab)],
-        false,
+        column![tab_content(app, tabs.wrap().into(), tab, section_spacing)],
+        true,
         true,
     );
     container(content)
-        .padding([24, 7])
+        .padding([24, side_padding])
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -218,6 +224,7 @@ fn tab_content<'a>(
     app: &'a App,
     tabs: Element<'a, Message>,
     active_tab: AgentConfigTab,
+    spacing: u32,
 ) -> Element<'a, Message> {
     let content = match active_tab {
         AgentConfigTab::Agents => agents_view(app),
@@ -270,7 +277,7 @@ fn tab_content<'a>(
         .into(),
     };
 
-    let mut page = column![tabs].spacing(16).width(Length::Fill).height(Length::Fill);
+    let mut page = column![tabs].spacing(spacing).width(Length::Fill).height(Length::Fill);
     if let Some(error) = tab_save_error(app, active_tab) {
         let rendered = app
             .agents_settings

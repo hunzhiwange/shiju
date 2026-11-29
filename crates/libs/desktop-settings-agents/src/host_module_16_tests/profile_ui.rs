@@ -1,5 +1,5 @@
 //! Catalog and profile layout, local events and disabled controls.
-use super::profile_update::ProfileFixture;
+use super::profile_update::{ProfileFixture, dispatch};
 use super::{profile_inputs as inputs, profile_render as profile_modal};
 use crate::agents_state::AgentConfigTab;
 use crate::message::Event as Message;
@@ -288,6 +288,23 @@ async fn ui_refresh_15_layout_and_interaction() {
                     page.click(&mut renderer, add.center()).as_slice(),
                     [Message::Agents(A::AddAgentOpened)]
                 ));
+                assert!(!geometry.labels.iter().any(|(label, _)| label == tr(locale, "编辑配置")));
+                let expand = geometry.label(tr(locale, "展开"));
+                let events = page.click(&mut renderer, expand.center());
+                assert!(matches!(
+                    events.as_slice(),
+                    [Message::Agents(A::CatalogCardToggled(id))] if id == KEY
+                ));
+                drop(page);
+                dispatch(&mut app, A::CatalogCardToggled(KEY.into()));
+
+                let mut page = Scene::new(inputs::agents(&app), &mut renderer, width, 840);
+                let geometry = page.geometry(&renderer);
+                let collapse = geometry.label(tr(locale, "收起"));
+                assert!(matches!(
+                    page.click(&mut renderer, collapse.center()).as_slice(),
+                    [Message::Agents(A::CatalogCardToggled(id))] if id == KEY
+                ));
                 let edit = geometry.label(tr(locale, "编辑配置"));
                 let start = geometry.label(tr(locale, "开始会话"));
                 let copy = geometry.label(tr(locale, "复制"));
@@ -341,6 +358,9 @@ async fn ui_refresh_15_layout_and_interaction() {
                     .is_empty()
                 );
                 assert!(page.geometry(&renderer).scrolls[0].2.y > 0.0);
+                drop(page);
+                dispatch(&mut app, A::CatalogCardToggled(KEY.into()));
+                assert!(app.agents_settings.catalog_expanded.is_empty());
             }
         }
     }
@@ -511,6 +531,7 @@ async fn ui_refresh_15_preserves_values_and_disabled_states() {
     app.agents_settings.profile_saving = true;
     app.agents_settings.catalog_busy = true;
     app.agents_settings.entries.push(draft.clone());
+    app.agents_settings.catalog_expanded.insert(KEY.into());
     let mut busy = Scene::new(profile(&app), &mut renderer, 420, 680);
     let geometry = busy.geometry(&renderer);
     for label in ["Cancel", "Delete agent", "Saving…"] {

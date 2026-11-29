@@ -727,10 +727,34 @@ async fn help_rollout_09_renders_contextual_help() {
             assert_help_card(&mut catalog, &mut renderer, context, title, description);
         }
         let positions = geometry(&mut catalog, &renderer);
-        positions.label(i18n.__(setup_hint("fixture-agent")));
+        let detail = i18n.__(setup_hint("fixture-agent"));
+        assert!(!positions.labels.iter().any(|(label, _)| label == detail));
+        let messages = click(
+            &mut catalog,
+            &mut renderer,
+            positions.label(i18n.__("展开")).center(),
+        );
+        assert!(matches!(
+            messages.as_slice(),
+            [Message::Acp(AcpMessage::ToggleCardDetails(agent))] if agent == "fixture-agent"
+        ));
+        drop(catalog);
+        settings::update(&mut app, messages.into_iter().next().unwrap());
+
+        let mut catalog = scene(view(&app), &mut renderer, size);
+        let positions = geometry(&mut catalog, &renderer);
+        positions.label(detail);
         positions.label(i18n.__(AcpDiagnosticStatus::AuthenticationRequired.description()));
         positions.label("/示例路徑/bin/fixture-agent");
+        let messages = click(&mut catalog, &mut renderer, positions.label(i18n.__("收起")).center());
+        assert!(matches!(
+            messages.as_slice(),
+            [Message::Acp(AcpMessage::ToggleCardDetails(agent))] if agent == "fixture-agent"
+        ));
         drop(catalog);
+        settings::update(&mut app, messages.into_iter().next().unwrap());
+        let mut catalog = scene(view(&app), &mut renderer, size);
+        assert!(!geometry(&mut catalog, &renderer).labels.iter().any(|(label, _)| label == detail));
     }
 }
 
@@ -1104,14 +1128,17 @@ async fn settings_help_gap_13_acp_diagnostic_draft_and_install_help() {
 
         app.acp_settings.new_agent_expanded = false;
         app.acp_settings.catalog.remove("codex");
+        app.acp_settings.expanded_cards.insert("fixture-agent".into());
         let mut catalog = scene(view(&app), &mut renderer, size);
         geometry(&mut catalog, &renderer).label(tr("请自行安装自定义 ACP。"));
         drop(catalog);
+        app.acp_settings.expanded_cards.remove("fixture-agent");
 
         app.acp_settings.catalog.insert(
             "codex".into(),
             AcpAgentConfig { command: "/示例路徑/bin/codex-acp".into(), ..Default::default() },
         );
+        app.acp_settings.expanded_cards.insert("codex".into());
         app.acp_settings
             .diagnostic_results
             .insert("codex".into(), AcpDiagnosticStatus::AuthenticationRequired);

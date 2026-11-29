@@ -11,6 +11,7 @@ pub enum AcpMessage {
         progress: Option<gateway_desktop_settings::AcpInstallProgress>,
     },
     InstallCancelFailed { id: String, message: String },
+    ToggleCardDetails(String),
     ToggleInstallDetails(String),
     InstallInstructionsLoaded {
         agent: String,

@@ -109,7 +109,12 @@ pub(super) mod settings {
                     update_message(event),
                 );
             }
-            Message::Acp(AcpMessage::CancelEditor) => {
+            Message::Acp(event @ (AcpMessage::CancelEditor | AcpMessage::ToggleCardDetails(_))) => {
+                use crate::acp_update_message::AcpMessage as UpdateMessage;
+                let message = match event {
+                    AcpMessage::ToggleCardDetails(agent) => UpdateMessage::ToggleCardDetails(agent),
+                    _ => UpdateMessage::CancelEditor,
+                };
                 let mut agents = Vec::new();
                 let mut selected = None;
                 let mut input = crate::acp_update::Update {
@@ -124,10 +129,7 @@ pub(super) mod settings {
                     snapshot_applied: false,
                     toasts: Vec::new(),
                 };
-                let _ = crate::acp_update::update(
-                    &mut input,
-                    crate::acp_update_message::AcpMessage::CancelEditor,
-                );
+                let _ = crate::acp_update::update(&mut input, message);
             }
             other => panic!("unexpected configuration edit {other:?}"),
         }

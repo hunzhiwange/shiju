@@ -44,6 +44,7 @@ pub struct AcpSettingsState {
     pub install_id: Option<String>,
     pub(crate) cancelling_install: bool,
     pub(crate) install_progress: Option<gateway_desktop_settings::AcpInstallProgress>,
+    pub(crate) expanded_cards: std::collections::BTreeSet<String>,
     pub install_expanded: std::collections::BTreeSet<String>,
     pub install_instructions: std::collections::BTreeMap<
         String,
@@ -96,6 +97,7 @@ impl Default for AcpSettingsState {
             install_id: None,
             cancelling_install: false,
             install_progress: None,
+            expanded_cards: Default::default(),
             install_expanded: Default::default(),
             install_instructions: Default::default(),
             install_reports: Default::default(),

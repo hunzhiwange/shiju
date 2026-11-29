@@ -129,6 +129,8 @@ async fn render_catalog(theme: iced::Theme, click: bool) {
         entry
     })
     .collect();
+    app.agents_settings.catalog_expanded =
+        app.agents_settings.entries.iter().map(|entry| entry.key.clone()).collect();
     let mut renderer =
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await

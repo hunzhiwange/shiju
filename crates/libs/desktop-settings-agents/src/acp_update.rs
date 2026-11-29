@@ -131,6 +131,12 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             app.state.catalog_query = query;
             Task::none()
         }
+        AcpMessage::ToggleCardDetails(agent) => {
+            if !app.state.expanded_cards.remove(&agent) {
+                app.state.expanded_cards.insert(agent);
+            }
+            Task::none()
+        }
         AcpMessage::ToggleInstallDetails(agent) => {
             if !app.state.install_expanded.insert(agent.clone()) {
                 app.state.install_expanded.remove(&agent);
@@ -280,6 +286,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             app.state.diagnostic_id = Some(id.clone());
             app.state.diagnostic_status = Some(AcpDiagnosticStatus::Running);
             if from_card {
+                app.state.expanded_cards.insert(agent.clone());
                 app.state
                     .diagnostic_results
                     .insert(agent.clone(), AcpDiagnosticStatus::Running);

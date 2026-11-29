@@ -790,7 +790,9 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
     if app.state.catalog_busy
         && !matches!(
             message,
-            AgentsMessage::CatalogToggled { .. } | AgentsMessage::CatalogCopied(_)
+            AgentsMessage::CatalogToggled { .. }
+                | AgentsMessage::CatalogCopied(_)
+                | AgentsMessage::CatalogCardToggled(_)
         )
     {
         return Task::none();
@@ -798,7 +800,9 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
     if app.state.profile_saving
         && !matches!(
             message,
-            AgentsMessage::ProfileSaved(_) | AgentsMessage::ProfileModelSourceLoaded { .. }
+            AgentsMessage::ProfileSaved(_)
+                | AgentsMessage::ProfileModelSourceLoaded { .. }
+                | AgentsMessage::CatalogCardToggled(_)
         )
     {
         return Task::none();
@@ -812,6 +816,12 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
         }
         AgentsMessage::CatalogQueryChanged(query) => {
             app.state.catalog_query = query;
+            Task::none()
+        }
+        AgentsMessage::CatalogCardToggled(key) => {
+            if !app.state.catalog_expanded.remove(&key) {
+                app.state.catalog_expanded.insert(key);
+            }
             Task::none()
         }
         AgentsMessage::CatalogRuntimeSettings(backend) => {

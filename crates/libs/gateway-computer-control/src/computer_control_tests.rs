@@ -79,8 +79,8 @@ fn cc_control_18_auth_enabled_requires_valid_skey() {
     assert_eq!(super::authorize(&guard, &headers), Err(StatusCode::UNAUTHORIZED));
 }
 
-#[test]
-fn cc_control_18_host_runtime_accepts_unkeyed_desktop_and_rejects_invalid_key() {
+#[tokio::test]
+async fn cc_control_18_host_runtime_accepts_unkeyed_desktop_and_rejects_invalid_key() {
     use axum::http::{HeaderMap, StatusCode};
     let host = tool_computer::NativeControlRuntime::start(Default::default()).unwrap();
     let open = gateway_pairing::pairing::PairingGuard::new(false, &[]);

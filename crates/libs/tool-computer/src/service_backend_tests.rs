@@ -1,5 +1,70 @@
 use super::*;
 
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn observation_survives_between_tool_runtimes() {
+    use computer_control::{native::locked_session::LockState, policy::ControlFeature};
+    use std::sync::atomic::Ordering;
+
+    #[derive(Default)]
+    struct Backend {
+        observed: AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl NativeBackend for Backend {
+        async fn observe(&self, _: bool) -> NativeResult<ControlOutput> {
+            self.observed.store(true, Ordering::SeqCst);
+            Ok(ControlOutput::Observation { text: "fixture window".into(), screenshots: vec![] })
+        }
+
+        async fn input(&self, input: &NativeInput) -> NativeResult<()> {
+            assert!(matches!(input, NativeInput::ClickElement { .. }));
+            if !self.observed.swap(false, Ordering::SeqCst) {
+                return Err(ControlErrorCode::TargetChanged.into());
+            }
+            Ok(())
+        }
+
+        fn resolve(&self, _: &ScreenshotReference) -> NativeResult<String> {
+            unreachable!("the fixture observation has no screenshots")
+        }
+    }
+
+    let mut policy = ComputerControlPolicy::new(Default::default());
+    policy.set_enabled(&local_user(), ControlFeature::NativeApps, true).unwrap();
+    let runtime = NativeControlRuntime::with_factory_and_lock_state(
+        Arc::new(RwLock::new(policy)),
+        Arc::new(|_, _, _, _, _, _| Ok(Arc::new(Backend::default()))),
+        LockState::Unlocked,
+    );
+    let call_from_tool_runtime = |action| {
+        let runtime = runtime.clone();
+        tokio::task::spawn_blocking(move || {
+            // Match the tool executor's lifetime: the reactor and its tasks are
+            // dropped before the next model action creates a new executor.
+            tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+                .block_on(async move {
+                    let target = ComputerControlTarget::NativeApp {
+                        bundle_id: "com.example.fixture".into(),
+                        process_id: 42,
+                    };
+                    let owner = (TenantScope::default(), "fixture".into(), None);
+                    let session = runtime.session(owner, &target).await.unwrap();
+                    session.call(action).await.unwrap();
+                    session.id.clone()
+                })
+        })
+    };
+
+    let observed = call_from_tool_runtime(ComputerControlAction::NativeObserve { screenshot: false })
+        .await.unwrap();
+    let clicked = call_from_tool_runtime(ComputerControlAction::NativeInput {
+        input: NativeInput::ClickElement { observation_id: "fixture".into(), element_index: 9 },
+    }).await.unwrap();
+    assert_eq!(observed, clicked);
+}
+
 #[tokio::test]
 async fn saved_application_approval_respects_master_switch_and_revocation() {
     use computer_control::policy::{ControlFeature, GrantScope};

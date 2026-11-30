@@ -21,6 +21,7 @@ use std::{
 };
 use tokio::{
     net::UnixStream,
+    runtime::Handle,
     sync::{Mutex, OnceCell},
 };
 use tokio_util::sync::CancellationToken;
@@ -93,6 +94,7 @@ pub enum PolicyEditError {
 }
 
 pub struct NativeControlRuntime {
+    gateway_runtime: Handle,
     policy: Arc<RwLock<ComputerControlPolicy>>,
     host: Arc<ControlHost>,
     locked: Arc<AtomicBool>,
@@ -111,6 +113,7 @@ impl NativeControlRuntime {
             bail!("computer control host already running");
         }
         let runtime = Self::new(
+            Handle::try_current().context("computer control requires the gateway runtime")?,
             Arc::new(RwLock::new(ComputerControlPolicy::new(config))),
             Arc::new(|policy, _locked, _session, _version, target, cancel| {
                 Ok(Arc::new(service_backend::ServiceBackend::new(policy.read().config().clone(), target, cancel)))
@@ -133,15 +136,17 @@ impl NativeControlRuntime {
         policy: Arc<RwLock<ComputerControlPolicy>>,
         factory: Arc<BackendFactory>,
     ) -> Arc<Self> {
-        Self::new(policy, factory, false)
+        Self::new(Handle::current(), policy, factory, false)
     }
     fn new(
+        gateway_runtime: Handle,
         policy: Arc<RwLock<ComputerControlPolicy>>,
         factory: Arc<BackendFactory>,
         require_app_approval: bool,
     ) -> Arc<Self> {
         let locked = Arc::new(AtomicBool::new(false));
         Arc::new(Self {
+            gateway_runtime,
             host: Arc::new(ControlHost::new(policy.clone(), locked.clone())),
             policy,
             locked,
@@ -234,7 +239,7 @@ impl NativeControlRuntime {
                     let save_cancel = cancel.clone();
                     // Finish an explicitly confirmed save once it starts even
                     // if the tool caller disconnects during the database write.
-                    tokio::spawn(async move {
+                    self.gateway_runtime.spawn(async move {
                         runtime.update_policy(version, |next| {
                             if save_cancel.is_cancelled() { return Err("application approval cancelled"); }
                             next.set_grant(&user, GrantScope::Application(bundle_id), Some(GrantDecision::Allow))
@@ -288,7 +293,12 @@ impl NativeControlRuntime {
             });
         }
         let lifetime = Duration::from_secs(300);
-        let (client, server) = UnixStream::pair()?;
+        // A tool call may run on a short-lived executor. Register both socket
+        // ends with the gateway's reactor and run the host on that same runtime.
+        let (client, server) = {
+            let _gateway = self.gateway_runtime.enter();
+            UnixStream::pair()?
+        };
         let ticket = self.host.issue(target.clone(), lifetime).map_err(control_error)?;
         if approved_version.is_some_and(|version| version != ticket.permission_version) {
             self.host.stop(&ticket.session_id);
@@ -301,7 +311,7 @@ impl NativeControlRuntime {
         let policy = self.policy.clone();
         let locked = self.locked.clone();
         let gate = self.input_gate.clone();
-        let task = tokio::spawn(async move {
+        let task = self.gateway_runtime.spawn(async move {
             host.serve(server, |request, cancel| {
                 let (cell, factory, policy, locked, gate) =
                     (cell.clone(), factory.clone(), policy.clone(), locked.clone(), gate.clone());

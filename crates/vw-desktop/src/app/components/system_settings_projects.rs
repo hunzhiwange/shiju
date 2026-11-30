@@ -79,7 +79,7 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
     let state = &app.worktree_settings;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let endpoint = crate::app::gateway_client_endpoint();
-    let local = desktop_settings_workspace::environment::can_add(&endpoint);
+    let local = crate::app::config::is_native_loopback_gateway(&endpoint);
     let content = match state.active_tab {
         ProjectManagementTab::Projects => view(app),
         ProjectManagementTab::Worktrees => {
@@ -96,7 +96,7 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
             }
         }
         ProjectManagementTab::Configuration => {
-            project_worktrees::configuration(state, i18n, local).map(Message::ProjectWorktrees)
+            project_worktrees::configuration(state, i18n).map(Message::ProjectWorktrees)
         }
     };
     let tabs = desktop_settings_shell::centered_content(

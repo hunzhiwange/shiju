@@ -28,11 +28,9 @@ serde_json = "1"
 desktop-workspace = { path = "../desktop-workspace" }
 
 [dev-dependencies]
-urlencoding = "2"
 desktop-navigation = { path = "../desktop-navigation" }
 desktop-chat-view = { path = "../desktop-chat-view" }
 desktop-task-model = { path = "../desktop-task-model" }
-tempfile = "3"
 iced_runtime = "0.14"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 image = "0.25"

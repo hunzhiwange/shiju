@@ -36,8 +36,8 @@ pub mod creation_policy;
 pub mod environment;
 
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "recovery.rs"]
-pub mod recovery;
+#[path = "deletion_preflight.rs"]
+mod deletion_preflight;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "cleanup.rs"]
@@ -51,9 +51,6 @@ pub mod management;
 #[path = "cleanup_host.rs"]
 pub mod cleanup_host;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "recovery_tests.rs"]
-mod recovery_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "registry_tests.rs"]

@@ -286,9 +286,25 @@ pub(super) fn repository_is_shared(
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct FlowStatus {
     pub proposal: Proposal,
-    pub deleted: std::collections::BTreeMap<String, String>,
+    #[serde(deserialize_with = "deleted_ids")]
+    pub deleted: std::collections::BTreeSet<String>,
     pub running: Option<String>,
     pub errors: std::collections::BTreeMap<String, String>,
+}
+// Older cleanup reports stored deletion IDs as map keys.
+fn deleted_ids<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<std::collections::BTreeSet<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Deleted {
+        Ids(std::collections::BTreeSet<String>),
+        Legacy(std::collections::BTreeMap<String, serde::de::IgnoredAny>),
+    }
+    Ok(match Deleted::deserialize(deserializer)? {
+        Deleted::Ids(ids) => ids,
+        Deleted::Legacy(entries) => entries.into_keys().collect(),
+    })
 }
 pub async fn refresh(
     scope: &ProjectScope,
@@ -323,8 +339,8 @@ pub async fn refresh(
         let result =
             super::management::delete_automatic(scope, primary, &candidate, settings).await;
         match result {
-            Ok(result) => {
-                report.deleted.insert(candidate.id, result.snapshot_id);
+            Ok(()) => {
+                report.deleted.insert(candidate.id);
             }
             Err(error) => {
                 report.errors.insert(candidate.id, error.to_string());

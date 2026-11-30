@@ -2,15 +2,14 @@
 pub mod state;
 pub mod messages;
 pub mod worktrees;
-pub mod environment;
 pub mod project_worktrees;
 #[cfg(test)] mod worktrees_tests;
 pub mod system_settings_projects;
 pub mod projects;
 pub mod managed;
-pub mod recovery;
+pub mod cleanup;
 pub mod lifecycle;
-#[cfg(test)] mod recovery_tests;
+#[cfg(test)] mod cleanup_tests;
 
 #[cfg(test)]
 mod desktop_split_17_tests;

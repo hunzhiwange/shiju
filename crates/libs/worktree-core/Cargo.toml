@@ -14,7 +14,6 @@ regex = "1"
 agent-bus = { path = "../agent-bus" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tempfile = "3"
 libc = "0.2"
 anyhow = "1"
 directories = "6"

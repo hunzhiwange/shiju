@@ -1,4 +1,4 @@
-use super::{recovery, registry};
+use super::registry;
 use axum::{
     Extension,
     body::{Body, to_bytes},
@@ -73,7 +73,7 @@ impl Fixture {
         let scope = ProjectScope::new(tenant.clone(), project.id.into()).unwrap();
         let settings = WorktreeSettings {
             keep_count: 1,
-            root: temp.path().join("restored").to_string_lossy().into_owned(),
+            root: temp.path().join("managed").to_string_lossy().into_owned(),
             ..Default::default()
         };
         agent_config::runtime::update_global_for_tenant(&tenant, json!({"worktree_settings": settings}))
@@ -106,9 +106,9 @@ impl Fixture {
     }
 }
 #[tokio::test]
-async fn worktree_management_e2e_create_chat_delete_restore() {
+async fn worktree_management_e2e_create_chat_and_delete() {
     super::initialize_host();
-    if !isolated("worktree_management_e2e_create_chat_delete_restore") {
+    if !isolated("worktree_management_e2e_create_chat_and_delete") {
         return;
     }
     let mut f = Fixture::new().await;
@@ -154,7 +154,7 @@ async fn worktree_management_e2e_create_chat_delete_restore() {
     assert_eq!(items["items"][0]["worktree"]["status"], "error");
     // Retry the same failed command must remain an error, never fake readiness.
     assert!(super::environment::retry(directory.to_str().unwrap(), &project.id).await.is_err());
-    // A separate ready checkout exercises the confirmed deletion and durable restore path.
+    // A separate ready checkout exercises the confirmed deletion path.
     let old = f.checkout("ready").await;
     super::environment::prepare(
         old.directory.to_str().unwrap(),
@@ -222,41 +222,17 @@ async fn worktree_management_e2e_create_chat_delete_restore() {
         .call("DELETE", &target, json!({"fingerprint":preflight["fingerprint"],"confirmed":true}))
         .await;
     assert_eq!(code, StatusCode::OK, "{deleted}");
+    assert_eq!(deleted["ok"], true);
     assert!(!old.directory.exists());
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "host_migration_50_tests::management_e2e_tests::worktree_management_e2e_restart_restore",
-            "--ignored",
-            "--nocapture",
-        ])
-        .env("SHIJU_E2E_RESTORE_SCOPE", serde_json::to_string(&f.scope).unwrap())
-        .env("SHIJU_E2E_RESTORE_PRIMARY", &f.primary)
-        .env("SHIJU_E2E_RESTORE_ID", deleted["snapshot_id"].as_str().unwrap())
-        .output()
-        .unwrap();
-    assert!(
-        child.status.success(),
-        "{} {}",
-        String::from_utf8_lossy(&child.stdout),
-        String::from_utf8_lossy(&child.stderr)
-    );
-    assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+    for id in ["first", "second"] {
+        assert!(
+            session_store::ui_store::load_agent_session_scoped_for_tenant(
+                f.scope.tenant_scope(),
+                id,
+                Some(f.scope.project_id().as_ref()),
+            )
+            .is_some()
+        );
+    }
     assert!(record.directory.exists());
-}
-
-#[tokio::test]
-#[ignore = "invoked by the parent with its persisted repository and tenant"]
-async fn worktree_management_e2e_restart_restore() {
-    super::initialize_host();
-    let Ok(scope) = std::env::var("SHIJU_E2E_RESTORE_SCOPE") else {
-        return;
-    };
-    let scope: ProjectScope = serde_json::from_str(&scope).unwrap();
-    let primary = PathBuf::from(std::env::var_os("SHIJU_E2E_RESTORE_PRIMARY").unwrap());
-    let id = std::env::var("SHIJU_E2E_RESTORE_ID").unwrap();
-    let restored = recovery::restore(&scope, &primary, &id).await.unwrap();
-    assert_eq!(std::fs::read(restored.record.directory.join("中文二进制")).unwrap(), [0, 255, 10]);
-    assert!(registry::authorize(&scope, &primary, &restored.record.id).await.is_ok());
-    assert!(recovery::restore(&scope, &primary, &id).await.is_err());
 }

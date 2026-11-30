@@ -1,7 +1,7 @@
 //! Tenant/project-scoped facade over the existing worktree lifecycle services.
 #![cfg(not(target_arch = "wasm32"))]
 use gateway_types::ApiError;
-use worktree_core::{management, recovery};
+use worktree_core::management;
 use axum::{
     Json, Router,
     extract::{Extension, Path},
@@ -30,8 +30,6 @@ pub fn router<S: Clone + Send + Sync + 'static>(host: WorktreeHost) -> Router<S>
         .route("/projects/{project_id}/managed-worktrees/{id}/deletion-preflight", post(preflight))
         .route("/projects/{project_id}/managed-worktrees/{id}/retry-initialization", post(retry))
         .route("/projects/{project_id}/managed-worktrees/{id}/record-use", post(record_use))
-        .route("/projects/{project_id}/worktree-snapshots", get(snapshots))
-        .route("/projects/{project_id}/worktree-snapshots/{id}/restore", post(restore))
         .route("/projects/{project_id}/worktree-cleanup-proposal", get(proposal))
         .route("/projects/{project_id}/worktree-cleanup-status", get(cleanup_status))
         .layer(Extension(host))
@@ -64,43 +62,12 @@ async fn delete(
     Extension(tenant): Extension<TenantScope>,
     Path((project, id)): Path<(String, String)>,
     Json(request): Json<DeleteManagedWorktreeRequest>,
-) -> Result<Json<DeleteManagedWorktreeResponse>, ApiError> {
+) -> Result<Json<OperationAck>, ApiError> {
     let (scope, primary) = (host.context)(tenant, project).await?;
-    Ok(Json(
-        management::delete(&scope, &primary, &id, &(host.settings)(&scope).await?, &request)
-            .await
-            .map_err(error)?,
-    ))
-}
-async fn snapshots(
-    Extension(host): Extension<WorktreeHost>,
-    Extension(tenant): Extension<TenantScope>,
-    Path(project): Path<String>,
-) -> Result<Json<ListWorktreeSnapshotsResponse>, ApiError> {
-    let (scope, primary) = (host.context)(tenant, project).await?;
-    Ok(Json(ListWorktreeSnapshotsResponse {
-        items: recovery::list(&scope, &primary).await.map_err(error)?,
-    }))
-}
-async fn restore(
-    Extension(host): Extension<WorktreeHost>,
-    Extension(tenant): Extension<TenantScope>,
-    Path((project, id)): Path<(String, String)>,
-) -> Result<Json<RestoreWorktreeResponse>, ApiError> {
-    let (scope, primary) = (host.context)(tenant, project).await?;
-    let restored = recovery::restore(&scope, &primary, &id).await.map_err(error)?;
-    let worktree = management::list(&scope, &primary)
+    management::delete(&scope, &primary, &id, &(host.settings)(&scope).await?, &request)
         .await
-        .map_err(error)?
-        .items
-        .into_iter()
-        .find(|w| w.worktree.id.as_ref() == restored.record.id)
-        .ok_or_else(|| ApiError::internal("Restored worktree missing from registry"))?;
-    Ok(Json(RestoreWorktreeResponse {
-        worktree,
-        original_worktree_id: restored.original_id,
-        branch_changed: restored.branch_changed,
-    }))
+        .map_err(error)?;
+    Ok(Json(OperationAck { ok: true, message: None }))
 }
 async fn retry(
     Extension(host): Extension<WorktreeHost>,

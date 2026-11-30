@@ -67,7 +67,7 @@ fn item(id: &str) -> vw_api_worktree::ManagedWorktreeDto {
     serde_json::from_value(serde_json::json!({
         "worktree":{"id":"checkout", "project_id":id,"name":"现有工作树", "branch":"feature",
             "directory":"/工作树/很长的中文路径用于验证换行和字形整形/原目录", "status":"ready", "created_at_ms":1,"updated_at_ms":2},
-        "title":"中文聊天标题，用于检查很长的动态文本是否安全渲染", "sessions":[],"protection_reasons":[], "recovered_from":null
+        "title":"中文聊天标题，用于检查很长的动态文本是否安全渲染", "sessions":[],"protection_reasons":[]
     })).unwrap()
 }
 fn managed_app() -> crate::app::App {

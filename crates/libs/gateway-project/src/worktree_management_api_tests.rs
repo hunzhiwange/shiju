@@ -15,11 +15,9 @@ async fn worktree_management_encodes_requests() {
             200,
             json!({"fingerprint":"token", "expires_at_ms":12,"confirmation_required":true,"has_changes":true,"has_ignored_files":false,"protection_reasons":[]}),
         ),
-        (200, json!({"snapshot_id":"snapshot"})),
-        (200, json!({"items":[]})),
+        (200, json!({"ok":true,"message":null})),
         (200, json!({"ok":true,"message":null})),
         (200, json!({"candidates":[],"protected":[],"remaining_excess":0})),
-        (409, json!({"error":"refresh required"})),
     ]);
     let scope = ProjectScope::for_default_tenant(ProjectId::from("项目 /?")).unwrap();
     let client = server.client();
@@ -37,12 +35,8 @@ async fn worktree_management_encodes_requests() {
         )
         .await
         .unwrap();
-    client.worktree_snapshots(&scope).await.unwrap();
     client.managed_worktree_retry(&scope, "tree /?").await.unwrap();
     client.worktree_cleanup_proposal(&scope).await.unwrap();
-    assert!(
-        client.worktree_snapshot_restore(&scope, "snapshot /?").await.unwrap_err().contains("409")
-    );
     let base = "/v1/projects/%E9%A1%B9%E7%9B%AE%20%2F%3F";
     let request = server.take_request();
     assert_eq!(request.method, "GET");
@@ -57,14 +51,10 @@ async fn worktree_management_encodes_requests() {
         request.body,
         json!({"fingerprint":"token","confirmed":true,"confirm_ignored_loss":true})
     );
-    assert_eq!(server.take_request().path, format!("{base}/worktree-snapshots"));
     let request = server.take_request();
     assert_eq!(request.method, "POST");
     assert!(request.path.ends_with("/retry-initialization"));
     assert_eq!(server.take_request().path, format!("{base}/worktree-cleanup-proposal"));
-    let request = server.take_request();
-    assert_eq!(request.method, "POST");
-    assert_eq!(request.path, format!("{base}/worktree-snapshots/snapshot%20%2F%3F/restore"));
     server.join();
 }
 #[tokio::test]

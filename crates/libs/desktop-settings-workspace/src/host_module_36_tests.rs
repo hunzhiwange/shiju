@@ -58,7 +58,7 @@ async fn worktree_configuration_renders_chinese_fields_in_both_themes() {
             let i18n = I18n::new(locale);
             let size = Size::new(860.0, 700.0);
             let mut ui = UserInterface::build(
-                configuration(&state, i18n, true),
+                configuration(&state, i18n),
                 size,
                 Cache::new(),
                 &mut renderer,

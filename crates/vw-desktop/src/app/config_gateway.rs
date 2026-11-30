@@ -40,6 +40,10 @@ pub fn gateway_client_endpoint() -> GatewayEndpoint {
     gateway_client_endpoint_from_config(&load_gateway_client_bootstrap_config())
 }
 
+pub(crate) fn is_native_loopback_gateway(endpoint: &GatewayEndpoint) -> bool {
+    cfg!(not(target_arch = "wasm32")) && endpoint.is_loopback()
+}
+
 pub(super) use desktop_config::config_gateway::gateway_client_endpoint_from_config;
 
 /// 创建当前桌面配置对应的网关客户端。

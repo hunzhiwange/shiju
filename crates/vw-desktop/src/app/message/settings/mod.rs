@@ -34,7 +34,6 @@ mod multimodal;
 mod observability;
 pub(crate) mod plugin_install;
 mod projects;
-pub(crate) use projects::environment_command_saved;
 pub(crate) mod providers;
 mod proxy;
 mod query_classification;

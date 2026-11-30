@@ -52,33 +52,8 @@ impl GatewayProjectClient {
         scope: &ProjectScopeDto,
         id: &str,
         request: &DeleteManagedWorktreeRequest,
-    ) -> Result<DeleteManagedWorktreeResponse, String> {
+    ) -> Result<OperationAck, String> {
         self.transport.delete_json(&self.management_path(scope, Some(id))?, &[], request).await
-    }
-    pub async fn worktree_snapshots(
-        &self,
-        scope: &ProjectScopeDto,
-    ) -> Result<ListWorktreeSnapshotsResponse, String> {
-        self.transport.get_json(&format!("{}/worktree-snapshots", self.project_scope_path(scope)?), &[]).await
-    }
-    pub async fn worktree_snapshot_restore(
-        &self,
-        scope: &ProjectScopeDto,
-        id: &str,
-    ) -> Result<RestoreWorktreeResponse, String> {
-        if id.trim().is_empty() {
-            return Err("snapshot id must not be empty".into());
-        }
-        self.transport.post_json(
-            &format!(
-                "{}/worktree-snapshots/{}/restore",
-                self.project_scope_path(scope)?,
-                encode_path_segment(id)
-            ),
-            &[],
-            &serde_json::json!({}),
-        )
-        .await
     }
     pub async fn managed_worktree_retry(
         &self,

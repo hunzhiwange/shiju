@@ -406,7 +406,7 @@ pub(crate) fn register_directory(app: &mut App, directory: String) -> Task<Messa
 
 fn add(app: &mut App, directory: Option<String>, open_after_add: bool) -> Task<Message> {
     let endpoint = crate::app::config::gateway_client_endpoint();
-    if !desktop_settings_workspace::environment::can_add(&endpoint) {
+    if !crate::app::config::is_native_loopback_gateway(&endpoint) {
         return app.show_localized_toast(ToastKind::Error, "远程网关不支持选择本机目录。", vec![]);
     }
     let from_picker = directory.is_none();

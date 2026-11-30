@@ -37,26 +37,9 @@ impl GatewayClient {
         scope: &ProjectScopeDto,
         id: &str,
         request: &DeleteManagedWorktreeRequest,
-    ) -> Result<DeleteManagedWorktreeResponse, String> {
+    ) -> Result<OperationAck, String> {
         gateway_project::GatewayProjectClient::new(self.transport.clone())
             .managed_worktree_delete(scope, id, request).await
-    }
-
-    pub async fn worktree_snapshots(
-        &self,
-        scope: &ProjectScopeDto,
-    ) -> Result<ListWorktreeSnapshotsResponse, String> {
-        gateway_project::GatewayProjectClient::new(self.transport.clone())
-            .worktree_snapshots(scope).await
-    }
-
-    pub async fn worktree_snapshot_restore(
-        &self,
-        scope: &ProjectScopeDto,
-        id: &str,
-    ) -> Result<RestoreWorktreeResponse, String> {
-        gateway_project::GatewayProjectClient::new(self.transport.clone())
-            .worktree_snapshot_restore(scope, id).await
     }
 
     pub async fn managed_worktree_retry(

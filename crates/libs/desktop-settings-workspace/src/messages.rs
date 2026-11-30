@@ -1,13 +1,11 @@
 use crate::state::*;
 use config_worktree::WorktreeSettings;
 use vw_api_project::ProjectDto;
-use iced::widget::text_editor;
-use vw_api_worktree::{WorktreeDeletionPreflight, DeleteManagedWorktreeResponse, RestoreWorktreeResponse};
+use vw_api_worktree::WorktreeDeletionPreflight;
 #[derive(Debug, Clone)]
 pub enum WorktreeSettingsMessage {
     Managed(ManagedMessage),
-    Recovery(RecoveryMessage),
-    Environment(EnvironmentMessage),
+    Cleanup(CleanupMessage),
     Refresh,
     Cancel,
     Save,
@@ -87,12 +85,12 @@ pub enum ManagedMessage {
     },
 }
 #[derive(Debug, Clone)]
-pub enum RecoveryMessage {
+pub enum CleanupMessage {
     Refresh,
     Loaded {
         identity: WorktreeSettingsIdentity,
         generation: u64,
-        result: Result<Option<WorktreeRecoveryProject>, String>,
+        result: Result<WorktreeCleanupProject, String>,
     },
     Cancel,
     Ignored(bool),
@@ -101,50 +99,6 @@ pub enum RecoveryMessage {
         identity: WorktreeSettingsIdentity,
         generation: u64,
         target: (String, String),
-        result: Result<DeleteManagedWorktreeResponse, String>,
-    },
-    Restore {
-        project: String,
-        snapshot: String,
-    },
-    Restored {
-        identity: WorktreeSettingsIdentity,
-        generation: u64,
-        target: (String, String),
-        result: Result<RestoreWorktreeResponse, String>,
-    },
-}
-#[derive(Debug, Clone)]
-pub enum EnvironmentMessage {
-    Refresh,
-    ProjectsLoaded {
-        identity: WorktreeSettingsIdentity,
-        generation: u64,
-        result: Result<Vec<ProjectDto>, String>,
-    },
-    Add,
-    Picked {
-        identity: WorktreeSettingsIdentity,
-        generation: u64,
-        path: Option<String>,
-    },
-    Added {
-        identity: WorktreeSettingsIdentity,
-        generation: u64,
-        result: Result<ProjectDto, String>,
-    },
-    Edit(ProjectDto),
-    Loaded {
-        identity: WorktreeSettingsIdentity,
-        generation: u64,
-        result: Result<Option<String>, String>,
-    },
-    Action(text_editor::Action),
-    Cancel,
-    Save,
-    Saved {
-        identity: WorktreeSettingsIdentity,
-        generation: u64,
         result: Result<(), String>,
     },
 }

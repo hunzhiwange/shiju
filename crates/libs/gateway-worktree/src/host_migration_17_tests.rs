@@ -40,7 +40,7 @@ async fn worktree_management_rejects_cross_scope_operations() {
     for (method, path) in [
         ("GET", "/projects/unknown/managed-worktrees"),
         ("DELETE", "/projects/unknown/managed-worktrees/tree"),
-        ("POST", "/projects/unknown/worktree-snapshots/snapshot/restore"),
+        ("POST", "/projects/unknown/managed-worktrees/tree/deletion-preflight"),
     ] {
         let (status, _) = call(None, method, path, json!({"fingerprint":"x"})).await;
         assert!(!status.is_success());
@@ -169,18 +169,6 @@ async fn worktree_management_deletion_requires_valid_confirmation() {
         call(Some(tenant.clone()), "POST", &format!("{target}/retry-initialization"), json!({}))
             .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    // A deterministic ref publication failure must leave the checkout intact.
-    let barrier = primary.join(".git/refs/shiju-worktree-recovery");
-    std::fs::write(&barrier, "disk boundary").unwrap();
-    let (_, p) = call(Some(tenant.clone()), "POST", &preflight, json!({})).await;
-    assert!(
-        !call(Some(tenant.clone()), "DELETE", &target, request(&p["fingerprint"], true, true))
-            .await
-            .0
-            .is_success()
-    );
-    assert!(secondary.join("untracked").exists());
-    std::fs::remove_file(barrier).unwrap();
     std::fs::write(primary.join(".git/info/exclude"), "ignored\n").unwrap();
     std::fs::write(secondary.join("ignored"), "excluded").unwrap();
     let (_, p) = call(Some(tenant.clone()), "POST", &preflight, json!({})).await;
@@ -194,6 +182,7 @@ async fn worktree_management_deletion_requires_valid_confirmation() {
     let (status, body) =
         call(Some(tenant.clone()), "DELETE", &target, request(&p["fingerprint"], true, true)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ok"], true);
     assert!(!secondary.exists());
     assert!(
         git2::Repository::open(&primary)
@@ -201,16 +190,7 @@ async fn worktree_management_deletion_requires_valid_confirmation() {
             .find_branch("feature", git2::BranchType::Local)
             .is_ok()
     );
-    let id = body["snapshot_id"].as_str().unwrap();
-    let snapshots = format!("/projects/{}/worktree-snapshots", project.id);
-    let (_, list) = call(Some(tenant.clone()), "GET", &snapshots, json!({})).await;
-    assert_eq!(list["items"][0]["id"], id);
-    let (status, restored) =
-        call(Some(tenant.clone()), "POST", &format!("{snapshots}/{id}/restore"), json!({})).await;
-    assert_eq!(status, StatusCode::OK, "{restored}");
-    let path = FsPath::new(restored["worktree"]["worktree"]["directory"].as_str().unwrap());
-    assert_eq!(std::fs::read(path.join("untracked")).unwrap(), b"new contents");
-    assert!(!path.join("ignored").exists());
+
 }
 
 #[tokio::test]

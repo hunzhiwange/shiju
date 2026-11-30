@@ -6,12 +6,11 @@ use iced::widget::{button, column, row, text};
 use iced::{Alignment, Element, Length};
 
 type Message = Event;
-pub mod environment;
 pub(crate) mod managed;
-mod recovery;
+mod cleanup;
 
 pub fn tabs(state: &WorktreeSettingsState, i18n: I18n) -> Element<'static, Event> {
-    let busy = state.managed.git_deleting || state.recovery.pending.is_some();
+    let busy = state.managed.git_deleting || state.cleanup.pending.is_some();
     settings_tab_row(
         [
             (ProjectManagementTab::Projects, "项目"),
@@ -33,12 +32,12 @@ pub fn tabs(state: &WorktreeSettingsState, i18n: I18n) -> Element<'static, Event
 pub fn inventory(state: &WorktreeSettingsState, i18n: I18n, local: bool) -> Element<'_, Event> {
     let mut content = column![managed::view(&state.managed, i18n, local)].spacing(18);
     if state.managed.inventory.as_ref().is_some_and(|group| group.project.git.is_repo) {
-        content = content.push(recovery::view(i18n, state));
+        content = content.push(cleanup::view(i18n, state));
     }
     content.into()
 }
 
-pub fn configuration(state: &WorktreeSettingsState, i18n: I18n, local: bool) -> Element<'_, Event> {
+pub fn configuration(state: &WorktreeSettingsState, i18n: I18n) -> Element<'_, Event> {
     let heading = row![
         text(i18n.__("工作树设置")).size(18).width(Length::Fill),
         button(text(i18n.__("刷新")))
@@ -121,7 +120,7 @@ pub fn configuration(state: &WorktreeSettingsState, i18n: I18n, local: bool) -> 
         }
         content = content.push(iced::widget::container(actions).align_right(Length::Fill));
     }
-    content.push(environment::view(&state.environment, i18n, local)).into()
+    content.into()
 }
 
 pub fn overlays<'a, Host: Clone + 'a>(
@@ -134,7 +133,7 @@ pub fn overlays<'a, Host: Clone + 'a>(
         ProjectManagementTab::Projects | ProjectManagementTab::Configuration => base,
         ProjectManagementTab::Worktrees => {
             let base = managed::delete_overlay(state, i18n, base, map);
-            recovery::overlay_with(i18n, state, base, map)
+            cleanup::overlay_with(i18n, state, base, map)
         }
     }
 }

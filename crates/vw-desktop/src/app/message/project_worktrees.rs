@@ -1,7 +1,6 @@
 //! Project management worktree events and gateway effects.
-pub(crate) mod environment;
 mod managed;
-mod recovery;
+mod cleanup;
 
 use crate::app::components::system_settings_projects::project_paths;
 use crate::app::state::{ManagedWorktreesState, ProjectManagementTab, ToastKind};
@@ -24,9 +23,7 @@ pub(crate) fn activate(app: &mut App) -> Task<Message> {
             select(app, selected)
         }
         ProjectManagementTab::Configuration => {
-            let policy = update(app, WorktreeSettingsMessage::Refresh);
-            let environment = environment::update(app, environment::EnvironmentMessage::Refresh);
-            Task::batch([policy, environment])
+            update(app, WorktreeSettingsMessage::Refresh)
         }
     }
 }
@@ -47,7 +44,7 @@ pub(crate) fn catalog_changed(app: &mut App) -> Task<Message> {
 }
 
 fn busy(app: &App) -> bool {
-    app.worktree_settings.recovery.pending.is_some() || app.worktree_settings.managed.git_deleting
+    app.worktree_settings.cleanup.pending.is_some() || app.worktree_settings.managed.git_deleting
 }
 
 fn select(app: &mut App, path: Option<String>) -> Task<Message> {
@@ -61,7 +58,7 @@ fn select(app: &mut App, path: Option<String>) -> Task<Message> {
 }
 
 fn reset_inventory(state: &mut crate::app::state::WorktreeSettingsState) {
-    desktop_settings_workspace::recovery::invalidate(state);
+    desktop_settings_workspace::cleanup::invalidate(state);
     state.managed =
         ManagedWorktreesState { generation: state.managed.generation, ..Default::default() };
 }
@@ -94,8 +91,7 @@ pub(crate) fn update(app: &mut App, event: WorktreeSettingsMessage) -> Task<Mess
             }
             return Task::none();
         }
-        Recovery(event) => return recovery::update(app, event),
-        Environment(event) => return environment::update(app, event),
+        Cleanup(event) => return cleanup::update(app, event),
         Managed(event) => return managed::update(app, event),
         RevealFinished(Err(error)) => {
             return app.show_error_toast(error);

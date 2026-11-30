@@ -15,24 +15,10 @@ pub fn setup(state: &mut WorktreeSettingsState, case: usize) {
             items: vec![serde_json::from_value(serde_json::json!({
                 "worktree":{"id":"checkout", "project_id":"fixture","name":"中文工作树", "branch":"feature",
                     "directory":"/工作树/很长的中文路径用于验证换行和字形整形/原目录", "status":"error", "created_at_ms":1,"updated_at_ms":2},
-                "title":"中文聊天标题，用于检查很长的动态文本是否安全渲染", "sessions":[],"protection_reasons":[], "recovered_from":null
+                "title":"中文聊天标题，用于检查很长的动态文本是否安全渲染", "sessions":[],"protection_reasons":[]
             })).unwrap()], git_items: vec![], error:None,
         });
-    state.recovery.restored =
-        Some(("fixture".into(), "unavailable".into(), "/项目/已恢复的中文路径".into()));
-
     match case % 5 {
-        1 => {
-            state.active_tab = ProjectManagementTab::Configuration;
-            state.environment.loaded = true;
-            state.environment.selected = Some(serde_json::from_value(serde_json::json!({
-                    "id":"fixture", "name":"中文项目与很长很长的环境初始化标题", "directory":"/项目/中文路径",
-                    "display_path":"/项目/中文路径", "status":"ready", "created_at_ms":1,"updated_at_ms":2,
-                    "git":{"is_repo":true,"has_uncommitted_changes":false}
-                })).unwrap());
-            state.environment.editor =
-                iced::widget::text_editor::Content::with_text("echo 中文环境初始化\necho ready");
-        }
         2 => {
             state.managed.preflight_target = Some(("中文项目".into(), "长标题工作树".repeat(8)));
             state.managed.preflight = Some(WorktreeDeletionPreflight {
@@ -43,11 +29,27 @@ pub fn setup(state: &mut WorktreeSettingsState, case: usize) {
                 has_ignored_files: true,
                 protection_reasons: vec![],
             });
-            state.recovery.error = Some("二进制修改将保存到恢复快照；忽略文件需要额外确认".into());
         }
-        3 => {
+        1 | 3 => {
             state.active_tab = ProjectManagementTab::Configuration;
             state.draft = Some(config_worktree::WorktreeSettings::default().into());
+        }
+        4 => {
+            if let Some(inventory) = &state.managed.inventory {
+                state.cleanup.project = Some(WorktreeCleanupProject {
+                    project: inventory.project.clone(),
+                    proposal: vw_api_worktree::WorktreeCleanupProposal {
+                        candidates: vec![vw_api_worktree::WorktreeCleanupCandidate {
+                            id: "checkout".into(),
+                            fingerprint: "fixture".into(),
+                            title: "中文工作树".into(),
+                            last_used_at_ms: 1,
+                        }],
+                        protected: vec![],
+                        remaining_excess: 0,
+                    },
+                });
+            }
         }
         _ => {}
     }
@@ -64,7 +66,7 @@ pub fn view(
     use iced::{Length, widget::container};
     let content = match state.active_tab {
         ProjectManagementTab::Projects | ProjectManagementTab::Worktrees => worktrees::inventory(state, i18n, local),
-        ProjectManagementTab::Configuration => worktrees::configuration(state, i18n, local),
+        ProjectManagementTab::Configuration => worktrees::configuration(state, i18n),
     };
     let content = iced::widget::column![worktrees::tabs(state, i18n), content].spacing(16);
     let page =

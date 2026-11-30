@@ -68,8 +68,7 @@ pub struct WorktreeSettingsState {
     pub active_tab: ProjectManagementTab,
     pub selected_project: Option<String>,
     pub managed: ManagedWorktreesState,
-    pub recovery: WorktreeRecoveryState,
-    pub environment: WorktreeEnvironmentState,
+    pub cleanup: WorktreeCleanupState,
     pub saved: Option<WorktreeSettings>,
     pub default_root: String,
     pub draft: Option<WorktreePolicyDraft>,
@@ -114,42 +113,21 @@ pub struct ManagedWorktreesState {
     pub git_delete_target: Option<String>,
     pub git_deleting: bool,
 }
-#[derive(Debug, Clone, Default)]
-pub struct WorktreeEnvironmentState {
-    pub projects: Vec<ProjectDto>,
-    pub identity: Option<WorktreeSettingsIdentity>,
-    pub list_generation: u64,
-    pub projects_loading: bool,
-    pub list_error: Option<String>,
-    pub adding: bool,
-    pub loaded: bool,
-    pub selected: Option<ProjectDto>,
-    pub editor: iced::widget::text_editor::Content,
-    pub generation: u64,
-    pub loading: bool,
-    pub saving: bool,
-    pub error: Option<String>,
-}
 
 /// Results are scoped to the same view epoch as the managed checkout list.
 #[derive(Debug, Clone, Default)]
-pub struct WorktreeRecoveryState {
+pub struct WorktreeCleanupState {
     pub generation: u64,
     pub identity: Option<WorktreeSettingsIdentity>,
     pub loading: bool,
-    pub loaded: bool,
-    pub project: Option<WorktreeRecoveryProject>,
+    pub project: Option<WorktreeCleanupProject>,
     pub error: Option<String>,
     pub ignored_acknowledged: bool,
     pub pending: Option<(String, String)>,
-    pub outcomes: Vec<(String, String, Result<String, String>)>,
-    pub restored: Option<(String, String, String)>,
+    pub outcomes: Vec<(String, String, Result<(), String>)>,
 }
 #[derive(Debug, Clone)]
-pub struct WorktreeRecoveryProject {
+pub struct WorktreeCleanupProject {
     pub project: ProjectDto,
-    pub snapshots:
-        Result<Vec<vw_api_worktree::WorktreeSnapshotSummary>, String>,
-    pub proposal:
-        Result<vw_api_worktree::WorktreeCleanupProposal, String>,
+    pub proposal: vw_api_worktree::WorktreeCleanupProposal,
 }

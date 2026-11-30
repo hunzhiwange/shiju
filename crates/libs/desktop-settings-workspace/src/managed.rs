@@ -214,7 +214,7 @@ pub fn update(
             let Some(path) = current.project.clone() else {
                 return Task::none();
             };
-            if state.git_deleting || settings.recovery.pending.is_some() {
+            if state.git_deleting || settings.cleanup.pending.is_some() {
                 return Task::none();
             }
             state.menu = None;
@@ -328,7 +328,7 @@ pub fn update(
         }
         ManagedMessage::Preflight { project, worktree } => {
             state.menu = None;
-            if state.loading || state.git_deleting || settings.recovery.pending.is_some() {
+            if state.loading || state.git_deleting || settings.cleanup.pending.is_some() {
                 return Task::none();
             }
 
@@ -340,7 +340,7 @@ pub fn update(
                 return Task::none();
             }
             let target = (project.clone(), worktree.clone());
-            settings.recovery.ignored_acknowledged = false;
+            settings.cleanup.ignored_acknowledged = false;
             let state = &mut settings.managed;
             state.generation += 1;
             state.identity = Some(current.clone());

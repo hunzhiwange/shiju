@@ -41,13 +41,13 @@ pub(crate) fn update(app: &mut App, event: ManagedMessage) -> Task<Message> {
     );
     let task = finish(app, task, effects);
     let state = &app.worktree_settings;
-    let load_recovery = inventory_loaded
+    let load_cleanup = inventory_loaded
         && previous_generation == state.managed.generation
         && !state.managed.loading
-        && !state.recovery.loaded
+        && state.cleanup.project.is_none()
         && state.managed.inventory.as_ref().is_some_and(|group| group.project.git.is_repo);
-    if load_recovery {
-        return Task::batch([task, super::recovery::update(app, super::recovery::RecoveryMessage::Refresh)]);
+    if load_cleanup {
+        return Task::batch([task, super::cleanup::update(app, super::cleanup::CleanupMessage::Refresh)]);
     }
     task
 }

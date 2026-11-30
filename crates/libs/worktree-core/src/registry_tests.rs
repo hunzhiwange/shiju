@@ -104,7 +104,7 @@ async fn worktree_registry_rejects_symlink_replacement() {
 }
 
 #[tokio::test]
-async fn worktree_registry_managed_delete_requires_snapshot_api() {
+async fn worktree_registry_managed_delete_requires_preflight_api() {
     let (_temp, primary, secondary, scope) = fixture();
     let record = registry::register(&scope, &primary, &secondary).await.unwrap();
     let other = ProjectScope::for_default_tenant(ProjectId::from("foreign-project")).unwrap();

@@ -62,13 +62,8 @@ pub fn apply(
                 *state = WorktreeSettingsState {
                     generation,
                     active_tab,
-                    environment: crate::state::WorktreeEnvironmentState {
-                        generation: state.environment.generation + 1,
-                        list_generation: state.environment.list_generation + 1,
-                        ..Default::default()
-                    },
-                    recovery: crate::state::WorktreeRecoveryState {
-                        generation: state.recovery.generation + 1,
+                    cleanup: crate::state::WorktreeCleanupState {
+                        generation: state.cleanup.generation + 1,
                         ..Default::default()
                     },
                     managed: crate::state::ManagedWorktreesState {
@@ -193,13 +188,8 @@ pub fn prepare(
         *state = WorktreeSettingsState {
             generation,
             active_tab,
-            recovery: crate::state::WorktreeRecoveryState {
-                generation: state.recovery.generation + 1,
-                ..Default::default()
-            },
-            environment: crate::state::WorktreeEnvironmentState {
-                generation: state.environment.generation + 1,
-                list_generation: state.environment.list_generation + 1,
+            cleanup: crate::state::WorktreeCleanupState {
+                generation: state.cleanup.generation + 1,
                 ..Default::default()
             },
             managed: crate::state::ManagedWorktreesState {
@@ -248,13 +238,8 @@ pub fn gateway_changed(state: &mut crate::state::WorktreeSettingsState) {
     *state = crate::state::WorktreeSettingsState {
         generation,
         active_tab,
-        recovery: crate::state::WorktreeRecoveryState {
-            generation: state.recovery.generation + 1,
-            ..Default::default()
-        },
-        environment: crate::state::WorktreeEnvironmentState {
-            generation: state.environment.generation + 1,
-            list_generation: state.environment.list_generation + 1,
+        cleanup: crate::state::WorktreeCleanupState {
+            generation: state.cleanup.generation + 1,
             ..Default::default()
         },
         managed: crate::state::ManagedWorktreesState {

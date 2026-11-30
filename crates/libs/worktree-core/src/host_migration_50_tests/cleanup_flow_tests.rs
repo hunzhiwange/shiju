@@ -1,4 +1,4 @@
-use super::{cleanup, management, recovery, registry};
+use super::{cleanup, management, registry};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use {
@@ -131,13 +131,14 @@ async fn worktree_cleanup_flow_rechecks_newly_busy_checkout() {
 }
 
 #[tokio::test]
-async fn worktree_cleanup_flow_snapshot_failure_keeps_checkout_and_can_retry() {
+async fn worktree_cleanup_flow_dirty_checkout_is_skipped_until_clean() {
     super::initialize_host();
-    if !isolated("worktree_cleanup_flow_snapshot_failure_keeps_checkout_and_can_retry") {
+    if !isolated("worktree_cleanup_flow_dirty_checkout_is_skipped_until_clean") {
         return;
     }
     let mut f = Fixture::new().await;
     let old = f.checkout("old").await;
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     f.checkout("new").await;
     f.settings.ask_before_delete = false;
     crate::config::update_global_for_tenant(
@@ -146,13 +147,13 @@ async fn worktree_cleanup_flow_snapshot_failure_keeps_checkout_and_can_retry() {
     )
     .await
     .unwrap();
-    let blocker = f.primary.join(".git/refs/shiju-worktree-recovery");
-    std::fs::write(&blocker, "block snapshot publication").unwrap();
+    let untracked = old.directory.join("untracked");
+    std::fs::write(&untracked, "local changes").unwrap();
     let report = refresh(&f.scope, &f.primary, &f.settings).await.unwrap();
     assert!(report.errors.contains_key(&old.id));
     assert!(old.directory.exists());
     assert!(report.deleted.is_empty());
-    std::fs::remove_file(blocker).unwrap();
+    std::fs::remove_file(untracked).unwrap();
     assert_eq!(refresh(&f.scope, &f.primary, &f.settings).await.unwrap().deleted.len(), 1);
 }
 
@@ -237,5 +238,4 @@ async fn worktree_cleanup_flow_cancelled_host_does_not_start_deletion() {
     assert!(report.deleted.is_empty());
     assert!(report.running.is_none());
     assert!(old.directory.exists());
-    assert!(recovery::list(&f.scope, &f.primary).await.unwrap().is_empty());
 }

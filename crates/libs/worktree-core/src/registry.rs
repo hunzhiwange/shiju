@@ -24,9 +24,6 @@ pub struct Record {
     pub created_at_ms: u64,
     pub last_used_at_ms: u64,
     pub state: Lifecycle,
-    /// Durable receipt preventing repeated restoration of the same snapshot.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recovered_from: Option<String>,
 }
 
 fn invalid(error: impl std::fmt::Display) -> Error {
@@ -145,28 +142,6 @@ pub async fn register_locked(
     primary: &Path,
     directory: &Path,
 ) -> Result<Record, Error> {
-    register_with_recovery(scope, primary, directory, None).await
-}
-
-pub async fn register_recovered_locked(
-    scope: &ProjectScope,
-    primary: &Path,
-    directory: &Path,
-    recovery_id: &str,
-) -> Result<Record, Error> {
-    register_with_recovery(scope, primary, directory, Some(recovery_id)).await
-}
-
-pub async fn was_restored(scope: &ProjectScope, recovery_id: &str) -> Result<bool, Error> {
-    Ok(records(scope).await?.iter().any(|r| r.recovered_from.as_deref() == Some(recovery_id)))
-}
-
-async fn register_with_recovery(
-    scope: &ProjectScope,
-    primary: &Path,
-    directory: &Path,
-    recovered_from: Option<&str>,
-) -> Result<Record, Error> {
     let (directory, common_dir, git_dir, checkout_identity) = checkout(primary, directory)?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -174,11 +149,6 @@ async fn register_with_recovery(
         .as_millis() as u64;
     let _scope_lock = scope_lock(scope)?;
     let mut records = records(scope).await?;
-    if recovered_from
-        .is_some_and(|id| records.iter().any(|r| r.recovered_from.as_deref() == Some(id)))
-    {
-        return Err(invalid("Recovery snapshot was already restored"));
-    }
     if records.iter().any(|r| r.directory == directory && r.state == Lifecycle::Ready) {
         return Err(invalid("Checkout already managed"));
     }
@@ -194,7 +164,6 @@ async fn register_with_recovery(
         created_at_ms: now,
         last_used_at_ms: now,
         state: Lifecycle::Ready,
-        recovered_from: recovered_from.map(str::to_owned),
     };
     let marker = record.git_dir.join("shiju-managed.json");
     let bytes = serde_json::to_vec(&record).map_err(invalid)?;
@@ -279,7 +248,7 @@ pub fn ownership(git_dir: &Path) -> Result<Option<Record>, Error> {
     }
 }
 
-/// Legacy force flags cannot replace content-bound confirmation or a recovery snapshot.
+/// Legacy force flags cannot replace content-bound confirmation.
 pub async fn remove_managed(
     scope: &ProjectScope,
     primary: &Path,
@@ -288,7 +257,7 @@ pub async fn remove_managed(
 ) -> Result<bool, Error> {
     let _lock = lifecycle_lock(primary)?;
     authorize(scope, primary, id).await?;
-    Err(invalid("Managed worktree deletion requires the deletion-preflight and snapshot API"))
+    Err(invalid("Managed worktree deletion requires the deletion-preflight API"))
 }
 
 /// Persist actual session creation/entry/execution time, never directory mtime.

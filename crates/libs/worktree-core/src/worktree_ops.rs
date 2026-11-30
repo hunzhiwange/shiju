@@ -168,7 +168,7 @@ pub async fn remove_for_tenant(
     )?;
     if super::registry::ownership(&git_dir)?.is_some() {
         return Err(Error::Invalid(
-            "Managed worktree deletion requires the deletion-preflight and snapshot API".into(),
+            "Managed worktree deletion requires the deletion-preflight API".into(),
         ));
     }
     remove_locked(input, &scope, std::path::Path::new(&primary)).await
@@ -197,7 +197,7 @@ pub async fn remove_unmanaged_checkout(
         || super::registry::record_for_path(&scope, &directory).await?.is_some()
     {
         return Err(Error::Invalid(
-            "Managed worktree deletion requires the deletion-preflight and snapshot API".into(),
+            "Managed worktree deletion requires the deletion-preflight API".into(),
         ));
     }
     let snapshot = super::management::snapshot(&scope).await?;

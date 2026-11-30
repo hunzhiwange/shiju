@@ -133,7 +133,6 @@ pub struct ManagedWorktreeDto {
     pub title: String,
     pub sessions: Vec<WorktreeChatSummary>,
     pub protection_reasons: Vec<WorktreeProtectionReason>,
-    pub recovered_from: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeChatSummary {
@@ -171,32 +170,9 @@ pub struct DeleteManagedWorktreeRequest {
     pub fingerprint: String,
     #[serde(default)]
     pub confirmed: bool,
-    /// Ignored files cannot be recovered. Their loss needs a separate acknowledgement.
+    /// Loss of ignored files needs a separate acknowledgement.
     #[serde(default)]
     pub confirm_ignored_loss: bool,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DeleteManagedWorktreeResponse {
-    pub snapshot_id: String,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WorktreeSnapshotSummary {
-    pub id: String,
-    pub original_worktree_id: String,
-    pub directory: String,
-    pub branch: Option<String>,
-    pub has_ignored_files: bool,
-    pub restored: bool,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ListWorktreeSnapshotsResponse {
-    pub items: Vec<WorktreeSnapshotSummary>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RestoreWorktreeResponse {
-    pub worktree: ManagedWorktreeDto,
-    pub original_worktree_id: String,
-    pub branch_changed: bool,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorktreeCleanupCandidate {

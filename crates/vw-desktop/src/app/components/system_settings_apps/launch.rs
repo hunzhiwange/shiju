@@ -12,7 +12,7 @@ fn event(value: LaunchMessage) -> crate::app::Message {
 }
 
 fn can_browse_project(host: &str, endpoint: &gateway_endpoint::GatewayEndpoint) -> bool {
-    host == local_app_auth::HOST_ID && desktop_settings_workspace::environment::can_add(endpoint)
+    host == local_app_auth::HOST_ID && crate::app::config::is_native_loopback_gateway(endpoint)
 }
 
 pub(crate) fn update(

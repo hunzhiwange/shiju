@@ -71,8 +71,6 @@ impl Harness {
         };
         let focus =
             if self.case % 5 == 3 { iced::widget::operation::focus_next() } else { Task::none() };
-        // Frame messages rebuild layout and invalidate the editor render buffer's
-        // weak references. Capture the stable window without another App message.
         Task::batch([resize, scroll, focus, capture])
     }
 
@@ -90,7 +88,7 @@ impl Harness {
                 let name = format!(
                     "{}-{}.png",
                     if self.case < 5 { "light" } else { "dark" },
-                    ["general", "environment", "delete", "narrow-policy", "recovery"]
+                    ["general", "policy", "delete", "narrow-policy", "cleanup"]
                         [self.case % 5]
                 );
                 image::save_buffer(
@@ -102,24 +100,13 @@ impl Harness {
                 )
                 .unwrap();
                 eprintln!("CAPTURE {}", self.root.join(name).display());
-                if self.case % 5 == 1 {
-                    assert!(
-                        self.app
-                            .worktree_settings
-                            .environment
-                            .editor
-                            .text()
-                            .contains("中文环境初始化")
-                    );
-
-                }
                 if std::env::var_os("WORKTREE_WINDOW_SINGLE_CASE").is_some() {
                     return iced::exit();
                 }
                 self.case += 1;
                 if self.case == 10 {
                     eprintln!(
-                        "PASS: 10 native worktree scenarios, light/dark, Chinese paths, environment, deletion, narrow policy; no glyph panic"
+                        "PASS: 10 native worktree scenarios, light/dark, Chinese paths, policy, deletion, narrow policy; no glyph panic"
                     );
                     return iced::exit();
                 }
@@ -132,7 +119,7 @@ impl Harness {
         desktop_settings_workspace::acceptance::view(
             &self.app.worktree_settings,
             desktop_i18n::I18n::new(self.app.general_settings.desktop_locale),
-            desktop_settings_workspace::environment::can_add(&crate::app::gateway_client_endpoint()),
+            crate::app::config::is_native_loopback_gateway(&crate::app::gateway_client_endpoint()),
             self.case,
         ).map(|event| Message::Ui(AppMessage::ProjectWorktrees(event)))
     }

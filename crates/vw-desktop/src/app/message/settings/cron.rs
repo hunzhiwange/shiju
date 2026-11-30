@@ -144,7 +144,7 @@ pub fn update(app: &mut App, event: SettingsMessage) -> Task<Message> {
             return Task::none();
         }
         let endpoint = crate::app::config::gateway_client_endpoint();
-        if !desktop_settings_workspace::environment::can_add(&endpoint) {
+        if !crate::app::config::is_native_loopback_gateway(&endpoint) {
             return app.show_localized_toast(
                 crate::app::state::ToastKind::Error,
                 "远程网关不支持选择本机目录。",

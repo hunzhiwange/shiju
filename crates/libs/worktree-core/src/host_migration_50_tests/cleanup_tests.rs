@@ -26,7 +26,6 @@ fn entry(id: &str, used: u64, reasons: Vec<ProtectionReason>) -> Observation {
             created_at_ms: 1,
             last_used_at_ms: used,
             state: Lifecycle::Ready,
-            recovered_from: None,
         },
         title: id.into(),
         last_used_at_ms: used,

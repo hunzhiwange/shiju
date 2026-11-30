@@ -1,4 +1,4 @@
-use super::{cleanup, management, recovery, registry};
+use super::{cleanup, management, registry};
 use axum::{
     Extension,
     body::{Body, to_bytes},
@@ -82,7 +82,7 @@ impl Fixture {
         let scope = ProjectScope::new(tenant.clone(), project.id.into()).unwrap();
         let settings = WorktreeSettings {
             keep_count: 1,
-            root: temp.path().join("restored").to_string_lossy().into_owned(),
+            root: temp.path().join("managed").to_string_lossy().into_owned(),
             ..Default::default()
         };
         agent_config::runtime::update_global_for_tenant(&tenant, json!({"worktree_settings": settings}))
@@ -127,7 +127,6 @@ async fn worktree_cleanup_flow_waits_for_confirmation() {
     let report = refresh(&f.scope, &f.primary, &f.settings).await.unwrap();
     assert_eq!(report.proposal.candidates.len(), 1);
     assert!(report.deleted.is_empty());
-    assert!(recovery::list(&f.scope, &f.primary).await.unwrap().is_empty());
     let target = format!("managed-worktrees/{}", old.id);
     let (code, p) = f.call("POST", &format!("{target}/deletion-preflight"), json!({})).await;
     assert_eq!(code, StatusCode::OK, "{p}");
@@ -135,63 +134,28 @@ async fn worktree_cleanup_flow_waits_for_confirmation() {
         f.call("DELETE", &target, json!({"fingerprint":p["fingerprint"],"confirmed":false})).await;
     assert!(!code.is_success());
     assert!(old.directory.exists());
-    assert!(recovery::list(&f.scope, &f.primary).await.unwrap().is_empty());
     let mut disabled = f.settings.clone();
     disabled.auto_cleanup_enabled = false;
     assert!(refresh(&f.scope, &f.primary, &disabled).await.unwrap().proposal.candidates.is_empty());
 }
 
 #[tokio::test]
-async fn worktree_cleanup_flow_restore_is_visible() {
+async fn worktree_cleanup_flow_automatic_cleanup_preserves_dirty_and_ignored_files() {
     super::initialize_host();
-    if !isolated("worktree_cleanup_flow_restore_is_visible") {
-        return;
-    }
-    let f = Fixture::new().await;
-    let old = f.checkout("old").await;
-    f.checkout("new").await;
-    std::fs::write(old.directory.join("saved"), "recover me").unwrap();
-    let target = format!("managed-worktrees/{}", old.id);
-    let (_, p) = f.call("POST", &format!("{target}/deletion-preflight"), json!({})).await;
-    let (code, deleted) =
-        f.call("DELETE", &target, json!({"fingerprint":p["fingerprint"],"confirmed":true})).await;
-    assert_eq!(code, StatusCode::OK, "{deleted}");
-    let (_, list) = f.call("GET", "worktree-snapshots", json!({})).await;
-    assert_eq!(list["items"][0]["id"], deleted["snapshot_id"]);
-    let (code, restored) = f
-        .call(
-            "POST",
-            &format!("worktree-snapshots/{}/restore", deleted["snapshot_id"].as_str().unwrap()),
-            json!({}),
-        )
-        .await;
-    assert_eq!(code, StatusCode::OK, "{restored}");
-    let path = Path::new(restored["worktree"]["worktree"]["directory"].as_str().unwrap());
-    assert_eq!(std::fs::read_to_string(path.join("saved")).unwrap(), "recover me");
-    let (_, list) = f.call("GET", "managed-worktrees", json!({})).await;
-    assert!(
-        list["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["recovered_from"] == deleted["snapshot_id"])
-    );
-}
-
-#[tokio::test]
-async fn worktree_cleanup_flow_automatic_partial_failure_is_recoverable() {
-    super::initialize_host();
-    if !isolated("worktree_cleanup_flow_automatic_partial_failure_is_recoverable") {
+    if !isolated("worktree_cleanup_flow_automatic_cleanup_preserves_dirty_and_ignored_files") {
         return;
     }
     let mut f = Fixture::new().await;
     let ignored = f.checkout("ignored-tree").await;
     tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     let old = f.checkout("old").await;
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    let clean = f.checkout("clean").await;
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     f.checkout("new").await;
     std::fs::write(f.primary.join(".git/info/exclude"), "ignored\n").unwrap();
     std::fs::write(ignored.directory.join("ignored"), "never discard automatically").unwrap();
-    std::fs::write(old.directory.join("saved"), "automatic recovery").unwrap();
+    std::fs::write(old.directory.join("saved"), "local changes").unwrap();
     f.settings.ask_before_delete = false;
     agent_config::runtime::update_global_for_tenant(
         f.scope.tenant_scope(),
@@ -203,17 +167,13 @@ async fn worktree_cleanup_flow_automatic_partial_failure_is_recoverable() {
     assert_eq!(report.deleted.len(), 1, "{report:?}");
     assert!(report.errors.contains_key(&ignored.id), "{report:?}");
     assert!(ignored.directory.exists());
-    assert!(!old.directory.exists());
+    assert!(report.errors.contains_key(&old.id), "{report:?}");
+    assert_eq!(std::fs::read_to_string(old.directory.join("saved")).unwrap(), "local changes");
+    assert!(report.deleted.contains(&clean.id));
+    assert!(!clean.directory.exists());
     let persisted = cleanup::flow_status(&f.scope).await.unwrap();
     assert_eq!(persisted.deleted, report.deleted);
     assert_eq!(persisted.errors, report.errors);
-    let snapshot = recovery::list(&f.scope, &f.primary).await.unwrap();
-    assert_eq!(snapshot.len(), 1);
-    let restored = recovery::restore(&f.scope, &f.primary, &snapshot[0].id).await.unwrap();
-    assert_eq!(
-        std::fs::read_to_string(restored.record.directory.join("saved")).unwrap(),
-        "automatic recovery"
-    );
     let (_, status) = f.call("GET", "worktree-cleanup-status", json!({})).await;
     assert_eq!(status["errors"][&ignored.id], report.errors[&ignored.id]);
 }

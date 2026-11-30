@@ -53,7 +53,7 @@ pub(super) fn view(app: &AcpPageFixture) -> Element<'_, Message> {
         locale: app.desktop_locale,
         theme: &app.app_theme,
         frame: 0,
-        icon: |agent, size| desktop_ui_controls::icons::acp_agent_icon(agent, size),
+        employee_icon: None,
     })
     .map(event)
 }

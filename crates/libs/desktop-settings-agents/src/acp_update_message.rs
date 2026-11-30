@@ -30,6 +30,8 @@ pub enum AcpMessage {
     },
     EditAgent(String),
     CancelEditor,
+    IconPicker(bool),
+    IconChanged(Option<String>),
     RestoreDefaultArguments,
     RestoreDefaultEnvironment,
     ArgumentChanged(usize, String),

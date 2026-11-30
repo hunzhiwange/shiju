@@ -80,7 +80,28 @@ fn profile_form<'a>(
         label(if busy { "保存中…" } else { "保存配置" }),
         (!busy).then_some(message(AgentsMessage::ProfileSave)),
     ));
-    let header = column![header(&input, label("智能体配置")), tabs].spacing(12);
+    let mut header = column![header(&input, label("智能体配置")), tabs].spacing(12);
+    if draft.key != MAIN_AGENT_KEY {
+        let backend = match &draft.runtime {
+            config_agent_profile::AgentRuntime::Native => None,
+            config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.as_str()),
+        };
+        let backend_icon = backend.and_then(|backend| input.acp_icons.get(backend)).map(String::as_str);
+        let open = !busy && input.icon_picker;
+        let picker = crate::icon_picker::view(
+            I18n::new(input.locale),
+            draft.icon.as_deref(),
+            || desktop_ui_controls::agent_icons::profile(None, &draft.key, backend, backend_icon, 18.0)
+                .expect("non-main agent has a default icon"),
+            open,
+            (!busy).then_some(message(AgentsMessage::ProfileIconPicker(!open))),
+            message(AgentsMessage::ProfileIconPicker(false)),
+            |icon| message(AgentsMessage::ProfileIconChanged(icon)),
+        );
+        header = header.push(row![settings_field_label(label("图标")), picker]
+            .spacing(8)
+            .align_y(Alignment::Center));
+    }
     let card = settings_modal_layout(header, fields, Some(actions(footer)))
         .width(Length::Fixed(1000.0))
         .height(Length::Fill)
@@ -124,7 +145,19 @@ fn action(label: &'static str, value: Option<AgentsMessage>) -> Element<'static,
 
 pub const AGENT_CONFIGURATION_HELP: &str =
     "全局管理内建与自定义智能体的模型、系统提示词、工具、技能和运行参数。";
-pub struct Input<'a> { pub help: crate::help::Renderer, pub locale: config_ui::DesktopLocale, pub theme: &'a iced::Theme, pub config_ready: bool, pub profile_entering_key: bool, pub new_agent_key_input: &'a str, pub draft: Option<&'a DelegateAgentSettingsEntry>, pub profile_saving: bool, pub active_detail_tab: &'a str }
+pub struct Input<'a> {
+    pub help: crate::help::Renderer,
+    pub locale: config_ui::DesktopLocale,
+    pub theme: &'a iced::Theme,
+    pub config_ready: bool,
+    pub profile_entering_key: bool,
+    pub new_agent_key_input: &'a str,
+    pub draft: Option<&'a DelegateAgentSettingsEntry>,
+    pub profile_saving: bool,
+    pub active_detail_tab: &'a str,
+    pub icon_picker: bool,
+    pub acp_icons: &'a std::collections::BTreeMap<String, String>,
+}
 
 /// Borrowed page context for the profile and its resource catalogs.
 pub struct PageInput<'a> {
@@ -133,6 +166,7 @@ pub struct PageInput<'a> {
     pub theme: &'a iced::Theme,
     pub help: crate::help::Renderer,
     pub acp_agents: &'a [String],
+    pub acp_icons: &'a std::collections::BTreeMap<String, String>,
     pub acp_loading: bool,
     pub acp_error: Option<&'a String>,
     pub inspect: Option<&'a vw_api_mcp_inspect::McpInspectResponse>,
@@ -237,6 +271,8 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
             draft,
             profile_saving: state.profile_saving,
             active_detail_tab: &state.active_detail_tab,
+            icon_picker: state.profile_icon_picker,
+            acp_icons: input.acp_icons,
         },
         fields,
     )

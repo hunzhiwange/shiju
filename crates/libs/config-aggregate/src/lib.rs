@@ -15,7 +15,7 @@ use config_provider::{ModelProviderConfig, ProviderApiMode, ProviderConfig};
 use directories::UserDirs;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use config_agent::{DelegateAgentConfig, WorkspacesConfig};
@@ -243,6 +243,9 @@ pub struct Config {
     /// Saved ACP launch settings, independent of enabled membership.
     #[serde(default)]
     pub acp_saved: HashMap<String, AcpAgentConfig>,
+    /// 用户为 ACP 后端选择的界面图标。
+    #[serde(default)]
+    pub acp_icons: BTreeMap<String, String>,
 
     #[serde(default, rename = "mcpServers", skip_serializing_if = "Vec::is_empty")]
     pub mcp_servers: Vec<serde_json::Value>,
@@ -385,6 +388,7 @@ impl Default for Config {
             app_ui: AppUiConfig::default(),
             acp: HashMap::new(),
             acp_saved: HashMap::new(),
+            acp_icons: BTreeMap::new(),
             mcp_servers: Vec::new(),
             mcp_server_overrides: Vec::new(),
         }

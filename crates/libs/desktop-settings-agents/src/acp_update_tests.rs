@@ -25,6 +25,7 @@ fn snapshot(entries: &[(&str, bool)]) -> AcpSettingsSnapshot {
     }
 
     AcpSettingsSnapshot {
+        icons: Default::default(),
         catalog,
         enabled,
         defaults: BTreeMap::new(),

@@ -38,6 +38,8 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
             LocalAcp::CancelDiagnostic => AcpMessage::CancelDiagnostic,
             LocalAcp::EditAgent(v0) => AcpMessage::EditAgent(v0),
             LocalAcp::CancelEditor => AcpMessage::CancelEditor,
+            LocalAcp::IconPicker(open) => AcpMessage::IconPicker(open),
+            LocalAcp::IconChanged(icon) => AcpMessage::IconChanged(icon),
             LocalAcp::RestoreDefaultArguments => AcpMessage::RestoreDefaultArguments,
             LocalAcp::RestoreDefaultEnvironment => AcpMessage::RestoreDefaultEnvironment,
             LocalAcp::ArgumentChanged(v0, v1) => AcpMessage::ArgumentChanged(v0, v1),
@@ -58,10 +60,6 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
             LocalAcp::SetEnabled { agent, enabled } => AcpMessage::SetEnabled { agent, enabled },
         })),
     }
-}
-
-pub(in crate::app::components) fn icon(agent: &str, size: f32) -> iced::Element<'static, Event> {
-    desktop_ui_controls::icons::acp_agent_icon::<Message>(agent, size).map(|_| Event::None)
 }
 
 pub(in crate::app::components) fn defaults_input<'a>(
@@ -96,7 +94,7 @@ pub(in crate::app::components) fn catalog_input(app: &App) -> domain::catalog::I
         profile_entering_key: state.profile_entering_key,
         diagnostic_results: &app.acp_settings.diagnostic_results,
         new_session_creating: app.workspace_state.new_session_creating,
-        icon,
+        acp_icons: &app.acp_settings.icons,
     }
 }
 
@@ -107,7 +105,9 @@ pub(in crate::app::components) fn acp_input(app: &App) -> domain::acp_view::Inpu
         locale: app.general_settings.desktop_locale,
         theme: &app.appearance.app_theme,
         frame: app.status_animation_frame,
-        icon,
+        employee_icon: app.agents_settings.entries.iter()
+            .find(|entry| entry.key == domain::acp::EMPLOYEE_ACP_PROFILE)
+            .and_then(|entry| entry.icon.as_deref()),
     }
 }
 

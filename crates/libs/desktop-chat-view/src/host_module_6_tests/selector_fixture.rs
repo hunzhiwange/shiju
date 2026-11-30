@@ -87,6 +87,6 @@ pub fn session_tool_selector_popover(app: &SelectorFixture) -> iced::Element<'_,
         inventory_empty: app.agents_settings.available_tools.is_empty(),
         started: false,
         acp_installed: &app.installed,
-        agent_icon: |backend, size| desktop_ui_controls::icons::acp_agent_icon(backend, size),
+        acp_icons: &std::collections::BTreeMap::new(),
     })
 }

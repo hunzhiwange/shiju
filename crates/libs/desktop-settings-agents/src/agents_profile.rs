@@ -36,6 +36,7 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
             if !catalog_can_write(app) || app.state.profile_entering_key {
                 return Task::none();
             }
+            app.state.profile_icon_picker = false;
             app.state.profile_modal =
                 app.state.entries.iter().find(|entry| entry.key == key).cloned();
             if let Some(draft) = app.state.profile_modal.as_mut() {
@@ -59,8 +60,14 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                     app.state.new_agent_key_input.clear();
                 }
                 app.state.profile_modal = None;
+                app.state.profile_icon_picker = false;
                 app.state.profile_model_source = ModelSourceStatus::Loading;
             }
+            Task::none()
+        }
+        AgentsMessage::ProfileIconPicker(open) => {
+            app.state.profile_icon_picker = open && app.state.profile_modal.as_ref()
+                .is_some_and(|draft| draft.key != MAIN_AGENT_KEY);
             Task::none()
         }
         AgentsMessage::ProfileModelSourceRefresh => refresh_model_source(app),
@@ -160,9 +167,16 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                     .as_object_mut()
                     .unwrap()
                     .extend(value.as_object().unwrap().clone());
+                let previous_icon = app.state.entries.iter()
+                    .find(|entry| entry.key == draft.key)
+                    .and_then(|entry| entry.icon.as_ref());
+                if draft.key != MAIN_AGENT_KEY && draft.icon.as_ref() != previous_icon {
+                    patch["agents"][&draft.key]["icon"] = serde_json::json!(draft.icon);
+                }
                 // A single-agent edit must not remove unrelated legacy entries.
                 patch["agents"].as_object_mut().unwrap().remove("general");
             }
+            app.state.profile_icon_picker = false;
             app.state.profile_saving = true;
             app.state.profile_deleting = deleting;
             Task::perform(persist_agents_patch(app.access.clone(), app.client.clone(), patch), |result| {
@@ -173,6 +187,7 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
         | AgentsMessage::ProfileDefaultsChanged(_)
         | AgentsMessage::ProfileSkillPromptInjectionModeChanged(_)
         | AgentsMessage::ProfileNameChanged(_)
+        | AgentsMessage::ProfileIconChanged(_)
         | AgentsMessage::ProfileDescriptionAction(_)
         | AgentsMessage::ProfileRuntimeChanged(_)
         | AgentsMessage::ProfilePromptChanged(_, _)
@@ -205,6 +220,12 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                     draft.defaults.model = value;
                 }
                 AgentsMessage::ProfileNameChanged(value) => draft.label = value,
+                AgentsMessage::ProfileIconChanged(value) => {
+                    if draft.key != MAIN_AGENT_KEY {
+                        draft.icon = value.filter(|id| desktop_ui_controls::agent_icons::find(id).is_some());
+                        app.state.profile_icon_picker = false;
+                    }
+                }
                 AgentsMessage::ProfileDescriptionAction(action) => {
                     draft.description_editor.perform(action);
                     draft.description = draft.description_editor.text();

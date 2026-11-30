@@ -123,12 +123,14 @@ pub fn session_tool_tab_toggle<'a, Message: Clone + 'a>(
     tab: SessionToolSelectorTab,
     highlight: bool,
     agent_label: String,
-    acp_agent: Option<&str>,
+    agent_icon: Option<Element<'a, Message>>,
     portrait: Option<iced::widget::image::Handle>,
     on_press: Message,
 ) -> Element<'a, Message> {
     if tab == SessionToolSelectorTab::Agent {
-        return agent_toggle(highlight, i18n.__(&agent_label).to_string(), acp_agent, portrait, on_press);
+        return agent_toggle_with_icon(
+            highlight, i18n.__(&agent_label).to_string(), agent_icon, portrait, on_press,
+        );
     }
     let icon: Element<'_, Message> =
         session_tool_tab_icon(tab).svg(styles::BOTTOM_BAR_ICON_SIZE)
@@ -152,10 +154,21 @@ pub fn agent_toggle<'a, Message: Clone + 'a>(
     portrait: Option<iced::widget::image::Handle>,
     on_press: Message,
 ) -> Element<'a, Message> {
+    let icon = acp_agent.map(|backend| icons::acp_agent_icon(backend, styles::BOTTOM_BAR_ICON_SIZE));
+    agent_toggle_with_icon(highlight, label, icon, portrait, on_press)
+}
+
+fn agent_toggle_with_icon<'a, Message: Clone + 'a>(
+    highlight: bool,
+    label: String,
+    agent_icon: Option<Element<'a, Message>>,
+    portrait: Option<iced::widget::image::Handle>,
+    on_press: Message,
+) -> Element<'a, Message> {
     let icon: Element<'_, Message> = if let Some(portrait) = portrait {
         iced::widget::image(portrait).width(18).height(18).into()
-    } else if let Some(backend) = acp_agent {
-        icons::acp_agent_icon(backend, styles::BOTTOM_BAR_ICON_SIZE)
+    } else if let Some(icon) = agent_icon {
+        icon
     } else {
         ComposerIcon::Agent.svg(styles::BOTTOM_BAR_ICON_SIZE)
             .style(move |theme: &Theme, _| iced::widget::svg::Style {

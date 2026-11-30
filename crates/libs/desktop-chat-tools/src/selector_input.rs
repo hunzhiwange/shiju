@@ -1,4 +1,3 @@
-use iced::Element;
 use crate::state::{SessionToolSelectorState, SessionToolSelectorTab, SessionToolGroup};
 use desktop_settings_skills::types::{SkillsCatalogItem, SkillsDirectoryScope};
 pub struct SelectorInput<'a> {
@@ -15,7 +14,7 @@ pub struct SelectorInput<'a> {
  pub inventory_empty: bool,
  pub started: bool,
  pub acp_installed: &'a std::collections::BTreeMap<String, bool>,
- pub agent_icon: fn(&str, f32) -> Element<'static, Message>,
+ pub acp_icons: &'a std::collections::BTreeMap<String, String>,
 }
 #[derive(Debug, Clone)]
 pub enum Message {

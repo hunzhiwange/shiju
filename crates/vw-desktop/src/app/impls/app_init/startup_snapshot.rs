@@ -50,6 +50,7 @@ impl App {
                     self.apply_startup_agent_config(&agent.config, &agent.gateway);
                     if !self.startup_configuration.setting_edited(&scope, "acp_agents") {
                         self.session_state.acp_agents = agent.acp_agents;
+                        self.acp_settings.icons = agent.config.acp_icons;
                     }
                 }
                 Err(_) => {

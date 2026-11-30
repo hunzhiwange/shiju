@@ -16,6 +16,7 @@ pub mod help;
 pub mod tools;
 pub mod skills;
 pub mod profile_modal;
+mod icon_picker;
 #[cfg(test)] mod tools_tests;
 #[cfg(test)] mod shared_tests;
 #[cfg(test)] mod skills_tests;

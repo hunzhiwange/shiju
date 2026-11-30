@@ -13,6 +13,7 @@ pub(in crate::app::components) fn overlay<'a>(
         theme: &app.appearance.app_theme,
         help: super::domain::help,
         acp_agents: &app.session_state.acp_agents,
+        acp_icons: &app.acp_settings.icons,
         acp_loading: app.acp_settings.loading,
         acp_error: app.acp_settings.save_error.as_ref(),
         inspect: app.mcp_settings.inspect.as_ref(),

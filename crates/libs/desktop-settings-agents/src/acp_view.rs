@@ -52,6 +52,8 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
         }))
     };
     let summary_agent = agent.clone();
+    let icon = input.employee_icon.filter(|_| employee)
+        .or_else(|| input.state.icons.get(&agent).map(String::as_str));
     let summary = responsive(move |size| {
         let title = tr(acp_title(&summary_agent));
         let labels = row![
@@ -81,7 +83,7 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
             labels
         };
         let identity = row![
-            container((input.icon)(&summary_agent, 28.0))
+            container(desktop_ui_controls::agent_icons::acp(icon, &summary_agent, 28.0))
                 .center_x(44.0)
                 .center_y(44.0)
                 .style(settings_icon_tile_style),
@@ -459,6 +461,15 @@ pub fn new_agent_form(input: Input<'_>) -> Element<'_, Event> {
         .spacing(8)
         .wrap(),
     );
+    let icon = crate::icon_picker::view(
+        I18n::new(locale),
+        state.editor_icon.as_deref(),
+        || desktop_ui_controls::agent_icons::acp(None, &state.new_agent_name_input, 18.0),
+        !state.adding_agent && state.icon_picker,
+        (!state.adding_agent).then_some(acp_message(AcpMessage::IconPicker(!state.icon_picker))),
+        acp_message(AcpMessage::IconPicker(false)),
+        |icon| acp_message(AcpMessage::IconChanged(icon)),
+    );
     let mut body = column![].spacing(12);
     if let Some(status) = state.diagnostic_status {
         body = body.push(diagnostic_status(status, input.frame, locale));
@@ -470,7 +481,8 @@ pub fn new_agent_form(input: Input<'_>) -> Element<'_, Event> {
         .push(settings_section_content(
             column![
                 form_field(tr("名称（已有名称不可修改）"), name),
-                form_field(tr("启动命令"), command)
+                form_field(tr("启动命令"), command),
+                form_field(tr("图标"), icon),
             ]
             .spacing(12),
         ))
@@ -696,5 +708,5 @@ pub struct Input<'a> {
     pub locale: config_ui::DesktopLocale,
     pub theme: &'a iced::Theme,
     pub frame: usize,
-    pub icon: fn(&str, f32) -> Element<'static, Event>,
+    pub employee_icon: Option<&'a str>,
 }

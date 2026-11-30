@@ -69,6 +69,9 @@ pub struct AgentDefinitionConfig {
     /// 可选的人类可读标签。
     #[serde(default)]
     pub label: Option<String>,
+    /// 用户选择的界面图标标识。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// 可选的用途说明。
     #[serde(default)]
     pub description: Option<String>,
@@ -191,6 +194,7 @@ impl Default for AgentDefinitionConfig {
             recommended_prompts: Vec::new(),
             defaults: AgentDefaults::default(),
             label: None,
+            icon: None,
             description: None,
             builtin: false,
             mode: default_delegate_agent_mode(),
@@ -697,6 +701,7 @@ pub fn merged_agent_configs(
                 builtin.runtime = value.runtime.clone();
             }
             builtin.description = value.description.clone().or(builtin.description);
+            builtin.icon.clone_from(&value.icon);
             builtin.recommended_prompts = value.recommended_prompts.clone();
             builtin.defaults = value.defaults.clone();
             builtin.enabled = value.enabled;

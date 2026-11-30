@@ -108,14 +108,18 @@ pub fn cards(input: Input<'_>) -> Vec<Element<'_, Event>> {
                 AgentRuntime::Native => label("识矩原生").to_string(),
                 AgentRuntime::Acp { backend } => format!("ACP · {backend}"),
             };
-            let identity_icon: Element<'_, Event> = match &entry.runtime {
-                AgentRuntime::Native => icon_svg(Icon::Hexagon, 26.0)
-                    .style(|theme: &Theme, _| iced::widget::svg::Style {
-                        color: Some(theme.palette().text),
-                    })
-                    .into(),
-                AgentRuntime::Acp { backend } => (input.icon)(backend, 26.0),
+            let backend = match &entry.runtime {
+                AgentRuntime::Native => None,
+                AgentRuntime::Acp { backend } => Some(backend.as_str()),
             };
+            let backend_icon = backend.and_then(|key| settings.acp_icons.get(key)).map(String::as_str);
+            let identity_icon = desktop_ui_controls::agent_icons::profile(
+                entry.icon.as_deref(), &entry.key, backend, backend_icon, 26.0,
+            )
+            .unwrap_or_else(|| match backend {
+                Some(backend) => desktop_ui_controls::agent_icons::acp(None, backend, 26.0),
+                None => desktop_ui_controls::agent_icons::glyph(Icon::Hexagon, 26.0),
+            });
             let header = button(
                 row![
                     container(identity_icon)
@@ -275,7 +279,7 @@ pub struct Input<'a> {
     pub profile_entering_key: bool,
     pub diagnostic_results: &'a std::collections::BTreeMap<String, crate::acp_state::AcpDiagnosticStatus>,
     pub new_session_creating: bool,
-    pub icon: fn(&str, f32) -> Element<'static, Event>,
+    pub acp_icons: &'a std::collections::BTreeMap<String, String>,
 }
 
 #[cfg(test)] mod tests;

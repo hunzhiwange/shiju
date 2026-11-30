@@ -1,4 +1,4 @@
-use crate::{acp_state::AcpSettingsState, message::Event};
+use crate::acp_state::AcpSettingsState;
 #[derive(Default)]
 pub(super) struct AcpFixture {
     pub acp_settings: AcpSettingsState,
@@ -13,9 +13,7 @@ impl AcpFixture {
             locale: config_ui::DesktopLocale::SimplifiedChinese,
             theme: &THEME,
             frame: self.status_animation_frame,
-            icon: |agent, size| {
-                desktop_ui_controls::icons::acp_agent_icon::<Event>(agent, size)
-            },
+            employee_icon: None,
         }
     }
 }

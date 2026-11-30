@@ -9,6 +9,7 @@ pub(super) fn overlay<'a>(app: &'a ProfileFixture, base: Element<'a, Event>) -> 
         theme: &app.app_theme,
         help: super::selectable_help,
         acp_agents: &app.acp_agents,
+        acp_icons: &app.acp_settings.icons,
         acp_loading: app.acp_settings.loading,
         acp_error: app.acp_settings.save_error.as_ref(),
         inspect: app.mcp_settings.inspect.as_ref(),

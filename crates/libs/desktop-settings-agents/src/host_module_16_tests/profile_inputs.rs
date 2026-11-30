@@ -119,7 +119,7 @@ pub(super) fn catalog_input(app: &ProfileFixture) -> crate::catalog::Input<'_> {
         profile_entering_key: state.profile_entering_key,
         diagnostic_results: &app.acp_settings.diagnostic_results,
         new_session_creating: false,
-        icon: |agent, size| desktop_ui_controls::icons::acp_agent_icon(agent, size),
+        acp_icons: &app.acp_settings.icons,
     }
 }
 pub(super) fn agents(app: &ProfileFixture) -> Element<'_, Event> {

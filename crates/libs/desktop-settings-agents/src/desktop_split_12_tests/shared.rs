@@ -7,6 +7,7 @@ use iced::widget::text_editor;
 
 fn entry(key: &str, kind: AgentSettingsEntryKind) -> DelegateAgentSettingsEntry {
     DelegateAgentSettingsEntry {
+        icon: None,
         defaults: Default::default(),
         key: key.to_string(),
         builtin: false,

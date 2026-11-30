@@ -421,12 +421,18 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
                 } else {
                     format!("{} / {}", engine, entry.model)
                 };
-                let identity_icon: Element<'_, Message> = match &entry.runtime {
-                    config_agent_profile::AgentRuntime::Native => ComposerIcon::Agent.svg(17.0).into(),
-                    config_agent_profile::AgentRuntime::Acp { backend } => {
-                        (runtime.agent_icon)(backend, 16.0)
-                    }
+                let backend = match &entry.runtime {
+                    config_agent_profile::AgentRuntime::Native => None,
+                    config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.as_str()),
                 };
+                let backend_icon = backend.and_then(|key| runtime.acp_icons.get(key)).map(String::as_str);
+                let identity_icon = desktop_ui_controls::agent_icons::profile(
+                    entry.icon.as_deref(), &entry.key, backend, backend_icon, 16.0,
+                )
+                .unwrap_or_else(|| match backend {
+                    Some(backend) => desktop_ui_controls::agent_icons::acp(None, backend, 16.0),
+                    None => ComposerIcon::Agent.svg(17.0).into(),
+                });
                 let agent_for_press =
                     if entry.key == runtime.main_agent_key { None } else { Some(entry.key.clone()) };
                 let control = agent_option(

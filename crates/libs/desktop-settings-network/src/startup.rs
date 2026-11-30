@@ -254,6 +254,7 @@ async fn load_agent_snapshot(
     let mut runtime: Config =
         serde_json::from_value(runtime?).map_err(|err| err.to_string())?;
     config::access::apply_main_agent_overrides(&mut runtime);
+    runtime.acp_icons = global.acp_icons;
     let acp = match acp_catalog {
         Ok(available) => config::resolve_enabled_acp_config(&available, global.acp),
         Err(_) => runtime.acp.clone(),

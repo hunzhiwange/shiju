@@ -113,9 +113,20 @@ pub(super) fn session_tool_tab_button<'a>(
             key, runtime.agent_label.as_deref(), app.agents_settings.entries.iter().map(|entry| (entry.key.as_str(), entry.label.as_str())),
         )
     });
+    let icon = (tab == crate::app::state::SessionToolSelectorTab::Agent).then(|| {
+        use desktop_ui_controls::agent_icons;
+        let profile_icon = app.agents_settings.entries.iter()
+            .find(|entry| entry.key == key)
+            .and_then(|entry| entry.icon.as_deref());
+        let backend = runtime.acp_agent.as_deref();
+        let backend_icon = backend.and_then(|backend| app.acp_settings.icons.get(backend))
+            .map(String::as_str);
+        agent_icons::profile(profile_icon, key, backend, backend_icon, 17.0)
+            .or_else(|| backend.map(|backend| agent_icons::acp(backend_icon, backend, 17.0)))
+    }).flatten();
     let toggle = desktop_chat_input::input_panel::panel::session_tool_tab_toggle(
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        tab, highlight, label, runtime.acp_agent.as_deref(), runtime.employee_portrait,
+        tab, highlight, label, icon, runtime.employee_portrait,
         Message::Chat(message::ChatMessage::OpenSessionToolSelectorTab(tab)),
     );
 

@@ -49,7 +49,7 @@ fn selector(
  inventory_empty: app.agents_settings.available_tools.is_empty(),
  started: app.current_session_has_started(),
  acp_installed: &app.acp_settings.installed,
- agent_icon: |backend, size| crate::app::components::input_panel::icons::acp_agent_icon::<Message>(backend, size).map(|_| unreachable!("identity icon emits no messages")),
+ acp_icons: &app.acp_settings.icons,
  };
  let view = if let Some((_, placeholder, experts)) = picker {
      desktop_chat_tools::tool_selector::session_tool_selector_picker(input, placeholder, experts)

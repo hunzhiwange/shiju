@@ -18,6 +18,8 @@ pub enum AgentsMessage {
     ProfileOpen(String),
     ProfileCancel,
     ProfileNameChanged(String),
+    ProfileIconPicker(bool),
+    ProfileIconChanged(Option<String>),
     ProfileDefaultsChanged(config_agent_profile::AgentDefaults),
     ProfileSkillPromptInjectionModeChanged(Option<config_skills::SkillsPromptInjectionMode>),
     ProfileModelChanged(
@@ -114,6 +116,8 @@ pub enum AcpMessage {
     CancelDiagnostic,
     EditAgent(String),
     CancelEditor,
+    IconPicker(bool),
+    IconChanged(Option<String>),
     RestoreDefaultArguments,
     RestoreDefaultEnvironment,
     ArgumentChanged(usize, String),

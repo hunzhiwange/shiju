@@ -32,7 +32,7 @@ fn local_config_path() -> Option<std::path::PathBuf> { None }
 pub async fn save_global_acp_agent_async(
     agent_name: String,
     spec: AcpAgentConfig,
-) -> Result<AcpSettingsSnapshot, String> { access().save_global_acp_agent_async(agent_name, spec).await }
+) -> Result<AcpSettingsSnapshot, String> { access().save_global_acp_agent_async(agent_name, spec, None).await }
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) fn load_local_agent_config() -> Option<Config> { access().load_local_agent_config() }
 pub async fn load_full_agent_config_async() -> Result<Config, String> { access().load_full_agent_config_async().await }
@@ -55,7 +55,7 @@ pub async fn set_global_acp_agent_enabled_async(
 pub async fn add_global_acp_agent_async(
     agent_name: String,
     spec: AcpAgentConfig,
-) -> Result<AcpSettingsSnapshot, String> { access().add_global_acp_agent_async(agent_name, spec).await }
+) -> Result<AcpSettingsSnapshot, String> { access().add_global_acp_agent_async(agent_name, spec, None).await }
 pub async fn patch_full_agent_config_async(patch: serde_json::Value) -> Result<(), String> { access().patch_full_agent_config_async(patch).await }
 pub async fn patch_project_agent_config_async(
     project_path: &str,

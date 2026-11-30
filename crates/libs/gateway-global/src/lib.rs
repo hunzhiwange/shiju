@@ -192,6 +192,7 @@ async fn global_acp_catalog_get(
         "defaults": acp_agent_registry::built_in_agent_specs(),
         "catalog": settings_acp_catalog(&global_cfg),
         "configured": global_cfg.acp,
+        "icons": global_cfg.acp_icons,
         "employee_enabled": employee_enabled,
     })))
 }

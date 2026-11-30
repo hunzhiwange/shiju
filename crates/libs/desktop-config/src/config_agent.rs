@@ -48,6 +48,7 @@ fn channels_config_patch(
 
 #[derive(Debug, Clone)]
 pub struct AcpSettingsSnapshot {
+    pub icons: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, AcpAgentConfig>,
     pub catalog: BTreeMap<String, AcpAgentConfig>,
     pub enabled: BTreeMap<String, AcpAgentConfig>,
@@ -56,6 +57,8 @@ pub struct AcpSettingsSnapshot {
 
 #[derive(serde::Deserialize)]
 struct AcpCatalogResponse {
+    #[serde(default)]
+    icons: BTreeMap<String, String>,
     defaults: BTreeMap<String, AcpAgentConfig>,
     catalog: HashMap<String, AcpAgentConfig>,
     configured: HashMap<String, AcpAgentConfig>,
@@ -211,9 +214,21 @@ impl ConfigAccess {
 pub async fn save_global_acp_agent_async(&self,
     agent_name: String,
     spec: AcpAgentConfig,
+    icon_change: Option<Option<String>>,
 ) -> Result<AcpSettingsSnapshot, String> {
     let AcpCatalogResponse { catalog, configured, .. } = self.fetch_acp_catalog().await?;
-    let patch = build_acp_agent_edit_patch(&agent_name, spec, &catalog, configured)?;
+    let name = agent_name.trim();
+    let mut patch = if icon_change.is_some() && catalog.get(name).is_some_and(|current| {
+        current.command == spec.command && current.args == spec.args && current.env == spec.env
+    }) {
+        // An icon-only edit can be saved without rewriting the ACP process configuration.
+        serde_json::json!({})
+    } else {
+        build_acp_agent_edit_patch(name, spec, &catalog, configured)?
+    };
+    if let Some(icon) = icon_change {
+        patch["acp_icons"] = serde_json::json!({name: icon});
+    }
     self.patch_agent_config_via_gateway(&patch).await?;
     self.load_acp_catalog_async().await
 }
@@ -335,7 +350,7 @@ pub async fn load_acp_settings_snapshot_async(&self) -> Result<AcpSettingsSnapsh
 pub async fn load_acp_catalog_async(&self) -> Result<AcpSettingsSnapshot, String> {
     use acp_agent_registry::EMPLOYEE_ACP_BACKEND;
 
-    let AcpCatalogResponse { defaults, catalog, configured, employee_enabled } =
+    let AcpCatalogResponse { defaults, catalog, configured, employee_enabled, icons } =
         self.fetch_acp_catalog().await?;
     let mut enabled = resolve_enabled_acp_config(&catalog, configured);
     if employee_enabled
@@ -345,6 +360,7 @@ pub async fn load_acp_catalog_async(&self) -> Result<AcpSettingsSnapshot, String
     }
 
     Ok(AcpSettingsSnapshot {
+        icons,
         defaults,
         catalog: catalog.into_iter().collect(),
         enabled: enabled.into_iter().collect(),
@@ -369,6 +385,7 @@ async fn fetch_acp_catalog(&self) -> Result<AcpCatalogResponse, String> {
     let config: Config = serde_json::from_value(global).map_err(|error| error.to_string())?;
     catalog.extend(config.acp_saved);
     Ok(AcpCatalogResponse {
+        icons: config.acp_icons,
         defaults,
         catalog,
         configured: config.acp,
@@ -407,9 +424,13 @@ pub async fn set_global_acp_agent_enabled_async(&self,
 pub async fn add_global_acp_agent_async(&self,
     agent_name: String,
     spec: AcpAgentConfig,
+    icon_change: Option<Option<String>>,
 ) -> Result<AcpSettingsSnapshot, String> {
     let AcpCatalogResponse { catalog, configured, .. } = self.fetch_acp_catalog().await?;
-    let patch = build_acp_agent_create_patch(&agent_name, spec, &catalog, configured)?;
+    let mut patch = build_acp_agent_create_patch(&agent_name, spec, &catalog, configured)?;
+    if let Some(icon) = icon_change {
+        patch["acp_icons"] = serde_json::json!({agent_name.trim(): icon});
+    }
 
     self.patch_agent_config_via_gateway(&patch).await?;
 

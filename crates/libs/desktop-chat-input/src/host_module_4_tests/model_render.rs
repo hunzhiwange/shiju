@@ -143,7 +143,7 @@ async fn acp_model_source_ui_controls_render_chinese_labels_in_both_themes() {
                             desktop_chat_tools::state::SessionToolSelectorTab::Agent,
                             false,
                             app.label.clone(),
-                            Some("claude"),
+                            Some(desktop_ui_controls::icons::acp_agent_icon("claude", 17.0)),
                             None,
                             Event::Agent,
                         ),

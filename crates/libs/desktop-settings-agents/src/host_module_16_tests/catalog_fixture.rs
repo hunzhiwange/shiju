@@ -1,4 +1,4 @@
-use crate::{acp_state::AcpDiagnosticStatus, agents_state::AgentsSettingsState, message::Event};
+use crate::{acp_state::AcpDiagnosticStatus, agents_state::AgentsSettingsState};
 use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct CatalogFixture {
@@ -23,7 +23,7 @@ impl CatalogFixture {
             profile_entering_key: state.profile_entering_key,
             diagnostic_results: &self.diagnostics,
             new_session_creating: self.new_session_creating,
-            icon,
+            acp_icons: &EMPTY_ICONS,
         }
     }
     pub fn view_input(&self) -> crate::agents_view::Input<'_> {
@@ -36,6 +36,4 @@ impl CatalogFixture {
         }
     }
 }
-fn icon(agent: &str, size: f32) -> iced::Element<'static, Event> {
-    desktop_ui_controls::icons::acp_agent_icon(agent, size)
-}
+static EMPTY_ICONS: BTreeMap<String, String> = BTreeMap::new();

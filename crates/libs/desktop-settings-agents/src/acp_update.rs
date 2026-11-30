@@ -49,6 +49,7 @@ fn apply_snapshot(app: &mut Update, mut snapshot: AcpSettingsSnapshot) {
     }
     app.state.defaults = snapshot.defaults;
     app.state.catalog = snapshot.catalog;
+    app.state.icons = snapshot.icons;
     app.state.installed = snapshot.installed;
     app.state.enabled = snapshot.enabled.keys().cloned().collect();
     *app.acp_agents = sort_acp_agent_names(app.state.enabled.iter()
@@ -365,6 +366,8 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
         }
         AcpMessage::EditAgent(agent) => {
             if let Some(config) = app.state.catalog.get(&agent) {
+                app.state.editor_icon = app.state.icons.get(&agent).cloned();
+                app.state.icon_picker = false;
                 app.state.editing_agent = Some(agent.clone());
                 app.state.new_agent_name_input = agent;
                 app.state.new_agent_command_input = config.command.clone();
@@ -378,7 +381,19 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             }
             Task::none()
         }
+        AcpMessage::IconPicker(open) => {
+            app.state.icon_picker = open && app.state.new_agent_expanded;
+            Task::none()
+        }
+        AcpMessage::IconChanged(icon) => {
+            if app.state.new_agent_expanded {
+                app.state.editor_icon = icon.filter(|id| desktop_ui_controls::agent_icons::find(id).is_some());
+                app.state.icon_picker = false;
+            }
+            Task::none()
+        }
         AcpMessage::CancelEditor => {
+            app.state.icon_picker = false;
             app.state.new_agent_expanded = false;
             app.state.editing_agent = None;
             Task::none()
@@ -496,6 +511,8 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
         }
         AcpMessage::NewAgentPanelToggled => {
             app.state.new_agent_expanded = !app.state.new_agent_expanded;
+            app.state.editor_icon = None;
+            app.state.icon_picker = false;
             app.state.editing_agent = None;
             app.state.new_agent_name_input.clear();
             app.state.new_agent_command_input.clear();
@@ -542,18 +559,22 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 }
             };
             app.state.adding_agent = true;
+            app.state.icon_picker = false;
             app.state.save_error = None;
             app.state.error_translation = None;
             app.state.status_message = None;
             app.state.status_translation = None;
             let editing = app.state.editing_agent.is_some();
+            let previous_icon = app.state.icons.get(&agent);
+            let icon_change = (app.state.editor_icon.as_ref() != previous_icon)
+                .then(|| app.state.editor_icon.clone());
             let name = agent.clone();
             { let access = app.access.clone(); Task::perform(
                 async move {
                     if editing {
-                        access.save_global_acp_agent_async(name, spec).await
+                        access.save_global_acp_agent_async(name, spec, icon_change).await
                     } else {
-                        access.add_global_acp_agent_async(name, spec).await
+                        access.add_global_acp_agent_async(name, spec, icon_change).await
                     }
                 },
                 move |result| {

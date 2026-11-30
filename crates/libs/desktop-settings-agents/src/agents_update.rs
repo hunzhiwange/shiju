@@ -978,6 +978,7 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 std::slice::from_mut(&mut entry),
                 &app.state.available_tools,
             );
+            app.state.profile_icon_picker = false;
             app.state.profile_modal = Some(entry);
             app.state.profile_entering_key = false;
             app.state.new_agent_key_input.clear();

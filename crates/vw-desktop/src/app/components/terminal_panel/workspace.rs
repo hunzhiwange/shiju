@@ -162,7 +162,6 @@ fn group_style(theme: &Theme, status: button::Status, selected: bool) -> button:
     if selected {
         let palette = theme.extended_palette();
         style.background = Some(palette.background.weak.color.into());
-        style.text_color = palette.primary.base.color;
     }
     style
 }

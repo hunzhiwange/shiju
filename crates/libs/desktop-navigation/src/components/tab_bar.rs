@@ -314,7 +314,6 @@ fn tab_btn<'a>(
     msg: Message,
 ) -> Element<'a, Message> {
     let is_home = id == "home";
-    let id_hover = id.clone();
     let close_btn_size = 18.0;
     let close_gap = 6.0;
 
@@ -323,10 +322,9 @@ fn tab_btn<'a>(
 
     // 关闭按钮：仅对非首页标签且悬停时显示
     let close_btn = if !is_home && hovered {
-        let btn_id = id.clone();
         // 创建透明背景的按钮，覆盖整个关闭区域
         let btn = button(container(Space::new()).width(Length::Fill).height(Length::Fill))
-            .on_press(Message::TabClosed(btn_id))
+            .on_press(Message::TabClosed(id))
             .padding(0)
             .width(Length::Fixed(close_btn_size))
             .height(Length::Fixed(close_btn_size))
@@ -409,11 +407,7 @@ fn tab_btn<'a>(
         stack![label_content]
     };
 
-    // 鼠标交互区域：支持点击选中、悬停进入和离开事件
-    let tab_interaction = MouseArea::new(container(stack_content).padding([0, 2]))
-        .on_press(msg)
-        .on_enter(Message::TabHovered(Some(id_hover)))
-        .on_exit(Message::TabHovered(None));
+    let tab_interaction = MouseArea::new(container(stack_content).padding([0, 2])).on_press(msg);
 
     container(tab_interaction).width(Length::Shrink).height(Length::Fill).into()
 }

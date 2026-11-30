@@ -3,7 +3,7 @@ use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::widget::{Row, Space, button, column, container, row, scrollable, svg};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, window};
 
 use super::super::top_bar::{Menu, widgets};
 use super::{Message, State, add_button_style, tab_btn};
@@ -16,11 +16,12 @@ struct Tab {
     id: String,
     title: String,
     active: bool,
-    hovered: bool,
 }
 
 pub(super) struct TabStrip {
     tabs: Vec<Tab>,
+    visible_tabs: usize,
+    hovered_tab_id: Option<String>,
     show_add: bool,
     overflow_open: bool,
     content: Element<'static, Message>,
@@ -36,12 +37,13 @@ impl TabStrip {
             .map(|tab| Tab {
                 title: desktop_i18n::other::tab_label(i18n, &tab.id, &tab.title),
                 active: app.active_tab_id.as_deref() == Some(tab.id.as_str()),
-                hovered: app.hovered_tab_id.as_deref() == Some(tab.id.as_str()),
                 id: tab.id.clone(),
             })
             .collect();
         Self {
             tabs,
+            visible_tabs: 0,
+            hovered_tab_id: app.hovered_tab_id.clone(),
             show_add: !app.open_tabs.iter().any(|tab| tab.id == "apps"),
             overflow_open: app.overflow_open,
             content: Space::new().into(),
@@ -97,7 +99,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 tab.id.clone(),
                 tab.title.clone(),
                 tab.active,
-                tab.hovered,
+                self.hovered_tab_id.as_deref() == Some(tab.id.as_str()),
                 Message::TabSelected(tab.id.clone()),
             );
             // Measure before the row can compress a label to fit the remaining space.
@@ -110,9 +112,9 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
             buttons.push(button);
             width
         });
-        let visible = visible_tab_count(widths, available.width, self.show_add);
-        buttons.truncate(visible);
-        let hidden = &self.tabs[visible..];
+        self.visible_tabs = visible_tab_count(widths, available.width, self.show_add);
+        buttons.truncate(self.visible_tabs);
+        let hidden = &self.tabs[self.visible_tabs..];
         if self.show_add
             && (hidden.is_empty() || available.width >= ADD_WIDTH + TAB_SPACING + OVERFLOW_WIDTH)
         {
@@ -173,10 +175,30 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        // Resolve one hover target for the row, including when it relayouts under a still cursor.
+        let hover_cursor = match event {
+            Event::Mouse(mouse::Event::CursorLeft) => Some(mouse::Cursor::Unavailable),
+            Event::Mouse(mouse::Event::CursorEntered | mouse::Event::CursorMoved { .. })
+            | Event::Window(window::Event::RedrawRequested(_)) => Some(cursor),
+            _ => None,
+        };
+        if let Some(cursor) = hover_cursor {
+            let hovered_tab_id = cursor.position_over(*viewport).and_then(|position| {
+                self.tabs[..self.visible_tabs]
+                    .iter()
+                    .zip(layout.children())
+                    .find(|(_, tab_layout)| tab_layout.bounds().contains(position))
+                    .map(|(tab, _)| tab.id.as_str())
+            });
+            if hovered_tab_id != self.hovered_tab_id.as_deref() {
+                self.hovered_tab_id = hovered_tab_id.map(str::to_owned);
+                shell.publish(Message::TabHovered(self.hovered_tab_id.clone()));
+            }
+        }
         if self.overflow_open
             && matches!(
                 event,
-                Event::Window(iced::window::Event::Resized(_) | iced::window::Event::Unfocused)
+                Event::Window(window::Event::Resized(_) | window::Event::Unfocused)
             )
         {
             shell.publish(Message::ToggleMenu(None));

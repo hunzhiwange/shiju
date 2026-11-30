@@ -219,6 +219,69 @@ fn tab_button_close_layer_requires_hovered_non_home_tab() {
     assert_eq!(max_child_count(&hovered), 2);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_left_between_tabs_keeps_the_close_button_available() {
+    let mut renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+        .await
+        .unwrap();
+    let tabs = [
+        tab("home", "Home", Screen::Home),
+        tab("project-a", "Project", Screen::Project),
+        tab("project-b", "Project", Screen::Project),
+    ];
+    let app = State { open_tabs: &tabs, ..test_app() };
+    let bounds = Size::new(640.0, 400.0);
+    let row = row_bounds(&app, &renderer, bounds.width);
+    let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
+    let mut messages = Vec::new();
+    for (index, expected_id) in [(2, "project-b"), (1, "project-a")] {
+        let position = row[index].center();
+        messages.clear();
+        ui.update(
+            &[Event::Mouse(mouse::Event::CursorMoved { position })],
+            mouse::Cursor::Available(position),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        assert!(
+            matches!(messages.as_slice(), [Message::TabHovered(Some(id))] if id == expected_id),
+            "{messages:?}"
+        );
+    }
+
+    let Some(Message::TabHovered(hovered)) = messages.pop() else {
+        unreachable!();
+    };
+    let app = State { hovered_tab_id: &hovered, ..app };
+    let mut ui = UserInterface::build(view(&app), bounds, ui.into_cache(), &mut renderer);
+    let corner = Point::new(row[1].x + row[1].width - 11.0, row[1].y + 9.0);
+    ui.update(
+        &[
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ],
+        mouse::Cursor::Available(corner),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert!(matches!(messages.as_slice(), [Message::TabClosed(id)] if id == "project-a"));
+
+    let remaining_tabs = [tabs[0].clone(), tabs[2].clone()];
+    let app = State { open_tabs: &remaining_tabs, hovered_tab_id: &None, ..app };
+    let mut ui = UserInterface::build(view(&app), bounds, ui.into_cache(), &mut renderer);
+    messages.clear();
+    ui.update(
+        &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
+        mouse::Cursor::Available(corner),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert!(matches!(messages.as_slice(), [Message::TabHovered(Some(id))] if id == "project-b"));
+}
+
 #[test]
 fn tab_button_keeps_shrink_width_and_full_height() {
     let element = tab_btn(

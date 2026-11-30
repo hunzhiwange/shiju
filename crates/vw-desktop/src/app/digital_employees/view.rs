@@ -85,7 +85,7 @@ pub(crate) fn view(app: &App) -> Item<'_> {
     .into()
 }
 
-fn page_content(app: &App) -> Item<'_> {
+pub(crate) fn page_content(app: &App) -> Item<'_> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let account = app.account.active_account();
     let profile_name = account.and_then(|account| account.profile()).map(|profile| profile.name());
@@ -167,8 +167,16 @@ fn page_content(app: &App) -> Item<'_> {
         } else if state.loading {
             page = page.push(page_notice(label(i18n.__("正在加载工作台…"), 14, Tone::Muted)));
         }
-        column![
-            container(tabs).padding(iced::Padding::new(pad).right(pad + 7.0).bottom(0.0)),
+        let padding = iced::Padding::new(pad).right(pad + 7.0).bottom(0.0);
+        let mut layout = column![container(tabs).padding(padding)];
+        if super::is_fullscreen(app) {
+            layout = layout.push(
+                container(super::board_view::header(i18n, &state.board, width, true))
+                    .padding(padding.top(20.0))
+                    .width(Length::Fill),
+            );
+        }
+        layout.push(
             scrollable(
                 container(page.width(Length::Fill))
                     .padding(iced::Padding::new(pad).right(pad + 7.0).top(20.0)),
@@ -177,7 +185,7 @@ fn page_content(app: &App) -> Item<'_> {
             .width(Length::Fill)
             .height(Length::Fill)
             .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).margin(3))),
-        ]
+        )
         .width(Length::Fill)
         .height(Length::Fill)
         .into()

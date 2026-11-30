@@ -22,7 +22,10 @@ use super::view::{
 const ORANGE: Color = Color::from_rgb(0.906, 0.475, 0.318);
 
 pub(super) fn view(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_fullscreen: bool) -> Item<'_> {
-    let mut page = column![header(i18n, board, width, can_fullscreen)].spacing(20);
+    let mut page = Column::new().spacing(20);
+    if !board.fullscreen {
+        page = page.push(header(i18n, board, width, can_fullscreen));
+    }
     if let Some(error) = &board.error {
         page = page.push(settings_error_banner(error.render(i18n)));
     } else if board.loading {
@@ -53,7 +56,7 @@ pub(super) fn view(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_full
     page.width(Length::Fill).into()
 }
 
-fn header(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_fullscreen: bool) -> Item<'_> {
+pub(super) fn header(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_fullscreen: bool) -> Item<'_> {
     let heading = strong(i18n.__("任务看板"), 24, Tone::Ink).width(Length::Fill);
     let controls = row![
         action(

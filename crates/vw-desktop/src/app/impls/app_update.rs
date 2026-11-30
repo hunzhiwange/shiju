@@ -19,6 +19,9 @@
 
 use iced::Task;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::app::digital_employees;
+
 use super::message;
 use super::{App, Message, Screen};
 use crate::app::ui_types::ClipboardShortcutKind;
@@ -199,7 +202,15 @@ impl App {
         }
         crate::app::page_history::initialize(self);
         let local_skills_visible = crate::app::components::system_settings_skills::is_visible(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        let board_was_fullscreen = digital_employees::is_fullscreen(self);
         let task = self.dispatch(message);
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = if board_was_fullscreen && !digital_employees::is_fullscreen(self) {
+            Task::batch([task, digital_employees::exit_fullscreen(self)])
+        } else {
+            task
+        };
         if local_skills_visible && !crate::app::components::system_settings_skills::is_visible(self) {
             crate::app::components::system_settings_skills::invalidate(self);
         }

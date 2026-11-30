@@ -238,17 +238,12 @@ pub(super) fn update(app: &mut App, event: BoardEvent) -> Task<Message> {
             }
         }
         BoardEvent::ToggleFullscreen => {
-            if let Some(id) = app.main_window_id {
-                let fullscreen = !board.fullscreen;
-                board.fullscreen = fullscreen;
-                return iced::window::set_mode(
-                    id,
-                    if fullscreen {
-                        iced::window::Mode::Fullscreen
-                    } else {
-                        iced::window::Mode::Windowed
-                    },
-                );
+            if board.fullscreen {
+                return super::exit_fullscreen(app);
+            }
+            if let Some(id) = super::board_window(app) {
+                app.digital_employees.board.fullscreen = true;
+                return iced::window::set_mode(id, iced::window::Mode::Fullscreen);
             }
         }
     }

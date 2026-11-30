@@ -30,7 +30,31 @@ use iced::{Subscription, Task};
 pub(crate) fn subscription(app: &App) -> Subscription<Message> {
     Subscription::batch([board::subscription(app), tasks::subscription(app)])
 }
-pub(crate) use view::view;
+pub(crate) use view::{page_content, view};
+
+pub(crate) fn is_fullscreen(app: &App) -> bool {
+    app.digital_employees.board.fullscreen && board_window(app).is_some()
+}
+
+fn board_window(app: &App) -> Option<iced::window::Id> {
+    if app.navigation_tabs.screen == Screen::DigitalEmployees
+        && app.digital_employees.page == Page::Board
+        && app.account.active_account().is_some()
+    {
+        app.main_window_id
+    } else {
+        None
+    }
+}
+
+pub(crate) fn exit_fullscreen(app: &mut App) -> Task<Message> {
+    if std::mem::take(&mut app.digital_employees.board.fullscreen)
+        && let Some(id) = app.main_window_id
+    {
+        return iced::window::set_mode(id, iced::window::Mode::Windowed);
+    }
+    Task::none()
+}
 
 const TAB_ID: &str = "shiju-digital-employees";
 
@@ -199,13 +223,6 @@ fn select_page(app: &mut App, page: Page) -> Task<Message> {
         return Task::none();
     }
     state.page = page;
-    let window = if page != Page::Board && state.board.fullscreen {
-        state.board.fullscreen = false;
-        app.main_window_id
-            .map_or_else(Task::none, |id| iced::window::set_mode(id, iced::window::Mode::Windowed))
-    } else {
-        Task::none()
-    };
     let load = match page {
         Page::Workbench if state.summary.is_none() => refresh(app),
         Page::Board if state.board.snapshot.is_none() => board::refresh(app),
@@ -221,7 +238,7 @@ fn select_page(app: &mut App, page: Page) -> Task<Message> {
         ]),
         _ => Task::none(),
     };
-    Task::batch([window, board::scroll_to_top(), load])
+    Task::batch([board::scroll_to_top(), load])
 }
 
 fn refresh_visible(app: &mut App) -> Task<Message> {

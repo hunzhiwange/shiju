@@ -1350,6 +1350,12 @@ fn handle_global_key(
             Task::none()
         };
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+        && crate::app::digital_employees::is_fullscreen(app)
+    {
+        return crate::app::digital_employees::exit_fullscreen(app);
+    }
     if app.navigation_tabs.screen == crate::app::Screen::WorkflowTool {
         if let Some(workflow_message) =
             workflow_key_message(&key, modifiers, app.workflow_state.selected_node_id.is_some())

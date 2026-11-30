@@ -97,6 +97,18 @@ impl App {
     /// }
     /// ```
     pub fn view(&self) -> Element<'_, Message> {
+        let wallpaper = self.appearance
+            .active_theme_skin
+            .as_ref()
+            .and_then(|skin| skin.background_path.as_ref());
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::app::digital_employees::is_fullscreen(self) {
+            return desktop_navigation::view_layout::with_wallpaper(
+                crate::app::digital_employees::page_content(self),
+                wallpaper,
+            );
+        }
+
         let mut top = components::top_bar::view(self);
         let mut tab_bar = components::tab_bar::view(self);
         let theme = &self.appearance.app_theme;
@@ -367,13 +379,7 @@ impl App {
             desktop_navigation::view_layout::with_toast(root_content, toast, toast_bottom, alignment)
         };
 
-        desktop_navigation::view_layout::with_wallpaper(
-            root_content,
-            self.appearance
-                .active_theme_skin
-                .as_ref()
-                .and_then(|skin| skin.background_path.as_ref()),
-        )
+        desktop_navigation::view_layout::with_wallpaper(root_content, wallpaper)
     }
 }
 

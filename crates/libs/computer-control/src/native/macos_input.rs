@@ -76,8 +76,7 @@ impl NativeObserver {
             { return Err(ControlErrorCode::Unsupported.into()); }
         }
         if matches!(input, NativeInput::Activate) {
-            // Activation itself is authorized, but is the only action allowed
-            // while the target is not frontmost. Never activate another application.
+            // Activation itself is authorized. Never activate another application.
             if backend.focused_pid()? == self.app.process_id {
                 return self.check(false);
             }
@@ -107,12 +106,11 @@ impl NativeObserver {
                 if self.locked.load(Ordering::SeqCst) {
                     return Err(ControlErrorCode::Cancelled.into());
                 }
-                if backend.focused_pid()? != self.app.process_id {
-                    return Err(ControlErrorCode::TargetNotFocused.into());
-                }
                 Ok(())
             };
             check()?;
+            // AXPress is addressed to a validated element in the app's own
+            // focused window and does not route a desktop mouse or keyboard event.
             return self.backend.click_element(&self.app, &observed.state, *element_index, &check);
         }
         let events = match input {

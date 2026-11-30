@@ -183,8 +183,9 @@ async fn element_click_requires_latest_observation_and_consumes_it() {
 
     let before_focus_change = observe().await;
     os.0.lock().focus = 200;
-    assert_eq!(observer.execute_input_with(&before_focus_change, &os).await, Err(err(ControlErrorCode::TargetNotFocused)));
-    assert_eq!(os.0.lock().element_clicks, vec![7]);
+    observer.execute_input_with(&before_focus_change, &os).await.unwrap();
+    assert_eq!(os.0.lock().element_clicks, vec![7, 7]);
+    assert!(os.0.lock().events.is_empty());
 }
 #[tokio::test]
 async fn cc_control_06_changed_focus_rejects_without_input() {

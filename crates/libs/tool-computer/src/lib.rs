@@ -69,7 +69,8 @@ fn native_error(error: computer_control::native::NativeObservationError) -> anyh
 }
 fn control_error(code: ControlErrorCode) -> anyhow::Error {
     let guidance = match code {
-        ControlErrorCode::TargetNotFocused => "Bring the target app to the foreground and observe its current state before retrying.",
+        ControlErrorCode::TargetChanged => "Observe the target again. For click_element, use the observation_id and element_index from the new result. If the app restarted, use its current process_id.",
+        ControlErrorCode::TargetNotFocused => "Observe again and prefer click_element if the desired control has an element_index. For keyboard or pointer input, bring the target app to the foreground first.",
         ControlErrorCode::InputPermissionDenied => "macOS denied input posting for ShiJu Computer Use. Check Accessibility for that helper on the gateway Mac.",
         _ => return anyhow::anyhow!("computer control denied: {code:?}"),
     };
@@ -520,10 +521,12 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
     }
     fn description(&self) -> &str {
         concat!(
-            "Control an authorized native macOS app. Activate the target before taking an ",
-            "observation for input. Prefer click_element using an element_index and observation_id ",
-            "from the latest observation. Observe again after input to verify the result and get ",
-            "fresh indices. When using coordinate clicks or drags, first observe with screenshot=true ",
+            "Control an authorized native macOS app. Observe first and prefer click_element ",
+            "with an element_index and observation_id from that observation. This can press a ",
+            "control in the app's own focused window even when another app is frontmost. ",
+            "Activate the target before observing for keyboard or pointer input. Observe again ",
+            "after each input to verify the result and get fresh indices. ",
+            "For coordinate clicks or drags, observe with screenshot=true ",
             "and use integer pixels from the screenshot's top-left, within pixel_width and ",
             "pixel_height. Keyboard input operates on the current app state. After a failed input, ",
             "observe the app before deciding whether to retry. If approval is declined or times ",

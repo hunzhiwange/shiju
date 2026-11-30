@@ -6,10 +6,13 @@ use super::{
     copy_chat_message_action, message_view, open_chat_message_context_menu_action,
     processing_duration_label,
 };
+use crate::message_view::{
+    bubble::message_view_with_runtime, render_snapshot::Action, think::split_think,
+};
 use crate::render_cache::ChatRenderCacheEntry;
 use session_ui_types::ProcessingTiming;
 use session_ui_types::{ChatMessage, ChatRole};
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 fn keep_message_view(element: iced::Element<'_, super::fixture::Message>) {
     std::hint::black_box(element);
@@ -71,6 +74,59 @@ fn message_view_actions_carry_identity_without_message_text() {
             message_idx: 42,
         }) if session_id == "session-1"
     ));
+}
+
+#[test]
+fn message_view_omits_copy_for_tool_only_rows_in_live_and_cached_views() {
+    let tool = "tool read\n{\"status\":\"running\"}\n";
+    let response = format!("{tool}\nRead the file.");
+    for (role, content, expected) in [
+        (ChatRole::Assistant, tool, false),
+        (ChatRole::Assistant, response.as_str(), true),
+        (ChatRole::Assistant, "Read the file.", true),
+        (ChatRole::Tool, "Tool output", false),
+        (ChatRole::User, "Read the file", true),
+    ] {
+        let mut app = super::fixture::RenderFixture::new().0;
+        app.chat.push(ChatMessage {
+            role,
+            content: content.to_owned(),
+            model: None,
+            think_timing: Vec::new(),
+            processing_timing: None,
+        });
+        let (_, visible_text, _) = split_think(content);
+        let copy_hash = super::hash_chat_content(&visible_text);
+        let cache = super::build_render_cache_entry(content, &visible_text, copy_hash, false);
+        app.chat_visible_text_cache = vec![Some(visible_text)];
+        app.chat_copy_hash_cache = vec![Some(copy_hash)];
+        let fallback_cache = ChatRenderCacheEntry::default();
+
+        for (is_requesting, cache) in [(true, &fallback_cache), (false, &cache)] {
+            let copy_offered = Cell::new(false);
+            let mut snapshot = app.snapshot();
+            snapshot.emit = Rc::new(|action| {
+                if matches!(action, Action::CopyChatMessage { .. }) {
+                    copy_offered.set(true);
+                }
+                super::fixture::action(action)
+            });
+            keep_message_view(message_view_with_runtime(
+                &snapshot,
+                0,
+                role,
+                content,
+                &[],
+                None,
+                None,
+                cache,
+                true,
+                is_requesting,
+                None,
+            ));
+            assert_eq!(copy_offered.get(), expected, "{role:?}, requesting: {is_requesting}");
+        }
+    }
 }
 
 #[test]

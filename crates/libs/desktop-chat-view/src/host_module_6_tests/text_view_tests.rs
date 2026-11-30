@@ -37,6 +37,7 @@ async fn text_tool_error_card_dark_chinese_detail_render_path_is_safe() {
                 line_height: app.current_line_height,
                 dialog: Some(desktop_chat_tools::tools::detail_input::DialogInput {
                     title: &dialog.title,
+                    copied: false,
                     editor: &dialog.editor,
                     editor_id: &dialog.editor_id,
                     scroll_top_line: dialog.scroll_top_line,

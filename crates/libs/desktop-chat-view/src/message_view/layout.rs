@@ -61,7 +61,10 @@ pub fn message_footer<'a, M: 'a>(
     badge: Option<Element<'a, M>>,
     actions: Vec<Element<'a, M>>,
     is_user: bool,
-) -> Element<'a, M> {
+) -> Option<Element<'a, M>> {
+    if meta.is_none() && badge.is_none() && actions.is_empty() {
+        return None;
+    }
     let mut line = row![].spacing(8).align_y(Alignment::Center);
     if is_user {
         line = line.push(container(Space::new()).width(Length::Fill));
@@ -75,12 +78,12 @@ pub fn message_footer<'a, M: 'a>(
     for action in actions {
         line = line.push(action);
     }
-    column![line].spacing(6).into()
+    Some(column![line].spacing(6).into())
 }
 
 pub fn message_layout<'a, M: 'a>(
     bubble: Element<'a, M>,
-    footer: Element<'a, M>,
+    footer: Option<Element<'a, M>>,
     is_user: bool,
 ) -> Element<'a, M> {
     let alignment = if is_user {
@@ -88,16 +91,15 @@ pub fn message_layout<'a, M: 'a>(
     } else {
         iced::alignment::Horizontal::Left
     };
-    let footer = container(footer)
-        .padding(message_footer_padding(is_user))
-        .width(Length::Fill)
-        .align_x(alignment);
-    column![
-        container(bubble).width(Length::Fill).align_x(alignment),
-        row![footer].align_y(Alignment::Center)
-    ]
-    .spacing(4)
-    .into()
+    let mut layout = column![container(bubble).width(Length::Fill).align_x(alignment)].spacing(4);
+    if let Some(footer) = footer {
+        let footer = container(footer)
+            .padding(message_footer_padding(is_user))
+            .width(Length::Fill)
+            .align_x(alignment);
+        layout = layout.push(row![footer].align_y(Alignment::Center));
+    }
+    layout.into()
 }
 
 use crate::presentation::{chat_secondary_text_color, icon_svg};

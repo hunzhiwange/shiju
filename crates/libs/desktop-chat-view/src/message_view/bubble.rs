@@ -178,13 +178,6 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
     let prefer_attachment_card_render =
         attachments.has_attachments && !has_special_assistant_blocks;
 
-    let recently_copied = is_recent_copy(app, visible_content_hash);
-    let copy_icon = if recently_copied { Icon::Check } else { Icon::Copy };
-    let copy_tip = if recently_copied {
-        desktop_i18n::I18n::new(app.desktop_locale).__("已复制")
-    } else {
-        desktop_i18n::I18n::new(app.desktop_locale).__("复制消息")
-    };
     let permission_badge_text = pending_permission_badge_label(
         desktop_i18n::I18n::new(app.desktop_locale),
         app.permission_modal_requests,
@@ -232,7 +225,6 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
     };
 
     let session_id = app.active_session_id.unwrap_or_default();
-    let copy_message = (app.emit)(copy_chat_message_action(session_id, idx));
 
     let fork_press = (app.emit)(Action::Fork(idx));
     let reset_press = (app.emit)(Action::Reset(idx));
@@ -416,7 +408,21 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
             true,
         ));
     }
-    actions.push(icon_action_btn(copy_icon, copy_tip, copy_message, recently_copied, true));
+    let show_copy = match role {
+        ChatRole::Tool => false,
+        ChatRole::Assistant if assistant_has_tool_blocks => {
+            !render_cache.special_text_blocks.is_empty()
+        }
+        _ => true,
+    };
+    if show_copy {
+        let recently_copied = is_recent_copy(app, visible_content_hash);
+        let icon = if recently_copied { Icon::Check } else { Icon::Copy };
+        let label = if recently_copied { "已复制" } else { "复制消息" };
+        let label = desktop_i18n::I18n::new(app.desktop_locale).__(label);
+        let on_press = (app.emit)(copy_chat_message_action(session_id, idx));
+        actions.push(icon_action_btn(icon, label, on_press, recently_copied, true));
+    }
     let footer = super::layout::message_footer(meta, badge, actions, is_user);
     super::layout::message_layout(bubble_inner, footer, is_user)
 }

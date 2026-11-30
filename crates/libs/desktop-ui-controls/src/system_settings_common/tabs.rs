@@ -3,8 +3,10 @@
 use super::styles::rounded_action_btn_style;
 use desktop_assets::assets::Icon;
 use iced::alignment::Vertical;
-use iced::widget::{Button, Row, button, row, text};
-use iced::{Alignment, Border, Element, Padding, Theme};
+use iced::widget::{Button, Row, button, container, row, text};
+use iced::{Alignment, Border, Element, Padding, Pixels, Theme};
+
+const TAB_TEXT_SIZE: Pixels = Pixels(15.0);
 
 /// 使用常规设置的中性色调绘制标签。
 pub fn settings_tab_style(theme: &Theme, status: button::Status, active: bool) -> button::Style {
@@ -28,7 +30,7 @@ pub fn settings_tab_button<'a, Message: Clone + 'a>(
     selected: bool,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    let label = text(label).size(15).align_y(Vertical::Center);
+    let label = text(label).size(TAB_TEXT_SIZE).align_y(Vertical::Center);
     tab_button(label, selected, on_press, [8, 14].into())
 }
 
@@ -39,7 +41,10 @@ pub fn settings_tab_button_with_trailing<'a, Message: Clone + 'a>(
     selected: bool,
     on_press: Message,
 ) -> Button<'a, Message> {
-    let label = text(label).size(15).align_y(Vertical::Center);
+    let label = text(label).size(TAB_TEXT_SIZE).align_y(Vertical::Center);
+    // 将附加控件限制在文字行高内，避免选中时撑高页签。
+    let line_height = text::LineHeight::default().to_absolute(TAB_TEXT_SIZE);
+    let trailing = container(trailing).max_height(line_height);
     let content = row![label, trailing].spacing(4).align_y(Alignment::Center);
     tab_button(content, selected, Some(on_press), [8, 14].into())
 }

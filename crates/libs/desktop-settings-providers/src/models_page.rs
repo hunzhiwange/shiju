@@ -4,7 +4,7 @@ use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::help::settings_click_help;
 use desktop_ui_controls::system_settings_common::settings_error_banner;
 use desktop_ui_controls::system_settings_common::tabs::{
-    settings_tab_button, settings_tab_button_with_trailing, settings_tab_row,
+    settings_tab_button_with_active_help, settings_tab_row,
 };
 use iced::{Element, Length, widget::column};
 #[derive(Clone, Copy)]
@@ -82,12 +82,10 @@ pub fn view<'a, M: Clone + 'static>(
     let tabs = settings_tab_row(MODEL_TABS.iter().map(|descriptor| {
         let label = i18n.__(descriptor.label);
         let on_press = selected(descriptor.tab);
-        if descriptor.tab == active {
-            let help = settings_click_help(render_help(label, i18n.__(descriptor.help)));
-            settings_tab_button_with_trailing(label, help, true, on_press).into()
-        } else {
-            settings_tab_button(label, false, Some(on_press)).into()
-        }
+        settings_tab_button_with_active_help(label, descriptor.tab == active, on_press, || {
+            settings_click_help(render_help(label, i18n.__(descriptor.help)))
+        })
+        .into()
     }))
     .wrap();
     let mut sections = column![tabs].spacing(16).width(Length::Fill);

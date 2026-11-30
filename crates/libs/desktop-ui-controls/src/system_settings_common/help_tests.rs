@@ -2,10 +2,14 @@
 //! 复制状态按帮助内容精确匹配，避免无关帮助项错误显示成功反馈。
 
 use desktop_assets::assets::Icon;
+use iced::advanced::{layout, renderer::Headless, widget::Tree};
 #[derive(Clone)]
 enum Message { None, GatewayHealthTick }
-use iced::widget::{button, svg};
-use iced::{Background, Color, Length, Theme};
+use iced::widget::{button, svg, text};
+use iced::{Background, Color, Element, Font, Length, Renderer, Size, Theme};
+
+use super::help::{settings_click_help, settings_help_with_details};
+use super::tabs::{settings_tab_button, settings_tab_button_with_active_help};
 
 fn background_color(background: Option<Background>) -> Option<Color> {
     match background {
@@ -33,6 +37,36 @@ fn settings_help_button_uses_a_shrink_sized_tooltip_shell() {
     assert_eq!(size.width, Length::Shrink);
     assert_eq!(size.height, Length::Shrink);
     assert_eq!(element.as_widget().children().len(), 2);
+}
+
+#[tokio::test]
+async fn settings_tab_help_keeps_the_plain_tab_height() {
+    let renderer = Renderer::new(Font::DEFAULT, 16.0.into(), Some("tiny-skia")).await.unwrap();
+    let limits = layout::Limits::new(Size::ZERO, Size::new(420.0, 440.0));
+    let tab_size = |mut tab: Element<'_, Message>| {
+        let mut tree = Tree::new(tab.as_widget());
+        tab.as_widget_mut().layout(&mut tree, &renderer, &limits).size()
+    };
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+
+    let plain = tab_size(settings_tab_button("模型", false, Some(Message::None)).into());
+    let with_help = tab_size(
+        settings_tab_button_with_active_help("模型", true, Message::None, || {
+            settings_click_help(text("配置模型").into())
+        })
+        .into(),
+    );
+    let with_details = tab_size(
+        settings_tab_button_with_active_help("模型", true, Message::None, || {
+            settings_help_with_details(text("配置模型").into(), i18n, Message::None)
+        })
+        .into(),
+    );
+
+    assert_eq!(with_help.height, plain.height);
+    assert_eq!(with_details.height, plain.height);
+    assert!(with_help.width > plain.width);
+    assert!(with_details.width > plain.width);
 }
 
 #[test]

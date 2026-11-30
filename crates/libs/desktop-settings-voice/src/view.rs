@@ -382,29 +382,16 @@ fn cloud_form<'a>(state: &'a State, edit: &'a Edit, i18n: I18n) -> Element<'a, E
 }
 
 fn dictionary_form<'a>(state: &'a State, edit: &'a Edit, i18n: I18n) -> Element<'a, Event> {
-    let mut dictionary = column![
-        row![
-            settings_text_input(i18n.__("添加专有名词"), &state.dictionary)
-                .on_input(Event::Dictionary)
-                .on_submit(Event::AddWord),
-            action(i18n.__("添加"), Event::AddWord),
-        ]
-        .align_y(Alignment::Center)
-        .spacing(8)
-    ]
-    .padding([12, 0])
-    .spacing(8);
-    for (index, word) in edit.config.dictionary.iter().enumerate() {
-        dictionary = dictionary.push(
-            row![
-                text(word).size(14).width(Length::Fill),
-                action(i18n.__("删除"), Event::RemoveWord(index)),
-            ]
-            .align_y(Alignment::Center)
-            .spacing(8),
-        );
-    }
-    group(i18n.__("识别词典"), dictionary)
+    use desktop_ui_controls::system_settings_common::tag_editor::TagEditor;
+
+    let mut editor = TagEditor::new(
+        i18n, &edit.config.dictionary, &state.dictionary, i18n.__("添加专有名词"),
+    );
+    editor.add = Some(Event::AddWord);
+    group(
+        i18n.__("识别词典"),
+        iced::widget::container(editor.view(Event::Dictionary, Event::RemoveWord)).padding([12, 0]),
+    )
 }
 
 #[cfg(test)]

@@ -24,7 +24,9 @@ fn event(value: page::McpMessage) -> Message {
             McpMessage::NewServerTransportChanged(v0)
         }
         page::McpMessage::NewServerCommandChanged(v0) => McpMessage::NewServerCommandChanged(v0),
-        page::McpMessage::NewServerArgsChanged(v0) => McpMessage::NewServerArgsChanged(v0),
+        page::McpMessage::NewServerArgDraftChanged(value) => McpMessage::NewServerArgDraftChanged(value),
+        page::McpMessage::NewServerArgAdded => McpMessage::NewServerArgAdded,
+        page::McpMessage::NewServerArgRemoved(index) => McpMessage::NewServerArgRemoved(index),
         page::McpMessage::NewServerUrlChanged(v0) => McpMessage::NewServerUrlChanged(v0),
         page::McpMessage::NewServerTimeoutChanged(v0) => McpMessage::NewServerTimeoutChanged(v0),
         page::McpMessage::NewServerEnabledToggled(v0) => McpMessage::NewServerEnabledToggled(v0),

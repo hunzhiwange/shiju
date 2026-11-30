@@ -63,7 +63,8 @@ fn append_new_server_adds_stdio_server() {
     let form = McpNewServerState {
         name_input: "filesystem".to_string(),
         command_input: "npx".to_string(),
-        args_input: "-y\n@modelcontextprotocol/server-filesystem\n/tmp".to_string(),
+        args: vec!["-y".into(), "@modelcontextprotocol/server-filesystem".into(), "/tmp,files".into()],
+        arg_draft: "/tmp,files".into(),
         ..McpNewServerState::default()
     };
 
@@ -73,7 +74,7 @@ fn append_new_server_adds_stdio_server() {
     assert_eq!(value[0]["name"], json!("filesystem"));
     assert_eq!(value[0]["type"], json!("stdio"));
     assert_eq!(value[0]["command"], json!("npx"));
-    assert_eq!(value[0]["args"], json!(["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]));
+    assert_eq!(value[0]["args"], json!(["-y", "@modelcontextprotocol/server-filesystem", "/tmp,files", "/tmp,files"]));
     assert_eq!(value[0]["enabled"], json!(true));
     assert_eq!(value[0]["timeout"], json!(30.0));
 }

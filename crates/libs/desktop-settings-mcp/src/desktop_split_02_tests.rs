@@ -8,7 +8,7 @@ fn mcp_new_server_default_is_enabled_stdio_with_empty_inputs() {
     assert!(server.name_input.is_empty());
     assert_eq!(server.transport, McpNewServerTransport::Stdio);
     assert!(server.command_input.is_empty());
-    assert!(server.args_input.is_empty());
+    assert!(server.args.is_empty());
     assert!(server.url_input.is_empty());
     assert_eq!(server.timeout_input, "30");
     assert!(server.enabled);

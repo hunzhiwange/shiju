@@ -68,10 +68,12 @@ pub struct ProxySettingsState {
     pub all_proxy: String,
     /// 不使用代理的地址输入
     pub no_proxy_input: String,
+    pub no_proxy_draft: String,
     /// 代理作用域
     pub scope: config_proxy::ProxyScope,
     /// 服务列表输入
     pub services_input: String,
+    pub services_draft: String,
     /// 是否显示帮助对话框
     pub show_help_modal: bool,
     /// 保存错误信息
@@ -86,8 +88,10 @@ impl Default for ProxySettingsState {
             https_proxy: String::new(),
             all_proxy: String::new(),
             no_proxy_input: String::new(),
+            no_proxy_draft: String::new(),
             scope: config_proxy::ProxyScope::Vibewindow,
             services_input: String::new(),
+            services_draft: String::new(),
             show_help_modal: false,
             save_error: None,
         }

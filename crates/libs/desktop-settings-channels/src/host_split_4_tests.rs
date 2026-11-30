@@ -1,5 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 //! Channel permission copy and form interactions without desktop App initialization.
+use desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit;
 use crate::channel_render_fixture::*;
 use crate::{
     enterprise_channels, extended_channels,
@@ -181,15 +182,15 @@ async fn settings_help_gap_06_dingtalk_keeps_allowlist_consequences() {
             );
             positions.label(tr(locale, HELP_GAP_06_EMPTY));
             positions.label(tr(locale, HELP_GAP_06_USERS));
-            let editor = positions.focusable.iter().find(|bounds| bounds.height == 92.0).unwrap();
-            assert!(editor.width >= width as f32 - 150.0);
+            let editor = positions.input_below(tr(locale, "允许用户"));
+            assert!(editor.width >= width as f32 - 210.0);
             click(&mut ui, &mut renderer, editor.center());
             let field =
                 if named { "dingtalk_instances.0.allowed_users" } else { "dingtalk.allowed_users" };
             assert!(matches!(
                 send(&mut ui, &mut renderer, mouse::Cursor::Available(editor.center()), &[commit("*")]).as_slice(),
-                [Message::Settings(SettingsMessage::Channels(ChannelsMessage::TextEditorAction(key, iced::widget::text_editor::Action::Edit(_))))]
-                    if key == field
+                [Message::Settings(SettingsMessage::Channels(ChannelsMessage::ListEdited(key, DelimitedTagEdit::DraftChanged(value))))]
+                    if key == field && value == "*"
             ));
         }
     }
@@ -237,12 +238,12 @@ async fn settings_help_gap_06_ordinary_and_wildcard_lists_and_disabled_form() {
                     mouse::Cursor::Unavailable
                 )
             );
-            let editor = positions.focusable.iter().find(|bounds| bounds.height == 92.0).unwrap();
+            let editor = positions.input_below(tr(locale, "允许发送者"));
             click(&mut ui, &mut renderer, editor.center());
             assert!(matches!(
                 send(&mut ui, &mut renderer, mouse::Cursor::Available(editor.center()), &[commit("fixture@example.invalid")]).as_slice(),
-                [Message::Settings(SettingsMessage::Channels(ChannelsMessage::TextEditorAction(key, iced::widget::text_editor::Action::Edit(_))))]
-                    if key == "email.allowed_senders"
+                [Message::Settings(SettingsMessage::Channels(ChannelsMessage::ListEdited(key, DelimitedTagEdit::DraftChanged(value))))]
+                    if key == "email.allowed_senders" && value == "fixture@example.invalid"
             ));
         }
         {

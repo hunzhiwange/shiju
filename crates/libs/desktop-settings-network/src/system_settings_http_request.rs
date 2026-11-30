@@ -7,10 +7,11 @@ use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help};
 use desktop_i18n::I18n;
-use desktop_i18n::settings_extensions::{domain_label, text as tr};
+use desktop_i18n::settings_extensions::{text as tr};
 use crate::messages::*;
 use crate::Message;
-use iced::widget::{button, checkbox, column, container, row, text, text::Wrapping};
+use iced::widget::{checkbox, column, container, row, text};
+use desktop_ui_controls::system_settings_common::tag_editor::TagEditor;
 use iced::{Alignment, Element, Length};
 
 fn field_row<'a>(
@@ -193,72 +194,30 @@ pub fn content<'a>(app: View<'a>) -> Element<'a, Message> {
         },
     );
 
-    let add_domain_row = field_row(
-        app,
-        tr(app.desktop_locale, "新增域名"),
-        tr(app.desktop_locale, "支持精确域名、子域模式或 *。例如：example.com 或 *.example.org。"),
-        settings_control_with_hint(
-            row![
-                settings_text_input(tr(app.desktop_locale, "域名"), &s.new_allowed_domain_input)
-                    .on_input(|value| Message::HttpRequest(
-                        HttpRequestMessage::NewAllowedDomainChanged(value),
-                    ))
-                    .width(Length::Fill),
-                button(text(tr(app.desktop_locale, "添加")).size(SETTINGS_CONTROL_TEXT_SIZE))
-                    .padding([8, 14])
-                    .on_press(Message::HttpRequest(
-                        HttpRequestMessage::AddAllowedDomain,
-                    ))
-                    .style(primary_action_btn_style),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
-            tr(app.desktop_locale, "默认的 `*` 允许所有公网域名。"),
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let mut domain_editor = TagEditor::new(i18n, &s.allowed_domains, &s.new_allowed_domain_input, i18n.__("域名"));
+    domain_editor.add = Some(Message::HttpRequest(HttpRequestMessage::AddAllowedDomain));
+    let mut allowed_domains = column![
+        field_row(
+            app,
+            tr(app.desktop_locale, "新增域名"),
+            tr(app.desktop_locale, "支持精确域名、子域模式或 *。例如：example.com 或 *.example.org。"),
+            settings_control_with_hint(
+                domain_editor.view(
+                    |value| Message::HttpRequest(HttpRequestMessage::NewAllowedDomainChanged(value)),
+                    |index| Message::HttpRequest(HttpRequestMessage::RemoveAllowedDomain(index)),
+                ),
+                tr(app.desktop_locale, "默认的 `*` 允许所有公网域名。"),
+            ),
         ),
-    );
-    let mut allowed_domains = column![add_domain_row, settings_divider()];
+    ];
     if s.allowed_domains.is_empty() {
         allowed_domains = allowed_domains.push(
-            container(
-                text(tr(
-                    app.desktop_locale,
-                    "当前未配置允许域名；启用工具后仍会因为白名单为空而拒绝所有请求。",
-                ))
-                .size(13)
-                .style(settings_muted_text_style),
-            )
-            .padding([18, 0]),
+            container(text(tr(
+                app.desktop_locale,
+                "当前未配置允许域名；启用工具后仍会因为白名单为空而拒绝所有请求。",
+            )).size(13).style(settings_muted_text_style)).padding([12, 0]),
         );
-    } else {
-        for (index, domain) in s.allowed_domains.iter().enumerate() {
-            if index != 0 {
-                allowed_domains = allowed_domains.push(settings_divider());
-            }
-            allowed_domains = allowed_domains.push(
-                container(
-                    row![
-                        text(domain_label(app.desktop_locale, index + 1))
-                            .size(13)
-                            .style(settings_muted_text_style),
-                        text(domain)
-                            .size(SETTINGS_CONTROL_TEXT_SIZE)
-                            .width(Length::Fill)
-                            .wrapping(Wrapping::WordOrGlyph),
-                        button(
-                            text(tr(app.desktop_locale, "删除")).size(SETTINGS_CONTROL_TEXT_SIZE)
-                        )
-                        .padding([8, 14])
-                        .on_press(Message::HttpRequest(
-                            HttpRequestMessage::RemoveAllowedDomain(index),
-                        ))
-                        .style(rounded_action_btn_style),
-                    ]
-                    .spacing(16)
-                    .align_y(Alignment::Center),
-                )
-                .padding([12, 0]),
-            );
-        }
     }
 
     let content = column![

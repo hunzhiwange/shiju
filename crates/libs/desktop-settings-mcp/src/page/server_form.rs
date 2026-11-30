@@ -1,6 +1,7 @@
 //! Legacy server editing modal.
 use super::*;
 use iced::widget::column;
+use desktop_ui_controls::system_settings_common::tag_editor::TagEditor;
 pub(crate) fn server_form_heading(locale: DesktopLocale, editing: bool) -> (&'static str, &'static str) {
     if editing {
         (
@@ -66,6 +67,10 @@ pub fn new_server_panel<'a, Message: Clone + 'static>(event: fn(McpMessage) -> M
         column![form_field(tr(locale, "名称"), name_input), transport_field].spacing(12);
     match s.new_server.transport {
         McpNewServerTransport::Stdio => {
+            let mut args = TagEditor::new(
+                i18n, &s.new_server.args, &s.new_server.arg_draft, tr(locale, "输入命令参数"),
+            );
+            args.add = Some(event(McpMessage::NewServerArgAdded));
             fields = fields
                 .push(form_field(
                     tr(locale, "命令"),
@@ -77,10 +82,9 @@ pub fn new_server_panel<'a, Message: Clone + 'static>(event: fn(McpMessage) -> M
                 ))
                 .push(form_field(
                     tr(locale, "参数"),
-                    input(
-                        "-y, @modelcontextprotocol/server-filesystem, /tmp",
-                        &s.new_server.args_input,
-                        McpMessage::NewServerArgsChanged,
+                    args.view(
+                        move |value| event(McpMessage::NewServerArgDraftChanged(value)),
+                        |index| event(McpMessage::NewServerArgRemoved(index)),
                     ),
                 ));
         }

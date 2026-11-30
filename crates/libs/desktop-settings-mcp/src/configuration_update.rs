@@ -30,7 +30,9 @@ pub enum Message {
     NewServerNameChanged(String),
     NewServerTransportChanged(crate::state::McpNewServerTransport),
     NewServerCommandChanged(String),
-    NewServerArgsChanged(String),
+    NewServerArgDraftChanged(String),
+    NewServerArgAdded,
+    NewServerArgRemoved(usize),
     NewServerUrlChanged(String),
     NewServerTimeoutChanged(String),
     NewServerEnabledToggled(bool),
@@ -288,9 +290,24 @@ pub fn update(app: &mut crate::state::State, message: Message) -> Effect {
             clear_edit_feedback(app);
             Effect::None
         }
-        Message::NewServerArgsChanged(value) => {
-            app.new_server.args_input = value;
+        Message::NewServerArgDraftChanged(value) => {
+            app.new_server.arg_draft = value;
             clear_edit_feedback(app);
+            Effect::None
+        }
+        Message::NewServerArgAdded => {
+            let arg = std::mem::take(&mut app.new_server.arg_draft);
+            if !arg.trim().is_empty() {
+                app.new_server.args.push(arg);
+                clear_edit_feedback(app);
+            }
+            Effect::None
+        }
+        Message::NewServerArgRemoved(index) => {
+            if index < app.new_server.args.len() {
+                app.new_server.args.remove(index);
+                clear_edit_feedback(app);
+            }
             Effect::None
         }
         Message::NewServerUrlChanged(value) => {

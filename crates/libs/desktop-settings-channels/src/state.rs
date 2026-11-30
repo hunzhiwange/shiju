@@ -257,6 +257,7 @@ pub struct ChannelsSettingsState {
     pub project_choices_loading: bool,
     pub project_dir_input: String,
     pub text_inputs: HashMap<String, String>,
+    pub list_drafts: HashMap<String, String>,
     pub text_editors: HashMap<String, text_editor::Content>,
     pub cli: bool,
     pub telegram: Option<config_channel_types::TelegramConfig>,
@@ -318,6 +319,7 @@ impl Default for ChannelsSettingsState {
             project_choices_loading: false,
             project_dir_input: String::new(),
             text_inputs: HashMap::new(),
+            list_drafts: HashMap::new(),
             text_editors: HashMap::new(),
             cli: true,
             telegram: None,
@@ -673,6 +675,10 @@ impl ChannelsSettingsState {
                 &cfg.allowed_destinations,
             );
         }
+        self.list_drafts.retain(|key, _| {
+            !is_named_instance_multiline_channel_key(key) && self.text_inputs.contains_key(key)
+        });
+
     }
 }
 

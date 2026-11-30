@@ -5,6 +5,7 @@ pub mod styles;
 mod utils_tests;
 pub mod icons;
 pub mod inputs;
+pub mod tag_editor;
 pub mod panels;
 pub mod select;
 pub mod help;

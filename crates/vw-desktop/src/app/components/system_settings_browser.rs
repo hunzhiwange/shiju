@@ -31,7 +31,9 @@ pub(super) fn map_message(message: desktop_settings_network::Message) -> Message
         Local::ProxyHttpsChanged(value) => Message::Settings(SettingsMessage::ProxyHttpsChanged(value)),
         Local::ProxyAllChanged(value) => Message::Settings(SettingsMessage::ProxyAllChanged(value)),
         Local::ProxyNoProxyChanged(value) => Message::Settings(SettingsMessage::ProxyNoProxyChanged(value)),
+        Local::ProxyNoProxyEdited(value) => Message::Settings(SettingsMessage::ProxyNoProxyEdited(value)),
         Local::ProxyServicesChanged(value) => Message::Settings(SettingsMessage::ProxyServicesChanged(value)),
+        Local::ProxyServicesEdited(value) => Message::Settings(SettingsMessage::ProxyServicesEdited(value)),
         Local::ProxyHelpOpen => Message::Settings(SettingsMessage::ProxyHelpOpen),
         Local::ProxyHelpClose => Message::Settings(SettingsMessage::ProxyHelpClose),
         Local::NetworkTabSelected(tab) => {

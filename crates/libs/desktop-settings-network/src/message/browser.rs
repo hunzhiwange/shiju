@@ -158,6 +158,12 @@ pub fn update(app: &mut BrowserSettingsState, message: BrowserMessage) -> Effect
 
     match message {
         BrowserMessage::EnabledToggled(value) => app.enabled = value,
+        BrowserMessage::AllowedDomainsEdited(edit) => {
+            if !edit.apply(&mut app.allowed_domains_input, &mut app.allowed_domains_draft) {
+                return Effect::None;
+            }
+            app.allowed_domains_editor = text_editor::Content::with_text(&app.allowed_domains_input);
+        }
         BrowserMessage::AllowedDomainsChanged(value) => {
             app.allowed_domains_editor = text_editor::Content::with_text(&value);
             app.allowed_domains_input = value
@@ -200,6 +206,11 @@ pub fn update(app: &mut BrowserSettingsState, message: BrowserMessage) -> Effect
         }
         BrowserMessage::ComputerUseAllowRemoteEndpointToggled(value) => {
             app.computer_use_allow_remote_endpoint = value
+        }
+        BrowserMessage::ComputerUseWindowAllowlistEdited(edit) => {
+            if !edit.apply(&mut app.computer_use_window_allowlist_input, &mut app.computer_use_window_allowlist_draft) {
+                return Effect::None;
+            }
         }
         BrowserMessage::ComputerUseWindowAllowlistChanged(value) => {
             app.computer_use_window_allowlist_input = value

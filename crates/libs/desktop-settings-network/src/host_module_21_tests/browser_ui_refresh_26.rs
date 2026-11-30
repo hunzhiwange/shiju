@@ -475,6 +475,7 @@ async fn ui_refresh_26_preserves_values_and_disabled_states() {
     let t = |source| tr(locale, source);
     let size = Size::new(640, 2100);
     app.system_settings_tab = SystemTab::Browser;
+    app.browser_settings.allowed_domains_draft = "fixture.example".into();
     let mut ui = scene(page(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
     let backend = positions.label(t("后端实现"));
@@ -501,15 +502,12 @@ async fn ui_refresh_26_preserves_values_and_disabled_states() {
         [Message::Browser(Browser::ComputerUseTimeoutMsChanged(value))]
             if value == "1234"
     ));
-    let editor = positions.focusables.iter().find(|bounds| bounds.height >= 96.0).unwrap();
-    assert!(click(&mut ui, &mut renderer, editor.center()).iter().all(|message| matches!(
-        message,
-        Message::Browser(Browser::AllowedDomainsEditorAction(_))
-    )));
+    let editor = positions.input("fixture.example");
+    assert!(click(&mut ui, &mut renderer, editor.center()).is_empty());
     assert!(matches!(
         key_at(&mut ui, &mut renderer, Named::Enter).as_slice(),
-        [Message::Browser(Browser::AllowedDomainsEditorAction(
-            iced::widget::text_editor::Action::Edit(_),
+        [Message::Browser(Browser::AllowedDomainsEdited(
+            desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit::Add,
         ))]
     ));
     drop(ui);

@@ -129,6 +129,15 @@ impl Geometry {
         self.inputs.iter().find(|(text, _)| text == value).expect("missing fixture input").1
     }
 
+    pub(crate) fn input_below(&self, label: &str) -> Rectangle {
+        let label = self.label(label);
+        self.inputs.iter()
+            .map(|(_, bounds)| *bounds)
+            .filter(|bounds| bounds.y >= label.y + label.height)
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("missing input below field label")
+    }
+
     pub(crate) fn label(&self, name: &str) -> Rectangle {
         self.labels
             .iter()

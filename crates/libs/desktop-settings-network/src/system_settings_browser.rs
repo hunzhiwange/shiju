@@ -3,6 +3,7 @@
 //! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
 //! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
+use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help, HelpRenderer};
 use desktop_i18n::I18n;
@@ -144,16 +145,12 @@ pub fn content<'a>(app: View<'a>) -> Element<'a, Message> {
     let allowed_domains_row = field_row(
         app,
         i18n.__("允许域名"),
-        i18n.__("每行一个域名，或使用逗号分隔，例: example.com\n*.example.org"),
+        i18n.__("添加域名或子域规则，例如 example.com 或 *.example.org。"),
         settings_control_with_hint(
-            settings_text_editor(&s.allowed_domains_editor)
-                .placeholder(i18n.__("允许域名"))
-                .on_action(|action| {
-                    Message::Browser(
-                        BrowserMessage::AllowedDomainsEditorAction(action),
-                    )
-                })
-                .height(Length::Fixed(96.0)),
+            settings_delimited_tag_editor(
+                i18n, &s.allowed_domains_input, &s.allowed_domains_draft, "example.com",
+                |edit| Message::Browser(BrowserMessage::AllowedDomainsEdited(edit)),
+            ),
             i18n.__("默认的 `*` 允许所有公网域名。列表为空时拒绝所有站点。"),
         ),
     );
@@ -362,17 +359,16 @@ pub fn content<'a>(app: View<'a>) -> Element<'a, Message> {
                         .style(settings_checkbox_style),
                 ),
                 settings_divider(),
-                text_row(
+                field_row(
                     app,
                     i18n.__("窗口白名单"),
                     i18n.__("限定允许控制的窗口标题或进程名。"),
-                    i18n.__("逗号或换行分隔窗口标题/进程名"),
-                    &s.computer_use_window_allowlist_input,
-                    |value| {
-                        Message::Browser(
-                            BrowserMessage::ComputerUseWindowAllowlistChanged(value),
-                        )
-                    },
+                    settings_delimited_tag_editor(
+                        i18n, &s.computer_use_window_allowlist_input,
+                        &s.computer_use_window_allowlist_draft,
+                        i18n.__("输入窗口标题或进程名"),
+                        |edit| Message::Browser(BrowserMessage::ComputerUseWindowAllowlistEdited(edit)),
+                    ),
                 ),
                 settings_divider(),
                 text_row(

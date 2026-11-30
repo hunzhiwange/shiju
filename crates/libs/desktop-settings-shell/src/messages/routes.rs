@@ -434,7 +434,9 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::ProxyHttpsChanged(_)
         | SettingsMessage::ProxyAllChanged(_)
         | SettingsMessage::ProxyNoProxyChanged(_)
+        | SettingsMessage::ProxyNoProxyEdited(_)
         | SettingsMessage::ProxyServicesChanged(_)
+        | SettingsMessage::ProxyServicesEdited(_)
         | SettingsMessage::ProxyHelpOpen
         | SettingsMessage::ProxyHelpClose ) => SettingsRoute::ProxyEnabledToggled(message),
         }

@@ -9,7 +9,7 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, rounded_action_btn_style, settings_checkbox_style,
     settings_control_with_hint, settings_field_label,
     settings_group_card, settings_group_header, settings_muted_text_style, settings_responsive_row,
-    settings_select, settings_text_editor, settings_text_input, settings_value_badge,
+    settings_select, settings_text_input, settings_value_badge,
 };
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use crate::messages::{ChannelsMessage, SettingsMessage};
@@ -21,7 +21,7 @@ use config_channel_types::GroupReplyConfig;
 use config_channel_services::{LarkReceiveMode, QQReceiveMode};
 use config_ui::DesktopLocale;
 
-const MULTILINE_EDITOR_HEIGHT: f32 = 92.0;
+use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 /// `LabeledOption` 结构体，用于表达本模块对该领域对象的建模。
@@ -283,29 +283,23 @@ pub fn text_row_with_key<'a>(
 ) -> Element<'a, Message> {
     let display_label = tr(app.desktop_locale, localized_label(label));
     if is_multiline_list_key(&key) {
-        let editor = app
-            .channels_settings
-            .text_editors
-            .get(&key)
-            .expect("multiline channel editor should be initialized");
         let locale = app.desktop_locale;
         let wildcard = placeholder == "逗号或换行分隔，支持 *";
-        let editor = settings_text_editor(editor)
-            .placeholder(if wildcard { "" } else { tr(locale, multiline_placeholder(placeholder)) })
-            .on_action(move |action| {
-                Message::Settings(SettingsMessage::Channels(ChannelsMessage::TextEditorAction(
-                    key.clone(),
-                    action,
-                )))
-            })
-            .height(Length::Fixed(MULTILINE_EDITOR_HEIGHT));
+        let value = input_value(app, &key, value);
+        let draft = app.channels_settings.list_drafts.get(&key).map(String::as_str).unwrap_or_default();
+        let editor = settings_delimited_tag_editor(
+            I18n::new(locale), value, draft, tr(locale, "输入列表项"),
+            move |edit| Message::Settings(SettingsMessage::Channels(
+                ChannelsMessage::ListEdited(key.clone(), edit),
+            )),
+        );
         let (label, editor): (Element<'a, Message>, Element<'a, Message>) = if wildcard {
             let help = settings_hover_help_label(
                 I18n::new(locale),
                 app.app_theme,
                 display_label,
                 settings_field_label(display_label),
-                tr(locale, multiline_placeholder(placeholder)),
+                tr(locale, "可粘贴使用逗号或换行分隔的列表。"),
             )
             .wrap();
             let hint = if label == "group_reply.allowed_sender_ids" {
@@ -315,7 +309,7 @@ pub fn text_row_with_key<'a>(
             };
             (help.into(), settings_control_with_hint(editor, tr(locale, hint)))
         } else {
-            (settings_field_label(display_label).into(), editor.into())
+            (settings_field_label(display_label).into(), editor)
         };
         return column![label, editor].spacing(6).width(Length::Fill).into();
     }

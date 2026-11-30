@@ -182,7 +182,10 @@ fn template_panel_and_form_messages_update_local_new_server_state() {
     let messages = [
         McpMessage::NewServerTransportChanged(McpNewServerTransport::Http),
         McpMessage::NewServerCommandChanged("npx".to_string()),
-        McpMessage::NewServerArgsChanged("-y, tool".to_string()),
+        McpMessage::NewServerArgDraftChanged("-y".to_string()),
+        McpMessage::NewServerArgAdded,
+        McpMessage::NewServerArgDraftChanged("tool".to_string()),
+        McpMessage::NewServerArgAdded,
         McpMessage::NewServerUrlChanged("https://example.test/mcp".to_string()),
         McpMessage::NewServerTimeoutChanged("12".to_string()),
         McpMessage::NewServerEnabledToggled(false),
@@ -196,7 +199,7 @@ fn template_panel_and_form_messages_update_local_new_server_state() {
 
     assert_eq!(app.new_server.transport, McpNewServerTransport::Http);
     assert_eq!(app.new_server.command_input, "npx");
-    assert_eq!(app.new_server.args_input, "-y, tool");
+    assert_eq!(app.new_server.args, ["-y", "tool"]);
     assert_eq!(app.new_server.url_input, "https://example.test/mcp");
     assert_eq!(app.new_server.timeout_input, "12");
     assert!(!app.new_server.enabled);

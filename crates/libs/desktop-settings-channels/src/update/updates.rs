@@ -381,6 +381,24 @@ pub fn update(
             super::projects::retain_configured_bindings(app);
             persist_channels_settings(app, services).unwrap_or_else(Task::none)
         }
+        ChannelsMessage::ListEdited(key, edit) => {
+            if !crate::common::is_multiline_list_key(&key) {
+                return Task::none();
+            }
+            let Some(value) = app.text_inputs.get_mut(&key) else {
+                return Task::none();
+            };
+            let draft = app.list_drafts.entry(key.clone()).or_default();
+            if !edit.apply(value, draft) {
+                return Task::none();
+            }
+            let value = value.clone();
+            if let Some(editor) = app.text_editors.get_mut(&key) {
+                *editor = text_editor::Content::with_text(&value);
+            }
+            apply_text_change(app, &key, value);
+            persist_channels_settings(app, services).unwrap_or_else(Task::none)
+        }
         ChannelsMessage::TextEditorAction(key, action) => {
             let should_persist = matches!(action, text_editor::Action::Edit(_));
             if let Some(editor) = app.text_editors.get_mut(&key) {

@@ -25,6 +25,7 @@ pub fn build_channels_settings(
         project_choices_generation: 0,
         project_choices_loading: false,
         text_inputs: std::collections::HashMap::new(),
+        list_drafts: std::collections::HashMap::new(),
         text_editors: std::collections::HashMap::new(),
         cli: channels_cfg.cli,
         telegram: channels_cfg.telegram.clone(),

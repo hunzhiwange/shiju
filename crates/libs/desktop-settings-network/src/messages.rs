@@ -9,6 +9,7 @@ pub enum BrowserMessage {
     InstallCompleted(Result<String, String>),
     EnabledToggled(bool),
     AllowedDomainsChanged(String),
+    AllowedDomainsEdited(desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit),
     AllowedDomainsEditorAction(text_editor::Action),
     BrowserOpenChanged(String),
     SessionNameChanged(String),
@@ -21,6 +22,7 @@ pub enum BrowserMessage {
     ComputerUseTimeoutMsChanged(String),
     ComputerUseAllowRemoteEndpointToggled(bool),
     ComputerUseWindowAllowlistChanged(String),
+    ComputerUseWindowAllowlistEdited(desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit),
     ComputerUseMaxCoordinateXChanged(String),
     ComputerUseMaxCoordinateYChanged(String),
 }

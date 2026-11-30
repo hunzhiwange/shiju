@@ -108,32 +108,33 @@ fn allowed_domains_change_keeps_editor_and_input_in_sync() {
 }
 
 #[test]
-fn allowed_domains_editor_persists_edits_but_not_selection_actions() {
+fn allowed_domain_tags_persist_membership_changes_only() {
+    use desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit;
+
     let mut app = app();
-    app.allowed_domains_editor = text_editor::Content::with_text("old.example");
-    app.allowed_domains_input = "old.example".to_string();
+    app.allowed_domains_input = "old.example".into();
     app.save_error = Some("keep".to_string());
 
-    let _ = update(
+    assert!(matches!(update(
         &mut app,
-        BrowserMessage::AllowedDomainsEditorAction(
-            text_editor::Action::SelectAll,
-        ),
-    );
-
+        BrowserMessage::AllowedDomainsEdited(DelimitedTagEdit::DraftChanged(
+            "new.example, old.example\n*.extra.example".into(),
+        )),
+    ), Effect::None));
     assert_eq!(app.allowed_domains_input, "old.example");
     assert_eq!(app.save_error.as_deref(), Some("keep"));
 
-    let _ = update(
-        &mut app,
-        BrowserMessage::AllowedDomainsEditorAction(
-            text_editor::Action::Edit(text_editor::Edit::Insert('x')),
-        ),
-    );
-
-    assert_eq!(app.allowed_domains_editor.text(), "x");
-    assert_eq!(app.allowed_domains_input, "x");
+    assert!(matches!(update(
+        &mut app, BrowserMessage::AllowedDomainsEdited(DelimitedTagEdit::Add),
+    ), Effect::Persist(_)));
+    assert_eq!(app.allowed_domains_input, "old.example\nnew.example\n*.extra.example");
+    assert!(app.allowed_domains_draft.is_empty());
     assert!(app.save_error.is_none());
+
+    assert!(matches!(update(
+        &mut app, BrowserMessage::AllowedDomainsEdited(DelimitedTagEdit::Remove(1)),
+    ), Effect::Persist(_)));
+    assert_eq!(app.allowed_domains_input, "old.example\n*.extra.example");
 }
 
 // 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。

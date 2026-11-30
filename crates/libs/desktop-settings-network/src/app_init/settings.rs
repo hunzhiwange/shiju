@@ -10,6 +10,7 @@ pub fn build_browser_settings(
         installing: false,
         enabled: browser_cfg.enabled,
         allowed_domains_input: allowed_domains.clone(),
+        allowed_domains_draft: String::new(),
         allowed_domains_editor: iced::widget::text_editor::Content::with_text(&allowed_domains),
         browser_open: match browser_cfg.browser_open.trim().to_ascii_lowercase().as_str() {
             "default" | "new_window" | "new_tab" => {
@@ -33,6 +34,7 @@ pub fn build_browser_settings(
         computer_use_timeout_ms_input: browser_cfg.computer_use.timeout_ms.to_string(),
         computer_use_allow_remote_endpoint: browser_cfg.computer_use.allow_remote_endpoint,
         computer_use_window_allowlist_input: browser_cfg.computer_use.window_allowlist.join(", "),
+        computer_use_window_allowlist_draft: String::new(),
         computer_use_max_coordinate_x_input: browser_cfg
             .computer_use
             .max_coordinate_x
@@ -142,8 +144,10 @@ pub fn build_proxy_settings(
         https_proxy: proxy_cfg.https_proxy.clone().unwrap_or_default(),
         all_proxy: proxy_cfg.all_proxy.clone().unwrap_or_default(),
         no_proxy_input: proxy_cfg.no_proxy.join(", "),
+        no_proxy_draft: String::new(),
         scope: proxy_cfg.scope,
         services_input: proxy_cfg.services.join(", "),
+        services_draft: String::new(),
         show_help_modal: false,
         save_error: None,
     }

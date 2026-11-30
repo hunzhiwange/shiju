@@ -102,6 +102,20 @@ pub fn update(app: &mut ProxySettingsState, message: SettingsMessage) -> Effect 
             app.save_error = None;
             persist_proxy_settings(app)
         }
+        SettingsMessage::ProxyNoProxyEdited(edit) => {
+            if !edit.apply(&mut app.no_proxy_input, &mut app.no_proxy_draft) {
+                return Effect::None;
+            }
+            app.save_error = None;
+            persist_proxy_settings(app)
+        }
+        SettingsMessage::ProxyServicesEdited(edit) => {
+            if !edit.apply(&mut app.services_input, &mut app.services_draft) {
+                return Effect::None;
+            }
+            app.save_error = None;
+            persist_proxy_settings(app)
+        }
         // 打开代理帮助模态框
         SettingsMessage::ProxyHelpOpen => {
             app.show_help_modal = true;

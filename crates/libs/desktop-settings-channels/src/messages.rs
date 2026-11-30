@@ -1,4 +1,5 @@
 use crate::state::*;
+use desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit;
 use iced::widget::text_editor;
 #[derive(Debug, Clone)]
 pub enum ChannelsMessage {
@@ -44,6 +45,7 @@ pub enum ChannelsMessage {
     InstanceExpandedToggled(String, Option<usize>, bool),
     AllInstancesExpandedToggled(String, bool),
     TextChanged(String, String),
+    ListEdited(String, DelimitedTagEdit),
     TextEditorAction(String, text_editor::Action),
     BoolToggled(String, bool),
     NumberChanged(String, u32),

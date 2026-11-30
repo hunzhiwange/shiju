@@ -17,6 +17,7 @@
 //! - `vibewindow`: 所有 VibeWindow 管理的 HTTP 流量
 //! - `services`: 仅对指定服务选择器生效
 
+use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_ui_controls::system_settings_common::settings_help_button_with_locale as settings_help_button;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help};
@@ -147,17 +148,17 @@ pub fn content<'a>(app: View<'a>) -> Element<'a, Message> {
         app,
         i18n.__("排除列表"),
         i18n.__("支持逗号或换行分隔，格式与 NO_PROXY 一致。"),
-        settings_text_input("localhost, 127.0.0.1, *.internal", &s.no_proxy_input)
-            .on_input(Message::ProxyNoProxyChanged)
-            .width(Length::Fill),
+        settings_delimited_tag_editor(
+            i18n, &s.no_proxy_input, &s.no_proxy_draft, "localhost", Message::ProxyNoProxyEdited,
+        ),
     );
 
     let services_row = field_row(
         i18n.__("服务选择器"),
         i18n.__("仅在范围为指定服务时生效。"),
-        settings_text_input("provider.openai, tool.http_request", &s.services_input)
-            .on_input(Message::ProxyServicesChanged)
-            .width(Length::Fill),
+        settings_delimited_tag_editor(
+            i18n, &s.services_input, &s.services_draft, "provider.openai", Message::ProxyServicesEdited,
+        ),
     );
 
     let col = column![

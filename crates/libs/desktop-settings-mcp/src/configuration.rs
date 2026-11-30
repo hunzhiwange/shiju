@@ -231,13 +231,10 @@ fn new_server_value(input: &McpNewServerState) -> Result<Value, McpSettingsError
                 return Err(invalid("new MCP stdio command", "non-empty string"));
             }
             server.insert("command".to_string(), Value::String(command.to_string()));
-            let args = input
-                .args_input
-                .split([',', '\n'])
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
+            let mut args = input.args.clone();
+            if !input.arg_draft.trim().is_empty() {
+                args.push(input.arg_draft.clone());
+            }
             if !args.is_empty() {
                 server.insert("args".to_string(), json!(args));
             }
@@ -282,10 +279,10 @@ pub(crate) fn server_edit_state(
         "sse" => McpNewServerTransport::Sse,
         value => return Err(invalid("MCP server type", &format!("known transport, got {value}"))),
     };
-    let args_input = server
+    let args = server
         .get("args")
         .and_then(Value::as_array)
-        .map(|args| args.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+        .map(|args| args.iter().filter_map(Value::as_str).map(str::to_owned).collect())
         .unwrap_or_default();
     let timeout_input = server
         .get("timeout")
@@ -301,7 +298,8 @@ pub(crate) fn server_edit_state(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
-        args_input,
+        args,
+        arg_draft: String::new(),
         url_input: server.get("url").and_then(Value::as_str).unwrap_or_default().to_string(),
         timeout_input,
         enabled: server.get("enabled").and_then(Value::as_bool).unwrap_or(true),

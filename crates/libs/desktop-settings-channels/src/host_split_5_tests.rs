@@ -10,6 +10,7 @@ use crate::{
     test_support::Fixture,
 };
 use config_ui::DesktopLocale;
+use desktop_i18n::settings_extensions::text as tr;
 use iced::advanced::renderer::{Headless, Style};
 use iced::{Element, Rectangle, Renderer, Size, Theme, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
@@ -247,22 +248,17 @@ async fn ui_refresh_17_edits_long_inputs_and_number_controls() {
 
     let mut ui = scene(basic_channels::telegram_panel(app.view()), &mut renderer, size);
     let geometry = geometry(&mut ui, &renderer);
-    let editor = geometry.focusable.iter().find(|bounds| bounds.height == 92.0).unwrap();
-    assert!(editor.width >= 350.0);
+    let editor = geometry.input_below(tr(app.desktop_locale, "允许用户"));
+    assert!(editor.width >= 250.0);
     let cursor = mouse::Cursor::Available(editor.center());
-    let focus = click(&mut ui, &mut renderer, editor.center());
-    assert!(focus.iter().all(|message| matches!(
-        message, Message::Settings(SettingsMessage::Channels(ChannelsMessage::TextEditorAction(
-            key, action
-        ))) if key == "telegram.allowed_users" && !matches!(action, iced::widget::text_editor::Action::Edit(_))
-    )), "{focus:?}");
+    assert!(click(&mut ui, &mut renderer, editor.center()).is_empty());
     let edited = send(&mut ui, &mut renderer, cursor, &[commit("示例")]);
     assert!(
         matches!(
             edited.as_slice(),
-            [Message::Settings(SettingsMessage::Channels(ChannelsMessage::TextEditorAction(
-                key, iced::widget::text_editor::Action::Edit(_)
-            )))] if key == "telegram.allowed_users"
+            [Message::Settings(SettingsMessage::Channels(ChannelsMessage::ListEdited(
+                key, desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit::DraftChanged(value)
+            )))] if key == "telegram.allowed_users" && value == "示例"
         ),
         "{edited:?}"
     );

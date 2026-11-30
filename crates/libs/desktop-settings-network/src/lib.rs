@@ -20,7 +20,9 @@ pub enum Message {
     ProxyHttpsChanged(String),
     ProxyAllChanged(String),
     ProxyNoProxyChanged(String),
+    ProxyNoProxyEdited(desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit),
     ProxyServicesChanged(String),
+    ProxyServicesEdited(desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit),
     ProxyHelpOpen,
     ProxyHelpClose,
 

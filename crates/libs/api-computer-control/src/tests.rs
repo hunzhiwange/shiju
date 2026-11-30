@@ -33,6 +33,10 @@ fn cc_control_02_structured_actions_and_identity_roundtrip() {
             json!({"kind":"native_app", "bundle_id":"org.example.fixture", "process_id":42}),
             json!({"action":"native_input", "input":{"kind":"click", "x":10, "y":20, "button":"left"}}),
         ),
+        (
+            json!({"kind":"native_app", "bundle_id":"org.example.fixture", "process_id":42}),
+            json!({"action":"native_input", "input":{"kind":"click_element", "observation_id":"fd6eff57-1030-4d23-b5a3-5f089ec29842", "element_index":7}}),
+        ),
     ] {
         let value = json!({"request_id":"request-1", "session_id":"session-1",
             "permission_version":3, "target":target, "action":action});

@@ -20309,6 +20309,7 @@ dependencies = [
 name = "tool-computer"
 version = "0.7.10"
 dependencies = [
+ "agent-config",
  "anyhow",
  "async-trait",
  "computer-control",

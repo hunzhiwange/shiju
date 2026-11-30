@@ -22,6 +22,18 @@ use vw_api_computer_control::{ComputerControlRequest, ControlErrorCode, ControlO
 #[path = "service_macos.rs"]
 pub mod macos;
 
+#[cfg(target_os = "macos")]
+#[path = "service_approval_macos.rs"]
+pub mod approval;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ApplicationApproval {
+    Once,
+    Always,
+    Declined,
+    TimedOut,
+}
+
 /// Owns a fresh directory: existing paths (including stale sockets and symlinks)
 /// are deliberately not reused or deleted. Drop removes only this instance's files.
 pub struct ControlService {

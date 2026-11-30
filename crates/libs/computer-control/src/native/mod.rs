@@ -150,6 +150,11 @@ struct PlatformObservation {
     tree: serde_json::Value,
     window: Option<WindowGeometry>,
 }
+struct ElementObservation {
+    id: String,
+    state: PlatformObservation,
+}
+
 // The only simulated boundary in tests is the OS. Policy and media stay real.
 #[async_trait::async_trait]
 trait ObservationPlatform: Send + Sync {
@@ -164,6 +169,13 @@ trait ObservationPlatform: Send + Sync {
         &self,
         app: &ApplicationInstance,
     ) -> Result<PlatformObservation, NativeObservationError>;
+    fn click_element(
+        &self,
+        app: &ApplicationInstance,
+        observed: &PlatformObservation,
+        index: u32,
+        check: &dyn Fn() -> Result<(), NativeObservationError>,
+    ) -> Result<(), NativeObservationError>;
     async fn capture(
         &self,
         app: &ApplicationInstance,
@@ -193,6 +205,20 @@ fn local_user() -> String {
 }
 pub fn native_permissions() -> Result<NativePermissions, NativeObservationError> {
     Ok(platform()?.permissions())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn approval_target(target: &ComputerControlTarget) -> Result<ApplicationInstance, ControlErrorCode> {
+    let ComputerControlTarget::NativeApp { bundle_id, process_id } = target;
+    locked_session::check_native_target(bundle_id)?;
+    if locked_session::lock_state() != locked_session::LockState::Unlocked {
+        return Err(ControlErrorCode::Unsupported);
+    }
+    let app = macos_observation::MacOsObservation.identity(*process_id).map_err(|error| error.code())?;
+    if &app.bundle_id != bundle_id {
+        return Err(ControlErrorCode::TargetChanged);
+    }
+    Ok(app)
 }
 /// Called only after an explicit user action in the owning host. Never call this
 /// from observation, enumeration or a model tool request. An OS prompt is not a grant.
@@ -252,6 +278,7 @@ pub struct NativeObserver {
     cancelled: CancellationToken,
     backend: Box<dyn ObservationPlatform>,
     media: Mutex<Option<StoredScreenshot>>,
+    element_observation: Mutex<Option<ElementObservation>>,
     observe_gate: tokio::sync::Mutex<()>,
 }
 impl NativeObserver {
@@ -292,6 +319,7 @@ impl NativeObserver {
             cancelled,
             backend,
             media: Mutex::new(None),
+            element_observation: Mutex::new(None),
             observe_gate: tokio::sync::Mutex::new(()),
         })
     }
@@ -325,6 +353,7 @@ impl NativeObserver {
     pub async fn observe(&self, screenshot: bool) -> Result<ControlOutput, NativeObservationError> {
         let _gate = self.observe_gate.lock().await;
         *self.media.lock() = None;
+        *self.element_observation.lock() = None;
         self.check(screenshot)?;
         let observed = self.backend.read(&self.app)?;
         self.check(screenshot)?;
@@ -355,12 +384,18 @@ impl NativeObserver {
             media =
                 Some(StoredScreenshot { reference, png, window, geometry: screenshot_geometry });
         }
-        let text = serde_json::to_string(&serde_json::json!({"session_id": self.session_id, "application":self.app,"tree":observed.tree,"screenshot_geometry":geometry})).map_err(|_| NativeObservationError::Control(ControlErrorCode::BackendFailure))?;
+        let observation_id = (!self.locked.load(Ordering::SeqCst) && observed.window.is_some())
+            .then(|| uuid::Uuid::new_v4().to_string());
+        let text = serde_json::to_string(&serde_json::json!({
+            "session_id": self.session_id, "application": self.app, "tree": observed.tree,
+            "screenshot_geometry": geometry, "observation_id": observation_id,
+        })).map_err(|_| NativeObservationError::Control(ControlErrorCode::BackendFailure))?;
         if text.len() > 128 * 1024 {
             return Err(ControlErrorCode::BackendFailure.into());
         }
         self.check(screenshot)?;
         *self.media.lock() = media;
+        *self.element_observation.lock() = observation_id.map(|id| ElementObservation { id, state: observed });
         Ok(ControlOutput::Observation { text, screenshots })
     }
     /// Called by the owning session's image resolver. IDs are not bearer tokens.

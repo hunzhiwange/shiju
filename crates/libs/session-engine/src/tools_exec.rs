@@ -794,6 +794,11 @@ pub fn record_computed_tool(
     on_event: &mut impl FnMut(StreamEvent) -> bool,
     tool_state: &mut crate::runner_types::ToolSessionState,
 ) {
+    if computed.tool == config_tools::COMPUTER_CONTROL_TOOL_ID {
+        let input = computed.ui_payload.get("input").and_then(serde_json::Value::as_str)
+            .unwrap_or(&computed.input_sanitized);
+        tool_state.record_computer_control(input, computed.success);
+    }
     if emit_ui {
         let event = if matches!(computed.tool.as_str(), "bash" | "bash_wait" | "bash_cancel") {
             tool_update_event
@@ -1048,6 +1053,9 @@ pub fn run_tool_and_record_with_protocol<H: ToolExecutionHost>(
         on_event,
     );
     let success = execution.result.as_ref().is_ok_and(|result| result.is_success());
+    if name == config_tools::COMPUTER_CONTROL_TOOL_ID {
+        tool_state.record_computer_control(&input_effective, success);
+    }
     let agent_child_created = execution.created;
     if let Some(created) = agent_child_created.as_ref() {
         track_background_agent_child(tool_state, &input_effective, created);

@@ -478,6 +478,12 @@ pub fn run<H: RunnerHost>(
     let mut internal_compaction_attempted = false;
 
     loop {
+        if tool_state.computer_control_stalled() {
+            on_event(StreamEvent::Error(
+                "电脑操控连续失败，本轮已结束。请查看最后一次工具错误后重试。".into(),
+            ));
+            return;
+        }
         if let Err(error) =
             H::deliver_model_events(ctx.tool_use_context().as_ref(), &mut llm_messages)
         {

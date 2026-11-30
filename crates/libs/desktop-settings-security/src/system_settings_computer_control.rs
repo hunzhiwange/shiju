@@ -36,6 +36,13 @@ fn action(i18n: I18n, label: &'static str, event: Event, enabled: bool) -> Eleme
         .on_press_maybe(enabled.then(|| message(event)))
         .into()
 }
+fn empty_approvals_label(state: &ComputerControlSettingsState) -> &'static str {
+    match state.feature(ControlSetting::NativeApps) {
+        Some(feature) if feature.enabled => "首次操作时，在网关所在的 Mac 上选择「始终允许」，授权就会显示在这里。",
+        Some(_) => "当前没有单独保存的应用授权。",
+        None => "授权列表尚未加载",
+    }
+}
 pub fn view<'a>(i18n: I18n,
     state: &'a ComputerControlSettingsState,
     identity: &ControlIdentity,
@@ -181,11 +188,7 @@ pub fn page(i18n: I18n, state: &ComputerControlSettingsState) -> Element<'_, Eve
     if state.approvals.is_empty() {
         grants = grants.push(
             container(
-                text(if state.status.is_some() {
-                    i18n.__("暂无授权")
-                } else {
-                    i18n.__("授权列表尚未加载")
-                })
+                text(i18n.__(empty_approvals_label(state)))
                 .size(13)
                 .style(settings_muted_text_style),
             )
@@ -250,8 +253,8 @@ fn management_page(
     content = content.push(status);
     content = content.push(native_permissions(i18n, state));
     let mut grants = column![settings_group_heading(
-        i18n.__("已授权应用"),
-        i18n.__("持久授权在实际操作的确认提示中授予，可在此撤销。"),
+        i18n.__("始终允许的应用"),
+        i18n.__("这里显示单独保存的应用授权，可在此撤销。"),
     )]
     .spacing(12)
     .width(Length::Fill);
@@ -269,11 +272,9 @@ fn management_page(
         );
     }
     if state.approvals.is_empty() {
-        let empty_label =
-            if state.status.is_some() { "暂无授权" } else { "授权列表尚未加载" };
         grants = grants
             .push(settings_divider())
-            .push(text(i18n.__(empty_label)).size(13).style(settings_muted_text_style));
+            .push(text(i18n.__(empty_approvals_label(state))).size(13).style(settings_muted_text_style));
     }
     content = content.push(settings_group_card(grants).padding([16, 0]));
     scrollable(container(content).padding([8, 7]).width(Length::Fill))

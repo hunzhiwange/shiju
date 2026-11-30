@@ -29,7 +29,7 @@ use {
     vw_api_transport::id::TenantScope,
     vw_api_tools::ToolResultContentDto,
 };
-use config_computer_control::ComputerControlConfig;
+use config_computer_control::{ComputerControlConfig, GrantDecision};
 
 static GATEWAY_RUNTIME: RwLock<Weak<NativeControlRuntime>> = RwLock::new(Weak::new());
 type Owner = (TenantScope, String, Option<std::path::PathBuf>);
@@ -68,7 +68,12 @@ fn native_error(error: computer_control::native::NativeObservationError) -> anyh
     anyhow::anyhow!("native control {:?}: {}", error.code(), error.guidance())
 }
 fn control_error(code: ControlErrorCode) -> anyhow::Error {
-    anyhow::anyhow!("computer control denied: {code:?}")
+    let guidance = match code {
+        ControlErrorCode::TargetNotFocused => "Bring the target app to the foreground and observe its current state before retrying.",
+        ControlErrorCode::InputPermissionDenied => "macOS denied input posting for ShiJu Computer Use. Check Accessibility for that helper on the gateway Mac.",
+        _ => return anyhow::anyhow!("computer control denied: {code:?}"),
+    };
+    anyhow::anyhow!("computer control denied: {code:?}. {guidance}")
 }
 fn local_user() -> String {
     // SAFETY: geteuid has no preconditions.
@@ -79,6 +84,13 @@ fn native_apps_enabled(policy: &ComputerControlPolicy, user: &str) -> bool {
     policy.config().users.get(user).is_some_and(|config| config.native_apps)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PolicyEditError {
+    Stale,
+    Invalid,
+    Unavailable,
+}
+
 pub struct NativeControlRuntime {
     policy: Arc<RwLock<ComputerControlPolicy>>,
     host: Arc<ControlHost>,
@@ -86,6 +98,9 @@ pub struct NativeControlRuntime {
     factory: Arc<BackendFactory>,
     input_gate: Arc<Mutex<()>>,
     sessions: Mutex<HashMap<Owner, Arc<NativeSession>>>,
+    policy_edits: Mutex<()>,
+    approval_epoch: parking_lot::Mutex<CancellationToken>,
+    require_app_approval: bool,
 }
 impl NativeControlRuntime {
     /// The bootstrap owner keeps this authority alive until gateway shutdown.
@@ -94,11 +109,12 @@ impl NativeControlRuntime {
         if shared.upgrade().is_some() {
             bail!("computer control host already running");
         }
-        let runtime = Self::with_factory(
+        let runtime = Self::new(
             Arc::new(RwLock::new(ComputerControlPolicy::new(config))),
             Arc::new(|policy, _locked, _session, _version, target, cancel| {
                 Ok(Arc::new(service_backend::ServiceBackend::new(policy.read().config().clone(), target, cancel)))
             }),
+            true,
         );
         *shared = Arc::downgrade(&runtime);
         Ok(runtime)
@@ -111,9 +127,17 @@ impl NativeControlRuntime {
         Self::shared().filter(|runtime| native_apps_enabled(&runtime.policy.read(), &local_user()))
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_factory(
         policy: Arc<RwLock<ComputerControlPolicy>>,
         factory: Arc<BackendFactory>,
+    ) -> Arc<Self> {
+        Self::new(policy, factory, false)
+    }
+    fn new(
+        policy: Arc<RwLock<ComputerControlPolicy>>,
+        factory: Arc<BackendFactory>,
+        require_app_approval: bool,
     ) -> Arc<Self> {
         let locked = Arc::new(AtomicBool::new(false));
         Arc::new(Self {
@@ -123,6 +147,9 @@ impl NativeControlRuntime {
             factory,
             input_gate: Arc::new(Mutex::new(())),
             sessions: Mutex::new(HashMap::new()),
+            policy_edits: Mutex::new(()),
+            approval_epoch: parking_lot::Mutex::new(CancellationToken::new()),
+            require_app_approval,
         })
     }
     /// Deterministic, instance-local desktop evidence for downstream protocol tests.
@@ -139,6 +166,7 @@ impl NativeControlRuntime {
     }
 
     pub async fn stop_all(&self) {
+        std::mem::take(&mut *self.approval_epoch.lock()).cancel();
         let mut sessions = self.sessions.lock().await;
         for session in sessions.values() {
             session.shutdown().await;
@@ -148,12 +176,91 @@ impl NativeControlRuntime {
 
     pub fn control_policy(&self) -> &Arc<RwLock<ComputerControlPolicy>> { &self.policy }
 
-    async fn session(
+    // Both desktop settings and the authenticated app confirmation use this
+    // serialized write path. A stale prompt cannot overwrite a later revocation.
+    pub async fn update_policy(
         &self,
+        expected: PermissionVersion,
+        update: impl FnOnce(&mut ComputerControlPolicy) -> Result<PermissionVersion, &'static str>,
+    ) -> Result<PermissionVersion, PolicyEditError> {
+        let _edit = self.policy_edits.lock().await;
+        let mut next = ComputerControlPolicy::new(self.policy.read().config().clone());
+        if next.version() != expected { return Err(PolicyEditError::Stale); }
+        let version = update(&mut next).map_err(|_| PolicyEditError::Invalid)?;
+        agent_config::runtime::update_global_for_tenant(&TenantScope::default(), json!({"computer_control": next.config()}))
+            .await.map_err(|_| PolicyEditError::Unavailable)?;
+        *self.policy.write() = next;
+        Ok(version)
+    }
+
+    async fn approve_app(
+        self: &Arc<Self>,
+        target: &ComputerControlTarget,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<PermissionVersion> {
+        let ComputerControlTarget::NativeApp { bundle_id, .. } = target;
+        let user = local_user();
+        let version = {
+            let policy = self.policy.read();
+            let version = policy.version();
+            if !native_apps_enabled(&policy, &user) {
+                return Err(control_error(ControlErrorCode::PermissionDenied));
+            }
+            policy.authorize(&user, target, false, version).map_err(control_error)?;
+            if policy.config().users[&user].applications.get(bundle_id) == Some(&GrantDecision::Allow) {
+                return Ok(version);
+            }
+            version
+        };
+        #[cfg(target_os = "macos")]
+        {
+            use computer_control::{policy::GrantScope, service::ApplicationApproval};
+            let decision = tokio::select! { biased;
+                _ = cancel.cancelled() => return Err(control_error(ControlErrorCode::Cancelled)),
+                decision = computer_control::service::approval::request(target) => decision.map_err(control_error)?,
+            };
+            if cancel.is_cancelled() { return Err(control_error(ControlErrorCode::Cancelled)); }
+            match decision {
+                ApplicationApproval::Declined => bail!("computer control application approval declined. Wait for the user before trying again."),
+                ApplicationApproval::TimedOut => bail!("computer control application approval timed out. Wait for the user before trying again."),
+                ApplicationApproval::Once => {
+                    self.policy.read().authorize(&user, target, false, version).map_err(control_error)?;
+                    Ok(version)
+                }
+                ApplicationApproval::Always => {
+                    let runtime = self.clone();
+                    let bundle_id = bundle_id.clone();
+                    let save_cancel = cancel.clone();
+                    // Finish an explicitly confirmed save once it starts even
+                    // if the tool caller disconnects during the database write.
+                    tokio::spawn(async move {
+                        runtime.update_policy(version, |next| {
+                            if save_cancel.is_cancelled() { return Err("application approval cancelled"); }
+                            next.set_grant(&user, GrantScope::Application(bundle_id), Some(GrantDecision::Allow))
+                        }).await
+                    }).await?.map_err(|error| match error {
+                        PolicyEditError::Stale => control_error(ControlErrorCode::StalePermission),
+                        PolicyEditError::Invalid if cancel.is_cancelled() => control_error(ControlErrorCode::Cancelled),
+                        _ => anyhow::anyhow!("computer control could not save application approval"),
+                    })
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (cancel, version);
+            Err(control_error(ControlErrorCode::Unsupported))
+        }
+    }
+
+    async fn session(
+        self: &Arc<Self>,
         owner: Owner,
         target: &ComputerControlTarget,
     ) -> anyhow::Result<Arc<NativeSession>> {
+        let approval_epoch = self.approval_epoch.lock().clone();
         let mut sessions = self.sessions.lock().await;
+        if approval_epoch.is_cancelled() { return Err(control_error(ControlErrorCode::Cancelled)); }
         sessions.retain(|_, session| {
             session.expires > tokio::time::Instant::now() && !session.task.is_finished()
         });
@@ -166,9 +273,26 @@ impl NativeControlRuntime {
         if let Some(previous) = sessions.remove(&owner) {
             previous.shutdown().await;
         }
+        let approved_version = if self.require_app_approval {
+            Some(self.approve_app(target, &approval_epoch).await?)
+        } else {
+            None
+        };
+        if approval_epoch.is_cancelled() { return Err(control_error(ControlErrorCode::Cancelled)); }
+        if let Some(version) = approved_version {
+            sessions.retain(|_, session| {
+                if session.version == version { return true; }
+                self.host.stop(&session.id);
+                false
+            });
+        }
         let lifetime = Duration::from_secs(300);
         let (client, server) = UnixStream::pair()?;
         let ticket = self.host.issue(target.clone(), lifetime).map_err(control_error)?;
+        if approved_version.is_some_and(|version| version != ticket.permission_version) {
+            self.host.stop(&ticket.session_id);
+            return Err(control_error(ControlErrorCode::StalePermission));
+        }
         let backend: Arc<OnceCell<Arc<dyn NativeBackend>>> = Arc::new(OnceCell::new());
         let cell = backend.clone();
         let host = self.host.clone();
@@ -395,7 +519,16 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
         "computer_control"
     }
     fn description(&self) -> &str {
-        "Control an authorized native macOS app. Native screenshots precede coordinate input. No scripts or shell commands."
+        concat!(
+            "Control an authorized native macOS app. Activate the target before taking an ",
+            "observation for input. Prefer click_element using an element_index and observation_id ",
+            "from the latest observation. Observe again after input to verify the result and get ",
+            "fresh indices. When using coordinate clicks or drags, first observe with screenshot=true ",
+            "and use integer pixels from the screenshot's top-left, within pixel_width and ",
+            "pixel_height. Keyboard input operates on the current app state. After a failed input, ",
+            "observe the app before deciding whether to retry. If approval is declined or times ",
+            "out, tell the user and stop the attempt. No scripts or shell commands."
+        )
     }
     fn parameters_schema(&self) -> Value {
         json!({"type":"object","additionalProperties":false,"required":["target","action"],"properties":{
@@ -405,6 +538,7 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
                 {"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"const":"stop"}}},
                 {"type":"object","additionalProperties":false,"required":["action","input"],"properties":{"action":{"const":"native_input"},"input":{"oneOf":[
                     {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"activate"}}},
+                    {"type":"object","additionalProperties":false,"required":["kind","observation_id","element_index"],"properties":{"kind":{"const":"click_element"},"observation_id":{"type":"string"},"element_index":{"type":"integer","minimum":0}}},
                     {"type":"object","additionalProperties":false,"required":["kind","text"],"properties":{"kind":{"const":"type_text"},"text":{"type":"string","maxLength":16384}}},
                     {"type":"object","additionalProperties":false,"required":["kind","x","y","button"],"properties":{"kind":{"const":"click"},"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"button":{"enum":["left","right","middle"]}}},
                     {"type":"object","additionalProperties":false,"required":["kind","path","button","duration_ms"],"properties":{"kind":{"const":"drag"},"path":{"type":"array","minItems":2,"maxItems":128,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer"}}},"button":{"enum":["left","right","middle"]},"duration_ms":{"type":"integer","minimum":1,"maximum":5000}}},
@@ -455,7 +589,10 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
                 error: None,
             }));
         }
-        let acquire = self.runtime.session(owner.clone(), &input.target);
+        let acquire = async {
+            tokio::time::timeout(Duration::from_secs(50), self.runtime.session(owner.clone(), &input.target))
+                .await.context("computer control session setup timed out")?
+        };
         let session = if let Some(cancel) = context.abort_token() {
             tokio::select! { biased; _ = cancel.cancelled() => Err(control_error(ControlErrorCode::Cancelled)), session = acquire => session }
         } else {
@@ -463,7 +600,10 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
         }?;
         let mut in_flight =
             InFlight { host: self.runtime.host.clone(), id: session.id.clone(), armed: true };
-        let action = session.call(input.action);
+        let action = async {
+            tokio::time::timeout(Duration::from_secs(30), session.call(input.action))
+                .await.context("computer control action timed out; verify the app state before retrying")?
+        };
         let result = if let Some(cancel) = context.abort_token() {
             tokio::select! { biased; _ = cancel.cancelled() => Err(control_error(ControlErrorCode::Cancelled)), result = action => result }
         } else {

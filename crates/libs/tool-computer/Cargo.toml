@@ -11,6 +11,7 @@ test-support = ["computer-control/test-support"]
 doctest = false
 
 [target.'cfg(unix)'.dependencies]
+agent-config = { path = "../agent-config" }
 computer-control = { path = "../computer-control" }
 config-computer-control = { path = "../config-computer-control" }
 tool-types = { path = "../tool-types" }

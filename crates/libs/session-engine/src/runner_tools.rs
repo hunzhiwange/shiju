@@ -118,6 +118,8 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
                  `{}` was not rejected by the permission policy",
                 call.name
             )
+        } else if call.name == config_tools::COMPUTER_CONTROL_TOOL_ID && tool_state.computer_control_stalled() {
+            "Computer control stopped after repeated failures in this turn.".to_owned()
         } else if !allowed_tools.contains(call.name.as_str()) {
             format!("tool denied: {}", call.name)
         } else if crate::tools_exec::is_agent_tool(&call.name) {
@@ -185,6 +187,7 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
     let non_todo_runs_after = tool_state.non_todo_tool_runs;
     let ran_todo_update = non_todo_runs_after > non_todo_runs_before
         && !step_has_todowrite
+        && !tool_state.computer_control_stalled()
         && crate::runner_todo_updates::maybe_update_todos_after_work::<H>(
             session,
             ctx,

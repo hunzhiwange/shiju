@@ -64,6 +64,7 @@ impl NativeObserver {
         backend: &dyn InputPlatform,
     ) -> Result<(), NativeObservationError> {
         let _gate = self.observe_gate.lock().await;
+        let observed = self.element_observation.lock().take();
         if matches!(input, NativeInput::Drag { .. }) && self.locked.load(Ordering::SeqCst) {
             return Err(ControlErrorCode::Unsupported.into());
         }
@@ -77,6 +78,9 @@ impl NativeObserver {
         if matches!(input, NativeInput::Activate) {
             // Activation itself is authorized, but is the only action allowed
             // while the target is not frontmost. Never activate another application.
+            if backend.focused_pid()? == self.app.process_id {
+                return self.check(false);
+            }
             self.check(false)?;
             backend.activate(&self.app)?;
             for _ in 0..50 {
@@ -90,10 +94,26 @@ impl NativeObserver {
                     _ = tokio::time::sleep(std::time::Duration::from_millis(10)) => {},
                 }
             }
-            return Err(ControlErrorCode::TargetChanged.into());
+            return Err(ControlErrorCode::TargetNotFocused.into());
         }
         if let NativeInput::Drag { path, button, duration_ms } = input {
             return self.drag_with(path, *button, *duration_ms, backend).await;
+        }
+        if let NativeInput::ClickElement { observation_id, element_index } = input {
+            let observed = observed.filter(|state| &state.id == observation_id)
+                .ok_or(NativeObservationError::Control(ControlErrorCode::TargetChanged))?;
+            let check = || {
+                self.check(false)?;
+                if self.locked.load(Ordering::SeqCst) {
+                    return Err(ControlErrorCode::Cancelled.into());
+                }
+                if backend.focused_pid()? != self.app.process_id {
+                    return Err(ControlErrorCode::TargetNotFocused.into());
+                }
+                Ok(())
+            };
+            check()?;
+            return self.backend.click_element(&self.app, &observed.state, *element_index, &check);
         }
         let events = match input {
             NativeInput::TypeText { text } => {
@@ -164,14 +184,14 @@ impl NativeObserver {
                     delta_y: *delta_y,
                 }]
             }
-            NativeInput::Activate | NativeInput::Drag { .. } => unreachable!(),
+            NativeInput::Activate | NativeInput::Drag { .. } | NativeInput::ClickElement { .. } => unreachable!(),
         };
         for event in events {
             // A fresh guard for every scalar/pair: stop, revocation, lock, OS
             // permission, PID recycling and foreground changes halt the remainder.
             self.check(false)?;
             if backend.focused_pid()? != self.app.process_id {
-                return Err(ControlErrorCode::TargetChanged.into());
+                return Err(ControlErrorCode::TargetNotFocused.into());
             }
             self.check(false)?;
             backend.emit(&self.app, &event)?;
@@ -179,7 +199,7 @@ impl NativeObserver {
         }
         self.check(false)?;
         if backend.focused_pid()? != self.app.process_id {
-            return Err(ControlErrorCode::TargetChanged.into());
+            return Err(ControlErrorCode::TargetNotFocused.into());
         }
         Ok(())
     }
@@ -205,9 +225,12 @@ impl NativeObserver {
         let check = || -> Result<(), NativeObservationError> {
             if self.locked.load(Ordering::SeqCst) { return Err(ControlErrorCode::Unsupported.into()); }
             self.check(true)?;
-            if backend.focused_pid()? != self.app.process_id
-                || self.backend.read(&self.app)?.window != Some(window)
-            { return Err(ControlErrorCode::TargetChanged.into()); }
+            if backend.focused_pid()? != self.app.process_id {
+                return Err(ControlErrorCode::TargetNotFocused.into());
+            }
+            if self.backend.read(&self.app)?.window != Some(window) {
+                return Err(ControlErrorCode::TargetChanged.into());
+            }
             self.check(true)
         };
         check()?;
@@ -331,6 +354,7 @@ mod os {
         fn CGEventCreateScrollWheelEvent(source: Object, units: u32, count: u32, ...) -> Object;
         fn CGEventSetFlags(event: Object, flags: u64);
         fn CGEventSetIntegerValueField(event: Object, field: u32, value: i64);
+        fn CGPreflightPostEventAccess() -> bool;
         fn CGEventPostToPid(pid: i32, event: Object);
     }
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -434,12 +458,12 @@ mod os {
                 );
                 let app = send(workspace, sel_registerName(c"frontmostApplication".as_ptr()));
                 if app.is_null() {
-                    return Err(ControlErrorCode::TargetChanged.into());
+                    return Err(ControlErrorCode::TargetNotFocused.into());
                 }
                 let pid: unsafe extern "C" fn(Object, Object) -> i32 =
                     std::mem::transmute(objc_msgSend as *const ());
                 u32::try_from(pid(app, sel_registerName(c"processIdentifier".as_ptr())))
-                    .map_err(|_| ControlErrorCode::TargetChanged.into())
+                    .map_err(|_| ControlErrorCode::TargetNotFocused.into())
             }
         }
         fn activate(&self, app: &ApplicationInstance) -> Result<(), NativeObservationError> {
@@ -458,8 +482,8 @@ mod os {
                 }
                 let activate: unsafe extern "C" fn(Object, Object, usize) -> bool =
                     std::mem::transmute(objc_msgSend as *const ());
-                if !activate(running, sel_registerName(c"activateWithOptions:".as_ptr()), 2) {
-                    return Err(ControlErrorCode::TargetChanged.into());
+                if !activate(running, sel_registerName(c"activateWithOptions:".as_ptr()), 0) {
+                    return Err(ControlErrorCode::TargetNotFocused.into());
                 }
             }
             Ok(())
@@ -473,6 +497,11 @@ mod os {
             // live during copying. No global event tap; post only to checked PID.
             let _pool = Pool::new();
             unsafe {
+                // Posting returns no delivery status. Check the executor's
+                // permission without requesting or prompting for it.
+                if !CGPreflightPostEventAccess() {
+                    return Err(ControlErrorCode::InputPermissionDenied.into());
+                }
                 let source = std::ptr::null();
                 let (down, up, flags) = match input {
                     InputEvent::Click { window, x, y, button } => {

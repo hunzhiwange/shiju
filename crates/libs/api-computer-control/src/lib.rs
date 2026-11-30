@@ -131,6 +131,8 @@ pub enum ComputerControlAction {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NativeInput {
     Activate,
+    /// Press an enabled accessibility control from the latest observation.
+    ClickElement { observation_id: String, element_index: u32 },
     Click { x: i32, y: i32, button: MouseButton },
     /// Screenshot-pixel path, 2..=128 points; duration is bounded to 1..=5000 ms.
     Drag { path: Vec<(i32, i32)>, button: MouseButton, duration_ms: u32 },
@@ -184,8 +186,10 @@ pub enum ControlOutput {
 #[serde(rename_all = "snake_case")]
 pub enum ControlErrorCode {
     PermissionDenied,
+    InputPermissionDenied,
     StalePermission,
     TargetChanged,
+    TargetNotFocused,
     Disconnected,
     Unsupported,
     Cancelled,

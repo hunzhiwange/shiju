@@ -2,7 +2,7 @@
 use model_types::ModelLimit;
 use serde_json::Value;
 use session_port::ui_types as models;
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 use tokio_util::sync::CancellationToken;
 use tool_assembly::runtime::SessionToolset;
 #[derive(Debug)]
@@ -86,6 +86,34 @@ pub struct ToolSessionState {
 
     /// 当前请求通过 AgentTool 后台启动的直系子会话。
     pub agent_background_children: Vec<String>,
+
+    /// Per application and operation. A fresh observation does not reset input failures.
+    pub computer_control_failures: HashMap<(String, &'static str), u8>,
+}
+
+impl ToolSessionState {
+    pub(crate) fn record_computer_control(&mut self, input: &str, success: bool) {
+        let args = serde_json::from_str::<Value>(input).unwrap_or(Value::Null);
+        let bundle_id = args.pointer("/target/bundle_id").and_then(Value::as_str).unwrap_or("");
+        let phase = match args.pointer("/action/action").and_then(Value::as_str) {
+            Some("stop") => return,
+            Some("native_observe") => "observe",
+            Some("native_input") if args.pointer("/action/input/kind").and_then(Value::as_str) == Some("activate") => "activate",
+            Some("native_input") => "input",
+            _ => "invalid",
+        };
+        let key = (bundle_id.to_ascii_lowercase(), phase);
+        if success {
+            self.computer_control_failures.remove(&key);
+        } else {
+            let failures = self.computer_control_failures.entry(key).or_default();
+            *failures = failures.saturating_add(1);
+        }
+    }
+
+    pub(crate) fn computer_control_stalled(&self) -> bool {
+        self.computer_control_failures.values().any(|failures| *failures >= 3)
+    }
 }
 
 /// Tool IO result consumed by the runner's protocol assembly.

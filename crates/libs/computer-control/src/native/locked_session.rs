@@ -41,7 +41,9 @@ pub(crate) fn require_execution(
 pub(super) fn check_native_target(bundle_id: &str) -> Result<(), ControlErrorCode> {
     let id = bundle_id.to_ascii_lowercase();
     if matches!(id.as_str(), "com.apple.loginwindow" | "com.apple.securityagent"
-        | "com.apple.screensaver.engine" | "com.apple.authorizationhost") {
+        | "com.apple.screensaver.engine" | "com.apple.authorizationhost"
+        | "com.apple.usernotificationcenter" | "com.apple.notificationcenterui"
+        | "com.shiju.computer-use") {
         Err(ControlErrorCode::PermissionDenied)
     } else { Ok(()) }
 }

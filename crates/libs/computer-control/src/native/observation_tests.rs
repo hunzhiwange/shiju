@@ -64,6 +64,15 @@ impl ObservationPlatform for FakePlatform {
             }),
         })
     }
+    fn click_element(
+        &self,
+        _: &ApplicationInstance,
+        _: &PlatformObservation,
+        _: u32,
+        _: &dyn Fn() -> Result<(), NativeObservationError>,
+    ) -> Result<(), NativeObservationError> {
+        unreachable!()
+    }
     async fn capture(
         &self,
         _: &ApplicationInstance,

@@ -32,7 +32,9 @@ unsafe extern "C" {
         key_callbacks: Object,
         value_callbacks: Object,
     ) -> Object;
+    fn CFRetain(value: Object) -> Object;
     fn CFRelease(value: Object);
+    fn CFEqual(left: Object, right: Object) -> u8;
     fn CFGetTypeID(value: Object) -> usize;
     fn CFStringGetTypeID() -> usize;
     fn CFArrayGetTypeID() -> usize;
@@ -64,6 +66,8 @@ unsafe extern "C" {
     fn AXUIElementGetPid(element: Object, pid: *mut i32) -> i32;
     fn AXUIElementGetTypeID() -> usize;
     fn AXUIElementSetMessagingTimeout(element: Object, timeout: f32) -> i32;
+    fn AXUIElementCopyActionNames(element: Object, result: *mut Object) -> i32;
+    fn AXUIElementPerformAction(element: Object, action: Object) -> i32;
 }
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -227,24 +231,42 @@ fn children(array: Object, limit: usize) -> Vec<Object> {
             .collect()
     }
 }
-fn tree(
-    element: Object,
+const TREE_NODE_LIMIT: usize = 256;
+
+struct TreeScan {
     pid: u32,
-    depth: usize,
-    remaining: &mut usize,
+    remaining: usize,
     deadline: Instant,
-) -> Result<serde_json::Value, NativeObservationError> {
-    if *remaining == 0 || depth > 10 || Instant::now() >= deadline {
+    focused_window: bool,
+    requested_index: Option<u32>,
+    selected: Option<Owned>,
+}
+
+fn can_press(element: Object) -> bool {
+    let mut actions = ptr::null();
+    // SAFETY: The caller verified ownership of this live AX element.
+    if unsafe { AXUIElementCopyActionNames(element, &mut actions) } != 0 {
+        return false;
+    }
+    let Ok(actions) = Owned::new(actions) else { return false };
+    children(actions.0, 32).iter().any(|action| string(*action).as_deref() == Some("AXPress"))
+        && attribute(element, c"AXEnabled", false).ok().flatten()
+            .is_some_and(|value| value.0 == unsafe { kCFBooleanTrue })
+}
+
+fn tree(element: Object, depth: usize, scan: &mut TreeScan) -> Result<serde_json::Value, NativeObservationError> {
+    if scan.remaining == 0 || depth > 10 || Instant::now() >= scan.deadline {
         return Ok(serde_json::json!({"truncated":true}));
     }
-    *remaining -= 1;
+    let index = (TREE_NODE_LIMIT - scan.remaining) as u32;
+    scan.remaining -= 1;
     let mut actual = 0;
     // SAFETY: Verify AX type and process ownership before reading any attributes.
     unsafe {
         if element.is_null()
             || CFGetTypeID(element) != AXUIElementGetTypeID()
             || AXUIElementGetPid(element, &mut actual) != 0
-            || actual as u32 != pid
+            || actual as u32 != scan.pid
         {
             return Err(ControlErrorCode::TargetChanged.into());
         }
@@ -273,6 +295,17 @@ fn tree(
             result[key] = text.into();
         }
     }
+    if scan.focused_window && can_press(element) {
+        result["element_index"] = index.into();
+        if let Ok(Some(identifier)) = ax_text(element, c"AXIdentifier") {
+            result["identifier"] = identifier.into();
+        }
+        if scan.requested_index == Some(index) {
+            // SAFETY: The child array owns this live element. Retain it for the
+            // duration of the synchronous click, beyond the array's lifetime.
+            scan.selected = Some(Owned::new(unsafe { CFRetain(element) })?);
+        }
+    }
     let child_array = match attribute(element, c"AXChildren", true) {
         Ok(array) => array,
         Err(error) => {
@@ -282,15 +315,44 @@ fn tree(
     };
     if let Some(array) = child_array {
         let mut nodes = Vec::new();
-        for child in children(array.0, *remaining) {
-            nodes.push(tree(child, pid, depth + 1, remaining, deadline)?);
-            if *remaining == 0 || Instant::now() >= deadline {
+        for child in children(array.0, scan.remaining) {
+            nodes.push(tree(child, depth + 1, scan)?);
+            if scan.remaining == 0 || Instant::now() >= scan.deadline {
                 break;
             }
         }
         result["children"] = nodes.into();
     }
     Ok(result)
+}
+
+fn read_tree(pid: u32, requested_index: Option<u32>) -> Result<(serde_json::Value, Option<Owned>), NativeObservationError> {
+    // SAFETY: The caller confirmed the process identity before looking up its AX root.
+    let root = Owned::new(unsafe { AXUIElementCreateApplication(pid as i32) })?;
+    unsafe { AXUIElementSetMessagingTimeout(root.0, 0.2); }
+    let mut scan = TreeScan {
+        pid,
+        remaining: TREE_NODE_LIMIT,
+        deadline: Instant::now() + Duration::from_secs(2),
+        focused_window: false,
+        requested_index,
+        selected: None,
+    };
+    let focused = attribute(root.0, c"AXFocusedWindow", false).ok().flatten();
+    let mut nodes = Vec::new();
+    if let Some(array) = attribute(root.0, c"AXWindows", true)? {
+        for window in children(array.0, 32) {
+            // SAFETY: The window and focus references live through this traversal.
+            scan.focused_window = !window.is_null()
+                && focused.as_ref().is_some_and(|focused| unsafe { CFEqual(focused.0, window) != 0 });
+            nodes.push(tree(window, 0, &mut scan)?);
+            if scan.remaining == 0 || Instant::now() >= scan.deadline {
+                break;
+            }
+        }
+    }
+    let truncated = scan.remaining == 0 || Instant::now() >= scan.deadline;
+    Ok((serde_json::json!({"windows": nodes, "truncated": truncated}), scan.selected))
 }
 
 pub(super) struct MacOsObservation;
@@ -458,27 +520,33 @@ impl ObservationPlatform for MacOsObservation {
         if Self::instance(app.process_id)? != *app {
             return Err(ControlErrorCode::TargetChanged.into());
         }
-        // SAFETY: Positive PID from kernel identity. AX root is a Copy/Create object.
-        let root = Owned::new(unsafe { AXUIElementCreateApplication(app.process_id as i32) })?;
-        unsafe {
-            AXUIElementSetMessagingTimeout(root.0, 0.2);
-        }
-        let windows = attribute(root.0, c"AXWindows", true)?;
-        let mut remaining = 256;
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut nodes = Vec::new();
-        if let Some(array) = windows {
-            for window in children(array.0, 32) {
-                nodes.push(tree(window, app.process_id, 0, &mut remaining, deadline)?);
-                if remaining == 0 || Instant::now() >= deadline {
-                    break;
-                }
-            }
-        }
+        let (tree, _) = read_tree(app.process_id, None)?;
         Ok(PlatformObservation {
-            tree: serde_json::json!({"windows":nodes,"truncated":remaining==0 || Instant::now()>=deadline}),
+            tree,
             window: Self::windows(app.process_id)?.into_iter().next(),
         })
+    }
+    fn click_element(
+        &self,
+        app: &ApplicationInstance,
+        observed: &PlatformObservation,
+        index: u32,
+        check: &dyn Fn() -> Result<(), NativeObservationError>,
+    ) -> Result<(), NativeObservationError> {
+        let (tree, selected) = read_tree(app.process_id, Some(index))?;
+        if tree != observed.tree || Self::windows(app.process_id)?.into_iter().next() != observed.window {
+            return Err(ControlErrorCode::TargetChanged.into());
+        }
+        let element = selected.ok_or(NativeObservationError::Control(ControlErrorCode::InvalidRequest))?;
+        let action = key(c"AXPress");
+        check()?;
+        // SAFETY: The retained element was verified against the target PID in
+        // this traversal. The guard rechecks the process instance and policy.
+        match unsafe { AXUIElementPerformAction(element.0, action.0) } {
+            0 => Ok(()),
+            -25206 => Err(ControlErrorCode::Unsupported.into()),
+            status => Err(ax_error(status)),
+        }
     }
     async fn capture(
         &self,

@@ -49,6 +49,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if channel.peer_cred()?.uid() != unsafe { libc::geteuid() } {
             return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "launcher uid mismatch").into());
         }
+        #[cfg(target_os = "macos")]
+        if mode.as_deref() == Some(std::ffi::OsStr::new("--approve-application")) {
+            computer_control::service::approval::serve(&mut channel).await?;
+            return Ok(());
+        }
         if let Some(mode) = mode.as_deref().and_then(std::ffi::OsStr::to_str)
             && mode != "--serve"
         {

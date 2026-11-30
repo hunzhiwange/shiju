@@ -6,6 +6,8 @@ use config_computer_control::{ComputerControlConfig, GrantDecision};
 #[derive(Default)]
 struct State {
     events: Vec<InputEvent>,
+    element_clicks: Vec<u32>,
+    activations: usize,
     focus: u32,
     exited: bool,
     restarted: bool,
@@ -59,7 +61,21 @@ impl ObservationPlatform for Os {
         if self.0.lock().moved {
             w.x += 1.0;
         }
-        Ok(PlatformObservation { tree: serde_json::json!({}), window: Some(w) })
+        Ok(PlatformObservation { tree: serde_json::json!({"element_index": 7}), window: Some(w) })
+    }
+    fn click_element(
+        &self,
+        app: &ApplicationInstance,
+        observed: &PlatformObservation,
+        index: u32,
+        check: &dyn Fn() -> Result<(), NativeObservationError>,
+    ) -> Result<(), NativeObservationError> {
+        if self.read(app)?.window != observed.window {
+            return Err(err(ControlErrorCode::TargetChanged));
+        }
+        check()?;
+        self.0.lock().element_clicks.push(index);
+        Ok(())
     }
     async fn capture(
         &self,
@@ -74,7 +90,9 @@ impl InputPlatform for Os {
         Ok(self.0.lock().focus)
     }
     fn activate(&self, _: &ApplicationInstance) -> Result<(), NativeObservationError> {
-        self.0.lock().focus = 100;
+        let mut state = self.0.lock();
+        state.focus = 100;
+        state.activations += 1;
         Ok(())
     }
     fn emit(
@@ -135,11 +153,44 @@ fn text() -> NativeInput {
 fn err(code: ControlErrorCode) -> NativeObservationError {
     code.into()
 }
+
+#[tokio::test]
+async fn element_click_requires_latest_observation_and_consumes_it() {
+    let (observer, os) = fixture();
+    let observe = || async {
+        let ControlOutput::Observation { text, .. } = observer.observe(false).await.unwrap() else {
+            panic!("expected an observation");
+        };
+        let state: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(state["tree"]["element_index"], 7);
+        NativeInput::ClickElement {
+            observation_id: state["observation_id"].as_str().unwrap().into(),
+            element_index: 7,
+        }
+    };
+
+    let stale = observe().await;
+    observe().await;
+    assert_eq!(observer.execute_input_with(&stale, &os).await, Err(err(ControlErrorCode::TargetChanged)));
+
+    let current = observe().await;
+    observer.execute_input_with(&current, &os).await.unwrap();
+    assert_eq!(observer.execute_input_with(&current, &os).await, Err(err(ControlErrorCode::TargetChanged)));
+
+    let before_move = observe().await;
+    os.0.lock().moved = true;
+    assert_eq!(observer.execute_input_with(&before_move, &os).await, Err(err(ControlErrorCode::TargetChanged)));
+
+    let before_focus_change = observe().await;
+    os.0.lock().focus = 200;
+    assert_eq!(observer.execute_input_with(&before_focus_change, &os).await, Err(err(ControlErrorCode::TargetNotFocused)));
+    assert_eq!(os.0.lock().element_clicks, vec![7]);
+}
 #[tokio::test]
 async fn cc_control_06_changed_focus_rejects_without_input() {
     let (o, os) = fixture();
     os.0.lock().focus = 200;
-    assert_eq!(o.execute_input_with(&text(), &os).await, Err(err(ControlErrorCode::TargetChanged)));
+    assert_eq!(o.execute_input_with(&text(), &os).await, Err(err(ControlErrorCode::TargetNotFocused)));
     assert!(os.0.lock().events.is_empty());
 }
 #[tokio::test]
@@ -185,7 +236,7 @@ async fn cc_control_06_cancel_and_focus_change_stop_remaining_text() {
             Err(err(if cancel {
                 ControlErrorCode::Cancelled
             } else {
-                ControlErrorCode::TargetChanged
+                ControlErrorCode::TargetNotFocused
             }))
         );
         assert_eq!(os.0.lock().events.len(), 1);
@@ -264,8 +315,11 @@ async fn cc_control_06_click_requires_current_screenshot_and_valid_coordinates()
 #[tokio::test]
 async fn cc_control_06_activate_scroll_and_known_keys_use_typed_events() {
     let (o, os) = fixture();
+    o.execute_input_with(&NativeInput::Activate, &os).await.unwrap();
+    assert_eq!(os.0.lock().activations, 0);
     os.0.lock().focus = 200;
     o.execute_input_with(&NativeInput::Activate, &os).await.unwrap();
+    assert_eq!(os.0.lock().activations, 1);
     o.execute_input_with(&NativeInput::Scroll { delta_x: 0, delta_y: -3 }, &os).await.unwrap();
     o.execute_input_with(
         &NativeInput::Press { key: "A".into(), modifiers: vec![KeyModifier::Meta] },

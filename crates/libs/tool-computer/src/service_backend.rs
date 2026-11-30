@@ -127,12 +127,10 @@ impl ServiceBackend {
             let sequence = lease.sequence;
             lease.sequence = sequence.checked_add(1).context("control sequence exhausted")?;
             write_frame(&mut lease.stream, &HostMessage::Action { sequence, request }).await?;
-            let output = match read_frame::<_, HostReply>(&mut lease.stream).await? {
-                HostReply::Completed {
-                    request_id,
-                    outcome: ControlOutcome::Succeeded { output },
-                } if request_id == id => output,
-                _ => bail!("control service rejected action"),
+            let reply = read_frame::<_, HostReply>(&mut lease.stream).await?;
+            let output = match action_reply(reply, &id) {
+                Ok(output) => output,
+                Err(error) => return Ok(Err(error)),
             };
             self.images.lock().clear();
             if let ControlOutput::Observation { screenshots, .. } = &output {
@@ -163,12 +161,28 @@ impl ServiceBackend {
                         .insert(reference.media_id().to_string(), (reference.clone(), data));
                 }
             }
-            Ok::<_, anyhow::Error>(output)
+            Ok::<_, anyhow::Error>(Ok(output))
         };
         tokio::select! { biased;
             _ = self.cancel.cancelled() => Err(ControlErrorCode::Cancelled.into()),
-            result = operation => result.map_err(|_| NativeObservationError::Control(ControlErrorCode::BackendFailure)),
+            result = operation => result.unwrap_or_else(|_| Err(ControlErrorCode::BackendFailure.into())),
         }
+    }
+}
+
+pub(super) fn action_reply(
+    reply: HostReply,
+    expected_id: &ControlRequestId,
+) -> NativeResult<ControlOutput> {
+    match reply {
+        HostReply::Completed { request_id, outcome } if &request_id == expected_id => {
+            match outcome {
+                ControlOutcome::Succeeded { output } => Ok(output),
+                ControlOutcome::Rejected { error } => Err(error.into()),
+            }
+        }
+        HostReply::Rejected { error } => Err(error.into()),
+        _ => Err(ControlErrorCode::BackendFailure.into()),
     }
 }
 

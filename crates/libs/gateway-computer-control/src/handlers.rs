@@ -1,16 +1,14 @@
 //! Authenticated desktop management of the gateway's single local control host.
 use axum::{Extension, Json, Router, extract::DefaultBodyLimit, http::{HeaderMap, StatusCode}, middleware, response::{Response}, routing::{get, post}};
-use serde_json::json;
 use std::path::Path;
 use {
     vw_api_computer_control::*,
     vw_api_transport::id::TenantScope,
 };
 use config_computer_control::GrantDecision;
-use computer_control::policy::{ComputerControlPolicy, ControlFeature, GrantScope};
-use tool_computer::NativeControlRuntime;
+use computer_control::policy::{ControlFeature, GrantScope};
+use tool_computer::{NativeControlRuntime, PolicyEditError};
 
-static EDIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 type Failure = StatusCode;
 fn user() -> String {
     // SAFETY: geteuid has no preconditions.
@@ -116,12 +114,12 @@ fn setting(f: ControlSetting) -> ControlFeature {
 fn scope(s: ControlGrantScope) -> GrantScope {
     match s { ControlGrantScope::Application(id) => GrantScope::Application(id) }
 }
-async fn publish(runtime: &NativeControlRuntime, next: ComputerControlPolicy) -> Result<Json<ControlVersionResponse>, Failure> {
-    agent_config::runtime::update_global_for_tenant(&TenantScope::default(), json!({"computer_control":next.config()})).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let version = next.version();
-    *runtime.control_policy().write() = next;
-    runtime.stop_all().await;
-    Ok(Json(ControlVersionResponse { permission_version: version }))
+fn policy_edit_failure(error: PolicyEditError) -> Failure {
+    match error {
+        PolicyEditError::Stale => StatusCode::CONFLICT,
+        PolicyEditError::Invalid => StatusCode::BAD_REQUEST,
+        PolicyEditError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+    }
 }
 async fn save(Extension(_t): Extension<TenantScope>, h: HeaderMap, Json(q): Json<ControlSettingsUpdate>) -> Result<Json<ControlVersionResponse>, Failure> {
     let runtime = runtime(&h).await?;
@@ -130,29 +128,29 @@ async fn save(Extension(_t): Extension<TenantScope>, h: HeaderMap, Json(q): Json
     } else {
         None
     };
-    let _edit = EDIT.lock().await;
-    let mut next = ComputerControlPolicy::new(runtime.control_policy().read().config().clone());
-    if next.version() != q.permission_version { return Err(StatusCode::CONFLICT); }
+    if runtime.control_policy().read().version() != q.permission_version { return Err(StatusCode::CONFLICT); }
     match locked_probe {
         Some(LockedUseProbe::Unsupported) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
         Some(LockedUseProbe::NotProbed) => return Err(StatusCode::SERVICE_UNAVAILABLE),
         Some(LockedUseProbe::Supported) | None => {}
     }
-    next.set_enabled(&user(), setting(q.feature), q.enabled).map_err(|_| StatusCode::BAD_REQUEST)?;
-    publish(&runtime, next).await
+    let permission_version = runtime.update_policy(q.permission_version, |next| {
+        next.set_enabled(&user(), setting(q.feature), q.enabled)
+    }).await.map_err(policy_edit_failure)?;
+    runtime.stop_all().await;
+    Ok(Json(ControlVersionResponse { permission_version }))
 }
 async fn revoke(Extension(_t): Extension<TenantScope>, h: HeaderMap, Json(q): Json<ControlGrantRevocation>) -> Result<Json<ControlVersionResponse>, Failure> {
     let runtime = runtime(&h).await?;
-    let _edit = EDIT.lock().await;
-    let mut next = ComputerControlPolicy::new(runtime.control_policy().read().config().clone());
-    if next.version() != q.permission_version { return Err(StatusCode::CONFLICT); }
     // Denial also overrides the broad native-app switch; the allow list drops this entry.
-    next.set_grant(&user(), scope(q.scope), Some(GrantDecision::Deny)).map_err(|_| StatusCode::BAD_REQUEST)?;
-    publish(&runtime, next).await
+    let permission_version = runtime.update_policy(q.permission_version, |next| {
+        next.set_grant(&user(), scope(q.scope), Some(GrantDecision::Deny))
+    }).await.map_err(policy_edit_failure)?;
+    runtime.stop_all().await;
+    Ok(Json(ControlVersionResponse { permission_version }))
 }
 async fn stop(Extension(_t): Extension<TenantScope>, h: HeaderMap) -> Result<StatusCode, Failure> {
     let runtime = runtime(&h).await?;
-    let _edit = EDIT.lock().await;
     runtime.stop_all().await;
     Ok(StatusCode::NO_CONTENT)
 }

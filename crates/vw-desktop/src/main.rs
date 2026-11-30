@@ -186,7 +186,7 @@ fn iced_settings() -> iced::Settings {
 
 fn boot_app() -> (app::App, iced::Task<app::Message>) {
     #[cfg(target_os = "macos")]
-    app::deep_links::install_document_handler();
+    app::deep_links::install_application_delegate_handlers();
 
     let (mut app, startup_task) = app::App::new();
     let (main_window_id, main_window_task) = iced::window::open(main_window_settings());

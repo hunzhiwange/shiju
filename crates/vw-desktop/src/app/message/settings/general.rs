@@ -188,6 +188,9 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 {
                     app.navigation_panels.show_settings = true;
                 }
+                wake |= crate::app::deep_links::take_reopen_request()
+                    && app.lifecycle.close_to_tray
+                    && app.main_window_id.is_none();
             }
             // A cold launch can receive paths before the editor's gateway is ready.
             let files = if app.startup_state == crate::app::state::NativeStartupState::Ready {

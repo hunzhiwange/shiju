@@ -10,6 +10,8 @@ impl crate::app::App {
         let Some(id) = self.main_window_id.take() else {
             return Task::none();
         };
+        // Discard a Dock activation received while the main window was still open.
+        crate::app::deep_links::take_reopen_request();
         self.released_main_windows.push(id);
         window::close(id)
     }

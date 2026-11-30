@@ -1,4 +1,4 @@
-//! 显式 macOS 原生窗口验收：真实释放、重新创建、托盘菜单动作和窗口可见性。
+//! 显式 macOS 原生窗口验收：真实释放、系统重新打开、托盘菜单动作和窗口可见性。
 //! cargo test -p vw-desktop --test tray-window --no-run，随后将可执行文件放入 .app 启动。
 #[path = "../src/app/mod.rs"]
 mod app;
@@ -12,6 +12,7 @@ mod fonts;
 #[cfg(target_os = "macos")]
 mod macos {
     use super::app::App;
+    use super::app::message::{GeneralSettingsMessage, SettingsMessage};
     use iced::{Element, Task, window};
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSMenu};
@@ -79,17 +80,36 @@ mod macos {
                 1 => {
                     assert!(self.app.main_window_id.is_none());
                     assert!(!app.windows().iter().any(|window| window.isVisible()));
-                    // 当前轻量后台会释放窗口；验收真实 App 重建入口。
-                    // 此处不声称覆盖 Dock Apple Event 的投递。
                     self.step = 2;
-                    self.reopen()
+                    // Ask Launch Services to reopen this running bundle, as with a Dock click.
+                    Task::future(async {
+                        let executable = std::env::current_exe().expect("test executable path");
+                        let bundle = executable
+                            .ancestors()
+                            .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+                            .expect("run tray-window from an app bundle");
+                        let status = std::process::Command::new("/usr/bin/open")
+                            .arg(bundle)
+                            .status()
+                            .expect("request app reopen through Launch Services");
+                        assert!(status.success());
+                        Message::Tick
+                    })
                 }
                 2 => {
+                    if self.app.main_window_id.is_none() {
+                        let task = self.app.update(super::app::Message::Settings(
+                            SettingsMessage::General(GeneralSettingsMessage::InstanceTick),
+                        ));
+                        if let Some(id) = self.app.main_window_id {
+                            self.window = id;
+                        }
+                        return task.map(Message::Ui);
+                    }
                     if !app.windows().iter().any(|window| window.isVisible()) {
                         return Task::none();
                     }
-                    assert!(app.windows().iter().any(|window| window.isVisible()));
-                    eprintln!("PASS: released window recreated");
+                    eprintln!("PASS: system reopen recreated the released window");
                     self.step = 3;
                     self.app.release_main_window().map(Message::Ui)
                 }
@@ -155,6 +175,7 @@ mod macos {
     pub fn run() {
         iced::daemon(
             || {
+                desktop_platform::deep_links::install_application_delegate_handlers();
                 let (id, task) = window::open(window::Settings {
                     exit_on_close_request: false,
                     size: iced::Size::new(640.0, 300.0),
@@ -162,6 +183,7 @@ mod macos {
                 });
                 let (mut app, _) = App::new();
                 app.main_window_id = Some(id);
+                app.lifecycle.close_to_tray = true;
                 (
                     Harness {
                         app,

@@ -1,10 +1,15 @@
-//! AppKit bridge for URL and document opens.
+//! AppKit bridge for URL opens, document opens, and application reopens.
+use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 use std::sync::Once;
 use objc2::{class, msg_send, sel};
-use objc2::runtime::{AnyClass, AnyObject, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2_app_kit::{NSApplication, NSApplicationDelegateReply};
 use objc2_foundation::{NSArray, NSString};
+
+thread_local! {
+    static REOPEN_REQUESTED: Cell<bool> = const { Cell::new(false) };
+}
 
 #[link(name = "objc")]
 unsafe extern "C" {
@@ -52,6 +57,22 @@ unsafe extern "C" fn receive_documents(
     app.replyToOpenOrPrint(reply);
 }
 
+unsafe extern "C" fn receive_reopen(
+    _this: *mut AnyObject,
+    _selector: Sel,
+    _app: &NSApplication,
+    _has_visible_windows: Bool,
+) -> Bool {
+    REOPEN_REQUESTED.set(true);
+    Bool::YES
+}
+
+/// Coalesces repeated Dock and Finder reopen events until the UI polls them.
+/// Must be called on the GUI main thread.
+pub fn take_reopen_request() -> bool {
+    REOPEN_REQUESTED.replace(false)
+}
+
 /// Must be called on the GUI main thread before entering the event loop.
 /// The registered target intentionally lives until process exit.
 pub fn install_url_handler() {
@@ -77,11 +98,11 @@ pub fn install_url_handler() {
 }
 
 /// Called after Winit sets the application delegate and before AppKit opens startup documents.
-pub fn install_document_handler() {
+pub fn install_application_delegate_handlers() {
     let main_thread = objc2::MainThreadMarker::new().expect("AppKit requires the main thread");
     let app = NSApplication::sharedApplication(main_thread);
     let Some(delegate) = app.delegate() else {
-        tracing::error!("cannot install desktop document handler without an AppKit delegate");
+        tracing::error!("cannot install desktop handlers without an AppKit delegate");
         return;
     };
     let delegate: &AnyObject = (*delegate).as_ref();
@@ -96,5 +117,22 @@ pub fn install_document_handler() {
     };
     if !installed {
         tracing::warn!("AppKit delegate already implements application:openFiles:");
+    }
+
+    // AppKit's BOOL encodes as a boolean on Apple Silicon and a signed char on Intel.
+    let reopen_encoding = if cfg!(target_arch = "aarch64") { c"B@:@B" } else { c"c@:@c" };
+    // SAFETY: The callback matches AppKit's reopen selector and uses the native BOOL ABI.
+    let installed = unsafe {
+        class_addMethod(
+            std::ptr::from_ref(delegate.class()).cast_mut(),
+            sel!(applicationShouldHandleReopen:hasVisibleWindows:),
+            receive_reopen as *const () as *const c_void,
+            reopen_encoding.as_ptr(),
+        )
+    };
+    if !installed {
+        tracing::warn!(
+            "AppKit delegate already implements applicationShouldHandleReopen:hasVisibleWindows:"
+        );
     }
 }

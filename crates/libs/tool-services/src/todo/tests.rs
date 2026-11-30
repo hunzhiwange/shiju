@@ -1,20 +1,14 @@
-//! 验证待办读写工具的规格、持久化往返、结构化结果与限流错误。
+//! 验证待办读写工具的规格、持久化往返和结构化结果。
 //! 旧式 execute 与新版 call 两条入口必须共享相同的数据和错误语义。
 
 use super::*;
-use agent_security::SecurityPolicy;
 use tool_types::Tool;
 use serde_json::{Value, json};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn session(name: &str) -> String {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     format!("todo-mod-test-{name}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-fn security(max_actions_per_hour: u32) -> Arc<SecurityPolicy> {
-    Arc::new(SecurityPolicy { max_actions_per_hour, ..SecurityPolicy::default() })
 }
 
 #[test]
@@ -34,7 +28,7 @@ fn read_tool_spec_is_read_only_and_strict() {
 
 #[test]
 fn write_tool_spec_is_actionable_and_strict() {
-    let tool = TodoWriteTool::new("session".to_string(), security(20));
+    let tool = TodoWriteTool::new("session".to_string());
     let spec = tool.spec();
 
     assert_eq!(tool.name(), "todowrite");
@@ -119,7 +113,7 @@ async fn write_tool_call_reports_previous_and_next_todos() {
     let ctx = session.clone();
     write_for_session(r#"{"todos":[{"id":"old","content":"old task"}]}"#, &ctx).expect("seed succeeds");
 
-    let result = TodoWriteTool::new(session, security(20))
+    let result = TodoWriteTool::new(session)
         .call(json!({"todos": [{"id": "new", "content": "new task"}]}))
         .await
         .expect("call succeeds");
@@ -134,7 +128,7 @@ async fn write_tool_call_reports_previous_and_next_todos() {
 #[tokio::test]
 async fn write_tool_execute_writes_todos() {
     let session = session("write-execute");
-    let result = TodoWriteTool::new(session.clone(), security(20))
+    let result = TodoWriteTool::new(session.clone())
         .execute(json!({"todos": [{"id": 9, "content": "execute task"}]}))
         .await
         .expect("execute succeeds");
@@ -142,31 +136,4 @@ async fn write_tool_execute_writes_todos() {
     assert!(result.success);
     assert_eq!(serde_json::from_str::<Value>(&result.output).unwrap()[0]["id"], "9");
     assert_eq!(read_for_tool(&session).unwrap()[0].content, "execute task");
-}
-
-#[tokio::test]
-async fn write_tool_call_returns_structured_rate_limit_error() {
-    let result = TodoWriteTool::new(session("call-rate-limit"), security(0))
-        .call(json!({"todos": [{"content": "blocked"}]}))
-        .await
-        .expect("call returns legacy error result");
-
-    assert!(!result.is_success());
-    assert_eq!(result.data["error"], "Rate limit exceeded");
-    assert_eq!(
-        result.render_hint.unwrap().summary.as_deref(),
-        Some("Todo update blocked by rate limit")
-    );
-}
-
-#[tokio::test]
-async fn write_tool_execute_returns_rate_limit_error() {
-    let result = TodoWriteTool::new(session("execute-rate-limit"), security(0))
-        .execute(json!({"todos": [{"content": "blocked"}]}))
-        .await
-        .expect("execute returns tool result");
-
-    assert!(!result.success);
-    assert_eq!(result.output, "");
-    assert_eq!(result.error.as_deref(), Some("Rate limit exceeded"));
 }

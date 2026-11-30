@@ -7,7 +7,7 @@
 //! - **基础功能**：工具名称、描述和参数 schema 的正确性
 //! - **参数验证**：必需参数缺失、空值、空白字符的处理
 //! - **深度限制**：全局深度限制和每个代理的深度限制
-//! - **安全策略**：只读模式、速率限制对委托的影响
+//! - **安全策略**：只读模式对委托的影响
 //! - **代理模式**：agentic 模式下的工具调用循环、迭代限制、错误传播
 //!
 //! # 测试架构
@@ -582,19 +582,6 @@ async fn delegation_blocked_in_readonly_mode() {
     let result = tool.execute(json!({"agent": "researcher", "prompt": "test"})).await.unwrap();
     assert!(!result.success);
     assert!(result.error.as_deref().unwrap_or("").contains("read-only mode"));
-}
-
-/// 测试速率限制时委托被阻止
-///
-/// 当每小时最大操作数设置为 0 时，
-/// 委托操作应被阻止并返回包含 "Rate limit exceeded" 的错误。
-#[tokio::test]
-async fn delegation_blocked_when_rate_limited() {
-    let limited = Arc::new(SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() });
-    let tool = DelegateTool::new(sample_agents(), None, limited);
-    let result = tool.execute(json!({"agent": "researcher", "prompt": "test"})).await.unwrap();
-    assert!(!result.success);
-    assert!(result.error.as_deref().unwrap_or("").contains("Rate limit exceeded"));
 }
 
 /// 测试 context 参数被添加到 prompt 前缀

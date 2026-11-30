@@ -488,13 +488,6 @@ impl<H: ContextHost> Tool for GitOperationsTool<H> {
                 });
             }
         }
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Action blocked: rate limit exceeded".into()),
-            });
-        }
         match operation {
             "status" => self.git_status(args).await,
             "diff" => self.git_diff(args).await,

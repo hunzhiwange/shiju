@@ -635,7 +635,6 @@ dependencies = [
  "config-skills",
  "config-tools",
  "config-ui",
- "domain-matcher",
  "reqwest 0.13.4",
  "rusqlite",
  "secret-store",
@@ -1427,38 +1426,23 @@ dependencies = [
 name = "agent-security"
 version = "0.7.10"
 dependencies = [
- "agent-config",
- "agent-memory",
- "anyhow",
- "async-trait",
- "axum",
- "canary-guard",
- "chrono",
  "config-security",
  "content-guard",
  "directories",
- "domain-matcher",
  "gateway-pairing",
  "glob",
- "hex",
  "parking_lot",
  "process-sandbox",
- "rand 0.10.3",
  "regex",
- "ring",
  "secret-store",
  "serde",
  "serde_json",
- "sha2 0.11.0",
  "shell-words",
  "shellexpand",
- "tempfile",
  "thiserror 2.0.21",
- "tokio",
  "tracing",
  "tree-sitter",
  "tree-sitter-bash",
- "uuid",
 ]
 
 [[package]]
@@ -4131,13 +4115,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "canary-guard"
-version = "0.7.10"
-dependencies = [
- "uuid",
-]
-
-[[package]]
 name = "castaway"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5029,7 +5006,6 @@ dependencies = [
  "cli-gateway-commands",
  "cli-gateway-process",
  "cli-runtime-status",
- "cli-security-commands",
  "cli-task-commands",
  "config-agent",
  "product-version",
@@ -5250,19 +5226,6 @@ name = "cli-runtime-status"
 version = "0.7.10"
 dependencies = [
  "anyhow",
- "vw-agent",
-]
-
-[[package]]
-name = "cli-security-commands"
-version = "0.7.10"
-dependencies = [
- "agent-config",
- "agent-security",
- "anyhow",
- "cli-command-schema",
- "dialoguer",
- "tokio",
  "vw-agent",
 ]
 
@@ -8373,13 +8336,6 @@ dependencies = [
  "precomputed-hash",
  "selectors",
  "tendril 0.5.1",
-]
-
-[[package]]
-name = "domain-matcher"
-version = "0.7.10"
-dependencies = [
- "anyhow",
 ]
 
 [[package]]
@@ -21751,7 +21707,6 @@ dependencies = [
  "auth-types",
  "axum",
  "base64 0.23.1",
- "canary-guard",
  "channel-clawdtalk",
  "channel-cli",
  "channel-dingtalk",
@@ -21817,7 +21772,6 @@ dependencies = [
  "dialoguer",
  "directories",
  "display-format",
- "domain-matcher",
  "encoding_rs",
  "fern",
  "flate2",

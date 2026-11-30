@@ -13,9 +13,6 @@ fn redact_never_returns_full_secret() {
 
 #[test]
 fn public_reexports_are_usable_from_security_root() {
-    let _ = CanaryGuard::new(true);
-    let _ = DomainMatcher::new(&["example.com".to_string()], &[]).unwrap();
-    let _ = OtpValidator::from_config;
     let _ = PairingGuard::new(false, &[]);
     let _ = SecurityPolicy::default();
     let _ = ShellRedirectPolicy::Block;

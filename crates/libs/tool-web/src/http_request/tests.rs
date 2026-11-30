@@ -1,6 +1,6 @@
 //! HTTP 请求工具的 URL、方法、安全策略测试。
 //!
-//! 这些测试重点覆盖 SSRF 防护边界、域名 allowlist 归一化、只读/速率限制阻断，
+//! 这些测试重点覆盖 SSRF 防护边界、域名 allowlist 归一化、只读模式阻断，
 //! 以及响应截断等不需要真实外网访问的本地逻辑。
 
 use super::{HttpRequestTool, Arc};
@@ -314,22 +314,6 @@ async fn execute_blocks_readonly_mode() {
     let result = tool.execute(json!({"url": "https://example.com"})).await.unwrap();
     assert!(!result.success);
     assert!(result.error.unwrap().contains("read-only"));
-}
-
-#[tokio::test]
-async fn execute_blocks_when_rate_limited() {
-    let security =
-        Arc::new(SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() });
-    let tool = HttpRequestTool::new(
-        security,
-        vec!["example.com".into()],
-        1_000_000,
-        30,
-        "test".to_string(),
-    );
-    let result = tool.execute(json!({"url": "https://example.com"})).await.unwrap();
-    assert!(!result.success);
-    assert!(result.error.unwrap().contains("rate limit"));
 }
 
 #[test]

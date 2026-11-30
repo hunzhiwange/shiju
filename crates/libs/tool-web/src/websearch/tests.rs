@@ -244,32 +244,6 @@ async fn execute_rejects_missing_query_before_network() {
 }
 
 #[tokio::test]
-async fn execute_blocks_exhausted_action_budget_before_network() {
-    let tool = WebSearchTool::new(
-        Arc::new(SecurityPolicy {
-            autonomy: AutonomyLevel::Supervised,
-            max_actions_per_hour: 0,
-            ..SecurityPolicy::default()
-        }),
-        "exa".to_string(),
-        None,
-        None,
-        5,
-        15,
-        "test".to_string(),
-    );
-
-    let result = tool.execute(json!({"query": "rust"})).await.unwrap();
-
-    assert!(!result.success);
-    assert!(result.output.is_empty());
-    assert_eq!(
-        result.error.as_deref(),
-        Some("Rate limit exceeded: too many actions in the last hour")
-    );
-}
-
-#[tokio::test]
 async fn call_enriches_failed_search_with_query_language_and_render_hint() {
     let result = new_tool()
         .call(json!({"query": "  rust  ", "type": "unsupported", "lr": "lang_en"}))

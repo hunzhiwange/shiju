@@ -3,15 +3,6 @@ async fn dispatch(ctx: &ChannelRuntimeContext, channel: &Arc<dyn Channel>, conte
     handle_runtime_command_if_needed(ctx, &message(content), Some(channel)).await
 }
 
-async fn dispatch_message(
-    ctx: &ChannelRuntimeContext,
-    channel: &Arc<dyn Channel>,
-    msg: &traits::ChannelMessage,
-) -> bool {
-    handle_runtime_command_if_needed(ctx, msg, Some(channel)).await
-}
-
-
 use std::{future::Future, pin::Pin};
 use anyhow::Result;
 use channel_support::scope::ChannelMessageSnapshot;
@@ -52,17 +43,12 @@ async fn handle_runtime_command_if_needed(ctx: &ChannelRuntimeContext, msg: &tra
 async fn help_reply(
     platform: &str,
     content: &str,
-    restricted: bool,
 ) -> (Vec<SendMessage>, ChannelRuntimeContext) {
     let tmp = tempfile::tempdir().unwrap();
     let mut ctx = context(
         tmp.path(),
         &[],
-        autonomy_config(
-            &[],
-            if restricted { &["lark:private-admin"] } else { &[] },
-            NonCliNaturalLanguageApprovalMode::Direct,
-        ),
+        autonomy_config(&[]),
     );
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     ctx.provider = Arc::new(CountingProvider(calls.clone()));
@@ -90,7 +76,7 @@ async fn non_command_returns_false_when_task_mode_is_off() {
     let ctx = context(
         tmp.path(),
         &[],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
+        autonomy_config(&[]),
     );
     let channel = Arc::new(RecordingChannel::new());
     let channel_dyn: Arc<dyn Channel> = channel.clone();
@@ -108,145 +94,21 @@ async fn parsed_command_is_consumed_without_target_channel() {
     let ctx = context(
         tmp.path(),
         &[],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
+        autonomy_config(&[]),
     );
 
     assert!(handle_runtime_command_if_needed(&ctx, &message("/model"), None).await);
 }
 
 #[tokio::test]
-async fn approval_management_command_denies_sender_not_in_approvers() {
+async fn plain_text_does_not_trigger_approval() {
     let tmp = tempfile::tempdir().unwrap();
-    let ctx = context(
-        tmp.path(),
-        &["shell"],
-        autonomy_config(&[], &["telegram:admin"], NonCliNaturalLanguageApprovalMode::Direct),
-    );
+    let ctx = context(tmp.path(), &["shell"], autonomy_config(&[]));
     let channel = Arc::new(RecordingChannel::new());
-    let channel_dyn: Arc<dyn Channel> = channel.clone();
+    let target: Arc<dyn Channel> = channel.clone();
 
-    assert!(dispatch(&ctx, &channel_dyn, "/approve shell").await);
-    let sent = channel.sent_contents().await;
-    assert_eq!(sent.len(), 1);
-    assert!(sent[0].contains("Approval-management command denied"));
-    assert!(sent[0].contains("telegram:admin"));
-}
-
-#[tokio::test]
-async fn natural_language_approval_denies_unauthorized_sender_before_direct_promotion() {
-    let tmp = tempfile::tempdir().unwrap();
-    let ctx = context(
-        tmp.path(),
-        &["shell"],
-        autonomy_config(
-            &[],
-            &["telegram:zeta", "telegram:admin"],
-            NonCliNaturalLanguageApprovalMode::Direct,
-        ),
-    );
-    let channel = Arc::new(RecordingChannel::new());
-    let channel_dyn: Arc<dyn Channel> = channel.clone();
-
-    assert!(dispatch(&ctx, &channel_dyn, "approve tool shell").await);
-
-    let sent = channel.sent_contents().await;
-    assert_eq!(sent.len(), 1);
-    assert!(sent[0].contains("Approval-management command denied"));
-    assert!(sent[0].contains("Allowed approvers: telegram:admin, telegram:zeta"));
-    assert!(!ctx.approval_manager.is_non_cli_session_granted("shell"));
-    assert!(
-        ctx.approval_manager
-            .list_non_cli_pending_requests(Some("sender"), Some("telegram"), Some("chat-1"))
-            .is_empty()
-    );
-}
-
-#[tokio::test]
-async fn natural_language_approval_commands_follow_runtime_policy_modes() {
-    let tmp = tempfile::tempdir().unwrap();
-
-    let disabled = context(
-        tmp.path(),
-        &["shell"],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Disabled),
-    );
-    let disabled_channel = Arc::new(RecordingChannel::new());
-    let disabled_dyn: Arc<dyn Channel> = disabled_channel.clone();
-    assert!(dispatch(&disabled, &disabled_dyn, "approve tool shell").await);
-    assert!(
-        disabled_channel.sent_contents().await[0]
-            .contains("Natural-language approval commands are disabled")
-    );
-
-    // Pending requests require supervised autonomy, independently of the default policy.
-    let mut request_policy =
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::RequestConfirm);
-    request_policy.level = agent_config::runtime_schema::AutonomyLevel::Supervised;
-    let request_confirm = context(
-        tmp.path(),
-        &["shell"],
-        request_policy,
-    );
-    let request_channel = Arc::new(RecordingChannel::new());
-    let request_dyn: Arc<dyn Channel> = request_channel.clone();
-    assert!(dispatch(&request_confirm, &request_dyn, "approve tool shell").await);
-    assert!(request_channel.sent_contents().await[0].contains("Approval request created."));
-    assert_eq!(
-        request_confirm
-            .approval_manager
-            .list_non_cli_pending_requests(Some("sender"), Some("telegram"), Some("chat-1"))
-            .len(),
-        1
-    );
-
-    let direct = context(
-        tmp.path(),
-        &["shell"],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
-    );
-    let direct_channel = Arc::new(RecordingChannel::new());
-    let direct_dyn: Arc<dyn Channel> = direct_channel.clone();
-    assert!(dispatch(&direct, &direct_dyn, "approve tool shell").await);
-    assert!(
-        direct_channel.sent_contents().await[0]
-            .contains("Approved supervised execution for `shell`")
-    );
-    assert!(direct.approval_manager.is_non_cli_session_granted("shell"));
-}
-
-#[tokio::test]
-async fn channel_specific_natural_language_policy_override_is_used() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut autonomy = autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Disabled);
-    autonomy
-        .non_cli_natural_language_approval_mode_by_channel
-        .insert("telegram".to_string(), NonCliNaturalLanguageApprovalMode::Direct);
-    let ctx = context(tmp.path(), &["shell"], autonomy);
-    let channel = Arc::new(RecordingChannel::new());
-    let channel_dyn: Arc<dyn Channel> = channel.clone();
-    let msg = message_in_channel("telegram", "approve tool shell");
-
-    assert!(dispatch_message(&ctx, &channel_dyn, &msg).await);
-    assert!(channel.sent_contents().await[0].contains("Approved supervised execution for `shell`"));
-    assert!(ctx.approval_manager.is_non_cli_session_granted("shell"));
-}
-
-#[tokio::test]
-async fn direct_mode_keeps_natural_language_unapprove_as_revoke() {
-    let tmp = tempfile::tempdir().unwrap();
-    let ctx = context(
-        tmp.path(),
-        &["shell"],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
-    );
-    ctx.approval_manager.grant_non_cli_session("shell");
-    let channel = Arc::new(RecordingChannel::new());
-    let channel_dyn: Arc<dyn Channel> = channel.clone();
-
-    assert!(dispatch(&ctx, &channel_dyn, "unapprove shell").await);
-    let sent = channel.sent_contents().await;
-    assert_eq!(sent.len(), 1);
-    assert!(sent[0].contains("Runtime session grant removed for `shell`: yes."));
+    assert!(!dispatch(&ctx, &target, "approve tool shell").await);
+    assert!(channel.sent_contents().await.is_empty());
     assert!(!ctx.approval_manager.is_non_cli_session_granted("shell"));
 }
 
@@ -256,7 +118,7 @@ async fn task_mode_plain_message_is_consumed_without_reply_channel() {
     let ctx = context(
         tmp.path(),
         &[],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
+        autonomy_config(&[]),
     );
     let msg = message("create a task");
     let sender_key = channel_support::scope::scoped_history_key(&ctx, &msg, Default::default());
@@ -272,7 +134,7 @@ async fn send_failure_still_consumes_runtime_command() {
     let ctx = context(
         tmp.path(),
         &[],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
+        autonomy_config(&[]),
     );
     let channel = Arc::new(RecordingChannel::failing());
     let channel_dyn: Arc<dyn Channel> = channel.clone();
@@ -282,7 +144,7 @@ async fn send_failure_still_consumes_runtime_command() {
 
 #[tokio::test]
 async fn channel_command_help_lark_complete_outbound() {
-    let (sent, ctx) = help_reply("lark", "/help", false).await;
+    let (sent, ctx) = help_reply("lark", "/help").await;
     let text = sent.iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n");
     for name in [
         "/projects",
@@ -313,25 +175,17 @@ async fn channel_command_help_lark_complete_outbound() {
 
 #[tokio::test]
 async fn channel_command_help_detail_and_unknown() {
-    let (sent, _) = help_reply("lark", "/help approve-confirm", false).await;
+    let (sent, _) = help_reply("lark", "/help approve-confirm").await;
     assert!(sent[0].content.contains("/approve-confirm <request-id>"));
     assert!(sent[0].content.contains("示例"));
-    let (sent, _) = help_reply("lark", "/help absent", false).await;
+    let (sent, _) = help_reply("lark", "/help absent").await;
     assert!(sent[0].content.contains("未知"));
     assert!(sent[0].content.contains("/help"));
 }
 
 #[tokio::test]
-async fn channel_command_help_permission_does_not_expose_approvers() {
-    let (sent, _) = help_reply("lark", "/help", true).await;
-    let text = sent.iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n");
-    assert!(text.contains("无权执行"));
-    assert!(!text.contains("private-admin"));
-}
-
-#[tokio::test]
 async fn channel_command_help_named_instance_preserves_addressing() {
-    let (sent, _) = help_reply("lark", "/help", false).await;
+    let (sent, _) = help_reply("lark", "/help").await;
     assert!(!sent.is_empty());
     for msg in sent {
         assert_eq!(msg.recipient, "chat-1");
@@ -341,7 +195,7 @@ async fn channel_command_help_named_instance_preserves_addressing() {
 
 #[tokio::test]
 async fn channel_command_help_long_output_has_complete_entries() {
-    let (sent, _) = help_reply("lark", "/help", false).await;
+    let (sent, _) = help_reply("lark", "/help").await;
     assert!(sent.len() > 1);
     let text = sent.iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n\n");
     for msg in &sent {
@@ -354,7 +208,7 @@ async fn channel_command_help_long_output_has_complete_entries() {
 #[tokio::test]
 async fn channel_command_help_text_channels_share_catalog() {
     for platform in ["lark", "qq", "dingtalk", "slack"] {
-        let (sent, _) = help_reply(platform, "/help", false).await;
+        let (sent, _) = help_reply(platform, "/help").await;
         let text = sent.iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n");
         for meta in crate::runtime_command::catalog::COMMANDS {
             assert_eq!(

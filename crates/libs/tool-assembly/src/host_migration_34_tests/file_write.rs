@@ -5,7 +5,7 @@
 //! - **基础功能**：文件创建、内容写入、文件覆盖
 //! - **目录处理**：自动创建父目录
 //! - **安全边界**：路径遍历攻击防护、绝对路径阻止、符号链接转义防护
-//! - **权限控制**：只读模式阻止写入、速率限制阻止写入
+//! - **权限控制**：只读模式阻止写入阻止写入
 //! - **参数验证**：缺失参数检测、空内容处理、路径别名支持
 //! - **特殊字符**：空字节注入防护
 //!
@@ -17,7 +17,7 @@
 //! | 目录处理 | `file_write_creates_parent_dirs` | 嵌套目录创建 |
 //! | 安全防护 | `file_write_blocks_path_traversal`, `file_write_blocks_absolute_path` | 路径安全检查 |
 //! | 符号链接 | `file_write_blocks_symlink_escape`, `file_write_blocks_symlink_target_file` | TOCTOU 防护 |
-//! | 权限控制 | `file_write_blocks_readonly_mode`, `file_write_blocks_when_rate_limited` | 策略执行 |
+//! | 权限控制 | `file_write_blocks_readonly_mode` | 策略执行 |
 //! | 参数验证 | `file_write_missing_path_param`, `file_write_missing_content_param` | 输入验证 |
 
 use super::*;
@@ -60,37 +60,31 @@ mod tests {
 
     /// 创建带有自定义参数的测试安全策略
     ///
-    /// 构建一个可自定义自治级别和速率限制的安全策略实例，
-    /// 用于测试权限控制和速率限制场景。
+    /// 构建一个可自定义自治级别的安全策略实例，
+    /// 用于测试权限控制。
     ///
     /// # 参数
     ///
     /// - `workspace`: 工作空间目录路径
-    /// - `autonomy`: 自治级别（如 `ReadOnly`、`Supervised`、`Autonomous`）
-    /// - `max_actions_per_hour`: 每小时允许的最大操作次数
+    /// - `autonomy`: 自治级别（如 `ReadOnly`、`Supervised`、`Full`）
     ///
     /// # 返回值
     ///
-    /// 返回一个 `Arc<SecurityPolicy>` 实例，包含指定的自治级别和速率限制
+    /// 返回一个 `Arc<SecurityPolicy>` 实例，包含指定的自治级别
     ///
     /// # 示例
     ///
     /// ```ignore
     /// // 创建只读策略
-    /// let policy = test_security_with(dir, AutonomyLevel::ReadOnly, 20);
-    ///
-    /// // 创建零速率限制策略（触发速率限制）
-    /// let policy = test_security_with(dir, AutonomyLevel::Supervised, 0);
+    /// let policy = test_security_with(dir, AutonomyLevel::ReadOnly);
     /// ```
     fn test_security_with(
         workspace: std::path::PathBuf,
         autonomy: AutonomyLevel,
-        max_actions_per_hour: u32,
     ) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy,
             workspace_dir: workspace,
-            max_actions_per_hour,
             ..SecurityPolicy::default()
         })
     }
@@ -606,46 +600,13 @@ mod tests {
         tokio::fs::create_dir_all(&dir).await.unwrap();
 
         // 配置只读安全策略
-        let tool = FileWriteTool::new(test_security_with(dir.clone(), AutonomyLevel::ReadOnly, 20));
+        let tool = FileWriteTool::new(test_security_with(dir.clone(), AutonomyLevel::ReadOnly));
         let result =
             tool.execute(json!({"filePath": "out.txt", "content": "should-block"})).await.unwrap();
 
         // 验证操作被只读策略阻止
         assert!(!result.success);
         assert!(result.error.as_deref().unwrap_or("").contains("read-only"));
-        assert!(!dir.join("out.txt").exists());
-
-        let _ = tokio::fs::remove_dir_all(&dir).await;
-    }
-
-    /// 测试速率限制阻止写入
-    ///
-    /// 验证当安全策略的 `max_actions_per_hour` 设置为 0 时，
-    /// `FileWriteTool` 阻止写入操作并返回速率限制错误。
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 配置零速率限制的安全策略
-    /// 3. 尝试执行写入操作
-    /// 4. 验证操作失败且错误信息包含 "Rate limit exceeded"
-    /// 5. 验证文件未被创建
-    /// 6. 清理测试目录
-    #[tokio::test]
-    async fn file_write_blocks_when_rate_limited() {
-        let dir = std::env::temp_dir().join("vibewindow_test_file_write_rate_limited");
-        let _ = tokio::fs::remove_dir_all(&dir).await;
-        tokio::fs::create_dir_all(&dir).await.unwrap();
-
-        // 配置零速率限制策略（立即触发速率限制）
-        let tool =
-            FileWriteTool::new(test_security_with(dir.clone(), AutonomyLevel::Supervised, 0));
-        let result =
-            tool.execute(json!({"filePath": "out.txt", "content": "should-block"})).await.unwrap();
-
-        // 验证操作被速率限制阻止
-        assert!(!result.success);
-        assert!(result.error.as_deref().unwrap_or("").contains("Rate limit exceeded"));
         assert!(!dir.join("out.txt").exists());
 
         let _ = tokio::fs::remove_dir_all(&dir).await;

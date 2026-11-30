@@ -457,24 +457,6 @@ async fn config_blocks_writes_in_read_only_mode_without_persisting_changes() {
 }
 
 #[tokio::test]
-async fn config_blocks_writes_when_action_budget_is_exhausted() {
-    let (_tmp, config) = test_config().await;
-    let security = SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() };
-    let tool = ConfigTool::new(config, Arc::new(security));
-
-    let result = tool
-        .execute(json!({ "setting": "browser.enabled", "value": true }))
-        .await
-        .expect("rate-limited write should produce a structured response");
-    let output = parse_output(&result);
-
-    assert!(!result.success);
-    assert_eq!(output["error"], json!("Action blocked: rate limit exceeded"));
-    assert!(output.get("previousValue").is_none());
-    assert!(output.get("newValue").is_none());
-}
-
-#[tokio::test]
 async fn config_resets_optional_setting_and_coerces_integer_string() {
     let (_tmp, config) = test_config().await;
     let tool = ConfigTool::new(config.clone(), Arc::new(SecurityPolicy::default()));

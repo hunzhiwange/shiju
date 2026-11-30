@@ -33,7 +33,7 @@ async fn slash_command_dispatch_covers_session_model_and_approval_variants() {
     let ctx = context(
         tmp.path(),
         &["shell"],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
+        autonomy_config(&[]),
     );
     let channel = Arc::new(RecordingChannel::new());
     let channel_dyn: Arc<dyn Channel> = channel.clone();
@@ -85,7 +85,7 @@ async fn channel_command_help_pipeline_routes_named_instance_without_project_or_
     let mut ctx = context(
         tmp.path(),
         &[],
-        autonomy_config(&[], &[], NonCliNaturalLanguageApprovalMode::Direct),
+        autonomy_config(&[]),
     );
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     ctx.provider = Arc::new(CountingProvider(calls.clone()));

@@ -1,19 +1,14 @@
 //! 消息处理助手模块
 //!
 //! 本模块提供通道管理器中处理消息的核心辅助函数，负责消息的日志记录、
-//! 钩子处理、安全防护、错误通知以及历史记录管理等功能。
+//! 钩子处理、错误通知以及历史记录管理等功能。
 //!
 //! # 主要功能
 //!
-//! - **入站消息处理**：记录消息日志、应用入站钩子、执行语义安全检测
+//! - **入站消息处理**：记录消息日志、应用入站钩子
 //! - **自动保存**：将符合条件的消息自动存储到记忆系统
 //! - **历史管理**：查询和加载对话历史记录
 //! - **错误通知**：向用户报告 provider 初始化失败等异常情况
-//!
-//! # 安全特性
-//!
-//! 模块集成了语义防护（Semantic Guard）机制，用于检测和拦截潜在的
-//! 提示注入攻击，保护系统免受恶意输入的影响。
 
 use super::*;
 
@@ -102,170 +97,6 @@ pub async fn apply_inbound_hooks(
         }
     } else {
         Some(msg)
-    }
-}
-
-/// 应用语义安全防护检测
-///
-/// 对消息内容进行语义分析，检测潜在的提示注入攻击或其他安全威胁。
-/// 这是系统安全防护层的重要组成部分。
-///
-/// # 参数
-///
-/// - `ctx`: 通道运行时上下文
-/// - `msg`: 待检测的通道消息
-/// - `target_channel`: 可选的目标通道引用，用于发送警告消息
-///
-/// # 返回值
-///
-/// - `Some(false)`: 命令消息（以 `/` 开头）或语义防护未启用，无需进一步检测
-/// - `Some(true)`: 消息通过检测，且金丝雀令牌（canary tokens）已启用
-/// - `None`: 消息被语义防护拦截，不应继续处理
-///
-/// # 检测流程
-///
-/// 1. 跳过命令消息（以 `/` 开头的消息）
-/// 2. 从运行时配置加载语义防护设置
-/// 3. 如果启用，使用 `SemanticGuard` 对内容进行向量相似度检测
-/// 4. 若检测到威胁，记录事件并可选地向用户发送警告
-///
-/// # 配置依赖
-///
-/// 需要在配置中设置以下字段：
-/// - `security.semantic_guard`: 是否启用语义防护
-/// - `security.semantic_guard_collection`: 用于检测的向量集合名称
-/// - `security.semantic_guard_threshold`: 检测阈值
-/// - `memory`: 记忆配置（用于向量存储访问）
-/// - `api_key`: 可选的 API 密钥
-pub async fn apply_semantic_guard(
-    ctx: &ChannelRuntimeContext,
-    msg: &traits::ChannelMessage,
-    target_channel: Option<&Arc<dyn Channel>>,
-) -> Option<bool> {
-    // 命令消息跳过语义检测
-    if msg.content.trim_start().starts_with('/') {
-        return Some(false);
-    }
-
-    // 从运行时配置文件加载语义防护配置
-    let semantic_cfg: Option<(
-        bool,
-        bool,
-        String,
-        f64,
-        agent_config::runtime_schema::MemoryConfig,
-        Option<String>,
-    )> = if let Some(config_path) = runtime_config_path(ctx) {
-        // WASM 目标不支持文件系统操作
-        #[cfg(target_arch = "wasm32")]
-        {
-            None
-        }
-
-        // 原生平台：读取并解析配置文件
-        #[cfg(not(target_arch = "wasm32"))]
-        match tokio::fs::read_to_string(&config_path).await {
-            Ok(contents) => match toml::from_str::<Config>(&contents) {
-                Ok(mut cfg) => {
-                    cfg.config_path = config_path;
-                    apply_env_overrides(&mut cfg);
-                    Some((
-                        cfg.security.canary_tokens,
-                        cfg.security.semantic_guard,
-                        cfg.security.semantic_guard_collection,
-                        cfg.security.semantic_guard_threshold,
-                        cfg.memory,
-                        cfg.api_key,
-                    ))
-                }
-                Err(err) => {
-                    tracing::debug!("semantic guard: failed to parse runtime config: {err}");
-                    None
-                }
-            },
-            Err(err) => {
-                tracing::debug!("semantic guard: failed to read runtime config: {err}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-
-    // 解构配置，如果配置不可用则跳过检测
-    let Some((
-        canary_enabled,
-        semantic_enabled,
-        semantic_collection,
-        semantic_threshold,
-        memory_cfg,
-        api_key,
-    )) = semantic_cfg
-    else {
-        return Some(false);
-    };
-
-    // 执行语义检测
-    if semantic_enabled {
-        let semantic_guard = agent_security::SemanticGuard::from_config(
-            &memory_cfg,
-            semantic_enabled,
-            semantic_collection.as_str(),
-            semantic_threshold,
-            api_key.as_deref(),
-        );
-
-        // 如果检测到威胁
-        if let Some(detection) = semantic_guard.detect(&msg.content).await {
-            block_semantic_guard_message(
-                msg,
-                target_channel,
-                &detection,
-                semantic_threshold,
-                &semantic_collection,
-            )
-            .await;
-            return None;
-        }
-    }
-
-    Some(canary_enabled)
-}
-
-pub async fn block_semantic_guard_message(
-    msg: &traits::ChannelMessage,
-    target_channel: Option<&Arc<dyn Channel>>,
-    detection: &agent_security::semantic_guard::SemanticMatch,
-    semantic_threshold: f64,
-    semantic_collection: &str,
-) {
-    runtime_trace::record_event(
-        "channel_message_blocked_semantic_guard",
-        Some(msg.channel.as_str()),
-        None,
-        None,
-        None,
-        Some(false),
-        Some("blocked by semantic prompt-injection guard"),
-        serde_json::json!({
-            "sender": msg.sender,
-            "message_id": msg.id,
-            "score": detection.score,
-            "threshold": semantic_threshold,
-            "category": detection.category,
-            "collection": semantic_collection,
-        }),
-    );
-
-    if let Some(channel) = target_channel {
-        let warning = format!(
-            "Request blocked by `security.semantic_guard` before provider execution.\n\
- semantic_match={:.2} (threshold {:.2}), category={}",
-            detection.score, semantic_threshold, detection.category
-        );
-        let _ = channel
-            .send(&SendMessage::new(warning, &msg.reply_target).in_thread(msg.thread_ts.clone()))
-            .await;
     }
 }
 

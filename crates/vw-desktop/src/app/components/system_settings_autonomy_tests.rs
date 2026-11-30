@@ -16,8 +16,8 @@ async fn settings_tabs_core_appearance_autonomy() {
             let i18n = I18n::new(app.general_settings.desktop_locale);
             let labels: Vec<_> = AUTONOMY_TABS.iter().map(|tab| i18n.__(tab.label)).collect();
             assert!(matches!(
-                scene.check(app, view(app), &labels, 3),
-                SettingsMessage::AutonomyTabSelected(AutonomySettingsTab::NonCli)
+                scene.check(app, view(app), &labels, AUTONOMY_TABS.len() - 1),
+                SettingsMessage::AutonomyTabSelected(AutonomySettingsTab::ToolsAndPaths)
             ));
         },
     )

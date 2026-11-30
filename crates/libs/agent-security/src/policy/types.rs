@@ -24,7 +24,7 @@ pub enum CommandRiskLevel {
 /// 工具操作的权限类别。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolOperation {
-    /// 只读取状态或文件，不消耗行动预算。
+    /// 只读取状态或文件。
     Read,
     /// 会修改状态、执行命令或产生外部副作用的操作。
     Act,

@@ -36,7 +36,6 @@ impl ContextHost for RepositoryHost {
     fn ensure_ready(context: &ToolUseContext<Self>) -> anyhow::Result<()> { panic!("repository test reached host: ensure_ready") }
     fn needs_approval(context: &ToolUseContext<Self>, id: &str) -> bool { panic!("repository test reached host: needs_approval") }
     fn can_act(security: &Self::SecurityPolicy) -> bool { panic!("repository test reached host: can_act") }
-    fn is_rate_limited(security: &Self::SecurityPolicy) -> bool { panic!("repository test reached host: is_rate_limited") }
     fn is_path_allowed(security: &Self::SecurityPolicy, path: &str) -> bool { panic!("repository test reached host: is_path_allowed") }
     fn shell_security_decision(name: &str, input: Value, security: &Self::SecurityPolicy, command: &str, approved: bool) -> PermissionDecision { panic!("repository test reached host: shell_security_decision") }
     fn permission_hook<'a>(runner: &'a Self::HookRunner, name: &'a str, input: &'a Value) -> impl Future<Output = anyhow::Result<Option<bool>>> + HostFuture + 'a { std::future::poll_fn(|_| panic!("repository test reached host: permission_hook")) }

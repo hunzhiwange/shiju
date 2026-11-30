@@ -201,7 +201,7 @@ use crate::app::agent::config::schema::{apply_env_overrides, save_config};
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use crate::app::agent::config::Config;
 #[cfg(any(test, target_arch = "wasm32"))]
-use crate::app::agent::config::{Config, NonCliNaturalLanguageApprovalMode};
+use crate::app::agent::config::Config;
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::memory::{self, Memory};
 #[cfg(any(test, target_arch = "wasm32"))]

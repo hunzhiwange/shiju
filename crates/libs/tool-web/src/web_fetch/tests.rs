@@ -5,7 +5,7 @@
 //! - HTML 到 Markdown/纯文本的转换
 //! - URL 验证（允许列表、阻止列表、通配符）
 //! - SSRF（服务器端请求伪造）防护
-//! - 安全策略执行（只读模式、速率限制）
+//! - 安全策略执行（只读模式）
 //! - 响应截断功能
 //! - 域名规范化与去重
 //! - API 密钥管理（多密钥、轮询选择）
@@ -475,30 +475,6 @@ mod cases {
         let result = tool.execute(json!({"url": "https://example.com"})).await.unwrap();
         assert!(!result.success);
         assert!(result.error.unwrap().contains("read-only"));
-    }
-
-    /// 测试速率限制阻止执行
-    ///
-    /// 当安全策略的 `max_actions_per_hour` 为 0 时，
-    /// 执行请求应该失败，错误消息应包含 "rate limit"。
-    #[tokio::test]
-    async fn blocks_rate_limited() {
-        let security =
-            Arc::new(SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() });
-        let tool = WebFetchTool::new(
-            security,
-            "fast_html2md".into(),
-            None,
-            None,
-            vec!["example.com".into()],
-            vec![],
-            500_000,
-            30,
-            "test".to_string(),
-        );
-        let result = tool.execute(json!({"url": "https://example.com"})).await.unwrap();
-        assert!(!result.success);
-        assert!(result.error.unwrap().contains("rate limit"));
     }
 
     #[tokio::test]

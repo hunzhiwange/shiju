@@ -1,7 +1,7 @@
 // 本文件验证渠道运行时配置的默认值、超时预算与自主策略保留行为。
 
 use agent_approval::ApprovalManager;
-use agent_config::schema::{AutonomyConfig, Config, NonCliNaturalLanguageApprovalMode};
+use agent_config::schema::{AutonomyConfig, Config};
 use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
@@ -24,7 +24,7 @@ use crate::config::{
     load_runtime_defaults_from_config_file, maybe_apply_runtime_config_update,
     resolved_default_model, resolved_default_provider, runtime_autonomy_policy_from_config,
     runtime_config_path, runtime_config_store, runtime_defaults_from_config,
-    runtime_defaults_snapshot, snapshot_non_cli_excluded_tools,
+    runtime_defaults_snapshot,
 };
 
 struct StaticProvider;
@@ -94,7 +94,7 @@ impl Provider for StaticProvider {
     }
 }
 
-fn context(vibewindow_dir: Option<PathBuf>, excluded_tools: Vec<String>) -> ChannelRuntimeContext {
+fn context(vibewindow_dir: Option<PathBuf>) -> ChannelRuntimeContext {
     let provider: Arc<dyn Provider> = Arc::new(StaticProvider);
     ChannelRuntimeContext {
         project_state: Default::default(),
@@ -127,7 +127,6 @@ fn context(vibewindow_dir: Option<PathBuf>, excluded_tools: Vec<String>) -> Chan
         interrupt_on_new_message: false,
         multimodal: Default::default(),
         hooks: None,
-        non_cli_excluded_tools: Arc::new(Mutex::new(excluded_tools)),
         query_classification: Default::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
@@ -246,29 +245,14 @@ fn resolved_defaults_use_hardcoded_fallbacks_when_fields_are_none() {
 
 #[test]
 fn runtime_autonomy_policy_preserves_all_runtime_fields() {
-    let mut mode_by_channel = HashMap::new();
-    mode_by_channel.insert("telegram".to_string(), NonCliNaturalLanguageApprovalMode::Direct);
-
     let mut config = Config::default();
     config.autonomy.auto_approve = vec!["shell".to_string()];
     config.autonomy.always_ask = vec!["file_write".to_string()];
-    config.autonomy.non_cli_excluded_tools = vec!["browser".to_string()];
-    config.autonomy.non_cli_approval_approvers = vec!["telegram:admin".to_string()];
-    config.autonomy.non_cli_natural_language_approval_mode =
-        NonCliNaturalLanguageApprovalMode::RequestConfirm;
-    config.autonomy.non_cli_natural_language_approval_mode_by_channel = mode_by_channel.clone();
 
     let policy = runtime_autonomy_policy_from_config(&config);
 
     assert_eq!(policy.auto_approve, vec!["shell"]);
     assert_eq!(policy.always_ask, vec!["file_write"]);
-    assert_eq!(policy.non_cli_excluded_tools, vec!["browser"]);
-    assert_eq!(policy.non_cli_approval_approvers, vec!["telegram:admin"]);
-    assert_eq!(
-        policy.non_cli_natural_language_approval_mode,
-        NonCliNaturalLanguageApprovalMode::RequestConfirm
-    );
-    assert_eq!(policy.non_cli_natural_language_approval_mode_by_channel, mode_by_channel);
 }
 
 #[test]
@@ -279,16 +263,16 @@ fn timeout_budget_saturates_on_large_values() {
 #[test]
 fn runtime_config_path_uses_vibewindow_dir_when_present() {
     let dir = tempfile::tempdir().unwrap();
-    let ctx = context(Some(dir.path().to_path_buf()), Vec::new());
+    let ctx = context(Some(dir.path().to_path_buf()));
     assert_eq!(runtime_config_path(&ctx), Some(dir.path().join(".vibewindow.json")));
 
-    let ctx = context(None, Vec::new());
+    let ctx = context(None);
     assert_eq!(runtime_config_path(&ctx), None);
 }
 
 #[test]
 fn runtime_defaults_snapshot_uses_context_without_cached_config() {
-    let ctx = context(None, Vec::new());
+    let ctx = context(None);
 
     let snapshot = runtime_defaults_snapshot(&ctx);
 
@@ -302,7 +286,7 @@ fn runtime_defaults_snapshot_uses_context_without_cached_config() {
 #[test]
 fn runtime_defaults_snapshot_uses_context_when_config_path_is_not_cached() {
     let dir = tempfile::tempdir().unwrap();
-    let ctx = context(Some(dir.path().to_path_buf()), Vec::new());
+    let ctx = context(Some(dir.path().to_path_buf()));
     let config_path = runtime_config_path(&ctx).unwrap();
     runtime_config_store().lock().unwrap_or_else(|e| e.into_inner()).remove(&config_path);
 
@@ -318,7 +302,7 @@ fn runtime_defaults_snapshot_uses_context_when_config_path_is_not_cached() {
 #[test]
 fn runtime_defaults_snapshot_prefers_cached_config_state() {
     let dir = tempfile::tempdir().unwrap();
-    let ctx = context(Some(dir.path().to_path_buf()), Vec::new());
+    let ctx = context(Some(dir.path().to_path_buf()));
     let config_path = runtime_config_path(&ctx).unwrap();
     let cached = defaults("cached-provider", "cached-model");
 
@@ -343,15 +327,6 @@ fn runtime_defaults_snapshot_prefers_cached_config_state() {
     assert_eq!(snapshot.api_key, cached.api_key);
 
     runtime_config_store().lock().unwrap_or_else(|e| e.into_inner()).remove(&config_path);
-}
-
-#[test]
-fn snapshot_non_cli_excluded_tools_clones_current_list() {
-    let ctx = context(None, vec!["shell".to_string(), "browser".to_string()]);
-
-    let snapshot = snapshot_non_cli_excluded_tools(&ctx);
-
-    assert_eq!(snapshot, vec!["shell", "browser"]);
 }
 
 #[test]
@@ -419,9 +394,6 @@ async fn load_runtime_defaults_reads_toml_config_and_policy() {
     let dir = tempfile::tempdir().unwrap();
     let store = SecretStore::new(dir.path(), true);
     let encrypted = store.encrypt("secret").unwrap();
-    let mut mode_by_channel = HashMap::new();
-    mode_by_channel.insert("telegram".to_string(), NonCliNaturalLanguageApprovalMode::Direct);
-
     let mut config = Config {
         default_provider: Some("openrouter".to_string()),
         default_model: Some("runtime-model".to_string()),
@@ -433,11 +405,6 @@ async fn load_runtime_defaults_reads_toml_config_and_policy() {
     config.reliability.provider_retries = 7;
     config.autonomy.auto_approve = vec!["shell".to_string()];
     config.autonomy.always_ask = vec!["file_write".to_string()];
-    config.autonomy.non_cli_excluded_tools = vec!["browser".to_string()];
-    config.autonomy.non_cli_approval_approvers = vec!["telegram:admin".to_string()];
-    config.autonomy.non_cli_natural_language_approval_mode =
-        NonCliNaturalLanguageApprovalMode::RequestConfirm;
-    config.autonomy.non_cli_natural_language_approval_mode_by_channel = mode_by_channel.clone();
 
     let path = dir.path().join(".vibewindow.json");
     tokio::fs::write(&path, toml::to_string(&config).unwrap()).await.unwrap();
@@ -452,22 +419,15 @@ async fn load_runtime_defaults_reads_toml_config_and_policy() {
     assert_eq!(defaults.reliability.provider_retries, 7);
     assert_eq!(policy.auto_approve, vec!["shell"]);
     assert_eq!(policy.always_ask, vec!["file_write"]);
-    assert_eq!(policy.non_cli_excluded_tools, vec!["browser"]);
-    assert_eq!(policy.non_cli_approval_approvers, vec!["telegram:admin"]);
-    assert_eq!(
-        policy.non_cli_natural_language_approval_mode,
-        NonCliNaturalLanguageApprovalMode::RequestConfirm
-    );
-    assert_eq!(policy.non_cli_natural_language_approval_mode_by_channel, mode_by_channel);
 }
 
 #[tokio::test]
 async fn maybe_apply_runtime_config_update_skips_missing_paths_and_unchanged_stamp() {
-    let ctx = context(None, Vec::new());
+    let ctx = context(None);
     maybe_apply_runtime_config_update(&ctx).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
-    let ctx = context(Some(dir.path().to_path_buf()), Vec::new());
+    let ctx = context(Some(dir.path().to_path_buf()));
     maybe_apply_runtime_config_update(&ctx).await.unwrap();
 
     let config_path = runtime_config_path(&ctx).unwrap();
@@ -493,7 +453,7 @@ async fn maybe_apply_runtime_config_update_skips_missing_paths_and_unchanged_sta
 #[tokio::test]
 async fn maybe_apply_runtime_config_update_returns_load_errors_for_changed_files() {
     let dir = tempfile::tempdir().unwrap();
-    let ctx = context(Some(dir.path().to_path_buf()), Vec::new());
+    let ctx = context(Some(dir.path().to_path_buf()));
     let config_path = runtime_config_path(&ctx).unwrap();
 
     tokio::fs::write(&config_path, "default_provider = [").await.unwrap();
@@ -513,7 +473,7 @@ async fn maybe_apply_runtime_config_update_returns_load_errors_for_changed_files
 async fn maybe_apply_runtime_config_update_applies_changed_config_to_runtime_state() {
     let _env = ConfigEnvGuard::new();
     let dir = tempfile::tempdir().unwrap();
-    let mut ctx = context(Some(dir.path().to_path_buf()), vec!["old_tool".to_string()]);
+    let mut ctx = context(Some(dir.path().to_path_buf()));
     // 显式使用监督模式，确保热重载后的工具审批策略可被观察。
     ctx.approval_manager = Arc::new(ApprovalManager::from_config(&AutonomyConfig {
         level: agent_config::schema::AutonomyLevel::Supervised,
@@ -526,9 +486,6 @@ async fn maybe_apply_runtime_config_update_applies_changed_config_to_runtime_sta
         .unwrap_or_else(|e| e.into_inner())
         .insert("old-provider".to_string(), Arc::clone(&ctx.provider));
 
-    let mut mode_by_channel = HashMap::new();
-    mode_by_channel.insert("telegram".to_string(), NonCliNaturalLanguageApprovalMode::Disabled);
-
     let mut config = Config {
         default_provider: Some("custom:https://llm.example.test/v1".to_string()),
         default_model: Some("runtime-reload-model".to_string()),
@@ -539,11 +496,6 @@ async fn maybe_apply_runtime_config_update_applies_changed_config_to_runtime_sta
     };
     config.autonomy.auto_approve = vec!["mock_price".to_string()];
     config.autonomy.always_ask = vec!["shell".to_string()];
-    config.autonomy.non_cli_excluded_tools = vec!["browser".to_string(), "fs".to_string()];
-    config.autonomy.non_cli_approval_approvers = vec!["telegram:alice".to_string()];
-    config.autonomy.non_cli_natural_language_approval_mode =
-        NonCliNaturalLanguageApprovalMode::Direct;
-    config.autonomy.non_cli_natural_language_approval_mode_by_channel = mode_by_channel;
 
     tokio::fs::write(&config_path, toml::to_string(&config).unwrap()).await.unwrap();
 
@@ -567,21 +519,8 @@ async fn maybe_apply_runtime_config_update_applies_changed_config_to_runtime_sta
     assert_eq!(state.defaults.model, "runtime-reload-model");
     assert_eq!(state.defaults.temperature, 0.12);
     assert_eq!(state.defaults.api_key.as_deref(), Some("runtime-key"));
-    assert_eq!(
-        snapshot_non_cli_excluded_tools(&ctx),
-        vec!["browser".to_string(), "fs".to_string()]
-    );
     assert!(!ctx.approval_manager.needs_approval("mock_price"));
     assert!(ctx.approval_manager.needs_approval("shell"));
-    assert!(ctx.approval_manager.is_non_cli_approval_actor_allowed("telegram", "alice"));
-    assert_eq!(
-        ctx.approval_manager.non_cli_natural_language_approval_mode_for_channel("telegram"),
-        NonCliNaturalLanguageApprovalMode::Disabled
-    );
-    assert_eq!(
-        ctx.approval_manager.non_cli_natural_language_approval_mode_for_channel("discord"),
-        NonCliNaturalLanguageApprovalMode::Direct
-    );
 
     runtime_config_store().lock().unwrap_or_else(|e| e.into_inner()).remove(&config_path);
 }
@@ -590,7 +529,7 @@ async fn maybe_apply_runtime_config_update_applies_changed_config_to_runtime_sta
 async fn maybe_apply_runtime_config_update_does_not_mutate_state_when_provider_creation_fails() {
     let _env = ConfigEnvGuard::new();
     let dir = tempfile::tempdir().unwrap();
-    let ctx = context(Some(dir.path().to_path_buf()), vec!["old_tool".to_string()]);
+    let ctx = context(Some(dir.path().to_path_buf()));
     let config_path = runtime_config_path(&ctx).unwrap();
     runtime_config_store().lock().unwrap_or_else(|e| e.into_inner()).remove(&config_path);
     ctx.provider_cache
@@ -601,10 +540,6 @@ async fn maybe_apply_runtime_config_update_does_not_mutate_state_when_provider_c
     let config = Config {
         default_provider: Some("custom:ftp://llm.example.test/v1".to_string()),
         default_model: Some("bad-provider-model".to_string()),
-        autonomy: AutonomyConfig {
-            non_cli_excluded_tools: vec!["browser".to_string()],
-            ..AutonomyConfig::default()
-        },
         ..Config::default()
     };
     tokio::fs::write(&config_path, toml::to_string(&config).unwrap()).await.unwrap();
@@ -612,7 +547,6 @@ async fn maybe_apply_runtime_config_update_does_not_mutate_state_when_provider_c
     let err = maybe_apply_runtime_config_update(&ctx).await.unwrap_err();
 
     assert!(err.to_string().contains("custom provider URL must use http/https"));
-    assert_eq!(snapshot_non_cli_excluded_tools(&ctx), vec!["old_tool"]);
     assert!(
         !runtime_config_store()
             .lock()

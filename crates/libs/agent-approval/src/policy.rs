@@ -2,38 +2,11 @@ use super::{
     ApprovalLogEntry, ApprovalManager, ApprovalRequest, ApprovalResponse, prompt_cli_interactive,
     summarize_args,
 };
-use config_security::{AutonomyConfig, NonCliNaturalLanguageApprovalMode};
-use config_security::AutonomyLevel;
 use chrono::Utc;
+use config_security::{AutonomyConfig, AutonomyLevel};
 use std::collections::{HashMap, HashSet};
 
 impl ApprovalManager {
-    /// 规范化非 CLI 审批者列表。
-    ///
-    /// 处理输入字符串列表，去除空白字符并过滤空条目。
-    fn normalize_non_cli_approvers(entries: &[String]) -> HashSet<String> {
-        entries
-            .iter()
-            .map(|entry| entry.trim().to_string())
-            .filter(|entry| !entry.is_empty())
-            .collect()
-    }
-
-    /// 规范化按通道的自然语言审批模式映射。
-    ///
-    /// 将通道名称转换为小写并去除空白，过滤无效条目。
-    fn normalize_non_cli_natural_language_mode_by_channel(
-        entries: &HashMap<String, NonCliNaturalLanguageApprovalMode>,
-    ) -> HashMap<String, NonCliNaturalLanguageApprovalMode> {
-        entries
-            .iter()
-            .filter_map(|(channel, mode)| {
-                let normalized = channel.trim().to_ascii_lowercase();
-                if normalized.is_empty() { None } else { Some((normalized, *mode)) }
-            })
-            .collect()
-    }
-
     /// 从自主配置创建审批管理器实例。
     pub fn from_config(config: &AutonomyConfig) -> Self {
         Self {
@@ -43,17 +16,6 @@ impl ApprovalManager {
             session_allowlist: parking_lot::Mutex::new(HashSet::new()),
             non_cli_allowlist: parking_lot::Mutex::new(HashSet::new()),
             non_cli_allow_all_once_remaining: parking_lot::Mutex::new(0),
-            non_cli_approval_approvers: parking_lot::RwLock::new(
-                Self::normalize_non_cli_approvers(&config.non_cli_approval_approvers),
-            ),
-            non_cli_natural_language_approval_mode: parking_lot::RwLock::new(
-                config.non_cli_natural_language_approval_mode,
-            ),
-            non_cli_natural_language_approval_mode_by_channel: parking_lot::RwLock::new(
-                Self::normalize_non_cli_natural_language_mode_by_channel(
-                    &config.non_cli_natural_language_approval_mode_by_channel,
-                ),
-            ),
             pending_non_cli_requests: parking_lot::Mutex::new(HashMap::new()),
             resolved_non_cli_requests: parking_lot::Mutex::new(HashMap::new()),
             audit_log: parking_lot::Mutex::new(Vec::new()),
@@ -166,62 +128,6 @@ impl ApprovalManager {
         *self.non_cli_allow_all_once_remaining.lock()
     }
 
-    /// 获取配置的非 CLI 审批管理者列表的快照。
-    pub fn non_cli_approval_approvers(&self) -> HashSet<String> {
-        self.non_cli_approval_approvers.read().clone()
-    }
-
-    /// 获取非 CLI 审批管理命令的默认自然语言处理模式。
-    pub fn non_cli_natural_language_approval_mode(&self) -> NonCliNaturalLanguageApprovalMode {
-        *self.non_cli_natural_language_approval_mode.read()
-    }
-
-    /// 获取按通道的自然语言审批模式覆盖配置的快照。
-    pub fn non_cli_natural_language_approval_mode_by_channel(
-        &self,
-    ) -> HashMap<String, NonCliNaturalLanguageApprovalMode> {
-        self.non_cli_natural_language_approval_mode_by_channel.read().clone()
-    }
-
-    /// 获取特定通道的有效自然语言审批模式。
-    pub fn non_cli_natural_language_approval_mode_for_channel(
-        &self,
-        channel: &str,
-    ) -> NonCliNaturalLanguageApprovalMode {
-        let normalized = channel.trim().to_ascii_lowercase();
-        self.non_cli_natural_language_approval_mode_by_channel
-            .read()
-            .get(&normalized)
-            .copied()
-            .unwrap_or_else(|| self.non_cli_natural_language_approval_mode())
-    }
-
-    /// 检查指定通道上的发送者是否有权管理非 CLI 审批。
-    pub fn is_non_cli_approval_actor_allowed(&self, channel: &str, sender: &str) -> bool {
-        let approvers = self.non_cli_approval_approvers.read();
-
-        if approvers.is_empty() {
-            return true;
-        }
-
-        if approvers.contains("*") || approvers.contains(sender) {
-            return true;
-        }
-
-        let exact = format!("{channel}:{sender}");
-        if approvers.contains(&exact) {
-            return true;
-        }
-
-        let any_on_channel = format!("{channel}:*");
-        if approvers.contains(&any_on_channel) {
-            return true;
-        }
-
-        let sender_any_channel = format!("*:{sender}");
-        approvers.contains(&sender_any_channel)
-    }
-
     /// 应用运行时 + 持久化的审批授予语义。
     pub fn apply_persistent_runtime_grant(&self, tool_name: &str) {
         {
@@ -240,16 +146,10 @@ impl ApprovalManager {
     }
 
     /// 从配置热重载替换运行时持久化的非 CLI 策略。
-    pub fn replace_runtime_non_cli_policy(
+    pub fn replace_runtime_approval_lists(
         &self,
         auto_approve: &[String],
         always_ask: &[String],
-        non_cli_approval_approvers: &[String],
-        non_cli_natural_language_approval_mode: NonCliNaturalLanguageApprovalMode,
-        non_cli_natural_language_approval_mode_by_channel: &HashMap<
-            String,
-            NonCliNaturalLanguageApprovalMode,
-        >,
     ) {
         {
             let mut auto = self.auto_approve.write();
@@ -258,21 +158,6 @@ impl ApprovalManager {
         {
             let mut always = self.always_ask.write();
             *always = always_ask.iter().cloned().collect();
-        }
-        {
-            let mut approvers = self.non_cli_approval_approvers.write();
-            *approvers = Self::normalize_non_cli_approvers(non_cli_approval_approvers);
-        }
-        {
-            let mut mode = self.non_cli_natural_language_approval_mode.write();
-            *mode = non_cli_natural_language_approval_mode;
-        }
-        {
-            let mut mode_by_channel =
-                self.non_cli_natural_language_approval_mode_by_channel.write();
-            *mode_by_channel = Self::normalize_non_cli_natural_language_mode_by_channel(
-                non_cli_natural_language_approval_mode_by_channel,
-            );
         }
     }
 

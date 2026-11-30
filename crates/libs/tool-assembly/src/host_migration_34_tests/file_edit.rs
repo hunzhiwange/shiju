@@ -23,22 +23,16 @@ mod tests {
     use vw_api_tools::ToolResultContentDto;
 
     fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
-        test_security_with(
-            workspace,
-            AutonomyLevel::Supervised,
-            SecurityPolicy::default().max_actions_per_hour,
-        )
+        test_security_with(workspace, AutonomyLevel::Supervised)
     }
 
     fn test_security_with(
         workspace: std::path::PathBuf,
         autonomy: AutonomyLevel,
-        max_actions_per_hour: u32,
     ) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy,
             workspace_dir: workspace,
-            max_actions_per_hour,
             ..SecurityPolicy::default()
         })
     }
@@ -436,7 +430,7 @@ mod tests {
     #[tokio::test]
     async fn edit_blocks_read_only_before_file_access() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_edit_read_only");
-        let tool = FileEditTool::new(test_security_with(dir, AutonomyLevel::ReadOnly, 20));
+        let tool = FileEditTool::new(test_security_with(dir, AutonomyLevel::ReadOnly));
 
         let result = tool
             .call(json!({
@@ -449,27 +443,6 @@ mod tests {
 
         assert!(!result.is_success());
         assert_eq!(result.error_text().as_deref(), Some("Action blocked: autonomy is read-only"));
-    }
-
-    #[tokio::test]
-    async fn edit_blocks_when_rate_limited_before_file_access() {
-        let dir = std::env::temp_dir().join("vibewindow_test_file_edit_rate_limited");
-        let tool = FileEditTool::new(test_security_with(dir, AutonomyLevel::Supervised, 0));
-
-        let result = tool
-            .call(json!({
-                "file_path": "main.rs",
-                "old_string": "before",
-                "new_string": "after"
-            }))
-            .await
-            .unwrap();
-
-        assert!(!result.is_success());
-        assert_eq!(
-            result.error_text().as_deref(),
-            Some("Rate limit exceeded: too many actions in the last hour")
-        );
     }
 
     #[tokio::test]

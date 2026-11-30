@@ -53,7 +53,6 @@ fn context_with_security(security: SecurityPolicy) -> ToolUseContext {
     ToolUseContext::new("decision-test", Some(".".to_string())).with_security(Arc::new(security))
 }
 
-
 #[test]
 fn allow_and_ask_expose_updated_input_and_reason() {
     let allow = PermissionDecision::allow(json!({"ok": true}));
@@ -137,7 +136,7 @@ fn updated_input_snapshot_only_changes_denials() {
 }
 
 #[test]
-fn security_decision_handles_readonly_rate_limit_and_blocked_paths() {
+fn security_decision_handles_readonly_and_blocked_paths() {
     let write_spec = ToolSpec::new("write", "write", Value::Null).with_read_only(false);
     let read_spec = ToolSpec::new("read", "read", Value::Null).with_read_only(true);
 
@@ -161,15 +160,6 @@ fn security_decision_handles_readonly_rate_limit_and_blocked_paths() {
     );
     assert!(matches!(decision, PermissionDecision::Deny { .. }));
     assert!(decision.reason().unwrap_or_default().contains("read-only"));
-
-    let rate_limited = SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() };
-    let decision = security_decision(
-        &write_spec,
-        json!({"path": "safe.txt"}),
-        &context_with_security(rate_limited),
-        false,
-    );
-    assert!(decision.reason().unwrap_or_default().contains("Rate limit"));
 
     let decision = security_decision(
         &write_spec,

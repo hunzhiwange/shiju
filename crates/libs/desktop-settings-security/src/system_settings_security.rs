@@ -8,10 +8,7 @@
 //! - **沙箱配置**：启用/禁用沙箱、选择沙箱后端（landlock/firejail/bubblewrap/docker）
 //! - **资源限制**：设置进程的最大内存、CPU 时长和子进程数量
 //! - **审计日志**：配置审计日志的开启、路径、大小限制和签名
-//! - **OTP 二次验证**：配置一次性密码验证机制，保护敏感操作
-//! - **紧急停止**：配置紧急停止功能和恢复机制
 //! - **系统调用异常检测**：监控系统调用行为，检测异常活动
-//! - **安全防护**：配置 Canary Token 和语义注入防护
 //!
 //! # 使用方式
 //!
@@ -27,8 +24,7 @@ use crate::security_message::{Message};
 use desktop_i18n::settings_security::text as security_text;
 use crate::SecurityView;
 use crate::SettingsTabDescriptor;
-use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Checkbox, button, checkbox, column, container, row, scrollable, slider, text};
+use iced::widget::{Checkbox, checkbox, column, container, row, slider, text};
 use iced::{Element, Length};
 use config_ui::DesktopLocale;
 
@@ -429,107 +425,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         Message::SecurityAuditSignEventsToggled,
     );
 
-    let otp_enabled_row = bool_row(
-        "OTP",
-        security_text(locale, "启用敏感动作的二次验证。"),
-        s.otp_enabled,
-        security_text(locale, "开启"),
-        Message::SecurityOtpEnabledToggled,
-    );
-
-    let otp_method_row = field_row_with_help(
-        app,
-        security_text(locale, "OTP 方法"),
-        security_text(locale, "支持 totp、pairing、cli-prompt。"),
-        settings_text_input("totp | pairing | cli-prompt", &s.otp_method_input)
-            .on_input(Message::SecurityOtpMethodChanged)
-            .width(Length::Fill),
-    );
-
-    let otp_ttl_row = slider_row(
-        app,
-        "OTP TTL",
-        security_text(locale, "单个 OTP 令牌的有效时长。"),
-        slider(1.0..=600.0, s.otp_token_ttl_secs as f32, |v: f32| {
-            Message::SecurityOtpTokenTtlSecsChanged(
-                v.round() as u64
-            )
-        })
-        .width(Length::Fill),
-        format!("{} s", s.otp_token_ttl_secs),
-    );
-
-    let otp_cache_row = slider_row(
-        app,
-        security_text(locale, "OTP 缓存时长"),
-        security_text(locale, "验证结果的缓存有效期。"),
-        slider(1.0..=3600.0, s.otp_cache_valid_secs as f32, |v: f32| {
-            Message::SecurityOtpCacheValidSecsChanged(
-                v.round() as u64
-            )
-        })
-        .width(Length::Fill),
-        format!("{} s", s.otp_cache_valid_secs),
-    );
-
-    let otp_actions_row = list_editor(
-        app,
-        SecurityListKind::OtpGatedActions,
-        security_text(locale, "OTP 动作白名单"),
-        security_text(locale, "需要 OTP 验证的敏感动作，每次添加一个。"),
-        security_text(locale, "例如 shell"),
-        &s.otp_gated_actions,
-        s.list_editor.draft(SecurityListKind::OtpGatedActions),
-        s.list_editor.pending_remove_index(SecurityListKind::OtpGatedActions),
-    );
-
-    let otp_domains_row = list_editor(
-        app,
-        SecurityListKind::OtpGatedDomains,
-        security_text(locale, "OTP 域名规则"),
-        security_text(locale, "需要 OTP 验证的网络域名规则，每次添加一个。"),
-        security_text(locale, "例如 admin.example.com"),
-        &s.otp_gated_domains,
-        s.list_editor.draft(SecurityListKind::OtpGatedDomains),
-        s.list_editor.pending_remove_index(SecurityListKind::OtpGatedDomains),
-    );
-
-    let otp_domain_categories_row = list_editor(
-        app,
-        SecurityListKind::OtpGatedDomainCategories,
-        security_text(locale, "OTP 域名分类"),
-        security_text(locale, "按域名分类启用 OTP 门控，每次添加一个分类。"),
-        security_text(locale, "例如 payments"),
-        &s.otp_gated_domain_categories,
-        s.list_editor.draft(SecurityListKind::OtpGatedDomainCategories),
-        s.list_editor.pending_remove_index(SecurityListKind::OtpGatedDomainCategories),
-    );
-
-    let estop_enabled_row = bool_row(
-        security_text(locale, "紧急停止"),
-        security_text(locale, "启用紧急停止状态机。"),
-        s.estop_enabled,
-        security_text(locale, "开启"),
-        Message::SecurityEstopEnabledToggled,
-    );
-
-    let estop_state_file_row = text_row(
-        app,
-        security_text(locale, "E-Stop 状态文件"),
-        security_text(locale, "指定紧急停止状态文件位置。"),
-        config_runtime_paths::ESTOP_STATE_FILE_PATH,
-        &s.estop_state_file,
-        Message::SecurityEstopStateFileChanged,
-    );
-
-    let estop_require_otp_row = bool_row(
-        security_text(locale, "恢复需 OTP"),
-        security_text(locale, "从 E-Stop 恢复时要求额外 OTP 验证。"),
-        s.estop_require_otp_to_resume,
-        security_text(locale, "开启"),
-        Message::SecurityEstopRequireOtpToResumeToggled,
-    );
-
     let syscall_enabled_row = bool_row(
         security_text(locale, "系统调用异常检测"),
         security_text(locale, "启用系统调用层面的异常行为检测。"),
@@ -628,44 +523,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         s.list_editor.pending_remove_index(SecurityListKind::SyscallAnomalyBaselineSyscalls),
     );
 
-    let canary_row = bool_row(
-        "Canary Token",
-        security_text(locale, "启用蜜罐令牌与外泄检测。"),
-        s.canary_tokens,
-        security_text(locale, "开启"),
-        Message::SecurityCanaryTokensToggled,
-    );
-
-    let semantic_guard_row = bool_row(
-        security_text(locale, "语义注入防护"),
-        security_text(locale, "启用语义层面的注入攻击检测。"),
-        s.semantic_guard,
-        security_text(locale, "开启"),
-        Message::SecuritySemanticGuardToggled,
-    );
-
-    let semantic_collection_row = text_row(
-        app,
-        security_text(locale, "语义集合"),
-        security_text(locale, "指定用于语义分析的数据集合。"),
-        "semantic_guard",
-        &s.semantic_guard_collection,
-        Message::SecuritySemanticGuardCollectionChanged,
-    );
-
-    let semantic_threshold_row = slider_row(
-        app,
-        security_text(locale, "语义阈值"),
-        security_text(locale, "语义防护的触发阈值。"),
-        slider(0.0..=1.0, s.semantic_guard_threshold as f32, |v| {
-            Message::SecuritySemanticGuardThresholdChanged(
-                v as f64,
-            )
-        })
-        .width(Length::Fill),
-        format!("{:.2}", s.semantic_guard_threshold),
-    );
-
     let mut sandbox_rows = column![sandbox_enabled_row, settings_divider(), sandbox_backend_row]
         .spacing(0)
         .width(Length::Fill);
@@ -704,15 +561,10 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
             s.active_tab == descriptor.tab,
             Message::SecurityTabSelected(descriptor.tab),
             || {
-                let description = if descriptor.tab == SecuritySettingsTab::Guard {
-                    "配置 Canary Token 与语义注入防护。"
-                } else {
-                    "配置沙箱、资源限制、审计与安全门控策略。"
-                };
                 let i18n = desktop_i18n::I18n::new(locale);
                 let summary = (app.help_text)(
                     label,
-                    security_text(locale, description).into(),
+                    security_text(locale, "配置沙箱、资源限制、审计与安全门控策略。").into(),
                     Some(app.app_theme.palette().text),
                     i18n,
                 );
@@ -797,44 +649,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         ]
         .spacing(16)
         .into(),
-        SecuritySettingsTab::OtpAndEstop => column![
-            settings_group_header(text("OTP").size(17)),
-            settings_group_card(
-                column![
-                    otp_enabled_row,
-                    settings_divider(),
-                    otp_method_row,
-                    settings_divider(),
-                    otp_ttl_row,
-                    settings_divider(),
-                    otp_cache_row,
-                    settings_divider(),
-                    otp_actions_row,
-                    settings_divider(),
-                    otp_domains_row,
-                    settings_divider(),
-                    otp_domain_categories_row,
-                ]
-                .spacing(0)
-            ),
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "紧急停止"),
-                security_text(locale, "配置 E-Stop 状态与恢复要求。")
-            ),
-            settings_group_card(
-                column![
-                    estop_enabled_row,
-                    settings_divider(),
-                    estop_state_file_row,
-                    settings_divider(),
-                    estop_require_otp_row,
-                ]
-                .spacing(0)
-            ),
-        ]
-        .spacing(16)
-        .into(),
         SecuritySettingsTab::Syscall => column![
             settings_group_heading_with_help(
                 app,
@@ -860,22 +674,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
                     syscall_log_path_row,
                     settings_divider(),
                     baseline_syscalls_row,
-                ]
-                .spacing(0)
-            ),
-        ]
-        .spacing(16)
-        .into(),
-        SecuritySettingsTab::Guard => column![
-            settings_group_card(
-                column![
-                    canary_row,
-                    settings_divider(),
-                    semantic_guard_row,
-                    settings_divider(),
-                    semantic_collection_row,
-                    settings_divider(),
-                    semantic_threshold_row,
                 ]
                 .spacing(0)
             ),
@@ -926,8 +724,6 @@ pub fn security_tab_label(locale: DesktopLocale, tab: SecuritySettingsTab) -> &'
         SecuritySettingsTab::Bash => security_text(locale, "命令安全"),
         SecuritySettingsTab::SandboxAndResources => security_text(locale, "沙箱与资源"),
         SecuritySettingsTab::Audit => security_text(locale, "审计"),
-        SecuritySettingsTab::OtpAndEstop => security_text(locale, "OTP 与急停"),
         SecuritySettingsTab::Syscall => security_text(locale, "系统调用"),
-        SecuritySettingsTab::Guard => security_text(locale, "防护"),
     }
 }

@@ -26,8 +26,6 @@ const ALL_COMMANDS: &[(&str, &str)] = &[
     ("shiju server --help", "后台服务管理（兼容入口）"),
     ("shiju doctor --help", "运行诊断"),
     ("shiju status --help", "系统状态"),
-    ("shiju estop --help", "紧急停止与恢复"),
-    ("shiju security --help", "安全控制"),
     ("shiju cron --help", "计划任务"),
     ("shiju providers --help", "支持的 AI 提供商"),
     ("shiju channel --help", "通信通道"),

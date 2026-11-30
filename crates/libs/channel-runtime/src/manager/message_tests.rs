@@ -185,7 +185,6 @@ fn context(
         interrupt_on_new_message: false,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks,
-        non_cli_excluded_tools: Arc::new(Mutex::new(Vec::new())),
         query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
@@ -283,15 +282,11 @@ async fn process_channel_message_notifies_provider_initialization_failure() {
 }
 
 #[test]
-fn excluded_tools_snapshot_for_channel_skips_cli_and_clones_runtime_list() {
-    let ctx = context(HashMap::new(), None);
-    ctx.non_cli_excluded_tools.lock().unwrap().extend(["shell".to_string(), "grep".to_string()]);
-
-    assert!(excluded_tools_snapshot_for_channel(&ctx, "cli").is_empty());
-    assert_eq!(
-        excluded_tools_snapshot_for_channel(&ctx, "telegram"),
-        vec!["shell".to_string(), "grep".to_string()]
-    );
+fn channel_tool_exclusions_apply_only_outside_cli() {
+    assert!(excluded_tools_snapshot_for_channel("cli").is_empty());
+    let excluded = excluded_tools_snapshot_for_channel("telegram");
+    assert!(excluded.iter().any(|tool| tool == "bash"));
+    assert!(!excluded.iter().any(|tool| tool == "AgentTool"));
 }
 
 #[tokio::test]

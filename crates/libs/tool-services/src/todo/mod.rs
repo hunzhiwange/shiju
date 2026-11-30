@@ -24,7 +24,6 @@ use tool_types::{
 };
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use std::sync::Arc;
 use vw_api_tools::ToolResultContentDto;
 
 pub use todo_types::{LegacyTodo, Todo};
@@ -180,15 +179,12 @@ impl Tool for TodoReadTool {
 ///
 /// 实现Tool trait，提供写入/更新待办事项列表的能力。
 /// 支持两种模式：完全替换和增量合并。
-/// 包含速率限制保护，防止滥用。
 #[derive(Clone)]
 pub struct TodoWriteTool {
     /// 关联的会话标识符
     session: String,
     /// 关联的项目作用域，避免后台执行线程依赖全局 UI 状态。
     scope: Option<String>,
-    /// 安全策略引用，用于速率限制检查
-    security: Arc<agent_security::SecurityPolicy>,
 }
 
 impl TodoWriteTool {
@@ -196,26 +192,17 @@ impl TodoWriteTool {
     ///
     /// # 参数
     /// - `session`: 会话标识符，用于隔离不同会话的待办事项
-    /// - `security`: 安全策略引用，用于执行速率限制
     ///
     /// # 示例
     /// ```ignore
-    /// let security = Arc::new(SecurityPolicy::default());
-    /// let tool = TodoWriteTool::new("session-123".to_string(), security);
+    /// let tool = TodoWriteTool::new("session-123".to_string());
     /// ```
-    pub fn new(
-        session: String,
-        security: Arc<agent_security::SecurityPolicy>,
-    ) -> Self {
-        Self { session, scope: None, security }
+    pub fn new(session: String) -> Self {
+        Self::new_scoped(session, None)
     }
 
-    pub fn new_scoped(
-        session: String,
-        scope: Option<String>,
-        security: Arc<agent_security::SecurityPolicy>,
-    ) -> Self {
-        Self { session, scope, security }
+    pub fn new_scoped(session: String, scope: Option<String>) -> Self {
+        Self { session, scope }
     }
 }
 
@@ -288,34 +275,6 @@ impl Tool for TodoWriteTool {
     }
 
     async fn call(&self, input: Value) -> anyhow::Result<ToolCallResult> {
-        if self.security.is_rate_limited() {
-            let mut result = ToolCallResult::from_legacy_result(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded".into()),
-            });
-            result.render_hint = Some(ToolRenderHint {
-                title: Some("TodoWrite".to_string()),
-                kind: Some("todo_write".to_string()),
-                summary: Some("Todo update blocked by rate limit".to_string()),
-                metadata: Value::Object(Default::default()),
-            });
-            return Ok(result);
-        }
-        if !self.security.record_action() {
-            let mut result = ToolCallResult::from_legacy_result(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded".into()),
-            });
-            result.render_hint = Some(ToolRenderHint {
-                title: Some("TodoWrite".to_string()),
-                kind: Some("todo_write".to_string()),
-                summary: Some("Todo update blocked by rate limit".to_string()),
-                metadata: Value::Object(Default::default()),
-            });
-            return Ok(result);
-        }
 
         let args: schema::WriteArgs = serde_json::from_value(input.clone())?;
         let previous = read_for_tool_scoped(&self.session, self.scope.as_deref())?;
@@ -348,31 +307,14 @@ impl Tool for TodoWriteTool {
 
     /// 执行写入操作
     ///
-    /// 首先检查速率限制，然后根据 merge 标志执行替换或合并操作。
+    /// 根据 merge 标志执行替换或合并操作。
     ///
     /// # 参数
     /// - `args`: JSON 格式的参数，包含 todos 数组和可选的 merge 标志
     ///
     /// # 返回值
     /// - `Ok(ToolResult)`: 成功时包含更新后的待办事项列表
-    /// - 超过速率限制时返回错误
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
-        // 检查是否超过速率限制
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded".into()),
-            });
-        }
-        // 记录本次操作（用于速率限制计数）
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded".into()),
-            });
-        }
 
         let output = write_todos_scoped(&self.session, args, self.scope.as_deref())?;
 

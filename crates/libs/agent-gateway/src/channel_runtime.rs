@@ -60,9 +60,6 @@ pub fn channel_runtime<E, H, W>(
         interrupt_on_new_message: false,
         multimodal: config.multimodal.clone(),
         hooks: hooks(),
-        non_cli_excluded_tools: Arc::new(Mutex::new(
-            config.autonomy.non_cli_excluded_tools.clone(),
-        )),
         query_classification: config.query_classification.clone(),
         model_routes: config.model_routes.clone(),
         approval_manager: Arc::new(agent_approval::ApprovalManager::from_config(&config.autonomy)),

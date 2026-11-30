@@ -26,25 +26,22 @@ fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
 
 /// 创建可配置的测试安全策略
 ///
-/// 允许自定义自主级别和速率限制参数，用于需要特定权限配置的测试。
+/// 允许自定义自主级别，用于需要特定权限配置的测试。
 ///
 /// # 参数
 /// - `workspace`: 测试工作区目录路径
 /// - `autonomy`: 自主级别（Supervised/ReadOnly/Autonomous 等）
-/// - `max_actions_per_hour`: 每小时允许的最大操作数
 ///
 /// # 返回
 /// 返回包装在 `Arc` 中的自定义安全策略实例
 fn test_security_with(
     workspace: std::path::PathBuf,
     autonomy: AutonomyLevel,
-    max_actions_per_hour: u32,
 ) -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy {
         autonomy,
         allowed_roots: vec![workspace.clone()],
         workspace_dir: workspace,
-        max_actions_per_hour,
         ..SecurityPolicy::default()
     })
 }
@@ -92,7 +89,6 @@ fn tiny_png_bytes() -> Vec<u8> {
         )
         .expect("decode tiny png")
 }
-
 
 /// 测试工具名称是否正确
 ///
@@ -211,25 +207,6 @@ async fn file_read_blocks_absolute_path() {
     assert!(!result.success);
     assert!(result.error.as_ref().unwrap().contains("not allowed"));
 }
-/// 测试速率限制生效
-///
-/// 当配置 `max_actions_per_hour` 为 0 时，
-/// 任何文件读取操作都应被速率限制器拦截。
-#[tokio::test]
-async fn file_read_blocks_when_rate_limited() {
-    let dir = std::env::temp_dir().join("vibewindow_test_file_read_rate_limited");
-    let _ = tokio::fs::remove_dir_all(&dir).await;
-    tokio::fs::create_dir_all(&dir).await.unwrap();
-    tokio::fs::write(dir.join("test.txt"), "hello world").await.unwrap();
-
-    let tool = FileReadTool::new(test_security_with(dir.clone(), AutonomyLevel::Supervised, 0));
-    let result = tool.execute(json!({"path": "test.txt"})).await.unwrap();
-
-    assert!(!result.success);
-    assert!(result.error.as_deref().unwrap_or("").contains("Rate limit exceeded"));
-
-    let _ = tokio::fs::remove_dir_all(&dir).await;
-}
 /// 测试只读模式允许读取操作
 ///
 /// 在 `ReadOnly` 自主级别下，文件读取是允许的操作，
@@ -241,7 +218,7 @@ async fn file_read_allows_readonly_mode() {
     tokio::fs::create_dir_all(&dir).await.unwrap();
     tokio::fs::write(dir.join("test.txt"), "readonly ok").await.unwrap();
 
-    let tool = FileReadTool::new(test_security_with(dir.clone(), AutonomyLevel::ReadOnly, 20));
+    let tool = FileReadTool::new(test_security_with(dir.clone(), AutonomyLevel::ReadOnly));
     let result = tool.execute(json!({"path": "test.txt"})).await.unwrap();
 
     assert!(result.success);
@@ -366,39 +343,6 @@ async fn file_read_outside_workspace_allowed_when_workspace_only_disabled() {
     assert!(result.output.contains("outside"));
 
     let _ = tokio::fs::remove_dir_all(&root).await;
-}
-/// 测试失败的文件读取也会消耗速率配额
-///
-/// 即使文件不存在，读取尝试仍会计入速率限制配额。
-/// 这可以防止攻击者通过探测不存在的文件来绕过速率限制。
-#[tokio::test]
-async fn file_read_nonexistent_consumes_rate_limit_budget() {
-    let dir = std::env::temp_dir().join("vibewindow_test_file_read_probe");
-    let _ = tokio::fs::remove_dir_all(&dir).await;
-    tokio::fs::create_dir_all(&dir).await.unwrap();
-
-    // 仅允许总共 2 次操作
-    let tool = FileReadTool::new(test_security_with(dir.clone(), AutonomyLevel::Supervised, 2));
-
-    // 两次读取都失败（文件不存在）但会消耗配额
-    let r1 = tool.execute(json!({"path": "nope1.txt"})).await.unwrap();
-    assert!(!r1.success);
-    assert!(r1.error.as_ref().unwrap().contains("File does not exist"));
-
-    let r2 = tool.execute(json!({"path": "nope2.txt"})).await.unwrap();
-    assert!(!r2.success);
-    assert!(r2.error.as_ref().unwrap().contains("File does not exist"));
-
-    // 第三次尝试应该被速率限制，即使文件不存在
-    let r3 = tool.execute(json!({"path": "nope3.txt"})).await.unwrap();
-    assert!(!r3.success);
-    assert!(
-        r3.error.as_ref().unwrap().contains("Rate limit"),
-        "Expected rate limit error, got: {:?}",
-        r3.error
-    );
-
-    let _ = tokio::fs::remove_dir_all(&dir).await;
 }
 /// 测试 offset 和 limit 参数的分页功能
 ///

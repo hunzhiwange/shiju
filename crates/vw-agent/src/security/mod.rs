@@ -17,20 +17,15 @@
 //! |------|----------|
 //! | `audit` | 安全审计事件记录 |
 //! | `bubblewrap` | Bubblewrap 沙箱实现（可选） |
-//! | `canary_guard` | 金丝雀令牌防护 |
 //! | `detect` | 沙箱创建和检测工具 |
 //! | `docker` | Docker 容器隔离 |
-//! | `domain_matcher` | 域名匹配器（防御提示注入） |
-//! | `estop` | 紧急停止机制 |
 //! | `firejail` | Firejail 沙箱（仅 Linux） |
 //! | `landlock` | Landlock LSM 沙箱（可选） |
 //! | `leak_detector` | 敏感信息泄漏检测 |
-//! | `otp` | 一次性密码验证 |
 //! | `pairing` | 设备配对防护 |
 //! | `policy` | 安全策略定义 |
 //! | `prompt_guard` | 提示防护器 |
 //! | `secrets` | 密钥安全存储 |
-//! | `semantic_guard` | 语义防护器 |
 //! | `syscall_anomaly` | 系统调用异常检测 |
 //! | `traits` | 沙箱 trait 定义 |
 //!
@@ -49,21 +44,11 @@ pub use security_audit as audit;
 #[cfg(feature = "sandbox-bubblewrap")]
 pub use process_sandbox::bubblewrap as bubblewrap;
 
-/// 金丝雀防护模块：通过嵌入金丝雀令牌检测未授权的数据访问或泄漏
-pub mod canary_guard;
-
 /// 沙箱检测模块：提供沙箱创建和检测工具函数
 pub use agent_security::detect as detect;
 
 /// Docker 隔离模块：通过 Docker 容器提供进程和资源隔离
 pub use process_sandbox::docker as docker;
-
-/// 域名匹配模块：域名匹配器，用于提示注入防御
-/// 贡献自 RustyClaw 项目（MIT 许可证）
-pub mod domain_matcher;
-
-/// 紧急停止模块：提供紧急停止和恢复机制，用于危急情况下的快速干预
-pub use agent_security::estop as estop;
 
 /// Tenant-scoped gateway skey metadata store in the shared database.
 pub use secret_store::gateway_skey_store as gateway_skey_store;
@@ -81,9 +66,6 @@ pub use process_sandbox::landlock as landlock;
 /// 泄漏检测模块：检测日志、输出中是否包含敏感信息（如密钥、令牌）
 pub mod leak_detector;
 
-/// OTP 验证模块：一次性密码验证器，用于双因素认证
-pub use agent_security::otp as otp;
-
 /// 配对防护模块：管理设备配对流程，防止未授权设备连接
 pub use gateway_pairing::pairing as pairing;
 
@@ -95,9 +77,6 @@ pub use agent_security::prompt_guard as prompt_guard;
 
 /// 密钥存储模块：安全存储和管理敏感配置（如 API 密钥）
 pub use secret_store::secrets as secrets;
-
-/// 语义防护模块：基于语义分析的安全防护器
-pub use agent_security::semantic_guard as semantic_guard;
 
 /// 系统调用异常检测模块：监控系统调用模式，检测异常行为
 pub mod syscall_anomaly;
@@ -113,23 +92,9 @@ pub use process_sandbox::traits as traits;
 #[allow(unused_imports)]
 pub use audit::{AuditEvent, AuditEventType, AuditLogger};
 
-/// 重导出金丝雀防护器
-pub use canary_guard::CanaryGuard;
-
 /// 重导出沙箱创建函数（根据平台和特性自动选择合适的沙箱实现）
 #[allow(unused_imports)]
 pub use detect::create_sandbox;
-
-/// 重导出域名匹配器
-pub use domain_matcher::DomainMatcher;
-
-/// 重导出紧急停止相关类型
-#[allow(unused_imports)]
-pub use estop::{EstopLevel, EstopManager, EstopState, ResumeSelector};
-
-/// 重导出 OTP 验证器
-#[allow(unused_imports)]
-pub use otp::OtpValidator;
 
 /// 重导出配对防护器
 #[allow(unused_imports)]
@@ -157,9 +122,6 @@ pub use leak_detector::{LeakDetector, LeakResult};
 /// 重导出提示防护相关类型（提示注入防御组件）
 #[allow(unused_imports)]
 pub use prompt_guard::{GuardAction, GuardResult, PromptGuard};
-
-/// 重导出语义防护器及其启动状态
-pub use semantic_guard::{GuardCorpusUpdateReport, SemanticGuard, SemanticGuardStartupStatus};
 
 // ============================================================================
 // 工具函数

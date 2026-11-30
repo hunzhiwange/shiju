@@ -118,7 +118,7 @@ enum Format {
 /// - 请求超时控制
 /// - 与全局安全策略联动
 pub struct WebFetchTool {
-    /// 安全策略引用，用于权限检查和速率限制
+    /// 安全策略引用，用于权限检查
     security: Arc<SecurityPolicy>,
 
     /// 内容提供方名称（fast_html2md/nanohtml2text/firecrawl/tavily）
@@ -156,7 +156,7 @@ impl WebFetchTool {
     ///
     /// # 参数
     ///
-    /// * `security` - 安全策略引用，用于权限和速率限制检查
+    /// * `security` - 安全策略引用，用于权限
     /// * `provider` - 提供方名称（fast_html2md/nanohtml2text/firecrawl/tavily）
     /// * `api_key` - API 密钥，支持逗号分隔的多密钥配置（用于轮询负载均衡）
     /// * `api_url` - 可选的自定义 API 端点 URL
@@ -977,7 +977,7 @@ impl Tool for WebFetchTool {
     /// # 执行流程
     ///
     /// 1. 解析和验证输入参数
-    /// 2. 检查安全策略（权限和速率限制）
+    /// 2. 检查安全策略（权限）
     /// 3. 规范化 URL（HTTP -> HTTPS）
     /// 4. 验证 URL（域名白名单/黑名单）
     /// 5. 根据提供方执行抓取
@@ -1015,15 +1015,6 @@ impl Tool for WebFetchTool {
                 success: false,
                 output: String::new(),
                 error: Some("Action blocked: autonomy is read-only".into()),
-            });
-        }
-
-        // 检查安全策略：速率限制
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Action blocked: rate limit exceeded".into()),
             });
         }
 

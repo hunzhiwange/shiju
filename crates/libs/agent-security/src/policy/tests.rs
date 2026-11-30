@@ -165,7 +165,7 @@ fn workspace_only_false_allows_non_forbidden_external_paths() {
 }
 
 #[test]
-fn tool_operation_enforces_read_only_and_rate_limit() {
+fn tool_operation_enforces_read_only() {
     let read_only =
         SecurityPolicy { autonomy: AutonomyLevel::ReadOnly, ..SecurityPolicy::default() };
     assert!(read_only.enforce_tool_operation(ToolOperation::Read, "inspect").is_ok());
@@ -174,17 +174,6 @@ fn tool_operation_enforces_read_only_and_rate_limit() {
             .enforce_tool_operation(ToolOperation::Act, "write")
             .unwrap_err()
             .contains("read-only")
-    );
-
-    let policy = SecurityPolicy { max_actions_per_hour: 1, ..SecurityPolicy::default() };
-    assert!(!policy.is_rate_limited());
-    assert!(policy.enforce_tool_operation(ToolOperation::Act, "first").is_ok());
-    assert!(policy.is_rate_limited());
-    assert!(
-        policy
-            .enforce_tool_operation(ToolOperation::Act, "second")
-            .unwrap_err()
-            .contains("Rate limit")
     );
 }
 
@@ -225,7 +214,6 @@ fn shell_redirect_policy_allow_preserves_command() {
 fn from_config_resolves_relative_allowed_roots_against_workspace() {
     let config = config_security::AutonomyConfig {
         allowed_roots: vec!["shared".into(), "/abs".into()],
-        max_actions_per_hour: 3,
         allow_unsafe_shell_patterns: true,
         ..config_security::AutonomyConfig::default()
     };
@@ -234,7 +222,6 @@ fn from_config_resolves_relative_allowed_roots_against_workspace() {
 
     assert!(policy.allowed_roots.contains(&PathBuf::from("/workspace/shared")));
     assert!(policy.allowed_roots.contains(&PathBuf::from("/abs")));
-    assert_eq!(policy.max_actions_per_hour, 3);
     assert!(policy.allow_unsafe_shell_patterns);
 }
 

@@ -312,31 +312,11 @@ async fn run_job_command_blocks_readonly_mode() {
     assert!(output.contains("read-only"));
 }
 
-/// 测试速率限制阻止命令执行
-///
-/// 验证每小时最大操作数限制：
-/// - 当 max_actions_per_hour 为 0 时，命令执行被阻止
-/// - 返回速率限制超出的错误信息
-#[tokio::test]
-async fn run_job_command_blocks_rate_limited() {
-    let tmp = TempDir::new().unwrap();
-    let mut config = test_config(&tmp).await;
-    config.autonomy.max_actions_per_hour = 0;
-    let job = test_job("echo should-not-run");
-    let security = SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir);
-
-    let (success, output) = run_job_command(&config, &security, &job).await;
-    assert!(!success);
-    assert!(output.contains("blocked by security policy"));
-    assert!(output.contains("rate limit exceeded"));
-}
-
 #[tokio::test]
 async fn full_access_agent_job_uses_trusted_runtime_config() {
     let tmp = TempDir::new().unwrap();
     let mut config = test_config(&tmp).await;
     config.autonomy.always_ask = vec!["shell".into()];
-    config.autonomy.non_cli_excluded_tools = vec!["shell".into()];
     let run_config = cron_full_access_config(&config);
 
     assert_eq!(run_config.autonomy.level, agent_security::AutonomyLevel::Full);
@@ -344,12 +324,10 @@ async fn full_access_agent_job_uses_trusted_runtime_config() {
     assert_eq!(run_config.autonomy.allowed_commands, vec!["*"]);
     assert_eq!(run_config.autonomy.allowed_roots, vec!["/"]);
     assert!(run_config.autonomy.forbidden_paths.is_empty());
-    assert_eq!(run_config.autonomy.max_actions_per_hour, u32::MAX);
     assert!(!run_config.autonomy.require_approval_for_medium_risk);
     assert!(!run_config.autonomy.block_high_risk_commands);
     assert_eq!(run_config.autonomy.auto_approve, vec!["*"]);
     assert!(run_config.autonomy.always_ask.is_empty());
-    assert!(run_config.autonomy.non_cli_excluded_tools.is_empty());
     assert!(run_config.autonomy.allow_unsafe_shell_patterns);
 }
 

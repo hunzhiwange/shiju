@@ -85,27 +85,6 @@ async fn wb_schedule_feedback_security_rejects_readonly_agent() {
     assert!(output.contains("read-only"));
 }
 
-/// 测试 Agent 任务在速率限制下被阻止
-///
-/// 验证速率限制同样适用于 Agent 任务：
-/// - max_actions_per_hour 为 0 时，Agent 任务被阻止
-/// - 返回速率限制错误
-#[tokio::test]
-async fn run_agent_job_blocks_rate_limited() {
-    let tmp = TempDir::new().unwrap();
-    let mut config = test_config(&tmp).await;
-    config.autonomy.max_actions_per_hour = 0;
-    let mut job = test_job("");
-    job.job_type = JobType::Agent;
-    job.prompt = Some("Say hello".into());
-    let security = SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir);
-
-    let (success, output) = run_agent_job(&config, &security, &job).await;
-    assert!(!success);
-    assert!(output.contains("blocked by security policy"));
-    assert!(output.contains("rate limit exceeded"));
-}
-
 /// 测试 process_due_jobs 在空闲时仍标记组件健康
 ///
 /// 验证调度器组件健康状态管理：

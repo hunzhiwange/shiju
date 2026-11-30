@@ -4,7 +4,7 @@
 
 use agent_config::runtime::Config;
 use agent_cron::{self as cron, JobType};
-use agent_security::{SecurityPolicy, policy::ActionTracker};
+use agent_security::SecurityPolicy;
 use async_trait::async_trait;
 use chrono::Utc;
 use serde_json::json;
@@ -23,12 +23,12 @@ pub type ExecuteJobNow = for<'a> fn(&'a Config, &'a cron::CronJob) -> JobExecuti
 /// Cron 任务手动执行工具
 ///
 /// 该工具允许通过工具调用接口强制立即运行指定的定时任务。
-/// 它会执行完整的安全检查、速率限制验证，并记录运行历史。
+/// 它会执行完整的安全检查并记录运行历史。
 ///
 /// # 功能特性
 ///
 /// - 强制立即执行指定的 cron 任务
-/// - 支持安全策略检查（只读模式、速率限制）
+/// - 支持安全策略检查（只读模式）
 /// - 对 Shell 类型任务进行命令执行验证
 /// - 自动记录运行历史和执行时长
 ///
@@ -40,7 +40,7 @@ pub type ExecuteJobNow = for<'a> fn(&'a Config, &'a cron::CronJob) -> JobExecuti
 pub struct CronRunTool {
     /// 应用配置，包含 cron 设置和存储路径
     config: Arc<Config>,
-    /// 安全策略，用于权限检查和速率限制
+    /// 安全策略，用于权限检查
     security: Arc<SecurityPolicy>,
     execute_job: ExecuteJobNow,
 }
@@ -51,7 +51,7 @@ impl CronRunTool {
     /// # 参数
     ///
     /// * `config` - 应用配置的原子引用，包含 cron 启用状态和存储配置
-    /// * `security` - 安全策略的原子引用，用于权限验证和速率限制
+    /// * `security` - 安全策略的原子引用，用于权限验证
     ///
     /// # 返回值
     ///
@@ -76,7 +76,6 @@ impl CronRunTool {
     fn authorized_job(
         &self,
         job_id: &str,
-        tracker: &ActionTracker,
         full_access_allowed: bool,
     ) -> Result<cron::CronJob, String> {
         if !self.config.cron.enabled {
@@ -85,19 +84,12 @@ impl CronRunTool {
         if !self.security.can_act() {
             return Err("Security policy: read-only mode, cannot perform 'cron_run'".into());
         }
-        let limit = self.security.max_actions_per_hour as usize;
-        if tracker.count() >= limit {
-            return Err("Rate limit exceeded: too many actions in the last hour".into());
-        }
         let job = cron::get_job(&self.config, job_id).map_err(|error| error.to_string())?;
         if job.full_access && !full_access_allowed {
             return Err("A scheduled task cannot exceed the session's access level".into());
         }
         if matches!(job.job_type, JobType::Shell) {
             self.security.validate_command_execution(&job.command, false)?;
-        }
-        if tracker.record() > limit {
-            return Err("Rate limit exceeded: action budget exhausted".into());
         }
         Ok(job)
     }
@@ -107,9 +99,8 @@ impl CronRunTool {
     pub fn prepare_background_run(
         self,
         job_id: &str,
-        tracker: &ActionTracker,
     ) -> Result<impl std::future::Future<Output = ()> + Send + 'static + use<>, String> {
-        let job = self.authorized_job(job_id, tracker, true)?;
+        let job = self.authorized_job(job_id, true)?;
         let (started_at, active) = self.start_run(&job)?;
         Ok(async move {
             let _active = active;
@@ -209,22 +200,19 @@ impl Tool for CronRunTool {
     /// 1. 检查 cron 功能是否启用
     /// 2. 验证并提取 job_id 参数
     /// 3. 检查安全策略（只读模式）
-    /// 4. 检查速率限制
-    /// 5. 获取任务配置
-    /// 6. 对 Shell 类型任务进行命令验证
-    /// 7. 记录操作并执行任务
-    /// 8. 记录运行历史和最后运行时间
-    /// 9. 返回执行结果
+    /// 4. 获取任务配置
+    /// 5. 对 Shell 类型任务进行命令验证
+    /// 6. 记录操作并执行任务
+    /// 7. 记录运行历史和最后运行时间
+    /// 8. 返回执行结果
     ///
     /// # 错误情况
     ///
     /// - cron 功能被禁用
     /// - 缺少或无效的 job_id 参数
     /// - 安全策略处于只读模式
-    /// - 超过速率限制
     /// - 任务不存在或配置错误
     /// - Shell 命令验证失败
-    /// - 操作预算耗尽
     /// - 任务执行失败
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         let Some(job_id) = args
@@ -248,7 +236,7 @@ impl Tool for CronRunTool {
         let full_access_allowed =
             self.security.autonomy == agent_security::AutonomyLevel::Full
                 && !self.security.workspace_only;
-        let job = match self.authorized_job(job_id, &self.security.tracker, full_access_allowed) {
+        let job = match self.authorized_job(job_id, full_access_allowed) {
             Ok(job) => job,
             Err(error) => {
                 return Ok(ToolResult { success: false, output: String::new(), error: Some(error) });

@@ -13,19 +13,9 @@ pub const SECURITY_TABS: &[SettingsTabDescriptor<SecuritySettingsTab>] = &[
     ),
     SettingsTabDescriptor::new(SecuritySettingsTab::Audit, "审计", &["audit", "审计日志", "签名"]),
     SettingsTabDescriptor::new(
-        SecuritySettingsTab::OtpAndEstop,
-        "OTP 与急停",
-        &["OTP", "紧急停止", "E-Stop", "一次性密码"],
-    ),
-    SettingsTabDescriptor::new(
         SecuritySettingsTab::Syscall,
         "系统调用",
         &["syscall", "异常检测", "基线系统调用"],
-    ),
-    SettingsTabDescriptor::new(
-        SecuritySettingsTab::Guard,
-        "防护",
-        &["Canary Token", "语义注入防护", "semantic guard"],
     ),
 ];
 

@@ -141,9 +141,6 @@ impl<H: crate::FileToolHost> FileWriteTool<H> {
         if !self.security.can_act() {
             anyhow::bail!("Action blocked: autonomy is read-only")
         }
-        if self.security.is_rate_limited() {
-            anyhow::bail!("Rate limit exceeded: too many actions in the last hour")
-        }
         if !self.security.is_path_allowed(&args.path) {
             anyhow::bail!("Path not allowed by security policy: {}", args.path)
         }
@@ -200,9 +197,6 @@ impl<H: crate::FileToolHost> FileWriteTool<H> {
 
         let changed = !existed || old_content != args.content;
         if changed {
-            if !self.security.record_action() {
-                anyhow::bail!("Rate limit exceeded: action budget exhausted")
-            }
             tokio::fs::write(&resolved_target, &args.content)
                 .await
                 .map_err(|error| anyhow::anyhow!("Failed to write file: {error}"))?;

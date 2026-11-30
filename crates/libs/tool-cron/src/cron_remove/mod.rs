@@ -5,7 +5,7 @@
 //! # 主要功能
 //!
 //! - 根据任务 ID 删除已存在的定时任务
-//! - 执行安全策略检查（只读模式、速率限制、操作配额）
+//! - 执行安全策略检查（只读模式）
 //! - 验证 cron 功能是否启用
 //!
 //! # 使用场景
@@ -16,8 +16,6 @@
 //!
 //! 删除操作属于变更性操作，会经过严格的安全策略验证：
 //! - 检查是否处于只读模式
-//! - 检查是否触发速率限制
-//! - 检查操作配额是否耗尽
 
 use tool_types::{Tool, ToolResult};
 use agent_config::runtime::Config;
@@ -35,7 +33,7 @@ use std::sync::Arc;
 /// # 字段
 ///
 /// - `config`: 应用配置的共享引用，用于检查 cron 功能是否启用
-/// - `security`: 安全策略的共享引用，用于执行权限和速率限制检查
+/// - `security`: 安全策略的共享引用，用于执行权限
 pub struct CronRemoveTool {
     config: Arc<Config>,
     security: Arc<SecurityPolicy>,
@@ -69,8 +67,6 @@ impl CronRemoveTool {
     ///
     /// 在执行删除操作前，依次检查以下安全约束：
     /// 1. 是否处于只读模式（不允许任何变更操作）
-    /// 2. 是否触发速率限制（小时内操作次数过多）
-    /// 3. 是否成功记录本次操作（配额是否耗尽）
     ///
     /// # 参数
     ///
@@ -87,15 +83,6 @@ impl CronRemoveTool {
                 success: false,
                 output: String::new(),
                 error: Some(format!("Security policy: read-only mode, cannot perform '{action}'")),
-            });
-        }
-
-        // 尝试记录本次操作，检查配额是否耗尽
-        if !self.security.record_action() {
-            return Some(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".to_string()),
             });
         }
 
@@ -177,7 +164,7 @@ impl Tool for CronRemoveTool {
     ///
     /// - cron 功能未启用
     /// - 缺少 `job_id` 参数或参数为空
-    /// - 安全策略检查失败（只读模式、速率限制、配额耗尽）
+    /// - 安全策略检查失败（只读模式）
     /// - 任务删除失败（任务不存在或存储错误）
     ///
     /// # 示例

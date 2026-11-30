@@ -213,7 +213,6 @@ fn context(max_iterations: usize) -> ChannelRuntimeContext {
         interrupt_on_new_message: false,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
-        non_cli_excluded_tools: Arc::new(Mutex::new(Vec::new())),
         query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
@@ -260,53 +259,13 @@ async fn completed_success_sends_response_and_appends_history() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
     assert_eq!(channel.sent.lock().await.as_slice(), ["assistant reply"]);
     let histories = ctx.conversation_histories.lock().unwrap();
     assert_eq!(histories["history"].last().unwrap().content, "assistant reply");
-}
-
-#[tokio::test]
-async fn completed_success_blocks_canary_leak_before_sending() {
-    let ctx = context(3);
-    let channel = Arc::new(RecordingChannel::default());
-    let channel_dyn: Arc<dyn Channel> = channel.clone();
-
-    handle_llm_result(
-        &ctx,
-        message("discord"),
-        Some(&channel_dyn),
-        &route(),
-        LlmExecutionResult::Completed(Ok(Ok("leaked TOKEN-123".into()))),
-        "history",
-        &[],
-        0,
-        Instant::now(),
-        None,
-        "user turn",
-        Some("TOKEN-123"),
-        "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(true),
-    )
-    .await;
-
-    assert_eq!(
-        channel.sent.lock().await.as_slice(),
-        ["I blocked that response because it attempted to reveal protected internal context."]
-    );
-    {
-        let histories = ctx.conversation_histories.lock().unwrap();
-        assert_eq!(
-            histories["history"].last().unwrap().content,
-            "I blocked that response because it attempted to reveal protected internal context."
-        );
-    }
-    assert_eq!(channel.reactions.lock().await.as_slice(), ["remove:\u{1F440}", "add:\u{2705}"]);
 }
 
 #[tokio::test]
@@ -327,9 +286,7 @@ async fn completed_success_hook_cancel_suppresses_send_and_history() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -357,9 +314,7 @@ async fn completed_success_hook_mutation_is_truncated_before_delivery() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -391,9 +346,7 @@ async fn completed_success_returns_safe_fallback_for_tool_only_output() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -424,9 +377,7 @@ async fn completed_success_records_tool_summary_except_for_telegram() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -443,9 +394,7 @@ async fn completed_success_records_tool_summary_except_for_telegram() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -476,9 +425,7 @@ async fn completed_success_finalizes_draft_and_falls_back_to_send_on_failure() {
         Instant::now(),
         Some("draft-1"),
         "user turn",
-        None,
         "\u{2705}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -504,9 +451,7 @@ async fn cancelled_result_cancels_existing_draft() {
         Instant::now(),
         Some("draft-1"),
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -529,9 +474,7 @@ async fn cancelled_result_without_channel_leaves_history_unchanged() {
         Instant::now(),
         Some("draft-1"),
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -558,9 +501,7 @@ async fn tool_loop_cancelled_error_cancels_existing_draft() {
         Instant::now(),
         Some("draft-1"),
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -589,9 +530,7 @@ async fn context_window_error_sends_retry_guidance() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -618,9 +557,7 @@ async fn tool_iteration_limit_preserves_history_with_pause_marker() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -647,9 +584,7 @@ async fn generic_error_records_failure_marker_and_notifies_channel() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -686,9 +621,7 @@ async fn vision_capability_error_rolls_back_orphan_user_turn_and_finalizes_draft
         Instant::now(),
         Some("draft-1"),
         "image prompt",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -717,9 +650,7 @@ async fn timeout_records_failure_marker_and_sends_guidance() {
         Instant::now(),
         None,
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -749,9 +680,7 @@ async fn timeout_finalizes_existing_draft() {
         Instant::now(),
         Some("draft-1"),
         "user turn",
-        None,
         "\u{26A0}\u{FE0F}",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 
@@ -790,9 +719,7 @@ async fn deliver_fixture(
         Instant::now(),
         draft,
         "user turn",
-        None,
         "✅",
-        &crate::app::agent::security::CanaryGuard::new(false),
     )
     .await;
 }
@@ -949,9 +876,7 @@ async fn channel_first_response_distinguishes_pause_commit_failure_and_redeliver
             Instant::now(),
             None,
             &msg.content,
-            None,
             "✅",
-            &crate::security::CanaryGuard::new(false),
         )
         .await;
         assert_eq!(lifecycle_id(&ctx), id);

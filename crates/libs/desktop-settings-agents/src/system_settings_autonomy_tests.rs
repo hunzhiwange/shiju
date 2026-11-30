@@ -7,9 +7,7 @@ use desktop_settings_security::app_init::state::{AutonomyListKind, AutonomySetti
 use iced::Element;
 use iced::advanced::widget::Tree;
 use iced::widget::{text, text_input};
-use config_security::{
-    AutonomyLevel, NonCliNaturalLanguageApprovalMode, ShellRedirectPolicy,
-};
+use config_security::{AutonomyLevel, ShellRedirectPolicy};
 
 // 自主运行权限在测试内显式设置，避免继承本地高权限配置。
 fn test_app() -> Fixture {
@@ -30,24 +28,6 @@ fn segment_button_builds_active_and_inactive_states() {
 fn field_row_builds_populated_and_empty_content() {
     keep_element(field_row("级别", "决定代理默认可执行的动作范围。", text("只读")));
     keep_element(field_row("", "", text_input("", "")));
-}
-
-#[test]
-fn text_row_builds_populated_and_empty_values() {
-    let i18n = I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
-    keep_element(text_row(
-        help, i18n,
-        &iced::Theme::Light,
-        "允许命令",
-        "Shell 白名单。",
-        "git, cargo",
-        "git\ncargo",
-        |_| Message::None,
-    ));
-
-    keep_element(text_row(help, i18n, &iced::Theme::Light, "", "", "", "", |_| {
-        Message::None
-    }));
 }
 
 #[test]
@@ -81,28 +61,21 @@ fn view_builds_each_autonomy_level() {
 #[test]
 fn autonomy_save_error_banner_follows_tabs() {
     let mut app = test_app();
-    assert_eq!(Tree::new(view(&inputs(&app)).as_widget()).children.len(), 4);
+    assert_eq!(Tree::new(view(&inputs(&app)).as_widget()).children.len(), 2);
 
     app.autonomy_settings.save_error = Some("autonomy save failed".to_string());
-    assert_eq!(Tree::new(view(&inputs(&app)).as_widget()).children.len(), 5);
+    assert_eq!(Tree::new(view(&inputs(&app)).as_widget()).children.len(), 3);
 }
 
 #[test]
-fn view_builds_each_redirect_and_natural_language_mode_combination() {
+fn view_builds_each_redirect_policy() {
     let mut app = test_app();
 
     for redirect_policy in
         [ShellRedirectPolicy::Block, ShellRedirectPolicy::Strip, ShellRedirectPolicy::Allow]
     {
-        for approval_mode in [
-            NonCliNaturalLanguageApprovalMode::Disabled,
-            NonCliNaturalLanguageApprovalMode::RequestConfirm,
-            NonCliNaturalLanguageApprovalMode::Direct,
-        ] {
-            app.autonomy_settings.shell_redirect_policy = redirect_policy;
-            app.autonomy_settings.non_cli_natural_language_approval_mode = approval_mode;
-            keep_element(view(&inputs(&app)));
-        }
+        app.autonomy_settings.shell_redirect_policy = redirect_policy;
+        keep_element(view(&inputs(&app)));
     }
 }
 
@@ -123,20 +96,9 @@ fn view_builds_each_boolean_policy_combination() {
 }
 
 #[test]
-fn view_builds_budget_input_boundaries() {
-    let mut app = test_app();
-
-    for (max_actions, max_cost) in [(1, 1), (1_000_000, 100_000_000)] {
-        app.autonomy_settings.max_actions_per_hour = max_actions;
-        app.autonomy_settings.max_cost_per_day_cents = max_cost;
-        keep_element(view(&inputs(&app)));
-    }
-}
-
-#[test]
 fn view_builds_empty_and_unicode_list_items() {
     let mut app = test_app();
-    for kind in [AutonomyListKind::AllowedCommands, AutonomyListKind::ForbiddenPaths, AutonomyListKind::ShellEnvPassthrough, AutonomyListKind::AutoApprove, AutonomyListKind::AlwaysAsk, AutonomyListKind::AllowedRoots, AutonomyListKind::NonCliExcludedTools] {
+    for kind in [AutonomyListKind::AllowedCommands, AutonomyListKind::ForbiddenPaths, AutonomyListKind::ShellEnvPassthrough, AutonomyListKind::AutoApprove, AutonomyListKind::AlwaysAsk, AutonomyListKind::AllowedRoots] {
         app.autonomy_settings.list_mut(kind).clear();
     }
     app.autonomy_settings.allowed_commands = vec!["cargo test".to_string()];
@@ -145,33 +107,20 @@ fn view_builds_empty_and_unicode_list_items() {
     app.autonomy_settings.active_tab = AutonomySettingsTab::ToolsAndPaths;
     keep_element(view(&inputs(&app)));
 
-    app.autonomy_settings.non_cli_excluded_tools = vec!["未知工具".to_string()];
-    app.autonomy_settings.active_tab = AutonomySettingsTab::NonCli;
-    keep_element(view(&inputs(&app)));
 }
 
 #[test]
-fn list_editor_renders_one_row_per_saved_item() {
-    let items = vec!["cargo".to_string(), "git status".to_string(), "未知工具".to_string()];
+fn list_editor_renders_one_tag_per_saved_item() {
+    let mut state = AutonomySettingsState::default();
+    state.allowed_commands = vec!["cargo".into(), "git status".into(), "未知工具".into()];
+    let i18n = I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
     let element = list_editor(
-        config_ui::DesktopLocale::SimplifiedChinese,
-        AutonomyListKind::AllowedCommands,
-        settings_field_label("允许命令").into(),
-        Some("说明"),
-        &items,
-        "",
-        None,
-        &[],
+        i18n, &state, AutonomyListKind::AllowedCommands,
+        settings_field_label("允许命令").into(), Some("说明"), &[],
     );
     let tree = Tree::new(element.as_widget());
-
-    assert_eq!(tree.children.len(), 3);
-    let saved_item_rows = &tree.children[2].children[0];
-    assert_eq!(saved_item_rows.children.len(), items.len());
-    let source = include_str!("system_settings_autonomy.rs");
-    assert!(source.contains("LIST_EDITOR_MAX_HEIGHT"));
-    assert!(source.contains("Scrollbar::new().width(4).scroller_width(4)"));
-    assert!(!source.contains("Font::MONOSPACE"));
+    let tags = &tree.children[2].children[0].children[0].children[0].children[0];
+    assert_eq!(tags.children.len(), state.allowed_commands.len());
 }
 
 #[test]
@@ -199,10 +148,8 @@ fn view_renders_only_selected_autonomy_tab() {
     let mut app = test_app();
 
     for (tab, panel_children) in [
-        (AutonomySettingsTab::Permissions, 11),
-        (AutonomySettingsTab::Budget, 3),
+        (AutonomySettingsTab::Permissions, 9),
         (AutonomySettingsTab::ToolsAndPaths, 11),
-        (AutonomySettingsTab::NonCli, 5),
     ] {
         app.autonomy_settings.active_tab = tab;
         let element = view(&inputs(&app));
@@ -212,7 +159,6 @@ fn view_renders_only_selected_autonomy_tab() {
         assert_eq!(tree.children[1].children.len(), panel_children);
     }
 }
-
 
 #[derive(Default)] struct Fixture { autonomy_settings: desktop_settings_security::app_init::state::AutonomySettingsState }
 fn inputs(app: &Fixture) -> super::super::autonomy_inputs::View<'_> { super::super::autonomy_inputs::View { autonomy_settings: &app.autonomy_settings, available_tools: &[], desktop_locale: config_ui::DesktopLocale::SimplifiedChinese, app_theme: &iced::Theme::Light, last_copied_code_hash: None, help_text: help } }

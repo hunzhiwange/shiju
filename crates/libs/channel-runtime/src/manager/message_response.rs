@@ -8,7 +8,6 @@
 //!
 //! # 主要功能
 //!
-//! - 响应内容的安全检查（金丝雀令牌防护）
 //! - 钩子系统的集成（消息发送前的拦截和修改）
 //! - 响应内容的净化处理
 //! - 会话历史的更新和管理
@@ -17,7 +16,6 @@
 //! # 与其他模块的关系
 //!
 //! 该模块是通道管理器（channel manager）的核心组成部分，与以下模块紧密协作：
-//! - `security::CanaryGuard` - 提供响应内容的安全检查
 //! - `hooks` - 提供消息生命周期钩子
 //! - `memory` - 管理会话历史记录
 
@@ -42,9 +40,7 @@ use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKi
 /// * `started_at` - 请求开始的时间点，用于计算响应延迟
 /// * `draft_message_id` - 草稿消息 ID（如果使用了草稿机制）
 /// * `user_turn_content` - 用户回合的原始内容
-/// * `turn_canary_token` - 当前回合的金丝雀令牌，用于检测信息泄露
 /// * `reaction_done_emoji` - 完成时显示的表情符号
-/// * `canary_guard` - 金丝雀防护实例，用于检查响应中是否包含敏感信息
 ///
 /// # 处理流程
 ///
@@ -53,7 +49,6 @@ use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKi
 ///    - 适用于因收到更新消息而取消旧请求的场景
 ///
 /// 2. **成功情况** (`LlmExecutionResult::Completed(Ok(Ok(response)))`)
-///    - 执行金丝雀令牌检查，防止内部上下文泄露
 ///    - 运行 `on_message_sending` 钩子，允许修改或拦截消息
 ///    - 净化响应内容（移除敏感的工具调用信息）
 ///    - 更新会话历史
@@ -85,15 +80,12 @@ use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKi
 ///     Instant::now(),
 ///     Some("draft_456"),
 ///     "用户的问题内容",
-///     Some("canary_token_xyz"),
 ///     "✅",
-///     &canary_guard,
 /// ).await;
 /// ```
 ///
 /// # 安全性
 ///
-/// - 金丝雀令牌检查确保响应中不包含敏感的内部上下文
 /// - 钩子系统可以拦截包含敏感信息的响应
 /// - 错误信息经过净化处理，避免泄露 API 密钥等敏感信息
 ///
@@ -117,9 +109,7 @@ pub async fn handle_llm_result(
     started_at: Instant,
     draft_message_id: Option<&str>,
     user_turn_content: &str,
-    turn_canary_token: Option<&str>,
     reaction_done_emoji: &str,
-    canary_guard: &agent_security::CanaryGuard,
 ) {
     match llm_result {
         // 情况 1：请求被取消（通常是因为收到了更新的消息）
@@ -153,29 +143,6 @@ pub async fn handle_llm_result(
         // 情况 2：请求成功完成并返回了响应
         LlmExecutionResult::Completed(Ok(Ok(response))) => {
             let mut outbound_response = response.text.clone();
-
-            // 金丝雀令牌检查：检测响应中是否包含敏感的内部上下文
-            let blocked =
-                canary_guard.response_contains_canary(&outbound_response, turn_canary_token);
-            if blocked {
-                runtime_trace::record_event(
-                    "channel_message_blocked_canary_guard",
-                    Some(msg.channel.as_str()),
-                    Some(route.provider.as_str()),
-                    Some(route.model.as_str()),
-                    None,
-                    Some(false),
-                    Some("blocked response containing per-turn canary token"),
-                    serde_json::json!({
-                        "sender": msg.sender,
-                        "message_id": msg.id,
-                    }),
-                );
-                // 替换响应为安全提示信息
-                outbound_response =
-                    "I blocked that response because it attempted to reveal protected internal context."
-                        .to_string();
-            }
 
             // 执行消息发送钩子，允许拦截或修改响应内容
             if let Some(hooks) = &ctx.hooks {
@@ -279,9 +246,7 @@ pub async fn handle_llm_result(
                 format!("{tool_summary}\n{delivered_response}")
             };
 
-            let committed_id = if ctx.message_snapshot.is_none()
-                || (response.completed && !blocked && has_reply)
-            {
+            let committed_id = if ctx.message_snapshot.is_none() || (response.completed && has_reply) {
                 match host.persist_turn(
                     ctx,
                     &msg,

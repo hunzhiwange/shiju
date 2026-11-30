@@ -379,13 +379,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SecurityAuditLogPathChanged(_)
         | SettingsMessage::SecurityAuditMaxSizeMbChanged(_)
         | SettingsMessage::SecurityAuditSignEventsToggled(_)
-        | SettingsMessage::SecurityOtpEnabledToggled(_)
-        | SettingsMessage::SecurityOtpMethodChanged(_)
-        | SettingsMessage::SecurityOtpTokenTtlSecsChanged(_)
-        | SettingsMessage::SecurityOtpCacheValidSecsChanged(_)
-        | SettingsMessage::SecurityEstopEnabledToggled(_)
-        | SettingsMessage::SecurityEstopStateFileChanged(_)
-        | SettingsMessage::SecurityEstopRequireOtpToResumeToggled(_)
         | SettingsMessage::SecuritySyscallAnomalyEnabledToggled(_)
         | SettingsMessage::SecuritySyscallAnomalyStrictModeToggled(_)
         | SettingsMessage::SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(_)
@@ -394,10 +387,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(_)
         | SettingsMessage::SecuritySyscallAnomalyAlertCooldownSecsChanged(_)
         | SettingsMessage::SecuritySyscallAnomalyLogPathChanged(_)
-        | SettingsMessage::SecurityCanaryTokensToggled(_)
-        | SettingsMessage::SecuritySemanticGuardToggled(_)
-        | SettingsMessage::SecuritySemanticGuardCollectionChanged(_)
-        | SettingsMessage::SecuritySemanticGuardThresholdChanged(_)
         | SettingsMessage::SecuritySave
         | SettingsMessage::SecurityHelpOpen
         | SettingsMessage::SecurityHelpClose ) => SettingsRoute::SecurityBashSecurityEnabledToggled(message),
@@ -406,17 +395,14 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::AutonomyWorkspaceOnlyToggled(_)
         | SettingsMessage::AutonomyListDraftChanged(_, _)
         | SettingsMessage::AutonomyListAdd(_)
+        | SettingsMessage::AutonomyListSuggestionsToggled(_)
+        | SettingsMessage::AutonomySuggestedItemAdded(_, _)
         | SettingsMessage::AutonomyListRemoveRequested(_, _)
         | SettingsMessage::AutonomyListRemoveConfirmed(_, _)
         | SettingsMessage::AutonomyListRemoveCanceled
-        | SettingsMessage::AutonomyMaxActionsPerHourChanged(_)
-        | SettingsMessage::AutonomyMaxCostPerDayCentsChanged(_)
         | SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(_)
         | SettingsMessage::AutonomyBlockHighRiskCommandsToggled(_)
         | SettingsMessage::AutonomyShellRedirectPolicyChanged(_)
-        | SettingsMessage::AutonomyNonCliApprovalApproversChanged(_)
-        | SettingsMessage::AutonomyNonCliNaturalLanguageApprovalModeChanged(_)
-        | SettingsMessage::AutonomyNonCliNaturalLanguageApprovalModeByChannelChanged(_)
         | SettingsMessage::AutonomySave
         | SettingsMessage::AutonomyHelpOpen
         | SettingsMessage::AutonomyHelpClose ) => SettingsRoute::AutonomyTabSelected(message),

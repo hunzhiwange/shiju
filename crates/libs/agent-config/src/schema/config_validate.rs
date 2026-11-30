@@ -9,7 +9,6 @@ use config_aggregate::Config;
 
 use super::channels::is_valid_env_var_name;
 use super::proxy::validate_proxy_config;
-use domain_matcher::domain_matcher::DomainMatcher;
 
 pub(crate) fn validate_builtin_mcp_servers_retained(
     current: &[serde_json::Value],
@@ -108,64 +107,12 @@ pub fn validate_config(config: &Config) -> Result<()> {
         }
     }
 
-    if config.autonomy.max_actions_per_hour == 0 {
-        anyhow::bail!("autonomy.max_actions_per_hour must be greater than 0");
-    }
     for (i, env_name) in config.autonomy.shell_env_passthrough.iter().enumerate() {
         if !is_valid_env_var_name(env_name) {
             anyhow::bail!(
                 "autonomy.shell_env_passthrough[{i}] is invalid ({env_name}); expected [A-Za-z_][A-Za-z0-9_]*"
             );
         }
-    }
-    let mut seen_non_cli_excluded = std::collections::HashSet::new();
-    for (i, tool_name) in config.autonomy.non_cli_excluded_tools.iter().enumerate() {
-        let normalized = tool_name.trim();
-        if normalized.is_empty() {
-            anyhow::bail!("autonomy.non_cli_excluded_tools[{i}] must not be empty");
-        }
-        if !normalized.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-            anyhow::bail!(
-                "autonomy.non_cli_excluded_tools[{i}] contains invalid characters: {normalized}"
-            );
-        }
-        if !seen_non_cli_excluded.insert(normalized.to_string()) {
-            anyhow::bail!("autonomy.non_cli_excluded_tools contains duplicate entry: {normalized}");
-        }
-    }
-
-    if config.security.otp.token_ttl_secs == 0 {
-        anyhow::bail!("security.otp.token_ttl_secs must be greater than 0");
-    }
-    if config.security.otp.cache_valid_secs == 0 {
-        anyhow::bail!("security.otp.cache_valid_secs must be greater than 0");
-    }
-    if config.security.otp.cache_valid_secs < config.security.otp.token_ttl_secs {
-        anyhow::bail!(
-            "security.otp.cache_valid_secs must be greater than or equal to security.otp.token_ttl_secs"
-        );
-    }
-    for (i, action) in config.security.otp.gated_actions.iter().enumerate() {
-        let normalized = action.trim();
-        if normalized.is_empty() {
-            anyhow::bail!("security.otp.gated_actions[{i}] must not be empty");
-        }
-        if !normalized.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-            anyhow::bail!(
-                "security.otp.gated_actions[{i}] contains invalid characters: {normalized}"
-            );
-        }
-    }
-    DomainMatcher::new(
-        &config.security.otp.gated_domains,
-        &config.security.otp.gated_domain_categories,
-    )
-    .with_context(
-        || "Invalid security.otp.gated_domains or security.otp.gated_domain_categories",
-    )?;
-    // 安全策略的域名匹配器必须能完整构建；解析失败时不能降级为“无域名限制”。
-    if config.security.estop.state_file.trim().is_empty() {
-        anyhow::bail!("security.estop.state_file must not be empty");
     }
     if config.security.syscall_anomaly.max_denied_events_per_minute == 0 {
         anyhow::bail!(
@@ -203,12 +150,6 @@ pub fn validate_config(config: &Config) -> Result<()> {
                 "security.syscall_anomaly.baseline_syscalls[{i}] contains invalid characters: {normalized}"
             );
         }
-    }
-    if config.security.semantic_guard_collection.trim().is_empty() {
-        anyhow::bail!("security.semantic_guard_collection must not be empty");
-    }
-    if !(0.0..=1.0).contains(&config.security.semantic_guard_threshold) {
-        anyhow::bail!("security.semantic_guard_threshold must be between 0.0 and 1.0");
     }
 
     if config.scheduler.max_concurrent == 0 {

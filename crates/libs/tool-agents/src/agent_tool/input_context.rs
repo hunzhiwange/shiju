@@ -35,7 +35,7 @@ fn image_id_str(id: &Self::ImageAssetId) -> &str { panic!("input/specification t
 fn ensure_ready(context: &ToolUseContext<Self>) -> anyhow::Result<()> { panic!("input/specification test reached context service: ensure_ready") }
 fn needs_approval(context: &ToolUseContext<Self>, id: &str) -> bool { panic!("input/specification test reached context service: needs_approval") }
 fn can_act(security: &Self::SecurityPolicy) -> bool { panic!("input/specification test reached context service: can_act") }
-fn is_rate_limited(security: &Self::SecurityPolicy) -> bool { panic!("input/specification test reached context service: is_rate_limited") }
+
 fn is_path_allowed(security: &Self::SecurityPolicy, path: &str) -> bool { panic!("input/specification test reached context service: is_path_allowed") }
 fn shell_security_decision(name: &str, input: Value, security: &Self::SecurityPolicy, command: &str, approved: bool) -> PermissionDecision { panic!("input/specification test reached context service: shell_security_decision") }
 async fn permission_hook<'a>(runner: &'a Self::HookRunner, name: &'a str, input: &'a Value) -> anyhow::Result<Option<bool>> {

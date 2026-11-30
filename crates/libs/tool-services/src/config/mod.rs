@@ -662,12 +662,6 @@ impl ConfigTool {
                     "Action blocked: autonomy is read-only",
                 ));
             }
-            if !self.security.record_action() {
-                return Ok(self.blocked_write_response(
-                    canonical_setting.as_str(),
-                    "Action blocked: rate limit exceeded",
-                ));
-            }
 
             let previous_value = read_setting_value(&current, spec)?;
             let normalized_value = match normalize_setting_value(spec, value) {

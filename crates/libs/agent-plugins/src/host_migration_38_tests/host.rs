@@ -36,7 +36,6 @@ impl ContextHost for Host {
     fn ensure_ready(context: &ToolUseContext<Self>) -> anyhow::Result<()> { Ok(()) }
     fn needs_approval(context: &ToolUseContext<Self>, id: &str) -> bool { false }
     fn can_act(security: &Self::SecurityPolicy) -> bool { security.can_act() }
-    fn is_rate_limited(security: &Self::SecurityPolicy) -> bool { security.is_rate_limited() }
     fn is_path_allowed(security: &Self::SecurityPolicy, path: &str) -> bool { security.is_path_allowed(path) }
     fn shell_security_decision(name: &str, input: Value, security: &Self::SecurityPolicy, command: &str, approved: bool) -> PermissionDecision { panic!("toolset test reached host: shell_security_decision") }
     async fn permission_hook<'a>(runner: &'a Self::HookRunner, name: &'a str, input: &'a Value) -> anyhow::Result<Option<bool>> {

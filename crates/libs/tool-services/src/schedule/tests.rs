@@ -4,7 +4,7 @@
 //!
 //! - **基本功能**：创建、查询、列表、取消计划任务
 //! - **别名支持**：`once`/`add`/`pause`/`resume` 等操作别名
-//! - **安全策略**：只读模式、速率限制、命令白名单、审批机制
+//! - **安全策略**：只读模式、命令白名单、审批机制
 //! - **配置禁用**：当 cron 功能被禁用时的行为
 //!
 //! ## 测试覆盖范围
@@ -15,7 +15,6 @@
 //! | CRUD 操作 | `list_empty`, `create_get_and_cancel_roundtrip` |
 //! | 操作别名 | `once_and_pause_resume_aliases_work` |
 //! | 只读模式 | `readonly_blocks_mutating_actions` |
-//! | 速率限制 | `rate_limit_blocks_create_action`, `rate_limit_blocks_cancel_and_keeps_job` |
 //! | 错误处理 | `unknown_action_returns_failure`, `mutating_actions_fail_when_cron_disabled` |
 //! | 命令安全 | `create_blocks_disallowed_command`, `medium_risk_create_requires_approval` |
 
@@ -221,104 +220,6 @@ async fn readonly_blocks_mutating_actions() {
     // 只读操作（list）仍应正常工作
     let list = tool.execute(json!({"action": "list"})).await.unwrap();
     assert!(list.success);
-}
-
-/// 验证速率限制阻止 create 操作
-///
-/// 当配置 `max_actions_per_hour` 为 0 时：
-/// - 任何 `create` 操作都会被速率限制阻止
-/// - 错误信息应包含 "Rate limit exceeded"
-/// - 任务不会被创建，列表保持为空
-#[tokio::test]
-async fn rate_limit_blocks_create_action() {
-    let tmp = TempDir::new().unwrap();
-    // 配置零速率限制（禁止所有操作）
-    let workspace_dir: PathBuf = tmp.path().join("workspace");
-    let config_path: PathBuf = tmp.path().join("vibewindow.json");
-    let config = Config {
-        workspace_dir,
-        config_path,
-        autonomy: config_security::AutonomyConfig {
-            level: AutonomyLevel::Full,
-            max_actions_per_hour: 0,
-            ..Default::default()
-        },
-        ..Config::default()
-    };
-    std::fs::create_dir_all(&config.workspace_dir).unwrap();
-    let security = Arc::new(SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir));
-    let tool = ScheduleTool::new(security, config);
-
-    // 尝试创建任务应被速率限制阻止
-    let blocked = tool
-        .execute(json!({
-            "action": "create",
-            "expression": "*/5 * * * *",
-            "command": "echo blocked-by-rate-limit"
-        }))
-        .await
-        .unwrap();
-    assert!(!blocked.success);
-    assert!(blocked.error.as_deref().unwrap_or_default().contains("Rate limit exceeded"));
-
-    // 验证任务未被创建
-    let list = tool.execute(json!({"action": "list"})).await.unwrap();
-    assert!(list.success);
-    assert!(list.output.contains("No scheduled jobs"));
-}
-
-/// 验证速率限制阻止 cancel 操作但保留任务
-///
-/// 场景：`max_actions_per_hour` 设置为 1
-/// 1. 第一次操作（create）成功，消耗配额
-/// 2. 第二次操作（cancel）因超出配额被阻止
-/// 3. 任务仍然存在，未被取消
-///
-/// # 验证点
-///
-/// - 速率限制阻止后续操作，但不会回滚已完成的操作
-/// - 错误信息清晰说明速率限制原因
-#[tokio::test]
-async fn rate_limit_blocks_cancel_and_keeps_job() {
-    let tmp = TempDir::new().unwrap();
-    // 配置每小时仅允许 1 次操作
-    let workspace_dir: PathBuf = tmp.path().join("workspace");
-    let config_path: PathBuf = tmp.path().join("vibewindow.json");
-    let config = Config {
-        workspace_dir,
-        config_path,
-        autonomy: config_security::AutonomyConfig {
-            level: AutonomyLevel::Full,
-            max_actions_per_hour: 1,
-            ..Default::default()
-        },
-        ..Config::default()
-    };
-    std::fs::create_dir_all(&config.workspace_dir).unwrap();
-    let security = Arc::new(SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir));
-    let tool = ScheduleTool::new(security, config);
-
-    // 第一次操作：成功创建任务（消耗配额）
-    let create = tool
-        .execute(json!({
-            "action": "create",
-            "expression": "*/5 * * * *",
-            "command": "echo keep-me"
-        }))
-        .await
-        .unwrap();
-    assert!(create.success);
-    let id = create.output.split_whitespace().nth(3).unwrap();
-
-    // 第二次操作：因超出配额被阻止
-    let cancel = tool.execute(json!({"action": "cancel", "id": id})).await.unwrap();
-    assert!(!cancel.success);
-    assert!(cancel.error.as_deref().unwrap_or_default().contains("Rate limit exceeded"));
-
-    // 验证任务仍然存在（未被取消）
-    let get = tool.execute(json!({"action": "get", "id": id})).await.unwrap();
-    assert!(get.success);
-    assert!(get.output.contains("echo keep-me"));
 }
 
 /// 验证未知操作返回失败

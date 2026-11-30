@@ -8,12 +8,12 @@
 //! - 支持多种搜索模式：auto（自动）、fast（快速）、deep（深度）
 //! - 支持实时抓取配置：fallback（回退）、preferred（优先）
 //! - 返回结构化的搜索结果，包含上下文文本内容
-//! - 内置安全策略检查，包括操作权限、速率限制和 URL 验证
+//! - 内置安全策略检查，包括操作权限和 URL 验证
 //!
 //! ## 架构设计
 //!
 //! - 实现 [`Tool`] trait，符合工具扩展点的标准契约
-//! - 通过安全策略 [`SecurityPolicy`] 进行访问控制和速率限制
+//! - 通过安全策略 [`SecurityPolicy`] 进行访问控制
 //! - 使用 URL 验证机制确保只访问允许的域名端点
 //! - 支持 WASM 和原生平台，在 WASM 上不设置超时（受平台限制）
 //!
@@ -121,7 +121,7 @@ struct Args {
 ///
 /// # 特性
 ///
-/// - **安全检查**: 执行前验证操作权限和速率限制
+/// - **安全检查**: 执行前验证操作权限
 /// - **URL 验证**: 确保只访问允许的域名端点
 /// - **参数校验**: 验证所有输入参数的合法性
 /// - **错误处理**: 返回详细的错误信息，不使用 panic
@@ -134,7 +134,7 @@ struct Args {
 /// let result = tool.execute(json!({"query": "hello world"})).await?;
 /// ```
 pub struct WebSearchTool {
-    /// 安全策略引用，用于权限检查和速率限制
+    /// 安全策略引用，用于权限检查
     security: Arc<SecurityPolicy>,
     /// 默认返回结果数量，从配置中提取并限制在 [1, 10] 范围内
     default_num_results: u32,
@@ -147,7 +147,7 @@ impl WebSearchTool {
     ///
     /// # 参数
     ///
-    /// * `security` - 安全策略引用，用于操作权限和速率限制检查
+    /// * `security` - 安全策略引用，用于操作权限
     /// * `_provider` - 提供商标识符（当前未使用，保留用于未来扩展）
     /// * `_api_key` - API 密钥（当前未使用，Exa AI 通过 MCP 端点认证）
     /// * `_api_url` - 自定义 API URL（当前未使用，使用固定的 EXA_MCP_URL）
@@ -521,7 +521,7 @@ impl Tool for WebSearchTool {
     ///
     /// 该方法实现完整的搜索流程，包括：
     /// 1. 参数解析和验证
-    /// 2. 安全策略检查（操作权限、速率限制）
+    /// 2. 安全策略检查（操作权限）
     /// 3. 端点 URL 验证
     /// 4. 构建并发送 MCP 请求
     /// 5. 解析 SSE 响应并提取结果
@@ -542,7 +542,6 @@ impl Tool for WebSearchTool {
     /// - 查询字符串为空
     /// - 参数值不在允许范围内
     /// - 安全策略阻止操作（只读模式）
-    /// - 速率限制触发
     /// - URL 验证失败
     /// - 网络请求超时或失败
     /// - 服务端返回错误状态码
@@ -603,24 +602,6 @@ impl Tool for WebSearchTool {
                 success: false,
                 output: String::new(),
                 error: Some("Action blocked: autonomy is read-only".into()),
-            });
-        }
-
-        // 检查速率限制
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-            });
-        }
-
-        // 记录操作并检查配额
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
             });
         }
 

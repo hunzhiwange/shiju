@@ -176,13 +176,8 @@ fn view_builds_default_disabled_firejail_and_threshold_states() {
     app.security_settings.sandbox_backend_input = "none".to_string();
     app.security_settings.resources_memory_monitoring = false;
     app.security_settings.audit_enabled = false;
-    app.security_settings.otp_enabled = true;
-    app.security_settings.estop_enabled = true;
     app.security_settings.syscall_anomaly_enabled = false;
     app.security_settings.syscall_anomaly_strict_mode = true;
-    app.security_settings.canary_tokens = false;
-    app.security_settings.semantic_guard = true;
-    app.security_settings.semantic_guard_threshold = 0.0;
     keep_element(view(&app.inputs()));
 
     app.security_settings.sandbox_enabled_input = "true".to_string();
@@ -198,16 +193,8 @@ fn view_builds_default_disabled_firejail_and_threshold_states() {
     app.security_settings.audit_log_path = "logs/security-audit.log".to_string();
     app.security_settings.audit_max_size_mb = 10_000;
     app.security_settings.audit_sign_events = true;
-    app.security_settings.otp_method_input = "cli-prompt".to_string();
-    app.security_settings.otp_token_ttl_secs = 600;
-    app.security_settings.otp_cache_valid_secs = 3600;
-    app.security_settings.otp_gated_actions = vec!["shell".to_string(), "file_write".to_string()];
-    app.security_settings.otp_gated_domains =
         vec!["example.com".to_string(), "api.internal".to_string()];
-    app.security_settings.otp_gated_domain_categories =
         vec!["payments".to_string(), "admin".to_string()];
-    app.security_settings.estop_state_file = "/tmp/vibewindow-estop.json".to_string();
-    app.security_settings.estop_require_otp_to_resume = false;
     app.security_settings.syscall_anomaly_alert_on_unknown_syscall = false;
     app.security_settings.syscall_anomaly_max_denied_events_per_minute = 10_000;
     app.security_settings.syscall_anomaly_max_total_events_per_minute = 100_000;
@@ -216,8 +203,6 @@ fn view_builds_default_disabled_firejail_and_threshold_states() {
     app.security_settings.syscall_anomaly_log_path = "logs/syscall-anomalies.log".to_string();
     app.security_settings.syscall_anomaly_baseline_syscalls =
         vec!["read".to_string(), "write".to_string(), "openat".to_string()];
-    app.security_settings.semantic_guard_collection = "security_vectors".to_string();
-    app.security_settings.semantic_guard_threshold = 1.0;
     keep_element(view(&app.inputs()));
 }
 
@@ -233,15 +218,12 @@ fn security_save_error_banner_follows_tabs() {
 #[test]
 fn view_builds_each_security_tab_and_unicode_list_items() {
     let mut app = test_app();
-    app.security_settings.otp_gated_domains = vec!["内部.example".to_string()];
 
     for tab in [
         SecuritySettingsTab::Bash,
         SecuritySettingsTab::SandboxAndResources,
         SecuritySettingsTab::Audit,
-        SecuritySettingsTab::OtpAndEstop,
         SecuritySettingsTab::Syscall,
-        SecuritySettingsTab::Guard,
     ] {
         app.security_settings.active_tab = tab;
         keep_element(view(&app.inputs()));
@@ -319,8 +301,6 @@ fn desktop_gettext_settings_visible_copy() {
         fixture.security_settings.sandbox_enabled_input = "true".into();
         fixture.security_settings.sandbox_backend_input = "firejail".into();
         fixture.security_settings.sandbox_firejail_args = vec!["--net=none".into()];
-        fixture.security_settings.otp_gated_actions = vec!["shell".into()];
-        fixture.security_settings.otp_gated_domains = vec!["内部.example".into()];
         assert_eq!(security_tab_label(locale, SecuritySettingsTab::Bash), heading);
         assert_eq!(sandbox_enabled_options(locale)[1].label, policy);
         assert_eq!(sandbox_enabled_options(locale)[1].value, "true");
@@ -328,8 +308,6 @@ fn desktop_gettext_settings_visible_copy() {
         keep_element(view(&fixture.inputs()));
         assert_eq!(fixture.security_settings.sandbox_backend_input, "firejail");
         assert_eq!(fixture.security_settings.sandbox_firejail_args, ["--net=none"]);
-        assert_eq!(fixture.security_settings.otp_gated_actions, ["shell"]);
-        assert_eq!(fixture.security_settings.otp_gated_domains, ["内部.example"]);
         let diagnostic = "HTTP 503 / 私有/%n/%s";
         let source = format!("电脑操控请求失败：{diagnostic}。请刷新后重试。");
         let message = desktop_i18n::settings::message(desktop_i18n::I18n::new(locale), &source);

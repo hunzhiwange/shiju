@@ -128,8 +128,8 @@ async fn load_config_from_json_root_propagates_deserialize_secret_and_validation
             "Failed to decrypt config.api_key",
         ),
         (
-            r#"{"default_temperature":0.7,"autonomy":{"max_actions_per_hour":0}}"#,
-            "autonomy.max_actions_per_hour must be greater than 0",
+            r#"{"default_temperature":0.7,"gateway":{"host":""}}"#,
+            "gateway.host must not be empty",
         ),
     ] {
         tokio::fs::write(&path, contents).await.unwrap();
@@ -229,8 +229,8 @@ async fn load_config_from_toml_path_propagates_deserialize_secret_and_validation
             "Failed to decrypt config.api_key",
         ),
         (
-            "default_temperature = 0.7\n[autonomy]\nmax_actions_per_hour = 0\n",
-            "autonomy.max_actions_per_hour must be greater than 0",
+            "default_temperature = 0.7\n[gateway]\nhost = \"\"\n",
+            "gateway.host must not be empty",
         ),
     ] {
         tokio::fs::write(&path, contents).await.unwrap();

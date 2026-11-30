@@ -84,38 +84,6 @@ pub(crate) fn normalize_security_sandbox_backend_for_enabled(raw: &str, sandbox_
     }
 }
 
-/// 规范化 OTP 认证方法输入
-///
-/// 将用户输入的一次性密码（OTP）认证方法转换为标准格式。支持以下方法：
-/// - `"totp"`：基于时间的一次性密码（默认）
-/// - `"pairing"`：设备配对认证
-/// - `"cli-prompt"`：命令行交互式提示
-///
-/// 任何无效输入都会被转换为 `"totp"`，确保有默认的认证机制。
-///
-/// # 参数
-///
-/// - `raw`：用户输入的原始字符串
-///
-/// # 返回值
-///
-/// 规范化后的字符串，表示 OTP 认证方法
-///
-/// # 示例
-///
-/// ```ignore
-/// assert_eq!(normalize_security_otp_method("  TOTP  "), "totp");
-/// assert_eq!(normalize_security_otp_method("Pairing"), "pairing");
-/// assert_eq!(normalize_security_otp_method("invalid"), "totp");
-/// ```
-pub(crate) fn normalize_security_otp_method(raw: &str) -> String {
-    let v = raw.trim().to_ascii_lowercase();
-    match v.as_str() {
-        "totp" | "pairing" | "cli-prompt" => v,
-        _ => "totp".to_string(),
-    }
-}
-
 fn save_security_settings(state: &mut SecuritySettingsState) -> bool {
     state.save_error = None;
     true
@@ -301,48 +269,6 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
             save_security_settings(state)
         }
 
-        // OTP 启用开关变更
-        Message::SecurityOtpEnabledToggled(v) => {
-            state.otp_enabled = v;
-            save_security_settings(state)
-        }
-
-        // OTP 认证方法变更
-        Message::SecurityOtpMethodChanged(v) => {
-            state.otp_method_input = normalize_security_otp_method(&v);
-            save_security_settings(state)
-        }
-
-        // OTP 令牌有效期变更（1 秒 - 10 分钟）
-        Message::SecurityOtpTokenTtlSecsChanged(v) => {
-            state.otp_token_ttl_secs = v.clamp(1, 600);
-            save_security_settings(state)
-        }
-
-        // OTP 缓存有效期变更（1 秒 - 24 小时）
-        Message::SecurityOtpCacheValidSecsChanged(v) => {
-            state.otp_cache_valid_secs = v.clamp(1, 86_400);
-            save_security_settings(state)
-        }
-
-        // 紧急停止启用开关变更
-        Message::SecurityEstopEnabledToggled(v) => {
-            state.estop_enabled = v;
-            save_security_settings(state)
-        }
-
-        // 紧急停止状态文件路径变更
-        Message::SecurityEstopStateFileChanged(v) => {
-            state.estop_state_file = v;
-            save_security_settings(state)
-        }
-
-        // 恢复时需要 OTP 验证开关变更
-        Message::SecurityEstopRequireOtpToResumeToggled(v) => {
-            state.estop_require_otp_to_resume = v;
-            save_security_settings(state)
-        }
-
         // 系统调用异常检测启用开关变更
         Message::SecuritySyscallAnomalyEnabledToggled(v) => {
             state.syscall_anomaly_enabled = v;
@@ -391,30 +317,6 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
             save_security_settings(state)
         }
 
-        // Canary tokens 开关变更
-        Message::SecurityCanaryTokensToggled(v) => {
-            state.canary_tokens = v;
-            save_security_settings(state)
-        }
-
-        // 语义防护开关变更
-        Message::SecuritySemanticGuardToggled(v) => {
-            state.semantic_guard = v;
-            save_security_settings(state)
-        }
-
-        // 语义防护集合名称变更
-        Message::SecuritySemanticGuardCollectionChanged(v) => {
-            state.semantic_guard_collection = v;
-            save_security_settings(state)
-        }
-
-        // 语义防护阈值变更（0.0 - 1.0）
-        Message::SecuritySemanticGuardThresholdChanged(v) => {
-            state.semantic_guard_threshold = v.clamp(0.0, 1.0);
-            save_security_settings(state)
-        }
-
         // 手动保存所有安全设置
         // 规范化所有输入并持久化配置
         Message::SecuritySave => {
@@ -425,8 +327,6 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
                     &state.sandbox_backend_input,
                     &state.sandbox_enabled_input,
                 );
-            state.otp_method_input =
-                normalize_security_otp_method(&state.otp_method_input);
             save_security_settings(state)
         }
 

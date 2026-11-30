@@ -71,9 +71,8 @@ fn context(
     workspace_dir: &Path,
     tool_names: &[&'static str],
     auto_approve: &[&str],
-    excluded_tools: &[&str],
 ) -> ChannelRuntimeContext {
-    context_with_runtime_config(workspace_dir, None, tool_names, auto_approve, excluded_tools)
+    context_with_runtime_config(workspace_dir, None, tool_names, auto_approve)
 }
 
 // 夹具同时提供内存态与配置路径，验证审批修改确实落盘。
@@ -82,7 +81,6 @@ fn context_with_runtime_config(
     vibewindow_dir: Option<PathBuf>,
     tool_names: &[&'static str],
     auto_approve: &[&str],
-    excluded_tools: &[&str],
 ) -> ChannelRuntimeContext {
     ChannelRuntimeContext {
         project_state: Default::default(),
@@ -115,9 +113,6 @@ fn context_with_runtime_config(
         interrupt_on_new_message: false,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        non_cli_excluded_tools: Arc::new(Mutex::new(
-            excluded_tools.iter().map(|tool| (*tool).to_string()).collect(),
-        )),
         query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&approval_config(auto_approve))),
@@ -170,7 +165,6 @@ fn available_tools_preview_sorts_and_limits_to_twelve_tools() {
         temp.path(),
         &["m", "a", "z", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"],
         &[],
-        &[],
     );
 
     assert_eq!(available_tools_preview(&ctx), "a, b, c, d, e, f, g, h, i, j, k, m");
@@ -179,7 +173,7 @@ fn available_tools_preview_sorts_and_limits_to_twelve_tools() {
 #[test]
 fn request_all_tools_once_creates_scoped_pending_request() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
 
     let response = handle_request_all_tools_once(&ctx, "sender", "telegram", "chat-1");
     let pending = ctx.approval_manager.list_non_cli_pending_requests(
@@ -197,7 +191,7 @@ fn request_all_tools_once_creates_scoped_pending_request() {
 #[test]
 fn request_tool_approval_handles_usage_unknown_already_approved_and_pending() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell", "already"], &["already"], &[]);
+    let ctx = context(temp.path(), &["shell", "already"], &["already"]);
 
     assert_eq!(
         handle_request_tool_approval(&ctx, "sender", "telegram", "chat-1", " ".to_string()),
@@ -222,7 +216,7 @@ fn request_tool_approval_handles_usage_unknown_already_approved_and_pending() {
 #[test]
 fn approve_pending_request_handles_usage_not_found_mismatch_and_success() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let request_id = create_pending(&ctx, "shell");
 
     assert_eq!(
@@ -256,7 +250,7 @@ fn approve_pending_request_handles_usage_not_found_mismatch_and_success() {
 #[test]
 fn approve_pending_request_reports_expired_request() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let request_id = create_pending(&ctx, "shell");
     expire_pending(&ctx, &request_id);
 
@@ -270,7 +264,7 @@ fn approve_pending_request_reports_expired_request() {
 #[tokio::test]
 async fn confirm_tool_approval_grants_all_tools_once_without_persistence() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let request_id = create_pending(&ctx, APPROVAL_ALL_TOOLS_ONCE_TOKEN);
 
     let response =
@@ -289,18 +283,18 @@ async fn confirm_tool_approval_grants_all_tools_once_without_persistence() {
 #[tokio::test]
 async fn confirm_tool_approval_grants_session_and_reports_excluded_tool() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &["shell"]);
-    let request_id = create_pending(&ctx, "shell");
+    let ctx = context(temp.path(), &["bash"], &[]);
+    let request_id = create_pending(&ctx, "bash");
 
     let response =
         handle_confirm_tool_approval(&ctx, "sender", "telegram", "chat-1", request_id.clone())
             .await;
 
-    assert!(response.contains("Approved supervised execution for `shell`"));
+    assert!(response.contains("Approved supervised execution for `bash`"));
     assert!(response.contains("No runtime config path was found"));
-    assert!(response.contains("currently listed in `autonomy.non_cli_excluded_tools`"));
-    assert!(ctx.approval_manager.is_non_cli_session_granted("shell"));
-    assert!(!ctx.approval_manager.needs_approval("shell"));
+    assert!(response.contains("is unavailable in this channel"));
+    assert!(ctx.approval_manager.is_non_cli_session_granted("bash"));
+    assert!(!ctx.approval_manager.needs_approval("bash"));
 }
 
 #[tokio::test]
@@ -312,7 +306,6 @@ async fn confirm_tool_approval_persists_config_when_runtime_path_exists() {
         temp.path(),
         Some(temp.path().to_path_buf()),
         &["shell"],
-        &[],
         &[],
     );
     let request_id = create_pending(&ctx, "shell");
@@ -338,7 +331,6 @@ async fn confirm_tool_approval_reports_persistence_error_after_in_memory_grant()
         Some(temp.path().to_path_buf()),
         &["shell"],
         &[],
-        &[],
     );
     let request_id = create_pending(&ctx, "shell");
 
@@ -353,7 +345,7 @@ async fn confirm_tool_approval_reports_persistence_error_after_in_memory_grant()
 #[tokio::test]
 async fn confirm_tool_approval_reports_usage_and_pending_errors() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let request_id = create_pending(&ctx, "shell");
 
     assert_eq!(
@@ -375,7 +367,7 @@ async fn confirm_tool_approval_reports_usage_and_pending_errors() {
 #[tokio::test]
 async fn confirm_tool_approval_reports_expired_request() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let request_id = create_pending(&ctx, "shell");
     expire_pending(&ctx, &request_id);
 
@@ -395,7 +387,7 @@ async fn confirm_tool_approval_reports_expired_request() {
 #[test]
 fn deny_tool_approval_records_no_resolution_and_reports_errors() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let request_id = create_pending(&ctx, "shell");
 
     assert_eq!(
@@ -423,7 +415,7 @@ fn deny_tool_approval_records_no_resolution_and_reports_errors() {
 #[test]
 fn deny_tool_approval_reports_expired_request() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let request_id = create_pending(&ctx, "shell");
     expire_pending(&ctx, &request_id);
 
@@ -437,7 +429,7 @@ fn deny_tool_approval_reports_expired_request() {
 #[test]
 fn list_pending_approvals_reports_empty_and_scoped_rows() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
 
     assert_eq!(
         handle_list_pending_approvals(&ctx, "sender", "telegram", "chat-1"),
@@ -455,7 +447,7 @@ fn list_pending_approvals_reports_empty_and_scoped_rows() {
 #[test]
 fn list_pending_approvals_reports_blank_reason_as_na() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     ctx.approval_manager.create_non_cli_pending_request(
         "shell",
         "sender",
@@ -475,7 +467,7 @@ fn list_pending_approvals_reports_blank_reason_as_na() {
 #[test]
 fn list_pending_approvals_reports_missing_reason_as_na_without_leaking_other_scope() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     let visible_request = ctx.approval_manager.create_non_cli_pending_request(
         "shell",
         "sender",
@@ -507,18 +499,18 @@ fn list_pending_approvals_reports_missing_reason_as_na_without_leaking_other_sco
 #[tokio::test]
 async fn approve_tool_handles_usage_unknown_grant_clear_pending_and_exclusion_note() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &["shell"]);
-    let request_id = create_pending(&ctx, "shell");
+    let ctx = context(temp.path(), &["bash"], &[]);
+    let request_id = create_pending(&ctx, "bash");
 
     assert_eq!(handle_approve_tool(&ctx, " ".to_string()).await, "Usage: `/approve <tool-name>`");
     assert!(handle_approve_tool(&ctx, "missing".to_string()).await.contains("Unknown tool"));
 
-    let response = handle_approve_tool(&ctx, " shell ".to_string()).await;
-    assert!(response.contains("Approved supervised execution for `shell`"));
+    let response = handle_approve_tool(&ctx, " bash ".to_string()).await;
+    assert!(response.contains("Approved supervised execution for `bash`"));
     assert!(response.contains("No runtime config path was found"));
     assert!(response.contains("Runtime pending requests cleared: 1"));
-    assert!(response.contains("currently listed in `autonomy.non_cli_excluded_tools`"));
-    assert!(ctx.approval_manager.is_non_cli_session_granted("shell"));
+    assert!(response.contains("is unavailable in this channel"));
+    assert!(ctx.approval_manager.is_non_cli_session_granted("bash"));
     assert!(!ctx.approval_manager.has_non_cli_pending_request(&request_id));
 }
 
@@ -532,14 +524,13 @@ async fn approve_tool_persists_config_and_reports_no_exclusion_note() {
         Some(temp.path().to_path_buf()),
         &["shell"],
         &[],
-        &[],
     );
 
     let response = handle_approve_tool(&ctx, "shell".to_string()).await;
 
     assert!(response.contains("Persisted to"));
     assert!(response.contains("Runtime pending requests cleared: 0"));
-    assert!(!response.contains("currently listed in `autonomy.non_cli_excluded_tools`"));
+    assert!(!response.contains("is unavailable in this channel"));
     let persisted = read_json_value(&config_path).await;
     let auto_approve = persisted["autonomy"]["auto_approve"].as_array().unwrap();
     let always_ask = persisted["autonomy"]["always_ask"].as_array().unwrap();
@@ -555,7 +546,6 @@ async fn approve_tool_reports_persistence_error_after_runtime_grant() {
         Some(temp.path().to_path_buf()),
         &["shell"],
         &[],
-        &[],
     );
 
     let response = handle_approve_tool(&ctx, "shell".to_string()).await;
@@ -568,7 +558,7 @@ async fn approve_tool_reports_persistence_error_after_runtime_grant() {
 #[tokio::test]
 async fn unapprove_tool_handles_usage_and_revokes_runtime_session_without_config_path() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &[], &[]);
+    let ctx = context(temp.path(), &["shell"], &[]);
     ctx.approval_manager.grant_non_cli_session("shell");
     ctx.approval_manager.apply_persistent_runtime_grant("shell");
     create_pending(&ctx, "shell");
@@ -594,7 +584,6 @@ async fn unapprove_tool_removes_persisted_config_and_runtime_state() {
         temp.path(),
         Some(temp.path().to_path_buf()),
         &["shell"],
-        &[],
         &[],
     );
     ctx.approval_manager.grant_non_cli_session("shell");
@@ -624,7 +613,6 @@ async fn unapprove_tool_reports_absent_persistent_entry_and_persistence_error() 
         Some(temp.path().to_path_buf()),
         &["shell"],
         &[],
-        &[],
     );
 
     let response = handle_unapprove_tool(&ctx, "shell".to_string()).await;
@@ -641,7 +629,7 @@ async fn unapprove_tool_reports_absent_persistent_entry_and_persistence_error() 
 #[tokio::test]
 async fn list_approvals_reports_runtime_state_without_config_path() {
     let temp = tempfile::tempdir().unwrap();
-    let ctx = context(temp.path(), &["shell"], &["file_read"], &["shell"]);
+    let ctx = context(temp.path(), &["shell"], &["file_read"]);
     create_pending(&ctx, "shell");
     ctx.approval_manager.grant_non_cli_allow_all_once();
 
@@ -650,7 +638,7 @@ async fn list_approvals_reports_runtime_state_without_config_path() {
     assert!(response.contains("Supervised non-CLI tool approvals:"));
     assert!(response.contains("Runtime auto_approve (effective): file_read"));
     assert!(response.contains("Runtime one-time all-tools bypass tokens: 1"));
-    assert!(response.contains("Runtime non_cli_excluded_tools: shell"));
+    assert!(response.contains("Unavailable channel tools: bash, file_write"));
     assert!(response.contains("Pending approvals"));
     assert!(response.contains("Persisted config approvals: unavailable"));
 }
@@ -662,7 +650,6 @@ async fn list_approvals_reports_config_read_error() {
         temp.path(),
         Some(temp.path().to_path_buf()),
         &["shell"],
-        &[],
         &[],
     );
 

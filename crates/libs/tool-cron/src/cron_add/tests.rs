@@ -3,7 +3,6 @@
 //! 本模块包含针对 `CronAddTool` 的全面测试用例，覆盖以下场景：
 //! - 基本的定时任务添加功能
 //! - 安全策略限制（命令白名单、只读模式）
-//! - 速率限制机制
 //! - 中等风险命令的审批流程
 //! - 输入参数验证（无效调度配置、缺失必填字段）
 //!
@@ -20,7 +19,6 @@
 //! 本模块重点测试了多个安全边界：
 //! - 命令执行白名单验证
 //! - 只读模式下禁止修改操作
-//! - 速率限制防止滥用
 //! - 中等风险操作需要显式批准
 
 use crate::*;
@@ -80,7 +78,6 @@ async fn test_config(tmp: &TempDir) -> Arc<Config> {
 /// 返回一个 `Arc<SecurityPolicy>`，用于：
 /// - 验证命令是否在允许列表中
 /// - 检查操作是否符合当前的自主级别
-/// - 强制执行速率限制和其他安全约束
 fn test_security(cfg: &Config) -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy::from_config(&cfg.autonomy, &cfg.workspace_dir))
 }
@@ -201,51 +198,6 @@ async fn blocks_mutation_in_read_only_mode() {
     assert!(!result.success);
     let error = result.error.unwrap_or_default();
     assert!(error.contains("read-only") || error.contains("not allowed"));
-}
-
-/// 测试速率限制阻止频繁的添加操作
-///
-/// 验证当设置速率限制为 0 时，系统应完全阻止添加定时任务的操作。
-/// 这是防止系统被滥用的关键机制。
-///
-/// # 场景设置
-///
-/// - 自主级别：Full（完全自主）
-/// - 每小时最大操作数：0（完全禁止）
-///
-/// # 验证点
-///
-/// - 执行结果标记为失败
-/// - 错误信息包含 "Rate limit exceeded"
-/// - 任务列表为空，确认任务未被添加
-#[tokio::test]
-async fn blocks_add_when_rate_limited() {
-    let tmp = TempDir::new().unwrap();
-
-    // 配置：完全自主但设置速率限制为 0
-    let mut config = Config {
-        workspace_dir: tmp.path().join("workspace"),
-        config_path: tmp.path().join("vibewindow.json"),
-        ..Config::default()
-    };
-    config.autonomy.level = AutonomyLevel::Full;
-    config.autonomy.max_actions_per_hour = 0;
-    std::fs::create_dir_all(&config.workspace_dir).unwrap();
-    let cfg = Arc::new(config);
-    let tool = CronAddTool::new(cfg.clone(), test_security(&cfg));
-
-    let result = tool
-        .execute(json!({
-            "schedule": { "kind": "cron", "expr": "*/5 * * * *" },
-            "job_type": "shell",
-            "command": "echo ok"
-        }))
-        .await
-        .unwrap();
-
-    assert!(!result.success);
-    assert!(result.error.unwrap_or_default().contains("Rate limit exceeded"));
-    assert!(list_jobs(&cfg).unwrap().is_empty());
 }
 
 /// 测试中等风险命令需要显式批准

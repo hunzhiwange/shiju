@@ -1,6 +1,6 @@
 //! 记忆删除工具测试。
 //!
-//! 这些测试覆盖成功删除、空缺键、只读自治模式和速率限制，确保删除记忆必须经过
+//! 这些测试覆盖成功删除、空缺键和只读自治模式，确保删除记忆必须经过
 //! 显式安全策略检查。
 
 use super::*;
@@ -69,17 +69,5 @@ async fn forget_blocked_in_readonly_mode() {
     let result = tool.execute(json!({"key": "temp"})).await.unwrap();
     assert!(!result.success);
     assert!(result.error.as_deref().unwrap_or("").contains("read-only mode"));
-    assert!(mem.get("temp").await.unwrap().is_some());
-}
-
-#[tokio::test]
-async fn forget_blocked_when_rate_limited() {
-    let (_tmp, mem) = test_mem();
-    mem.store("temp", "temporary", MemoryCategory::Conversation, None).await.unwrap();
-    let limited = Arc::new(SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() });
-    let tool = MemoryForgetTool::new(mem.clone(), limited);
-    let result = tool.execute(json!({"key": "temp"})).await.unwrap();
-    assert!(!result.success);
-    assert!(result.error.as_deref().unwrap_or("").contains("Rate limit exceeded"));
     assert!(mem.get("temp").await.unwrap().is_some());
 }

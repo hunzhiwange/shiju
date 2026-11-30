@@ -1,4 +1,4 @@
-// 本文件验证运行时命令解析、渠道能力约束与自然语言审批意图识别。
+// 本文件验证运行时命令解析和渠道能力约束。
 
 use super::*;
 
@@ -113,28 +113,6 @@ fn runtime_token_parser_rejects_free_text_and_unsafe_chars() {
     assert!(!is_runtime_token(""));
     assert!(!is_runtime_token("   "));
     assert!(!is_runtime_token("工具"));
-    assert_eq!(
-        extract_runtime_tail_token("approve tool:name-1", &["approve "]),
-        Some("tool:name-1".to_string())
-    );
-    assert_eq!(extract_runtime_tail_token("approve tool name", &["approve "]), None);
-    assert_eq!(extract_runtime_tail_token("deny apr-1", &["approve "]), None);
-}
-
-#[test]
-fn contains_any_fragment_reports_presence_and_absence() {
-    assert!(contains_any_fragment("approve all tools once", &["all tools", "全部工具"]));
-    assert!(!contains_any_fragment("approve shell", &["all tools", "全部工具"]));
-}
-
-#[test]
-fn natural_language_approval_intents_are_narrow() {
-    assert!(is_natural_language_all_tools_once_intent("approve all tools once"));
-    assert!(is_natural_language_all_tools_once_intent("allow all commands one time"));
-    assert!(is_natural_language_all_tools_once_intent("请允许所有工具这次执行"));
-    assert!(!is_natural_language_all_tools_once_intent("approve tool_x"));
-    assert!(!is_natural_language_all_tools_once_intent(""));
-    assert!(!is_natural_language_all_tools_once_intent("allow all tools"));
 }
 
 #[test]
@@ -144,75 +122,6 @@ fn approval_target_label_humanizes_all_tools_token() {
         "all tools/commands (one-time bypass token)"
     );
     assert_eq!(approval_target_label("shell"), "shell");
-}
-
-#[test]
-fn parse_natural_language_runtime_command_handles_list_and_all_tools_intents() {
-    assert_eq!(parse_natural_language_runtime_command(""), None);
-    assert_eq!(
-        parse_natural_language_runtime_command("pending approvals"),
-        Some(ChannelRuntimeCommand::ListPendingApprovals)
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("show pending approvals"),
-        Some(ChannelRuntimeCommand::ListPendingApprovals)
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("查看授权"),
-        Some(ChannelRuntimeCommand::ListApprovals)
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("list approvals"),
-        Some(ChannelRuntimeCommand::ListApprovals)
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("approve all once"),
-        Some(ChannelRuntimeCommand::RequestAllToolsOnce)
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("请授权所有命令一次"),
-        Some(ChannelRuntimeCommand::RequestAllToolsOnce)
-    );
-}
-
-#[test]
-fn parse_natural_language_runtime_command_accepts_only_single_safe_tail_token() {
-    assert_eq!(
-        parse_natural_language_runtime_command("confirm apr-123"),
-        Some(ChannelRuntimeCommand::ConfirmToolApproval("apr-123".to_string()))
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("确认授权 apr-456"),
-        Some(ChannelRuntimeCommand::ConfirmToolApproval("apr-456".to_string()))
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("revoke tool shell.exec"),
-        Some(ChannelRuntimeCommand::UnapproveTool("shell.exec".to_string()))
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("取消授权 shell"),
-        Some(ChannelRuntimeCommand::UnapproveTool("shell".to_string()))
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("approve tool file_read"),
-        Some(ChannelRuntimeCommand::RequestToolApproval("file_read".to_string()))
-    );
-    assert_eq!(
-        parse_natural_language_runtime_command("请放开 browser.open"),
-        Some(ChannelRuntimeCommand::RequestToolApproval("browser.open".to_string()))
-    );
-    assert_eq!(parse_natural_language_runtime_command("approve tool with spaces"), None);
-    assert_eq!(parse_natural_language_runtime_command("confirm apr/123"), None);
-    assert_eq!(parse_natural_language_runtime_command("please approve shell"), None);
-}
-
-#[test]
-fn parse_runtime_command_delegates_plain_text_to_natural_language_parser() {
-    assert_eq!(
-        parse_runtime_command("telegram", " approve tool shell "),
-        Some(ChannelRuntimeCommand::RequestToolApproval("shell".to_string()))
-    );
-    assert_eq!(parse_runtime_command("telegram", "ordinary chat"), None);
 }
 
 #[test]

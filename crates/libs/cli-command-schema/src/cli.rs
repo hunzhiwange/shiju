@@ -51,26 +51,6 @@ pub enum CompletionShell {
     Elvish,
 }
 
-/// 紧急停止（Estop）级别参数枚举
-///
-/// 定义了不同级别的紧急停止操作，用于在异常情况下快速限制或终止代理行为。
-/// 级别从宽到严依次为：工具冻结 -> 域名阻止 -> 网络终止 -> 全部终止。
-#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
-pub enum EstopLevelArg {
-    /// 终止所有操作 - 最高级别的紧急停止
-    #[value(name = "kill-all")]
-    KillAll,
-    /// 终止所有网络连接 - 阻止代理进行任何网络通信
-    #[value(name = "network-kill")]
-    NetworkKill,
-    /// 域名阻止 - 阻止对指定域名的访问
-    #[value(name = "domain-block")]
-    DomainBlock,
-    /// 工具冻结 - 禁用指定的工具，保持其他功能正常
-    #[value(name = "tool-freeze")]
-    ToolFreeze,
-}
-
 /// VibeWindow CLI 主入口结构体
 ///
 /// 定义了命令行工具的顶层参数和子命令结构。
@@ -152,7 +132,7 @@ pub enum Commands {
     /// shiju agent -m "总结今日日志"             # 单条消息模式
     /// shiju agent -p anthropic --model claude-sonnet-4-20250514
     /// shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
-    /// shiju agent --autonomy-level full --max-actions-per-hour 100
+    /// shiju agent --autonomy-level full
     /// shiju agent -m "快速任务" --memory-backend none
     /// ```
     #[command(long_about = "\
@@ -166,7 +146,7 @@ Examples:
   shiju agent -m \"Summarize today's logs\"  # single message
   shiju agent -p anthropic --model claude-sonnet-4-20250514
   shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
-  shiju agent --autonomy-level full --max-actions-per-hour 100
+  shiju agent --autonomy-level full
   shiju agent -m \"quick task\" --memory-backend none")]
     Agent {
         /// 单条消息模式（不进入交互模式）
@@ -192,10 +172,6 @@ Examples:
         /// 自主级别（read_only, supervised, full）
         #[arg(long, value_parser = clap::value_parser!(security::AutonomyLevel))]
         autonomy_level: Option<security::AutonomyLevel>,
-
-        /// 每小时最大 shell/工具操作次数限制
-        #[arg(long)]
-        max_actions_per_hour: Option<u32>,
 
         /// 每条消息最大工具调用迭代次数
         #[arg(long)]
@@ -344,69 +320,6 @@ Examples:
         force: bool,
     },
     */
-    /// 触发、检查和恢复紧急停止状态
-    ///
-    /// 紧急停止（Estop）用于在异常情况下快速限制或终止代理行为。
-    /// 支持多种级别的停止操作，以及后续的恢复操作。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju estop                                    # 触发默认紧急停止
-    /// shiju estop --level network-kill              # 终止所有网络连接
-    /// shiju estop --level domain-block --domain "*.chase.com"  # 阻止特定域名
-    /// shiju estop --level tool-freeze --tool shell --tool browser  # 冻结特定工具
-    /// shiju estop status                            # 查看当前状态
-    /// shiju estop resume --network                  # 恢复网络
-    /// shiju estop resume --domain "*.chase.com"     # 恢复特定域名访问
-    /// shiju estop resume --tool shell               # 恢复特定工具
-    /// ```
-    Estop {
-        /// 紧急停止子命令
-        #[command(subcommand)]
-        estop_command: Option<EstopSubcommands>,
-
-        /// 从 `shiju estop` 触发紧急停止时使用的级别
-        #[arg(long, value_enum)]
-        level: Option<EstopLevelArg>,
-
-        /// 用于 `domain-block` 级别的域名模式（可重复指定）
-        #[arg(long = "domain")]
-        domains: Vec<String>,
-
-        /// 用于 `tool-freeze` 级别的工具名称（可重复指定）
-        #[arg(long = "tool")]
-        tools: Vec<String>,
-    },
-
-    /// 管理安全维护任务
-    ///
-    /// 此命令组用于维护运行时使用的安全相关数据存储。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju security update-guard-corpus
-    /// shiju security update-guard-corpus --source builtin
-    /// shiju security update-guard-corpus --source ./datassetsa/security/attack-corpus-v1.jsonl
-    /// shiju security update-guard-corpus --source https://example.com/guard-corpus.jsonl --checksum <sha256>
-    /// ```
-    #[command(long_about = "\
-Manage security maintenance tasks.
-
-Commands in this group maintain security-related data stores used at runtime.
-
-Examples:
-  shiju security update-guard-corpus
-  shiju security update-guard-corpus --source builtin
-  shiju security update-guard-corpus --source ./assets/security/attack-corpus-v1.jsonl
-  shiju security update-guard-corpus --source https://example.com/guard-corpus.jsonl --checksum <sha256>")]
-    Security {
-        /// 安全子命令
-        #[command(subcommand)]
-        security_command: SecurityCommands,
-    },
-
     /// 配置和管理计划任务
     ///
     /// 使用 cron 表达式、RFC 3339 时间戳、持续时间或固定间隔来调度
@@ -721,42 +634,6 @@ pub enum TaskCommands {
     },
 }
 
-
-/// 紧急停止子命令
-#[derive(Subcommand, Debug)]
-pub enum EstopSubcommands {
-    /// 打印当前紧急停止状态
-    Status,
-    /// 从已触发的紧急停止级别恢复
-    Resume {
-        /// 仅恢复网络终止
-        #[arg(long)]
-        network: bool,
-        /// 恢复一个或多个被阻止的域名模式
-        #[arg(long = "domain")]
-        domains: Vec<String>,
-        /// 恢复一个或多个被冻结的工具
-        #[arg(long = "tool")]
-        tools: Vec<String>,
-        /// OTP 验证码。如省略且需要 OTP，将显示提示
-        #[arg(long)]
-        otp: Option<String>,
-    },
-}
-
-/// 安全管理子命令
-#[derive(Subcommand, Debug)]
-pub enum SecurityCommands {
-    /// 将语义提示注入语料库记录更新到配置的向量集合中
-    UpdateGuardCorpus {
-        /// 语料库来源：`builtin`（内置）、文件系统路径或 HTTP(S) URL
-        #[arg(long)]
-        source: Option<String>,
-        /// 源载荷验证的预期 SHA-256 校验和（十六进制格式）
-        #[arg(long)]
-        checksum: Option<String>,
-    },
-}
 
 /// 诊断子命令
 #[derive(Subcommand, Debug)]

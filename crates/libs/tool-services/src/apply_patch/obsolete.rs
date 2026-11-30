@@ -16,7 +16,6 @@ mod obsolete_apply_patch_impl {
     //! 所有操作都受安全策略约束：
     //! - 路径访问控制：仅允许操作安全策略许可的路径
     //! - 符号链接保护：拒绝通过符号链接进行操作以防止逃逸
-    //! - 操作频率限制：防止过多的自动化操作
     //! - 只读模式支持：可在只读模式下预览变更而不实际执行
     //!
     //! # 补丁格式
@@ -527,7 +526,7 @@ mod obsolete_apply_patch_impl {
         /// 1. 解析并验证输入参数
         /// 2. 解析补丁文本，提取所有操作块
         /// 3. 对每个操作块进行安全验证并收集变更
-        /// 4. 检查操作权限（只读模式、频率限制）
+        /// 4. 检查操作权限（只读模式）
         /// 5. 原子性地执行所有文件变更
         /// 6. 生成并返回结果摘要
         ///
@@ -539,7 +538,6 @@ mod obsolete_apply_patch_impl {
         /// - 补丁文本格式错误
         /// - 路径不在安全策略允许范围内
         /// - 文件系统操作失败
-        /// - 频率限制
         async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
             // 解析输入参数
             let parsed_args: Args = serde_json::from_value(crate::plugins::patch_input(args))
@@ -811,24 +809,6 @@ mod obsolete_apply_patch_impl {
                     success: false,
                     output: String::new(),
                     error: Some("Action blocked: autonomy is read-only".into()),
-                });
-            }
-
-            // 检查小时级频率限制
-            if self.security.is_rate_limited() {
-                return Ok(ToolResult {
-                    success: false,
-                    output: String::new(),
-                    error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-                });
-            }
-
-            // 记录本次操作并检查操作预算
-            if !self.security.record_action() {
-                return Ok(ToolResult {
-                    success: false,
-                    output: String::new(),
-                    error: Some("Rate limit exceeded: action budget exhausted".into()),
                 });
             }
 

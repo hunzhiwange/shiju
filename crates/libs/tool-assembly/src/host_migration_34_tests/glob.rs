@@ -6,7 +6,6 @@
 //! - 相对路径参数处理
 //! - 未找到文件的返回消息
 //! - 路径安全边界验证（拒绝访问工作区外的路径）
-//! - 速率限制功能
 //!
 //! 所有测试均使用临时目录进行隔离，确保测试之间互不干扰。
 
@@ -39,28 +38,6 @@ mod tests {
         Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
             workspace_dir: workspace,
-            ..SecurityPolicy::default()
-        })
-    }
-
-    /// 创建带有速率限制的测试安全策略
-    ///
-    /// # 参数
-    ///
-    /// - `workspace`: 工作区目录路径
-    /// - `max_actions_per_hour`: 每小时允许的最大操作次数，设为 0 可触发速率限制
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个 `Arc<SecurityPolicy>`，除基本配置外还包含自定义的速率限制设置。
-    fn test_security_with_limit(
-        workspace: PathBuf,
-        max_actions_per_hour: u32,
-    ) -> Arc<SecurityPolicy> {
-        Arc::new(SecurityPolicy {
-            autonomy: AutonomyLevel::Supervised,
-            workspace_dir: workspace,
-            max_actions_per_hour,
             ..SecurityPolicy::default()
         })
     }
@@ -216,26 +193,4 @@ mod tests {
         assert!(result.error.as_ref().unwrap().contains("Path not allowed"));
     }
 
-    /// 测试速率限制功能
-    ///
-    /// 场景：
-    /// 1. 创建临时目录
-    /// 2. 创建安全策略，将 `max_actions_per_hour` 设为 0（立即触发限制）
-    /// 3. 执行 glob 操作
-    ///
-    /// 验证内容：
-    /// - 操作应失败（`success` 为 `false`）
-    /// - 错误消息应包含 `"Rate limit"`，表示触发了速率限制
-    ///
-    /// 设计意义：
-    /// 速率限制可防止工具被滥用导致资源耗尽。
-    #[tokio::test]
-    async fn glob_rate_limited() {
-        let dir = TempDir::new().unwrap();
-        let tool = GlobTool::new(test_security_with_limit(dir.path().to_path_buf(), 0));
-        let result = tool.execute(json!({ "pattern": "*" })).await.unwrap();
-
-        assert!(!result.success);
-        assert!(result.error.as_ref().unwrap().contains("Rate limit"));
-    }
 }

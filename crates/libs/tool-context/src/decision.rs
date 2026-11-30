@@ -378,11 +378,6 @@ pub fn security_decision<H: ContextHost>(
         .with_updated_input(input);
     }
 
-    if !read_only && H::is_rate_limited(security) {
-        return PermissionDecision::deny("Rate limit exceeded: action budget exhausted")
-            .with_updated_input(input);
-    }
-
     if let Some(path) = blocked_path::<H>(&input, security) {
         return PermissionDecision::deny(format!("Path not allowed by security policy: {path}"))
             .with_updated_input(input);

@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use crate::app::message;
-use config_security::{AutonomyLevel, ShellRedirectPolicy, NonCliNaturalLanguageApprovalMode};
+use config_security::{AutonomyLevel, ShellRedirectPolicy};
 use super::*;
 use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 use iced::advanced::{
@@ -136,7 +136,6 @@ fn fixture() -> App {
     app.security_settings.sandbox_enabled_input = "true".into();
     app.security_settings.sandbox_backend_input = "firejail".into();
     app.security_settings.bash.enabled = false;
-    app.security_settings.otp_gated_domains = vec!["fixture.example".into()];
     app.security_settings.audit_log_path =
         "/workspace/虚构/測試/long-fixture-directory/audit.log".into();
     app
@@ -316,14 +315,6 @@ fn settings_help_gap_11_permissions_explanations() {
             ShellRedirectPolicy::Strip
         ))
     ));
-    assert!(matches!(
-        map(Local::AutonomyNonCliNaturalLanguageApprovalModeChanged(
-            NonCliNaturalLanguageApprovalMode::RequestConfirm
-        )),
-        Message::Settings(SettingsMessage::AutonomyNonCliNaturalLanguageApprovalModeChanged(
-            NonCliNaturalLanguageApprovalMode::RequestConfirm
-        ))
-    ));
     assert!(
         matches!(map(Local::CopyCode("fixture help".into())), Message::CopyCode(value) if value == "fixture help")
     );
@@ -344,14 +335,6 @@ fn settings_help_gap_11_list_editor_explanations() {
             0
         ))
     ));
-}
-
-#[test]
-fn settings_help_gap_11_channel_formats() {
-    assert!(
-        matches!(map(Local::AutonomyNonCliNaturalLanguageApprovalModeByChannelChanged("fixture-channel:disable".into())),
-        Message::Settings(message::SettingsMessage::AutonomyNonCliNaturalLanguageApprovalModeByChannelChanged(value)) if value == "fixture-channel:disable")
-    );
 }
 
 fn key(name: iced::keyboard::key::Named) -> Event {

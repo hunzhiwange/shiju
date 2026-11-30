@@ -36,9 +36,7 @@ fn desktop_i18n_settings_runtime_views_and_search_follow_locale() {
             SecuritySettingsTab::Bash,
             SecuritySettingsTab::SandboxAndResources,
             SecuritySettingsTab::Audit,
-            SecuritySettingsTab::OtpAndEstop,
             SecuritySettingsTab::Syscall,
-            SecuritySettingsTab::Guard,
         ] {
             app.security_settings.active_tab = tab;
             let element = security::view(&app);

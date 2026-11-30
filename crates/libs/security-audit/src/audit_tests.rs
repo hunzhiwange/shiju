@@ -37,7 +37,6 @@ fn audit_event_defaults_include_safe_security_context() {
     assert!(event.action.is_none());
     assert!(event.result.is_none());
     assert!(!event.security.policy_violation);
-    assert_eq!(event.security.rate_limit_remaining, None);
     assert_eq!(event.security.sandbox_backend, None);
 }
 

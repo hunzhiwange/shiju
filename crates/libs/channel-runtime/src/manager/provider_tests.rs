@@ -85,7 +85,6 @@ fn context(default_provider: &str) -> ChannelRuntimeContext {
         interrupt_on_new_message: false,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        non_cli_excluded_tools: Arc::new(Mutex::new(Vec::new())),
         query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),

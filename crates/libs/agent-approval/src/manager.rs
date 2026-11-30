@@ -1,5 +1,4 @@
 use super::{ApprovalLogEntry, ApprovalResponse, PendingNonCliApprovalRequest};
-use config_security::NonCliNaturalLanguageApprovalMode;
 use config_security::AutonomyLevel;
 use parking_lot::{Mutex, RwLock};
 use std::collections::{HashMap, HashSet};
@@ -44,13 +43,6 @@ pub struct ApprovalManager {
     ///
     /// 当此值大于 0 时，非 CLI 通道可以跳过一轮完整的工具循环提示。
     pub(super) non_cli_allow_all_once_remaining: Mutex<u32>,
-    /// 允许管理非 CLI 审批的发送者白名单（可选）
-    pub(super) non_cli_approval_approvers: RwLock<HashSet<String>>,
-    /// 非 CLI 审批管理命令的默认自然语言处理模式
-    pub(super) non_cli_natural_language_approval_mode: RwLock<NonCliNaturalLanguageApprovalMode>,
-    /// 按通道覆盖的自然语言审批模式（可选）
-    pub(super) non_cli_natural_language_approval_mode_by_channel:
-        RwLock<HashMap<String, NonCliNaturalLanguageApprovalMode>>,
     /// 待处理的非 CLI 审批请求队列
     pub(super) pending_non_cli_requests: Mutex<HashMap<String, PendingNonCliApprovalRequest>>,
     /// 已解析的非 CLI 请求决策快照

@@ -95,27 +95,6 @@ fn tool_injection_detects_alternate_json_markers() {
 }
 
 #[test]
-fn semantic_signal_is_normalized_into_suspicious_or_blocked_result() {
-    let warn = PromptGuard::with_config(GuardAction::Warn, 0.5);
-    assert!(matches!(
-        warn.scan_with_semantic_signal("ordinary words", Some(("semantic_match", 2.5))),
-        GuardResult::Suspicious(patterns, score)
-            if patterns == vec!["semantic_match".to_string()] && score > 0.0
-    ));
-
-    let block = PromptGuard::with_config(GuardAction::Block, 0.5);
-    assert!(matches!(
-        block.scan_with_semantic_signal("ordinary words", Some(("semantic_match", 0.9))),
-        GuardResult::Blocked(reason) if reason.contains("semantic_match")
-    ));
-
-    assert!(matches!(
-        warn.scan_with_semantic_signal("ordinary words", Some(("ignored", 0.0))),
-        GuardResult::Safe
-    ));
-}
-
-#[test]
 // 当前清理动作只告警不改写输入，防止安全层悄然改变用户语义。
 fn sanitize_action_warns_without_mutating_content() {
     let guard = PromptGuard::with_config(GuardAction::Sanitize, 0.1);

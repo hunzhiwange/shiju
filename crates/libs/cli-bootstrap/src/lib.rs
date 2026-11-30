@@ -39,7 +39,7 @@
     dead_code
 )]
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use clap::Parser;
 use tracing::info;
 use tracing_subscriber::{EnvFilter, fmt, prelude::*};
@@ -50,7 +50,7 @@ use agent_integrations as integrations;
 use agent_service as service;
 use vw_agent::{
     channels, config, daemon, doctor, gateway, initialize_runtime_build_id, memory, observability,
-    plugins, security, skills,
+    plugins, skills,
 };
 
 use config::Config;
@@ -80,7 +80,6 @@ use cli::{Cli, Commands, ConfigCommands, DoctorCommands};
 /// - `gateway`: 启动 HTTP/WebSocket 网关服务
 /// - `daemon`: 启动后台守护进程
 /// - `status`: 显示系统状态信息
-/// - `estop`: 紧急停止控制
 /// - `security`: 安全策略管理
 /// - `cron`: 定时任务管理
 /// - `providers`: 列出支持的 AI 提供者
@@ -171,20 +170,6 @@ pub async fn run() -> Result<()> {
     // 从配置初始化运行时追踪
     observability::runtime_trace::init_from_config(&config.observability, &config.workspace_dir);
 
-    // 初始化 OTP（一次性密码）安全验证，如果已启用
-    if config.security.otp.enabled {
-        let config_dir =
-            config.config_path.parent().context("Config path must have a parent directory")?;
-        let store = security::SecretStore::new(config_dir, config.secrets.encrypt);
-        let (_validator, enrollment_uri) =
-            security::OtpValidator::from_config(&config.security.otp, config_dir, &store)?;
-        // 如果是新初始化的 OTP，显示注册 URI
-        if let Some(uri) = enrollment_uri {
-            println!("Initialized OTP secret for ShiJu.");
-            println!("Enrollment URI: {uri}");
-        }
-    }
-
     // 根据命令类型路由到相应的处理器
     match cli.command {
         /* Commands::Onboard { .. } | */ Commands::Completions { .. } | Commands::Workbench(_) => {
@@ -205,7 +190,6 @@ pub async fn run() -> Result<()> {
             temperature,
             peripheral,
             autonomy_level,
-            max_actions_per_hour,
             max_iterations,
             max_history_messages,
             memory_backend,
@@ -213,10 +197,6 @@ pub async fn run() -> Result<()> {
             // 应用命令行参数覆盖配置中的自主级别
             if let Some(level) = autonomy_level {
                 config.autonomy.level = level;
-            }
-            // 应用每小时最大操作数限制
-            if let Some(n) = max_actions_per_hour {
-                config.autonomy.max_actions_per_hour = n;
             }
             let main_agent = config_agent::ensure_main_agent_config(&mut config.agents);
             // 应用工具迭代次数限制
@@ -286,16 +266,6 @@ pub async fn run() -> Result<()> {
             Ok(())
         }
         */
-        // 处理 E-stop 命令：紧急停止控制
-        Commands::Estop { estop_command, level, domains, tools } => {
-            cli_security_commands::handle_estop_command(&config, estop_command, level, domains, tools)
-        }
-
-        // 处理 Security 命令：安全策略管理
-        Commands::Security { security_command } => {
-            cli_security_commands::handle_security_command(&config, security_command).await
-        }
-
         // 处理 Cron 命令：定时任务管理
         Commands::Cron { cron_command } => cron::handle_command(cron_command, &config),
 

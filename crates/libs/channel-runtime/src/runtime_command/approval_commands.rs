@@ -218,7 +218,7 @@ pub async fn handle_confirm_tool_approval(
                 // 全工具放行只允许一次且不持久化，避免扩大长期权限边界。
                 let remaining = ctx.approval_manager.grant_non_cli_allow_all_once();
                 format!(
-                    "Approved one-time all-tools bypass from request `{request_id}`.\nApplies to the next non-CLI agent tool-execution turn only.\nThis bypass is runtime-only and does not persist to config.\nChannel exclusions from `autonomy.non_cli_excluded_tools` still apply.\nQueued one-time all-tools bypass tokens: `{remaining}`."
+                    "Approved one-time all-tools bypass from request `{request_id}`.\nApplies to the next non-CLI agent tool-execution turn only.\nThis bypass is runtime-only and does not persist to config.\nUnavailable channel tools remain unavailable.\nQueued one-time all-tools bypass tokens: `{remaining}`."
                 )
             } else {
                 ctx.approval_manager.grant_non_cli_session(&tool_name);
@@ -254,10 +254,10 @@ pub async fn handle_confirm_tool_approval(
 
             // 即使批准成功，通道排除列表仍是更高优先级的安全边界，需要显式提示。
             if tool_name != APPROVAL_ALL_TOOLS_ONCE_TOKEN
-                && is_non_cli_tool_excluded(ctx, &tool_name)
+                && NON_CLI_EXCLUDED_TOOLS.contains(&tool_name.as_str())
             {
                 format!(
-                    "{approval_message}\nNote: `{tool_name}` is currently listed in `autonomy.non_cli_excluded_tools` for this runtime. Remove it from config; the channel runtime auto-reloads this list from disk."
+                    "{approval_message}\nNote: `{tool_name}` is unavailable in this channel."
                 )
             } else {
                 approval_message
@@ -503,9 +503,9 @@ pub async fn handle_approve_tool(
         ),
     };
 
-    if is_non_cli_tool_excluded(ctx, &tool_name) {
+    if NON_CLI_EXCLUDED_TOOLS.contains(&tool_name.as_str()) {
         format!(
-            "{persistence_message}\nRuntime pending requests cleared: {cleared_pending}.\nNote: `{tool_name}` is currently listed in `autonomy.non_cli_excluded_tools` for this runtime. Remove it from config; the channel runtime auto-reloads this list from disk."
+            "{persistence_message}\nRuntime pending requests cleared: {cleared_pending}.\nNote: `{tool_name}` is unavailable in this channel."
         )
     } else {
         format!("{persistence_message}\nRuntime pending requests cleared: {cleared_pending}.")

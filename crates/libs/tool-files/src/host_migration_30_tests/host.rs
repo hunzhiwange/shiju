@@ -36,7 +36,6 @@ fn use_lease(path: &Path) -> anyhow::Result<Option<std::fs::File>> { panic!("unu
 fn ensure_ready(context: &ToolUseContext<Self>) -> anyhow::Result<()> { panic!("unused host port") }
 fn needs_approval(context: &ToolUseContext<Self>, id: &str) -> bool { panic!("unused host port") }
 fn can_act(security: &Self::SecurityPolicy) -> bool { panic!("unused host port") }
-fn is_rate_limited(security: &Self::SecurityPolicy) -> bool { panic!("unused host port") }
 fn is_path_allowed(security: &Self::SecurityPolicy, path: &str) -> bool { panic!("unused host port") }
 fn shell_security_decision(name: &str, input: Value, security: &Self::SecurityPolicy, command: &str, approved: bool) -> PermissionDecision { panic!("unused host port") }
 async fn permission_hook<'a>(runner: &'a Self::HookRunner, name: &'a str, input: &'a Value) -> anyhow::Result<Option<bool>> { panic!("unused host port") }

@@ -51,13 +51,6 @@ pub fn show_status(config: &Config, version: &str) -> Result<()> {
         }
     );
     println!("  Allowed commands:  {}", config.autonomy.allowed_commands.join(", "));
-    println!("  Max actions/hour:  {}", config.autonomy.max_actions_per_hour);
-    println!(
-        "  Max cost/day:      ${:.2}",
-        f64::from(config.autonomy.max_cost_per_day_cents) / 100.0
-    );
-    println!("  OTP enabled:       {}", config.security.otp.enabled);
-    println!("  E-stop enabled:    {}", config.security.estop.enabled);
     println!();
     println!("Channels:");
     println!("  CLI:      ✅ always");

@@ -39,7 +39,6 @@ struct Args {
 /// # 安全性
 ///
 /// - 所有路径访问均经过安全策略验证
-/// - 支持速率限制以防止滥用
 /// - 自动规范化路径以防止路径遍历攻击
 ///
 /// # 示例
@@ -54,7 +53,7 @@ struct Args {
 /// ```
 pub struct GlobTool<H> {
     host: std::marker::PhantomData<H>,
-    /// 安全策略引用，用于路径访问控制和速率限制
+    /// 安全策略引用，用于路径访问控制
     security: Arc<SecurityPolicy>,
 }
 
@@ -63,7 +62,7 @@ impl<H: crate::FileToolHost> GlobTool<H> {
     ///
     /// # 参数
     ///
-    /// * `security` - 安全策略的 Arc 引用，用于控制文件访问权限和速率限制
+    /// * `security` - 安全策略的 Arc 引用，用于控制文件访问权限
     ///
     /// # 返回值
     ///
@@ -216,13 +215,11 @@ impl<H: crate::FileToolHost> Tool for GlobTool<H> {
     ///
     /// 完整的搜索流程包括：
     /// 1. 解析并验证输入参数
-    /// 2. 检查速率限制状态
-    /// 3. 解析并验证搜索路径
-    /// 4. 记录操作到速率限制器
-    /// 5. 使用 ripgrep 执行 glob 匹配
-    /// 6. 收集文件元数据（修改时间）
-    /// 7. 按修改时间降序排序
-    /// 8. 限制结果数量并格式化输出
+    /// 2. 解析并验证搜索路径
+    /// 3. 使用 ripgrep 执行 glob 匹配
+    /// 4. 收集文件元数据（修改时间）
+    /// 5. 按修改时间降序排序
+    /// 6. 限制结果数量并格式化输出
     ///
     /// # 参数
     ///
@@ -242,7 +239,6 @@ impl<H: crate::FileToolHost> Tool for GlobTool<H> {
     /// 以下情况返回失败结果：
     /// - 参数缺失或格式错误
     /// - 模式字符串为空
-    /// - 超过速率限制
     /// - 路径解析失败或权限不足
     /// - ripgrep 执行失败
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
@@ -259,15 +255,6 @@ impl<H: crate::FileToolHost> Tool for GlobTool<H> {
             });
         }
 
-        // 检查是否超过速率限制（前置检查）
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-            });
-        }
-
         // 解析并验证搜索路径
         let search_path = match self.resolve_search_path(args.path.as_deref()).await {
             Ok(path) => path,
@@ -279,15 +266,6 @@ impl<H: crate::FileToolHost> Tool for GlobTool<H> {
                 });
             }
         };
-
-        // 记录本次操作到速率限制器
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
-            });
-        }
 
         // 准备收集结果：文件路径和修改时间（毫秒时间戳）
         let mut files: Vec<(String, i64)> = Vec::new();

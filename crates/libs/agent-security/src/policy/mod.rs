@@ -1,10 +1,9 @@
 //! 代理运行时安全策略实现。
 //!
-//! 本模块负责把自治级别、命令 allowlist、路径边界、风险分类和行动预算组合成
+//! 本模块负责把自治级别、命令 allowlist、路径边界和风险分类组合成
 //! 一次明确的授权判断。策略默认收紧：先通过命令规则和只读约束，再检查路径
 //! 是否逃逸工作区，最后根据风险等级决定允许、拒绝或要求批准。
 
-mod action_tracker;
 pub(crate) mod allowlist;
 mod path_utils;
 mod risk;
@@ -12,7 +11,6 @@ mod shell_lexer;
 mod shell_redirect;
 mod types;
 
-pub use action_tracker::ActionTracker;
 pub use types::{AutonomyLevel, CommandRiskLevel, QuoteState, ShellRedirectPolicy, ToolOperation};
 
 use std::path::{Path, PathBuf};
@@ -38,7 +36,7 @@ use shell_lexer::{
 use shell_redirect::strip_supported_redirects;
 /// 运行时安全策略。
 ///
-/// 该结构体承载 shell 执行、路径访问和行动预算相关的所有策略输入。字段保持
+/// 该结构体承载 shell 执行和路径访问相关的所有策略输入。字段保持
 /// 显式，便于配置层、测试和调用方清楚看到每个安全边界。
 #[derive(Debug, Clone)]
 pub struct SecurityPolicy {
@@ -58,10 +56,6 @@ pub struct SecurityPolicy {
     pub forbidden_paths: Vec<String>,
     /// 工作区之外仍允许访问的额外根目录。
     pub allowed_roots: Vec<PathBuf>,
-    /// 每小时允许的行动操作数量。
-    pub max_actions_per_hour: u32,
-    /// 每日成本预算，供上层成本控制使用。
-    pub max_cost_per_day_cents: u32,
     /// 中风险命令在监督模式下是否必须批准。
     pub require_approval_for_medium_risk: bool,
     /// 是否直接阻断高风险命令。
@@ -72,8 +66,6 @@ pub struct SecurityPolicy {
     pub shell_env_passthrough: Vec<String>,
     /// 是否允许高风险 shell 语法模式。
     pub allow_unsafe_shell_patterns: bool,
-    /// 行动计数器，用于本地速率限制。
-    pub tracker: ActionTracker,
 }
 
 impl Default for SecurityPolicy {
@@ -121,14 +113,11 @@ impl Default for SecurityPolicy {
                 "~/.config".into(),
             ],
             allowed_roots: Vec::new(),
-            max_actions_per_hour: 20,
-            max_cost_per_day_cents: 500,
             require_approval_for_medium_risk: true,
             block_high_risk_commands: true,
             shell_redirect_policy: ShellRedirectPolicy::Block,
             shell_env_passthrough: vec![],
             allow_unsafe_shell_patterns: false,
-            tracker: ActionTracker::new(),
         }
     }
 }
@@ -662,7 +651,7 @@ impl SecurityPolicy {
     /// 对工具操作执行通用权限检查。
     ///
     /// `operation` 指定读或行动类别，`operation_name` 用于错误消息。读操作总是允许；
-    /// 行动操作会受只读自治和每小时行动预算约束。
+    /// 行动操作会受只读自治约束。
     pub fn enforce_tool_operation(
         &self,
         operation: ToolOperation,
@@ -677,32 +666,15 @@ impl SecurityPolicy {
                     ));
                 }
 
-                if !self.record_action() {
-                    return Err("Rate limit exceeded: action budget exhausted".to_string());
-                }
-
                 Ok(())
             }
         }
     }
 
-    /// 记录一次行动并返回是否仍在预算内。
-    ///
-    /// 返回 `false` 表示当前小时行动次数已经超过 `max_actions_per_hour`。
-    pub fn record_action(&self) -> bool {
-        let count = self.tracker.record();
-        count <= self.max_actions_per_hour as usize
-    }
-
-    /// 判断行动预算是否已经耗尽。
-    pub fn is_rate_limited(&self) -> bool {
-        self.tracker.count() >= self.max_actions_per_hour as usize
-    }
-
     /// 从配置构造安全策略。
     ///
     /// `autonomy_config` 是配置层自治策略，`workspace_dir` 是当前工作区根目录。返回值
-    /// 会把相对 `allowed_roots` 解析到工作区下，并创建新的行动计数器。
+    /// 会把相对 `allowed_roots` 解析到工作区下。
     pub fn from_config(
         autonomy_config: &config_security::AutonomyConfig,
         workspace_dir: &Path,
@@ -744,14 +716,11 @@ impl SecurityPolicy {
                     if expanded.is_absolute() { expanded } else { workspace_dir.join(expanded) }
                 })
                 .collect(),
-            max_actions_per_hour: autonomy_config.max_actions_per_hour,
-            max_cost_per_day_cents: autonomy_config.max_cost_per_day_cents,
             require_approval_for_medium_risk: autonomy_config.require_approval_for_medium_risk,
             block_high_risk_commands: autonomy_config.block_high_risk_commands,
             shell_redirect_policy: autonomy_config.shell_redirect_policy,
             shell_env_passthrough: autonomy_config.shell_env_passthrough.clone(),
             allow_unsafe_shell_patterns: autonomy_config.allow_unsafe_shell_patterns,
-            tracker: ActionTracker::new(),
         }
     }
 }

@@ -50,26 +50,6 @@ async fn blocks_run_in_read_only_mode() {
     assert!(!result.success);
     assert!(result.error.unwrap_or_default().contains("read-only"));
 }
-#[tokio::test]
-async fn blocks_run_when_rate_limited() {
-    let tmp = TempDir::new().unwrap();
-    let mut config = Config {
-        workspace_dir: tmp.path().join("workspace"),
-        config_path: tmp.path().join("vibewindow.json"),
-        ..Config::default()
-    };
-    config.autonomy.level = AutonomyLevel::Full;
-    config.autonomy.max_actions_per_hour = 0;
-    std::fs::create_dir_all(&config.workspace_dir).unwrap();
-    let cfg = Arc::new(config);
-    let job = add_job(&cfg, "*/5 * * * *", "echo run-now").unwrap();
-    let tool = CronRunTool::new(cfg.clone(), test_security(&cfg), execute_job_now);
-
-    let result = tool.execute(json!({ "job_id": job.id })).await.unwrap();
-    assert!(!result.success);
-    assert!(result.error.unwrap_or_default().contains("Rate limit exceeded"));
-    assert!(list_runs(&cfg, &job.id, 10).unwrap().is_empty());
-}
 
 #[tokio::test]
 async fn window_rejection_never_reaches_executor_or_records_run() {

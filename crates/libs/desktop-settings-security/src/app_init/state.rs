@@ -6,7 +6,6 @@ pub enum AutonomyListKind {
     AutoApprove,
     AlwaysAsk,
     AllowedRoots,
-    NonCliExcludedTools,
 }
 
 impl AutonomyListKind {
@@ -18,19 +17,23 @@ impl AutonomyListKind {
             Self::AutoApprove => 3,
             Self::AlwaysAsk => 4,
             Self::AllowedRoots => 5,
-            Self::NonCliExcludedTools => 6,
         }
     }
 
+    pub const fn has_suggestions(self) -> bool {
+        matches!(self, Self::AllowedCommands) || self.is_tool_list()
+    }
+
     pub const fn is_tool_list(self) -> bool {
-        matches!(self, Self::AutoApprove | Self::AlwaysAsk | Self::NonCliExcludedTools)
+        matches!(self, Self::AutoApprove | Self::AlwaysAsk)
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct AutonomyListEditorState {
-    drafts: [String; 7],
+    drafts: [String; 6],
     pending_remove: Option<(AutonomyListKind, usize)>,
+    pub suggestions_open: Option<AutonomyListKind>,
 }
 
 impl AutonomyListEditorState {
@@ -66,7 +69,7 @@ impl AutonomyListEditorState {
 /// 风险管理和审批策略等。
 #[derive(Debug, Clone)]
 pub struct AutonomySettingsState {
-    /// 当前显示的自治配置页签
+    /// 当前显示的执行权限页签
     pub active_tab: AutonomySettingsTab,
     /// 自主性级别
     pub level: config_security::AutonomyLevel,
@@ -76,10 +79,6 @@ pub struct AutonomySettingsState {
     pub allowed_commands: Vec<String>,
     /// 禁止的路径列表
     pub forbidden_paths: Vec<String>,
-    /// 每小时最大操作数
-    pub max_actions_per_hour: u32,
-    /// 每天最大成本（美分）
-    pub max_cost_per_day_cents: u32,
     /// 中等风险操作是否需要审批
     pub require_approval_for_medium_risk: bool,
     /// 是否阻止高风险命令
@@ -94,17 +93,8 @@ pub struct AutonomySettingsState {
     pub always_ask: Vec<String>,
     /// 允许的根目录
     pub allowed_roots: Vec<String>,
-    /// 非 CLI 排除的工具
-    pub non_cli_excluded_tools: Vec<String>,
-    /// 七个逐项列表的草稿输入
+    /// 六个逐项列表的草稿输入
     pub list_editor: AutonomyListEditorState,
-    /// 非 CLI 审批人输入
-    pub non_cli_approval_approvers_input: String,
-    /// 非 CLI 自然语言审批模式
-    pub non_cli_natural_language_approval_mode:
-        config_security::NonCliNaturalLanguageApprovalMode,
-    /// 按 channel 的非 CLI 自然语言审批模式输入
-    pub non_cli_natural_language_approval_mode_by_channel_input: String,
     /// 是否显示帮助对话框
     pub show_help_modal: bool,
     /// 保存错误信息
@@ -115,9 +105,7 @@ pub struct AutonomySettingsState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutonomySettingsTab {
     Permissions,
-    Budget,
     ToolsAndPaths,
-    NonCli,
 }
 
 impl Default for AutonomySettingsState {
@@ -134,8 +122,6 @@ impl AutonomySettingsState {
             workspace_only: config.workspace_only,
             allowed_commands: config.allowed_commands.clone(),
             forbidden_paths: config.forbidden_paths.clone(),
-            max_actions_per_hour: config.max_actions_per_hour,
-            max_cost_per_day_cents: config.max_cost_per_day_cents,
             require_approval_for_medium_risk: config.require_approval_for_medium_risk,
             block_high_risk_commands: config.block_high_risk_commands,
             shell_redirect_policy: config.shell_redirect_policy,
@@ -143,29 +129,7 @@ impl AutonomySettingsState {
             auto_approve: config.auto_approve.clone(),
             always_ask: config.always_ask.clone(),
             allowed_roots: config.allowed_roots.clone(),
-            non_cli_excluded_tools: config.non_cli_excluded_tools.clone(),
             list_editor: AutonomyListEditorState::default(),
-            non_cli_approval_approvers_input: config.non_cli_approval_approvers.join(", "),
-            non_cli_natural_language_approval_mode: config.non_cli_natural_language_approval_mode,
-            non_cli_natural_language_approval_mode_by_channel_input: config
-                .non_cli_natural_language_approval_mode_by_channel
-                .iter()
-                .map(|(channel, mode)| {
-                    let mode = match mode {
-                        config_security::NonCliNaturalLanguageApprovalMode::Disabled => {
-                            "disabled"
-                        }
-                        config_security::NonCliNaturalLanguageApprovalMode::RequestConfirm => {
-                            "request_confirm"
-                        }
-                        config_security::NonCliNaturalLanguageApprovalMode::Direct => {
-                            "direct"
-                        }
-                    };
-                    format!("{channel}:{mode}")
-                })
-                .collect::<Vec<_>>()
-                .join(", "),
             show_help_modal: false,
             save_error: None,
             save_error_translation: None,
@@ -180,7 +144,6 @@ impl AutonomySettingsState {
             AutonomyListKind::AutoApprove => &self.auto_approve,
             AutonomyListKind::AlwaysAsk => &self.always_ask,
             AutonomyListKind::AllowedRoots => &self.allowed_roots,
-            AutonomyListKind::NonCliExcludedTools => &self.non_cli_excluded_tools,
         }
     }
 
@@ -192,7 +155,6 @@ impl AutonomySettingsState {
             AutonomyListKind::AutoApprove => &mut self.auto_approve,
             AutonomyListKind::AlwaysAsk => &mut self.always_ask,
             AutonomyListKind::AllowedRoots => &mut self.allowed_roots,
-            AutonomyListKind::NonCliExcludedTools => &mut self.non_cli_excluded_tools,
         }
     }
 }

@@ -8,106 +8,39 @@ use desktop_settings_security::app_init::state::{
     AutonomyListKind, AutonomySettingsState, AutonomySettingsTab,
 };
 use desktop_ui_controls::system_settings_common::settings_field_label;
-use iced::{Event, Size, Theme, mouse};
+use iced::{Size, mouse};
 
 #[tokio::test(flavor = "multi_thread")]
-async fn ui_refresh_22_tool_menu_hover_scroll_and_add_keep_original_ids() {
-    use iced::{Point, keyboard::key::Named};
+async fn autonomy_tool_search_submits_existing_tool() {
+    use iced::keyboard::key::Named;
 
-    if !isolated(module_path!(), "ui_refresh_22_tool_menu_hover_scroll_and_add_keep_original_ids") {
+    if !isolated(module_path!(), "autonomy_tool_search_submits_existing_tool") {
         return;
     }
     let mut renderer = renderer().await;
-    let tools: Vec<String> = (0..28).map(|index| format!("fixture_tool_{index:02}")).collect();
-    let locale = DesktopLocale::SimplifiedChinese;
     let kind = AutonomyListKind::AutoApprove;
-    let size = Size::new(640, 460);
-    let saved = ["fixture_tool_00".to_owned(), "fixture_tool_03".to_owned()];
-    let editor = |draft| {
-        list_editor(
-            locale,
-            kind,
-            settings_field_label("自动审批").into(),
-            Some("这些工具无需额外审批即可执行。"),
-            &saved,
-            draft,
-            None,
-            &tools,
-        )
-    };
-    let mut ui = scene(editor("fixture_tool_01"), &mut renderer, size);
-    let positions = geometry(&mut ui, &renderer);
-    let trigger = positions.focusable[0];
-    let add = positions.label("添加");
-    assert!((trigger.center_y() - add.center_y()).abs() < 0.5);
-    assert!(click(&mut ui, &mut renderer, trigger.center()).is_empty());
-
-    let mut pixels = Vec::new();
-    for (index, point) in [
-        Point::new(trigger.center_x(), trigger.y + trigger.height + 30.0),
-        Point::new(trigger.center_x(), trigger.y + trigger.height + 68.0),
-        Point::new(2.0, 2.0),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let cursor = mouse::Cursor::Available(point);
-        assert!(
-            send(
-                &mut ui,
-                &mut renderer,
-                cursor,
-                &[Event::Mouse(mouse::Event::CursorMoved { position: point })]
-            )
-            .is_empty()
-        );
-        pixels.push(capture(
-            &mut ui,
-            &mut renderer,
-            &Theme::Dark,
-            size,
-            &format!("tool-menu-hover-{index}"),
-            cursor,
-        ));
-    }
-    assert_ne!(pixels[0], pixels[1]);
-    assert_ne!(pixels[1], pixels[2]);
-    let cursor =
-        mouse::Cursor::Available(Point::new(trigger.center_x(), trigger.y + trigger.height + 68.0));
-    assert!(
-        send(
-            &mut ui,
-            &mut renderer,
-            cursor,
-            &[Event::Mouse(mouse::Event::WheelScrolled {
-                delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -192.0 },
-            })]
-        )
-        .is_empty()
+    let i18n = I18n::new(DesktopLocale::SimplifiedChinese);
+    let mut state = AutonomySettingsState::default();
+    state.auto_approve = vec!["fixture_tool_00".into()];
+    state.list_editor.set_draft(kind, "fixture_tool_27".into());
+    state.list_editor.suggestions_open = Some(kind);
+    let tools: Vec<String> = (0..28).map(|index| format!("fixture_tool_{index:02}")).collect();
+    let editor = list_editor(
+        i18n, &state, kind, settings_field_label("自动审批").into(), None, &tools,
     );
-    let scrolled =
-        capture(&mut ui, &mut renderer, &Theme::Dark, size, "tool-menu-scrolled", cursor);
-    assert_ne!(scrolled, pixels[1]);
-    // Outside press dismisses the overlay and must not activate Add underneath it.
-    assert!(click(&mut ui, &mut renderer, add.center()).is_empty());
-    assert!(click(&mut ui, &mut renderer, trigger.center()).is_empty());
-    let cursor = mouse::Cursor::Unavailable;
-    assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::End)]).is_empty());
+    let mut ui = scene(editor, &mut renderer, Size::new(640, 460));
+    let positions = geometry(&mut ui, &renderer);
+    let input = positions.focusable[0];
+    let cursor = mouse::Cursor::Available(input.center());
+    assert!(click(&mut ui, &mut renderer, input.center()).is_empty());
     assert!(matches!(
         send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]).as_slice(),
-        [Message::AutonomyListDraftChanged(AutonomyListKind::AutoApprove, id)]
-            if id == "fixture_tool_27"
+        [Message::AutonomySuggestedItemAdded(AutonomyListKind::AutoApprove, tool)]
+            if tool == "fixture_tool_27"
     ));
-    drop(ui);
-
-    let mut ui = scene(editor("fixture_tool_27"), &mut renderer, size);
-    let positions = geometry(&mut ui, &renderer);
-    for id in &saved {
-        positions.label(id);
-    }
     assert!(matches!(
-        click(&mut ui, &mut renderer, positions.label("添加").center()).as_slice(),
-        [Message::AutonomyListAdd(AutonomyListKind::AutoApprove)]
+        click(&mut ui, &mut renderer, positions.label("收起工具").center()).as_slice(),
+        [Message::AutonomyListSuggestionsToggled(AutonomyListKind::AutoApprove)]
     ));
 }
 
@@ -155,12 +88,12 @@ async fn settings_help_gap_11_list_editor_explanations() {
                 (
                     "自动审批",
                     "从现有工具中选择无需额外审批即可执行的工具。",
-                    "在下拉列表中选择工具，再点击添加。",
+                    "搜索并勾选现有工具。",
                 ),
                 (
                     "始终询问",
                     "从现有工具中选择始终要求确认的工具。",
-                    "在下拉列表中选择工具，再点击添加。",
+                    "搜索并勾选现有工具。",
                 ),
             ] {
                 assert_help_card(

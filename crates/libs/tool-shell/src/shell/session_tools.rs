@@ -54,18 +54,12 @@ impl<H: ContextHost> ShellTool<H> {
         input: serde_json::Value,
     ) -> anyhow::Result<ToolCallResult> {
         let args = self.parse_args(&input)?;
-        // Validate scope before consuming budget or starting a child.
+        // Validate scope before starting a child.
         let scope = trusted_scope::<H>(&self.tenant, &self.security.workspace_dir)?;
-        if self.security.is_rate_limited() {
-            return Ok(rejected("Rate limit exceeded: too many actions in the last hour".into()));
-        }
         let plan = match self.validate_execution_plan(&args) {
             Ok(plan) => plan,
             Err(error) => return Ok(rejected(error.to_string())),
         };
-        if !self.security.record_action() {
-            return Ok(rejected("Rate limit exceeded: action budget exhausted".into()));
-        }
         let semantics = ExitSemantics::for_parsed_command(&parse_command(&plan.effective_command));
         let command = plan.effective_command.clone();
         let security = self.security.clone();

@@ -31,7 +31,6 @@ mod cases {
     use super::*;
 
     use config_security::AutonomyConfig;
-    use config_security::NonCliNaturalLanguageApprovalMode;
     use config_security::AutonomyLevel;
     use chrono::{Duration, Utc};
     use std::collections::HashMap;
@@ -548,18 +547,6 @@ mod cases {
         assert_eq!(err, PendingApprovalError::NotFound);
     }
 
-    /// 测试未配置审批者时默认允许所有行为者
-    ///
-    /// 验证当 `non_cli_approval_approvers` 配置为空时，
-    /// `is_non_cli_approval_actor_allowed` 对任何渠道和用户都返回 `true`。
-    #[test]
-    fn non_cli_approval_actor_defaults_to_allow_when_not_configured() {
-        let mgr = ApprovalManager::from_config(&supervised_config());
-        // 未配置审批者列表时，默认允许所有行为者
-        assert!(mgr.is_non_cli_approval_actor_allowed("telegram", "alice"));
-        assert!(mgr.is_non_cli_approval_actor_allowed("discord", "bob"));
-    }
-
     #[test]
     fn pending_non_cli_approval_deduplicates_same_arguments_only() {
         let mgr = ApprovalManager::from_config(&supervised_config());
@@ -597,144 +584,6 @@ mod cases {
 
         assert_eq!(first.request_id, duplicate.request_id);
         assert_ne!(first.request_id, distinct.request_id);
-    }
-
-    /// 测试非 CLI 自然语言审批模式默认为 Direct
-    ///
-    /// 验证未显式配置时，`non_cli_natural_language_approval_mode`
-    /// 返回 `NonCliNaturalLanguageApprovalMode::Direct`。
-    #[test]
-    fn non_cli_natural_language_approval_mode_defaults_to_direct() {
-        let mgr = ApprovalManager::from_config(&supervised_config());
-        assert_eq!(
-            mgr.non_cli_natural_language_approval_mode(),
-            NonCliNaturalLanguageApprovalMode::Direct
-        );
-    }
-
-    /// 测试审批者允许列表支持精确匹配和通配符
-    ///
-    /// 验证 `non_cli_approval_approvers` 配置支持以下格式：
-    /// - `"alice"` - 全局允许用户 alice（所有渠道）
-    /// - `"telegram:bob"` - 仅允许 telegram 渠道的 bob
-    /// - `"discord:*"` - 允许 discord 渠道的所有用户
-    /// - `"*:carol"` - 允许所有渠道的 carol
-    #[test]
-    fn non_cli_approval_actor_allowlist_supports_exact_and_wildcards() {
-        let mut cfg = supervised_config();
-        // 配置审批者允许列表：支持精确匹配和通配符
-        cfg.non_cli_approval_approvers = vec![
-            "alice".to_string(),        // 全局允许 alice
-            "telegram:bob".to_string(), // telegram 渠道的 bob
-            "discord:*".to_string(),    // discord 渠道的所有用户
-            "*:carol".to_string(),      // 所有渠道的 carol
-        ];
-        let mgr = ApprovalManager::from_config(&cfg);
-
-        // 验证各种匹配情况
-        assert!(mgr.is_non_cli_approval_actor_allowed("telegram", "alice")); // 全局 alice
-        assert!(mgr.is_non_cli_approval_actor_allowed("telegram", "bob")); // telegram:bob
-        assert!(mgr.is_non_cli_approval_actor_allowed("discord", "anyone")); // discord:*
-        assert!(mgr.is_non_cli_approval_actor_allowed("slack", "carol")); // *:carol
-
-        // 验证拒绝情况
-        assert!(!mgr.is_non_cli_approval_actor_allowed("telegram", "mallory")); // 不匹配
-        assert!(!mgr.is_non_cli_approval_actor_allowed("slack", "bob")); // bob 仅限 telegram
-    }
-
-    /// 测试自然语言审批模式遵循配置覆盖
-    ///
-    /// 验证当 `non_cli_natural_language_approval_mode` 配置项
-    /// 被显式设置为非默认值时，`non_cli_natural_language_approval_mode()`
-    /// 返回配置的值。
-    #[test]
-    fn non_cli_natural_language_approval_mode_honors_config_override() {
-        let mut cfg = supervised_config();
-        // 显式设置自然语言审批模式
-        cfg.non_cli_natural_language_approval_mode =
-            NonCliNaturalLanguageApprovalMode::RequestConfirm;
-        let mgr = ApprovalManager::from_config(&cfg);
-        assert_eq!(
-            mgr.non_cli_natural_language_approval_mode(),
-            NonCliNaturalLanguageApprovalMode::RequestConfirm
-        );
-    }
-
-    /// 测试自然语言审批模式支持按渠道覆盖
-    ///
-    /// 验证 `non_cli_natural_language_approval_mode_by_channel` 配置
-    /// 可以为特定渠道设置不同的审批模式，覆盖全局默认值。
-    #[test]
-    fn non_cli_natural_language_approval_mode_supports_per_channel_override() {
-        let mut cfg = supervised_config();
-        // 全局默认为 Direct 模式
-        cfg.non_cli_natural_language_approval_mode = NonCliNaturalLanguageApprovalMode::Direct;
-        // 为 discord 渠道单独设置 RequestConfirm 模式
-        cfg.non_cli_natural_language_approval_mode_by_channel
-            .insert("discord".to_string(), NonCliNaturalLanguageApprovalMode::RequestConfirm);
-        let mgr = ApprovalManager::from_config(&cfg);
-
-        // telegram 使用全局默认模式
-        assert_eq!(
-            mgr.non_cli_natural_language_approval_mode_for_channel("telegram"),
-            NonCliNaturalLanguageApprovalMode::Direct
-        );
-        // discord 使用渠道专属覆盖模式
-        assert_eq!(
-            mgr.non_cli_natural_language_approval_mode_for_channel("discord"),
-            NonCliNaturalLanguageApprovalMode::RequestConfirm
-        );
-    }
-
-    /// 测试运行时替换非 CLI 策略更新所有模式和审批者
-    ///
-    /// 验证 `replace_runtime_non_cli_policy` 能够一次性更新：
-    /// - 自动批准工具列表
-    /// - 始终询问工具列表
-    /// - 审批者允许列表
-    /// - 全局自然语言审批模式
-    /// - 按渠道的审批模式覆盖
-    #[test]
-    fn replace_runtime_non_cli_policy_updates_modes_and_approvers() {
-        let cfg = supervised_config();
-        let mgr = ApprovalManager::from_config(&cfg);
-
-        // 准备按渠道的模式覆盖
-        let mut mode_overrides = HashMap::new();
-        mode_overrides.insert("telegram".to_string(), NonCliNaturalLanguageApprovalMode::Disabled);
-        mode_overrides
-            .insert("discord".to_string(), NonCliNaturalLanguageApprovalMode::RequestConfirm);
-
-        // 执行运行时策略替换
-        mgr.replace_runtime_non_cli_policy(
-            &["mock_price".to_string()],               // 新的自动批准列表
-            &["shell".to_string()],                    // 新的始终询问列表
-            &["telegram:alice".to_string()],           // 新的审批者列表
-            NonCliNaturalLanguageApprovalMode::Direct, // 全局模式
-            &mode_overrides,                           // 按渠道模式覆盖
-        );
-
-        // 验证自动批准列表已更新
-        assert!(!mgr.needs_approval("mock_price"));
-        // 验证始终询问列表已更新
-        assert!(mgr.needs_approval("shell"));
-        // 验证审批者列表已更新
-        assert!(mgr.is_non_cli_approval_actor_allowed("telegram", "alice"));
-        assert!(!mgr.is_non_cli_approval_actor_allowed("telegram", "bob"));
-        // 验证按渠道模式覆盖
-        assert_eq!(
-            mgr.non_cli_natural_language_approval_mode_for_channel("telegram"),
-            NonCliNaturalLanguageApprovalMode::Disabled
-        );
-        assert_eq!(
-            mgr.non_cli_natural_language_approval_mode_for_channel("discord"),
-            NonCliNaturalLanguageApprovalMode::RequestConfirm
-        );
-        // 验证未覆盖渠道使用全局模式
-        assert_eq!(
-            mgr.non_cli_natural_language_approval_mode_for_channel("slack"),
-            NonCliNaturalLanguageApprovalMode::Direct
-        );
     }
 
     // ═══════════════════════════════════════════════════════════

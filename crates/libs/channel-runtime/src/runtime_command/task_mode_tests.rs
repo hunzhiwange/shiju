@@ -107,7 +107,6 @@ fn context(workspace_dir: &Path) -> ChannelRuntimeContext {
         interrupt_on_new_message: false,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
-        non_cli_excluded_tools: Arc::new(Mutex::new(Vec::new())),
         query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),

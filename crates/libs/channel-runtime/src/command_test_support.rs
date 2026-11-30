@@ -7,7 +7,7 @@ pub use crate::runtime_command::command::{ChannelRuntimeCommand, parse_runtime_c
 
 pub use agent_approval::ApprovalManager;
 pub use agent_config::runtime_schema::{
-    AutonomyConfig, NonCliNaturalLanguageApprovalMode, ReliabilityConfig,
+    AutonomyConfig, ReliabilityConfig,
 };
 pub use agent_memory::NoneMemory;
 pub use agent_observability::NoopObserver;
@@ -125,20 +125,12 @@ pub fn boxed_tools(names: &[&'static str]) -> Arc<Vec<Box<dyn Tool>>> {
     Arc::new(names.iter().map(|name| Box::new(NamedTool(name)) as Box<dyn Tool>).collect())
 }
 
-pub fn autonomy_config(
-    auto_approve: &[&str],
-    approvers: &[&str],
-    mode: NonCliNaturalLanguageApprovalMode,
-) -> AutonomyConfig {
-    let mut config = AutonomyConfig {
+pub fn autonomy_config(auto_approve: &[&str]) -> AutonomyConfig {
+    AutonomyConfig {
         auto_approve: auto_approve.iter().map(|tool| (*tool).to_string()).collect(),
         always_ask: Vec::new(),
         ..Default::default()
-    };
-    config.non_cli_approval_approvers =
-        approvers.iter().map(|approver| (*approver).to_string()).collect();
-    config.non_cli_natural_language_approval_mode = mode;
-    config
+    }
 }
 
 pub fn context(
@@ -174,7 +166,6 @@ pub fn context(
         interrupt_on_new_message: false,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        non_cli_excluded_tools: Arc::new(Mutex::new(Vec::new())),
         query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&autonomy)),

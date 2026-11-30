@@ -40,7 +40,6 @@ impl ContextHost for DomainHost {
     fn ensure_ready(context: &ToolUseContext<Self>) -> anyhow::Result<()> { Ok(()) }
     fn needs_approval(context: &ToolUseContext<Self>, id: &str) -> bool { assert!(matches!(id, "echo_tool" | "testcov_0091_context_capture"), "unexpected tool in scripted executor"); false }
     fn can_act(security: &Self::SecurityPolicy) -> bool { panic!("local contract test reached host service") }
-    fn is_rate_limited(security: &Self::SecurityPolicy) -> bool { panic!("local contract test reached host service") }
     fn is_path_allowed(security: &Self::SecurityPolicy, path: &str) -> bool { panic!("local contract test reached host service") }
     fn shell_security_decision(name: &str, input: Value, security: &Self::SecurityPolicy, command: &str, approved: bool) -> PermissionDecision { panic!("local contract test reached host service") }
     async fn permission_hook<'a>(runner: &'a Self::HookRunner, name: &'a str, input: &'a Value) -> anyhow::Result<Option<bool>> {

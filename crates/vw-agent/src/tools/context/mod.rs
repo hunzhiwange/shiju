@@ -55,7 +55,7 @@ impl ContextHost for AgentContextHost {
     }
     fn needs_approval(context: &ToolUseContext, id: &str) -> bool { context.approval_manager().is_some_and(|manager| manager.needs_approval(id)) }
     fn can_act(security: &SecurityPolicy) -> bool { security.can_act() }
-    fn is_rate_limited(security: &SecurityPolicy) -> bool { security.is_rate_limited() }
+
     fn is_path_allowed(security: &SecurityPolicy, path: &str) -> bool { security.is_path_allowed(path) }
     fn shell_security_decision(name: &str, input: Value, security: &SecurityPolicy, command: &str, approved: bool) -> tool_context::PermissionDecision { shell_policy::shell_security_decision(name, input, security, command, approved) }
     async fn permission_hook(runner: &HookRunner, name: &str, input: &Value) -> anyhow::Result<Option<bool>> { runner.run_permission_request(name, input).await }

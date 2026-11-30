@@ -2,7 +2,7 @@
 //!
 //! 本模块负责把一条外部通道消息串联到代理执行：应用入站钩子、处理运行时
 //! 命令、加载会话历史、构造系统提示、启动草稿/输入状态反馈，并最终把 LLM
-//! 结果交给响应层。安全相关的语义防护和 canary token 也在这里按消息轮次接入。
+//! 结果交给响应层。
 
 use super::*;
 use channel_support::routing_context::classify_message_route;
@@ -81,13 +81,6 @@ pub async fn process_channel_message_inner(
         return;
     }
 
-    // canary 需要在构造本轮提示前确定开关，以便令牌只覆盖当前用户回合。
-    let canary_enabled_for_turn =
-        match apply_semantic_guard(ctx.as_ref(), &msg, target_channel.as_ref()).await {
-            Some(enabled) => enabled,
-            None => return,
-        };
-
     if super::message_response::reconcile_channel_reply(host, &snapshot, &msg, target_channel.as_ref()).await {
         return;
     }
@@ -126,7 +119,7 @@ pub async fn process_channel_message_inner(
     let expose_internal_tool_details =
         msg.channel == "cli" || should_expose_internal_tool_details(&msg.content);
     let excluded_tools_snapshot =
-        excluded_tools_snapshot_for_channel(ctx.as_ref(), msg.channel.as_str());
+        excluded_tools_snapshot_for_channel(msg.channel.as_str());
     // 工具可见性写入系统提示而不是运行期临时过滤，便于模型理解哪些能力不可用。
     let mut system_prompt = build_channel_system_prompt(
         ctx.system_prompt.as_str(),
@@ -139,8 +132,6 @@ pub async fn process_channel_message_inner(
         &excluded_tools_snapshot,
         active_provider.supports_native_tools(),
     ));
-    let canary_guard = agent_security::CanaryGuard::new(canary_enabled_for_turn);
-    let (system_prompt, turn_canary_token) = canary_guard.inject_turn_token(&system_prompt);
     let session_history = to_session_history(&prior_turns);
     let mut history = vec![ChatMessage::system(system_prompt)];
     history.extend(prior_turns);
@@ -212,9 +203,7 @@ pub async fn process_channel_message_inner(
         started_at,
         draft_message_id.as_deref(),
         &user_turn_content,
-        turn_canary_token.as_deref(),
         reaction_done_emoji,
-        &canary_guard,
     )
     .await;
     })).await;
@@ -229,10 +218,13 @@ pub struct StreamingUiState {
 
 #[doc(hidden)]
 pub fn excluded_tools_snapshot_for_channel(
-    ctx: &ChannelRuntimeContext,
     channel_name: &str,
 ) -> Vec<String> {
-    if channel_name == "cli" { Vec::new() } else { snapshot_non_cli_excluded_tools(ctx) }
+    if channel_name == "cli" {
+        Vec::new()
+    } else {
+        channel_support::config::NON_CLI_EXCLUDED_TOOLS.iter().map(|tool| (*tool).to_owned()).collect()
+    }
 }
 
 #[doc(hidden)]

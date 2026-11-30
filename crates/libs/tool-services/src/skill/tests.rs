@@ -60,21 +60,6 @@ async fn execute_rejects_action_in_read_only_mode_before_parsing_arguments() {
 }
 
 #[tokio::test]
-async fn execute_rejects_action_when_budget_is_exhausted() {
-    let security = SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() };
-    let tool = tool_with_security(security);
-
-    let result = tool
-        .execute(json!({ "name": "unused" }))
-        .await
-        .expect("tool execution should return a result");
-
-    assert!(!result.success);
-    assert!(result.output.is_empty());
-    assert_eq!(result.error.as_deref(), Some("Rate limit exceeded: action budget exhausted"));
-}
-
-#[tokio::test]
 async fn execute_reports_invalid_parameters_without_loading_skills() {
     let tool = tool_with_security(SecurityPolicy::default());
 

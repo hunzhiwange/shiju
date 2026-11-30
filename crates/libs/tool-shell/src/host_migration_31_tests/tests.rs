@@ -4,7 +4,6 @@
 //! - 基本命令执行与结果捕获
 //! - 安全策略验证（命令白名单、路径访问控制、重定向策略）
 //! - 环境变量隔离与敏感信息保护
-//! - 速率限制与配额管理
 //! - 系统调用异常检测集成
 //!
 //! 所有测试均遵循最小权限原则，使用独立的安全策略配置。
@@ -1075,33 +1074,6 @@ mod cases {
         assert!(SAFE_ENV_VARS.contains(&"TERM"), "TERM must be in safe env vars");
     }
 
-    /// 测试速率限制功能
-    ///
-    /// 验证当 `max_actions_per_hour` 为 0 时，所有命令都被阻止
-    #[tokio::test]
-    async fn shell_blocks_rate_limited() {
-        let context = Arc::new(ToolUseContext::new(
-            uuid::Uuid::new_v4().to_string(),
-            Some(std::env::temp_dir().to_string_lossy().to_string()),
-        ));
-        scope_tool_use_context(context, async {
-            let security = Arc::new(SecurityPolicy {
-                autonomy: AutonomyLevel::Supervised,
-                max_actions_per_hour: 0,
-                workspace_dir: std::env::temp_dir(),
-                ..SecurityPolicy::default()
-            });
-            let tool = ShellTool::new(security, test_runtime());
-            let result = tool
-                .execute(json!({"command": "echo test"}))
-                .await
-                .expect("rate-limited command should return a result");
-            assert!(!result.success);
-            assert!(result.error.as_deref().unwrap_or("").contains("Rate limit"));
-        })
-        .await
-    }
-
     /// 测试处理不存在的命令
     ///
     /// 验证执行不存在的命令时返回失败结果，而非 panic
@@ -1147,39 +1119,6 @@ mod cases {
             assert!(result.output.contains("out\n"));
             assert!(result.output.contains("err\n"));
             assert!(result.error.is_none());
-        })
-        .await
-    }
-
-    /// 测试动作配额耗尽时的行为
-    ///
-    /// 验证当小时配额耗尽后，后续命令被阻止
-    #[tokio::test]
-    async fn shell_record_action_budget_exhaustion() {
-        let context = Arc::new(ToolUseContext::new(
-            uuid::Uuid::new_v4().to_string(),
-            Some(std::env::temp_dir().to_string_lossy().to_string()),
-        ));
-        scope_tool_use_context(context, async {
-            let security = Arc::new(SecurityPolicy {
-                autonomy: AutonomyLevel::Full,
-                max_actions_per_hour: 1,
-                workspace_dir: std::env::temp_dir(),
-                ..SecurityPolicy::default()
-            });
-            let tool = ShellTool::new(security, test_runtime());
-
-            // 第一次执行应该成功
-            let r1 = tool.execute(json!({"command": "echo first"})).await.unwrap();
-            assert!(r1.success);
-
-            // 第二次执行应该因配额耗尽而失败
-            let r2 = tool.execute(json!({"command": "echo second"})).await.unwrap();
-            assert!(!r2.success);
-            assert!(
-                r2.error.as_deref().unwrap_or("").contains("Rate limit")
-                    || r2.error.as_deref().unwrap_or("").contains("budget")
-            );
         })
         .await
     }

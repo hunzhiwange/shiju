@@ -14,10 +14,8 @@ pub(crate) async fn handle_llm_result(
     started_at: Instant,
     draft_message_id: Option<&str>,
     user_turn_content: &str,
-    turn_canary_token: Option<&str>,
     reaction_done_emoji: &str,
-    canary_guard: &crate::app::agent::security::CanaryGuard,
-) { channel_runtime::manager::message_response::handle_llm_result(&super::runtime_host::HOST, ctx, msg, target_channel, route, llm_result, history_key, history, history_len_before_tools, started_at, draft_message_id, user_turn_content, turn_canary_token, reaction_done_emoji, canary_guard).await }
+) { channel_runtime::manager::message_response::handle_llm_result(&super::runtime_host::HOST, ctx, msg, target_channel, route, llm_result, history_key, history, history_len_before_tools, started_at, draft_message_id, user_turn_content, reaction_done_emoji).await }
 pub(crate) async fn mark_retryable_reply(
     snapshot: &ChannelMessageSnapshot,
     id: &str,

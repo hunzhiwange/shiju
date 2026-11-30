@@ -117,22 +117,6 @@ impl Tool for CodeSearchTool {
             });
         }
 
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-            });
-        }
-
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
-            });
-        }
-
         let endpoint = match self.validate_exa_endpoint() {
             Ok(url) => url,
             Err(e) => {

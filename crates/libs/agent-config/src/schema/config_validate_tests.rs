@@ -117,14 +117,8 @@ fn validate_config_accepts_boundary_and_explicit_success_paths() {
     ];
     config.autonomy.shell_env_passthrough =
         vec!["VALID_NAME".to_string(), "_ALSO_VALID2".to_string()];
-    config.autonomy.non_cli_excluded_tools = vec!["tool-name".to_string(), "tool_name".to_string()];
-    config.security.otp.cache_valid_secs = config.security.otp.token_ttl_secs;
-    config.security.otp.gated_actions = vec!["bash".to_string(), "file_write".to_string()];
-    config.security.otp.gated_domains = vec!["example.com".to_string()];
-    config.security.otp.gated_domain_categories = vec!["banking".to_string()];
     config.security.syscall_anomaly.baseline_syscalls =
         vec!["read".to_string(), "syscall#1".to_string()];
-    config.security.semantic_guard_threshold = 0.0;
     config.plugins.enabled = vec!["plugin".to_string()];
     config.plugins.sources = vec!["https://plugins.example/index.json".to_string()];
     config.model_routes = vec![model_route()];
@@ -166,7 +160,6 @@ fn validate_config_accepts_boundary_and_explicit_success_paths() {
     config.proxy.services = vec!["tool.browser".to_string()];
     validate_config(&config).unwrap();
 
-    config.security.semantic_guard_threshold = 1.0;
     validate_config(&config).unwrap();
 }
 
@@ -174,7 +167,6 @@ fn validate_config_accepts_boundary_and_explicit_success_paths() {
 fn validate_config_rejects_blank_gateway_host_and_zero_limits() {
     invalid_with(|config| config.gateway.host = " ".to_string(), "gateway.host");
     invalid_with(|config| config.scheduler.max_concurrent = 0, "scheduler.max_concurrent");
-    invalid_with(|config| config.autonomy.max_actions_per_hour = 0, "max_actions_per_hour");
 }
 
 #[test]
@@ -231,70 +223,16 @@ fn validate_config_rejects_whitespace_only_raw_skey_with_invalid_hash() {
 }
 
 #[test]
-fn validate_config_rejects_invalid_autonomy_lists() {
+fn validate_config_rejects_invalid_shell_env_names() {
     invalid_with(
         |config| config.autonomy.shell_env_passthrough.push("1BAD".to_string()),
         "shell_env_passthrough",
     );
-    invalid_with(
-        |config| config.autonomy.non_cli_excluded_tools.push(" ".to_string()),
-        "non_cli_excluded_tools",
-    );
-    invalid_with(
-        |config| config.autonomy.non_cli_excluded_tools.push("bad tool".to_string()),
-        "contains invalid characters",
-    );
-    invalid_with(
-        |config| {
-            config.autonomy.non_cli_excluded_tools = vec!["tool".to_string(), "tool".to_string()];
-        },
-        "duplicate entry",
-    );
-}
 
-#[test]
-fn validate_config_rejects_trimmed_duplicate_non_cli_tool_names() {
-    invalid_with(
-        |config| {
-            config.autonomy.non_cli_excluded_tools =
-                vec!["tool-name".to_string(), " tool-name ".to_string()];
-        },
-        "duplicate entry",
-    );
-}
-
-#[test]
-fn validate_config_rejects_invalid_otp_settings() {
-    invalid_with(|config| config.security.otp.token_ttl_secs = 0, "token_ttl_secs");
-    invalid_with(
-        |config| config.security.otp.cache_valid_secs = 0,
-        "cache_valid_secs must be greater than 0",
-    );
-    invalid_with(
-        |config| {
-            config.security.otp.token_ttl_secs = 60;
-            config.security.otp.cache_valid_secs = 30;
-        },
-        "cache_valid_secs must be greater than or equal",
-    );
-    invalid_with(|config| config.security.otp.gated_actions.push(" ".to_string()), "gated_actions");
-    invalid_with(
-        |config| config.security.otp.gated_actions.push("bad action".to_string()),
-        "contains invalid characters",
-    );
-    invalid_with(
-        |config| config.security.otp.gated_domains.push("bad domain.com".to_string()),
-        "Invalid security.otp.gated_domains",
-    );
-    invalid_with(
-        |config| config.security.otp.gated_domain_categories.push("unknown".to_string()),
-        "Invalid security.otp.gated_domains",
-    );
 }
 
 #[test]
 fn validate_config_rejects_invalid_security_settings() {
-    invalid_with(|config| config.security.estop.state_file = " ".to_string(), "estop.state_file");
     invalid_with(
         |config| config.security.syscall_anomaly.max_denied_events_per_minute = 0,
         "max_denied_events_per_minute",
@@ -326,26 +264,6 @@ fn validate_config_rejects_invalid_security_settings() {
     invalid_with(
         |config| config.security.syscall_anomaly.baseline_syscalls.push("open/read".to_string()),
         "contains invalid characters",
-    );
-    invalid_with(
-        |config| config.security.semantic_guard_collection = " ".to_string(),
-        "semantic_guard_collection",
-    );
-    invalid_with(
-        |config| config.security.semantic_guard_threshold = -0.1,
-        "semantic_guard_threshold",
-    );
-    invalid_with(
-        |config| config.security.semantic_guard_threshold = 1.1,
-        "semantic_guard_threshold",
-    );
-}
-
-#[test]
-fn validate_config_rejects_nan_semantic_guard_threshold() {
-    invalid_with(
-        |config| config.security.semantic_guard_threshold = f64::NAN,
-        "semantic_guard_threshold",
     );
 }
 

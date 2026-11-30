@@ -1,7 +1,7 @@
 //! 安全页面输入到持久配置的映射。
 use crate::security_state::SecuritySettingsState;
 use config_security::SecurityConfig;
-use super::security_update::{normalize_security_sandbox_enabled, normalize_security_sandbox_backend_for_enabled, normalize_security_otp_method};
+use super::security_update::{normalize_security_sandbox_enabled, normalize_security_sandbox_backend_for_enabled};
 
 /// 将安全页面输入规范化并应用到配置；不执行持久化。
 pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &SecuritySettingsState) {
@@ -13,14 +13,6 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     let audit_enabled = s.audit_enabled;
     let audit_max_size_mb = s.audit_max_size_mb.clamp(1, 10_000);
     let audit_sign_events = s.audit_sign_events;
-    let otp_enabled = s.otp_enabled;
-    let otp_token_ttl_secs = s.otp_token_ttl_secs.clamp(1, 600);
-    let otp_cache_valid_secs = s.otp_cache_valid_secs.clamp(1, 86_400);
-    let otp_gated_actions = s.otp_gated_actions.clone();
-    let otp_gated_domains = s.otp_gated_domains.clone();
-    let otp_gated_domain_categories = s.otp_gated_domain_categories.clone();
-    let estop_enabled = s.estop_enabled;
-    let estop_require_otp_to_resume = s.estop_require_otp_to_resume;
     let syscall_anomaly_enabled = s.syscall_anomaly_enabled;
     let syscall_anomaly_strict_mode = s.syscall_anomaly_strict_mode;
     let syscall_anomaly_alert_on_unknown_syscall = s.syscall_anomaly_alert_on_unknown_syscall;
@@ -32,9 +24,6 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
         s.syscall_anomaly_max_alerts_per_minute.clamp(1, 10_000);
     let syscall_anomaly_alert_cooldown_secs = s.syscall_anomaly_alert_cooldown_secs.clamp(1, 3600);
     let syscall_anomaly_baseline_syscalls = s.syscall_anomaly_baseline_syscalls.clone();
-    let canary_tokens = s.canary_tokens;
-    let semantic_guard = s.semantic_guard;
-    let semantic_guard_threshold = s.semantic_guard_threshold.clamp(0.0, 1.0);
 
     // 规范化和提取沙箱配置
     let sandbox_enabled = normalize_security_sandbox_enabled(&s.sandbox_enabled_input);
@@ -44,10 +33,7 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
 
     // 提取并清理路径配置
     let audit_log_path = s.audit_log_path.trim().to_string();
-    let otp_method = normalize_security_otp_method(&s.otp_method_input);
-    let estop_state_file = s.estop_state_file.trim().to_string();
     let syscall_anomaly_log_path = s.syscall_anomaly_log_path.trim().to_string();
-    let semantic_guard_collection = s.semantic_guard_collection.trim().to_string();
 
     // 配置 Bash 命令执行前安全检查
     security.bash = bash;
@@ -93,33 +79,6 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     // 审计事件签名开关
     security.audit.sign_events = audit_sign_events;
 
-    // 配置 OTP 认证
-    security.otp.enabled = otp_enabled;
-    security.otp.method = match otp_method.as_str() {
-        "pairing" => config_security::OtpMethod::Pairing,
-        "cli-prompt" => config_security::OtpMethod::CliPrompt,
-        _ => config_security::OtpMethod::Totp,
-    };
-    // OTP 令牌有效期：1 秒 - 10 分钟
-    security.otp.token_ttl_secs = otp_token_ttl_secs;
-    // OTP 缓存有效期：1 秒 - 24 小时
-    security.otp.cache_valid_secs = otp_cache_valid_secs;
-    // 需要 OTP 保护的配置项
-    security.otp.gated_actions = otp_gated_actions;
-    security.otp.gated_domains = otp_gated_domains;
-    security.otp.gated_domain_categories = otp_gated_domain_categories;
-
-    // 配置紧急停止机制
-    security.estop.enabled = estop_enabled;
-    // 如果状态文件路径为空，使用默认值
-    security.estop.state_file = if estop_state_file.is_empty() {
-        config_runtime_paths::estop_state_file_path()
-    } else {
-        estop_state_file
-    };
-    // 恢复时是否需要 OTP 验证
-    security.estop.require_otp_to_resume = estop_require_otp_to_resume;
-
     // 配置系统调用异常检测
     security.syscall_anomaly.enabled = syscall_anomaly_enabled;
     security.syscall_anomaly.strict_mode = syscall_anomaly_strict_mode;
@@ -145,16 +104,4 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     };
     // 基线系统调用列表（白名单）
     security.syscall_anomaly.baseline_syscalls = syscall_anomaly_baseline_syscalls;
-
-    // 配置安全令牌和语义防护
-    security.canary_tokens = canary_tokens;
-    security.semantic_guard = semantic_guard;
-    // 语义防护集合名称，如果为空使用默认值
-    security.semantic_guard_collection = if semantic_guard_collection.is_empty() {
-        "semantic_guard".to_string()
-    } else {
-        semantic_guard_collection
-    };
-    // 语义防护阈值：0.0 - 1.0
-    security.semantic_guard_threshold = semantic_guard_threshold;
 }

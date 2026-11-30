@@ -40,7 +40,7 @@ fn catalog_extracts_unique_navigable_child_tabs_and_scoped_keywords() {
         if cfg!(target_arch = "wasm32") { 7 } else { 8 }
     );
     assert_target_count!(SystemSettingsSearchTarget::Memory(_), 5);
-    assert_target_count!(SystemSettingsSearchTarget::Autonomy(_), 4);
+    assert_target_count!(SystemSettingsSearchTarget::Autonomy(_), 2);
     assert_target_count!(SystemSettingsSearchTarget::Security(_), 6);
     assert_target_count!(SystemSettingsSearchTarget::Gateway(_), 2);
     assert_target_count!(SystemSettingsSearchTarget::Network(_), 5);

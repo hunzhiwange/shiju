@@ -231,7 +231,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         temperature,
         peripheral,
         autonomy_level,
-        max_actions_per_hour,
         max_iterations,
         max_history_messages,
         memory_backend,
@@ -245,7 +244,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(temperature, 0.7);
     assert_eq!(peripheral, Vec::<String>::new());
     assert_eq!(autonomy_level, None);
-    assert_eq!(max_actions_per_hour, None);
     assert_eq!(max_iterations, None);
     assert_eq!(max_history_messages, None);
     assert_eq!(memory_backend, None);
@@ -265,8 +263,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         "board:/dev/one",
         "--peripheral",
         "board:/dev/two",
-        "--max-actions-per-hour",
-        "12",
         "--max-iterations",
         "7",
         "--max-history-messages",
@@ -281,7 +277,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         model,
         temperature,
         peripheral,
-        max_actions_per_hour,
         max_iterations,
         max_history_messages,
         memory_backend,
@@ -295,7 +290,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(model.as_deref(), Some("gpt-test"));
     assert_eq!(temperature, 2.0);
     assert_eq!(peripheral, ["board:/dev/one", "board:/dev/two"]);
-    assert_eq!(max_actions_per_hour, Some(12));
     assert_eq!(max_iterations, Some(7));
     assert_eq!(max_history_messages, Some(33));
     assert_eq!(memory_backend.as_deref(), Some("none"));
@@ -358,77 +352,6 @@ fn gateway_and_daemon_commands_parse_endpoints_and_reject_invalid_ports() {
             "{command} should reject a port outside the u16 range"
         );
     }
-}
-
-#[test]
-fn estop_command_parses_each_level_repeated_targets_and_resume_options() {
-    use crate::cli::EstopLevelArg;
-
-    for (name, expected) in [
-        ("kill-all", EstopLevelArg::KillAll),
-        ("network-kill", EstopLevelArg::NetworkKill),
-        ("domain-block", EstopLevelArg::DomainBlock),
-        ("tool-freeze", EstopLevelArg::ToolFreeze),
-    ] {
-        let cli = crate::cli::Cli::try_parse_from(["vibewindow", "estop", "--level", name])
-            .expect("supported estop level should parse");
-        assert!(matches!(
-            cli.command,
-            crate::cli::Commands::Estop {
-                level: Some(level),
-                ..
-            } if level == expected
-        ));
-    }
-
-    let targets = crate::cli::Cli::try_parse_from([
-        "vibewindow",
-        "estop",
-        "--level",
-        "domain-block",
-        "--domain",
-        "example.com",
-        "--domain",
-        "internal.test",
-        "--tool",
-        "shell",
-        "--tool",
-        "browser",
-    ])
-    .expect("repeated estop targets should parse");
-    let crate::cli::Commands::Estop { domains, tools, .. } = targets.command else {
-        panic!("expected estop command");
-    };
-    assert_eq!(domains, ["example.com", "internal.test"]);
-    assert_eq!(tools, ["shell", "browser"]);
-
-    let resume = crate::cli::Cli::try_parse_from([
-        "vibewindow",
-        "estop",
-        "resume",
-        "--network",
-        "--domain",
-        "example.com",
-        "--tool",
-        "shell",
-        "--otp",
-        "123456",
-    ])
-    .expect("estop resume options should parse");
-    assert!(matches!(
-        resume.command,
-        crate::cli::Commands::Estop {
-            estop_command: Some(crate::cli::EstopSubcommands::Resume {
-                network: true,
-                ref domains,
-                ref tools,
-                otp: Some(ref otp),
-            }),
-            ..
-        } if domains.as_slice() == ["example.com"]
-            && tools.as_slice() == ["shell"]
-            && otp.as_str() == "123456"
-    ));
 }
 
 #[test]

@@ -9,7 +9,7 @@
 //! - **输出模式测试**：content、files_with_matches、count 模式
 //! - **上下文显示**：匹配行的前后文显示功能
 //! - **路径处理**：子目录搜索、相对路径处理
-//! - **安全性测试**：绝对路径拒绝、路径穿越防护、速率限制、符号链接处理
+//! - **安全性测试**：绝对路径拒绝、路径穿越防护、符号链接处理
 //! - **边界情况**：空模式、缺失参数、无效模式、多行搜索
 //!
 //! ## 测试策略
@@ -43,33 +43,6 @@ fn test_security(workspace: PathBuf) -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy {
         autonomy: AutonomyLevel::Supervised,
         workspace_dir: workspace,
-        ..SecurityPolicy::default()
-    })
-}
-
-/// 创建自定义配置的安全策略
-///
-/// 创建一个可自定义自主权限级别和速率限制的安全策略，
-/// 用于需要特定安全约束的测试场景。
-///
-/// # 参数
-///
-/// - `workspace`: 工作区目录路径
-/// - `autonomy`: 自主权限级别（如 Supervised、Autonomous）
-/// - `max_actions_per_hour`: 每小时最大操作数，用于速率限制测试
-///
-/// # 返回
-///
-/// 返回一个自定义配置的 `Arc<SecurityPolicy>`
-fn test_security_with(
-    workspace: PathBuf,
-    autonomy: AutonomyLevel,
-    max_actions_per_hour: u32,
-) -> Arc<SecurityPolicy> {
-    Arc::new(SecurityPolicy {
-        autonomy,
-        workspace_dir: workspace,
-        max_actions_per_hour,
         ..SecurityPolicy::default()
     })
 }
@@ -360,29 +333,6 @@ async fn content_search_rejects_path_traversal() {
 
     assert!(!result.success);
     assert!(result.error.as_ref().unwrap().contains("Path traversal"));
-}
-
-/// 测试速率限制功能
-///
-/// 安全策略：通过 max_actions_per_hour 限制操作频率，防止资源滥用。
-/// 验证当速率限制为 0 时：
-/// - 操作应被拒绝
-/// - error 应包含 "Rate limit" 提示
-#[tokio::test]
-async fn content_search_rate_limited() {
-    let dir = TempDir::new().unwrap();
-    std::fs::write(dir.path().join("file.txt"), "test content\n").unwrap();
-
-    // 创建速率限制为 0 的安全策略
-    let tool = ContentSearchTool::new(test_security_with(
-        dir.path().to_path_buf(),
-        AutonomyLevel::Supervised,
-        0,
-    ));
-    let result = tool.execute(json!({"pattern": "test"})).await.unwrap();
-
-    assert!(!result.success);
-    assert!(result.error.as_ref().unwrap().contains("Rate limit"));
 }
 
 /// 测试符号链接逃逸防护（仅 Unix 系统）

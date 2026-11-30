@@ -86,13 +86,6 @@ pub fn build_models_help_response(
     response.push_str("Approve supervised tools with `/approve <tool-name>`.\n");
     response.push_str("Revoke approval with `/unapprove <tool-name>`.\n");
     response.push_str("List approval state with `/approvals`.\n");
-    // 添加自然语言授权模式的说明
-    response.push_str(
-        "Natural language also works (policy controlled).\n\
-         - `direct` mode (default): `授权工具 shell` grants immediately.\n\
-         - `request_confirm` mode: `授权工具 shell` then `确认授权 apr-xxxxxx`.\n",
-    );
-
     // 尝试加载并显示缓存的模型列表
     let cached_models = load_cached_model_preview(workspace_dir, &current.provider);
     if cached_models.is_empty() {

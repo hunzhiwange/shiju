@@ -124,7 +124,6 @@ struct Args {
 /// # 安全特性
 ///
 /// - 路径访问受安全策略控制，防止访问工作区外的敏感目录
-/// - 支持速率限制，防止单位时间内执行过多操作
 /// - 自动规范化路径，防止目录遍历攻击
 ///
 /// # 输出格式
@@ -140,7 +139,7 @@ struct Args {
 /// ```
 pub struct LsTool<H> {
     host: std::marker::PhantomData<H>,
-    /// 安全策略引用，用于路径校验和速率限制
+    /// 安全策略引用，用于路径校验
     security: Arc<SecurityPolicy>,
 }
 
@@ -151,7 +150,6 @@ impl<H: super::FileToolHost> LsTool<H> {
     ///
     /// - `security`：安全策略的共享引用，用于：
     ///   - 校验请求的路径是否在允许范围内
-    ///   - 实施速率限制以防止滥用
     ///   - 提供工作区根目录信息
     ///
     /// # 示例
@@ -392,26 +390,15 @@ impl<H: super::FileToolHost> Tool for LsTool<H> {
     /// # 执行流程
     ///
     /// 1. 解析并验证输入参数
-    /// 2. 检查速率限制
-    /// 3. 解析并校验目标路径
-    /// 4. 记录操作以更新速率限制计数
-    /// 5. 构建忽略模式列表（默认 + 自定义）
-    /// 6. 使用 ripgrep 获取文件列表
-    /// 7. 应用忽略模式过滤
-    /// 8. 构建目录树结构并格式化输出
+    /// 2. 解析并校验目标路径
+    /// 3. 构建忽略模式列表（默认 + 自定义）
+    /// 4. 使用 ripgrep 获取文件列表
+    /// 5. 应用忽略模式过滤
+    /// 6. 构建目录树结构并格式化输出
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         // 解析输入参数
         let args: Args = serde_json::from_value(args)
             .map_err(|e| anyhow::anyhow!("Missing or invalid parameters: {e}"))?;
-
-        // 检查速率限制，防止短时间内执行过多操作
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-            });
-        }
 
         // 解析并校验搜索路径
         let search_path = match self.resolve_search_path(args.path.as_deref()).await {
@@ -424,15 +411,6 @@ impl<H: super::FileToolHost> Tool for LsTool<H> {
                 });
             }
         };
-
-        // 记录本次操作以更新速率限制计数
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
-            });
-        }
 
         // 构建排除模式列表
         // 首先添加默认的忽略模式

@@ -49,9 +49,3 @@ fn tilde_config_path_normalizes_empty_and_leading_slash_inputs() {
         format!("~/{}/skills", super::HOME_CONFIG_DIR_NAME)
     );
 }
-
-// 编译期常量和运行时辅助函数必须指向同一个紧急停止状态文件。
-#[test]
-fn fixed_state_paths_match_build_profile_constants() {
-    assert_eq!(super::estop_state_file_path(), super::ESTOP_STATE_FILE_PATH);
-}

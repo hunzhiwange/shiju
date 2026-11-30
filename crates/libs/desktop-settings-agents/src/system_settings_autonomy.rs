@@ -1,46 +1,41 @@
 use super::autonomy_help::*;
-// 系统自治配置设置界面组件
+// 系统执行权限设置界面组件
 //
-// 本模块提供自治配置（Autonomy Settings）的可视化编辑界面，
-// 用于配置代理运行时的权限边界、预算限制和审批策略。
+// 本模块提供执行权限（Autonomy Settings）的可视化编辑界面，
+// 用于配置代理运行时的权限边界和审批策略。
 //
 // # 主要功能
 //
 // - **权限级别设置**：配置代理的自治级别（只读/监督/完全）
-// - **预算管理**：设置每小时动作上限和每日成本上限
 // - **安全策略**：配置中风险审批、高风险阻断、重定向策略等
 // - **路径与命令控制**：管理允许的命令、禁止的路径、允许的根目录等
-// - **审批流程**：配置自动审批工具、始终询问工具、审批人列表
-// - **通道模式**：按通道配置自然语言审批模式
+// - **审批流程**：配置自动审批工具、始终询问工具
 //
 // # 配置持久化
 //
 // 所有配置项会通过 Gateway 保存到共享数据库的 `autonomy` 字段中。
 
-use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
     help::settings_help_with_details, tabs::settings_tab_button_with_active_help,
 };
 use desktop_ui_controls::system_settings_common::{
-    danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
     settings_checkbox_style, settings_divider, settings_error_banner, settings_field_label,
     settings_group_card, settings_muted_text_style, settings_row_with_flexible_control,
-    settings_segment_button_style, settings_select, settings_tab_row,
-    settings_text_input,
+    settings_segment_button_style, settings_tab_row,
 };
 use desktop_settings_security::SettingsTabDescriptor;
 use desktop_i18n::I18n;
-use desktop_settings_security::app_init::state::{AutonomyListKind, AutonomySettingsTab};
+use desktop_ui_controls::system_settings_common::tag_editor::{TagEditor, settings_tag_suggestions};
+use desktop_settings_security::app_init::state::{
+    AutonomyListKind, AutonomySettingsState, AutonomySettingsTab,
+};
 use super::autonomy_message::{Message};
 use super::autonomy_inputs::View;
-use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, checkbox, column, container, row, scrollable, text};
+use iced::widget::{button, checkbox, column, row, text};
 use iced::{Alignment, Element, Length};
-use config_security::NonCliNaturalLanguageApprovalMode;
 use config_security::{AutonomyLevel, ShellRedirectPolicy};
 
 const CONTROL_WIDTH: f32 = 240.0;
-const LIST_EDITOR_MAX_HEIGHT: f32 = 176.0;
 
 pub const AUTONOMY_TABS: &[SettingsTabDescriptor<AutonomySettingsTab>] = &[
     SettingsTabDescriptor::new(
@@ -49,19 +44,9 @@ pub const AUTONOMY_TABS: &[SettingsTabDescriptor<AutonomySettingsTab>] = &[
         &["approval", "执行级别", "审批阈值", "重定向"],
     ),
     SettingsTabDescriptor::new(
-        AutonomySettingsTab::Budget,
-        "预算",
-        &["budget", "每小时操作", "每日成本"],
-    ),
-    SettingsTabDescriptor::new(
         AutonomySettingsTab::ToolsAndPaths,
         "工具与路径",
         &["shell", "命令", "禁止路径", "自动审批", "允许根目录"],
-    ),
-    SettingsTabDescriptor::new(
-        AutonomySettingsTab::NonCli,
-        "非 CLI",
-        &["non cli", "审批人", "通道模式", "自然语言审批"],
     ),
 ];
 
@@ -84,130 +69,78 @@ fn field_row<'a>(
     settings_row_with_flexible_control(label, description, CONTROL_WIDTH, control)
 }
 
-fn text_row<'a>(
-    renderer: super::autonomy_help::Renderer,
-    i18n: I18n,
-    theme: &iced::Theme,
-    label: &'static str,
-    help: impl Into<std::borrow::Cow<'a, str>>,
-    hint: &'static str,
-    value: &'a str,
-    on_input: impl Fn(String) -> Message + 'a,
-) -> Element<'a, Message> {
-    settings_flexible_row_with_help(renderer,
-        i18n,
-        theme,
-        label,
-        help,
-        CONTROL_WIDTH,
-        column![
-            settings_text_input("", value).on_input(on_input).width(Length::Fill),
-            text(hint).size(13).style(settings_muted_text_style),
-        ]
-        .spacing(6),
-    )
-    .into()
-}
-
-#[allow(clippy::too_many_arguments)]
 fn list_editor<'a>(
-    locale: config_ui::DesktopLocale,
+    i18n: I18n,
+    settings: &'a AutonomySettingsState,
     kind: AutonomyListKind,
     label: Element<'a, Message>,
     hint: Option<&'static str>,
-    items: &'a [String],
-    draft: &'a str,
-    pending_remove_index: Option<usize>,
-    available_tools: &'a [String],
+    available_tools: &[String],
 ) -> Element<'a, Message> {
-    let draft_changed = move |value| {
-        Message::AutonomyListDraftChanged(kind, value)
+    let state = &settings.list_editor;
+    let values = settings.list(kind);
+    let draft = state.draft(kind);
+    let placeholder = match kind {
+        AutonomyListKind::AllowedCommands => "搜索或输入命令",
+        AutonomyListKind::AutoApprove | AutonomyListKind::AlwaysAsk => "搜索工具",
+        AutonomyListKind::ForbiddenPaths | AutonomyListKind::AllowedRoots => "输入路径",
+        AutonomyListKind::ShellEnvPassthrough => "输入环境变量名",
     };
-    let add_message = Message::AutonomyListAdd(kind);
-    let add_button = {
-        let button = button(text(desktop_i18n::I18n::new(locale).__("添加")))
-            .padding([8, 14])
-            .height(38)
-            .style(primary_action_btn_style);
-        if draft.trim().is_empty() { button } else { button.on_press(add_message.clone()) }
-    };
-    let control: Element<'a, Message> = if kind.is_tool_list() {
-        let mut options = available_tools.to_vec();
-        options.sort();
-        options.dedup();
-        let selected = options.iter().find(|tool| tool.as_str() == draft).map(ToOwned::to_owned);
-        row![
-            settings_select(options, selected, draft_changed)
-                .placeholder(desktop_i18n::I18n::new(locale).__("选择现有工具"))
-                .width(Length::Fill),
-            add_button,
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+    let mut editor = TagEditor::new(i18n, values, draft, i18n.__(placeholder));
+    editor.add = if kind.is_tool_list() {
+        available_tools.iter().find(|tool| tool.as_str() == draft.trim() && !values.iter().any(|value| value == *tool))
+            .map(|tool| Message::AutonomySuggestedItemAdded(kind, tool.clone()))
     } else {
-        row![
-            settings_text_input(desktop_i18n::I18n::new(locale).__("输入单个列表项"), draft)
-                .on_input(draft_changed)
-                .on_submit(add_message)
-                .width(Length::Fill),
-            add_button,
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+        Some(Message::AutonomyListAdd(kind))
     };
+    editor.confirm_remove = state.pending_remove_index(kind).map(|index| (
+        index,
+        Message::AutonomyListRemoveCanceled,
+        Message::AutonomyListRemoveConfirmed(kind, index),
+    ));
 
-    let mut item_rows = column![].spacing(6);
-    for (index, item) in items.iter().enumerate() {
-        let mut item_content = column![
-            row![
-                text(item).size(13).width(Length::Fill),
-                button(text(desktop_i18n::I18n::new(locale).__("删除")).size(12))
-                    .on_press(Message::AutonomyListRemoveRequested(kind, index))
-                    .padding([6, 10])
-                    .style(rounded_action_btn_style),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(6);
-        if pending_remove_index == Some(index) {
-            item_content = item_content.push(
-                row![
-                    text(desktop_i18n::I18n::new(locale).__("确认删除该列表项？"))
-                        .size(12)
-                        .width(Length::Fill),
-                    button(text(desktop_i18n::I18n::new(locale).__("取消")).size(12))
-                        .on_press(Message::AutonomyListRemoveCanceled)
-                        .padding([6, 10])
-                        .style(rounded_action_btn_style),
-                    button(text(desktop_i18n::I18n::new(locale).__("确认删除")).size(12))
-                        .on_press(Message::AutonomyListRemoveConfirmed(kind, index))
-                        .padding([6, 10])
-                        .style(danger_action_btn_style),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-            );
+    if kind.has_suggestions() {
+        let is_open = state.suggestions_open == Some(kind);
+        let (show, hide, empty) = if kind.is_tool_list() {
+            ("选择工具", "收起工具", "没有匹配的工具")
+        } else {
+            ("常用命令", "收起命令", "没有匹配的常用命令")
+        };
+        editor.suggestions_toggle = Some((
+            i18n.__(if is_open { hide } else { show }),
+            Message::AutonomyListSuggestionsToggled(kind),
+        ));
+        if is_open {
+            let mut candidates = if kind.is_tool_list() {
+                available_tools.to_vec()
+            } else {
+                config_security::AutonomyConfig::default().allowed_commands
+            };
+            candidates.sort_unstable();
+            candidates.dedup();
+            let query = draft.trim().to_ascii_lowercase();
+            let options = candidates.into_iter()
+                .filter(|candidate| candidate.to_ascii_lowercase().contains(&query))
+                .map(|candidate| {
+                    let index = values.iter().position(|value| value == &candidate);
+                    let message = match index {
+                        Some(index) => Message::AutonomyListRemoveRequested(kind, index),
+                        None => Message::AutonomySuggestedItemAdded(kind, candidate.clone()),
+                    };
+                    (candidate, index.is_some(), message)
+                });
+            editor.suggestions = Some(settings_tag_suggestions(options, i18n.__(empty)));
         }
-        item_rows = item_rows.push(container(item_content).padding([6, 8]).width(Length::Fill));
     }
 
-    let item_list = container(
-        scrollable(container(item_rows).padding([0, 7]).width(Length::Fill))
-            .height(Length::Shrink)
-            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))),
-    )
-    .max_height(LIST_EDITOR_MAX_HEIGHT)
-    .width(Length::Fill);
-
-    let mut heading = column![label].spacing(6);
+    let mut field = column![label].spacing(8);
     if let Some(hint) = hint {
-        heading = heading.push(text(hint).size(13).style(settings_muted_text_style));
+        field = field.push(text(hint).size(13).style(settings_muted_text_style));
     }
-
-    column![heading, control, item_list].spacing(10).padding([14, 0]).width(Length::Fill).into()
+    field.push(editor.view(
+        move |value| Message::AutonomyListDraftChanged(kind, value),
+        move |index| Message::AutonomyListRemoveRequested(kind, index),
+    )).padding([14, 0]).width(Length::Fill).into()
 }
 
 fn bool_row<'a>(
@@ -224,7 +157,7 @@ fn bool_row<'a>(
     )
 }
 
-/// 渲染当前自治设置标签及其权限、预算或列表控件。
+/// 渲染当前自治设置标签及其权限和列表控件。
 pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let s = app.autonomy_settings;
     let i18n = I18n::new(app.desktop_locale);
@@ -274,46 +207,6 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
             s.workspace_only,
             desktop_i18n::I18n::new(app.desktop_locale).__("仅限工作区"),
             Message::AutonomyWorkspaceOnlyToggled,
-        )
-    };
-
-    let max_actions_row = || {
-        settings_flexible_row_with_help(app.help_text,
-            i18n,
-            theme,
-            i18n.__("每小时动作上限"),
-            i18n.__("限制自治过程中每小时可执行的动作数量。"),
-            CONTROL_WIDTH,
-            NumberInput::new(s.max_actions_per_hour as f32, 1.0, 1_000_000.0, 1.0, 0, 1.0, Message::None, |v| {
-                Message::AutonomyMaxActionsPerHourChanged(
-                    v.round() as u32,
-                )
-            })
-            .settings_style(),
-        )
-    };
-
-    let max_cost_row = || {
-        settings_flexible_row_with_help(app.help_text,
-            i18n,
-            theme,
-            i18n.__("每日成本上限(分)"),
-            i18n.__("限制自治行为每天可消耗的成本预算。"),
-            CONTROL_WIDTH,
-            NumberInput::new(
-                s.max_cost_per_day_cents as f32,
-                1.0,
-                100_000_000.0,
-                1.0,
-                0,
-                1.0, Message::None,
-                |v| {
-                    Message::AutonomyMaxCostPerDayCentsChanged(
-                        v.round() as u32,
-                    )
-                },
-            )
-            .settings_style(),
         )
     };
 
@@ -379,179 +272,44 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
         )
     };
 
-    let mode_row = || {
-        settings_flexible_row_with_help(app.help_text,
-            i18n,
-            theme,
-            i18n.__("自然语言审批"),
-            i18n.__("控制非 CLI 场景下自然语言请求的执行方式。"),
-            CONTROL_WIDTH,
-            row![
-                segment_button(
-                    desktop_i18n::I18n::new(app.desktop_locale).__("禁用"),
-                    s.non_cli_natural_language_approval_mode
-                        == NonCliNaturalLanguageApprovalMode::Disabled,
-                    Message::AutonomyNonCliNaturalLanguageApprovalModeChanged(
-                            NonCliNaturalLanguageApprovalMode::Disabled,
-                        ),
-                ),
-                segment_button(
-                    desktop_i18n::I18n::new(app.desktop_locale).__("请求确认"),
-                    s.non_cli_natural_language_approval_mode
-                        == NonCliNaturalLanguageApprovalMode::RequestConfirm,
-                    Message::AutonomyNonCliNaturalLanguageApprovalModeChanged(
-                            NonCliNaturalLanguageApprovalMode::RequestConfirm,
-                        ),
-                ),
-                segment_button(
-                    desktop_i18n::I18n::new(app.desktop_locale).__("直接执行"),
-                    s.non_cli_natural_language_approval_mode
-                        == NonCliNaturalLanguageApprovalMode::Direct,
-                    Message::AutonomyNonCliNaturalLanguageApprovalModeChanged(
-                            NonCliNaturalLanguageApprovalMode::Direct,
-                        ),
-                ),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .wrap(),
-        )
-    };
-
     let list_help = |label, help| {
         let label = i18n.__(label);
         settings_hover_help_label(app.help_text, i18n, theme, label, settings_field_label(label), i18n.__(help))
             .wrap()
             .into()
     };
-    let tool_picker_help = "在下拉列表中选择工具，再点击添加。";
+    let tool_picker_help = "搜索并勾选现有工具。";
 
-    let allowed_commands_row = || {
-        list_editor(
-            app.desktop_locale,
-            AutonomyListKind::AllowedCommands,
-            list_help("允许命令", "Shell 白名单，每次添加一个命令。"),
-            None,
-            &s.allowed_commands,
-            s.list_editor.draft(AutonomyListKind::AllowedCommands),
-            s.list_editor.pending_remove_index(AutonomyListKind::AllowedCommands),
-            available_tools,
-        )
-    };
-
-    let forbidden_paths_row = || {
-        list_editor(
-            app.desktop_locale,
-            AutonomyListKind::ForbiddenPaths,
-            settings_field_label(i18n.__("禁止路径")).into(),
-            Some(i18n.__("限制代理访问这些路径，即使在工作区外也保持拒绝。")),
-            &s.forbidden_paths,
-            s.list_editor.draft(AutonomyListKind::ForbiddenPaths),
-            s.list_editor.pending_remove_index(AutonomyListKind::ForbiddenPaths),
-            available_tools,
-        )
-    };
-
-    let shell_env_row = || {
-        list_editor(
-            app.desktop_locale,
-            AutonomyListKind::ShellEnvPassthrough,
-            list_help("环境变量透传", "允许透传到 shell 的环境变量名，每次添加一个。"),
-            None,
-            &s.shell_env_passthrough,
-            s.list_editor.draft(AutonomyListKind::ShellEnvPassthrough),
-            s.list_editor.pending_remove_index(AutonomyListKind::ShellEnvPassthrough),
-            available_tools,
-        )
-    };
-
-    let auto_approve_row = || {
-        list_editor(
-            app.desktop_locale,
-            AutonomyListKind::AutoApprove,
-            list_help("自动审批", tool_picker_help),
-            Some(i18n.__("这些工具无需额外审批即可执行。")),
-            &s.auto_approve,
-            s.list_editor.draft(AutonomyListKind::AutoApprove),
-            s.list_editor.pending_remove_index(AutonomyListKind::AutoApprove),
-            available_tools,
-        )
-    };
-
-    let always_ask_row = || {
-        list_editor(
-            app.desktop_locale,
-            AutonomyListKind::AlwaysAsk,
-            list_help("始终询问", tool_picker_help),
-            Some(i18n.__("这些工具始终要求确认。")),
-            &s.always_ask,
-            s.list_editor.draft(AutonomyListKind::AlwaysAsk),
-            s.list_editor.pending_remove_index(AutonomyListKind::AlwaysAsk),
-            available_tools,
-        )
-    };
-
-    let roots_row = || {
-        list_editor(
-            app.desktop_locale,
-            AutonomyListKind::AllowedRoots,
-            list_help("允许根目录", "额外允许访问的目录，每次添加一个。"),
-            None,
-            &s.allowed_roots,
-            s.list_editor.draft(AutonomyListKind::AllowedRoots),
-            s.list_editor.pending_remove_index(AutonomyListKind::AllowedRoots),
-            available_tools,
-        )
-    };
-
-    let excluded_tools_row = || {
-        list_editor(
-            app.desktop_locale,
-            AutonomyListKind::NonCliExcludedTools,
-            list_help("非 CLI 排除工具", tool_picker_help),
-            Some(i18n.__("这些工具在非 CLI 通道中默认禁用。")),
-            &s.non_cli_excluded_tools,
-            s.list_editor.draft(AutonomyListKind::NonCliExcludedTools),
-            s.list_editor.pending_remove_index(AutonomyListKind::NonCliExcludedTools),
-            available_tools,
-        )
-    };
-
-    let approvers_row = || {
-        text_row(
-            app.help_text, i18n,
-            theme,
-            i18n.__("审批人列表"),
-            format!(
-                "{}\ntelegram:alice, *:bob",
-                i18n.__("格式为 channel:user，支持逗号或换行分隔。")
-            ),
-            i18n.__("按通道填写用户"),
-            &s.non_cli_approval_approvers_input,
-            |v| {
-                Message::AutonomyNonCliApprovalApproversChanged(
-                    v,
-                )
-            },
-        )
-    };
-
-    let mode_by_channel_row = || {
-        text_row(
-            app.help_text, i18n,
-            theme,
-            i18n.__("按通道模式"),
-            format!(
-                "{}\ntelegram:direct, discord:request_confirm",
-                i18n.__("格式为 channel:mode；列表字段支持逗号或换行分隔。")
-            ),
-            i18n.__("按通道填写模式"),
-            &s.non_cli_natural_language_approval_mode_by_channel_input,
-            |v| {
-                Message::AutonomyNonCliNaturalLanguageApprovalModeByChannelChanged(v)
-            },
-        )
-    };
+    let allowed_commands_row = || list_editor(
+        i18n, s, AutonomyListKind::AllowedCommands,
+        list_help("允许命令", "Shell 白名单，每次添加一个命令。"), None, available_tools,
+    );
+    let forbidden_paths_row = || list_editor(
+        i18n, s, AutonomyListKind::ForbiddenPaths,
+        settings_field_label(i18n.__("禁止路径")).into(),
+        Some(i18n.__("限制代理访问这些路径，即使在工作区外也保持拒绝。")),
+        available_tools,
+    );
+    let shell_env_row = || list_editor(
+        i18n, s, AutonomyListKind::ShellEnvPassthrough,
+        list_help("环境变量透传", "允许透传到 shell 的环境变量名，每次添加一个。"),
+        None, available_tools,
+    );
+    let auto_approve_row = || list_editor(
+        i18n, s, AutonomyListKind::AutoApprove,
+        list_help("自动审批", tool_picker_help),
+        Some(i18n.__("这些工具无需额外审批即可执行。")), available_tools,
+    );
+    let always_ask_row = || list_editor(
+        i18n, s, AutonomyListKind::AlwaysAsk,
+        list_help("始终询问", tool_picker_help),
+        Some(i18n.__("这些工具始终要求确认。")), available_tools,
+    );
+    let roots_row = || list_editor(
+        i18n, s, AutonomyListKind::AllowedRoots,
+        list_help("允许根目录", "额外允许访问的目录，每次添加一个。"),
+        None, available_tools,
+    );
 
     let tabs = settings_tab_row(AUTONOMY_TABS.iter().map(|descriptor| {
         let label = i18n.__(descriptor.label);
@@ -562,9 +320,7 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
             || {
                 let description = match descriptor.tab {
                     AutonomySettingsTab::Permissions => "核心执行级别、审批阈值与重定向策略。",
-                    AutonomySettingsTab::Budget => "限制单位时间的动作量与成本。",
                     AutonomySettingsTab::ToolsAndPaths => "为 shell 命令、路径访问和自动审批设置边界。",
-                    AutonomySettingsTab::NonCli => "控制外部通道中的工具暴露与审批人。",
                 };
                 let summary = desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
                     label,
@@ -592,15 +348,8 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
                     block_high_row(),
                     settings_divider(),
                     redirect_row(),
-                    settings_divider(),
-                    mode_row(),
                 ]
                 .spacing(0),
-            )
-            .into(),
-        AutonomySettingsTab::Budget =>
-            settings_group_card(
-                column![max_actions_row(), settings_divider(), max_cost_row()].spacing(0),
             )
             .into(),
         AutonomySettingsTab::ToolsAndPaths =>
@@ -617,18 +366,6 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
                     always_ask_row(),
                     settings_divider(),
                     roots_row(),
-                ]
-                .spacing(0),
-            )
-            .into(),
-        AutonomySettingsTab::NonCli =>
-            settings_group_card(
-                column![
-                    excluded_tools_row(),
-                    settings_divider(),
-                    approvers_row(),
-                    settings_divider(),
-                    mode_by_channel_row(),
                 ]
                 .spacing(0),
             )
@@ -661,11 +398,11 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a,
         return dialog;
     }
 
-    let help_text = r#"自治配置说明
+    let help_text = r#"执行权限说明
 
 一、作用
-- autonomy 控制代理执行权限边界、预算与审批策略。
-- 该配置影响 shell、路径访问、非 CLI 工具暴露与审批流程。
+- autonomy 控制代理执行权限边界与审批策略。
+- 该配置影响 shell、路径访问与审批流程。
 
 二、字段说明（常用）
 1) level
@@ -677,19 +414,13 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a,
 3) allowed_commands / forbidden_paths
 - shell 命令白名单与路径黑名单。
 
-4) max_actions_per_hour / max_cost_per_day_cents
-- 每小时动作与每日成本预算上限。
-
-5) require_approval_for_medium_risk / block_high_risk_commands
+4) require_approval_for_medium_risk / block_high_risk_commands
 - 中风险需要审批；高风险命令可直接阻断。
 
 - 默认 false；开启后把 Shell 引号内的换行符视为注入并阻断。
 
-7) shell_redirect_policy
+5) shell_redirect_policy
 - block、strip 或 allow（默认，原样直接执行）。
-
-8) non_cli_*
-- 控制非 CLI 工具暴露与审批人、自然语言审批模式。
 
 三、示例
 {
@@ -731,8 +462,6 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a,
       "~/.aws",
       "~/.config"
     ],
-    "max_actions_per_hour": 2000,
-    "max_cost_per_day_cents": 50000,
     "require_approval_for_medium_risk": false,
     "block_high_risk_commands": false,
     "shell_redirect_policy": "allow",
@@ -742,26 +471,7 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a,
       "memory_recall"
     ],
     "always_ask": [],
-    "allowed_roots": [],
-    "non_cli_excluded_tools": [
-      "shell",
-      "file_write",
-      "git_operations",
-      "browser",
-      "browser_open",
-      "http_request",
-      "schedule",
-      "cron_add",
-      "cron_remove",
-      "cron_update",
-      "cron_run",
-      "memory_store",
-      "memory_forget",
-      "screenshot"
-    ],
-    "non_cli_approval_approvers": [],
-    "non_cli_natural_language_approval_mode": "direct",
-    "non_cli_natural_language_approval_mode_by_channel": {}
+    "allowed_roots": []
   }
 }
 "#;

@@ -1,5 +1,6 @@
 //! 通道启动和运行编排；宿主只注入真实工厂能力。
 use super::*;
+use channel_support::config::NON_CLI_EXCLUDED_TOOLS;
 use std::{collections::HashMap, sync::Mutex};
 use agent_memory::{self as memory, Memory};
 use agent_observability::{self as observability, Observer};
@@ -135,7 +136,6 @@ pub async fn run_channels(
 
     // 收集工具描述信息，用于构建系统提示
     // 这些描述将帮助 AI 理解每个工具的用途和使用场景
-    let excluded = &config.autonomy.non_cli_excluded_tools;
     let agent_tool_registered = tools_registry.iter().any(|tool| tool.name() == "AgentTool");
     let tool_descs = build_channel_tool_descriptions(&config, agent_tool_registered);
 
@@ -154,7 +154,8 @@ pub async fn run_channels(
 
     // 如果 Provider 不支持原生工具，添加工具指令
     if !native_tools {
-        let filtered_specs = filtered_tool_specs_for_runtime(tools_registry.as_ref(), excluded);
+        let excluded = NON_CLI_EXCLUDED_TOOLS.iter().map(|tool| (*tool).to_owned()).collect::<Vec<_>>();
+        let filtered_specs = filtered_tool_specs_for_runtime(tools_registry.as_ref(), &excluded);
         system_prompt.push_str(&host.tool_instructions(&filtered_specs));
     }
     system_prompt.push_str(&host.shell_policy(&config.autonomy));
@@ -286,9 +287,6 @@ pub async fn run_channels(
         interrupt_on_new_message,
         multimodal: config.multimodal.clone(),
         hooks: host.hooks(&config)?,
-        non_cli_excluded_tools: Arc::new(Mutex::new(
-            config.autonomy.non_cli_excluded_tools.clone(),
-        )),
         query_classification: config.query_classification.clone(),
         model_routes: config.model_routes.clone(),
         approval_manager: Arc::new(ApprovalManager::from_config(&config.autonomy)),
@@ -386,10 +384,7 @@ pub fn build_channel_tool_descriptions(
         ));
     }
 
-    let excluded = &config.autonomy.non_cli_excluded_tools;
-    if !excluded.is_empty() {
-        tool_descs.retain(|(name, _)| !excluded.iter().any(|ex| ex == name));
-    }
+    tool_descs.retain(|(name, _)| !NON_CLI_EXCLUDED_TOOLS.contains(name));
 
     tool_descs
 }

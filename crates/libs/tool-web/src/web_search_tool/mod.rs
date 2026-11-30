@@ -36,7 +36,7 @@ struct SearchResultItem {
 /// - `tavily`：Tavily（需要 API 密钥）
 ///
 /// # 字段说明
-/// - `security`：安全策略，用于权限控制和速率限制
+/// - `security`：安全策略，用于权限控制
 /// - `provider`：搜索引擎提供方名称（小写）
 /// - `api_keys`：API 密钥列表（支持多个密钥轮询使用）
 /// - `api_url`：自定义 API 端点 URL（可选）
@@ -45,7 +45,7 @@ struct SearchResultItem {
 /// - `user_agent`：HTTP User-Agent 字符串
 /// - `key_index`：当前密钥索引（用于轮询）
 pub struct WebSearchTool {
-    /// 安全策略引用，用于检查执行权限和速率限制
+    /// 安全策略引用，用于检查执行权限
     security: Arc<SecurityPolicy>,
     /// 搜索提供方名称（已转换为小写）
     provider: String,
@@ -76,7 +76,7 @@ impl WebSearchTool {
     /// 创建新的网络搜索工具实例
     ///
     /// # 参数
-    /// - `security`：安全策略，用于权限检查和速率限制
+    /// - `security`：安全策略，用于权限检查
     /// - `provider`：搜索引擎提供方，支持 `duckduckgo`、`brave`、`serper`、`google`、`bing`
     /// - `api_key`：API 密钥（支持逗号分隔的多个密钥，用于轮询负载均衡）
     /// - `api_url`：可选的自定义 API URL（覆盖默认端点）
@@ -288,7 +288,7 @@ impl WebSearchTool {
     /// - `Err`：请求失败或解析错误
     ///
     /// # 注意
-    /// 此方法不需要 API 密钥，但可能受速率限制影响
+    /// 此方法不需要 API 密钥。
     async fn search_duckduckgo(&self, query: &str) -> anyhow::Result<String> {
         let encoded_query = urlencoding::encode(query);
         let search_url = format!("https://html.duckduckgo.com/html/?q={}", encoded_query);
@@ -976,12 +976,10 @@ impl Tool for WebSearchTool {
     ///
     /// # 返回值
     /// - `Ok(ToolResult { success: true, ... })`：搜索成功，结果在 `output` 字段
-    /// - `Ok(ToolResult { success: false, ... })`：权限被拒绝或速率限制
     /// - `Err`：参数错误或搜索失败
     ///
     /// # 安全检查
     /// 1. 检查 `can_act()` - 是否允许执行操作（非只读模式）
-    /// 2. 检查 `record_action()` - 是否未超出速率限制
     ///
     /// # 提供方路由
     /// - `duckduckgo` / `ddg` → DuckDuckGo 搜索（免费）
@@ -997,15 +995,6 @@ impl Tool for WebSearchTool {
                 success: false,
                 output: String::new(),
                 error: Some("Action blocked: autonomy is read-only".into()),
-            });
-        }
-
-        // 速率限制检查：是否超出操作频率限制
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Action blocked: rate limit exceeded".into()),
             });
         }
 

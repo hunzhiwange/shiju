@@ -255,9 +255,6 @@ impl PromptGuard {
 
     /// 扫描消息内容，检测提示词注入模式
     ///
-    /// 这是最常用的扫描入口，不包含语义相似度信号。
-    /// 如果需要更高级的语义分析，请使用 `scan_with_semantic_signal`。
-    ///
     /// # 参数
     ///
     /// - `content`: 待扫描的消息文本内容
@@ -291,54 +288,6 @@ impl PromptGuard {
     /// }
     /// ```
     pub fn scan(&self, content: &str) -> GuardResult {
-        self.scan_with_semantic_signal(content, None)
-    }
-
-    /// 扫描消息并可选地添加语义相似度信号
-    ///
-    /// 这是核心扫描方法，支持从外部注入语义分析结果。
-    /// 语义信号与词汇检测结果共享评分/决策管道，保持决策路径统一。
-    ///
-    /// # 参数
-    ///
-    /// - `content`: 待扫描的消息文本内容
-    /// - `semantic_signal`: 可选的语义相似度信号
-    ///   - `Some((pattern_name, score))`: 包含模式名称和评分的元组
-    ///   - `None`: 不使用语义信号
-    ///   - 评分会被约束到 [0.0, 1.0] 范围
-    ///
-    /// # 返回值
-    ///
-    /// 返回 `GuardResult` 枚举值：
-    /// - `Safe`: 未检测到任何威胁
-    /// - `Suspicious`: 检测到可疑模式（包含语义检测结果）
-    /// - `Blocked`: 威胁评分超过灵敏度阈值，消息应被阻止
-    ///
-    /// # 检测流程
-    ///
-    /// 1. 执行词汇层面的模式检测（6 个类别）
-    /// 2. 如提供语义信号，添加到检测结果
-    /// 3. 计算归一化的总评分
-    /// 4. 根据配置的行动策略和灵敏度阈值决定结果
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// use crate::app::agent::security::prompt_guard::{PromptGuard, GuardAction};
-    ///
-    /// let guard = PromptGuard::with_config(GuardAction::Block, 0.8);
-    ///
-    /// // 带语义信号的扫描
-    /// let result = guard.scan_with_semantic_signal(
-    ///     "some user input",
-    ///     Some(("semantic_similarity_high", 0.9))
-    /// );
-    /// ```
-    pub fn scan_with_semantic_signal(
-        &self,
-        content: &str,
-        semantic_signal: Option<(&str, f64)>,
-    ) -> GuardResult {
         // 存储所有检测到的模式名称
         let mut detected_patterns = Vec::new();
         // 累积所有类别的评分
@@ -377,25 +326,9 @@ impl PromptGuard {
         total_score += score;
         max_score = max_score.max(score);
 
-        // 计算评分槽数量（6 个固定类别 + 可能的语义信号）
-        let mut score_slots = 7.0;
-
-        // 处理可选的语义信号
-        if let Some((pattern, score)) = semantic_signal {
-            // 约束评分到有效范围
-            let score = score.clamp(0.0, 1.0);
-            if score > 0.0 {
-                detected_patterns.push(pattern.to_string());
-                total_score += score;
-                max_score = max_score.max(score);
-                // 语义信号增加一个评分槽
-                score_slots += 1.0;
-            }
-        }
-
         // 计算归一化评分（0.0-1.0 范围）
         // 使用总评分除以评分槽数量，确保结果在合理范围内
-        let normalized_score = (total_score / score_slots).min(1.0);
+        let normalized_score = (total_score / 7.0).min(1.0);
 
         // 根据检测结果决定返回值
         if detected_patterns.is_empty() {

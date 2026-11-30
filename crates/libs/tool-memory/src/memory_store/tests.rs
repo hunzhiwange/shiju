@@ -7,7 +7,6 @@
 //! - 自定义类别的记忆存储
 //! - 缺失必需参数的错误处理
 //! - 只读模式下的写入拦截
-//! - 速率限制下的写入拦截
 //!
 //! # 测试依赖
 //!
@@ -188,31 +187,6 @@ async fn store_blocked_in_readonly_mode() {
     // 验证操作被拦截
     assert!(!result.success);
     assert!(result.error.as_deref().unwrap_or("").contains("read-only mode"));
-
-    // 验证数据未写入内存后端
-    assert!(mem.get("lang").await.unwrap().is_none());
-}
-
-/// 测试速率限制下的写入拦截
-///
-/// 验证当安全策略设置每小时最大操作数为 0 时：
-/// 1. 存储操作应因速率限制被拦截
-/// 2. 错误信息应明确说明是速率限制
-/// 3. 内存后端中不应有实际数据写入
-#[tokio::test]
-async fn store_blocked_when_rate_limited() {
-    let (_tmp, mem) = test_mem();
-
-    // 配置速率限制为 0 的安全策略（禁止任何操作）
-    let limited = Arc::new(SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() });
-    let tool = MemoryStoreTool::new(mem.clone(), limited);
-
-    // 尝试在速率限制下执行存储
-    let result = tool.execute(json!({"key": "lang", "content": "Prefers Rust"})).await.unwrap();
-
-    // 验证操作被拦截
-    assert!(!result.success);
-    assert!(result.error.as_deref().unwrap_or("").contains("Rate limit exceeded"));
 
     // 验证数据未写入内存后端
     assert!(mem.get("lang").await.unwrap().is_none());

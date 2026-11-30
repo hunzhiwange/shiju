@@ -221,15 +221,7 @@ impl<H: super::FileToolHost> GrepTool<H> {
             anyhow::bail!("Missing pattern");
         }
 
-        if self.security.is_rate_limited() {
-            anyhow::bail!("Rate limit exceeded: too many actions in the last hour");
-        }
-
         let search_path = self.resolve_search_path(args.path.as_deref()).await?;
-
-        if !self.security.record_action() {
-            anyhow::bail!("Rate limit exceeded: action budget exhausted");
-        }
 
         let re = RegexBuilder::new(&args.pattern)
             .case_insensitive(args.case_insensitive)

@@ -30,14 +30,13 @@ pub use desktop_settings_appearance::system_settings_themes::state::*;
 pub(crate) use desktop_settings_runtime::state::{MultimodalSettingsState, ObservabilitySettingsState};
 
 #[cfg(test)]
-pub(crate) const AUTONOMY_LIST_KINDS: [AutonomyListKind; 7] = [
+pub(crate) const AUTONOMY_LIST_KINDS: [AutonomyListKind; 6] = [
     AutonomyListKind::AllowedCommands,
     AutonomyListKind::ForbiddenPaths,
     AutonomyListKind::ShellEnvPassthrough,
     AutonomyListKind::AutoApprove,
     AutonomyListKind::AlwaysAsk,
     AutonomyListKind::AllowedRoots,
-    AutonomyListKind::NonCliExcludedTools,
 ];
 
 #[cfg(test)]

@@ -471,10 +471,7 @@ pub async fn execute_and_persist_job(host: &dyn SchedulerHost,
 ///
 /// # 安全检查
 ///
-/// 执行前会依次检查：
-/// 1. `can_act()` - 是否允许自主操作
-/// 2. `is_rate_limited()` - 是否超出速率限制
-/// 3. `record_action()` - 是否有剩余操作配额
+/// 普通任务执行前通过 `can_act()` 检查是否允许自主操作。
 ///
 /// # Prompt 处理
 ///
@@ -495,15 +492,6 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
             return (false, "blocked by security policy: autonomy is read-only".to_string());
         }
 
-        // 安全策略检查：是否超出速率限制
-        if security.is_rate_limited() {
-            return (false, "blocked by security policy: rate limit exceeded".to_string());
-        }
-
-        // 安全策略检查：是否还有操作配额
-        if !security.record_action() {
-            return (false, "blocked by security policy: action budget exhausted".to_string());
-        }
     }
 
     let run_config = if job.full_access { cron_full_access_config(config) } else { config.clone() };
@@ -658,13 +646,11 @@ pub fn cron_full_access_config(config: &Config) -> Config {
     run_config.autonomy.workspace_only = false;
     run_config.autonomy.allowed_commands = vec!["*".to_string()];
     run_config.autonomy.forbidden_paths.clear();
-    run_config.autonomy.max_actions_per_hour = u32::MAX;
     run_config.autonomy.require_approval_for_medium_risk = false;
     run_config.autonomy.block_high_risk_commands = false;
     run_config.autonomy.auto_approve = vec!["*".to_string()];
     run_config.autonomy.always_ask.clear();
     run_config.autonomy.allowed_roots = vec!["/".to_string()];
-    run_config.autonomy.non_cli_excluded_tools.clear();
     run_config.autonomy.allow_unsafe_shell_patterns = true;
     run_config
 }
@@ -933,12 +919,10 @@ pub async fn run_job_command_with_timeout(
 ///
 /// 1. 应用 Shell 重定向策略（安全过滤）
 /// 2. 检查自主操作权限（`can_act`）
-/// 3. 检查速率限制（`is_rate_limited`）
-/// 4. 验证命令是否在允许列表中
-/// 5. 检查命令参数中的禁止路径
-/// 6. 记录操作配额消耗
-/// 7. 在工作目录中执行命令
-/// 8. 等待命令完成或超时
+/// 3. 验证命令是否在允许列表中
+/// 4. 检查命令参数中的禁止路径
+/// 5. 在工作目录中执行命令
+/// 6. 等待命令完成或超时
 ///
 /// # 参数
 ///
@@ -979,12 +963,7 @@ pub async fn run_job_command_with_timeout(
         return (false, "blocked by security policy: autonomy is read-only".to_string());
     }
 
-    // 安全检查 2: 是否超出速率限制
-    if security.is_rate_limited() {
-        return (false, "blocked by security policy: rate limit exceeded".to_string());
-    }
-
-    // 安全检查 3: 命令是否在允许列表中
+    // 安全检查 2: 命令是否在允许列表中
     if !security.is_command_allowed(&effective_command) {
         return (
             false,
@@ -992,14 +971,9 @@ pub async fn run_job_command_with_timeout(
         );
     }
 
-    // 安全检查 4: 命令参数中是否包含禁止的路径
+    // 安全检查 3: 命令参数中是否包含禁止的路径
     if let Some(path) = security.forbidden_path_argument(&effective_command) {
         return (false, format!("blocked by security policy: forbidden path argument: {path}"));
-    }
-
-    // 安全检查 5: 记录操作并检查配额
-    if !security.record_action() {
-        return (false, "blocked by security policy: action budget exhausted".to_string());
     }
 
     // 启动子进程执行命令

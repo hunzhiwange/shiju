@@ -32,7 +32,6 @@ const TIMEOUT_SECS: u64 = 30;
 /// - 支持上下文行显示
 /// - 支持多行匹配(仅 ripgrep)
 /// - 自动路径安全检查
-/// - 自动速率限制检查
 pub struct ContentSearchTool {
     /// 安全策略引用
     security: Arc<SecurityPolicy>,
@@ -189,10 +188,9 @@ impl Tool for ContentSearchTool {
     ///
     /// # 安全检查
     ///
-    /// 1. 速率限制检查
-    /// 2. 路径遍历防护
-    /// 3. 工作区边界检查
-    /// 4. 符号链接解析检查
+    /// 1. 路径遍历防护
+    /// 2. 工作区边界检查
+    /// 3. 符号链接解析检查
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         let pattern = args
             .get("pattern")
@@ -243,14 +241,6 @@ impl Tool for ContentSearchTool {
             .unwrap_or(MAX_RESULTS)
             .min(MAX_RESULTS);
 
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-            });
-        }
-
         if std::path::Path::new(search_path).is_absolute() {
             return Ok(ToolResult {
                 success: false,
@@ -272,14 +262,6 @@ impl Tool for ContentSearchTool {
                 success: false,
                 output: String::new(),
                 error: Some(format!("Path '{search_path}' is not allowed by security policy.")),
-            });
-        }
-
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
             });
         }
 

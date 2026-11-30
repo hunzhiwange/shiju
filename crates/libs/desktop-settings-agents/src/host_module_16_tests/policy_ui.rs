@@ -135,7 +135,7 @@ fn fixture() -> PolicyFixture {
     app.security_settings.sandbox_enabled_input = "true".into();
     app.security_settings.sandbox_backend_input = "firejail".into();
     app.security_settings.bash.enabled = false;
-    app.security_settings.otp_gated_domains = vec!["fixture.example".into()];
+    app.security_settings.syscall_anomaly_baseline_syscalls = vec!["read".into()];
     app.security_settings.audit_log_path =
         "/workspace/虚构/測試/long-fixture-directory/audit.log".into();
     app
@@ -159,9 +159,7 @@ async fn ui_refresh_22_layout_and_interaction() {
         app.desktop_locale = locale;
         for (tab, name, height) in [
             (AutonomySettingsTab::Permissions, "permissions", 780),
-            (AutonomySettingsTab::Budget, "budget", 420),
             (AutonomySettingsTab::ToolsAndPaths, "tools", 1500),
-            (AutonomySettingsTab::NonCli, "non-cli", 740),
         ] {
             app.autonomy_settings.active_tab = tab;
             app.autonomy_settings.list_editor.request_remove(AutonomyListKind::AllowedCommands, 0);
@@ -177,9 +175,7 @@ async fn ui_refresh_22_layout_and_interaction() {
             (SecuritySettingsTab::Bash, "bash", 2250),
             (SecuritySettingsTab::SandboxAndResources, "sandbox", 1100),
             (SecuritySettingsTab::Audit, "audit", 620),
-            (SecuritySettingsTab::OtpAndEstop, "otp-estop", 1570),
             (SecuritySettingsTab::Syscall, "syscall", 1200),
-            (SecuritySettingsTab::Guard, "guard", 640),
         ] {
             app.security_settings.active_tab = tab;
             snapshot(
@@ -356,7 +352,7 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
     assert!(click(&mut ui, &mut renderer, positions.label("添加").center()).is_empty());
-    let request = click(&mut ui, &mut renderer, positions.label("删除").center());
+    let request = click(&mut ui, &mut renderer, positions.label("×").center());
     let [
         Message::Autonomy(
             settings @ Auto::AutonomyListRemoveRequested(AutonomyListKind::AllowedCommands, 0),
@@ -421,23 +417,23 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     assert!(app.security_settings.bash.policy.read_only);
 
     // An exact duplicate in a security list must not change the saved list or schedule a save.
-    let domains = SecurityListKind::OtpGatedDomains;
-    app.security_settings.active_tab = SecuritySettingsTab::OtpAndEstop;
-    app.security_settings.list_editor.set_draft(domains, "fixture.example".into());
+    let baseline = SecurityListKind::SyscallAnomalyBaselineSyscalls;
+    app.security_settings.active_tab = SecuritySettingsTab::Syscall;
+    app.security_settings.list_editor.set_draft(baseline, "read".into());
     let mut ui = scene(security::view(&app), &mut renderer, Size::new(640, 1600));
     let positions = geometry(&mut ui, &renderer);
-    let point = positions.input("fixture.example").center();
+    let point = positions.input("read").center();
     assert!(click(&mut ui, &mut renderer, point).is_empty());
     let messages =
         send(&mut ui, &mut renderer, mouse::Cursor::Available(point), &[key(Named::Enter)]);
-    let [Message::Security(settings @ Secure::SecurityListAdd(SecurityListKind::OtpGatedDomains))] =
+    let [Message::Security(settings @ Secure::SecurityListAdd(SecurityListKind::SyscallAnomalyBaselineSyscalls))] =
         messages.as_slice()
     else {
-        panic!("expected the original OTP domain list action");
+        panic!("expected the system call baseline list action");
     };
     drop(ui);
     assert!(!update(&mut app, settings.clone()));
-    assert_eq!(app.security_settings.otp_gated_domains, ["fixture.example"]);
+    assert_eq!(app.security_settings.syscall_anomaly_baseline_syscalls, ["read"]);
     assert!(app.security_settings.save_error.is_some());
 }
 
@@ -688,22 +684,9 @@ async fn help_rollout_14_renders_contextual_help() {
                 ][..],
             ),
             (
-                AutonomySettingsTab::Budget,
-                &[][..],
-                &[
-                    ("每小时动作上限", 0, "限制自治过程中每小时可执行的动作数量。"),
-                    ("每日成本上限(分)", 0, "限制自治行为每天可消耗的成本预算。"),
-                ][..],
-            ),
-            (
                 AutonomySettingsTab::ToolsAndPaths,
                 &["确认删除该列表项？", "取消", "确认删除", "这些工具无需额外审批即可执行。"][..],
                 &[][..],
-            ),
-            (
-                AutonomySettingsTab::NonCli,
-                &["按通道填写用户"][..],
-                &[("自然语言审批", 0, "控制非 CLI 场景下自然语言请求的执行方式。")][..],
             ),
         ] {
             app.autonomy_settings.active_tab = tab;
@@ -774,27 +757,11 @@ async fn help_rollout_14_security_renders_contextual_help() {
                 ][..],
             ),
             (
-                SecuritySettingsTab::OtpAndEstop,
-                &["启用敏感动作的二次验证。", "从 E-Stop 恢复时要求额外 OTP 验证。"][..],
-                &[
-                    ("紧急停止", 0, "配置 E-Stop 状态与恢复要求。"),
-                    ("E-Stop 状态文件", 0, "指定紧急停止状态文件位置。"),
-                    ("OTP 方法", 0, "支持 totp、pairing、cli-prompt。"),
-                ][..],
-            ),
-            (
                 SecuritySettingsTab::Syscall,
                 &["使用更严格的异常检测规则。"][..],
                 &[
                     ("系统调用异常检测", 0, "监控系统调用行为并限制告警节奏。"),
                     ("系统调用日志路径", 0, "指定系统调用异常日志的写入位置。"),
-                ][..],
-            ),
-            (
-                SecuritySettingsTab::Guard,
-                &["启用蜜罐令牌与外泄检测。"][..],
-                &[
-                    ("语义集合", 0, "指定用于语义分析的数据集合。"),
                 ][..],
             ),
         ] {
@@ -990,19 +957,19 @@ async fn settings_help_gap_12_bash_inactive_checks() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn settings_help_gap_12_audit_otp_and_syscall_help() {
+async fn settings_help_gap_12_audit_and_syscall_help() {
     use super::policy_inputs::security;
     use desktop_settings_security::security_state::{SecurityListKind, SecuritySettingsTab};
 
-    if !isolated("settings_help_gap_12_audit_otp_and_syscall_help") {
+    if !isolated("settings_help_gap_12_audit_and_syscall_help") {
         return;
     }
     let mut app = fixture();
     let s = &mut app.security_settings;
     s.audit_log_path = "fixtures/安全审计.log".into();
     s.audit_max_size_mb = 123;
-    s.otp_gated_actions = vec!["fixture-action".into()];
-    s.list_editor.request_remove(SecurityListKind::OtpGatedActions, 0);
+    s.syscall_anomaly_baseline_syscalls = vec!["read".into()];
+    s.list_editor.request_remove(SecurityListKind::SyscallAnomalyBaselineSyscalls, 0);
     s.list_editor.set_draft(SecurityListKind::SyscallAnomalyBaselineSyscalls, "openat".into());
     let mut renderer = renderer().await;
     for (locale, theme) in HELP_LOCALE_THEMES {
@@ -1020,18 +987,9 @@ async fn settings_help_gap_12_audit_otp_and_syscall_help() {
                     ][..],
                 ),
                 (
-                    SecuritySettingsTab::OtpAndEstop,
-                    &[
-                        ("OTP 动作白名单", "需要 OTP 验证的敏感动作，每次添加一个。"),
-                        ("OTP 域名规则", "需要 OTP 验证的网络域名规则，每次添加一个。"),
-                        ("OTP 域名分类", "按域名分类启用 OTP 门控，每次添加一个分类。"),
-                    ][..],
-                ),
-                (
                     SecuritySettingsTab::Syscall,
                     &[("系统调用基线", "允许的系统调用白名单基线，每次添加一个。")][..],
                 ),
-                (SecuritySettingsTab::Guard, &[("语义阈值", "语义防护的触发阈值。")][..]),
             ] {
                 app.security_settings.active_tab = tab;
                 let mut ui = scene(security::view(&app), &mut renderer, size);
@@ -1053,20 +1011,16 @@ async fn settings_help_gap_12_audit_otp_and_syscall_help() {
                         positions.label("123 MB");
                         positions.label(t("记录安全相关动作和事件。"));
                     }
-                    SecuritySettingsTab::OtpAndEstop => {
-                        positions.label(t("启用敏感动作的二次验证。"));
-                        positions.label(t("从 E-Stop 恢复时要求额外 OTP 验证。"));
+                    SecuritySettingsTab::Syscall => {
                         positions.label(t("确认删除该列表项？"));
                         assert!(matches!(
                             click(&mut ui, &mut renderer, positions.label(t("确认删除")).center())
                                 .as_slice(),
                             [Message::Security(Secure::SecurityListRemoveConfirmed(
-                                SecurityListKind::OtpGatedActions,
+                                SecurityListKind::SyscallAnomalyBaselineSyscalls,
                                 0
                             ))]
                         ));
-                    }
-                    SecuritySettingsTab::Syscall => {
                         let input = positions.input("openat").center();
                         assert!(click(&mut ui, &mut renderer, input).is_empty());
                         assert!(matches!(
@@ -1081,9 +1035,6 @@ async fn settings_help_gap_12_audit_otp_and_syscall_help() {
                                 SecurityListKind::SyscallAnomalyBaselineSyscalls
                             ))]
                         ));
-                    }
-                    SecuritySettingsTab::Guard => {
-                        positions.label(t("启用语义层面的注入攻击检测。"));
                     }
                     _ => unreachable!(),
                 }

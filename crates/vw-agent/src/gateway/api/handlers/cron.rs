@@ -32,7 +32,6 @@ pub async fn handle_api_cron_runs(State(state): State<AppState>, headers: Header
 pub async fn handle_api_cron_run(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantScope>,
-    Extension(tracker): Extension<std::sync::Arc<agent_security::policy::ActionTracker>>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
@@ -46,7 +45,7 @@ pub async fn handle_api_cron_run(
         &config.workspace_dir,
     ));
     let tool = crate::tools::CronRunTool::new(config, security, crate::tools::cron_run::execute_job_now);
-    match tool.prepare_background_run(&id, &tracker) {
+    match tool.prepare_background_run(&id) {
         Ok(run) => {
             tokio::spawn(with_tenant_scope(tenant, run));
             (StatusCode::ACCEPTED, JsonResponse(serde_json::json!({"status": "accepted"}))).into_response()

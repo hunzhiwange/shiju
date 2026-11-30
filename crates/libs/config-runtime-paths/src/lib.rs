@@ -38,13 +38,6 @@ pub const HOME_CONFIG_DIR_NAME: &str = DEV_HOME_CONFIG_DIR_NAME;
 #[cfg(not(debug_assertions))]
 pub const HOME_CONFIG_DIR_NAME: &str = PROD_HOME_CONFIG_DIR_NAME;
 
-/// 调试构建使用的紧急停止状态文件路径。
-#[cfg(debug_assertions)]
-pub const ESTOP_STATE_FILE_PATH: &str = "~/.shiju-harness-dev/estop-state.json";
-/// 正式构建使用的紧急停止状态文件路径。
-#[cfg(not(debug_assertions))]
-pub const ESTOP_STATE_FILE_PATH: &str = "~/.shiju-harness/estop-state.json";
-
 /// 当前构建配置对应的平台应用目录名。
 #[cfg(debug_assertions)]
 pub const APP_DIR_NAME: &str = DEV_APP_DIR_NAME;
@@ -99,11 +92,6 @@ pub fn tilde_config_path(relative: &str) -> String {
     } else {
         format!("~/{HOME_CONFIG_DIR_NAME}/{relative}")
     }
-}
-
-/// 返回当前构建配置的紧急停止状态文件路径字符串。
-pub fn estop_state_file_path() -> String {
-    ESTOP_STATE_FILE_PATH.to_string()
 }
 
 #[cfg(test)]

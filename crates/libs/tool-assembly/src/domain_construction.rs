@@ -136,14 +136,10 @@ ToolConstruction::SleepTool => {
 ToolConstruction::TodoReadToolScoped => { let session_id = context.session_id.expect("session");
 let project_scope = context.project_scope.clone();
  Arc::new(TodoReadTool::new_scoped(session_id.to_string(), project_scope.clone())) },
-ToolConstruction::TodoWriteToolScoped => { let security = context.security;
+ToolConstruction::TodoWriteToolScoped => {
 let session_id = context.session_id.expect("session");
 let project_scope = context.project_scope.clone();
- Arc::new(TodoWriteTool::new_scoped(
-        session_id.to_string(),
-        project_scope,
-        security.clone(),
-    )) },
+ Arc::new(TodoWriteTool::new_scoped(session_id.to_string(), project_scope)) },
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::BrowserOpenTool => { let security = context.security;
 let browser_config = context.browser_config.expect("browser config");

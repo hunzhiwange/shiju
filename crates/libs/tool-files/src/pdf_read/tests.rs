@@ -3,7 +3,6 @@
 //! 本模块包含 PdfReadTool 的完整测试套件，涵盖以下方面：
 //! - 工具元数据验证（名称、描述、参数 schema）
 //! - 安全边界测试（路径遍历防护、绝对路径拦截、符号链接逃逸检测）
-//! - 速率限制测试（动作配额消耗与限制）
 //! - PDF 文本提取测试（需要 rag-pdf feature）
 //!
 //! # 测试分类
@@ -39,37 +38,6 @@ fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy {
         autonomy: AutonomyLevel::Supervised,
         workspace_dir: workspace,
-        ..SecurityPolicy::default()
-    })
-}
-
-/// 创建带有速率限制的测试安全策略
-///
-/// 创建一个具有动作配额限制的安全策略实例，用于测试速率限制功能。
-///
-/// # 参数
-///
-/// - `workspace`: 工作空间目录路径
-/// - `max_actions`: 每小时允许的最大操作次数
-///
-/// # 返回
-///
-/// 返回一个 Arc 包装的 SecurityPolicy 实例，配置了指定的速率限制
-///
-/// # 示例
-///
-/// ```ignore
-/// // 允许每小时最多 10 次操作
-/// let security = test_security_with_limit(tmp.path().to_path_buf(), 10);
-/// ```
-fn test_security_with_limit(
-    workspace: std::path::PathBuf,
-    max_actions: u32,
-) -> Arc<SecurityPolicy> {
-    Arc::new(SecurityPolicy {
-        autonomy: AutonomyLevel::Supervised,
-        workspace_dir: workspace,
-        max_actions_per_hour: max_actions,
         ..SecurityPolicy::default()
     })
 }
@@ -165,54 +133,6 @@ async fn nonexistent_file_returns_error() {
     let result = tool.execute(json!({"path": "does_not_exist.pdf"})).await.unwrap();
     assert!(!result.success);
     assert!(result.error.as_deref().unwrap_or("").contains("Failed to resolve"));
-}
-
-/// 测试速率限制拦截请求
-///
-/// 安全测试：验证当操作次数超过配额限制时，工具拒绝执行并返回速率限制错误。
-#[tokio::test]
-async fn rate_limit_blocks_request() {
-    let tmp = TempDir::new().unwrap();
-    let tool = PdfReadTool::new(test_security_with_limit(tmp.path().to_path_buf(), 0));
-    let result = tool.execute(json!({"path": "any.pdf"})).await.unwrap();
-    assert!(!result.success);
-    assert!(result.error.as_deref().unwrap_or("").contains("Rate limit"));
-}
-
-/// 测试探测不存在的文件也会消耗速率限制配额
-///
-/// 安全测试：验证即使是失败的文件访问请求（文件不存在），
-/// 也会消耗速率限制配额。这防止攻击者通过探测不存在的文件来绕过速率限制。
-///
-/// # 测试流程
-///
-/// 1. 设置配额为 2 次操作
-/// 2. 尝试读取两个不存在的文件（应该失败，但消耗配额）
-/// 3. 第三次尝试应该触发速率限制错误
-#[tokio::test]
-async fn probing_nonexistent_consumes_rate_limit_budget() {
-    let tmp = TempDir::new().unwrap();
-    // 允许 2 次操作；两次都会因文件不存在而失败，但必须消耗配额
-    let tool = PdfReadTool::new(test_security_with_limit(tmp.path().to_path_buf(), 2));
-
-    // 第一次尝试：消耗第 1 个配额
-    let r1 = tool.execute(json!({"path": "a.pdf"})).await.unwrap();
-    assert!(!r1.success);
-    assert!(r1.error.as_deref().unwrap_or("").contains("Failed to resolve"));
-
-    // 第二次尝试：消耗第 2 个配额
-    let r2 = tool.execute(json!({"path": "b.pdf"})).await.unwrap();
-    assert!(!r2.success);
-    assert!(r2.error.as_deref().unwrap_or("").contains("Failed to resolve"));
-
-    // 第三次尝试：必须触发速率限制
-    let r3 = tool.execute(json!({"path": "c.pdf"})).await.unwrap();
-    assert!(!r3.success);
-    assert!(
-        r3.error.as_deref().unwrap_or("").contains("Rate limit"),
-        "expected rate limit, got: {:?}",
-        r3.error
-    );
 }
 
 /// 测试符号链接逃逸被拦截（仅 Unix 系统）

@@ -36,7 +36,6 @@ struct Args {
 /// - 拒绝包含路径遍历（`..`）的模式
 /// - 解析符号链接并验证目标路径仍位于工作区内
 /// - 仅返回文件，不包括目录
-/// - 受安全策略的速率限制约束
 ///
 /// # 示例模式
 ///
@@ -45,7 +44,7 @@ struct Args {
 /// - `docs/**/*.md` - 匹配 docs 目录下所有的 Markdown 文件
 pub struct GlobSearchTool<H> {
     host: std::marker::PhantomData<H>,
-    /// 安全策略引用，用于工作区边界验证和速率限制
+    /// 安全策略引用，用于工作区边界验证
     security: Arc<SecurityPolicy>,
 }
 
@@ -54,7 +53,7 @@ impl<H: super::FileToolHost> GlobSearchTool<H> {
     ///
     /// # 参数
     ///
-    /// - `security`: 安全策略的共享引用，用于工作区边界验证和速率限制检查
+    /// - `security`: 安全策略的共享引用，用于工作区边界验证
     ///
     /// # 返回值
     ///
@@ -163,7 +162,6 @@ impl<H: super::FileToolHost> Tool for GlobSearchTool<H> {
     /// 执行文件搜索
     ///
     /// 根据提供的 glob 模式在工作区内搜索匹配的文件路径。
-    /// 执行严格的安全验证，包括速率限制、路径遍历检查和符号链接解析。
     ///
     /// # 参数
     ///
@@ -177,15 +175,13 @@ impl<H: super::FileToolHost> Tool for GlobSearchTool<H> {
     ///
     /// # 安全检查
     ///
-    /// 1. 速率限制检查（快速路径）
-    /// 2. 拒绝绝对路径
-    /// 3. 拒绝路径遍历（`..`）
-    /// 4. 解析符号链接并验证仍在工作区内
+    /// 1. 拒绝绝对路径
+    /// 2. 拒绝路径遍历（`..`）
+    /// 3. 解析符号链接并验证仍在工作区内
     ///
     /// # 错误情况
     ///
     /// - 缺少 `pattern` 参数
-    /// - 速率限制超出
     /// - 使用绝对路径
     /// - 使用路径遍历
     /// - glob 模式语法无效
@@ -200,15 +196,6 @@ impl<H: super::FileToolHost> Tool for GlobSearchTool<H> {
                 success: false,
                 output: String::new(),
                 error: Some("Missing pattern".to_string()),
-            });
-        }
-
-        // 速率限制检查（快速路径）
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
             });
         }
 
@@ -248,15 +235,6 @@ impl<H: super::FileToolHost> Tool for GlobSearchTool<H> {
                 });
             }
         };
-
-        // 记录操作以消耗速率限制配额
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
-            });
-        }
 
         let entries = match ripgrep::files(ripgrep::FilesInput {
             cwd: search_path.clone(),

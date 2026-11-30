@@ -27,7 +27,6 @@ fn full_access_context_disables_workspace_only_for_tool_security() {
         "full access must disable workspace_only for the current tool execution context"
     );
     assert!(full_access_security.forbidden_paths.is_empty());
-    assert_eq!(full_access_security.max_actions_per_hour, u32::MAX);
     assert!(!full_access_security.require_approval_for_medium_risk);
     assert!(!full_access_security.block_high_risk_commands);
     assert!(full_access_security.allow_unsafe_shell_patterns);
@@ -120,7 +119,6 @@ fn agcollab_delegated_security_intersects_parent_and_role() {
         workspace_only: true,
         allowed_commands: vec!["git".into()],
         forbidden_paths: vec!["private".into()],
-        max_actions_per_hour: 2,
         ..baseline.as_ref().clone()
     };
     let parent = Arc::new(
@@ -137,6 +135,5 @@ fn agcollab_delegated_security_intersects_parent_and_role() {
     assert!(security.workspace_only);
     assert_eq!(security.allowed_commands, vec!["git"]);
     assert!(security.forbidden_paths.contains(&"private".into()));
-    assert_eq!(security.max_actions_per_hour, 2);
     assert!(!child.full_access_enabled());
 }

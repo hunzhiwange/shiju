@@ -150,7 +150,6 @@ fn main_agent_model_binding(config: &Config) -> Option<(&str, &str)> {
 }
 
 use anyhow::{Context, Result};
-use agent_config::schema::{NonCliNaturalLanguageApprovalMode};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -200,26 +199,13 @@ pub struct RuntimeConfigState {
     pub last_applied_stamp: Option<ConfigFileStamp>,
 }
 
-/// 运行时自治策略。
-///
-/// 定义非 CLI 通道（如 Telegram、Discord）的工具审批行为，
-/// 包括自动批准的工具列表、始终询问的工具列表，
-/// 以及自然语言审批模式配置。
+/// 通道运行时从配置加载的审批列表。
 #[derive(Debug, Clone)]
 pub struct RuntimeAutonomyPolicy {
     /// 自动批准的工具名称列表
     pub auto_approve: Vec<String>,
     /// 始终需要用户确认的工具名称列表
     pub always_ask: Vec<String>,
-    /// 非 CLI 环境下排除的工具列表
-    pub non_cli_excluded_tools: Vec<String>,
-    /// 非 CLI 环境下有权审批的用户列表
-    pub non_cli_approval_approvers: Vec<String>,
-    /// 全局自然语言审批模式
-    pub non_cli_natural_language_approval_mode: NonCliNaturalLanguageApprovalMode,
-    /// 按通道细分的自然语言审批模式
-    pub non_cli_natural_language_approval_mode_by_channel:
-        HashMap<String, NonCliNaturalLanguageApprovalMode>,
 }
 
 
@@ -296,23 +282,10 @@ pub fn runtime_defaults_from_config(config: &Config) -> ChannelRuntimeDefaults {
 ///
 /// - `auto_approve`: 自动批准的工具列表
 /// - `always_ask`: 总是询问的工具列表
-/// - `non_cli_excluded_tools`: 非 CLI 环境下排除的工具
-/// - `non_cli_approval_approvers`: 非 CLI 环境下的审批者配置
-/// - `non_cli_natural_language_approval_mode`: 自然语言审批模式
-/// - `non_cli_natural_language_approval_mode_by_channel`: 按通道的自然语言审批模式
 pub fn runtime_autonomy_policy_from_config(config: &Config) -> RuntimeAutonomyPolicy {
     RuntimeAutonomyPolicy {
         auto_approve: config.autonomy.auto_approve.clone(),
         always_ask: config.autonomy.always_ask.clone(),
-        non_cli_excluded_tools: config.autonomy.non_cli_excluded_tools.clone(),
-        non_cli_approval_approvers: config.autonomy.non_cli_approval_approvers.clone(),
-        non_cli_natural_language_approval_mode: config
-            .autonomy
-            .non_cli_natural_language_approval_mode,
-        non_cli_natural_language_approval_mode_by_channel: config
-            .autonomy
-            .non_cli_natural_language_approval_mode_by_channel
-            .clone(),
     }
 }
 
@@ -544,24 +517,24 @@ pub fn runtime_defaults_snapshot(ctx: &ChannelRuntimeContext) -> ChannelRuntimeD
     }
 }
 
-/// 获取非 CLI 环境下排除工具的快照
-///
-/// 从上下文中获取当前的非 CLI 排除工具列表。
-///
-/// # 参数
-///
-/// - `ctx`: 通道运行时上下文的引用
-///
-/// # 返回值
-///
-/// 返回排除工具名称的列表
-///
-/// # 线程安全
-///
-/// 使用 `unwrap_or_else` 处理可能的锁 poison 情况
-pub fn snapshot_non_cli_excluded_tools(ctx: &ChannelRuntimeContext) -> Vec<String> {
-    ctx.non_cli_excluded_tools.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
+/// 工具审批无法解除通道的固定工具限制。
+pub const NON_CLI_EXCLUDED_TOOLS: &[&str] = &[
+    "bash",
+    "file_write",
+    "git_operations",
+    "browser",
+    "browser_open",
+    "http_request",
+    "schedule",
+    "cron_add",
+    "cron_remove",
+    "cron_update",
+    "cron_run",
+    "memory_store",
+    "memory_forget",
+    "delegate",
+    "screenshot",
+];
 
 /// 检测并应用运行时配置更新
 ///
@@ -588,8 +561,7 @@ pub fn snapshot_non_cli_excluded_tools(ctx: &ChannelRuntimeContext) -> Vec<Strin
 /// 7. 更新 Provider 缓存
 /// 8. 更新配置存储
 /// 9. 更新审批管理器的策略
-/// 10. 更新非 CLI 排除工具列表
-/// 11. 记录更新日志
+/// 10. 记录更新日志
 ///
 /// # 热更新特性
 ///
@@ -671,19 +643,10 @@ pub async fn maybe_apply_runtime_config_update(ctx: &ChannelRuntimeContext) -> R
     }
 
     // 更新审批管理器的运行时策略
-    ctx.approval_manager.replace_runtime_non_cli_policy(
+    ctx.approval_manager.replace_runtime_approval_lists(
         &next_autonomy_policy.auto_approve,
         &next_autonomy_policy.always_ask,
-        &next_autonomy_policy.non_cli_approval_approvers,
-        next_autonomy_policy.non_cli_natural_language_approval_mode,
-        &next_autonomy_policy.non_cli_natural_language_approval_mode_by_channel,
     );
-
-    // 更新非 CLI 排除工具列表
-    {
-        let mut excluded = ctx.non_cli_excluded_tools.lock().unwrap_or_else(|e| e.into_inner());
-        *excluded = next_autonomy_policy.non_cli_excluded_tools.clone();
-    }
 
     // 记录配置更新日志
     tracing::info!(
@@ -691,22 +654,8 @@ pub async fn maybe_apply_runtime_config_update(ctx: &ChannelRuntimeContext) -> R
         provider = %next_defaults.default_provider,
         model = %next_defaults.model,
         temperature = next_defaults.temperature,
-        non_cli_approval_mode = %non_cli_natural_language_mode_label(
-            next_autonomy_policy.non_cli_natural_language_approval_mode
-        ),
-        non_cli_excluded_tools_count = next_autonomy_policy.non_cli_excluded_tools.len(),
         "Applied updated channel runtime config from disk"
     );
 
     Ok(())
-}
-
-pub fn non_cli_natural_language_mode_label(
-    mode: NonCliNaturalLanguageApprovalMode,
-) -> &'static str {
-    match mode {
-        NonCliNaturalLanguageApprovalMode::Disabled => "disabled",
-        NonCliNaturalLanguageApprovalMode::RequestConfirm => "request_confirm",
-        NonCliNaturalLanguageApprovalMode::Direct => "direct",
-    }
 }

@@ -429,7 +429,7 @@ fn tool_contract_exposes_browser_schema_and_safety_flags() {
 }
 
 #[tokio::test]
-// 安全策略和动作预算都要在后端探测前拒绝，避免拒绝请求仍触发网络连接。
+// 安全策略必须在后端探测前拒绝，避免拒绝请求仍触发网络连接。
 async fn execute_rejects_read_only_policy_before_backend_resolution() {
     let security = SecurityPolicy {
         autonomy: AutonomyLevel::ReadOnly,
@@ -445,24 +445,6 @@ async fn execute_rejects_read_only_policy_before_backend_resolution() {
     assert!(!result.success);
     assert!(result.output.is_empty());
     assert_eq!(result.error.as_deref(), Some("Action blocked: autonomy is read-only"));
-}
-
-#[tokio::test]
-async fn execute_rejects_exhausted_action_budget_before_backend_resolution() {
-    let security = SecurityPolicy {
-        max_actions_per_hour: 0,
-        ..SecurityPolicy::default()
-    };
-    let tool = tool_with_backend(security, "agent_browser");
-
-    let result = tool
-        .execute(serde_json::json!({"action": "snapshot"}))
-        .await
-        .expect("rate-limit rejection should be a tool result");
-
-    assert!(!result.success);
-    assert!(result.output.is_empty());
-    assert_eq!(result.error.as_deref(), Some("Action blocked: rate limit exceeded"));
 }
 
 #[tokio::test]

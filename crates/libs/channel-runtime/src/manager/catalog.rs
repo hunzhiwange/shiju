@@ -263,7 +263,7 @@ pub const COMMANDS: &[CommandMetadata] = &[
         example: "/approve-all-once",
         aliases: &[],
         approval: true,
-        errors: "仍遵守授权策略，不能绕过审批人检查",
+        errors: "仍受通道工具限制",
     },
     CommandMetadata {
         name: "approve-request",
@@ -367,13 +367,9 @@ pub fn find_command(name: &str) -> Option<&'static CommandMetadata> {
     COMMANDS.iter().find(|meta| meta.name == name || meta.aliases.contains(&name))
 }
 
-fn entry(meta: &CommandMetadata, approval_allowed: bool) -> String {
+fn entry(meta: &CommandMetadata) -> String {
     let permission = if meta.approval {
-        if approval_allowed {
-            "需要授权管理权限（仍按现有策略检查）"
-        } else {
-            "需要授权管理权限；当前发送者无权执行"
-        }
+        "当前通道允许的发送者，须使用斜杠命令"
     } else {
         "当前通道允许的发送者"
     };
@@ -389,11 +385,11 @@ fn entry(meta: &CommandMetadata, approval_allowed: bool) -> String {
 }
 
 /// 按完整命令条目打包，保守字节上限低于文本平台限制，交由原通道 send 发送。
-pub fn help_messages(query: &str, approval_allowed: bool) -> Vec<String> {
+pub fn help_messages(query: &str) -> Vec<String> {
     let query = query.trim_start_matches('/').to_ascii_lowercase();
     if !query.is_empty() {
         return vec![match find_command(&query) {
-            Some(meta) => entry(meta, approval_allowed),
+            Some(meta) => entry(meta),
             None => format!("未知或未接通命令：{query}。使用 /help 查看全部支持命令。"),
         }];
     }
@@ -403,7 +399,7 @@ pub fn help_messages(query: &str, approval_allowed: bool) -> Vec<String> {
     for meta in COMMANDS {
         let heading =
             if group != meta.group { format!("\n【{}】\n", meta.group) } else { String::new() };
-        let item = format!("{heading}{}", entry(meta, approval_allowed));
+        let item = format!("{heading}{}", entry(meta));
         if chunk.len() + item.len() + 2 > 1800 {
             messages.push(std::mem::take(&mut chunk));
         }

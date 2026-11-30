@@ -239,7 +239,6 @@ fn test_context(
         interrupt_on_new_message: false,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks,
-        non_cli_excluded_tools: Arc::new(Mutex::new(Vec::new())),
         query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
@@ -281,103 +280,6 @@ async fn apply_inbound_hooks_returns_none_when_hook_cancels() {
     let ctx = test_context(Arc::new(RecordingMemory::default()), Some(Arc::new(runner)));
 
     assert!(apply_inbound_hooks(&ctx, channel_message("hello")).await.is_none());
-}
-
-#[tokio::test]
-async fn apply_semantic_guard_skips_commands_and_missing_runtime_config() {
-    let ctx = test_context(Arc::new(RecordingMemory::default()), None);
-
-    assert_eq!(apply_semantic_guard(&ctx, &channel_message(" /help"), None).await, Some(false));
-    assert_eq!(
-        apply_semantic_guard(&ctx, &channel_message("normal message"), None).await,
-        Some(false)
-    );
-}
-
-#[tokio::test]
-async fn apply_semantic_guard_skips_when_runtime_config_file_is_missing() {
-    let temp = tempfile::tempdir().expect("temp dir");
-    let mut ctx = test_context(Arc::new(RecordingMemory::default()), None);
-    ctx.provider_runtime_options.vibewindow_dir = Some(temp.path().to_path_buf());
-
-    let result = apply_semantic_guard(&ctx, &channel_message("normal message"), None).await;
-
-    assert_eq!(result, Some(false));
-}
-
-#[tokio::test]
-async fn apply_semantic_guard_skips_when_runtime_config_is_invalid() {
-    let temp = tempfile::tempdir().expect("temp dir");
-    let mut ctx = test_context(Arc::new(RecordingMemory::default()), None);
-    ctx.provider_runtime_options.vibewindow_dir = Some(temp.path().to_path_buf());
-    tokio::fs::write(temp.path().join(".vibewindow.json"), "security = [")
-        .await
-        .expect("write invalid runtime config");
-
-    let result = apply_semantic_guard(&ctx, &channel_message("normal message"), None).await;
-
-    assert_eq!(result, Some(false));
-}
-
-#[tokio::test]
-async fn apply_semantic_guard_returns_canary_flag_from_valid_disabled_config() {
-    let temp = tempfile::tempdir().expect("temp dir");
-    let mut ctx = test_context(Arc::new(RecordingMemory::default()), None);
-    ctx.provider_runtime_options.vibewindow_dir = Some(temp.path().to_path_buf());
-    let mut config = Config::default();
-    config.security.canary_tokens = true;
-    config.security.semantic_guard = false;
-    let contents = toml::to_string(&config).expect("config should serialize");
-    tokio::fs::write(temp.path().join(".vibewindow.json"), contents)
-        .await
-        .expect("write runtime config");
-
-    let result = apply_semantic_guard(&ctx, &channel_message("normal message"), None).await;
-
-    assert_eq!(result, Some(true));
-}
-
-#[tokio::test]
-async fn apply_semantic_guard_enabled_without_available_backend_allows_message() {
-    let temp = tempfile::tempdir().expect("temp dir");
-    let mut ctx = test_context(Arc::new(RecordingMemory::default()), None);
-    ctx.provider_runtime_options.vibewindow_dir = Some(temp.path().to_path_buf());
-    let mut config = Config::default();
-    config.security.canary_tokens = true;
-    config.security.semantic_guard = true;
-    config.security.semantic_guard_collection = "attack-patterns".to_string();
-    config.security.semantic_guard_threshold = 0.8;
-    let contents = toml::to_string(&config).expect("config should serialize");
-    tokio::fs::write(temp.path().join(".vibewindow.json"), contents)
-        .await
-        .expect("write runtime config");
-
-    let result = apply_semantic_guard(&ctx, &channel_message("normal message"), None).await;
-
-    assert_eq!(result, Some(true));
-}
-
-#[tokio::test]
-async fn block_semantic_guard_message_records_warning_in_thread() {
-    let channel = Arc::new(RecordingChannel::default());
-    let target_channel: Arc<dyn Channel> = channel.clone();
-    let msg = channel_message("dangerous prompt");
-    let detection = agent_security::semantic_guard::SemanticMatch {
-        score: 0.91,
-        key: "attack-1".to_string(),
-        category: "prompt-leak".to_string(),
-    };
-
-    block_semantic_guard_message(&msg, Some(&target_channel), &detection, 0.8, "attack-patterns")
-        .await;
-
-    let sent = channel.sent_messages().await;
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].recipient, "recipient");
-    assert_eq!(sent[0].thread_ts.as_deref(), Some("thread"));
-    assert!(sent[0].content.contains("security.semantic_guard"));
-    assert!(sent[0].content.contains("semantic_match=0.91"));
-    assert!(sent[0].content.contains("category=prompt-leak"));
 }
 
 #[tokio::test]

@@ -262,7 +262,7 @@ impl ReadResponse {
 /// 文件读取工具
 pub struct FileReadTool<H> {
     host: std::marker::PhantomData<H>,
-    /// 安全策略引用，用于路径验证和速率限制
+    /// 安全策略引用，用于路径验证
     security: Arc<SecurityPolicy>,
 
     /// 当前会话标识符，用于记录文件访问时间线
@@ -1106,14 +1106,6 @@ impl<H> FileReadTool<H> {
             }));
         }
 
-        if self.security.is_rate_limited() {
-            return Ok(Err(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-            }));
-        }
-
         let full_path = self.resolve_full_path(path);
         let full_str = full_path.to_string_lossy().to_string();
         if let Err(error) = external_directory::assert_external_directory::<H>(
@@ -1130,14 +1122,6 @@ impl<H> FileReadTool<H> {
                 success: false,
                 output: String::new(),
                 error: Some(error),
-            }));
-        }
-
-        if !self.security.record_action() {
-            return Ok(Err(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
             }));
         }
 

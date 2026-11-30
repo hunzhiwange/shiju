@@ -27,7 +27,7 @@ pub const BROWSER_OPEN_TOOL_ALIAS: &str = "browser_open";
 ///
 /// - 仅允许打开白名单域名中的 HTTPS URL
 /// - 禁止访问本地/私有主机地址
-/// - 受安全策略的自主操作和速率限制约束
+/// - 受安全策略的自主操作约束
 ///
 /// # 示例
 ///
@@ -41,7 +41,7 @@ pub const BROWSER_OPEN_TOOL_ALIAS: &str = "browser_open";
 /// let tool = BrowserOpenTool::new(security, allowed_domains, "chrome".to_string());
 /// ```
 pub struct BrowserOpenTool {
-    /// 安全策略引用，用于检查操作权限和速率限制
+    /// 安全策略引用，用于检查操作权限
     security: Arc<SecurityPolicy>,
     /// 允许打开的域名白名单（已标准化处理）
     allowed_domains: Vec<String>,
@@ -228,9 +228,8 @@ impl Tool for BrowserOpenTool {
     ///
     /// 1. 提取并验证 URL 参数
     /// 2. 检查安全策略是否允许操作
-    /// 3. 记录操作并检查速率限制
-    /// 4. 验证 URL 符合域名白名单和安全约束
-    /// 5. 调用系统命令打开浏览器
+    /// 3. 验证 URL 符合域名白名单和安全约束
+    /// 4. 调用系统命令打开浏览器
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         // 提取 URL 参数
         let url = args
@@ -244,15 +243,6 @@ impl Tool for BrowserOpenTool {
                 success: false,
                 output: String::new(),
                 error: Some("Action blocked: autonomy is read-only".into()),
-            });
-        }
-
-        // 记录操作并检查速率限制
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Action blocked: rate limit exceeded".into()),
             });
         }
 

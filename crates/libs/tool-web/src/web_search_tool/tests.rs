@@ -491,30 +491,6 @@ fn args_accept_snake_case_and_max_results_aliases() {
 }
 
 #[tokio::test]
-async fn execute_rate_limit_rejection_precedes_network_work() {
-    let security = Arc::new(SecurityPolicy {
-        autonomy: AutonomyLevel::Supervised,
-        max_actions_per_hour: 0,
-        ..SecurityPolicy::default()
-    });
-    let tool = WebSearchTool::new(
-        security,
-        "duckduckgo".to_string(),
-        None,
-        None,
-        5,
-        15,
-        "test".to_string(),
-    );
-
-    let result = tool.execute(json!({"query": "rust"})).await.unwrap();
-
-    assert!(!result.success);
-    assert!(result.output.is_empty());
-    assert_eq!(result.error.as_deref(), Some("Action blocked: rate limit exceeded"));
-}
-
-#[tokio::test]
 async fn call_read_only_failure_includes_render_metadata_without_network() {
     let security =
         Arc::new(SecurityPolicy { autonomy: AutonomyLevel::ReadOnly, ..SecurityPolicy::default() });

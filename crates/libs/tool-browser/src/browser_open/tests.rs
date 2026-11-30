@@ -4,7 +4,7 @@
 //! - 域名标准化处理（去除协议、路径、大小写转换等）
 //! - 域名白名单去重
 //! - URL 验证逻辑（域名匹配、子域名、通配符等）
-//! - 安全策略限制（只读模式、速率限制）
+//! - 安全策略限制（只读模式）
 //! - 拒绝私有地址和本地地址（localhost、私有 IP 等）
 //!
 //! ## 测试分类
@@ -322,23 +322,6 @@ async fn execute_blocks_readonly_mode() {
     let result = tool.execute(json!({"url": "https://example.com"})).await.unwrap();
     assert!(!result.success);
     assert!(result.error.unwrap().contains("read-only"));
-}
-
-/// 测试速率限制生效时阻止执行
-///
-/// 当安全策略的 max_actions_per_hour 为 0 时，
-/// execute 方法应该拒绝执行并返回速率限制错误
-#[tokio::test]
-async fn execute_blocks_when_rate_limited() {
-    // 配置速率限制为 0 的安全策略
-    let security =
-        Arc::new(SecurityPolicy { max_actions_per_hour: 0, ..SecurityPolicy::default() });
-    let tool = BrowserOpenTool::new(security, vec!["example.com".into()], "default".into());
-
-    // 执行应该因速率限制而失败
-    let result = tool.execute(json!({"url": "https://example.com"})).await.unwrap();
-    assert!(!result.success);
-    assert!(result.error.unwrap().contains("rate limit"));
 }
 
 #[tokio::test]

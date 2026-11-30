@@ -130,17 +130,15 @@ fn channel_tool_descriptions_track_optional_tools_and_exclusions() {
 
     config.browser.browser_open = "disable".to_string();
     config.web_fetch.enabled = true;
-    config.autonomy.non_cli_excluded_tools =
-        vec!["shell".to_string(), "WebSearch".to_string(), "AgentTool".to_string()];
 
     let optional_names = tool_names(&build_channel_tool_descriptions(&config, true));
 
     assert!(optional_names.contains(&"Browser"));
     assert!(!optional_names.contains(&"BrowserOpen"));
     assert!(optional_names.contains(&"WebFetch"));
-    assert!(!optional_names.contains(&"shell"));
-    assert!(!optional_names.contains(&"WebSearch"));
-    assert!(!optional_names.contains(&"AgentTool"));
+    assert!(optional_names.contains(&"shell"));
+    assert!(optional_names.contains(&"WebSearch"));
+    assert!(optional_names.contains(&"AgentTool"));
 }
 
 #[test]

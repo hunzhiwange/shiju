@@ -1,6 +1,6 @@
 //! 补丁应用工具。
 //!
-//! `apply_patch` 保留现有的补丁解析、统一收集、路径安全与动作预算能力，
+//! `apply_patch` 保留现有的补丁解析、统一收集、及路径安全能力，
 //! 但对 Claude Tools V2 运行时返回结构化结果：
 //! - 结构化变更列表
 //! - 结构化 patch hunks
@@ -596,15 +596,8 @@ impl<H: FileToolHost> ApplyPatchTool<H> {
         if !self.security.can_act() {
             anyhow::bail!("Action blocked: autonomy is read-only");
         }
-        if self.security.is_rate_limited() {
-            anyhow::bail!("Rate limit exceeded: too many actions in the last hour");
-        }
 
         let changes = self.collect_changes(patch_text).await?;
-
-        if !self.security.record_action() {
-            anyhow::bail!("Rate limit exceeded: action budget exhausted");
-        }
 
         self.apply_changes(&changes).await?;
         Ok(self.build_response(changes))
@@ -648,9 +641,6 @@ impl<H: FileToolHost> Tool for ApplyPatchTool<H> {
         }
     }
 }
-
-
-
 
 #[cfg(any())]
 include!("obsolete.rs");

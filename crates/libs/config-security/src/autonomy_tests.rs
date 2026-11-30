@@ -23,7 +23,7 @@ fn parses_autonomy_levels_and_identity_defaults() {
 
 // 默认预算与自动批准列表属于运行策略契约，反序列化空对象应与 Default 一致。
 #[test]
-fn autonomy_defaults_allow_full_access_with_expanded_budgets() {
+fn autonomy_defaults_allow_full_access() {
     let defaulted = super::AutonomyConfig::default();
     let deserialized: super::AutonomyConfig = serde_json::from_str("{}").unwrap();
 
@@ -33,10 +33,7 @@ fn autonomy_defaults_allow_full_access_with_expanded_budgets() {
         assert!(!autonomy.require_approval_for_medium_risk);
         assert!(!autonomy.block_high_risk_commands);
         assert_eq!(autonomy.shell_redirect_policy, super::ShellRedirectPolicy::Allow);
-        assert_eq!(autonomy.max_actions_per_hour, 2_000);
-        assert_eq!(autonomy.max_cost_per_day_cents, 50_000);
         assert!(autonomy.auto_approve.contains(&"file_read".to_string()));
-        assert!(autonomy.non_cli_excluded_tools.contains(&"bash".to_string()));
     }
 
     let serialized = serde_json::to_value(&defaulted).unwrap();
@@ -54,9 +51,7 @@ fn autonomy_explicit_restrictive_values_remain_supported() {
             "workspace_only": true,
             "require_approval_for_medium_risk": true,
             "block_high_risk_commands": true,
-            "shell_redirect_policy": "block",
-            "max_actions_per_hour": 20,
-            "max_cost_per_day_cents": 500
+            "shell_redirect_policy": "block"
         }"#,
     )
     .unwrap();
@@ -66,6 +61,4 @@ fn autonomy_explicit_restrictive_values_remain_supported() {
     assert!(autonomy.require_approval_for_medium_risk);
     assert!(autonomy.block_high_risk_commands);
     assert_eq!(autonomy.shell_redirect_policy, super::ShellRedirectPolicy::Block);
-    assert_eq!(autonomy.max_actions_per_hour, 20);
-    assert_eq!(autonomy.max_cost_per_day_cents, 500);
 }

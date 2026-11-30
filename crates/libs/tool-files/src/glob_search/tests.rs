@@ -1,4 +1,4 @@
-// 验证文件通配搜索的匹配结果、排序、路径边界与调用频率限制。
+// 验证文件通配搜索的匹配结果、排序、路径边界。
 // 临时目录场景同时覆盖符号链接逃逸和非法搜索根目录等安全失败分支。
 
 use super::*;
@@ -20,12 +20,10 @@ fn test_security(workspace: PathBuf) -> Arc<SecurityPolicy> {
 fn test_security_with(
     workspace: PathBuf,
     autonomy: AutonomyLevel,
-    max_actions_per_hour: u32,
 ) -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy {
         autonomy,
         workspace_dir: workspace,
-        max_actions_per_hour,
         ..SecurityPolicy::default()
     })
 }
@@ -194,28 +192,11 @@ async fn glob_search_readonly_mode() {
     let tool = GlobSearchTool::new(test_security_with(
         dir.path().to_path_buf(),
         AutonomyLevel::ReadOnly,
-        20,
     ));
     let result = tool.execute(json!({"pattern": "*.txt"})).await.unwrap();
 
     assert!(result.success);
     assert!(result.output.contains("file.txt"));
-}
-
-#[tokio::test]
-async fn glob_search_rate_limited() {
-    let dir = TempDir::new().unwrap();
-    std::fs::write(dir.path().join("file.txt"), "").unwrap();
-
-    let tool = GlobSearchTool::new(test_security_with(
-        dir.path().to_path_buf(),
-        AutonomyLevel::Supervised,
-        0,
-    ));
-    let result = tool.execute(json!({"pattern": "*.txt"})).await.unwrap();
-
-    assert!(!result.success);
-    assert!(result.error.as_ref().unwrap().contains("Rate limit"));
 }
 
 #[tokio::test]

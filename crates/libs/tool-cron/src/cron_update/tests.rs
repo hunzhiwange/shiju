@@ -8,7 +8,6 @@
 //! - 不允许命令的阻止机制
 //! - 只读模式下的变更阻止
 //! - 中等风险操作需要显式审批
-//! - 速率限制下的操作阻止
 //!
 //! ## 依赖关系
 //!
@@ -253,56 +252,6 @@ async fn medium_risk_shell_update_requires_approval() {
         .unwrap();
     // 验证操作成功
     assert!(approved.success, "{:?}", approved.error);
-}
-
-/// 测试速率限制下阻止更新操作
-///
-/// 验证当达到速率限制时，即使是低风险的操作也会被阻止。
-/// 速率限制是防止滥用和资源耗尽的重要安全机制。
-///
-/// # 测试流程
-///
-/// 1. 创建自治级别为 `Full` 但每小时最大操作数设为 0 的配置
-/// 2. 添加一个初始任务
-/// 3. 尝试更新任务的 `enabled` 标志
-/// 4. 验证操作因速率限制被阻止
-/// 5. 验证原始任务状态未被修改
-///
-/// # 速率限制说明
-///
-/// - `max_actions_per_hour = 0` 表示禁用所有操作
-/// - 速率限制适用于所有类型的操作，无论风险级别
-/// - 被速率限制阻止的操作不会产生任何副作用
-#[tokio::test]
-async fn blocks_update_when_rate_limited() {
-    let tmp = TempDir::new().unwrap();
-    // 创建完全自治但速率限制为0的配置（禁止所有操作）
-    let mut config = Config {
-        workspace_dir: tmp.path().join("workspace"),
-        config_path: tmp.path().join("vibewindow.json"),
-        ..Config::default()
-    };
-    config.autonomy.level = AutonomyLevel::Full;
-    config.autonomy.max_actions_per_hour = 0;
-    std::fs::create_dir_all(&config.workspace_dir).unwrap();
-    let cfg = Arc::new(config);
-    let job = add_job(&cfg, "*/5 * * * *", "echo ok").unwrap();
-    let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
-
-    // 尝试在速率限制下执行更新
-    let result = tool
-        .execute(json!({
-            "job_id": job.id,
-            "patch": { "enabled": false }
-        }))
-        .await
-        .unwrap();
-    // 验证操作因速率限制被阻止
-    assert!(!result.success);
-    // 验证错误信息包含速率限制提示
-    assert!(result.error.unwrap_or_default().contains("Rate limit exceeded"));
-    // 验证任务状态未被修改，仍然为启用状态
-    assert!(get_job(&cfg, &job.id).unwrap().enabled);
 }
 
 #[tokio::test]

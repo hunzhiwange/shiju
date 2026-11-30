@@ -47,7 +47,7 @@ impl HttpRequestTool {
     ///
     /// # 参数
     ///
-    /// - `security`: 安全策略的共享引用，用于动作控制和速率限制
+    /// - `security`: 安全策略的共享引用，用于动作控制
     /// - `allowed_domains`: 允许访问的域名列表，将被规范化处理
     /// - `max_response_size`: 响应体的最大字节数限制
     /// - `timeout_secs`: 请求超时秒数（0 表示使用默认 30 秒）
@@ -386,7 +386,7 @@ impl Tool for HttpRequestTool {
     ///
     /// 这是工具的主要执行入口，完成以下步骤：
     /// 1. 解析和验证参数
-    /// 2. 检查安全策略（自主性、速率限制）
+    /// 2. 检查安全策略（自主性）
     /// 3. 验证 URL 和 HTTP 方法
     /// 4. 执行请求并处理响应
     /// 5. 格式化输出结果
@@ -419,15 +419,6 @@ impl Tool for HttpRequestTool {
                 success: false,
                 output: String::new(),
                 error: Some("Action blocked: autonomy is read-only".into()),
-            });
-        }
-
-        // 检查速率限制
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Action blocked: rate limit exceeded".into()),
             });
         }
 

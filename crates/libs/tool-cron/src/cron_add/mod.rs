@@ -54,12 +54,6 @@ impl CronAddTool {
         if !self.security.can_act() {
             return Err("Security policy: read-only mode, cannot perform 'cron_add'");
         }
-        if self.security.is_rate_limited() {
-            return Err("Rate limit exceeded: too many actions in the last hour");
-        }
-        if !self.security.record_action() {
-            return Err("Rate limit exceeded: action budget exhausted");
-        }
         Ok(())
     }
 }

@@ -269,10 +269,6 @@ pub use crate::routing::load_cached_model_preview;
 /// - `/unapprove <tool-name>` - 撤销授权
 /// - `/approvals` - 列出授权状态
 ///
-/// ## 自然语言授权
-/// - `direct` 模式：立即授权
-/// - `request_confirm` 模式：请求后确认授权
-///
 /// ## 模型列表
 /// - 如果有缓存：显示预览数量的模型 ID
 /// - 如果无缓存：提示运行刷新命令

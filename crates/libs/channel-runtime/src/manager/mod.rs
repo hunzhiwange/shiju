@@ -21,7 +21,6 @@ use std::time::Instant;
 use std::sync::atomic::{AtomicU64, Ordering};
 use model_types::ChatMessage;
 use agent_config::runtime_schema::Config;
-use agent_config::runtime_schema::apply_env_overrides;
 use agent_memory::MemoryCategory;
 use agent_observability::runtime_trace;
 use agent_util::truncate_with_ellipsis;

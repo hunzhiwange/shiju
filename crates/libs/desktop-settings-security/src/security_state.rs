@@ -1,39 +1,29 @@
 /// 安全设置面板状态
 ///
-/// 管理系统安全性的配置，包括沙箱、审计、
-/// OTP、紧急停止和系统调用异常检测等。
+/// 管理系统安全性的配置，包括沙箱、审计和系统调用异常检测等。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityListKind {
     SandboxFirejailArgs,
-    OtpGatedActions,
-    OtpGatedDomains,
-    OtpGatedDomainCategories,
     SyscallAnomalyBaselineSyscalls,
 }
 
 impl SecurityListKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 2] = [
         Self::SandboxFirejailArgs,
-        Self::OtpGatedActions,
-        Self::OtpGatedDomains,
-        Self::OtpGatedDomainCategories,
         Self::SyscallAnomalyBaselineSyscalls,
     ];
 
     pub const fn index(self) -> usize {
         match self {
             Self::SandboxFirejailArgs => 0,
-            Self::OtpGatedActions => 1,
-            Self::OtpGatedDomains => 2,
-            Self::OtpGatedDomainCategories => 3,
-            Self::SyscallAnomalyBaselineSyscalls => 4,
+            Self::SyscallAnomalyBaselineSyscalls => 1,
         }
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct SecurityListEditorState {
-    drafts: [String; 5],
+    drafts: [String; 2],
     pending_remove: Option<(SecurityListKind, usize)>,
 }
 
@@ -69,9 +59,7 @@ pub enum SecuritySettingsTab {
     Bash,
     SandboxAndResources,
     Audit,
-    OtpAndEstop,
     Syscall,
-    Guard,
 }
 
 #[derive(Debug, Clone)]
@@ -102,26 +90,6 @@ pub struct SecuritySettingsState {
     pub audit_max_size_mb: u32,
     /// 是否签名审计事件
     pub audit_sign_events: bool,
-    /// 是否启用 OTP
-    pub otp_enabled: bool,
-    /// OTP 方法输入
-    pub otp_method_input: String,
-    /// OTP 令牌有效期（秒）
-    pub otp_token_ttl_secs: u64,
-    /// OTP 缓存有效期（秒）
-    pub otp_cache_valid_secs: u64,
-    /// OTP 门控操作列表
-    pub otp_gated_actions: Vec<String>,
-    /// OTP 门控域列表
-    pub otp_gated_domains: Vec<String>,
-    /// OTP 门控域类别列表
-    pub otp_gated_domain_categories: Vec<String>,
-    /// 是否启用紧急停止
-    pub estop_enabled: bool,
-    /// 紧急停止状态文件路径
-    pub estop_state_file: String,
-    /// 恢复时是否需要 OTP
-    pub estop_require_otp_to_resume: bool,
     /// 是否启用系统调用异常检测
     pub syscall_anomaly_enabled: bool,
     /// 系统调用异常严格模式
@@ -140,16 +108,8 @@ pub struct SecuritySettingsState {
     pub syscall_anomaly_log_path: String,
     /// 基线系统调用列表
     pub syscall_anomaly_baseline_syscalls: Vec<String>,
-    /// 五个逐项列表的草稿输入
+    /// 逐项列表的草稿输入
     pub list_editor: SecurityListEditorState,
-    /// 是否启用金丝雀令牌
-    pub canary_tokens: bool,
-    /// 是否启用语义防护
-    pub semantic_guard: bool,
-    /// 语义防护集合名称
-    pub semantic_guard_collection: String,
-    /// 语义防护阈值
-    pub semantic_guard_threshold: f64,
     /// 是否显示帮助对话框
     pub show_help_modal: bool,
     /// 保存错误信息
@@ -172,22 +132,6 @@ impl Default for SecuritySettingsState {
             audit_log_path: "audit.log".to_string(),
             audit_max_size_mb: 100,
             audit_sign_events: false,
-            otp_enabled: false,
-            otp_method_input: "totp".to_string(),
-            otp_token_ttl_secs: 30,
-            otp_cache_valid_secs: 300,
-            otp_gated_actions: vec![
-                "shell".to_string(),
-                "file_write".to_string(),
-                "browser_open".to_string(),
-                "browser".to_string(),
-                "memory_forget".to_string(),
-            ],
-            otp_gated_domains: Vec::new(),
-            otp_gated_domain_categories: Vec::new(),
-            estop_enabled: false,
-            estop_state_file: config_runtime_paths::estop_state_file_path(),
-            estop_require_otp_to_resume: true,
             syscall_anomaly_enabled: false,
             syscall_anomaly_strict_mode: false,
             syscall_anomaly_alert_on_unknown_syscall: false,
@@ -198,10 +142,6 @@ impl Default for SecuritySettingsState {
             syscall_anomaly_log_path: "syscall-anomalies.log".to_string(),
             syscall_anomaly_baseline_syscalls: Vec::new(),
             list_editor: SecurityListEditorState::default(),
-            canary_tokens: true,
-            semantic_guard: false,
-            semantic_guard_collection: "semantic_guard".to_string(),
-            semantic_guard_threshold: 0.82,
             show_help_modal: false,
             save_error: None,
         }
@@ -212,9 +152,6 @@ impl SecuritySettingsState {
     pub fn list(&self, kind: SecurityListKind) -> &[String] {
         match kind {
             SecurityListKind::SandboxFirejailArgs => &self.sandbox_firejail_args,
-            SecurityListKind::OtpGatedActions => &self.otp_gated_actions,
-            SecurityListKind::OtpGatedDomains => &self.otp_gated_domains,
-            SecurityListKind::OtpGatedDomainCategories => &self.otp_gated_domain_categories,
             SecurityListKind::SyscallAnomalyBaselineSyscalls => {
                 &self.syscall_anomaly_baseline_syscalls
             }
@@ -224,9 +161,6 @@ impl SecuritySettingsState {
     pub fn list_mut(&mut self, kind: SecurityListKind) -> &mut Vec<String> {
         match kind {
             SecurityListKind::SandboxFirejailArgs => &mut self.sandbox_firejail_args,
-            SecurityListKind::OtpGatedActions => &mut self.otp_gated_actions,
-            SecurityListKind::OtpGatedDomains => &mut self.otp_gated_domains,
-            SecurityListKind::OtpGatedDomainCategories => &mut self.otp_gated_domain_categories,
             SecurityListKind::SyscallAnomalyBaselineSyscalls => {
                 &mut self.syscall_anomaly_baseline_syscalls
             }

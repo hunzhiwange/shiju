@@ -1,9 +1,7 @@
 //! 测试审批策略的自治级别、白名单、审计和非命令行授权。
 //! 优先级组合明确验证始终询问覆盖自动批准，临时授权不会越过会话边界。
 
-use std::collections::HashMap;
-
-use config_security::{AutonomyConfig, NonCliNaturalLanguageApprovalMode};
+use config_security::AutonomyConfig;
 use config_security::AutonomyLevel;
 
 use super::{ApprovalManager, ApprovalResponse};
@@ -29,24 +27,6 @@ fn policy_applies_auto_approve_always_ask_and_session_allowlist() {
     );
     assert!(!manager.needs_approval("file_write"));
     assert!(manager.needs_approval("shell"));
-}
-
-#[test]
-fn policy_normalizes_approvers_and_channel_modes() {
-    let mut modes = HashMap::new();
-    modes.insert(" Discord ".to_string(), NonCliNaturalLanguageApprovalMode::Disabled);
-    let config = AutonomyConfig {
-        non_cli_approval_approvers: vec![" alice ".to_string(), "".to_string()],
-        non_cli_natural_language_approval_mode_by_channel: modes,
-        ..AutonomyConfig::default()
-    };
-    let manager = ApprovalManager::from_config(&config);
-
-    assert!(manager.non_cli_approval_approvers().contains("alice"));
-    assert_eq!(
-        manager.non_cli_natural_language_approval_mode_for_channel("DISCORD"),
-        NonCliNaturalLanguageApprovalMode::Disabled
-    );
 }
 
 #[test]
@@ -138,22 +118,6 @@ fn policy_allow_all_once_grant_saturates_at_u32_max() {
 }
 
 #[test]
-fn policy_channel_mode_lookup_trims_channel_before_matching() {
-    let mut modes = HashMap::new();
-    modes.insert("telegram".to_string(), NonCliNaturalLanguageApprovalMode::RequestConfirm);
-    let manager = ApprovalManager::from_config(&AutonomyConfig {
-        non_cli_natural_language_approval_mode: NonCliNaturalLanguageApprovalMode::Direct,
-        non_cli_natural_language_approval_mode_by_channel: modes,
-        ..AutonomyConfig::default()
-    });
-
-    assert_eq!(
-        manager.non_cli_natural_language_approval_mode_for_channel(" Telegram "),
-        NonCliNaturalLanguageApprovalMode::RequestConfirm
-    );
-}
-
-#[test]
 fn policy_applies_and_replaces_runtime_persistent_grants() {
     let manager = ApprovalManager::from_config(&AutonomyConfig {
         always_ask: vec!["shell".to_string()],
@@ -167,31 +131,11 @@ fn policy_applies_and_replaces_runtime_persistent_grants() {
     assert!(manager.apply_persistent_runtime_revoke("shell"));
     assert!(!manager.apply_persistent_runtime_revoke("shell"));
 
-    let mut modes = HashMap::new();
-    modes.insert(" Telegram ".to_string(), NonCliNaturalLanguageApprovalMode::RequestConfirm);
-    modes.insert(" ".to_string(), NonCliNaturalLanguageApprovalMode::Disabled);
-    manager.replace_runtime_non_cli_policy(
+    manager.replace_runtime_approval_lists(
         &["file_read".to_string()],
         &["file_write".to_string()],
-        &[" bob ".to_string(), "".to_string()],
-        NonCliNaturalLanguageApprovalMode::Disabled,
-        &modes,
     );
 
     assert_eq!(manager.auto_approve_tools(), ["file_read".to_string()].into_iter().collect());
     assert_eq!(manager.always_ask_tools(), ["file_write".to_string()].into_iter().collect());
-    assert_eq!(manager.non_cli_approval_approvers(), ["bob".to_string()].into_iter().collect());
-    assert_eq!(
-        manager.non_cli_natural_language_approval_mode(),
-        NonCliNaturalLanguageApprovalMode::Disabled
-    );
-    assert_eq!(manager.non_cli_natural_language_approval_mode_by_channel().len(), 1);
-    assert_eq!(
-        manager.non_cli_natural_language_approval_mode_for_channel("telegram"),
-        NonCliNaturalLanguageApprovalMode::RequestConfirm
-    );
-    assert_eq!(
-        manager.non_cli_natural_language_approval_mode_for_channel("unknown"),
-        NonCliNaturalLanguageApprovalMode::Disabled
-    );
 }

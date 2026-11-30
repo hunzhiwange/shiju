@@ -1,8 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use std::collections::HashMap;
-
 /// 代理自治等级。
 ///
 /// 用于决定代理在没有人工参与的情况下可以执行到什么程度。
@@ -88,24 +86,9 @@ impl Default for IdentityConfig {
     }
 }
 
-/// 非 CLI 通道的自然语言审批模式。
-///
-/// 用于控制如 IM、协作平台等非命令行入口中，代理如何处理自然语言批准请求。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum NonCliNaturalLanguageApprovalMode {
-    /// 禁用自然语言审批。
-    Disabled,
-    /// 先请求确认，再继续执行。
-    RequestConfirm,
-    /// 直接把自然语言批准当作有效批准。
-    #[default]
-    Direct,
-}
-
 /// 代理自治配置。
 ///
-/// 该结构集中定义代理在执行命令与工具调用时的权限边界、审批阈值以及资源预算。
+/// 该结构集中定义代理在执行命令与工具调用时的权限边界和审批阈值。
 /// 它是代理风险控制的第一层配置。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -118,10 +101,6 @@ pub struct AutonomyConfig {
     pub allowed_commands: Vec<String>,
     /// 禁止访问的路径列表。
     pub forbidden_paths: Vec<String>,
-    /// 每小时允许执行的最大动作数。
-    pub max_actions_per_hour: u32,
-    /// 每日允许消耗的最大成本，单位为美分。
-    pub max_cost_per_day_cents: u32,
 
     /// 中风险操作是否需要审批。
     pub require_approval_for_medium_risk: bool,
@@ -149,26 +128,9 @@ pub struct AutonomyConfig {
     #[serde(default)]
     pub allowed_roots: Vec<String>,
 
-    /// 非 CLI 场景中禁用的工具列表。
-    #[serde(default = "default_non_cli_excluded_tools")]
-    pub non_cli_excluded_tools: Vec<String>,
-
-    /// 非 CLI 场景中可充当审批人的主体列表。
-    #[serde(default)]
-    pub non_cli_approval_approvers: Vec<String>,
-
-    /// 非 CLI 场景的默认自然语言审批模式。
-    #[serde(default)]
-    pub non_cli_natural_language_approval_mode: NonCliNaturalLanguageApprovalMode,
-
     /// 是否允许潜在危险的 shell 模式。
     #[serde(default)]
     pub allow_unsafe_shell_patterns: bool,
-
-    /// 按通道覆盖的自然语言审批模式映射。
-    #[serde(default)]
-    pub non_cli_natural_language_approval_mode_by_channel:
-        HashMap<String, NonCliNaturalLanguageApprovalMode>,
 }
 
 fn default_auto_approve() -> Vec<String> {
@@ -177,29 +139,6 @@ fn default_auto_approve() -> Vec<String> {
 
 fn default_always_ask() -> Vec<String> {
     vec![]
-}
-
-fn default_non_cli_excluded_tools() -> Vec<String> {
-    [
-        "bash",
-        "file_write",
-        "git_operations",
-        "browser",
-        "browser_open",
-        "http_request",
-        "schedule",
-        "cron_add",
-        "cron_remove",
-        "cron_update",
-        "cron_run",
-        "memory_store",
-        "memory_forget",
-        "delegate",
-        "screenshot",
-    ]
-    .into_iter()
-    .map(std::string::ToString::to_string)
-    .collect()
 }
 
 impl Default for AutonomyConfig {
@@ -242,8 +181,6 @@ impl Default for AutonomyConfig {
                 "~/.aws".into(),
                 "~/.config".into(),
             ],
-            max_actions_per_hour: 2_000,
-            max_cost_per_day_cents: 50_000,
             require_approval_for_medium_risk: false,
             block_high_risk_commands: false,
             shell_redirect_policy: ShellRedirectPolicy::Allow,
@@ -251,10 +188,6 @@ impl Default for AutonomyConfig {
             auto_approve: default_auto_approve(),
             always_ask: default_always_ask(),
             allowed_roots: Vec::new(),
-            non_cli_excluded_tools: default_non_cli_excluded_tools(),
-            non_cli_approval_approvers: Vec::new(),
-            non_cli_natural_language_approval_mode: NonCliNaturalLanguageApprovalMode::default(),
-            non_cli_natural_language_approval_mode_by_channel: HashMap::new(),
             allow_unsafe_shell_patterns: false,
         }
     }

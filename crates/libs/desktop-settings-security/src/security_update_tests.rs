@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::security_state::{SecurityListKind, SecuritySettingsTab};
-use config_security::{OtpMethod, SandboxBackend, SecurityConfig};
+use config_security::{SandboxBackend, SecurityConfig};
 
 fn app() -> SecuritySettingsState {
     SecuritySettingsState::default()
@@ -55,18 +55,6 @@ fn sandbox_backend_normalization_enforces_enabled_state() {
     assert_eq!(normalize_security_sandbox_backend_for_enabled("docker", "true"), "docker");
     assert_eq!(normalize_security_sandbox_backend_for_enabled("none", "auto"), "none");
     assert_eq!(normalize_security_sandbox_backend_for_enabled("unknown", "auto"), "none");
-}
-
-#[test]
-fn otp_method_normalization_accepts_known_values_and_defaults_unknown_values() {
-    for (input, expected) in [
-        (" TOTP ", "totp"),
-        ("Pairing", "pairing"),
-        (" CLI-PROMPT ", "cli-prompt"),
-        ("sms", "totp"),
-    ] {
-        assert_eq!(normalize_security_otp_method(input), expected);
-    }
 }
 
 #[test]
@@ -169,30 +157,9 @@ fn audit_messages_update_values_and_clamp_size() {
 }
 
 #[test]
-fn otp_messages_normalize_method_and_clamp_ttls() {
-    let mut app = app();
-
-    apply(&mut app, Message::SecurityOtpEnabledToggled(true));
-    apply(&mut app, Message::SecurityOtpMethodChanged(" PAIRING ".to_string()));
-    apply(&mut app, Message::SecurityOtpTokenTtlSecsChanged(0));
-    assert_eq!(app.otp_token_ttl_secs, 1);
-    apply(&mut app, Message::SecurityOtpTokenTtlSecsChanged(u64::MAX));
-    apply(&mut app, Message::SecurityOtpCacheValidSecsChanged(0));
-    assert_eq!(app.otp_cache_valid_secs, 1);
-    apply(&mut app, Message::SecurityOtpCacheValidSecsChanged(u64::MAX));
-    assert!(app.otp_enabled);
-    assert_eq!(app.otp_method_input, "pairing");
-    assert_eq!(app.otp_token_ttl_secs, 600);
-    assert_eq!(app.otp_cache_valid_secs, 86_400);
-}
-
-#[test]
 fn security_lists_add_trimmed_values_remove_items_and_reject_duplicates() {
     let cases = [
         (SecurityListKind::SandboxFirejailArgs, "  --private  "),
-        (SecurityListKind::OtpGatedActions, "  deploy  "),
-        (SecurityListKind::OtpGatedDomains, "  admin.example  "),
-        (SecurityListKind::OtpGatedDomainCategories, "  production  "),
         (SecurityListKind::SyscallAnomalyBaselineSyscalls, "  openat  "),
     ];
     assert_eq!(cases.map(|(kind, _)| kind), SecurityListKind::ALL);
@@ -236,22 +203,6 @@ fn security_tab_switch_does_not_clear_save_error() {
 }
 
 #[test]
-fn estop_messages_update_state_without_normalizing_freeform_path() {
-    let mut app = app();
-
-    apply(&mut app, Message::SecurityEstopEnabledToggled(true));
-    apply(
-        &mut app,
-        Message::SecurityEstopStateFileChanged(" state/estop.json ".to_string()),
-    );
-    apply(&mut app, Message::SecurityEstopRequireOtpToResumeToggled(true));
-
-    assert!(app.estop_enabled);
-    assert_eq!(app.estop_state_file, " state/estop.json ");
-    assert!(app.estop_require_otp_to_resume);
-}
-
-#[test]
 fn syscall_anomaly_messages_update_flags_paths_and_clamp_both_bounds() {
     let mut app = app();
 
@@ -292,41 +243,17 @@ fn syscall_anomaly_messages_update_flags_paths_and_clamp_both_bounds() {
     assert_eq!(app.syscall_anomaly_log_path, " syscall.log ");
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
-#[test]
-fn security_guard_messages_update_flags_collection_and_clamp_threshold() {
-    let mut app = app();
-
-    apply(&mut app, Message::SecurityCanaryTokensToggled(true));
-    apply(&mut app, Message::SecuritySemanticGuardToggled(true));
-    apply(
-        &mut app,
-        Message::SecuritySemanticGuardCollectionChanged(" collection ".to_string()),
-    );
-    apply(&mut app, Message::SecuritySemanticGuardThresholdChanged(-1.0));
-    assert_eq!(app.semantic_guard_threshold, 0.0);
-    apply(&mut app, Message::SecuritySemanticGuardThresholdChanged(2.0));
-
-    assert!(app.canary_tokens);
-    assert!(app.semantic_guard);
-    assert_eq!(app.semantic_guard_collection, " collection ");
-    assert_eq!(app.semantic_guard_threshold, 1.0);
-}
-
 #[test]
 fn security_save_normalizes_dependent_inputs_and_clears_previous_error() {
     let mut app = app();
     app.save_error = Some("old error".to_string());
     app.sandbox_enabled_input = " TRUE ".to_string();
     app.sandbox_backend_input = "none".to_string();
-    app.otp_method_input = " CLI-PROMPT ".to_string();
 
     apply(&mut app, Message::SecuritySave);
 
     assert_eq!(app.sandbox_enabled_input, "true");
     assert_eq!(app.sandbox_backend_input, "auto");
-    assert_eq!(app.otp_method_input, "cli-prompt");
     assert!(app.save_error.is_none());
 }
 
@@ -346,19 +273,6 @@ fn apply_security_settings_to_config_maps_defaults_lists_and_clamped_values() {
     app.audit_log_path = "   ".to_string();
     app.audit_max_size_mb = 0;
     app.audit_sign_events = true;
-    app.otp_enabled = true;
-    app.otp_method_input = "cli-prompt".to_string();
-    app.otp_token_ttl_secs = 0;
-    app.otp_cache_valid_secs = u64::MAX;
-    app.otp_gated_actions =
-        vec!["shell".to_string(), "write".to_string(), "read".to_string()];
-    app.otp_gated_domains =
-        vec!["admin.example".to_string(), "ops.example".to_string()];
-    app.otp_gated_domain_categories =
-        vec!["finance".to_string(), "prod".to_string()];
-    app.estop_enabled = true;
-    app.estop_state_file = " ".to_string();
-    app.estop_require_otp_to_resume = true;
     app.syscall_anomaly_enabled = true;
     app.syscall_anomaly_strict_mode = true;
     app.syscall_anomaly_alert_on_unknown_syscall = true;
@@ -369,10 +283,6 @@ fn apply_security_settings_to_config_maps_defaults_lists_and_clamped_values() {
     app.syscall_anomaly_log_path = " ".to_string();
     app.syscall_anomaly_baseline_syscalls =
         vec!["open".to_string(), "read".to_string(), "write".to_string()];
-    app.canary_tokens = false;
-    app.semantic_guard = true;
-    app.semantic_guard_collection = " ".to_string();
-    app.semantic_guard_threshold = 2.0;
     let mut config = SecurityConfig::default();
 
     apply_security_settings_to_config(&mut config, &app);
@@ -389,16 +299,6 @@ fn apply_security_settings_to_config_maps_defaults_lists_and_clamped_values() {
     assert_eq!(config.audit.log_path, "audit.log");
     assert_eq!(config.audit.max_size_mb, 1);
     assert!(config.audit.sign_events);
-    assert!(config.otp.enabled);
-    assert_eq!(config.otp.method, OtpMethod::CliPrompt);
-    assert_eq!(config.otp.token_ttl_secs, 1);
-    assert_eq!(config.otp.cache_valid_secs, 86_400);
-    assert_eq!(config.otp.gated_actions, vec!["shell", "write", "read"]);
-    assert_eq!(config.otp.gated_domains, vec!["admin.example", "ops.example"]);
-    assert_eq!(config.otp.gated_domain_categories, vec!["finance", "prod"]);
-    assert!(config.estop.enabled);
-    assert_eq!(config.estop.state_file, config_runtime_paths::estop_state_file_path());
-    assert!(config.estop.require_otp_to_resume);
     assert!(config.syscall_anomaly.enabled);
     assert!(config.syscall_anomaly.strict_mode);
     assert!(config.syscall_anomaly.alert_on_unknown_syscall);
@@ -408,23 +308,15 @@ fn apply_security_settings_to_config_maps_defaults_lists_and_clamped_values() {
     assert_eq!(config.syscall_anomaly.alert_cooldown_secs, 3600);
     assert_eq!(config.syscall_anomaly.log_path, "syscall-anomalies.log");
     assert_eq!(config.syscall_anomaly.baseline_syscalls, vec!["open", "read", "write"]);
-    assert!(!config.canary_tokens);
-    assert!(config.semantic_guard);
-    assert_eq!(config.semantic_guard_collection, "semantic_guard");
-    assert_eq!(config.semantic_guard_threshold, 1.0);
 }
 
 #[test]
-fn apply_security_settings_to_config_maps_explicit_backend_paths_and_pairing_method() {
+fn apply_security_settings_to_config_maps_explicit_backend_and_paths() {
     let mut app = app();
     app.sandbox_enabled_input = "true".to_string();
     app.sandbox_backend_input = "firejail".to_string();
     app.audit_log_path = "logs/audit.log".to_string();
-    app.otp_method_input = "pairing".to_string();
-    app.estop_state_file = "/tmp/estop.json".to_string();
     app.syscall_anomaly_log_path = "logs/syscall.log".to_string();
-    app.semantic_guard_collection = "custom_guard".to_string();
-    app.semantic_guard_threshold = 0.42;
     let mut config = SecurityConfig::default();
 
     apply_security_settings_to_config(&mut config, &app);
@@ -432,11 +324,7 @@ fn apply_security_settings_to_config_maps_explicit_backend_paths_and_pairing_met
     assert_eq!(config.sandbox.enabled, Some(true));
     assert_eq!(config.sandbox.backend, SandboxBackend::Firejail);
     assert_eq!(config.audit.log_path, "logs/audit.log");
-    assert_eq!(config.otp.method, OtpMethod::Pairing);
-    assert_eq!(config.estop.state_file, "/tmp/estop.json");
     assert_eq!(config.syscall_anomaly.log_path, "logs/syscall.log");
-    assert_eq!(config.semantic_guard_collection, "custom_guard");
-    assert_eq!(config.semantic_guard_threshold, 0.42);
 }
 
 #[test]
@@ -463,17 +351,11 @@ fn numeric_security_messages_preserve_values_inside_allowed_ranges() {
     apply(&mut app, Message::SecurityResourcesMaxCpuTimeSecondsChanged(3_600));
     apply(&mut app, Message::SecurityResourcesMaxSubprocessesChanged(64));
     apply(&mut app, Message::SecurityAuditMaxSizeMbChanged(256));
-    apply(&mut app, Message::SecurityOtpTokenTtlSecsChanged(120));
-    apply(&mut app, Message::SecurityOtpCacheValidSecsChanged(7_200));
     apply(&mut app, Message::SecuritySyscallAnomalyAlertCooldownSecsChanged(45));
-    apply(&mut app, Message::SecuritySemanticGuardThresholdChanged(0.65));
 
     assert_eq!(app.resources_max_memory_mb, 2_048);
     assert_eq!(app.resources_max_cpu_time_seconds, 3_600);
     assert_eq!(app.resources_max_subprocesses, 64);
     assert_eq!(app.audit_max_size_mb, 256);
-    assert_eq!(app.otp_token_ttl_secs, 120);
-    assert_eq!(app.otp_cache_valid_secs, 7_200);
     assert_eq!(app.syscall_anomaly_alert_cooldown_secs, 45);
-    assert_eq!(app.semantic_guard_threshold, 0.65);
 }

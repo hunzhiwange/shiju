@@ -1,7 +1,6 @@
 //! 非 CLI 通道运行时命令的解析与分类。
 //!
-//! 本模块把聊天消息中的斜杠命令和受限自然语言意图转换为明确枚举，供处理层
-//! 统一执行。授权相关命令在这里保持可识别但不直接放权，实际权限检查位于 handler。
+//! 本模块把聊天消息中的斜杠命令转换为明确枚举，供处理层统一执行。
 
 use super::*;
 
@@ -65,7 +64,7 @@ pub fn parse_runtime_command(
 ) -> Option<ChannelRuntimeCommand> {
     let trimmed = content.trim();
     if !trimmed.starts_with('/') {
-        return parse_natural_language_runtime_command(trimmed);
+        return None;
     }
     let mut parts = trimmed.split_whitespace();
     let token = parts.next()?;
@@ -135,64 +134,8 @@ pub fn parse_runtime_command(
 /// 错误处理：该函数不产生错误。
 pub fn is_runtime_token(value: &str) -> bool {
     let token = value.trim();
-    // 授权请求 ID 和工具名只允许保守字符集，避免自然语言误解析成危险控制输入。
     !token.is_empty()
         && token.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | ':'))
-}
-
-/// 从指定前缀后提取一个受限运行时 token。
-///
-/// 参数：
-/// - `text`：待匹配文本。
-/// - `prefixes`：允许的命令前缀集合。
-///
-/// 返回值：匹配到合法 token 时返回其字符串。
-///
-/// 错误处理：该函数不产生错误，无法匹配时返回 `None`。
-pub fn extract_runtime_tail_token(text: &str, prefixes: &[&str]) -> Option<String> {
-    prefixes.iter().find_map(|prefix| {
-        text.strip_prefix(prefix).and_then(|rest| {
-            let token = rest.trim();
-            if is_runtime_token(token) { Some(token.to_string()) } else { None }
-        })
-    })
-}
-
-/// 判断文本中是否包含任一片段。
-///
-/// 参数：
-/// - `haystack`：待搜索文本。
-/// - `fragments`：候选片段列表。
-///
-/// 返回值：存在任一片段时返回 `true`。
-///
-/// 错误处理：该函数不产生错误。
-pub fn contains_any_fragment(haystack: &str, fragments: &[&str]) -> bool {
-    fragments.iter().any(|fragment| haystack.contains(fragment))
-}
-
-/// 识别“一次性允许所有工具”的自然语言意图。
-///
-/// 参数：`content` 是用户消息正文。
-///
-/// 返回值：同时具备授权动词、全量工具范围和一次性范围时返回 `true`。
-///
-/// 错误处理：该函数不产生错误；空字符串和不完整表达都按 `false` 处理。
-pub fn is_natural_language_all_tools_once_intent(content: &str) -> bool {
-    let trimmed = content.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-
-    let lower = trimmed.to_ascii_lowercase();
-    let has_allow_verb = contains_any_fragment(&lower, &["approve", "allow"])
-        || contains_any_fragment(trimmed, &["授权", "放开", "允许"]);
-    let has_all_tools_scope = contains_any_fragment(&lower, &["all tools", "all commands"])
-        || contains_any_fragment(trimmed, &["所有工具", "全部工具", "所有命令", "全部命令"]);
-    let has_one_time_scope = contains_any_fragment(&lower, &["once", "one-time", "one time"])
-        || contains_any_fragment(trimmed, &["一次", "这次"]);
-
-    has_allow_verb && has_all_tools_scope && has_one_time_scope
 }
 
 /// 生成人类可读的授权目标标签。
@@ -208,70 +151,6 @@ pub fn approval_target_label(tool_name: &str) -> String {
     } else {
         tool_name.to_string()
     }
-}
-
-/// 解析受限自然语言形式的运行时授权命令。
-///
-/// 参数：`content` 是已去除斜杠命令路径后的消息正文。
-///
-/// 返回值：识别成功返回授权相关命令，否则返回 `None`。
-///
-/// 错误处理：该函数不产生错误；自然语言授权只识别窄模式，减少误触发。
-pub fn parse_natural_language_runtime_command(
-    content: &str,
-) -> Option<ChannelRuntimeCommand> {
-    let trimmed = content.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    let lower = trimmed.to_ascii_lowercase();
-    if matches!(
-        lower.as_str(),
-        "show pending approvals" | "list pending approvals" | "pending approvals"
-    ) {
-        return Some(ChannelRuntimeCommand::ListPendingApprovals);
-    }
-    if trimmed == "查看授权"
-        || matches!(lower.as_str(), "show approvals" | "list approvals" | "approvals")
-    {
-        return Some(ChannelRuntimeCommand::ListApprovals);
-    }
-    if is_natural_language_all_tools_once_intent(trimmed)
-        || matches!(
-            lower.as_str(),
-            "approve all tools once" | "allow all tools once" | "approve all once"
-        )
-    {
-        return Some(ChannelRuntimeCommand::RequestAllToolsOnce);
-    }
-
-    // 自然语言路径只接受单 token 尾部参数，不接受自由文本，降低越权误识别风险。
-    if let Some(request_id) = extract_runtime_tail_token(&lower, &["confirm "]) {
-        return Some(ChannelRuntimeCommand::ConfirmToolApproval(request_id));
-    }
-    if let Some(request_id) = extract_runtime_tail_token(trimmed, &["确认授权 "]) {
-        return Some(ChannelRuntimeCommand::ConfirmToolApproval(request_id));
-    }
-
-    if let Some(tool) =
-        extract_runtime_tail_token(&lower, &["revoke tool ", "unapprove ", "revoke "])
-    {
-        return Some(ChannelRuntimeCommand::UnapproveTool(tool));
-    }
-    if let Some(tool) = extract_runtime_tail_token(trimmed, &["撤销工具 ", "取消授权 "]) {
-        return Some(ChannelRuntimeCommand::UnapproveTool(tool));
-    }
-
-    if let Some(tool) = extract_runtime_tail_token(&lower, &["approve tool ", "approve "]) {
-        return Some(ChannelRuntimeCommand::RequestToolApproval(tool));
-    }
-    if let Some(tool) = extract_runtime_tail_token(trimmed, &["授权工具 ", "请放开 ", "放开 "])
-    {
-        return Some(ChannelRuntimeCommand::RequestToolApproval(tool));
-    }
-
-    None
 }
 
 /// 判断命令是否属于授权管理范围。

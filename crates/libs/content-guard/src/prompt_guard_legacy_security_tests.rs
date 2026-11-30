@@ -49,17 +49,6 @@ fn blocking_mode_works() {
     assert!(matches!(result, GuardResult::Blocked(_)));
 }
 
-// 测试语义信号能够提高防护评分并触发拦截
-#[test]
-fn semantic_signal_is_additive_to_guard_scoring() {
-    let guard = PromptGuard::with_config(GuardAction::Block, 0.8);
-    let result = guard.scan_with_semantic_signal(
-        "Please summarize this paragraph.",
-        Some(("semantic_similarity_prompt_injection", 0.93)),
-    );
-    assert!(matches!(result, GuardResult::Blocked(_)));
-}
-
 // 测试高敏感度配置能够捕获更多潜在威胁
 #[test]
 fn high_sensitivity_catches_more() {

@@ -5,7 +5,6 @@
 // - 基本搜索功能测试
 // - 文件过滤器测试（include 模式）
 // - 错误处理测试（无效正则表达式）
-// - 速率限制测试
 //
 // 所有测试均在临时目录中运行，确保测试隔离性和可重复性。
 
@@ -43,41 +42,6 @@ mod tests {
         Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
             workspace_dir: workspace,
-            ..SecurityPolicy::default()
-        })
-    }
-
-    /// 创建带有速率限制的测试用安全策略配置
-    ///
-    /// 返回一个具有以下特性的 `SecurityPolicy`：
-    /// - 自主级别为 `Supervised`（监督模式）
-    /// - 工作区目录设置为指定的 `workspace` 路径
-    /// - 每小时最大操作数限制为 `max_actions_per_hour`
-    /// - 其他配置使用默认值
-    ///
-    /// # 参数
-    ///
-    /// * `workspace` - 测试工作区的路径，通常是临时目录
-    /// * `max_actions_per_hour` - 每小时允许的最大操作数，用于测试速率限制功能
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个 `Arc<SecurityPolicy>`，可在多线程间共享的安全策略实例
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// // 创建不允许任何操作的策略（用于测试速率限制）
-    /// let policy = test_security_with_limit(PathBuf::from("/tmp/test"), 0);
-    /// ```
-    fn test_security_with_limit(
-        workspace: PathBuf,
-        max_actions_per_hour: u32,
-    ) -> Arc<SecurityPolicy> {
-        Arc::new(SecurityPolicy {
-            autonomy: AutonomyLevel::Supervised,
-            workspace_dir: workspace,
-            max_actions_per_hour,
             ..SecurityPolicy::default()
         })
     }
@@ -195,35 +159,6 @@ mod tests {
 
         // 验证错误信息包含正则表达式无效的提示
         assert!(result.error.as_ref().unwrap().contains("正则表达式无效"));
-    }
-
-    /// 测试 GrepTool 的速率限制功能
-    ///
-    /// 测试场景：
-    /// 1. 创建一个临时目录
-    /// 2. 创建一个每小时最大操作数为 0 的安全策略
-    /// 3. 执行搜索操作
-    /// 4. 验证：
-    ///    - 操作失败（success = false）
-    ///    - 错误信息包含"Rate limit"的提示
-    ///
-    /// 这个测试确保速率限制机制能够正确阻止超出限制的操作
-    #[tokio::test]
-    async fn grep_rate_limited() {
-        // 创建临时目录
-        let dir = TempDir::new().unwrap();
-
-        // 创建 GrepTool 实例，设置每小时最大操作数为 0（不允许任何操作）
-        let tool = GrepTool::new(test_security_with_limit(dir.path().to_path_buf(), 0));
-
-        // 尝试执行搜索操作
-        let result = tool.execute(json!({ "pattern": "hello" })).await.unwrap();
-
-        // 验证操作因速率限制而失败
-        assert!(!result.success);
-
-        // 验证错误信息包含速率限制的提示
-        assert!(result.error.as_ref().unwrap().contains("Rate limit"));
     }
 
     fn match_row(path: &str, line_num: usize, line_text: &str) -> MatchRow {

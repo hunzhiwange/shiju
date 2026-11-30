@@ -72,8 +72,6 @@ pub struct ChannelRuntimeContext {
     pub multimodal: agent_config::runtime_schema::MultimodalConfig,
     /// 可选的 Hook 运行器
     pub hooks: Option<Arc<agent_hooks::HookRunner>>,
-    /// 非 CLI 环境下排除的工具列表（运行时可变）
-    pub non_cli_excluded_tools: Arc<Mutex<Vec<String>>>,
     /// 查询分类配置
     pub query_classification: agent_config::runtime_schema::QueryClassificationConfig,
     /// 模型路由配置列表

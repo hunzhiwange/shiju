@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock}, path::{Path, PathB
 use anyhow::{Context, Result};
 use channel_types::{self as traits, Channel, SendMessage};
 use channel_support::{runtime_state::ChannelRuntimeContext, config::*, routing::*, scope::*, session::{sender_session_store, channel_session_ownership, ChannelSessionOwnership}};
-use agent_config::runtime_schema::{Config, NonCliNaturalLanguageApprovalMode};
+use agent_config::runtime_schema::Config;
 use agent_approval::{ApprovalResponse, PendingApprovalError};
 use agent_observability::runtime_trace;
 use model_types::ChatMessage;
@@ -22,10 +22,8 @@ pub mod session_commands;
 pub mod session_lifecycle;
 pub mod task_mode;
 use approval_config::*;
+use channel_support::config::NON_CLI_EXCLUDED_TOOLS;
 const APPROVAL_ALL_TOOLS_ONCE_TOKEN: &str = "__all_tools_once__";
-fn is_non_cli_tool_excluded(ctx: &ChannelRuntimeContext, name: &str) -> bool {
-    snapshot_non_cli_excluded_tools(ctx).iter().any(|tool| tool == name)
-}
 fn channel_chat_gate(ctx: &ChannelRuntimeContext, msg: &traits::ChannelMessage) -> Arc<tokio::sync::RwLock<()>> {
     channel_support::scope::channel_chat_gate(&ctx.project_state, msg)
 }

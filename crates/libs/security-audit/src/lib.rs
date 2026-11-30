@@ -139,20 +139,17 @@ pub struct ExecutionResult {
 
 /// 安全上下文结构体
 ///
-/// 记录操作执行时的安全环境信息，包括策略违规状态、速率限制和沙箱后端。
+/// 记录操作执行时的安全环境信息，包括策略违规状态和沙箱后端。
 /// 用于提供操作执行的"安全背景"信息。
 ///
 /// # 字段说明
 ///
 /// - `policy_violation`：操作是否违反了安全策略
-/// - `rate_limit_remaining`：剩余的速率限制配额
 /// - `sandbox_backend`：使用的沙箱后端（如 docker、native、wasm）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecurityContext {
     /// 是否违反安全策略
     pub policy_violation: bool,
-    /// 剩余速率限制配额
-    pub rate_limit_remaining: Option<u32>,
     /// 沙箱后端类型
     pub sandbox_backend: Option<String>,
 }
@@ -230,7 +227,6 @@ impl AuditEvent {
             result: None,
             security: SecurityContext {
                 policy_violation: false,
-                rate_limit_remaining: None,
                 sandbox_backend: None,
             },
         }

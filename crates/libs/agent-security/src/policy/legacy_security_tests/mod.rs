@@ -1,13 +1,13 @@
 //! 安全策略测试模块入口。
 //!
 //! 这里集中声明策略相关测试子模块，并提供构造常用策略的测试辅助函数。测试
-//! 仍按行为拆分到独立文件，避免把授权、路径、配置和限流场景混在一起。
+//! 仍按行为拆分到独立文件，避免把授权、路径、配置场景混在一起。
 
 use std::path::PathBuf;
 
 use config_security::AutonomyConfig;
 use super::{
-    ActionTracker, AutonomyLevel, CommandRiskLevel, SecurityPolicy, ShellRedirectPolicy,
+    AutonomyLevel, CommandRiskLevel, SecurityPolicy, ShellRedirectPolicy,
     ToolOperation,
 };
 
@@ -16,7 +16,6 @@ mod command_policy;
 mod config;
 mod path_policy;
 mod shell_safety;
-mod tracker;
 
 /// 构造默认监督模式策略。
 fn default_policy() -> SecurityPolicy {

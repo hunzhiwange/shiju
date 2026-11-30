@@ -74,7 +74,6 @@ fn context(
         interrupt_on_new_message: false,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
-        non_cli_excluded_tools: Arc::new(Mutex::new(Vec::new())),
         query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
         model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
@@ -401,9 +400,9 @@ pub(crate) async fn channel_session_lifecycle_new_clears_cache() {
 
 #[test]
 pub(crate) fn channel_session_lifecycle_help_explains_clear() {
-    let help = super::catalog::help_messages("clear", true).join("\n");
+    let help = super::catalog::help_messages("clear").join("\n");
     assert!(help.contains("重置"));
-    assert!(super::catalog::help_messages("sessions", true).join("\n").contains("/resume"));
+    assert!(super::catalog::help_messages("sessions").join("\n").contains("/resume"));
 }
 
 async fn lifecycle_call(

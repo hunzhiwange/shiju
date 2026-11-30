@@ -1,18 +1,4 @@
-//! 命令解析功能测试模块
-//!
-//! 本模块包含针对 `parse_runtime_command` 函数的单元测试，用于验证：
-//! - 非模型通道上的工具授权命令解析
-//! - 自然语言形式的授权意图识别
-//!
-//! # 测试范围
-//!
-//! 1. **斜杠命令解析**：验证标准斜杠命令（如 `/approve`）的解析正确性
-//! 2. **自然语言解析**：验证中英文自然语言表达能否正确识别为授权意图
-//!
-//! # 相关模块
-//!
-//! - [`super`]：父模块，包含 `parse_runtime_command` 的实际实现
-//! - [`ChannelRuntimeCommand`]：运行时命令枚举类型
+//! 验证通道审批命令的解析，以及普通文本不会被解析为命令。
 
 use super::*;
 
@@ -95,93 +81,17 @@ fn parse_runtime_command_allows_approval_commands_on_non_model_channels() {
     );
 }
 
-/// 测试自然语言形式的授权意图识别
-///
-/// # 功能说明
-///
-/// 验证 `parse_runtime_command` 函数能够识别多种自然语言表达形式，
-/// 包括中文和英文的授权相关请求。这提供了更友好的用户体验，
-/// 允许用户使用自然对话方式与代理交互。
-///
-/// # 支持的自然语言模式
-///
-/// ## 请求授权
-/// - 中文：`"授权工具 shell"`、`"请放开 shell"`
-/// - 英文：`"approve tool shell"`
-///
-/// ## 一次性授权
-/// - 中文：`"请一次性允许所有工具和命令"`
-///
-/// ## 确认授权
-/// - 中文：`"确认授权 apr-deadbeef"`
-/// - 英文：`"confirm apr-deadbeef"`
-///
-/// ## 撤销授权
-/// - 中文：`"撤销工具 shell"`
-/// - 英文：`"revoke tool shell"`
-///
-/// ## 查看授权
-/// - 中文：`"查看授权"`
-/// - 英文：`"show approvals"`
-///
-/// ## 查看待审批
-/// - 英文：`"show pending approvals"`
-///
-/// # 测试场景
-///
-/// 1. **中文表达**：验证中文自然语言命令的正确解析
-/// 2. **英文表达**：验证英文自然语言命令的正确解析
-/// 3. **无效命令**：验证非授权意图的自然语言应返回 `None`
-///
-/// # 边界条件
-///
-/// - 测试验证 `"请帮我执行shell"` 这类执行请求不会触发授权解析，
-///   返回 `None`，表明该命令不是授权相关的意图
 #[test]
-fn parse_runtime_command_supports_natural_language_approval_intents() {
-    assert_eq!(
-        parse_runtime_command("telegram", "授权工具 shell"),
-        Some(ChannelRuntimeCommand::RequestToolApproval("shell".to_string()))
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "请放开 shell"),
-        Some(ChannelRuntimeCommand::RequestToolApproval("shell".to_string()))
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "approve tool shell"),
-        Some(ChannelRuntimeCommand::RequestToolApproval("shell".to_string()))
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "请一次性允许所有工具和命令"),
-        Some(ChannelRuntimeCommand::RequestAllToolsOnce)
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "确认授权 apr-deadbeef"),
-        Some(ChannelRuntimeCommand::ConfirmToolApproval("apr-deadbeef".to_string()))
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "confirm apr-deadbeef"),
-        Some(ChannelRuntimeCommand::ConfirmToolApproval("apr-deadbeef".to_string()))
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "撤销工具 shell"),
-        Some(ChannelRuntimeCommand::UnapproveTool("shell".to_string()))
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "revoke tool shell"),
-        Some(ChannelRuntimeCommand::UnapproveTool("shell".to_string()))
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "查看授权"),
-        Some(ChannelRuntimeCommand::ListApprovals)
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "show approvals"),
-        Some(ChannelRuntimeCommand::ListApprovals)
-    );
-    assert_eq!(
-        parse_runtime_command("telegram", "show pending approvals"),
-        Some(ChannelRuntimeCommand::ListPendingApprovals)
-    );
-    assert_eq!(parse_runtime_command("telegram", "请帮我执行shell"), None);
+fn approval_phrases_without_slash_are_not_commands() {
+    for phrase in [
+        "授权工具 shell",
+        " approve tool shell ",
+        "请一次性允许所有工具和命令",
+        "确认授权 apr-deadbeef",
+        "撤销工具 shell",
+        "查看授权",
+        "show pending approvals",
+    ] {
+        assert_eq!(parse_runtime_command("telegram", phrase), None, "{phrase}");
+    }
 }

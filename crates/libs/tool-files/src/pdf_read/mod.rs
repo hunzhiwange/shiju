@@ -7,7 +7,7 @@
 //! - 从工作区 PDF 文件中提取可读文本
 //! - 按页渲染 PNG，沿用图片标记交给多模态模型
 //! - 支持自定义输出字符数限制
-//! - 完整的安全检查（路径访问控制、速率限制、文件大小限制）
+//! - 完整的安全检查（路径访问控制、文件大小限制）
 //! - 防止路径遍历攻击
 //!
 //! # 使用方法
@@ -29,7 +29,6 @@
 //! - 文件大小上限：50 MB
 //! - 文本输出字符数上限：200000；图片最长边 1600 像素，最大 8 MiB
 //! - 路径访问受安全策略白名单限制
-//! - 受速率限制保护
 //!
 //! # 注意事项
 //!
@@ -73,9 +72,8 @@ const MAX_OUTPUT_CHARS: usize = 200_000;
 /// - 路径访问受安全策略限制
 /// - 文件大小有上限限制
 /// - 输出字符数有上限限制
-/// - 支持速率限制以防止滥用
 pub struct PdfReadTool {
-    /// 安全策略引用，用于路径访问控制和速率限制检查
+    /// 安全策略引用，用于路径访问控制
     security: Arc<SecurityPolicy>,
 }
 
@@ -84,7 +82,7 @@ impl PdfReadTool {
     ///
     /// # 参数
     ///
-    /// * `security` - 安全策略的共享引用，用于控制文件访问权限和速率限制
+    /// * `security` - 安全策略的共享引用，用于控制文件访问权限
     ///
     /// # 返回值
     ///
@@ -199,16 +197,13 @@ impl Tool for PdfReadTool {
     ///
     /// # 安全检查流程
     ///
-    /// 1. 速率限制检查 - 防止操作过于频繁
-    /// 2. 路径白名单检查 - 验证路径是否被允许访问
-    /// 3. 记录操作次数 - 消耗操作配额
-    /// 4. 路径规范化 - 防止路径遍历攻击
-    /// 5. 文件大小检查 - 限制处理大文件
+    /// 1. 路径白名单检查 - 验证路径是否被允许访问
+    /// 2. 路径规范化 - 防止路径遍历攻击
+    /// 3. 文件大小检查 - 限制处理大文件
     ///
     /// # 错误情况
     ///
     /// - 路径不在白名单中
-    /// - 速率限制或操作配额耗尽
     /// - 文件不存在或无法读取
     /// - PDF 文件过大
     /// - PDF 提取失败（损坏的文件等）
@@ -244,15 +239,6 @@ impl Tool for PdfReadTool {
             .map(|n| usize::try_from(n).unwrap_or(MAX_OUTPUT_CHARS).min(MAX_OUTPUT_CHARS))
             .unwrap_or(DEFAULT_MAX_CHARS);
 
-        // 检查速率限制 - 如果短时间内操作过于频繁则拒绝
-        if self.security.is_rate_limited() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: too many actions in the last hour".into()),
-            });
-        }
-
         // 检查路径是否在安全策略允许的范围内
         if !self.security.is_path_allowed(path) {
             return Ok(ToolResult {
@@ -262,15 +248,7 @@ impl Tool for PdfReadTool {
             });
         }
 
-        // 在路径规范化之前记录操作，这样即使路径探测失败也会消耗操作配额
         // 这是防止攻击者通过尝试不同路径来绕过限制的安全措施
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Rate limit exceeded: action budget exhausted".into()),
-            });
-        }
 
         // 将相对路径转换为完整的工作区路径
         let full_path = self.security.workspace_dir.join(path);

@@ -67,7 +67,7 @@ fn fixture() -> AcpPageFixture {
     app.mcp_settings.server_count = 1;
     app.mcp_settings.new_server.name_input = "fixture-server".into();
     app.mcp_settings.new_server.command_input = "fixture-bin".into();
-    app.mcp_settings.new_server.args_input = "--label, /示例路徑".into();
+    app.mcp_settings.new_server.args = vec!["--label, /示例路徑".into()];
     app.mcp_settings.new_server.url_input =
         format!("https://example.invalid/{}", "segment/".repeat(24));
     app
@@ -996,7 +996,7 @@ async fn settings_help_gap_13_mcp_add_and_edit_transport_fields() {
                     positions.label(tr("命令"));
                     positions.label(tr("参数"));
                     positions.input("fixture-bin");
-                    positions.input("--label, /示例路徑");
+                    positions.label("--label, /示例路徑");
                     assert!(!positions.labels.iter().any(|(label, _)| label == "URL"));
                 } else {
                     positions.label("URL");

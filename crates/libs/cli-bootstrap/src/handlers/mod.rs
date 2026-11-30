@@ -2,6 +2,3 @@
 
 #[cfg(test)]
 mod api;
-
-#[cfg(test)]
-mod security_cli_tests;

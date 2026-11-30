@@ -608,14 +608,6 @@ impl Tool for BrowserTool {
             });
         }
 
-        if !self.security.record_action() {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some("Action blocked: rate limit exceeded".into()),
-            });
-        }
-
         let backend = match self.resolve_backend().await {
             Ok(selected) => selected,
             Err(error) => {

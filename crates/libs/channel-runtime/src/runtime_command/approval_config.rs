@@ -6,14 +6,6 @@
 use super::*;
 use super::approval_target_label;
 
-/// 将自然语言授权模式转换为稳定标签。
-///
-/// 参数：`mode` 是运行时策略枚举。
-///
-/// 返回值：用于追踪事件和状态摘要的蛇形字符串。
-///
-/// 错误处理：该函数不产生错误。
-pub use channel_support::config::non_cli_natural_language_mode_label;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn parse_runtime_config(contents: &str, config_path: &Path) -> Result<Config> {
@@ -157,7 +149,7 @@ pub async fn remove_non_cli_approval_from_config(
 /// 参数：
 /// - `ctx`：通道运行时上下文。
 /// - `sender`：当前请求发送者，用于筛选待审批请求。
-/// - `channel`：当前通道名，用于展示通道级自然语言策略。
+/// - `channel`：当前通道名，用于筛选待审批请求。
 /// - `reply_target`：当前会话/聊天目标，用于筛选待审批请求。
 ///
 /// 返回值：面向用户的多行状态摘要。
@@ -209,50 +201,6 @@ pub async fn describe_non_cli_approvals(
         one_time_all_tools_tokens
     );
 
-    let mut approval_approvers =
-        ctx.approval_manager.non_cli_approval_approvers().into_iter().collect::<Vec<_>>();
-    approval_approvers.sort();
-    if approval_approvers.is_empty() {
-        response.push_str("- Runtime non_cli_approval_approvers: (any channel-allowed sender)\n");
-    } else {
-        let _ = writeln!(
-            response,
-            "- Runtime non_cli_approval_approvers: {}",
-            approval_approvers.join(", ")
-        );
-    }
-
-    let default_mode = non_cli_natural_language_mode_label(
-        ctx.approval_manager.non_cli_natural_language_approval_mode(),
-    );
-    let effective_mode = non_cli_natural_language_mode_label(
-        ctx.approval_manager.non_cli_natural_language_approval_mode_for_channel(channel),
-    );
-    let _ =
-        writeln!(response, "- Runtime non_cli_natural_language_approval_mode: {}", default_mode);
-    let _ = writeln!(
-        response,
-        "- Runtime non_cli_natural_language_approval_mode (current channel `{channel}`): {}",
-        effective_mode
-    );
-
-    let mut mode_overrides = ctx
-        .approval_manager
-        .non_cli_natural_language_approval_mode_by_channel()
-        .into_iter()
-        .map(|(ch, mode)| format!("{ch}={}", non_cli_natural_language_mode_label(mode)))
-        .collect::<Vec<_>>();
-    mode_overrides.sort();
-    if mode_overrides.is_empty() {
-        response.push_str("- Runtime non_cli_natural_language_approval_mode_by_channel: (none)\n");
-    } else {
-        let _ = writeln!(
-            response,
-            "- Runtime non_cli_natural_language_approval_mode_by_channel: {}",
-            mode_overrides.join(", ")
-        );
-    }
-
     let mut pending_requests = ctx.approval_manager.list_non_cli_pending_requests(
         Some(sender),
         Some(channel),
@@ -277,13 +225,7 @@ pub async fn describe_non_cli_approvals(
         }
     }
 
-    let mut excluded = snapshot_non_cli_excluded_tools(ctx);
-    excluded.sort();
-    if excluded.is_empty() {
-        response.push_str("- Runtime non_cli_excluded_tools: (none)\n");
-    } else {
-        let _ = writeln!(response, "- Runtime non_cli_excluded_tools: {}", excluded.join(", "));
-    }
+    let _ = writeln!(response, "- Unavailable channel tools: {}", NON_CLI_EXCLUDED_TOOLS.join(", "));
 
     let Some(config_path) = runtime_config_path(ctx) else {
         response.push_str(

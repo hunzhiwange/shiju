@@ -51,14 +51,6 @@ fn enforce_tool_operation_act_blocked_in_readonly_mode() {
     assert!(err.contains("read-only mode"));
 }
 
-// 测试执行操作受速率限制约束
-#[test]
-fn enforce_tool_operation_act_uses_rate_budget() {
-    let p = SecurityPolicy { max_actions_per_hour: 0, ..default_policy() };
-    let err = p.enforce_tool_operation(ToolOperation::Act, "memory_store").unwrap_err();
-    assert!(err.contains("Rate limit exceeded"));
-}
-
 // 测试只读模式即使在 allowlist 中也只允许只读命令
 #[test]
 fn readonly_only_allows_safe_readonly_commands() {

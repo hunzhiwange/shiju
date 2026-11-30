@@ -2,6 +2,8 @@ use config_security::{AutonomyLevel, ShellRedirectPolicy};
 #[derive(Debug, Clone)]
 pub enum Message {
     AutonomyBlockHighRiskCommandsToggled(bool),
+    AutonomyListSuggestionsToggled(desktop_settings_security::app_init::state::AutonomyListKind),
+    AutonomySuggestedItemAdded(desktop_settings_security::app_init::state::AutonomyListKind, String),
     AutonomyHelpClose,
     AutonomyHelpOpen,
     AutonomyLevelChanged(AutonomyLevel),
@@ -10,13 +12,6 @@ pub enum Message {
     AutonomyListRemoveCanceled,
     AutonomyListRemoveConfirmed(desktop_settings_security::app_init::state::AutonomyListKind, usize),
     AutonomyListRemoveRequested(desktop_settings_security::app_init::state::AutonomyListKind, usize),
-    AutonomyMaxActionsPerHourChanged(u32),
-    AutonomyMaxCostPerDayCentsChanged(u32),
-    AutonomyNonCliApprovalApproversChanged(String),
-    AutonomyNonCliNaturalLanguageApprovalModeByChannelChanged(String),
-    AutonomyNonCliNaturalLanguageApprovalModeChanged(
-        config_security::NonCliNaturalLanguageApprovalMode,
-    ),
     AutonomyRequireApprovalForMediumRiskToggled(bool),
     AutonomyShellRedirectPolicyChanged(ShellRedirectPolicy),
     AutonomyTabSelected(desktop_settings_security::app_init::state::AutonomySettingsTab),

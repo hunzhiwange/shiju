@@ -255,21 +255,3 @@ async fn execute_blocks_read_only_policy_before_network() {
     assert!(result.output.is_empty());
     assert_eq!(result.error.as_deref(), Some("Action blocked: autonomy is read-only"));
 }
-
-#[tokio::test]
-async fn execute_blocks_exhausted_action_budget_before_network() {
-    let tool = tool_with_security(SecurityPolicy {
-        autonomy: AutonomyLevel::Supervised,
-        max_actions_per_hour: 0,
-        ..SecurityPolicy::default()
-    });
-
-    let result = tool.execute(json!({"query": "rust"})).await.unwrap();
-
-    assert!(!result.success);
-    assert!(result.output.is_empty());
-    assert_eq!(
-        result.error.as_deref(),
-        Some("Rate limit exceeded: too many actions in the last hour")
-    );
-}

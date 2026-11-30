@@ -4,7 +4,6 @@
 //! - 正常删除存在的定时任务
 //! - 参数缺失时的错误处理
 //! - 只读模式下的权限控制
-//! - 频率限制场景下的保护机制
 //!
 //! # 测试覆盖
 //!
@@ -13,7 +12,6 @@
 //! | 正常删除 | removes_existing_job | 成功删除，返回 success=true |
 //! | 参数缺失 | errors_when_job_id_missing | 返回错误，提示缺少 job_id |
 //! | 只读模式 | blocks_remove_in_read_only_mode | 返回错误，拒绝删除操作 |
-//! | 频率限制 | blocks_remove_when_rate_limited | 返回错误，任务保留未删除 |
 
 use crate::*;
 use agent_security::SecurityPolicy;
@@ -174,47 +172,6 @@ async fn blocks_remove_in_read_only_mode() {
     assert!(!result.success);
     // 验证错误信息提示只读模式限制
     assert!(result.error.unwrap_or_default().contains("read-only"));
-}
-
-/// 测试：频率限制场景下阻止删除操作并保留任务
-///
-/// # 测试流程
-///
-/// 1. 创建临时测试环境
-/// 2. 将自主等级设置为 Full，但每小时最大操作数设为 0
-/// 3. 预先创建一个定时任务
-/// 4. 尝试使用 CronRemoveTool 删除任务
-/// 5. 验证操作被拒绝且任务仍然存在
-///
-/// # 断言
-///
-/// - `result.success` 应为 false
-/// - 错误信息应包含 "Rate limit exceeded"
-/// - 任务列表长度应仍为 1（任务未被删除）
-#[tokio::test]
-async fn blocks_remove_when_rate_limited() {
-    let tmp = TempDir::new().unwrap();
-    // 构造频率限制配置：每小时最多 0 次操作
-    let mut config = Config {
-        workspace_dir: tmp.path().join("workspace"),
-        config_path: tmp.path().join("vibewindow.json"),
-        ..Config::default()
-    };
-    config.autonomy.level = AutonomyLevel::Full;
-    config.autonomy.max_actions_per_hour = 0;
-    std::fs::create_dir_all(&config.workspace_dir).unwrap();
-    let cfg = Arc::new(config);
-    // 预先创建一个定时任务
-    let job = add_job(&cfg, "*/5 * * * *", "echo ok").unwrap();
-    let tool = CronRemoveTool::new(cfg.clone(), test_security(&cfg));
-
-    // 尝试在频率限制下删除任务
-    let result = tool.execute(json!({"job_id": job.id})).await.unwrap();
-    assert!(!result.success);
-    // 验证错误信息提示频率限制
-    assert!(result.error.unwrap_or_default().contains("Rate limit exceeded"));
-    // 验证任务仍然存在，未被删除
-    assert_eq!(list_jobs(&cfg).unwrap().len(), 1);
 }
 
 #[tokio::test]

@@ -266,7 +266,6 @@ chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"] }
 console = { version = "0.16" }
 command-arity = { path = "../libs/command-arity" }
-canary-guard = { path = "../libs/canary-guard" }
 content-guard = { path = "../libs/content-guard" }
 plugin-types = { path = "../libs/plugin-types" }
 security-audit = { path = "../libs/security-audit" }
@@ -274,7 +273,6 @@ syscall-anomaly = { path = "../libs/syscall-anomaly" }
 permission-engine = { path = "../libs/permission-engine" }
 cron = "0.16"
 directories = "6"
-domain-matcher = { path = "../libs/domain-matcher" }
 futures-util = "0.3.32"
 glob = "0.3"
 getrandom = "0.4"

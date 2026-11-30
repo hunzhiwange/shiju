@@ -2363,6 +2363,8 @@
   "为 shell 命令、路径访问和自动审批设置边界。": "Set boundaries for shell commands, path access and automatic approval.",
   "非 CLI 暴露": "Non-CLI exposure",
   "控制外部通道中的工具暴露与审批人。": "Control exposed tools and approvers in external channels.",
+  "执行权限": "Execution permissions",
+  "执行权限帮助": "Execution permissions help",
   "自治配置": "Autonomy configuration",
   "配置代理的权限边界、预算限制与审批规则。": "Configure agent permission boundaries, budget limits and approval rules.",
   "自治配置帮助": "Autonomy configuration help",

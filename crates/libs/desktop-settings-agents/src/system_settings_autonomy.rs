@@ -769,7 +769,7 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a,
     super::autonomy_help::with_settings_help_modal(
         app,
         dialog,
-        desktop_i18n::I18n::new(app.desktop_locale).__("自治配置帮助"),
+        desktop_i18n::I18n::new(app.desktop_locale).__("执行权限帮助"),
         desktop_i18n::I18n::new(app.desktop_locale).__(help_text),
         Message::AutonomyHelpClose, map,
     )

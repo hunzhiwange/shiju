@@ -67,7 +67,7 @@ pub enum SystemTab {
     Memory,
     /// 运行时配置标签页
     Runtime,
-    /// 自治配置标签页
+    /// 执行权限标签页
     Autonomy,
     /// 安全配置标签页
     Security,
@@ -115,7 +115,7 @@ impl SystemTab {
             SystemTab::Channels => "通道配置",
             SystemTab::Memory => "记忆配置",
             SystemTab::Runtime => "运行时配置",
-            SystemTab::Autonomy => "自治配置",
+            SystemTab::Autonomy => "执行权限",
             SystemTab::Security => "安全配置",
             SystemTab::GatewayClient => "客服端网关",
             SystemTab::Gateway => "服务端网关",

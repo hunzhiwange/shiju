@@ -69,7 +69,7 @@ pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     if app.memory_settings.backend == "qdrant" {
         extend_tabs!(system_settings_memory::QDRANT_TAB, "记忆配置", Memory);
     }
-    extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "自治配置", Autonomy);
+    extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "执行权限", Autonomy);
     extend_tabs!(system_settings_security::SECURITY_TABS, "安全配置", Security);
     extend_tabs!(system_settings_gateway::GATEWAY_TABS, "服务端网关", Gateway);
     extend_tabs!(system_settings_network::NETWORK_TABS, "网络配置", Network);

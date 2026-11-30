@@ -44,12 +44,7 @@ pub(crate) fn with_session_sidebar<'a>(
     use iced::widget::{container, mouse_area, row};
 
     let is_work = app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Work;
-    let frame_content = is_work || match app.navigation_tabs.screen {
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::app::Screen::ShijuApps => true,
-        _ => false,
-    };
-    let content = if frame_content {
+    let content = if is_work {
         container(content)
             .width(Length::Fill)
             .height(Length::Fill)

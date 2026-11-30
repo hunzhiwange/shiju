@@ -68,21 +68,18 @@ pub fn controls(input: Input<'_>) -> Element<'_, Event> {
                     .into(),
                 ])
                 .wrap(),
-                settings_control_with_hint(
-                    row![
-                        icon_svg(Icon::Search, 16.0).style(|theme: &Theme, _| {
-                            iced::widget::svg::Style {
-                                color: Some(theme.palette().text.scale_alpha(0.72)),
-                            }
-                        }),
-                        settings_text_input(label("搜索名称、描述或标识"), settings.catalog_query)
-                            .on_input(|value| message(AgentsMessage::CatalogQueryChanged(value)))
-                            .width(Length::Fill),
-                    ]
-                    .spacing(10)
-                    .align_y(Alignment::Center),
-                    label("自定义项停用后仍保留在管理区。启用与 CLI 安装状态独立。"),
-                ),
+                row![
+                    icon_svg(Icon::Search, 16.0).style(|theme: &Theme, _| {
+                        iced::widget::svg::Style {
+                            color: Some(theme.palette().text.scale_alpha(0.72)),
+                        }
+                    }),
+                    settings_text_input(label("搜索名称、描述或标识"), settings.catalog_query)
+                        .on_input(|value| message(AgentsMessage::CatalogQueryChanged(value)))
+                        .width(Length::Fill),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
             ]
             .spacing(12),
         )

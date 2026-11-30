@@ -5841,7 +5841,6 @@
   "官方智能体": "Official agents",
   "搜索名称、描述或标识": "Search by name, description, or key",
   "搜索名称或标识": "Search by name or key",
-  "自定义项停用后仍保留在管理区。启用与 CLI 安装状态独立。": "Disabled custom agents remain here. CLI installation is managed separately.",
   "识矩原生": "ShiJu native",
   "原生运行引擎": "Native runtime",
   "已安装 · 已连接": "Installed · connected",

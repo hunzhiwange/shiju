@@ -1,4 +1,5 @@
 pub const CHROME_DEVTOOLS_MCP_SERVER_ID: &str = "chrome-devtools";
+pub const COMPUTER_CONTROL_TOOL_ID: &str = "computer_control";
 pub const RUSTCODEGRAPH_MCP_SERVER_ID: &str = "rustcodegraph";
 const OPENCODE_BROWSE_MCP_SERVER_ID: &str = "browse";
 
@@ -41,6 +42,7 @@ pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "pdf_read",
     "http_request",
     "screenshot",
+    COMPUTER_CONTROL_TOOL_ID,
     "AgentTool",
     "create_thread",
     "fork_thread",

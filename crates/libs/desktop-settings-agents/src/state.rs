@@ -10,7 +10,7 @@ pub enum AgentSettingsEntryKind {
     Custom,
 }
 
-use config_tools::{is_builtin_required_tool_id, is_mcp_dynamic_tool_id};
+use config_tools::{COMPUTER_CONTROL_TOOL_ID, is_builtin_required_tool_id, is_mcp_dynamic_tool_id};
 #[derive(Debug, Clone)]
 /// 表示 DelegateAgentSettingsEntry 相关的应用状态或派生数据。
 pub struct DelegateAgentSettingsEntry {
@@ -208,11 +208,11 @@ pub fn ordered_agent_keys(
     builtin_agent_keys().into_iter().map(str::to_string).chain(custom_agent_keys).collect()
 }
 
-/// 规范化委托代理设置页工具清单，并补入按项目动态注册的内置工具。
-///
-/// gateway 的 `/v1/tools` 清单绑定其启动工作区，而 RustCodeGraph 按当前会话项目
-/// 动态注册，因此不能仅依赖 gateway 清单决定它是否在设置页可见。
-pub fn filter_mcp_from_available_tools(tools: Vec<String>) -> Vec<String> {
+/// 设置页允许在电脑操控开关关闭时配置智能体的工具选择。
+pub fn filter_mcp_from_available_tools(mut tools: Vec<String>) -> Vec<String> {
+    if !tools.is_empty() {
+        tools.push(COMPUTER_CONTROL_TOOL_ID.into());
+    }
     normalize_available_tool_catalog(tools)
         .into_iter()
         .filter(|tool_id| !is_mcp_dynamic_tool_id(tool_id))
@@ -281,7 +281,9 @@ pub fn retain_available_allowed_tools(
             continue;
         }
         let original = entry.allowed_tools.clone();
-        entry.allowed_tools.retain(|tool_id| available.contains(tool_id.as_str()));
+        entry.allowed_tools.retain(|tool_id| {
+            tool_id == COMPUTER_CONTROL_TOOL_ID || available.contains(tool_id.as_str())
+        });
         entry.allowed_tools.sort();
         entry.allowed_tools.dedup();
         changed |= entry.allowed_tools != original;

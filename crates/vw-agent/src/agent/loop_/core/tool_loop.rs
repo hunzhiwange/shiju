@@ -114,7 +114,16 @@ pub(super) fn services() -> agent_loop::core::tool_loop::LoopServices<crate::too
         reply_target: || TOOL_LOOP_REPLY_TARGET.try_with(Clone::clone).ok().flatten(),
         new_discovery: ToolDiscoverySession::new,
         rebase_discovery: |discovery, specs| discovery.rebase(specs),
-        exposed_specs: |discovery| discovery.exposed_specs(),
+        exposed_specs: |discovery| {
+            let specs = discovery.exposed_specs();
+            #[cfg(unix)]
+            let specs = if crate::tools::computer_control::NativeControlRuntime::shared_with_native_apps_enabled().is_none() {
+                specs.into_iter().filter(|spec| spec.id != config_tools::COMPUTER_CONTROL_TOOL_ID).collect()
+            } else {
+                specs
+            };
+            specs
+        },
         refresh_catalog: |session, workspace, catalog| Box::pin(async move {
             crate::plugins::mcp_session_connections(session, workspace).refresh_tool_catalog(catalog).await
         }),

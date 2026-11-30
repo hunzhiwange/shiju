@@ -304,17 +304,43 @@ pub struct BuiltinAgentSpec {
     pub max_iterations: usize,
 }
 
-const READONLY_CODE_TOOLS: &[&str] = &["file_read", "ls", "glob", "grep"];
-const RESEARCHER_TOOLS: &[&str] =
-    &["file_read", "ls", "glob", "grep", "web_fetch", "web_search_tool", "pdf_read"];
-const CODER_TOOLS: &[&str] =
-    &["file_read", "file_write", "file_edit", "apply_patch", "bash", "ls", "glob", "grep"];
+const READONLY_CODE_TOOLS: &[&str] = &["file_read", "ls", "glob", "grep", "computer_control"];
+const RESEARCHER_TOOLS: &[&str] = &[
+    "file_read",
+    "ls",
+    "glob",
+    "grep",
+    "web_fetch",
+    "web_search_tool",
+    "pdf_read",
+    "computer_control",
+];
+const CODER_TOOLS: &[&str] = &[
+    "file_read",
+    "file_write",
+    "file_edit",
+    "apply_patch",
+    "bash",
+    "ls",
+    "glob",
+    "grep",
+    "computer_control",
+];
 const MAIN_TOOLS: &[&str] = config_tools::DEFAULT_ENABLED_TOOL_IDS;
-const DOCUMENT_TOOLS: &[&str] = &["file_read", "ls", "glob", "skill", "bash"];
+const DOCUMENT_TOOLS: &[&str] = &["file_read", "ls", "glob", "skill", "bash", "computer_control"];
 const PPT_SKILLS: &[&str] = &["officecli", "officecli-pptx"];
 const EXCEL_SKILLS: &[&str] = &["officecli", "officecli-xlsx"];
-const TASK_PLAN_TOOLS: &[&str] =
-    &["file_read", "file_write", "file_edit", "ls", "glob", "grep", "skill", "bash"];
+const TASK_PLAN_TOOLS: &[&str] = &[
+    "file_read",
+    "file_write",
+    "file_edit",
+    "ls",
+    "glob",
+    "grep",
+    "skill",
+    "bash",
+    "computer_control",
+];
 
 const READONLY_PERMISSION: &str = r#"{
     "*": "deny",

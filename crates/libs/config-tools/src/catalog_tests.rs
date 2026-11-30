@@ -73,6 +73,7 @@ fn optional_tools_default_enabled_without_becoming_required() {
         "Config",
         "image_asset_read",
         "screenshot",
+        "computer_control",
         "Sleep",
         "McpStatus",
     ] {

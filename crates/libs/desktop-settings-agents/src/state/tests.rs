@@ -198,7 +198,7 @@ fn ordered_agent_keys_excludes_retired_builtin_agents_from_legacy_config() {
 }
 
 #[test]
-fn available_tools_preserve_only_registered_non_mcp_tools() {
+fn available_tools_include_optional_computer_control_when_disabled() {
     assert!(filter_mcp_from_available_tools(Vec::new()).is_empty());
     assert_eq!(
         filter_mcp_from_available_tools(vec![
@@ -207,20 +207,20 @@ fn available_tools_preserve_only_registered_non_mcp_tools() {
             "mcp__rustcodegraph__search".to_string(),
             "bash".to_string(),
         ]),
-        vec!["bash"]
+        vec!["bash", "computer_control"]
     );
 }
 
 #[test]
 fn stale_selections_are_removed_against_the_current_tool_catalog() {
-    assert_eq!(filter_mcp_from_available_tools(vec!["read".to_string()]), vec!["read"]);
-
     let mut entries = vec![DelegateAgentSettingsEntry::from_config("custom", None)];
-    entries[0].allowed_tools =
-        vec!["removed_a".to_string(), "read".to_string(), "removed_b".to_string()];
+    entries[0].allowed_tools = ["removed_a", "read", "computer_control", "removed_b"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
 
     assert!(retain_available_allowed_tools(&mut entries, &["read".to_string()]));
-    assert_eq!(entries[0].allowed_tools, ["read"]);
+    assert_eq!(entries[0].allowed_tools, ["computer_control", "read"]);
     assert!(!retain_available_allowed_tools(&mut entries, &["read".to_string()]));
 }
 

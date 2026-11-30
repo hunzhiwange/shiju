@@ -23,4 +23,29 @@ impl SessionHost {
     pub fn replace(&self, request: vw_api_tools::ReplaceDynamicToolsRequest) -> anyhow::Result<u64> { self.0.replace::<HostTools>(request) }
     pub fn calls(self: &Arc<Self>) -> anyhow::Result<SessionHostCalls> { self.0.calls() }
 }
-pub(crate) fn request_catalog(context: &crate::tools::ToolUseContext, base: Arc<crate::tools::catalog::ToolCatalogSnapshot>) -> anyhow::Result<Arc<crate::tools::catalog::ToolCatalogSnapshot>> { session_engine::runtime::dynamic_hosts::request_catalog::<HostTools>(context, base) }
+pub(crate) fn request_catalog(
+    context: &crate::tools::ToolUseContext,
+    base: Arc<crate::tools::catalog::ToolCatalogSnapshot>,
+) -> anyhow::Result<Arc<crate::tools::catalog::ToolCatalogSnapshot>> {
+    let snapshot =
+        session_engine::runtime::dynamic_hosts::request_catalog::<HostTools>(context, base)?;
+    #[cfg(unix)]
+    if snapshot.authorizes(config_tools::COMPUTER_CONTROL_TOOL_ID)
+        && crate::tools::computer_control::NativeControlRuntime::shared_with_native_apps_enabled()
+            .is_none()
+    {
+        let tools = snapshot
+            .tools()
+            .iter()
+            .filter(|tool| tool.name() != config_tools::COMPUTER_CONTROL_TOOL_ID)
+            .cloned()
+            .collect();
+        let ids = snapshot
+            .specs()
+            .into_iter()
+            .map(|spec| spec.id)
+            .filter(|id| id != config_tools::COMPUTER_CONTROL_TOOL_ID);
+        return crate::tools::catalog::ToolCatalog::default().replace(tools, ids);
+    }
+    Ok(snapshot)
+}

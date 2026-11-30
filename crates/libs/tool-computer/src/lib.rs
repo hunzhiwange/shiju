@@ -75,6 +75,10 @@ fn local_user() -> String {
     format!("uid:{}", unsafe { libc::geteuid() })
 }
 
+fn native_apps_enabled(policy: &ComputerControlPolicy, user: &str) -> bool {
+    policy.config().users.get(user).is_some_and(|config| config.native_apps)
+}
+
 pub struct NativeControlRuntime {
     policy: Arc<RwLock<ComputerControlPolicy>>,
     host: Arc<ControlHost>,
@@ -102,6 +106,11 @@ impl NativeControlRuntime {
     pub fn shared() -> Option<Arc<Self>> {
         GATEWAY_RUNTIME.read().upgrade()
     }
+
+    pub fn shared_with_native_apps_enabled() -> Option<Arc<Self>> {
+        Self::shared().filter(|runtime| native_apps_enabled(&runtime.policy.read(), &local_user()))
+    }
+
     pub fn with_factory(
         policy: Arc<RwLock<ComputerControlPolicy>>,
         factory: Arc<BackendFactory>,
@@ -172,6 +181,10 @@ impl NativeControlRuntime {
                 let (cell, factory, policy, locked, gate) =
                     (cell.clone(), factory.clone(), policy.clone(), locked.clone(), gate.clone());
                 async move {
+                    let user = local_user();
+                    if !native_apps_enabled(&policy.read(), &user) {
+                        return Err(ControlErrorCode::PermissionDenied);
+                    }
                     let backend = cell
                         .get_or_try_init(|| async {
                             factory(
@@ -195,7 +208,7 @@ impl NativeControlRuntime {
                                 return Err(ControlErrorCode::Cancelled);
                             }
                             policy.read().authorize(
-                                &local_user(),
+                                &user,
                                 &request.target,
                                 locked.load(std::sync::atomic::Ordering::SeqCst),
                                 request.permission_version,
@@ -412,9 +425,13 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
             return Ok(());
         }
         let policy = self.runtime.policy.read();
+        let user = local_user();
+        if !native_apps_enabled(&policy, &user) {
+            return Err(control_error(ControlErrorCode::PermissionDenied));
+        }
         policy
             .authorize(
-                &local_user(),
+                &user,
                 &input.target,
                 self.runtime.locked.load(std::sync::atomic::Ordering::SeqCst),
                 policy.version(),

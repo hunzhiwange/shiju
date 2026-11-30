@@ -395,6 +395,11 @@ fn builtin_agent_catalog_uses_chinese_metadata_and_safe_delegate_roles() {
         if is_delegate_role {
             assert!(!config.allowed_tools.iter().any(|tool| tool == "AgentTool"));
         }
+        if *key == super::SHIJU_BUTLER_AGENT_KEY {
+            assert!(config.allowed_tools.is_empty(), "Butler uses the live tool catalog");
+        } else {
+            assert!(config.allowed_tools.iter().any(|tool| tool == "computer_control"), "{key}");
+        }
     }
 
     for key in ["researcher", "reviewer", "explore"] {
@@ -559,14 +564,15 @@ fn main_tool_defaults_include_optional_capabilities_and_preserve_cancellations()
         "file_edit",
         "image_asset_read",
         "screenshot",
+        "computer_control",
     ] {
         assert!(main.allowed_tools.iter().any(|tool| tool == id), "{id}");
     }
     assert!(!main.allowed_tools.iter().any(|tool| tool == "schedule" || tool == "exec_command"));
     let mut selected = main;
-    selected
-        .allowed_tools
-        .retain(|tool| !["pdf_read", "AgentTool", "memory_store"].contains(&tool.as_str()));
+    selected.allowed_tools.retain(|tool| {
+        !["pdf_read", "AgentTool", "memory_store", "computer_control"].contains(&tool.as_str())
+    });
     let persisted = serde_json::to_value(&selected).unwrap();
     let restored = serde_json::from_value(persisted).unwrap();
     let merged =

@@ -637,7 +637,7 @@ fn available_tools_exclude_mcp_dynamic_ids() {
         )))),
     );
 
-    assert_eq!(app.available_tools, vec!["bash".to_string(), "read".to_string()]);
+    assert_eq!(app.available_tools, ["bash", "computer_control", "read"]);
     assert!(!app.available_tools.iter().any(|tool| tool.starts_with("mcp__")));
 }
 

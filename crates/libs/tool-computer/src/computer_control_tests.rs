@@ -187,7 +187,19 @@ async fn cc_control_07_global_inputs_do_not_overlap_across_sessions() {
 }
 #[tokio::test]
 async fn cc_control_07_revocation_and_cross_session_prevent_input() {
+    use crate::computer_control::policy::GrantScope;
+    use config_computer_control::GrantDecision;
+
     let (_, os, tools, policy) = fixture_with_policy(true);
+    let user = format!("uid:{}", unsafe { libc::geteuid() });
+    policy
+        .write()
+        .set_grant(
+            &user,
+            GrantScope::Application("com.example.fixture".into()),
+            Some(GrantDecision::Allow),
+        )
+        .unwrap();
     let input = args(json!({"action":"native_input","input":{"kind":"activate"}}));
     assert!(
         execute_tool_from_registry(&tools, "computer_control", input.clone(), context("foreign"))
@@ -197,14 +209,7 @@ async fn cc_control_07_revocation_and_cross_session_prevent_input() {
     execute_tool_from_registry(&tools, "computer_control", input.clone(), context("chat"))
         .await
         .unwrap();
-    policy
-        .write()
-        .set_enabled(
-            &format!("uid:{}", unsafe { libc::geteuid() }),
-            ControlFeature::NativeApps,
-            false,
-        )
-        .unwrap();
+    policy.write().set_enabled(&user, ControlFeature::NativeApps, false).unwrap();
     assert!(
         execute_tool_from_registry(&tools, "computer_control", input, context("chat"))
             .await
@@ -305,19 +310,23 @@ async fn cc_control_07_runtime_factory_registers_shared_authority() {
     let context =
         super::ToolRuntimeContext::new("registry", Some(root.path().to_string_lossy().into()))
             .with_test_config(config);
-    let tools = super::toolset::execution_tools_for_context(&context);
-    assert_eq!(tools.iter().filter(|tool| tool.name() == "computer_control").count(), 1);
+    let count_registered = || {
+        super::toolset::execution_tools_for_context(&context)
+            .iter()
+            .filter(|tool| tool.name() == "computer_control")
+            .count()
+    };
     assert!(Arc::ptr_eq(&runtime, &NativeControlRuntime::shared().unwrap()));
-    assert!(
-        execute_tool_from_registry(
-            &tools,
-            "computer_control",
-            args(json!({"action":"native_input","input":{"kind":"activate"}})),
-            context.tool_use_context()
-        )
-        .await
-        .is_err()
-    );
+    assert_eq!(count_registered(), 0);
+    let user = format!("uid:{}", unsafe { libc::geteuid() });
+    for (enabled, expected) in [(true, 1), (false, 0)] {
+        runtime
+            .control_policy()
+            .write()
+            .set_enabled(&user, ControlFeature::NativeApps, enabled)
+            .unwrap();
+        assert_eq!(count_registered(), expected);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -340,6 +349,7 @@ async fn cc_control_07_live_registry_input_and_image_reach_model() {
     let target = json!({"kind":"native_app","bundle_id":"com.rsung.shiju.input-fixture","process_id":fixture.0.id()});
     let policy = Arc::new(RwLock::new(ComputerControlPolicy::new(Default::default())));
     let user = format!("uid:{}", unsafe { libc::geteuid() });
+    policy.write().set_enabled(&user, ControlFeature::NativeApps, true).unwrap();
     policy
         .write()
         .set_grant(

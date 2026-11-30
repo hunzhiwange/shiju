@@ -237,8 +237,7 @@ _ => unreachable!("domain construction handled above"),
  }
  #[cfg(unix)]
  fn native_tools(session: Option<&str>) -> Vec<Arc<dyn Tool>> {
-  let Some(host) = super::computer_control::NativeControlRuntime::shared() else { return Vec::new() };
-  vec![Arc::new(super::computer_control::ComputerControlTool::new(host, session.map(str::to_owned)))]
+  super::computer_control::enabled_tool(session).into_iter().collect()
  }
 }
 

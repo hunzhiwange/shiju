@@ -581,6 +581,11 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "截取当前屏幕并返回文件路径及 Base64 PNG 数据。",
             group: ToolGroup::Web,
         },
+        config_tools::COMPUTER_CONTROL_TOOL_ID => ToolMeta {
+            name: "电脑操控",
+            description: "允许识矩观察和操作电脑上的应用",
+            group: ToolGroup::Execute,
+        },
         "image_asset_read" => ToolMeta {
             name: "重载图像资源",
             description: "按 image_id 请求在下一步模型调用中重新加载已存储图像；不直接返回图像字节。",

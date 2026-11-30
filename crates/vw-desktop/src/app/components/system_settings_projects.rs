@@ -64,7 +64,7 @@ fn worktree_project_picker(app: &App, i18n: I18n) -> Element<'_, Message> {
     )
     .placeholder(i18n.__("选择项目"))
     .width(Length::Fill)
-    .disabled(state.managed.git_deleting || state.recovery.pending.is_some());
+    .disabled(state.managed.git_deleting || state.cleanup.pending.is_some());
     row![
         icon_svg(desktop_assets::assets::Icon::FolderClosed, 16.0),
         settings_field_label(i18n.__("当前项目")),

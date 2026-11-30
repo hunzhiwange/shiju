@@ -247,7 +247,7 @@ pub fn view<'a, Host: Clone + 'static>(app: &ViewState<'a>, map: fn(Event) -> Ho
         row![container(heading).width(Length::Fill), open_folder]
             .spacing(12)
             .align_y(Alignment::Center),
-        column![search, column![settings_group_header(list_heading), projects].spacing(10)].spacing(16),
+        column![search, column![settings_group_header(list_heading), projects].spacing(10)].spacing(8),
     ]
     .spacing(16)
     .width(Length::Fill)

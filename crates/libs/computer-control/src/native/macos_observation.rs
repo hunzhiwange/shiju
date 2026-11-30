@@ -242,6 +242,12 @@ struct TreeScan {
     selected: Option<Owned>,
 }
 
+struct PressTarget {
+    application: Owned,
+    window: Owned,
+    element: Owned,
+}
+
 fn can_press(element: Object) -> bool {
     let mut actions = ptr::null();
     // SAFETY: The caller verified ownership of this live AX element.
@@ -326,7 +332,10 @@ fn tree(element: Object, depth: usize, scan: &mut TreeScan) -> Result<serde_json
     Ok(result)
 }
 
-fn read_tree(pid: u32, requested_index: Option<u32>) -> Result<(serde_json::Value, Option<Owned>), NativeObservationError> {
+fn read_tree(
+    pid: u32,
+    requested_index: Option<u32>,
+) -> Result<(serde_json::Value, Option<PressTarget>), NativeObservationError> {
     // SAFETY: The caller confirmed the process identity before looking up its AX root.
     let root = Owned::new(unsafe { AXUIElementCreateApplication(pid as i32) })?;
     unsafe { AXUIElementSetMessagingTimeout(root.0, 0.2); }
@@ -341,10 +350,22 @@ fn read_tree(pid: u32, requested_index: Option<u32>) -> Result<(serde_json::Valu
     let focused = attribute(root.0, c"AXFocusedWindow", false).ok().flatten();
     let mut nodes = Vec::new();
     if let Some(array) = attribute(root.0, c"AXWindows", true)? {
-        for window in children(array.0, 32) {
+        let mut windows = children(array.0, 32);
+        let focused_index = windows.iter().position(|&window| {
             // SAFETY: The window and focus references live through this traversal.
-            scan.focused_window = !window.is_null()
-                && focused.as_ref().is_some_and(|focused| unsafe { CFEqual(focused.0, window) != 0 });
+            !window.is_null()
+                && focused.as_ref().is_some_and(|focused| unsafe { CFEqual(focused.0, window) != 0 })
+        });
+        if let Some(index) = focused_index {
+            // Assign action indices before scanning unrelated windows so they stay
+            // stable when those windows are added, reordered or removed.
+            windows[..=index].rotate_right(1);
+        }
+        if requested_index.is_some() {
+            windows.truncate(usize::from(focused_index.is_some()));
+        }
+        for (index, window) in windows.into_iter().enumerate() {
+            scan.focused_window = index == 0 && focused_index.is_some();
             nodes.push(tree(window, 0, &mut scan)?);
             if scan.remaining == 0 || Instant::now() >= scan.deadline {
                 break;
@@ -352,7 +373,12 @@ fn read_tree(pid: u32, requested_index: Option<u32>) -> Result<(serde_json::Valu
         }
     }
     let truncated = scan.remaining == 0 || Instant::now() >= scan.deadline;
-    Ok((serde_json::json!({"windows": nodes, "truncated": truncated}), scan.selected))
+    let target = scan.selected.zip(focused).map(|(element, window)| PressTarget {
+        application: root,
+        window,
+        element,
+    });
+    Ok((serde_json::json!({"windows": nodes, "truncated": truncated}), target))
 }
 
 pub(super) struct MacOsObservation;
@@ -534,15 +560,23 @@ impl ObservationPlatform for MacOsObservation {
         check: &dyn Fn() -> Result<(), NativeObservationError>,
     ) -> Result<(), NativeObservationError> {
         let (tree, selected) = read_tree(app.process_id, Some(index))?;
-        if tree != observed.tree || Self::windows(app.process_id)?.into_iter().next() != observed.window {
+        if tree.pointer("/windows/0") != observed.tree.pointer("/windows/0")
+            || Self::windows(app.process_id)?.into_iter().next() != observed.window
+        {
             return Err(ControlErrorCode::TargetChanged.into());
         }
-        let element = selected.ok_or(NativeObservationError::Control(ControlErrorCode::InvalidRequest))?;
+        let target = selected
+            .ok_or(NativeObservationError::Control(ControlErrorCode::InvalidRequest))?;
+        let focused = attribute(target.application.0, c"AXFocusedWindow", false)?;
+        // SAFETY: Both owned AX window references are live through the comparison.
+        if !focused.is_some_and(|window| unsafe { CFEqual(window.0, target.window.0) != 0 }) {
+            return Err(ControlErrorCode::TargetChanged.into());
+        }
         let action = key(c"AXPress");
         check()?;
         // SAFETY: The retained element was verified against the target PID in
         // this traversal. The guard rechecks the process instance and policy.
-        match unsafe { AXUIElementPerformAction(element.0, action.0) } {
+        match unsafe { AXUIElementPerformAction(target.element.0, action.0) } {
             0 => Ok(()),
             -25206 => Err(ControlErrorCode::Unsupported.into()),
             status => Err(ax_error(status)),

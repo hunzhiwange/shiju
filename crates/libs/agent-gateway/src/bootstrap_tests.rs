@@ -57,6 +57,24 @@ fn state() -> AppState {
 }
 
 #[tokio::test]
+async fn gateway_disables_a_broken_memory_backend_without_changing_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = Config {
+        workspace_dir: temp.path().into(),
+        ..Config::default()
+    };
+    config.memory.hygiene_enabled = false;
+    config.memory.backend = "qdrant".into();
+    config.memory.qdrant.url = Some("invalid-url".into());
+
+    let memory = initialize_gateway_memory(&config).await;
+
+    assert_eq!(memory.name(), "none");
+    assert_eq!(config.memory.backend, "qdrant");
+    assert_eq!(config.memory.qdrant.url.as_deref(), Some("invalid-url"));
+}
+
+#[tokio::test]
 async fn external_router_registers_only_declared_webhook_methods() {
     let app = external_router().with_state(state());
 

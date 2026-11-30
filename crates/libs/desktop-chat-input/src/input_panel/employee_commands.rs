@@ -2,7 +2,7 @@ use desktop_i18n::I18n;
 use desktop_ui_controls::overlays::AboveOverlay;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, row, scrollable, text};
-use iced::{Alignment, Element, Length};
+use iced::{Alignment, Element, Font, Length, alignment::Horizontal, font::Weight};
 
 use super::quick_message::Message;
 use super::quick_messages::{dropdown_icon, shortcut_trigger};
@@ -33,12 +33,26 @@ pub(super) fn menu(i18n: I18n, open: bool) -> Element<'static, Message> {
     let mut items = column![].spacing(3).width(Length::Fill);
     for (title, commands) in [("模型命令", MODEL_COMMANDS), ("对话命令", CONVERSATION_COMMANDS)]
     {
-        items = items.push(container(text(i18n.__(title)).size(12)).padding([5, 8]));
+        items = items.push(
+            container(
+                text(i18n.__(title))
+                    .size(12)
+                    .font(Font { weight: Weight::Bold, ..Font::with_name("Noto Sans CJK SC") }),
+            )
+            .padding([5, 8]),
+        );
         for &(input, description, needs_argument) in commands {
             items = items.push(
                 button(
-                    column![text(input.trim_end()).size(13), text(i18n.__(description)).size(11)]
-                        .spacing(2),
+                    row![
+                        text(input.trim_end()).size(13),
+                        text(i18n.__(description))
+                            .size(11)
+                            .width(Length::Fill)
+                            .align_x(Horizontal::Right),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
                 )
                 .on_press(Message::EmployeeCommandSelected { input, needs_argument })
                 .padding([6, 8])
@@ -50,13 +64,14 @@ pub(super) fn menu(i18n: I18n, open: bool) -> Element<'static, Message> {
         }
     }
 
-    let menu =
-        container(scrollable(items).height(Length::Fixed(280.0)).direction(Direction::Vertical(
-            Scrollbar::new().width(4).scroller_width(4).spacing(7),
-        )))
-        .padding(6)
-        .width(Length::Fixed(260.0))
-        .style(quick_styles::quick_message_menu_style);
+    let menu = container(
+        scrollable(items)
+            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(7))),
+    )
+    .max_height(292)
+    .padding(6)
+    .width(Length::Fixed(360.0))
+    .style(quick_styles::quick_message_menu_style);
 
     AboveOverlay::new(trigger, menu)
         .show(open)

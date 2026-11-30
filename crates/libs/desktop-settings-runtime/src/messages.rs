@@ -23,6 +23,7 @@ pub enum RuntimeMessage {
     DockerReadOnlyRootfsToggled(bool),
     DockerMountWorkspaceToggled(bool),
     DockerAllowedWorkspaceRootsChanged(String),
+    DockerAllowedWorkspaceRootsEdited(desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit),
     ReasoningEnabledChanged(String),
     ReasoningLevelChanged(String),
 }

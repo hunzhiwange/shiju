@@ -136,6 +136,11 @@ pub fn update(state: &mut RuntimeSettingsState, message: SettingsMessage) -> Opt
         RuntimeMessage::DockerMountWorkspaceToggled(value) => {
             state.docker_mount_workspace = value
         }
+        RuntimeMessage::DockerAllowedWorkspaceRootsEdited(edit) => {
+            if !edit.apply(&mut state.docker_allowed_workspace_roots_input, &mut state.docker_allowed_workspace_roots_draft) {
+                return None;
+            }
+        }
         RuntimeMessage::DockerAllowedWorkspaceRootsChanged(value) => {
             state.docker_allowed_workspace_roots_input = value
         }

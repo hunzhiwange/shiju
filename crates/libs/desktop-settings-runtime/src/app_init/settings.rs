@@ -78,6 +78,7 @@ pub fn build_runtime_settings(
         docker_read_only_rootfs: runtime_cfg.docker.read_only_rootfs,
         docker_mount_workspace: runtime_cfg.docker.mount_workspace,
         docker_allowed_workspace_roots_input: runtime_cfg.docker.allowed_workspace_roots.join(", "),
+        docker_allowed_workspace_roots_draft: String::new(),
         reasoning_enabled_input: match runtime_cfg.reasoning_enabled {
             None => "auto".to_string(),
             Some(true) => "true".to_string(),

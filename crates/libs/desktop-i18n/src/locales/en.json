@@ -2331,6 +2331,7 @@
   "控制非 CLI 场景下自然语言请求的执行方式。": "Control execution of natural-language requests outside the CLI.",
   "请求确认": "Request confirmation",
   "允许命令": "Allowed commands",
+  "输入路径": "Enter a path",
   "输入列表项": "Enter an item",
   "输入窗口标题或进程名": "Enter a window title or process name",
   "输入命令参数": "Enter a command argument",

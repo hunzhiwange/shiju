@@ -62,6 +62,7 @@ pub struct RuntimeSettingsState {
     pub docker_mount_workspace: bool,
     /// Docker 允许挂载的工作区根目录输入
     pub docker_allowed_workspace_roots_input: String,
+    pub docker_allowed_workspace_roots_draft: String,
     /// 推理覆盖开关输入（自动/启用/禁用，对应 auto/true/false）
     pub reasoning_enabled_input: String,
     /// 推理级别输入
@@ -80,6 +81,7 @@ impl Default for RuntimeSettingsState {
             docker_read_only_rootfs: true,
             docker_mount_workspace: true,
             docker_allowed_workspace_roots_input: String::new(),
+            docker_allowed_workspace_roots_draft: String::new(),
             reasoning_enabled_input: "auto".to_string(),
             reasoning_level_input: String::new(),
             save_error: None,

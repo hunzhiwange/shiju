@@ -6,6 +6,7 @@ use crate::help::*;
 // 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 
+use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, settings_checkbox_style, settings_divider, settings_field_label,
      settings_group_card,
@@ -234,14 +235,15 @@ fn view_with_heading(app: View<'_>, show_heading: bool) -> Element<'_, Message> 
                         text(runtime_text(locale, "仅放行明确需要挂载的根目录。"))
                             .size(13)
                             .style(settings_muted_text_style),
-                        settings_text_input(
-                            runtime_text(locale, "逗号或换行分隔路径"),
+                        settings_delimited_tag_editor(
+                            desktop_i18n::I18n::new(locale),
                             &s.docker_allowed_workspace_roots_input,
-                        )
-                        .on_input(|value| Message::Settings(SettingsMessage::Runtime(
-                            RuntimeMessage::DockerAllowedWorkspaceRootsChanged(value),
-                        )))
-                        .width(Length::Fill),
+                            &s.docker_allowed_workspace_roots_draft,
+                            runtime_text(locale, "输入路径"),
+                            |edit| Message::Settings(SettingsMessage::Runtime(
+                                RuntimeMessage::DockerAllowedWorkspaceRootsEdited(edit),
+                            )),
+                        ),
                     ]
                     .spacing(6),
                 )

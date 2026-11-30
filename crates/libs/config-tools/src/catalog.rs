@@ -63,6 +63,7 @@ pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "Browser",
     "BrowserOpen",
     "Config",
+    "tool_search",
     "TodoRead",
     "TodoWrite",
     "WebSearch",

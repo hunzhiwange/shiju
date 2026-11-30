@@ -71,6 +71,7 @@ fn optional_tools_default_enabled_without_becoming_required() {
         "batch",
         "Browser",
         "Config",
+        "tool_search",
         "image_asset_read",
         "screenshot",
         "computer_control",

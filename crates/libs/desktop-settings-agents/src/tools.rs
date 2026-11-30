@@ -576,6 +576,11 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "读取或调整运行时配置项，用于会话内配置查询与变更。",
             group: ToolGroup::Integration,
         },
+        "tool_search" => ToolMeta {
+            name: "工具搜索",
+            description: "查找当前会话已授权的按需工具，包括 MCP 工具。",
+            group: ToolGroup::Integration,
+        },
         "screenshot" => ToolMeta {
             name: "屏幕截图",
             description: "截取当前屏幕并返回文件路径及 Base64 PNG 数据。",

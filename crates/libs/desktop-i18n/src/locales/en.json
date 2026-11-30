@@ -1761,6 +1761,8 @@
   "按键删除记忆，适合清理过时事实或敏感内容。": "Delete memory by key to remove outdated or sensitive content.",
   "配置管理": "Configuration",
   "读取或调整运行时配置项，用于会话内配置查询与变更。": "Read or change runtime configuration during a session.",
+  "工具搜索": "Tool search",
+  "查找当前会话已授权的按需工具，包括 MCP 工具。": "Find authorized on-demand tools for the current session, including MCP tools.",
   "屏幕截图": "Screenshot",
   "截取当前屏幕并返回文件路径及 Base64 PNG 数据。": "Capture the screen and return the file path and Base64 PNG data.",
   "重载图像资源": "Reload image resource",

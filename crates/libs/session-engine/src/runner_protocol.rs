@@ -150,13 +150,20 @@ impl DesktopSessionProtocol {
         let default_skills = skill_policy
             .map(|resolution| &resolution.default_injected_ids)
             .unwrap_or(&default_skills);
-        self.preload_skills(default_skills)?;
-        self.preload_skills(agents_referenced_skills)?;
+        self.prepare_automatic_skills(default_skills)?;
+        if self.skills_prompt_mode == SkillsPromptInjectionMode::Full {
+            self.prepare_automatic_skills(agents_referenced_skills)?;
+        }
         self.skill_state.preload_explicit(&self.agent_id, &self.skills, user_referenced_skills)
     }
 
-    pub fn preload_skills(&mut self, skill_names: &BTreeSet<String>) -> Result<(), String> {
-        self.skill_state.preload_defaults(&self.agent_id, &self.skills, skill_names)
+    pub fn prepare_automatic_skills(&mut self, skill_names: &BTreeSet<String>) -> Result<(), String> {
+        self.skill_state.prepare_defaults(
+            &self.agent_id,
+            &self.skills,
+            skill_names,
+            self.skills_prompt_mode == SkillsPromptInjectionMode::Full,
+        )
     }
 
     pub fn consume_tool_output(
@@ -180,6 +187,9 @@ impl DesktopSessionProtocol {
     pub fn restore_checkpoint<H: RunnerCheckpointHost>(&mut self, session: &str, history: &[Value]) -> Result<(), String> {
         for record in H::restore_skills(session, &self.agent_id, history)? {
             self.skill_state.register_invoked(&self.agent_id, record);
+        }
+        if self.skills_prompt_mode == SkillsPromptInjectionMode::Compact {
+            self.skill_state.discard_automatic_preloads(&self.agent_id);
         }
         self.skill_state.validate_invoked_sources(&self.agent_id, &self.skills)
     }

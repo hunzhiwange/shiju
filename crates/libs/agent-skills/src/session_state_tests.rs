@@ -50,12 +50,28 @@ fn default_preload_uses_real_skill_source_once_and_restores_after_replay() {
     let mut state = SkillListingSessionState::default();
     let defaults = ["default".to_string()].into_iter().collect();
 
-    state.preload_defaults("delegate", &skills, &defaults).expect("preload defaults");
-    state.preload_defaults("delegate", &skills, &defaults).expect("deduplicate defaults");
+    state.prepare_defaults("delegate", &skills, &defaults, true).expect("preload defaults");
+    state.prepare_defaults("delegate", &skills, &defaults, true).expect("deduplicate defaults");
     let replays = state.restore_invoked("delegate").expect("restore defaults");
 
     assert_eq!(replays.len(), 1);
     assert!(replays[0].content.contains("FULL_DEFAULT_PROTOCOL"));
+
+    let mut resumed: SkillListingSessionState =
+        serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
+    resumed.discard_automatic_preloads("delegate");
+    assert!(resumed.invoked_records("delegate").is_empty());
+
+    let invocation = crate::invoked::InvokedSkillRecord::new(
+        "default",
+        skills[0].location.as_deref().unwrap(),
+        Some("task arguments".into()),
+    )
+    .unwrap();
+    state.register_invoked("delegate", invocation.clone());
+    state.prepare_defaults("delegate", &skills, &defaults, true).unwrap();
+    state.discard_automatic_preloads("delegate");
+    assert_eq!(state.invoked_records("delegate"), &[invocation]);
 }
 
 #[test]

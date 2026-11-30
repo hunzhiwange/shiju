@@ -270,7 +270,7 @@ pub fn codex_alignment_strict_skills_and_last_round_do_not_expand_capabilities<H
         let requests = H::requests(&session);
         assert_eq!(requests.len(), 3);
         for request in requests {
-            assert_eq!(body_count(&request.messages, BODY), 1);
+            assert_eq!(body_count(&request.messages, BODY), 0);
             assert!(!request.messages.iter().any(|m| m["role"] == "developer"
                 && m["content"].as_str().is_some_and(|s| s.contains("blocked"))));
             assert_eq!(body_count(&request.messages, "BLOCKED_PRIVATE_BODY"), 0);

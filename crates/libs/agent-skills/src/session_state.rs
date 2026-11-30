@@ -69,7 +69,7 @@ impl SkillListingSessionState {
         if let Some(existing) =
             records.iter_mut().find(|existing| existing.stable_id() == record.stable_id())
         {
-            if *existing == record {
+            if *existing == record || (record.automatic_preload && !existing.automatic_preload) {
                 return false;
             }
             *existing = record;
@@ -81,6 +81,12 @@ impl SkillListingSessionState {
 
     pub fn invoked_records(&self, agent_id: &str) -> &[InvokedSkillRecord] {
         self.invoked_skills_by_agent.get(agent_id).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    pub fn discard_automatic_preloads(&mut self, agent_id: &str) {
+        if let Some(records) = self.invoked_skills_by_agent.get_mut(agent_id) {
+            records.retain(|record| !record.automatic_preload);
+        }
     }
 
     /// The persisted source is an identity, not a permission grant.
@@ -127,15 +133,13 @@ impl SkillListingSessionState {
         Ok(())
     }
 
-    /// 在首个模型请求前登记配置的默认技能。
-    ///
-    /// 正文仍通过 `InvokedSkillRecord::replay` 从真实来源读取；因此压缩、resume
-    /// 和 fork 与普通成功调用共用同一条恢复链。禁止模型调用的技能绝不预加载。
-    pub fn preload_defaults(
+    /// 验证默认技能的真实来源，完整模式才将其登记为自动预加载。
+    pub fn prepare_defaults(
         &mut self,
         agent_id: &str,
         skills: &[Skill],
         default_skill_names: &std::collections::BTreeSet<String>,
+        preload: bool,
     ) -> Result<(), String> {
         for name in default_skill_names {
             let mut candidates = skills.iter().filter(|skill| {
@@ -153,9 +157,12 @@ impl SkillListingSessionState {
             let Some(source) = skill.location.as_deref() else {
                 return Err(format!("默认技能缺少来源：{}", skill.name));
             };
-            let record = InvokedSkillRecord::new(skill.invocation_name(), source, None)?;
+            let mut record = InvokedSkillRecord::new(skill.invocation_name(), source, None)?;
             record.replay()?;
-            self.register_invoked(agent_id, record);
+            if preload {
+                record.automatic_preload = true;
+                self.register_invoked(agent_id, record);
+            }
         }
         Ok(())
     }

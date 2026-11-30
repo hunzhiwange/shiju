@@ -28,6 +28,8 @@ fn skill_prompt_mode_controls_transient_provider_context() {
     let mut protocol = super::DesktopSessionProtocol::new(skills, "main", 100_000);
     let history = vec![json!({"role": "user", "content": "Review this change"})];
 
+    protocol.prepare_automatic_skills(&["review".into()].into_iter().collect()).unwrap();
+    assert!(protocol.skill_state.invoked_records("main").is_empty());
     let compact = protocol.assemble(&history, &[], true).unwrap();
     assert!(compact.messages.iter().any(|message| {
         message["role"] == "developer"
@@ -130,7 +132,8 @@ fn codex_skills_defaults_strict_policy_restricts_catalog_and_preloads_once() {
     assert_eq!(resolution.visible_ids, ["default"].into_iter().map(String::from).collect());
 
     let mut protocol = super::DesktopSessionProtocol::new(skills, "delegate", 20_000);
-    protocol.preload_skills(&resolution.default_injected_ids).expect("preload default");
+    protocol.skills_prompt_mode = agent_config::runtime_schema::SkillsPromptInjectionMode::Full;
+    protocol.prepare_automatic_skills(&resolution.default_injected_ids).expect("preload default");
     let history = vec![serde_json::json!({"role": "user", "content": "work"})];
     let first = protocol.assemble(&history, &[], true).expect("first protocol");
     let second = protocol.assemble(&history, &[], true).expect("second protocol");
@@ -155,13 +158,13 @@ fn codex_skills_defaults_strict_policy_restricts_catalog_and_preloads_once() {
 fn codex_skills_defaults_missing_source_is_an_error() {
     let mut protocol = super::DesktopSessionProtocol::new(Vec::new(), "main", 20_000);
     let error = protocol
-        .preload_skills(&["missing-default".to_string()].into_iter().collect())
+        .prepare_automatic_skills(&["missing-default".to_string()].into_iter().collect())
         .expect_err("missing configured default must not silently succeed");
     assert!(error.contains("missing-default"));
     let item = agent_skills::Skill { name: "unlocated-default".into(), ..Default::default() };
     let mut protocol = super::DesktopSessionProtocol::new(vec![item], "main", 20_000);
     let error = protocol
-        .preload_skills(&["unlocated-default".into()].into_iter().collect())
+        .prepare_automatic_skills(&["unlocated-default".into()].into_iter().collect())
         .expect_err("discovered defaults need a real source");
     assert!(error.contains("unlocated-default"));
 }

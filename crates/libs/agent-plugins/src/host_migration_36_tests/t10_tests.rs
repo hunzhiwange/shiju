@@ -290,10 +290,11 @@ fn codex_plugin_compat_t10_catalog_and_preloads_preserve_qualified_identity() {
     assert!(!reminder.content.contains("Read resources/input.txt"));
     assert!(
         state
-            .preload_defaults(
+            .prepare_defaults(
                 "main",
                 &skills,
-                &["invocation-pack:review".into()].into_iter().collect()
+                &["invocation-pack:review".into()].into_iter().collect(),
+                true,
             )
             .is_err()
     );

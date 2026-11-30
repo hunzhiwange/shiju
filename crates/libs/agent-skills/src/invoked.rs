@@ -12,6 +12,9 @@ pub struct InvokedSkillRecord {
     pub args: Option<String>,
     #[serde(default)]
     explicitly_requested: bool,
+    // Legacy checkpoints lack preload provenance and still replay as invocations.
+    #[serde(default)]
+    pub(crate) automatic_preload: bool,
 }
 
 impl InvokedSkillRecord {
@@ -24,7 +27,13 @@ impl InvokedSkillRecord {
         let source = source
             .canonicalize()
             .map_err(|error| format!("已调用技能来源不存在：{}（{error}）", source.display()))?;
-        Ok(Self { skill_name: skill_name.into(), source, args, explicitly_requested: false })
+        Ok(Self {
+            skill_name: skill_name.into(),
+            source,
+            args,
+            explicitly_requested: false,
+            automatic_preload: false,
+        })
     }
 
     /// Preserve the provenance of a verified user selection, never a model tag.

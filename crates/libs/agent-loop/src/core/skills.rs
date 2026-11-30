@@ -193,11 +193,19 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
                 self.state.register_invoked("main", record);
             }
         }
+        let full_mode = self.skills_prompt_mode == SkillsPromptInjectionMode::Full;
+        if !full_mode {
+            self.state.discard_automatic_preloads("main");
+        }
         self.state.validate_invoked_sources("main", &self.skills).map_err(anyhow::Error::msg)?;
-        self.state.preload_defaults("main", &self.skills, &defaults).map_err(anyhow::Error::msg)?;
         self.state
-            .preload_defaults("main", &self.skills, &instruction_references)
+            .prepare_defaults("main", &self.skills, &defaults, full_mode)
             .map_err(anyhow::Error::msg)?;
+        if full_mode {
+            self.state
+                .prepare_defaults("main", &self.skills, &instruction_references, true)
+                .map_err(anyhow::Error::msg)?;
+        }
         self.state
             .preload_explicit("main", &self.skills, &user_references)
             .map_err(anyhow::Error::msg)?;

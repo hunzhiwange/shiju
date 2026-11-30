@@ -94,8 +94,9 @@ fn workspace_skill_preload_is_native_only() {
         instructions.iter().map(|instruction| instruction.content.as_str()),
     );
     let mut protocol = super::DesktopSessionProtocol::new(skills.clone(), "main", 20_000);
+    protocol.skills_prompt_mode = agent_config::runtime_schema::SkillsPromptInjectionMode::Full;
 
-    protocol.preload_skills(&referenced).expect("preload AGENTS skill");
+    protocol.prepare_automatic_skills(&referenced).expect("preload AGENTS skill");
     let history = vec![serde_json::json!({"role": "user", "content": "inspect callers"})];
     let messages = protocol.assemble(&history, &instructions, true).expect("assemble protocol");
 
@@ -2313,11 +2314,18 @@ fn defaults_skill_source(
 fn codex_skills_defaults_strict_selection_cannot_expand_catalog_or_invocation() {
     with_discovery_processor_test(|workspace, _| {
         defaults_skill_source(workspace.path(), "default-fixture", "");
+        defaults_skill_source(workspace.path(), "instruction-fixture", "");
         defaults_skill_source(workspace.path(), "blocked-fixture", "");
+        std::fs::write(
+            workspace.path().join("AGENTS.md"),
+            "Use instruction-fixture when reviewing.",
+        )
+        .unwrap();
         let mut req = discovery_request(workspace.path());
         req.options = serde_json::json!({
             "allowed_tools":["skill"], "full_access":true,
             "delegate_skill_policy":"strict",
+            "delegate_allowed_skills":["default-fixture", "instruction-fixture"],
             "delegate_default_allowed_skills":["default-fixture"],
             "delegate_trusted_user_selected_skills":["blocked-fixture"],
             "selected_skills":["blocked-fixture"]
@@ -2335,23 +2343,23 @@ fn codex_skills_defaults_strict_selection_cannot_expand_catalog_or_invocation() 
         for request in &requests {
             let catalog =
                 request.messages.iter().find(|message| message["role"] == "developer").unwrap();
-            assert!(!catalog["content"].as_str().unwrap().contains("blocked-fixture"));
-            assert_eq!(
-                request
-                    .messages
-                    .iter()
-                    .filter(|message| message["content"]
-                        .as_str()
-                        .is_some_and(|content| content.contains("BODY_default-fixture")))
-                    .count(),
-                1
-            );
+            let catalog = catalog["content"].as_str().unwrap();
+            assert!(catalog.contains("default-fixture metadata"));
+            assert!(catalog.contains("instruction-fixture metadata"));
+            assert!(!catalog.contains("blocked-fixture"));
             assert!(!request.messages.iter().any(|message| {
-                message["content"]
-                    .as_str()
-                    .is_some_and(|content| content.contains("BODY_blocked-fixture"))
+                message["content"].as_str().is_some_and(|content| {
+                    content.contains("BODY_default-fixture")
+                        || content.contains("BODY_instruction-fixture")
+                        || content.contains("BODY_blocked-fixture")
+                })
             }));
         }
+        assert!(requests[0].messages.iter().any(|message| {
+            message["content"]
+                .as_str()
+                .is_some_and(|content| content.contains("Use instruction-fixture when reviewing."))
+        }));
         assert!(requests[1].messages.iter().any(|message| message["tool_call_id"]
             == "blocked-call"
             && message["content"].as_str().is_some_and(|content| content.contains("未找到技能"))));

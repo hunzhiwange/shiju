@@ -102,7 +102,6 @@ fn basic_view_renders_runtime_boolean_and_text_variants() {
         .expect("default settings should contain main agent")
         .clone();
     entry.api_key_input = "secret override".to_string();
-    entry.compact_context = true;
     entry.parallel_tools = true;
     entry.agentic = true;
 

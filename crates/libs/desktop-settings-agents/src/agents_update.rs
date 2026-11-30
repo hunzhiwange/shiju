@@ -417,7 +417,9 @@ pub fn build_agents_settings_patch(
             if entry.key == MAIN_AGENT_KEY {
                 agent.insert(
                     "max_parallel_subagents".to_string(),
-                    serde_json::json!(entry.max_parallel_subagents.clamp(1, 32)),
+                    serde_json::json!(entry
+                        .max_parallel_subagents
+                        .clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS as u32)),
                 );
             }
             agent.insert("allowed_tools".to_string(), serde_json::json!(allowed_tools));
@@ -427,7 +429,7 @@ pub fn build_agents_settings_patch(
             agent = serde_json::json!({
                 "enabled": if entry.key == MAIN_AGENT_KEY { true } else { entry.enabled },
                 "allow_as_subagent": entry.allow_as_subagent,
-                "max_parallel_subagents": entry.max_parallel_subagents.clamp(1, 32),
+                "max_parallel_subagents": entry.max_parallel_subagents.clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS as u32),
                 "provider": provider,
                 "model": model,
                 "force_model_selection": entry.force_model_selection,
@@ -448,10 +450,11 @@ pub fn build_agents_settings_patch(
             "skill_prompt_injection_mode".to_string(),
             serde_json::json!(entry.skill_prompt_injection_mode),
         );
-        agent.insert("compact_context".to_string(), serde_json::json!(entry.compact_context));
         agent.insert(
             "max_history_messages".to_string(),
-            serde_json::json!(entry.max_history_messages.clamp(1, 1000)),
+            serde_json::json!(entry
+                .max_history_messages
+                .clamp(1, config_agent::MAX_HISTORY_MESSAGES as u32)),
         );
         agent.insert("parallel_tools".to_string(), serde_json::json!(entry.parallel_tools));
         agent.insert("max_iterations".to_string(), serde_json::json!(entry.max_iterations.max(1)));
@@ -1071,7 +1074,8 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
         }
         AgentsMessage::MaxParallelSubagentsChanged(agent_key, max_parallel_subagents) => {
             if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.max_parallel_subagents = max_parallel_subagents.clamp(1, 32);
+                entry.max_parallel_subagents =
+                    max_parallel_subagents.clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS as u32);
             }
             app.state.save_error = None;
             mark_agents_settings_dirty(app)
@@ -1101,16 +1105,10 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             app.state.save_error = None;
             mark_agents_settings_dirty(app)
         }
-        AgentsMessage::CompactContextToggled(agent_key, value) => {
-            if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.compact_context = value;
-            }
-            app.state.save_error = None;
-            mark_agents_settings_dirty(app)
-        }
         AgentsMessage::MaxHistoryMessagesChanged(agent_key, value) => {
             if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.max_history_messages = value.clamp(1, 1000);
+                entry.max_history_messages =
+                    value.clamp(1, config_agent::MAX_HISTORY_MESSAGES as u32);
             }
             app.state.save_error = None;
             mark_agents_settings_dirty(app)

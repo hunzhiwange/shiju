@@ -3,7 +3,7 @@
 //! `AgentTool` 先预留子会话，再按 run 或 launch 的契约执行委派任务。
 
 use tool_types::{Tool, ToolCallResult, ToolRenderHint, ToolResult, ToolSpec};
-use config_agent::DelegateAgentConfig;
+use config_agent::{DelegateAgentConfig, MAX_PARALLEL_SUBAGENTS};
 use tool_context::context::current_tool_use_context;
 use session_port::child_agent::{ChildAgentRunInput, ChildAgentTerminalState, ForkTurns, ChildAgentRunResult, WaitCondition};
 use crate::ports::{AgentHost, ChildCoordinator, ChildRun, ChildStreamExecutor};
@@ -14,8 +14,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
-
-const MAX_PARALLEL_SUBAGENTS: usize = 32;
 
 /// AgentTool 创建持久化子会话后发布的定位信息。
 #[derive(Debug, Clone, PartialEq, Eq)]

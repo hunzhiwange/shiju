@@ -15,34 +15,39 @@ fn turn_policy_uses_selected_agent_and_positive_fallbacks() {
         },
     );
     config.agents.insert(
-        "reviewer".to_string(),
+        "custom-reviewer".to_string(),
         agent_config::runtime_schema::DelegateAgentConfig {
             max_iterations: 7,
             max_history_messages: 31,
+            max_parallel_subagents: 10,
             ..Default::default()
         },
     );
-    let selected = ChatTurnPolicy::from_config(&config, Some(" reviewer "));
+    let selected = ChatTurnPolicy::from_config(&config, Some(" custom-reviewer "));
     assert_eq!(selected.max_iterations, 7);
     assert_eq!(selected.max_history_messages, 31);
+    assert_eq!(selected.max_parallel_subagents, 10);
     assert!(!selected.parallel_tools);
 
     let main = ChatTurnPolicy::from_config(&config, None);
     assert_eq!(main.max_iterations, 23);
+    assert_eq!(main.max_parallel_subagents, 5);
     assert!(main.parallel_tools);
 
-    let reviewer = config.agents.get_mut("reviewer").expect("reviewer agent");
+    let reviewer = config.agents.get_mut("custom-reviewer").expect("custom-reviewer agent");
     reviewer.max_iterations = 0;
     reviewer.max_history_messages = 0;
-    let zeroed = ChatTurnPolicy::from_config(&config, Some("reviewer"));
+    let zeroed = ChatTurnPolicy::from_config(&config, Some("custom-reviewer"));
     assert_eq!(zeroed.max_iterations, DEFAULT_MAX_ITERATIONS);
     assert_eq!(zeroed.max_history_messages, DEFAULT_MAX_HISTORY_MESSAGES);
 
-    let reviewer = config.agents.get_mut("reviewer").expect("reviewer agent");
+    let reviewer = config.agents.get_mut("custom-reviewer").expect("custom-reviewer agent");
     reviewer.max_iterations = 50_001;
     reviewer.max_history_messages = usize::MAX;
-    let unbounded_iterations = ChatTurnPolicy::from_config(&config, Some("reviewer"));
+    reviewer.max_parallel_subagents = usize::MAX;
+    let unbounded_iterations = ChatTurnPolicy::from_config(&config, Some("custom-reviewer"));
     assert_eq!(unbounded_iterations.max_iterations, 50_001);
+    assert_eq!(unbounded_iterations.max_parallel_subagents, 50);
     assert_eq!(unbounded_iterations.max_history_messages, MAX_HISTORY_MESSAGES);
 }
 

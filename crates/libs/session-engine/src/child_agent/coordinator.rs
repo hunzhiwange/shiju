@@ -11,6 +11,7 @@ mod continuation;
 mod delivery;
 
 use anyhow::{Result, bail};
+use config_agent::{DEFAULT_MAX_PARALLEL_SUBAGENTS, MAX_PARALLEL_SUBAGENTS};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -33,8 +34,20 @@ struct CoordinatorState {
     continuations: HashMap<String, tokio::sync::mpsc::Sender<String>>,
     version: u64,
     mailboxes: HashMap<String, Mailbox>,
-    teams: HashMap<String, Arc<Semaphore>>,
+    teams: HashMap<String, TeamCapacity>,
     execution: HashMap<String, Arc<Mutex<Option<OwnedSemaphorePermit>>>>,
+}
+
+#[derive(Debug)]
+struct TeamCapacity {
+    configured_limit: usize,
+    semaphore: Arc<Semaphore>,
+}
+
+impl TeamCapacity {
+    fn new(limit: usize) -> Self {
+        Self { configured_limit: limit, semaphore: Arc::new(Semaphore::new(limit)) }
+    }
 }
 
 #[derive(Debug)]
@@ -70,7 +83,19 @@ impl ChildAgentCoordinator {
         }
     }
 
-    /// 根会话不占额度；沿已注册父链共享固定的四个执行许可。
+    pub(crate) fn configure_team_capacity(&self, session_id: &str, limit: usize) {
+        let mut state = self.lock_state();
+        if state.tasks.contains_key(session_id) {
+            return;
+        }
+        let limit = limit.clamp(1, MAX_PARALLEL_SUBAGENTS);
+        state.teams
+            .entry(session_id.to_string())
+            .and_modify(|capacity| capacity.configured_limit = limit)
+            .or_insert_with(|| TeamCapacity::new(limit));
+    }
+
+    /// 根会话不占额度。已注册的后代共享根会话团队的执行许可。
     pub fn team_capacity(&self, session_id: &str) -> Arc<Semaphore> {
         let mut state = self.lock_state();
         let mut root = session_id.to_string();
@@ -79,7 +104,17 @@ impl ChildAgentCoordinator {
             let Some(entry) = state.tasks.get(&root) else { break };
             root = entry.snapshot.parent_session_id.clone();
         }
-        state.teams.entry(root).or_insert_with(|| Arc::new(Semaphore::new(4))).clone()
+        let capacity = state
+            .teams
+            .entry(root)
+            .or_insert_with(|| TeamCapacity::new(DEFAULT_MAX_PARALLEL_SUBAGENTS));
+        // Existing permits and waiters must stay on the same semaphore.
+        if let Some(semaphore) = Arc::get_mut(&mut capacity.semaphore)
+            && semaphore.available_permits() != capacity.configured_limit
+        {
+            *semaphore = Semaphore::new(capacity.configured_limit);
+        }
+        capacity.semaphore.clone()
     }
 
     pub fn track_execution(

@@ -86,7 +86,6 @@ pub enum AgentsMessage {
     SystemPromptAction(String, text_editor::Action),
     ApiKeyChanged(String, String),
     TemperatureChanged(String, f32),
-    CompactContextToggled(String, bool),
     MaxHistoryMessagesChanged(String, u32),
     ParallelToolsToggled(String, bool),
     MaxDepthChanged(String, u32),

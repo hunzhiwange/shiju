@@ -139,7 +139,6 @@ fn agent_config(mode: &str, enabled: bool, allowed_skills: Vec<String>) -> Deleg
         options: HashMap::new(),
         permission: serde_json::Value::Null,
         max_iterations: 10,
-        compact_context: false,
         max_history_messages: 100,
         parallel_tools: false,
         steps: None,
@@ -444,9 +443,7 @@ fn canonical_agent_tool_registers_when_delegate_agent_exists() {
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let memory = test_memory(&workspace);
-    let mut root_config = test_config(&workspace);
-    config_agent::ensure_main_agent_config(&mut root_config.agents).compact_context =
-        true;
+    let root_config = test_config(&workspace);
 
     let mut agents = HashMap::new();
     agents.insert("researcher".to_string(), agent_config("all", true, Vec::new()));

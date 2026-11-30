@@ -1,14 +1,14 @@
 //! Desktop Chat 单回合执行预算。
 
 use config_agent::DEFAULT_MAX_ITERATIONS;
-pub const DEFAULT_MAX_HISTORY_MESSAGES: usize = 100;
-pub const MAX_HISTORY_MESSAGES: usize = 1_000;
+pub use config_agent::{DEFAULT_MAX_HISTORY_MESSAGES, MAX_HISTORY_MESSAGES};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChatTurnPolicy {
     pub max_iterations: usize,
     pub max_history_messages: usize,
     pub parallel_tools: bool,
+    pub max_parallel_subagents: usize,
 }
 
 impl ChatTurnPolicy {
@@ -33,7 +33,15 @@ impl ChatTurnPolicy {
 
         let parallel_tools = selected_agent.parallel_tools;
 
-        Self { max_iterations, max_history_messages, parallel_tools }
+        let max_parallel_subagents = selected_agent
+            .max_parallel_subagents
+            .clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS);
+        Self {
+            max_iterations,
+            max_history_messages,
+            parallel_tools,
+            max_parallel_subagents,
+        }
     }
 }
 

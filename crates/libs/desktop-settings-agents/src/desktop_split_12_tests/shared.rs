@@ -28,7 +28,6 @@ fn entry(key: &str, kind: AgentSettingsEntryKind) -> DelegateAgentSettingsEntry 
         system_prompt_editor: text_editor::Content::new(),
         api_key_input: String::new(),
         temperature: 0.7,
-        compact_context: false,
         max_history_messages: 100,
         parallel_tools: false,
         max_depth: 1,

@@ -188,19 +188,11 @@ const SUPPORTED_SETTINGS: &[SettingSpec] = &[
         options: &[],
     },
     SettingSpec {
-        key: "agents.main.compactContext",
-        aliases: &["agents.main.compact_context"],
-        path: &["agents", "main", "compact_context"],
-        kind: SettingKind::Boolean,
-        description: "Whether compact context is enabled.",
-        options: &[],
-    },
-    SettingSpec {
         key: "agents.main.parallelTools",
         aliases: &["agents.main.parallel_tools"],
         path: &["agents", "main", "parallel_tools"],
         kind: SettingKind::Boolean,
-        description: "Whether parallel tool execution is allowed.",
+        description: "Whether consecutive subagent calls in the same turn may run concurrently.",
         options: &[],
     },
     SettingSpec {

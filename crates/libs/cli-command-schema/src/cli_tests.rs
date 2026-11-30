@@ -234,7 +234,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         max_actions_per_hour,
         max_iterations,
         max_history_messages,
-        compact_context,
         memory_backend,
     } = defaults.command
     else {
@@ -249,7 +248,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(max_actions_per_hour, None);
     assert_eq!(max_iterations, None);
     assert_eq!(max_history_messages, None);
-    assert!(!compact_context);
     assert_eq!(memory_backend, None);
 
     let explicit = crate::cli::Cli::try_parse_from([
@@ -273,7 +271,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         "7",
         "--max-history-messages",
         "33",
-        "--compact-context",
         "--memory-backend",
         "none",
     ])
@@ -287,7 +284,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         max_actions_per_hour,
         max_iterations,
         max_history_messages,
-        compact_context,
         memory_backend,
         ..
     } = explicit.command
@@ -302,7 +298,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(max_actions_per_hour, Some(12));
     assert_eq!(max_iterations, Some(7));
     assert_eq!(max_history_messages, Some(33));
-    assert!(compact_context);
     assert_eq!(memory_backend.as_deref(), Some("none"));
 }
 

@@ -153,7 +153,7 @@ pub enum Commands {
     /// shiju agent -p anthropic --model claude-sonnet-4-20250514
     /// shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
     /// shiju agent --autonomy-level full --max-actions-per-hour 100
-    /// shiju agent -m "快速任务" --memory-backend none --compact-context
+    /// shiju agent -m "快速任务" --memory-backend none
     /// ```
     #[command(long_about = "\
 Start the AI agent loop.
@@ -167,7 +167,7 @@ Examples:
   shiju agent -p anthropic --model claude-sonnet-4-20250514
   shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
   shiju agent --autonomy-level full --max-actions-per-hour 100
-  shiju agent -m \"quick task\" --memory-backend none --compact-context")]
+  shiju agent -m \"quick task\" --memory-backend none")]
     Agent {
         /// 单条消息模式（不进入交互模式）
         #[arg(short, long)]
@@ -204,10 +204,6 @@ Examples:
         /// 最大对话历史消息数
         #[arg(long)]
         max_history_messages: Option<usize>,
-
-        /// 启用紧凑上下文模式（为受限模型生成更小的提示）
-        #[arg(long)]
-        compact_context: bool,
 
         /// 记忆后端类型（sqlite, markdown, none）
         #[arg(long)]

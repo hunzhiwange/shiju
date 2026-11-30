@@ -26,10 +26,6 @@ pub(crate) use tool_assembly::runtime::mcp_connections_for_context;
 
 pub(crate) use tool_assembly::runtime::execution_tools_for_context;
 
-
-
-pub(crate) use tool_assembly::runtime::agent_tool_parallel_limit_for_context;
-
 #[cfg(test)]
 fn execution_environment_for_config(
     ctx: &ToolRuntimeContext,

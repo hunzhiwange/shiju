@@ -15,7 +15,7 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
     session_protocol: &mut DesktopSessionProtocol,
     step_out: &llm_runner::LlmStep,
     step_text_preview: &str,
-    parallel_tools: bool,
+    max_parallel_subagent_calls: usize,
     is_last_step: bool,
     step_index: u32,
 ) -> bool {
@@ -142,19 +142,10 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
                     )
                 })
                 .collect::<Vec<_>>();
-            let current_agent = req
-                .options
-                .get("agent")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or("main");
-            let max_parallel =
-                if parallel_tools { H::parallel_limit(ctx, current_agent) } else { 1 };
             let contents = crate::tools_exec::run_agent_tools_and_record::<H::CtxHost>(
                 session,
                 &planned,
-                max_parallel,
+                max_parallel_subagent_calls,
                 true,
                 on_event,
                 tool_state,

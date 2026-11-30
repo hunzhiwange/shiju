@@ -127,7 +127,6 @@ pub trait RunnerHost:
     ) -> anyhow::Result<bool>;
     fn team_instructions(session: &str, enabled: bool) -> String;
 
-    fn parallel_limit(ctx: &ToolRuntimeContext<Self::CtxHost>, agent: &str) -> usize;
     fn stop_hook(
         context: Arc<ToolUseContext<Self::CtxHost>>,
         interrupt: bool,

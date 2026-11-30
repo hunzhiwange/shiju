@@ -1,9 +1,6 @@
 //! Delegated tool availability and limits, without expanding strict defaults.
-use config_agent::{DelegateAgentConfig, merged_agent_configs};
+use config_agent::{DEFAULT_MAX_PARALLEL_SUBAGENTS, DelegateAgentConfig, MAX_PARALLEL_SUBAGENTS, merged_agent_configs};
 use std::collections::HashMap;
-
-const DEFAULT_AGENT_TOOL_PARALLEL_LIMIT: usize = 4;
-const MAX_AGENT_TOOL_PARALLEL_LIMIT: usize = 32;
 
 pub fn agent_tool_parallel_limit(
     agents: &HashMap<String, DelegateAgentConfig>,
@@ -12,8 +9,8 @@ pub fn agent_tool_parallel_limit(
     agents
         .get(agent_name)
         .map(|config| config.max_parallel_subagents)
-        .unwrap_or(DEFAULT_AGENT_TOOL_PARALLEL_LIMIT)
-        .clamp(1, MAX_AGENT_TOOL_PARALLEL_LIMIT)
+        .unwrap_or(DEFAULT_MAX_PARALLEL_SUBAGENTS)
+        .clamp(1, MAX_PARALLEL_SUBAGENTS)
 }
 
 pub fn enabled_delegate_agents(

@@ -168,7 +168,7 @@ async fn agcollab_end_to_end_cancel_and_budget() {
     let first = make_tool(parent.id.clone());
     let rebuilt = make_tool(parent.id.clone());
     let mut ids = Vec::new();
-    for index in 0..4 {
+    for index in 0..config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS {
         let result = first
             .execute(json!({"agent":"writer","prompt":format!("work {index}")}))
             .await
@@ -196,9 +196,12 @@ async fn agcollab_end_to_end_cancel_and_budget() {
     assert!(outcome.tasks.iter().all(|s| s.state == ChildAgentTaskState::Cancelled));
     assert!(coordinator.followup_task(&parent.id, &ids[0], "cannot revive".into()).is_err());
     let capacity = coordinator.team_capacity(&parent.id);
-    let permits = tokio::time::timeout(Duration::from_secs(10), capacity.acquire_many_owned(4))
-        .await
-        .unwrap()
-        .unwrap();
+    let permits = tokio::time::timeout(
+        Duration::from_secs(10),
+        capacity.acquire_many_owned(config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS as u32),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     drop(permits);
 }

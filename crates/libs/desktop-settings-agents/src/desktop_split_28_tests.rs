@@ -185,7 +185,6 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
     main.provider = " openrouter ".to_string();
     main.model = " glm-5 ".to_string();
     main.temperature = 0.2;
-    main.compact_context = true;
     main.max_history_messages = 456;
     main.max_iterations = 50_002;
     main.parallel_tools = true;
@@ -199,7 +198,6 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
         .key
         .clone();
     let worker = entry_mut(&mut app, &worker_key);
-    worker.compact_context = true;
     worker.max_history_messages = 234;
     worker.max_iterations = 777;
     worker.parallel_tools = true;
@@ -211,7 +209,6 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
     assert!(patch["agents"]["main"].get("allow_as_subagent").is_none());
     assert_eq!(patch["agents"]["main"]["max_parallel_subagents"], 3);
     assert_eq!(patch["agents"]["main"]["max_iterations"], 50_002);
-    assert_eq!(patch["agents"]["main"]["compact_context"], true);
     assert_eq!(patch["agents"]["main"]["max_history_messages"], 456);
     assert_eq!(patch["agents"]["main"]["parallel_tools"], true);
     assert_eq!(patch["default_provider"], "openrouter");
@@ -219,7 +216,6 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
     assert!((patch["default_temperature"].as_f64().unwrap() - 0.2).abs() < f32::EPSILON as f64);
     assert!(patch.get("identity").is_none());
     assert!(patch.get("agent").is_none());
-    assert_eq!(patch["agents"][&worker_key]["compact_context"], true);
     assert_eq!(patch["agents"][&worker_key]["max_history_messages"], 234);
     assert_eq!(patch["agents"][&worker_key]["max_iterations"], 777);
     assert_eq!(patch["agents"][&worker_key]["parallel_tools"], true);
@@ -368,7 +364,7 @@ fn agent_subagent_messages_update_and_clamp() {
 
     let main = entry(&app, "main");
     assert!(main.allow_as_subagent);
-    assert_eq!(main.max_parallel_subagents, 32);
+    assert_eq!(main.max_parallel_subagents, 50);
 }
 
 #[test]
@@ -587,10 +583,6 @@ fn agent_core_field_messages_update_entries_and_clamp_numeric_bounds() {
     );
     let _ = update(
         &mut app,
-        SettingsMessage::Agents(AgentsMessage::CompactContextToggled("main".to_string(), true)),
-    );
-    let _ = update(
-        &mut app,
         SettingsMessage::Agents(AgentsMessage::ParallelToolsToggled("main".to_string(), true)),
     );
     let _ = update(
@@ -612,7 +604,6 @@ fn agent_core_field_messages_update_entries_and_clamp_numeric_bounds() {
     assert_eq!(main.max_history_messages, 1_000);
     assert_eq!(main.max_depth, 32);
     assert_eq!(main.max_iterations, 50_001);
-    assert!(main.compact_context);
     assert!(main.parallel_tools);
     assert!(main.agentic);
     assert_eq!(main.api_key_input, "sk-test");

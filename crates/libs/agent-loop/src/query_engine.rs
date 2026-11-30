@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use config_agent::merged_agent_configs;
 
 use agent_loop::context::build_context;
-use agent_loop::core::tool_loop::{StepRecovery, track_confirmed_tool_history};
+use agent_loop::core::tool_loop::track_confirmed_tool_history;
 
 use agent_loop::instructions::build_shell_policy_instructions;
 
@@ -79,7 +79,6 @@ pub struct QueryEngineSnapshot {
 
 pub struct QueryEngine<H: QueryEngineHost> {
     session_id: String,
-    reliability: config_reliability::ReliabilityConfig,
     history: Vec<ChatMessage>,
     request_system_prompt: String,
     tools_registry: Vec<Box<dyn Tool>>,
@@ -90,8 +89,6 @@ pub struct QueryEngine<H: QueryEngineHost> {
     model_name: String,
     default_temperature: f64,
     multimodal_config: config_tools::MultimodalConfig,
-    compact_context: bool,
-    model_limit: agent_provider::provider::ModelLimit,
     max_iterations: usize,
     max_history_messages: usize,
     min_memory_relevance_score: f64,
@@ -283,7 +280,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         ));
         Ok(Self {
             session_id: session_id.to_string(),
-            reliability: config.reliability.clone(),
             history: Vec::new(),
             request_system_prompt: system_prompt,
             tools_registry,
@@ -294,8 +290,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             model_name,
             default_temperature: config.default_temperature,
             multimodal_config: config.multimodal,
-            compact_context: main_agent.compact_context,
-            model_limit,
             max_iterations: main_agent.max_iterations,
             max_history_messages: main_agent.max_history_messages,
             min_memory_relevance_score: config.memory.min_relevance_score,
@@ -355,11 +349,8 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         let transient_len = request_history.len();
         request_history.extend(context);
 
-        let recovery = self.step_recovery();
         let (result, confirmed_tool_history) = track_confirmed_tool_history(
             self.session_id.clone(),
-            recovery,
-            self.compact_context.then(|| self.model_limit.clone()),
             H::agent_turn(
                 self.provider.as_ref(),
                 &mut request_history,
@@ -387,56 +378,9 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             self.history
                 .extend(request_history.into_iter().skip(transient_len + persistent_len));
             self.turn_count = self.turn_count.saturating_add(1);
-            self.govern_history().await;
         }
 
         result
-    }
-
-    async fn govern_history(&mut self) {
-        // History replacement must only happen through the internal summary service before a
-        // primary request.  A post-response message-count trim can discard that summary and
-        // reintroduce the split compaction policy this engine is avoiding.
-    }
-
-    fn compaction_model(&self) -> String {
-        if self.model_name.contains('/') {
-            self.model_name.clone()
-        } else {
-            format!("{}/{}", self.provider_name, self.model_name)
-        }
-    }
-
-    fn step_recovery(&self) -> Option<StepRecovery> {
-        let system_prefix = usize::from(
-            self.history.first().is_some_and(|message| message.role == "system"),
-        );
-        if !self.compact_context || self.history.len() <= system_prefix + 1 {
-            return None;
-        }
-        let source = self.history.clone();
-        let session = self.session_id.clone();
-        let model = self.compaction_model();
-        let reliability = self.reliability.clone();
-        let limit = self.model_limit.clone();
-        Some(Box::new(move || {
-            let mut history = source.clone();
-            let session = session.clone();
-            let model = model.clone();
-            let reliability = reliability.clone();
-            let limit = limit.clone();
-            Box::pin(async move {
-                if !H::compact_history(&mut history, &session, &model, &reliability, &limit, true)
-                    .await?
-                {
-                    return Ok(None);
-                }
-                // Keep the live user message and the entire in-turn suffix. The
-                // compaction service only changes raw history before that user.
-                history.pop();
-                Ok(Some(history))
-            })
-        }))
     }
 
     async fn restore_request_history(&self) -> Result<Vec<ChatMessage>> {

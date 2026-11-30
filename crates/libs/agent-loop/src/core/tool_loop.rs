@@ -2,7 +2,7 @@
 use std::{sync::Arc, collections::HashSet, path::Path, io::Write as _};
 use std::{cell::RefCell, future::Future};
 use anyhow::Result;
-use model_types::{Provider, ChatMessage, ModelLimit, ToolCall};
+use model_types::{Provider, ChatMessage, ToolCall};
 use agent_approval::ApprovalManager;
 use agent_hooks::{HookRunner, TurnEndOutcome};
 use agent_security::SecurityPolicy;
@@ -19,7 +19,7 @@ use super::constants::{DEFAULT_MAX_ITERATIONS, EMPTY_FINAL_RESPONSE_RETRY_PROMPT
 use super::errors::ToolLoopCancelled;
 use super::detection::looks_like_unverified_action_completion_without_tool_call;
 use super::output::{ProgressWire, send_retry_progress, stream_final_response, update_thinking_progress, update_tool_call_progress};
-use super::llm_round::{LlmRoundResult, RequestBudgetExceeded, sample_with_request_budget};
+use super::llm_round::LlmRoundResult;
 use session_port::child_agent::{ChildAgentTaskSnapshot, ChildAgentWaitOutcome};
 
 #[derive(Default)]
@@ -27,30 +27,19 @@ struct ConfirmedToolHistory {
     turn_id: Option<String>,
     messages: Vec<ChatMessage>,
     session_id: String,
-    recovery: Option<StepRecovery>,
-    model_limit: Option<ModelLimit>,
 }
 
 tokio::task_local! {
     static CONFIRMED_TOOL_HISTORY: RefCell<ConfirmedToolHistory>;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub type StepRecovery = Box<dyn Fn() -> LoopFuture<'static, Result<Option<Vec<ChatMessage>>>> + Send>;
-#[cfg(target_arch = "wasm32")]
-pub type StepRecovery = Box<dyn Fn() -> LoopFuture<'static, Result<Option<Vec<ChatMessage>>>>>;
-
 /// Capture the original tool history written by one turn, even when it returns an error.
 pub async fn track_confirmed_tool_history<T>(
     session_id: String,
-    recovery: Option<StepRecovery>,
-    model_limit: Option<ModelLimit>,
     turn: impl Future<Output = T>,
 ) -> (T, Vec<ChatMessage>) {
     let state = ConfirmedToolHistory {
         session_id,
-        recovery,
-        model_limit,
         ..Default::default()
     };
     CONFIRMED_TOOL_HISTORY
@@ -70,10 +59,6 @@ pub(super) fn record_confirmed_tool_history(turn_id: &str, messages: &[ChatMessa
             history.messages.extend_from_slice(messages);
         }
     });
-}
-
-fn confirmed_tool_message_count() -> usize {
-    CONFIRMED_TOOL_HISTORY.with(|history| history.borrow().messages.len())
 }
 
 #[derive(Clone, Copy)]
@@ -206,22 +191,13 @@ where
         .collect();
     let turn_id = Uuid::new_v4().to_string();
     // Nested loops on the same task have their own turn IDs.
-    let (query_session, mut recovery_safe, model_limit) = CONFIRMED_TOOL_HISTORY
+    let query_session = CONFIRMED_TOOL_HISTORY
         .try_with(|history| {
             let mut history = history.borrow_mut();
             let owner = history.turn_id.get_or_insert_with(|| turn_id.clone());
-            if *owner == turn_id {
-                (
-                    Some(history.session_id.clone()),
-                    history.recovery.is_some(),
-                    history.model_limit.clone(),
-                )
-            } else {
-                (None, false, None)
-            }
+            (*owner == turn_id).then(|| history.session_id.clone())
         })
         .unwrap_or_default();
-    let mut compacted_prefix = None;
     let mut seen_tool_signatures: HashSet<(String, String)> = HashSet::new();
     let mut missing_tool_call_retry_used = false;
     let mut missing_tool_call_retry_prompt: Option<String> = None;
@@ -368,25 +344,14 @@ where
             .extend(tool_use_context.take_hook_contexts().into_iter().map(ChatMessage::user));
         let tool_instructions = (!use_native_tools && !tool_specs.is_empty())
             .then(|| (services.exposed_instructions)(&tool_specs));
-        let prepare_request = |prefix: Option<&[ChatMessage]>| {
-            if prefix.is_none() && skill_messages.is_empty() && tool_instructions.is_none() {
-                return None;
-            }
-            let mut request_history = match prefix {
-                Some(prefix) => {
-                    // Preserve the entry reminder, rewritten current user, and
-                    // all context already integrated by the live tool loop.
-                    let mut request = history[..1].to_vec();
-                    request.extend_from_slice(prefix);
-                    request.extend_from_slice(&history[initial_history_len - 1..]);
-                    request
-                }
-                None => history.clone(),
-            };
+        let request_history = if skill_messages.is_empty() && tool_instructions.is_none() {
+            None
+        } else {
+            let mut request_history = history.clone();
             let offset =
                 usize::from(request_history.first().is_some_and(is_transient_protocol_message));
-            request_history.splice(offset..offset, skill_messages.iter().cloned());
-            if let Some(instructions) = &tool_instructions {
+            request_history.splice(offset..offset, skill_messages);
+            if let Some(instructions) = tool_instructions {
                 request_history.insert(
                     0,
                     ChatMessage::user(format!(
@@ -396,7 +361,6 @@ where
             }
             Some(request_history)
         };
-        let request_history = prepare_request(compacted_prefix.as_deref());
         let request = RoundRequest {
             provider,
             history: request_history.as_deref().unwrap_or(history.as_slice()),
@@ -413,70 +377,7 @@ where
             turn_id: &turn_id,
             iteration,
         };
-        let sample = sample_with_request_budget(
-            &turn_id,
-            model_limit.as_ref(),
-            recovery_safe && compacted_prefix.is_none(),
-            (services.llm_round)(request),
-        );
-        let round = if recovery_safe {
-            let (result, overflow) =
-                super::turn::sample_with_overflow_tracking(&turn_id, sample).await;
-            match result {
-                Err(error) if overflow || error.is::<RequestBudgetExceeded>() => {
-                    let recover = CONFIRMED_TOOL_HISTORY.with(|history| {
-                        history.borrow().recovery.as_ref().expect("active step recovery")()
-                    });
-                    let recover = tool_context::context::scope_tool_use_context(
-                        round_tool_use_context.clone(),
-                        recover,
-                    );
-                    let recovery = if let Some(token) = &cancellation_token {
-                        tokio::select! {
-                            biased;
-                            () = token.cancelled() => return Err(ToolLoopCancelled.into()),
-                            result = recover => result,
-                        }
-                    } else {
-                        recover.await
-                    };
-                    let prefix = match recovery {
-                        Ok(Some(prefix)) => Some(prefix),
-                        Ok(None)
-                            if error.downcast_ref::<RequestBudgetExceeded>()
-                                .is_some_and(|budget| !budget.over_window) => None,
-                        Ok(None) => return Err(error),
-                        Err(compaction_error) => {
-                            return Err(anyhow::anyhow!(
-                                "{error}; internal compaction could not recover the request: {compaction_error}"
-                            ));
-                        }
-                    };
-                    if cancellation_token.as_ref().is_some_and(CancellationToken::is_cancelled) {
-                        return Err(ToolLoopCancelled.into());
-                    }
-                    let retry_history = prefix.as_deref()
-                        .and_then(|prefix| prepare_request(Some(prefix)));
-                    let round = sample_with_request_budget(
-                        &turn_id,
-                        model_limit.as_ref(),
-                        false,
-                        (services.llm_round)(RoundRequest {
-                            history: retry_history.as_deref().unwrap_or(request.history),
-                            ..request
-                        }),
-                    )
-                    .await?;
-                    if let Some(prefix) = prefix {
-                        compacted_prefix = Some(prefix);
-                    }
-                    round
-                }
-                result => result?,
-            }
-        } else {
-            sample.await?
-        };
+        let round = (services.llm_round)(request).await?;
 
         // A completed model step may emit output or start tool dispatch before history is updated.
         super::turn::block_turn_replay();
@@ -624,7 +525,6 @@ where
             let _ = std::io::stdout().flush();
         }
 
-        let confirmed_before = recovery_safe.then(confirmed_tool_message_count);
         (services.execute_tools)(ToolRoundRequest {
     history, tool_calls: &round.tool_calls, assistant_history_content: round.assistant_history_content,
     native_tool_calls: &round.native_tool_calls, tools_registry, observer, channel_name,
@@ -635,10 +535,6 @@ where
     use_native_tools,
 })
         .await?;
-        // The execution boundary records a batch only after every call has a result.
-        if let Some(previous) = confirmed_before {
-            recovery_safe = confirmed_tool_message_count() > previous;
-        }
         consume(services, &tool_use_context, history)?;
         if let Some(skills) = skills.as_deref_mut() {
             Box::pin(skills.consume(tool_use_context.as_ref(), history, initial_history_len))

@@ -69,7 +69,7 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
     assert_eq!(entry.kind, AgentSettingsEntryKind::Custom);
     assert!(!entry.enabled);
     assert!(entry.allow_as_subagent);
-    assert_eq!(entry.max_parallel_subagents, 32);
+    assert_eq!(entry.max_parallel_subagents, 50);
     assert_eq!(entry.provider, "openai");
     assert_eq!(entry.model, "gpt-4.1");
     assert!(!entry.force_model_selection);
@@ -81,8 +81,7 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
     assert!(entry.agentic);
     assert_eq!(entry.allowed_tools, vec!["read"]);
     assert_eq!(entry.allowed_skills, vec!["skill-a"]);
-    assert!(!entry.compact_context);
-    assert_eq!(entry.max_history_messages, 100);
+    assert_eq!(entry.max_history_messages, 1_000);
     assert!(!entry.parallel_tools);
 }
 

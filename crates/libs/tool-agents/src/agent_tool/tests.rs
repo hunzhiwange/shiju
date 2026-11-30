@@ -942,7 +942,7 @@ async fn agcollab_capacity_shared_across_instances() {
     let first = make_tool();
     let second = make_tool();
     let mut ids = Vec::new();
-    for index in 0..4 {
+    for index in 0..config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS {
         let result = first
             .execute(json!({"action":"launch", "agent":"writer", "prompt":format!("task {index}")}))
             .await
@@ -1031,7 +1031,7 @@ async fn agcollab_parent_future_drop_cleans_execution() {
         tasks[0].state,
         crate::session::child_agent::coordinator::ChildAgentTaskState::Cancelled
     );
-    assert_eq!(coordinator.team_capacity(&parent.id).available_permits(), 4);
+    assert_eq!(coordinator.team_capacity(&parent.id).available_permits(), config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS);
 }
 
 #[test]
@@ -1046,7 +1046,7 @@ fn agcollab_execution_guard_drop_releases_and_cancels_task() {
         capacity.clone().try_acquire_owned().unwrap(),
     );
     drop(guard);
-    assert_eq!(capacity.available_permits(), 4);
+    assert_eq!(capacity.available_permits(), config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS);
     assert_eq!(
         coordinator.snapshots("root", &[]).unwrap()[0].state,
         crate::session::child_agent::coordinator::ChildAgentTaskState::Cancelled

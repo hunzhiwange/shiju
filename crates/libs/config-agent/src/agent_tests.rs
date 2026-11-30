@@ -25,11 +25,10 @@ fn agent_definition_defaults_and_builtin_specs_are_stable() {
     assert!(definition.enabled);
     assert!(definition.allow_as_subagent);
     assert!(definition.agentic);
-    assert_eq!(definition.max_parallel_subagents, 4);
+    assert_eq!(definition.max_parallel_subagents, 5);
     assert_eq!(definition.max_depth, 3);
     assert_eq!(definition.max_iterations, 50_000);
-    assert!(!definition.compact_context);
-    assert_eq!(definition.max_history_messages, 100);
+    assert_eq!(definition.max_history_messages, 1_000);
     assert!(!definition.parallel_tools);
 
     assert_eq!(super::BUILTIN_AGENT_SPECS.len(), 12);
@@ -44,19 +43,20 @@ fn agent_definition_defaults_and_builtin_specs_are_stable() {
 fn agent_definition_defaults_include_subagent_controls() {
     let definition: super::AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
         "provider": "openai",
-        "model": "gpt-test"
+        "model": "gpt-test",
+        "compact_context": true
     }))
     .expect("legacy-shaped agent config should deserialize");
 
     assert!(definition.allow_as_subagent);
     assert!(definition.agentic);
-    assert_eq!(definition.max_parallel_subagents, 4);
+    assert_eq!(definition.max_parallel_subagents, 5);
 
     let value = serde_json::to_value(&definition).expect("agent config should serialize");
     assert_eq!(value["allow_as_subagent"], true);
-    assert_eq!(value["max_parallel_subagents"], 4);
-    assert_eq!(value["compact_context"], false);
-    assert_eq!(value["max_history_messages"], 100);
+    assert_eq!(value["max_parallel_subagents"], 5);
+    assert!(value.get("compact_context").is_none());
+    assert_eq!(value["max_history_messages"], 1_000);
     assert_eq!(value["parallel_tools"], false);
 }
 

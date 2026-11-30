@@ -14,14 +14,6 @@ pub trait QueryEngineHost: agent_loop::core::skills::CoreSkillHost<Context: tool
     fn assemble_tools(config: &Config, session: &str) -> Result<QueryTools>;
     async fn team_runtime_instructions(session: &str, enabled: bool) -> String;
     async fn restore_history(session: &str, source: &[serde_json::Value]) -> std::result::Result<Vec<serde_json::Value>, String>;
-    async fn compact_history(
-        history: &mut Vec<ChatMessage>,
-        session: &str,
-        model: &str,
-        reliability: &config_reliability::ReliabilityConfig,
-        limit: &agent_provider::provider::ModelLimit,
-        require_reduction: bool,
-    ) -> Result<bool>;
 #[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
     async fn agent_turn(
         provider: &dyn Provider,

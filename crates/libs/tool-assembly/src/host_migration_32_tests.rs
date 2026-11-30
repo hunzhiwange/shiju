@@ -56,7 +56,6 @@ fn agent_config(mode: &str, enabled: bool, allowed_skills: Vec<String>) -> Deleg
         options: HashMap::new(),
         permission: serde_json::Value::Null,
         max_iterations: 10,
-        compact_context: false,
         max_history_messages: 100,
         parallel_tools: false,
         steps: None,
@@ -95,8 +94,8 @@ fn agent_tool_parallel_limit_uses_current_agent_and_clamps_bounds() {
     agents.insert("worker".to_string(), worker);
 
     assert_eq!(agent_tool_parallel_limit(&agents, "main"), 3);
-    assert_eq!(agent_tool_parallel_limit(&agents, "worker"), 32);
-    assert_eq!(agent_tool_parallel_limit(&agents, "missing"), 4);
+    assert_eq!(agent_tool_parallel_limit(&agents, "worker"), 50);
+    assert_eq!(agent_tool_parallel_limit(&agents, "missing"), 5);
 }
 
 #[test]

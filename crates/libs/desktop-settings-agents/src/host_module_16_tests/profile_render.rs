@@ -392,12 +392,11 @@ async fn agent_runtime_visibility_actual_modal_renders_native_and_acp_in_both_th
                         "API 密钥",
                         "温度",
                         "最大深度",
-                        "子智能体数量",
+                        "并行子智能体数量",
                         "最大迭代次数",
                         "智能体模式",
-                        "上下文压缩",
                         "历史消息上限",
-                        "并行工具",
+                        "并行调用子智能体",
                     ] {
                         assert_eq!(has(label), backend == "native", "{backend}: {label}");
                     }

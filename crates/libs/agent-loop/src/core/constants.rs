@@ -90,10 +90,7 @@ pub use config_agent::DEFAULT_MAX_ITERATIONS;
 ///
 /// # Value
 ///
-/// Set to `100` messages, providing:
-/// - Sufficient context for multi-turn conversations
-/// - Protection against memory bloat
-/// - Reasonable context window for most LLM providers
+/// Set to `1_000` messages.
 ///
 /// # Trade-offs
 ///
@@ -107,7 +104,7 @@ pub use config_agent::DEFAULT_MAX_ITERATIONS;
 ///     history.drain(..history.len() - DEFAULT_MAX_HISTORY_MESSAGES);
 /// }
 /// ```
-pub const DEFAULT_MAX_HISTORY_MESSAGES: usize = 100;
+pub use config_agent::DEFAULT_MAX_HISTORY_MESSAGES;
 
 /// Minimum timeout duration (in seconds) for channel message operations.
 ///

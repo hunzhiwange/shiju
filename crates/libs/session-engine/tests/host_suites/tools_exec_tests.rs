@@ -231,7 +231,9 @@ fn three_agent_tool_executions_start_in_parallel_and_keep_result_order() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn configured_agent_tool_limit_caps_parallel_execution() {
+fn configured_agent_tool_limit_refills_each_open_slot() {
+    let (refill_tx, refill_rx) = std::sync::mpsc::channel();
+    let refill_rx = std::sync::Mutex::new(refill_rx);
     let active = Arc::new(AtomicUsize::new(0));
     let max_active = Arc::new(AtomicUsize::new(0));
     let planned = (0..5)
@@ -255,8 +257,20 @@ fn configured_agent_tool_limit_caps_parallel_execution() {
                 .as_str()
                 .expect("prompt")
                 .to_string();
-            std::thread::sleep(std::time::Duration::from_millis(40));
+            let refill = match prompt.as_str() {
+                "task-0" => refill_rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .is_ok(),
+                "task-2" => {
+                    let _ = refill_tx.send(());
+                    true
+                }
+                _ => true,
+            };
             active.fetch_sub(1, Ordering::SeqCst);
+            assert!(refill, "the next task should start while task-0 is still running");
             Ok(ToolCallResult { data: json!({ "output": prompt }), ..ToolCallResult::default() })
         },
     );

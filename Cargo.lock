@@ -1068,7 +1068,6 @@ dependencies = [
  "channel-support",
  "config-agent",
  "config-agent-profile",
- "config-reliability",
  "config-routing",
  "config-security",
  "config-tools",

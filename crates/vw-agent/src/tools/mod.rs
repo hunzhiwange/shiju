@@ -242,10 +242,8 @@ pub use toolset::{
     default_tools, default_tools_with_runtime, execute_tool_call, execute_tool_from_registry,
     is_binary, tool_specs_for_context,
 };
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-pub(crate) use toolset::agent_tool_parallel_limit_for_context;
 #[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use toolset::{agent_tool_parallel_limit_for_context, execute_agent_tool_call};
+pub(crate) use toolset::execute_agent_tool_call;
 pub use web_fetch::WebFetchTool;
 pub use web_search_tool::WebSearchTool;
 

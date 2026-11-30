@@ -623,17 +623,23 @@ where
         + Sync,
     C: FnMut(usize, AgentToolChildSessionCreated),
 {
-    let mut outcomes = (0..planned.len()).map(|_| None).collect::<Vec<_>>();
-    let max_parallel = max_parallel.max(1);
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    for (chunk_index, chunk) in planned.chunks(max_parallel).enumerate() {
-        let chunk_start = chunk_index * max_parallel;
-        std::thread::scope(|scope| {
-            let (event_tx, event_rx) = std::sync::mpsc::channel();
-            for (offset, call) in chunk.iter().enumerate() {
-                let index = chunk_start + offset;
-                let event_tx = event_tx.clone();
-                scope.spawn(move || {
+    let mut outcomes = (0..planned.len()).map(|_| None).collect::<Vec<_>>();
+    let worker_count = max_parallel
+        .clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS)
+        .min(planned.len());
+    let next_call = AtomicUsize::new(0);
+
+    std::thread::scope(|scope| {
+        let (event_tx, event_rx) = std::sync::mpsc::channel();
+        for _ in 0..worker_count {
+            let event_tx = event_tx.clone();
+            let next_call = &next_call;
+            scope.spawn(move || {
+                loop {
+                    let index = next_call.fetch_add(1, Ordering::Relaxed);
+                    let Some(call) = planned.get(index) else { break };
                     let created_slot = Arc::new(std::sync::Mutex::new(None::<
                         AgentToolChildSessionCreated,
                     >));
@@ -641,10 +647,10 @@ where
                     let callback_tx = event_tx.clone();
                     let callback = Arc::new(
                         move |child: AgentToolChildSessionCreated| {
-                        if let Ok(mut slot) = callback_slot.lock() {
-                            *slot = Some(child.clone());
-                        }
-                        let _ = callback_tx.send(AgentToolWorkerEvent::Created { index, child });
+                            if let Ok(mut slot) = callback_slot.lock() {
+                                *slot = Some(child.clone());
+                            }
+                            let _ = callback_tx.send(AgentToolWorkerEvent::Created { index, child });
                         },
                     );
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -660,25 +666,23 @@ where
                         index,
                         execution: Box::new(ToolExecutionWithAgentLifecycle { result, created }),
                     });
-                });
-            }
-            drop(event_tx);
-
-            let mut finished = 0;
-            while finished < chunk.len() {
-                match event_rx.recv() {
-                    Ok(AgentToolWorkerEvent::Created { index, child }) => {
-                        on_created(index, child);
-                    }
-                    Ok(AgentToolWorkerEvent::Finished { index, execution }) => {
-                        outcomes[index] = Some(*execution);
-                        finished += 1;
-                    }
-                    Err(_) => break,
                 }
+            });
+        }
+        drop(event_tx);
+
+        let mut finished = 0;
+        while finished < planned.len() {
+            match event_rx.recv() {
+                Ok(AgentToolWorkerEvent::Created { index, child }) => on_created(index, child),
+                Ok(AgentToolWorkerEvent::Finished { index, execution }) => {
+                    outcomes[index] = Some(*execution);
+                    finished += 1;
+                }
+                Err(_) => break,
             }
-        });
-    }
+        }
+    });
 
     outcomes
         .into_iter()

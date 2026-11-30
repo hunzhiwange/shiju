@@ -8,6 +8,10 @@ use std::path::{Path, PathBuf};
 pub use config_agent_profile::{AgentDefault, AgentDefaults, AgentModelReference, AgentRuntime};
 
 pub const DEFAULT_MAX_ITERATIONS: usize = 50_000;
+pub const DEFAULT_MAX_PARALLEL_SUBAGENTS: usize = 5;
+pub const MAX_PARALLEL_SUBAGENTS: usize = 50;
+pub const MAX_HISTORY_MESSAGES: usize = 1_000;
+pub const DEFAULT_MAX_HISTORY_MESSAGES: usize = MAX_HISTORY_MESSAGES;
 
 /// 多工作区注册表配置（`[workspaces]`）。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -87,7 +91,7 @@ pub struct AgentDefinitionConfig {
     /// 是否允许该代理被其他 Agent 作为子智能体启动。
     #[serde(default = "default_allow_as_subagent")]
     pub allow_as_subagent: bool,
-    /// 该代理每轮最多同时启动的子智能体数量。
+    /// 该代理可同时运行的子智能体数量上限。
     #[serde(default = "default_max_parallel_subagents")]
     pub max_parallel_subagents: usize,
     /// Provider 名称，例如 `ollama`、`openrouter`、`anthropic`。
@@ -142,9 +146,6 @@ pub struct AgentDefinitionConfig {
     /// agentic 模式下最大工具调用迭代次数。
     #[serde(default = "default_max_iterations")]
     pub max_iterations: usize,
-    /// 是否为该智能体启用紧凑上下文。
-    #[serde(default)]
-    pub compact_context: bool,
     /// 该智能体每个会话保留的历史消息上限。
     #[serde(default = "default_agent_max_history_messages")]
     pub max_history_messages: usize,
@@ -180,7 +181,7 @@ fn default_delegate_agentic() -> bool {
 }
 
 fn default_max_parallel_subagents() -> usize {
-    4
+    DEFAULT_MAX_PARALLEL_SUBAGENTS
 }
 
 fn default_max_iterations() -> usize {
@@ -219,7 +220,6 @@ impl Default for AgentDefinitionConfig {
             options: HashMap::new(),
             permission: Value::Null,
             max_iterations: default_max_iterations(),
-            compact_context: false,
             max_history_messages: default_agent_max_history_messages(),
             parallel_tools: false,
             steps: None,
@@ -258,7 +258,6 @@ impl std::fmt::Debug for AgentDefinitionConfig {
             .field("options", &self.options)
             .field("permission", &self.permission)
             .field("max_iterations", &self.max_iterations)
-            .field("compact_context", &self.compact_context)
             .field("max_history_messages", &self.max_history_messages)
             .field("parallel_tools", &self.parallel_tools)
             .field("steps", &self.steps)
@@ -419,7 +418,7 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         mode: "primary",
         hidden: false,
         allow_as_subagent: false,
-        max_parallel_subagents: 4,
+        max_parallel_subagents: DEFAULT_MAX_PARALLEL_SUBAGENTS,
         max_depth: 0,
         allowed_tools: MAIN_TOOLS,
         permission: MAIN_PERMISSION,
@@ -437,7 +436,7 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         mode: "primary",
         hidden: false,
         allow_as_subagent: false,
-        max_parallel_subagents: 4,
+        max_parallel_subagents: DEFAULT_MAX_PARALLEL_SUBAGENTS,
         max_depth: 0,
         // An empty selection uses the live catalog until the user saves a tool range.
         allowed_tools: &[],
@@ -716,7 +715,8 @@ pub fn merged_agent_configs(
                 if !value.allowed_tools.is_empty() {
                     builtin.allowed_tools = value.allowed_tools.clone();
                 }
-                builtin.max_parallel_subagents = value.max_parallel_subagents.max(1);
+                builtin.max_parallel_subagents =
+                    value.max_parallel_subagents.clamp(1, MAX_PARALLEL_SUBAGENTS);
             }
             builtin.provider = value.provider.clone();
             builtin.model = value.model.clone();
@@ -737,7 +737,6 @@ pub fn merged_agent_configs(
             builtin.skill_policy = value.skill_policy;
             builtin.skill_prompt_injection_mode = value.skill_prompt_injection_mode;
             builtin.options = value.options.clone();
-            builtin.compact_context = value.compact_context;
             builtin.max_history_messages = value.max_history_messages;
             builtin.parallel_tools = value.parallel_tools;
             builtin.max_iterations = value.max_iterations;
@@ -769,7 +768,7 @@ pub fn ensure_main_agent_config(
 }
 
 fn default_agent_max_history_messages() -> usize {
-    100
+    DEFAULT_MAX_HISTORY_MESSAGES
 }
 #[cfg(test)]
 #[path = "agent_tests.rs"]

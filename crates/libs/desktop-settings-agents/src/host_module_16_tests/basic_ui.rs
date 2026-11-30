@@ -568,8 +568,7 @@ async fn ui_refresh_16_preserves_values_and_disabled_states() {
         let right_edge = api_key.x + api_key.width;
         for label in [
             "启用智能体模式",
-            "启用上下文压缩",
-            "启用并行工具执行",
+            "允许并行调用子智能体",
             "启用该智能体",
             "允许作为子智能体",
         ] {
@@ -580,11 +579,6 @@ async fn ui_refresh_16_preserves_values_and_disabled_states() {
             scene.click_label(&mut renderer, "启用智能体模式").as_slice(),
             [Message::Agents(A::AgenticToggled(id, next))]
                 if id == AGENT && *next != draft.agentic
-        ));
-        assert!(matches!(
-            scene.click_label(&mut renderer, "启用上下文压缩").as_slice(),
-            [Message::Agents(A::CompactContextToggled(id, next))]
-                if id == AGENT && *next != draft.compact_context
         ));
         assert!(scene.click(&mut renderer, api_key.center()).is_empty());
         assert!(scene.key(&mut renderer, Named::End).is_empty());
@@ -775,9 +769,8 @@ async fn help_rollout_08_basic_help_uses_static_text() {
         assert_help_dismissed(&mut scene, &mut renderer, &theme);
         for (title, description) in [
             ("可用性", "控制该智能体是否作为可用 Agent 暴露。"),
-            ("子智能体数量", "该 Agent 每轮最多同时启动的子智能体数量。"),
+            ("并行子智能体数量", "设置最多同时运行的子智能体数量，默认 5，最多 50。"),
             ("最大深度", "委托嵌套深度上限，防止无限递归。"),
-            ("上下文压缩", "适合小模型，压缩该智能体的上下文体积。"),
             ("历史消息上限", "该智能体保留给模型的会话历史消息上限。"),
             ("最大迭代次数", "智能体模式下最多运行多少轮工具循环。"),
         ] {
@@ -956,7 +949,7 @@ async fn settings_help_gap_05_native_modal_moves_explanations_into_help() {
         let geometry = scene.geometry(&renderer);
         for description in [
             "控制生成发散度，范围 0.0 - 2.0。",
-            "该智能体是否允许同一轮并行执行多个工具。",
+            "同一轮中相邻的子智能体调用可滚动并行，有空位即补位。",
             "启用后允许该代理进入多轮工具调用循环。",
             "控制该 Agent 是否可被平台委托；原生引擎还可配置发起委托的并发上限。",
             "固定空列表表示不选择任何条目。权限始终受安全上限约束。",
@@ -973,7 +966,7 @@ async fn settings_help_gap_05_native_modal_moves_explanations_into_help() {
             ("作为子智能体", "只有开启后，该 Agent 才会出现在 AgentTool 的可选列表中。"),
             ("温度", "控制生成发散度。"),
             ("智能体模式", "启用后允许该代理进入多轮工具调用循环。"),
-            ("并行工具", "该智能体是否允许同一轮并行执行多个工具。"),
+            ("并行调用子智能体", "同一轮中相邻的子智能体调用可滚动并行，有空位即补位。"),
         ] {
             assert_modal_help(&mut scene, &mut renderer, &theme, locale, title, description);
         }
@@ -1034,9 +1027,9 @@ async fn settings_help_gap_05_acp_model_capability_controls_choices() {
         for absent in [
             "工具",
             "温度",
-            "并行工具",
+            "并行调用子智能体",
             "智能体模式",
-            "子智能体数量",
+            "并行子智能体数量",
             "最大深度",
             "会话模型来源下，显式选择优先于智能体默认；继承会话模型在无选择时使用环境默认。CLI 本地配置是独立来源，由会话单独选择。仅已声明会话模型能力的引擎可固定模型。",
         ] {

@@ -50,8 +50,8 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
             "提供商",
             "API 密钥",
             "最大深度",
-            "上下文压缩",
-            "并行工具",
+            "并行调用子智能体",
+            "并行子智能体数量",
         ],
     ),
     SettingsTabDescriptor::new(

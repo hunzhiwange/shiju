@@ -20,7 +20,6 @@ fn fixture_config(workspace: &std::path::Path) -> Config {
         "main".into(),
         config_agent::AgentDefinitionConfig {
             allowed_skills: vec!["fixture-review".into()],
-            compact_context: true,
             ..Default::default()
         },
     );
@@ -46,7 +45,7 @@ fn assert_catalog_and_body(messages: &[ChatMessage]) {
 }
 
 #[tokio::test]
-async fn codex_skills_core_query_engine_replays_defaults_after_compaction_without_visible_messages()
+async fn codex_skills_core_query_engine_replays_defaults_across_turns_without_visible_messages()
 {
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
@@ -54,13 +53,11 @@ async fn codex_skills_core_query_engine_replays_defaults_after_compaction_withou
         None,
     )
     .await;
-    let _streams = crate::session::processor::test_llm_stream_guard();
     crate::config::update(serde_json::json!({"providers":{"model-recovery":{"models":{"original":{"limit":{"context":100000,"output":1024}}}}}})).await.unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let config = fixture_config(workspace.path());
     let provider = ScriptedProvider::with_steps(vec![
         ProviderStep::Response(chat_text("first", None)),
-        ProviderStep::Error("prompt too long"),
         ProviderStep::Response(chat_text("second", None)),
     ]);
     let handle = provider.clone();
@@ -68,25 +65,16 @@ async fn codex_skills_core_query_engine_replays_defaults_after_compaction_withou
     let mut engine =
         QueryEngine::new_with_provider(config, &session, Some(Arc::new(provider))).await.unwrap();
     engine.submit_message("first task").await.unwrap();
-    crate::session::processor::enqueue_test_llm_stream(vec![
-        crate::session::llm::StreamEvent::Delta("retained decisions".into()),
-        crate::session::llm::StreamEvent::Done {
-            finish_reason: Some("stop".into()),
-            usage: Default::default(),
-        },
-    ]);
     engine.submit_message("continue task").await.unwrap();
     let requests = handle.seen_messages();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 2);
     for request in &requests {
         assert_catalog_and_body(request);
     }
-    assert!(requests[2].iter().any(|message| message.content.contains("[Compaction summary]")));
     assert_eq!(engine.history_snapshot().len(), 4);
     assert!(engine.history_snapshot().iter().all(
         |message| message.role != "developer" && !message.content.contains("BODY_QUERY_REVIEW")
     ));
-    assert_eq!(crate::session::processor::take_test_llm_messages(&session).len(), 1);
 }
 
 #[tokio::test]

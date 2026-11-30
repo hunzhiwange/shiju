@@ -208,7 +208,6 @@ pub async fn run() -> Result<()> {
             max_actions_per_hour,
             max_iterations,
             max_history_messages,
-            compact_context,
             memory_backend,
         } => {
             // 应用命令行参数覆盖配置中的自主级别
@@ -227,10 +226,6 @@ pub async fn run() -> Result<()> {
             // 应用历史消息数量限制
             if let Some(n) = max_history_messages {
                 main_agent.max_history_messages = n;
-            }
-            // 启用上下文压缩模式
-            if compact_context {
-                main_agent.compact_context = true;
             }
             // 应用记忆后端配置
             if let Some(ref backend) = memory_backend {

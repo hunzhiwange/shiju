@@ -37,7 +37,6 @@ pub struct DelegateAgentSettingsEntry {
     pub system_prompt_editor: text_editor::Content,
     pub api_key_input: String,
     pub temperature: f32,
-    pub compact_context: bool,
     pub max_history_messages: u32,
     pub parallel_tools: bool,
     pub max_depth: u32,
@@ -107,7 +106,9 @@ impl DelegateAgentSettingsEntry {
             can_disable: !matches!(kind, AgentSettingsEntryKind::Main | AgentSettingsEntryKind::Butler),
             enabled: if key == MAIN_AGENT_KEY { true } else { config.enabled },
             allow_as_subagent: config.allow_as_subagent,
-            max_parallel_subagents: config.max_parallel_subagents.clamp(1, 32) as u32,
+            max_parallel_subagents: config
+                .max_parallel_subagents
+                .clamp(1, config_agent::MAX_PARALLEL_SUBAGENTS) as u32,
             provider: config.provider,
             model: config.model,
             force_model_selection: config.force_model_selection,
@@ -124,8 +125,9 @@ impl DelegateAgentSettingsEntry {
                 .or_else(|| builtin_agent_spec(key).and_then(|spec| spec.default_temperature))
                 .unwrap_or(0.7)
                 .clamp(0.0, 2.0) as f32,
-            compact_context: config.compact_context,
-            max_history_messages: config.max_history_messages.clamp(1, 1000) as u32,
+            max_history_messages: config
+                .max_history_messages
+                .clamp(1, config_agent::MAX_HISTORY_MESSAGES) as u32,
             parallel_tools: config.parallel_tools,
             max_depth: config.max_depth.clamp(1, 32),
             agentic: config.agentic,
@@ -347,7 +349,6 @@ pub fn agent_settings_entries_from_config(
                 options: config.options,
                 permission: config.permission,
                 max_iterations: config.max_iterations,
-                compact_context: config.compact_context,
                 max_history_messages: config.max_history_messages,
                 parallel_tools: config.parallel_tools,
                 steps: config.steps,

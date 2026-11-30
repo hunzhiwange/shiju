@@ -247,6 +247,11 @@ pub fn run<H: RunnerHost>(
     }
 
     let turn_policy = ChatTurnPolicy::from_config(&config, agent_key.as_deref());
+    let max_parallel_subagent_calls = if turn_policy.parallel_tools {
+        turn_policy.max_parallel_subagents
+    } else {
+        1
+    };
     let mut base_system = H::system_prompt(
         selected_model.step_event_model(),
         req.root.as_deref(),
@@ -329,6 +334,10 @@ pub fn run<H: RunnerHost>(
         ctx = crate::tools_exec::with_request_tool_catalog::<H::CtxHost>(&ctx, &req.session_tools, snapshot);
     }
     let can_delegate = config_agent::can_delegate_from_agent(agent_key.as_deref().unwrap_or("main"));
+    if can_delegate {
+        crate::child_agent::coordinator::global_child_agent_coordinator()
+            .configure_team_capacity(&req.session, turn_policy.max_parallel_subagents);
+    }
     let available_tool_specs = catalog_snapshot
         .as_ref()
         .map(|snapshot| snapshot.specs())
@@ -984,7 +993,7 @@ pub fn run<H: RunnerHost>(
                     &mut session_protocol,
                     &step_out,
                     &step_text_preview,
-                    turn_policy.parallel_tools,
+                    max_parallel_subagent_calls,
                     is_last_step,
                     step_index,
                 );

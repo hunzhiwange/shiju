@@ -161,16 +161,26 @@ pub fn view<'a>(
     );
 
     let max_parallel_subagents_row = field_with_help(
-        tr(input.locale, "子智能体数量"),
-        tr(input.locale, "该 Agent 每轮最多同时启动的子智能体数量。"),
-        NumberInput::new(entry.max_parallel_subagents as f32, 1.0, 32.0, 1.0, 0, 1.0, Event::None, {
-            let key = entry.key.clone();
-            move |value| {
-                Event::Agents(
-                    AgentsMessage::MaxParallelSubagentsChanged(key.clone(), value.round() as u32),
-                )
-            }
-        })
+        tr(input.locale, "并行子智能体数量"),
+        tr(input.locale, "设置最多同时运行的子智能体数量，默认 5，最多 50。"),
+        NumberInput::new(
+            entry.max_parallel_subagents as f32,
+            1.0,
+            config_agent::MAX_PARALLEL_SUBAGENTS as f32,
+            1.0,
+            0,
+            1.0,
+            Event::None,
+            {
+                let key = entry.key.clone();
+                move |value| {
+                    Event::Agents(AgentsMessage::MaxParallelSubagentsChanged(
+                        key.clone(),
+                        value.round() as u32,
+                    ))
+                }
+            },
+        )
         .settings_style()
         .into(),
     );
@@ -191,43 +201,36 @@ pub fn view<'a>(
         .into(),
     );
 
-    let compact_context_row = field_with_help(
-        tr(input.locale, "上下文压缩"),
-        tr(input.locale, "适合小模型，压缩该智能体的上下文体积。"),
-        checkbox(entry.compact_context)
-            .label(tr(input.locale, "启用上下文压缩"))
-            .on_toggle({
-                let key = entry.key.clone();
-                move |value| {
-                    Event::Agents(
-                        AgentsMessage::CompactContextToggled(key.clone(), value),
-                    )
-                }
-            })
-            .style(settings_checkbox_style)
-            .into(),
-    );
-
     let max_history_messages_row = field_with_help(
         tr(input.locale, "历史消息上限"),
         tr(input.locale, "该智能体保留给模型的会话历史消息上限。"),
-        NumberInput::new(entry.max_history_messages as f32, 1.0, 1000.0, 1.0, 0, 1.0, Event::None, {
-            let key = entry.key.clone();
-            move |value| {
-                Event::Agents(
-                    AgentsMessage::MaxHistoryMessagesChanged(key.clone(), value.round() as u32),
-                )
-            }
-        })
+        NumberInput::new(
+            entry.max_history_messages as f32,
+            1.0,
+            config_agent::MAX_HISTORY_MESSAGES as f32,
+            1.0,
+            0,
+            1.0,
+            Event::None,
+            {
+                let key = entry.key.clone();
+                move |value| {
+                    Event::Agents(AgentsMessage::MaxHistoryMessagesChanged(
+                        key.clone(),
+                        value.round() as u32,
+                    ))
+                }
+            },
+        )
         .settings_style()
         .into(),
     );
 
     let parallel_tools_row = field_with_help(
-        tr(input.locale, "并行工具"),
-        tr(input.locale, "该智能体是否允许同一轮并行执行多个工具。"),
+        tr(input.locale, "并行调用子智能体"),
+        tr(input.locale, "同一轮中相邻的子智能体调用可滚动并行，有空位即补位。"),
         checkbox(entry.parallel_tools)
-            .label(tr(input.locale, "启用并行工具执行"))
+            .label(tr(input.locale, "允许并行调用子智能体"))
             .on_toggle({
                 let key = entry.key.clone();
                 move |value| {
@@ -322,7 +325,6 @@ pub fn view<'a>(
                 settings_divider(),
                 agentic_row,
                 settings_divider(),
-                compact_context_row,
                 settings_divider(),
                 max_history_messages_row,
                 settings_divider(),

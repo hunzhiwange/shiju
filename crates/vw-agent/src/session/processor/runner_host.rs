@@ -171,9 +171,6 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
         prompt::block_on(crate::session::system::team_runtime_instructions(session, enabled))
     }
 
-    fn parallel_limit(ctx: &ToolRuntimeContext, agent: &str) -> usize {
-        crate::tools::agent_tool_parallel_limit_for_context(ctx, agent)
-    }
     fn stop_hook(
         context: Arc<ToolUseContext>,
         interrupt: bool,

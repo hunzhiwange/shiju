@@ -1,7 +1,8 @@
 //! 验证子代理协调器的递归等待、取消、归属隔离与容量边界。
 
 use super::{ChildAgentCoordinator, ChildAgentTaskState, WaitCondition};
-use std::time::Duration;
+use config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS;
+use std::{sync::Arc, time::Duration};
 
 #[test]
 fn coordinator_blocking_waits_for_recursive_descendants_until_quiescent() {
@@ -302,7 +303,7 @@ async fn agcollab_nested_wait_releases_and_reacquires_team_capacity() {
     let parent_permit =
         coordinator.track_execution("child", capacity.clone().acquire_owned().await.unwrap());
     let mut others = Vec::new();
-    for _ in 0..3 {
+    for _ in 1..DEFAULT_MAX_PARALLEL_SUBAGENTS {
         others.push(capacity.clone().acquire_owned().await.unwrap());
     }
     assert!(coordinator.team_capacity("child").try_acquire_owned().is_err());
@@ -314,6 +315,26 @@ async fn agcollab_nested_wait_releases_and_reacquires_team_capacity() {
     assert!(parent_permit.lock().unwrap().is_some());
     assert!(capacity.try_acquire_owned().is_err());
     coordinator.finish_execution("child");
+}
+
+#[test]
+fn team_capacity_respects_config_and_preserves_in_flight_permits() {
+    let coordinator = ChildAgentCoordinator::new(8);
+    coordinator.configure_team_capacity("root", 3);
+    coordinator.register("root", "child", "writer", "work").unwrap();
+    let team = coordinator.team_capacity("child");
+    assert_eq!(team.available_permits(), 3);
+
+    let permit = team.clone().try_acquire_owned().unwrap();
+    coordinator.configure_team_capacity("root", 99);
+    coordinator.configure_team_capacity("child", 1);
+    assert!(Arc::ptr_eq(&team, &coordinator.team_capacity("root")));
+    assert_eq!(team.available_permits(), 2);
+
+    drop(permit);
+    drop(team);
+    assert_eq!(coordinator.team_capacity("child").available_permits(), 50);
+    assert_eq!(coordinator.team_capacity("other").available_permits(), 5);
 }
 
 #[test]

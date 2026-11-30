@@ -7,6 +7,7 @@ pub(super) fn scope_for_directory(directory: &str) -> String {
     session_engine::compaction_checkpoint::scope_for_directory(&super::ui_store::current_tenant_scope(), directory)
 }
 fn scope() -> String { scope_for_directory(&crate::project::instance::directory()) }
+#[cfg(test)]
 pub(crate) async fn save(session: &str, source: &[Value], summary: &str, retained_user: Option<Value>) -> Result<(), String> {
     session_engine::compaction_checkpoint::save(&scope(), session, source, summary, retained_user).await
 }

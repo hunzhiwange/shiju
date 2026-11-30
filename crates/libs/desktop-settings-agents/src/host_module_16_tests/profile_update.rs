@@ -325,7 +325,6 @@ fn agent_runtime_visibility_switch_closes_and_rejects_tools_tab_without_clearing
     draft.max_iterations = 123;
     draft.max_depth = 7;
     draft.max_parallel_subagents = 3;
-    draft.compact_context = true;
     draft.parallel_tools = true;
     draft.max_history_messages = 42;
     let original = draft.clone();
@@ -351,7 +350,6 @@ fn agent_runtime_visibility_switch_closes_and_rejects_tools_tab_without_clearing
     assert_eq!(saved.api_key_input, original.api_key_input);
     assert_eq!(saved.temperature, original.temperature);
     assert_eq!(saved.defaults.permission, original.defaults.permission);
-    assert_eq!(saved.compact_context, original.compact_context);
     assert_eq!(saved.parallel_tools, original.parallel_tools);
     assert_eq!(saved.max_history_messages, original.max_history_messages);
 }

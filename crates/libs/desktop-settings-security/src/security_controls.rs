@@ -3,7 +3,6 @@ use iced::Alignment;
 use iced::widget::column;
 
 pub(super) const CONTROL_WIDTH: f32 = 240.0;
-pub(super) const LIST_EDITOR_MAX_HEIGHT: f32 = 176.0;
 
 pub const SECURITY_TABS: &[SettingsTabDescriptor<SecuritySettingsTab>] = &[
     SettingsTabDescriptor::new(SecuritySettingsTab::Bash, "Bash", &["bash", "命令安全", "policy"]),
@@ -92,81 +91,23 @@ pub(super) fn list_editor<'a>(
     draft: &'a str,
     pending_remove_index: Option<usize>,
 ) -> Element<'a, Message> {
-    let locale = app.desktop_locale;
-    let draft_changed = move |value| {
-        Message::SecurityListDraftChanged(kind, value)
-    };
-    let add_message = Message::SecurityListAdd(kind);
-    let add_button = {
-        let button = button(text(security_text(locale, "添加")))
-            .padding([8, 14])
-            .height(38)
-            .style(primary_action_btn_style);
-        if draft.trim().is_empty() { button } else { button.on_press(add_message.clone()) }
-    };
+    use desktop_ui_controls::system_settings_common::tag_editor::TagEditor;
 
-    let mut item_rows = column![].spacing(6);
-    for (index, item) in items.iter().enumerate() {
-        let mut item_content = column![
-            row![
-                text(item).size(13).width(Length::Fill),
-                button(text(security_text(locale, "删除")).size(12))
-                    .on_press(Message::SecurityListRemoveRequested(kind, index))
-                    .padding([6, 10])
-                    .style(rounded_action_btn_style),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(6);
-        if pending_remove_index == Some(index) {
-            item_content = item_content.push(
-                row![
-                    text(security_text(locale, "确认删除该列表项？")).size(12).width(Length::Fill),
-                    button(text(security_text(locale, "取消")).size(12))
-                        .on_press(Message::SecurityListRemoveCanceled)
-                        .padding([6, 10])
-                        .style(rounded_action_btn_style),
-                    button(text(security_text(locale, "确认删除")).size(12))
-                        .on_press(Message::SecurityListRemoveConfirmed(kind, index))
-                        .padding([6, 10])
-                        .style(danger_action_btn_style),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-            );
-        }
-        item_rows = item_rows.push(container(item_content).padding([6, 8]).width(Length::Fill));
-    }
-
-    let item_list = container(
-        scrollable(container(item_rows).padding([0, 7]).width(Length::Fill))
-            .height(Length::Shrink)
-            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))),
-    )
-    .max_height(LIST_EDITOR_MAX_HEIGHT)
-    .width(Length::Fill);
-
+    let mut editor = TagEditor::new(desktop_i18n::I18n::new(app.desktop_locale), items, draft, placeholder);
+    editor.add = Some(Message::SecurityListAdd(kind));
+    editor.confirm_remove = pending_remove_index.map(|index| (
+        index,
+        Message::SecurityListRemoveCanceled,
+        Message::SecurityListRemoveConfirmed(kind, index),
+    ));
     column![
-        settings_hover_help_label(
-            app,
-            label,
-            settings_field_label(label),
-            description,
-        )
-        .wrap(),
-        row![
-            settings_text_input(placeholder, draft)
-                .on_input(draft_changed)
-                .on_submit(add_message)
-                .width(Length::Fill),
-            add_button,
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-        item_list,
+        settings_hover_help_label(app, label, settings_field_label(label), description).wrap(),
+        editor.view(
+            move |value| Message::SecurityListDraftChanged(kind, value),
+            move |index| Message::SecurityListRemoveRequested(kind, index),
+        ),
     ]
-    .spacing(10)
+    .spacing(8)
     .padding([14, 0])
     .width(Length::Fill)
     .into()

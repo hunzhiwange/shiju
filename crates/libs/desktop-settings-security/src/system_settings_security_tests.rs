@@ -266,8 +266,7 @@ fn list_editor_builds_bounded_scrolling_saved_items() {
         None,
     ));
 
-    assert!(SOURCE.contains("LIST_EDITOR_MAX_HEIGHT"));
-    assert!(SOURCE.contains("Scrollbar::new().width(4).scroller_width(4)"));
+    assert!(include_str!("security_controls.rs").contains("TagEditor::new"));
 }
 
 #[test]

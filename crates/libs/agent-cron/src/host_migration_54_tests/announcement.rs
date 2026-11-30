@@ -33,7 +33,7 @@ async fn wb_schedule_feedback_persist_job_result_delivery_failure_non_best_effor
     let started = Utc::now();
     let finished = started + ChronoDuration::milliseconds(10);
 
-    // 由于没有配置 Telegram，投递会失败，且 best_effort=false
+    // QQ 未配置且关闭了 best_effort，投递失败会使任务失败。
     let success = persist_job_result(&config, &job, true, "ok", started, finished).await;
     assert!(!success);
 
@@ -44,7 +44,7 @@ async fn wb_schedule_feedback_persist_job_result_delivery_failure_non_best_effor
     let runs = cron::list_runs(&config, &job.id, 10).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].status, "error");
-    assert!(runs[0].output.as_deref().unwrap().contains("telegram channel not configured"));
+    assert!(runs[0].output.as_deref().unwrap().contains("qq channel not configured"));
 }
 
 /// 测试投递失败在尽力模式下保持成功
@@ -87,7 +87,7 @@ async fn wb_schedule_feedback_persist_job_result_delivery_failure_best_effort_ke
     let runs = cron::list_runs(&config, &job.id, 10).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].status, "ok");
-    assert!(runs[0].output.as_deref().unwrap().contains("telegram channel not configured"));
+    assert!(runs[0].output.as_deref().unwrap().contains("qq channel not configured"));
 }
 
 /// 测试 deliver_if_configured 处理无配置和无效通道
@@ -121,11 +121,7 @@ async fn wb_schedule_feedback_rejects_each_unconfigured_known_channel() {
     let tmp = TempDir::new().unwrap();
     let config = test_config(&tmp).await;
     let cases = [
-        ("TELEGRAM", "telegram channel not configured"),
-        ("discord", "discord channel not configured"),
-        ("qq", "slack channel not configured"),
-        ("mattermost", "mattermost channel not configured"),
-        ("qq", "qq channel not configured"),
+        ("QQ", "qq channel not configured"),
         ("email", "email channel not configured"),
     ];
 
@@ -159,5 +155,3 @@ async fn wb_schedule_feedback_unavailable_credentials_rejected() {
     let err = deliver_announcement(&config, "qq", "target", "report").await.unwrap_err();
     assert!(err.to_string().contains("credentials unavailable"));
 }
-
-// A local HTTP connection blocks the real shell command until the test releases it.

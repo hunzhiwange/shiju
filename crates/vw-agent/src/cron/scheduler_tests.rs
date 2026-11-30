@@ -61,7 +61,7 @@ async fn execute_job_now_preserves_security_rejection() {
 async fn unavailable_channel_credentials_prevent_announcement_delivery() {
     let mut config = Config::default();
     config.channels_config.unavailable_channels.insert("qq:default".into());
-    let error = super::deliver_announcement(&config, "Telegram", "fixture", "message")
+    let error = super::deliver_announcement(&config, "QQ", "fixture", "message")
         .await
         .expect_err("blocked channel must not be instantiated");
     assert!(error.to_string().contains("credentials unavailable"));

@@ -104,6 +104,53 @@ async fn cli_workbench_acp_lists_sessions_for_registered_project() {
 }
 
 #[tokio::test]
+async fn cli_workbench_catalog_recovers_legacy_submodule_checkout() {
+    let _guard = crate::test_support::global_async_env_lock().lock().await;
+    let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
+        "https://example.test/v1",
+        None,
+    )
+    .await;
+    let tenant = TenantScope::new("workbench-fixture", "legacy-submodule").unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let legacy_worktree = root.join(".git/modules/packages");
+    let checkout = root.join("packages/app-web");
+    let unrelated = root.join("unrelated");
+    std::fs::create_dir_all(&checkout).unwrap();
+    git2::Repository::init(&unrelated).unwrap();
+    git2::Repository::init_opts(
+        legacy_worktree.join("app-web"),
+        git2::RepositoryInitOptions::new()
+            .no_dotgit_dir(true)
+            .mkpath(true)
+            .workdir_path(&checkout),
+    )
+    .unwrap();
+
+    let project = agent_project::Info {
+        id: "legacy-submodule".into(),
+        worktree: legacy_worktree.to_str().unwrap().into(),
+        vcs: Some(agent_project::Vcs::Git),
+        name: None,
+        icon: None,
+        commands: None,
+        time: agent_project::TimeInfo { created: 0, updated: 0, initialized: None },
+        sandboxes: vec![unrelated.to_str().unwrap().into(), checkout.to_str().unwrap().into()],
+    };
+    agent_project::runtime_store().unwrap().create(&tenant, &project).unwrap();
+
+    let directory = gateway_project::encode_path_segment(checkout.to_str().unwrap());
+    let path = format!("/v1/cli-workbench/projects?directory={directory}");
+    let (status, body) = request(&tenant, "GET", &path, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["preferred_project"], json!(project.id.as_str()));
+    let entry = body["projects"].as_array().unwrap().iter()
+        .find(|entry| entry["id"] == project.id.as_str()).unwrap();
+    assert_eq!(entry["directory"], json!(checkout.to_str().unwrap()));
+}
+
+#[tokio::test]
 async fn cli_workbench_catalog_returns_the_full_gateway_project_list() {
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(

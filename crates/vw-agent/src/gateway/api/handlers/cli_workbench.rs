@@ -216,6 +216,17 @@ async fn projects(
     Query(query): Query<ProjectsQuery>,
 ) -> Result<Json<CliWorkbenchProjects>, WorkbenchError> {
     let records = gateway_project::list_project_catalog(&tenant).await.map_err(|_| unavailable())?;
+    let records = tokio::task::spawn_blocking(move || {
+        let mut records = records;
+        for record in &mut records {
+            if let Some(worktree) = legacy_submodule_checkout(record) {
+                record.worktree = worktree;
+            }
+        }
+        records
+    })
+    .await
+    .map_err(|_| unavailable())?;
     let mut preferred_project = query.directory.as_deref()
         .and_then(|directory| registered_project_at(&records, FsPath::new(directory)));
     if let Some(directory) =
@@ -248,6 +259,30 @@ fn registered_project_at(records: &[agent_project::Info], directory: &FsPath) ->
         .find(|record| record.worktree == directory)
         .or_else(|| records.iter().find(|record| gateway_project::project_owns_directory(record, directory)))
         .map(|record| record.id.as_str().to_owned())
+}
+
+fn legacy_submodule_checkout(project: &agent_project::Info) -> Option<String> {
+    let recorded = FsPath::new(&project.worktree);
+    if project.vcs != Some(agent_project::Vcs::Git)
+        || !recorded.components().any(|part| part.as_os_str() == ".git")
+    {
+        return None;
+    }
+    let recorded = recorded.canonicalize().ok()?;
+    // Older Git discovery stored the parent of the common Git directory as the worktree.
+    let mut checkouts = project.sandboxes.iter().filter_map(|sandbox| {
+        let checkout = FsPath::new(sandbox).canonicalize().ok()?;
+        let repository = git_discovery::git_repository::discover(&checkout)?;
+        (repository.workdir == checkout
+            && repository.common_root == checkout
+            && repository.common_dir.parent() == Some(recorded.as_path()))
+            .then_some(checkout)
+    });
+    let checkout = checkouts.next()?;
+    if checkouts.any(|other| other != checkout) {
+        return None;
+    }
+    checkout.into_os_string().into_string().ok()
 }
 
 async fn resolve_project(
@@ -396,10 +431,20 @@ async fn start(
         }
     }
     let project = gateway_project::load_project(&scope).await.map_err(|_| not_found())?;
+    let (project, recovered_checkout) = tokio::task::spawn_blocking(move || {
+        let recovered_checkout = legacy_submodule_checkout(&project);
+        (project, recovered_checkout)
+    })
+    .await
+    .map_err(|_| unavailable())?;
     let directory = match request.directory {
         Some(path) if !FsPath::new(&path).is_absolute() => return Err(not_found()),
+        Some(path) if path == project.worktree => recovered_checkout.unwrap_or(path),
         Some(path) => path,
-        None => gateway_project::project_context_directory(&project).map_err(|_| unavailable())?,
+        None => match recovered_checkout {
+            Some(path) => path,
+            None => gateway_project::project_context_directory(&project).map_err(|_| unavailable())?,
+        },
     };
     let canonical = tokio::fs::canonicalize(directory).await.map_err(|_| unavailable())?;
     let mut registered = false;

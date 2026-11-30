@@ -18,6 +18,7 @@ pub struct State {
     pub system_settings_tab: SystemTab,
     pub system_settings_help_tab: Option<SystemTab>,
     pub active_menu: Option<MenuType>,
+    pub tab_context_menu: Option<(String, iced::Point)>,
     pub show_about_modal: bool,
     pub auto_max_mode: bool,
     pub show_diff: bool,
@@ -33,6 +34,7 @@ impl Default for State {
             system_settings_tab: SystemTab::General,
             system_settings_help_tab: None,
             active_menu: None,
+            tab_context_menu: None,
             show_about_modal: false,
             auto_max_mode: false,
             show_diff: true,
@@ -117,6 +119,7 @@ pub fn update(
         }
         Message::ProjectFileSaveAll => return Some(Effect::SaveAllFiles),
         Message::ToggleSystemSettings => {
+            state.tab_context_menu = None;
             state.show_system_settings = !state.show_system_settings;
             state.system_settings_help_tab = None;
             return Some(Effect::SystemSettingsVisibilityChanged(state.show_system_settings));
@@ -124,7 +127,7 @@ pub fn update(
         Message::OpenSystemSettingsTab(tab) => {
             state.show_system_settings = true;
             state.system_settings_help_tab = None;
-            state.active_menu = None;
+            state.close_menu();
             app.popovers.model = false;
             app.popovers.mode = false;
             app.popovers.file = false;
@@ -135,7 +138,7 @@ pub fn update(
         Message::OpenSystemSettingsModelDetail(provider, model) => {
             state.show_system_settings = true;
             state.system_settings_help_tab = None;
-            state.active_menu = None;
+            state.close_menu();
             app.popovers.model = false;
             app.popovers.mode = false;
             app.popovers.file = false;
@@ -170,7 +173,8 @@ pub fn update(
             return Some(Effect::SavePreference("auto_max_mode", value.into()));
         }
         Message::ToggleMenu(menu) => {
-            state.active_menu = menu.filter(|menu| Some(*menu) != state.active_menu)
+            state.tab_context_menu = None;
+            state.active_menu = menu.filter(|menu| Some(*menu) != state.active_menu);
         }
         Message::GatewayServicesTabSelected(tab) => {
             state.top_bar_gateway_tab = tab;
@@ -194,6 +198,7 @@ pub fn update(
 impl State {
     pub fn close_menu(&mut self) {
         self.active_menu = None;
+        self.tab_context_menu = None;
     }
     pub fn focus_chat(&mut self) {
         self.show_system_settings = false;

@@ -145,6 +145,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::GoHome
         | ViewMessage::TabSelected(_)
         | ViewMessage::TabClosed(_)
+        | ViewMessage::CloseTabs(..)
+        | ViewMessage::TabContextMenu(_)
         | ViewMessage::TabHovered(_)
         | ViewMessage::HomeAppsBarScrollChanged(_)
         | ViewMessage::HomeAppsBarPrev

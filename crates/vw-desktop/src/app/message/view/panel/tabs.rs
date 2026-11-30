@@ -11,17 +11,20 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::HomeAppsBarNext => domain::Message::HomeAppsBarNext,
         ViewMessage::TabSelected(id) => domain::Message::TabSelected(id),
         ViewMessage::TabClosed(id) => domain::Message::TabClosed(id),
+        ViewMessage::CloseTabs(id, scope) => domain::Message::CloseTabs(id, scope),
+        ViewMessage::TabContextMenu(menu) => domain::Message::TabContextMenu(menu),
         ViewMessage::TabHovered(id) => domain::Message::TabHovered(id),
         _ => return Task::none(),
     };
-    let selects_tab = match &local {
-        domain::Message::TabSelected(_) => true,
-        domain::Message::TabClosed(id) => app.navigation_tabs.active_tab_id.as_ref() == Some(id),
-        _ => false,
-    };
-    let was_task_board = app.navigation_tabs.screen == Screen::TaskBoard;
-    let closes_task_board =
+    let closing_tabs =
+        matches!(&local, domain::Message::TabClosed(_) | domain::Message::CloseTabs(..));
+    let closes_task_board_directly =
         matches!(&local, domain::Message::TabClosed(id) if id == task_board::TAB_ID);
+    let closes_tabs_in_bulk = matches!(&local, domain::Message::CloseTabs(..));
+    let had_task_board_tab = closes_tabs_in_bulk
+        && app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == task_board::TAB_ID);
+    let selects_tab = matches!(&local, domain::Message::TabSelected(_));
+    let was_task_board = app.navigation_tabs.screen == Screen::TaskBoard;
     let previous_screen = app.navigation_tabs.screen;
     let previous_tab = app.navigation_tabs.active_tab_id.clone();
     let update = domain::update(
@@ -30,6 +33,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         &mut app.navigation_panels,
         local,
     );
+    let selects_tab =
+        selects_tab || (closing_tabs && app.navigation_tabs.active_tab_id != previous_tab);
+    let closes_task_board = closes_task_board_directly
+        || (had_task_board_tab
+            && !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == task_board::TAB_ID));
     if app.navigation_tabs.screen != previous_screen || app.navigation_tabs.active_tab_id != previous_tab {
         app.session_state.session_view_cache.navigation_generation += 1;
     }

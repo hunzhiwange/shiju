@@ -474,6 +474,8 @@ pub enum ViewMessage {
     /// # 参数
     /// - 标签页标识
     TabClosed(String),
+    CloseTabs(String, desktop_navigation::panel::tabs::TabCloseScope),
+    TabContextMenu(Option<(String, iced::Point)>),
     /// 菜单项悬停
     ///
     /// # 参数
@@ -702,13 +704,19 @@ pub enum ViewMessage {
 /// // task 可能包含需要在事件循环中执行的命令
 /// ```
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
+    if matches!(&message, ViewMessage::WindowResized(id, _, _) | ViewMessage::WindowUnfocused(id)
+        if app.main_window_id == Some(*id))
+    {
+        app.navigation_panels.tab_context_menu = None;
+    }
     if matches!(&message,
         ViewMessage::WorkspaceModeSelected(_) | ViewMessage::WorkProjectHome
         | ViewMessage::ToggleSystemSettings | ViewMessage::TaskPetOpenSettings
         | ViewMessage::OpenAcpSettings | ViewMessage::OpenAgentManagement(_) | ViewMessage::OpenCron | ViewMessage::OpenProjects | ViewMessage::OpenSystemSettingsTab(_)
         | ViewMessage::OpenSystemSettingsTarget(_)
         | ViewMessage::OpenSystemSettingsModelDetail(_, _)
-        | ViewMessage::GoHome | ViewMessage::TabSelected(_) | ViewMessage::TabClosed(_)) {
+        | ViewMessage::GoHome | ViewMessage::TabSelected(_) | ViewMessage::TabClosed(_)
+        | ViewMessage::CloseTabs(..)) {
         app.usage_center.close();
         app.apps_catalog.external_sessions.cancel_reader();
         app.navigation_tabs.home_recent_project_menu = None;
@@ -768,6 +776,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             | ViewMessage::GoHome
             | ViewMessage::TabSelected(_)
             | ViewMessage::TabClosed(_)
+            | ViewMessage::CloseTabs(..)
             | ViewMessage::WindowResized(_, _, _)
             | ViewMessage::WindowMoved(_, _, _)
             | ViewMessage::WindowFocused(_)
@@ -1239,6 +1248,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::OpenTerminalPressed
         | ViewMessage::TabSelected(_)
         | ViewMessage::TabClosed(_)
+        | ViewMessage::CloseTabs(..)
+        | ViewMessage::TabContextMenu(_)
         | ViewMessage::MenuHovered(_)
         | ViewMessage::TabHovered(_)
         | ViewMessage::OpenApps

@@ -28,7 +28,10 @@
 //! ```
 
 use desktop_assets::assets::{self, Icon};
+use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
+use desktop_ui_controls::overlays::PointBelowOverlay;
 
+use crate::panel::tabs::{TabCloseScope, is_closable_main_tab};
 use super::top_bar::types::AppTab;
 use crate::ui_types::Screen;
 use super::top_bar::Message;
@@ -43,6 +46,7 @@ pub struct State<'a> {
     pub screen: Screen,
     pub desktop_locale: config_ui::DesktopLocale,
     pub overflow_open: bool,
+    pub context_menu: Option<&'a (String, Point)>,
 }
 
 use iced::widget::canvas::{Frame, Geometry, Path, Program, Stroke};
@@ -183,12 +187,34 @@ fn tab_label_style(theme: &Theme, active: bool, hovered: bool) -> iced::widget::
 /// ```
 pub fn view(app: &State<'_>) -> Element<'static, Message> {
     let hide_border_for_project = matches!(app.screen, Screen::Project);
-    container(Element::new(strip::TabStrip::new(app)))
+    let bar = container(Element::new(strip::TabStrip::new(app)))
         .width(Length::Fill)
         .height(Length::Fixed(TAB_BAR_HEIGHT))
         .padding(iced::Padding { top: 4.0, right: 4.0, bottom: 0.0, left: 4.0 })
-        .style(move |theme: &Theme| tab_bar_style(theme, hide_border_for_project))
-        .into()
+        .style(move |theme: &Theme| tab_bar_style(theme, hide_border_for_project));
+    if let Some((id, position)) = app.context_menu
+        && is_closable_main_tab(id)
+        && app.open_tabs.iter().any(|tab| tab.id == *id)
+    {
+        let menu = preview_tab_menu(
+            desktop_i18n::I18n::new(app.desktop_locale),
+            [
+                Message::TabClosed(id.clone()),
+                Message::CloseTabs(id.clone(), TabCloseScope::Left),
+                Message::CloseTabs(id.clone(), TabCloseScope::Right),
+                Message::CloseTabs(id.clone(), TabCloseScope::All),
+            ],
+        );
+        PointBelowOverlay::new(bar, menu)
+            .show(true)
+            .global_anchor(*position)
+            .on_close(Message::TabContextMenu(None))
+            .close_on_target_click(true)
+            .capture_keyboard()
+            .into()
+    } else {
+        bar.into()
+    }
 }
 
 /// 关闭按钮角标三角形绘制器

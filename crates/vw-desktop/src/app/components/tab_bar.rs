@@ -10,6 +10,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
         screen: app.navigation_tabs.screen,
         desktop_locale: app.general_settings.desktop_locale,
         overflow_open: app.navigation_panels.active_menu == Some(MenuType::TabOverflow),
+        context_menu: app.navigation_panels.tab_context_menu.as_ref(),
     })
     .map(super::top_bar::mapping::map_message)
 }

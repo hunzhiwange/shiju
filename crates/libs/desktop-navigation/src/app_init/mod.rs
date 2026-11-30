@@ -70,6 +70,7 @@ pub fn panels(cfg: &serde_json::Value) -> crate::panel::settings::State {
         system_settings_tab: desktop_ui_controls::settings_navigation::SystemTab::General,
         system_settings_help_tab: None,
         active_menu: None,
+        tab_context_menu: None,
         show_about_modal: false,
         auto_max_mode: cfg
             .get("auto_max_mode")

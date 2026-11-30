@@ -5,8 +5,20 @@ use desktop_editor::preview::PreviewTab;
 use iced::widget::Id;
 use iced::{Point, Task};
 use std::collections::HashMap;
+use std::ops::Range;
 
 pub const EDITOR_TAB_ID: &str = "editor";
+
+#[derive(Debug, Clone, Copy)]
+pub enum TabCloseScope {
+    Left,
+    Right,
+    All,
+}
+
+pub(crate) fn is_closable_main_tab(id: &str) -> bool {
+    id != "home" && !id.starts_with("find:")
+}
 
 #[derive(Clone)]
 pub enum Message {
@@ -16,6 +28,8 @@ pub enum Message {
     HomeAppsBarNext,
     TabSelected(String),
     TabClosed(String),
+    CloseTabs(String, TabCloseScope),
+    TabContextMenu(Option<(String, Point)>),
     TabHovered(Option<String>),
 }
 pub struct State {
@@ -60,7 +74,9 @@ pub fn update(
         Message::TabSelected(id) => {
             Some(Effect::TabSelected { id: id.clone(), previous_project_path })
         }
-        Message::TabClosed(_) => Some(Effect::TabClosed { previous_project_path }),
+        Message::TabClosed(_) | Message::CloseTabs(..) => {
+            Some(Effect::TabClosed { previous_project_path })
+        }
         _ => None,
     };
     let task = match message {
@@ -95,21 +111,41 @@ pub fn update(
             )
         }
         Message::TabSelected(id) => {
+            panels.tab_context_menu = None;
             *code_projects_menu_open = false;
             app.select_tab(id);
             Task::none()
         }
         Message::TabClosed(id) => {
+            panels.tab_context_menu = None;
             if let Some(index) = app.open_tabs.iter().position(|tab| tab.id == id) {
-                app.open_tabs.remove(index);
-                if app.active_tab_id.as_ref() == Some(&id) {
-                    if let Some(last_tab) = app.open_tabs.last() {
-                        app.select_tab(last_tab.id.clone());
-                    } else {
-                        app.active_tab_id = None;
-                        app.screen = Screen::Home;
-                    }
+                app.close_tabs(index..index + 1, false);
+            }
+            Task::none()
+        }
+        Message::CloseTabs(id, scope) => {
+            panels.tab_context_menu = None;
+            if is_closable_main_tab(&id)
+                && let Some(target) = app.open_tabs.iter().position(|tab| tab.id == id)
+            {
+                let end = app.open_tabs.len();
+                let range = match scope {
+                    TabCloseScope::Left => 0..target,
+                    TabCloseScope::Right => target + 1..end,
+                    TabCloseScope::All => 0..end,
+                };
+                app.close_tabs(range, true);
+            }
+            Task::none()
+        }
+        Message::TabContextMenu(menu) => {
+            if let Some((id, position)) = menu {
+                if is_closable_main_tab(&id) && app.open_tabs.iter().any(|tab| tab.id == id) {
+                    panels.close_menu();
+                    panels.tab_context_menu = Some((id, position));
                 }
+            } else {
+                panels.tab_context_menu = None;
             }
             Task::none()
         }
@@ -122,6 +158,32 @@ pub fn update(
 }
 
 impl State {
+    fn close_tabs(&mut self, range: Range<usize>, main_only: bool) {
+        let mut index = 0;
+        let mut closed_active = false;
+        self.open_tabs.retain(|tab| {
+            let close = range.contains(&index) && (!main_only || is_closable_main_tab(&tab.id));
+            index += 1;
+            if close {
+                closed_active |= self.active_tab_id.as_ref() == Some(&tab.id);
+                if self.hovered_tab_id.as_ref() == Some(&tab.id) {
+                    self.hovered_tab_id = None;
+                }
+            }
+            !close
+        });
+        if closed_active {
+            if let Some(last_tab) =
+                self.open_tabs.iter().rfind(|tab| !main_only || !tab.id.starts_with("find:"))
+            {
+                self.select_tab(last_tab.id.clone());
+            } else {
+                self.active_tab_id = None;
+                self.screen = Screen::Home;
+            }
+        }
+    }
+
     fn select_tab(&mut self, id: String) {
         if let Some(tab) = self.open_tabs.iter().find(|tab| tab.id == id) {
             let screen = tab.screen;

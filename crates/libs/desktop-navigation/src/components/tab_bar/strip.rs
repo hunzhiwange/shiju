@@ -1,12 +1,13 @@
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::overlays::BelowOverlay;
+use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::widget::{Row, Space, button, column, container, row, scrollable, svg};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, window};
 
 use super::super::top_bar::{Menu, widgets};
-use super::{Message, State, add_button_style, tab_btn};
+use super::{Message, State, add_button_style, is_closable_main_tab, tab_btn};
 
 const TAB_SPACING: f32 = 3.0;
 const ADD_WIDTH: f32 = 22.0;
@@ -109,7 +110,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 .layout(&mut state, renderer, &measurement_limits)
                 .size()
                 .width;
-            buttons.push(button);
+            buttons.push(with_context_menu(&tab.id, button));
             width
         });
         self.visible_tabs = visible_tab_count(widths, available.width, self.show_add);
@@ -333,5 +334,19 @@ fn overflow_item(tab: &Tab) -> Element<'static, Message> {
             false,
         ));
     }
-    item.into()
+    with_context_menu(&tab.id, item.into())
+}
+
+fn with_context_menu(id: &str, content: Element<'static, Message>) -> Element<'static, Message> {
+    if is_closable_main_tab(id) {
+        let id = id.to_owned();
+        RightClickArea::new(
+            content,
+            Box::new(move |position| Message::TabContextMenu(Some((id.clone(), position)))),
+        )
+        .use_global_position()
+        .into()
+    } else {
+        content
+    }
 }

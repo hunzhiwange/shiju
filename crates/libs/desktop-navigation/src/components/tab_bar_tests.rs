@@ -24,6 +24,7 @@ fn test_app() -> State<'static> {
         screen: Screen::Home,
         desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
         overflow_open: false,
+        context_menu: None,
     }
 }
 
@@ -152,6 +153,56 @@ async fn overflow_opens_at_the_end_and_selects_or_closes_hidden_tabs() {
     let messages = click(open, &mut renderer, Point::new(149.0, 80.0));
     assert!(matches!(messages.as_slice(), [Message::MenuAction(action)]
         if matches!(action.as_ref(), Message::TabClosed(id) if id == "project-b")));
+
+    let mut ui = UserInterface::build(view(&open), bounds, Cache::new(), &mut renderer);
+    let mut messages = Vec::new();
+    let point = Point::new(50.0, 80.0);
+    ui.update(
+        &[Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))],
+        mouse::Cursor::Available(point),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert!(matches!(messages.as_slice(), [Message::TabContextMenu(Some((id, position)))]
+        if id == "project-b" && *position == point));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn right_click_targets_an_inactive_tab_and_menu_captures_outside_click() {
+    let mut renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+        .await
+        .unwrap();
+    let tabs = [tab("home", "Home", Screen::Home), tab("project", "Project", Screen::Project)];
+    let app = State { open_tabs: &tabs, ..test_app() };
+    let bounds = Size::new(640.0, 400.0);
+    let row = row_bounds(&app, &renderer, bounds.width);
+    let position = row[1].center();
+    let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
+    let mut messages = Vec::new();
+    ui.update(
+        &[Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))],
+        mouse::Cursor::Available(position),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert!(matches!(messages.as_slice(), [Message::TabContextMenu(Some((id, point)))]
+        if id == "project" && *point == position));
+
+    let menu = ("project".to_owned(), position);
+    let open = State { context_menu: Some(&menu), ..app };
+    let mut ui = UserInterface::build(view(&open), bounds, Cache::new(), &mut renderer);
+    messages.clear();
+    let (_, statuses) = ui.update(
+        &[Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))],
+        mouse::Cursor::Available(row[0].center()),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert_eq!(statuses, [iced::event::Status::Captured]);
+    assert!(matches!(messages.as_slice(), [Message::TabContextMenu(None)]));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -169,6 +169,31 @@ fn tab_closed_missing_id_preserves_tab_selection() {
 }
 
 #[test]
+fn bulk_close_uses_main_tab_order_and_preserves_home_and_find_tabs() {
+    for (scope, remaining, active) in [
+        (domain::TabCloseScope::Left, &["home", "target", "right", "find:internal"][..], "right"),
+        (domain::TabCloseScope::Right, &["home", "left", "target", "find:internal"][..], "target"),
+        (domain::TabCloseScope::All, &["home", "find:internal"][..], "home"),
+    ] {
+        let mut app = test_app();
+        app.open_tabs.extend([
+            tab("left", Screen::Apps, None),
+            tab("target", Screen::Project, Some("/target")),
+            tab("right", Screen::Project, Some("/right")),
+            tab("find:internal", Screen::Project, Some("/right")),
+        ]);
+        app.active_tab_id = Some("right".into());
+        app.project_path = Some("/right".into());
+        app.screen = Screen::Project;
+
+        let _ = update(&mut app, domain::Message::CloseTabs("target".into(), scope));
+
+        assert_eq!(app.open_tabs.iter().map(|tab| tab.id.as_str()).collect::<Vec<_>>(), remaining);
+        assert_eq!(app.active_tab_id.as_deref(), Some(active));
+    }
+}
+
+#[test]
 fn tab_closed_active_project_falls_back_home_and_archives_preview() {
     let mut app = test_app();
     app.open_tabs.push(tab("project-a", Screen::Project, Some("/project-a")));

@@ -107,15 +107,6 @@ pub struct WebSearchSettingsDto {
     pub provider: String,
 }
 
-/// 外部渠道设置。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ChannelsSettingsDto {
-    #[serde(default)]
-    pub telegram_enabled: bool,
-    #[serde(default)]
-    pub discord_enabled: bool,
-}
-
 /// 浏览器工具设置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrowserSettingsDto {
@@ -150,7 +141,6 @@ pub struct SettingsDto {
     /// Web 搜索设置。
     pub web_search: WebSearchSettingsDto,
     /// 外部渠道设置。
-    pub channels: ChannelsSettingsDto,
     /// 浏览器设置。
     pub browser: BrowserSettingsDto,
     /// 委派代理列表。
@@ -211,15 +201,6 @@ pub struct WebSearchSettingsPatchDto {
     pub provider: Option<String>,
 }
 
-/// 渠道设置补丁。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ChannelsSettingsPatchDto {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub telegram_enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub discord_enabled: Option<bool>,
-}
-
 /// 浏览器设置补丁。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct BrowserSettingsPatchDto {
@@ -242,8 +223,6 @@ pub struct SettingsPatchDto {
     pub memory: Option<MemorySettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_search: Option<WebSearchSettingsPatchDto>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub channels: Option<ChannelsSettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<BrowserSettingsPatchDto>,
 }

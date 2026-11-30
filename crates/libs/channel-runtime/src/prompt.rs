@@ -60,7 +60,7 @@ pub fn build_entrypoint_protocol_messages(instructions: &[session_engine::instru
 /// # 参数
 ///
 /// * `base_prompt` - 基础系统提示内容
-/// * `channel_name` - 通道名称（如 "cli"、"telegram"、"discord" 等）
+/// * `channel_name` - 通道名称（如 "cli"、"feishu"、"qq" 等）
 /// * `reply_target` - 回复目标标识符（通常是用户或会话 ID）
 /// * `expose_internal_tool_details` - 是否暴露内部工具执行细节
 ///
@@ -77,7 +77,7 @@ pub fn build_entrypoint_protocol_messages(instructions: &[session_engine::instru
 /// ```ignore
 /// let prompt = build_channel_system_prompt(
 ///     "You are a helpful assistant.",
-///     "telegram",
+///     "feishu",
 ///     "user_123",
 ///     false,
 /// );

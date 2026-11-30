@@ -23,8 +23,8 @@ use agent_config::runtime::Config;
 #[cfg(not(target_arch = "wasm32"))]
 use agent_config::runtime_schema::EmailConfig;
 use agent_config::runtime_schema::{
-    DingTalkConfig, DiscordConfig, IMessageConfig, QQConfig, QQReceiveMode, SignalConfig,
-    SlackConfig, StreamMode, TelegramConfig, WebhookConfig, WhatsAppConfig,
+    DingTalkConfig, QQConfig, QQReceiveMode,
+    WebhookConfig,
 };
 
 /// 验证注册表包含足够的集成条目
@@ -120,93 +120,6 @@ fn no_empty_names_or_descriptions() {
     }
 }
 
-/// 验证 Telegram 在配置后状态变为 Active
-///
-/// 此测试验证当配置中包含有效的 Telegram 配置时，
-/// Telegram 集成的状态应从 Available 转换为 Active。
-///
-/// # 测试配置
-///
-/// 使用包含以下字段的 `TelegramConfig`：
-/// - `bot_token`: "123:ABC"（测试令牌）
-/// - `allowed_users`: ["user"]
-/// - 其他字段使用默认或非空值
-///
-/// # 预期结果
-///
-/// - 状态应为 `IntegrationStatus::Active`
-#[test]
-fn telegram_active_when_configured() {
-    let mut config = Config::default();
-    config.channels_config.telegram = Some(TelegramConfig {
-        bot_token: "123:ABC".into(),
-        allowed_users: vec!["user".into()],
-        stream_mode: StreamMode::default(),
-        draft_update_interval_ms: 1000,
-        interrupt_on_new_message: false,
-        mention_only: false,
-        group_reply: None,
-        base_url: None,
-    });
-    let entries = all_integrations();
-    let tg = entries.iter().find(|e| e.name == "Telegram").unwrap();
-    assert!(matches!((tg.status_fn)(&config), IntegrationStatus::Active));
-}
-
-/// 验证 Telegram 在未配置时状态为 Available
-///
-/// 此测试验证当配置中没有 Telegram 配置时，
-/// Telegram 集成应保持 Available 状态（可配置但未激活）。
-///
-/// # 预期结果
-///
-/// - 状态应为 `IntegrationStatus::Available`
-#[test]
-fn telegram_available_when_not_configured() {
-    let config = Config::default();
-    let entries = all_integrations();
-    let tg = entries.iter().find(|e| e.name == "Telegram").unwrap();
-    assert!(matches!((tg.status_fn)(&config), IntegrationStatus::Available));
-}
-
-/// 验证 iMessage 在配置后状态变为 Active
-///
-/// 此测试验证当配置中包含有效的 iMessage 配置时，
-/// iMessage 集成的状态应从 Available 转换为 Active。
-///
-/// # 测试配置
-///
-/// 使用包含以下字段的 `IMessageConfig`：
-/// - `allowed_contacts`: ["*"]（允许所有联系人）
-///
-/// # 预期结果
-///
-/// - 状态应为 `IntegrationStatus::Active`
-#[test]
-fn imessage_active_when_configured() {
-    let mut config = Config::default();
-    config.channels_config.imessage = Some(IMessageConfig { allowed_contacts: vec!["*".into()] });
-    let entries = all_integrations();
-    let im = entries.iter().find(|e| e.name == "iMessage").unwrap();
-    assert!(matches!((im.status_fn)(&config), IntegrationStatus::Active));
-}
-
-/// 验证 iMessage 在未配置时状态为 Available
-///
-/// 此测试验证当配置中没有 iMessage 配置时，
-/// iMessage 集成应保持 Available 状态。
-///
-/// # 预期结果
-///
-/// - 状态应为 `IntegrationStatus::Available`
-#[test]
-fn imessage_available_when_not_configured() {
-    let config = Config::default();
-    let entries = all_integrations();
-    let im = entries.iter().find(|e| e.name == "iMessage").unwrap();
-    assert!(matches!((im.status_fn)(&config), IntegrationStatus::Available));
-}
-
 /// 验证"即将推出"集成保持 ComingSoon 状态
 ///
 /// 此测试确保标记为"即将推出"的集成无论配置如何
@@ -214,7 +127,6 @@ fn imessage_available_when_not_configured() {
 ///
 /// # 测试的集成
 ///
-/// - Nostr
 /// - Spotify
 /// - Home Assistant
 ///
@@ -225,7 +137,7 @@ fn imessage_available_when_not_configured() {
 fn coming_soon_integrations_stay_coming_soon() {
     let config = Config::default();
     let entries = all_integrations();
-    for name in ["Nostr", "Spotify", "Home Assistant"] {
+    for name in ["Spotify", "Home Assistant"] {
         let entry = entries.iter().find(|e| e.name == name).unwrap();
         assert!(
             matches!((entry.status_fn)(&config), IntegrationStatus::ComingSoon),
@@ -273,22 +185,6 @@ fn lm_studio_active_for_lmstudio_default_provider_aliases() {
 
     config.default_provider = Some("lm-studio".to_string());
     assert!(matches!((lm_studio.status_fn)(&config), IntegrationStatus::Active));
-}
-
-/// 验证 WhatsApp 在未配置时状态为 Available
-///
-/// 此测试确保 WhatsApp 集成在默认配置下
-/// 返回 Available 状态，表示功能可用但未配置激活。
-///
-/// # 预期结果
-///
-/// - 状态应为 `IntegrationStatus::Available`
-#[test]
-fn whatsapp_available_when_not_configured() {
-    let config = Config::default();
-    let entries = all_integrations();
-    let wa = entries.iter().find(|e| e.name == "WhatsApp").unwrap();
-    assert!(matches!((wa.status_fn)(&config), IntegrationStatus::Available));
 }
 
 /// 验证 Email 在未配置时状态为 Available
@@ -456,40 +352,7 @@ fn configured_chat_channels_become_active() {
     let entries = all_integrations();
     let mut config = Config::default();
 
-    config.channels_config.discord = Some(DiscordConfig {
-        bot_token: "discord-token".into(),
-        guild_id: None,
-        allowed_users: vec![],
-        listen_to_bots: false,
-        mention_only: false,
-        group_reply: None,
-    });
-    config.channels_config.slack = Some(SlackConfig {
-        bot_token: "slack-token".into(),
-        app_token: None,
-        channel_id: None,
-        allowed_users: vec![],
-        group_reply: None,
-    });
     config.channels_config.webhook = Some(WebhookConfig { port: 8787, secret: None });
-    config.channels_config.whatsapp = Some(WhatsAppConfig {
-        access_token: Some("whatsapp-token".into()),
-        phone_number_id: Some("phone-id".into()),
-        verify_token: Some("verify".into()),
-        app_secret: None,
-        session_path: None,
-        pair_phone: None,
-        pair_code: None,
-        allowed_numbers: vec![],
-    });
-    config.channels_config.signal = Some(SignalConfig {
-        http_url: "http://127.0.0.1:8080".into(),
-        account: "+15555550100".into(),
-        group_id: None,
-        allowed_from: vec![],
-        ignore_attachments: false,
-        ignore_stories: false,
-    });
     config.channels_config.dingtalk = Some(DingTalkConfig {
         client_id: "ding-id".into(),
         client_secret: "ding-secret".into(),
@@ -502,7 +365,7 @@ fn configured_chat_channels_become_active() {
         receive_mode: QQReceiveMode::Webhook,
     });
 
-    for name in ["Discord", "Slack", "Webhooks", "WhatsApp", "Signal", "DingTalk", "QQ Official"] {
+    for name in ["Webhooks", "DingTalk", "QQ Official"] {
         assert_eq!((entry(&entries, name).status_fn)(&config), IntegrationStatus::Active, "{name}");
     }
 }

@@ -10,48 +10,12 @@ fn enabled_channels(settings: &ChannelsSettingsState) -> Vec<&'static str> {
     if settings.cli {
         channels.push("CLI");
     }
-    if settings.telegram.is_some() {
-        channels.push("Telegram");
-    }
-    if settings.discord.is_some() {
-        channels.push("Discord");
-    }
-    if settings.slack.is_some() {
-        channels.push("Slack");
-    }
-    if settings.mattermost.is_some() {
-        channels.push("Mattermost");
-    }
     if settings.webhook.is_some() {
         channels.push("Webhook");
-    }
-    if settings.imessage.is_some() {
-        channels.push("iMessage");
-    }
-    if settings.signal.is_some() {
-        channels.push("Signal");
-    }
-    if settings.whatsapp.is_some() {
-        channels.push("WhatsApp");
-    }
-    if settings.linq.is_some() {
-        channels.push("Linq");
-    }
-    if settings.wati.is_some() {
-        channels.push("WATI");
-    }
-    if settings.nextcloud_talk.is_some() {
-        channels.push("Nextcloud Talk");
     }
     #[cfg(not(target_arch = "wasm32"))]
     if settings.email.is_some() {
         channels.push("Email");
-    }
-    if settings.irc.is_some() {
-        channels.push("IRC");
-    }
-    if settings.lark.is_some() {
-        channels.push("Lark");
     }
     if settings.feishu.is_some() || !settings.feishu_instances.is_empty() {
         channels.push("飞书");
@@ -67,12 +31,6 @@ fn enabled_channels(settings: &ChannelsSettingsState) -> Vec<&'static str> {
     }
     if settings.wechat.is_some() || !settings.wechat_instances.is_empty() {
         channels.push("微信");
-    }
-    if settings.nostr.is_some() {
-        channels.push("Nostr");
-    }
-    if settings.clawdtalk.is_some() {
-        channels.push("ClawdTalk");
     }
     channels
 }
@@ -90,21 +48,9 @@ pub fn build_channels_config_from_settings(
         instance_default_projects: settings.instance_default_projects.clone(),
         instance_execution: settings.instance_execution.clone(),
         cli: settings.cli,
-        telegram: settings.telegram.clone(),
-        discord: settings.discord.clone(),
-        slack: settings.slack.clone(),
-        mattermost: settings.mattermost.clone(),
         webhook: settings.webhook.clone(),
-        imessage: settings.imessage.clone(),
-        signal: settings.signal.clone(),
-        whatsapp: settings.whatsapp.clone(),
-        linq: settings.linq.clone(),
-        wati: settings.wati.clone(),
-        nextcloud_talk: settings.nextcloud_talk.clone(),
         #[cfg(not(target_arch = "wasm32"))]
         email: settings.email.clone(),
-        irc: settings.irc.clone(),
-        lark: settings.lark.clone(),
         feishu: settings.feishu.clone(),
         feishu_instances: settings.feishu_instances.clone(),
         dingtalk: settings.dingtalk.clone(),
@@ -117,8 +63,6 @@ pub fn build_channels_config_from_settings(
         wecom_webhook: settings.wecom_webhook.clone(),
         wechat: settings.wechat.clone(),
         wechat_instances: settings.wechat_instances.clone(),
-        nostr: settings.nostr.clone(),
-        clawdtalk: settings.clawdtalk.clone(),
         message_timeout_secs: settings.message_timeout_secs.max(1) as u64,
     };
     channels.resolve_channel_instance_profiles().map_err(|err| err.to_string())?;

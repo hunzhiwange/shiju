@@ -40,7 +40,7 @@ fn proxy_normalization_and_scope_matching_work() {
     assert_eq!(config.normalized_no_proxy(), vec!["127.0.0.1", "localhost"]);
     assert!(config.should_apply_to_service("provider.openai"));
     assert!(config.should_apply_to_service("tool.browser"));
-    assert!(!config.should_apply_to_service("channel.slack"));
+    assert!(!config.should_apply_to_service("channel.qq"));
 }
 
 // 是否存在代理地址与是否启用代理是两个独立判断，避免半配置被误用。

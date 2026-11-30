@@ -226,7 +226,7 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: View<'a>, dialog: Element<'a, 
 
 5) services
 - scope=services 时使用。
-- 例如：provider.openai、tool.http_request、channel.telegram。
+- 例如：provider.openai、tool.http_request、channel.feishu。
 
 三、示例
 {
@@ -250,7 +250,6 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: View<'a>, dialog: Element<'a, 
         Message::ProxyHelpClose, map,
     )
 }
-
 
 #[derive(Clone, Copy)]
 pub struct View<'a> {

@@ -96,7 +96,7 @@ impl LarkChannel {
         let resp = self
             .http_client()
             .post(format!("{ws_base}/callback/ws/endpoint"))
-            .header("locale", self.platform.locale_header())
+            .header("locale", "zh")
             .json(&serde_json::json!({
                 "AppID": self.app_id,
                 "AppSecret": self.app_secret,

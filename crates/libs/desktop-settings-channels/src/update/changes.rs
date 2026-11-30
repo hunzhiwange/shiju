@@ -131,65 +131,10 @@ pub(super) use super::text_changes::apply_text_change;
 /// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub(super) fn apply_bool_change(app: &mut ChannelsSettingsState, key: &str, value: bool) {
     match key {
-        "telegram.interrupt_on_new_message" => {
-            if let Some(cfg) = app.telegram.as_mut() {
-                cfg.interrupt_on_new_message = value;
-            }
-        }
-        "telegram.mention_only" => {
-            if let Some(cfg) = app.telegram.as_mut() {
-                cfg.mention_only = value;
-            }
-        }
-        "discord.listen_to_bots" => {
-            if let Some(cfg) = app.discord.as_mut() {
-                cfg.listen_to_bots = value;
-            }
-        }
-        "discord.mention_only" => {
-            if let Some(cfg) = app.discord.as_mut() {
-                cfg.mention_only = value;
-            }
-        }
-        "mattermost.thread_replies" => {
-            if let Some(cfg) = app.mattermost.as_mut() {
-                cfg.thread_replies = Some(value);
-            }
-        }
-        "mattermost.mention_only" => {
-            if let Some(cfg) = app.mattermost.as_mut() {
-                cfg.mention_only = Some(value);
-            }
-        }
-        "signal.ignore_attachments" => {
-            if let Some(cfg) = app.signal.as_mut() {
-                cfg.ignore_attachments = value;
-            }
-        }
-        "signal.ignore_stories" => {
-            if let Some(cfg) = app.signal.as_mut() {
-                cfg.ignore_stories = value;
-            }
-        }
         #[cfg(not(target_arch = "wasm32"))]
         "email.smtp_tls" => {
             if let Some(cfg) = app.email.as_mut() {
                 cfg.smtp_tls = value;
-            }
-        }
-        "lark.mention_only" => {
-            if let Some(cfg) = app.lark.as_mut() {
-                cfg.mention_only = value;
-            }
-        }
-        "lark.use_feishu" => {
-            if let Some(cfg) = app.lark.as_mut() {
-                cfg.use_feishu = value;
-            }
-        }
-        "irc.verify_tls" => {
-            if let Some(cfg) = app.irc.as_mut() {
-                cfg.verify_tls = Some(value);
             }
         }
         _ => {}
@@ -205,11 +150,6 @@ pub(super) fn apply_number_change(app: &mut ChannelsSettingsState, key: &str, va
     }
 
     match key {
-        "telegram.draft_update_interval_ms" => {
-            if let Some(cfg) = app.telegram.as_mut() {
-                cfg.draft_update_interval_ms = value.max(100) as u64;
-            }
-        }
         "webhook.port" => {
             if let Some(cfg) = app.webhook.as_mut() {
                 cfg.port = value.clamp(1, u16::MAX as u32) as u16;
@@ -231,26 +171,6 @@ pub(super) fn apply_number_change(app: &mut ChannelsSettingsState, key: &str, va
         "email.idle_timeout_secs" => {
             if let Some(cfg) = app.email.as_mut() {
                 cfg.idle_timeout_secs = value.max(60) as u64;
-            }
-        }
-        "irc.port" => {
-            if let Some(cfg) = app.irc.as_mut() {
-                cfg.port = value.clamp(1, u16::MAX as u32) as u16;
-            }
-        }
-        "lark.port" => {
-            if let Some(cfg) = app.lark.as_mut() {
-                cfg.port = Some(value.clamp(1, u16::MAX as u32) as u16);
-            }
-        }
-        "lark.draft_update_interval_ms" => {
-            if let Some(cfg) = app.lark.as_mut() {
-                cfg.draft_update_interval_ms = value.max(100) as u64;
-            }
-        }
-        "lark.max_draft_edits" => {
-            if let Some(cfg) = app.lark.as_mut() {
-                cfg.max_draft_edits = value.max(1);
             }
         }
         "feishu.port" => {
@@ -281,36 +201,6 @@ pub(super) fn apply_receive_mode_change(app: &mut ChannelsSettingsState, key: &s
     }
 
     match key {
-        "telegram.group_reply.mode" => {
-            if let Some(cfg) = app.telegram.as_mut() {
-                set_group_reply_mode(&mut cfg.group_reply, &value);
-            }
-        }
-        "discord.group_reply.mode" => {
-            if let Some(cfg) = app.discord.as_mut() {
-                set_group_reply_mode(&mut cfg.group_reply, &value);
-            }
-        }
-        "slack.group_reply.mode" => {
-            if let Some(cfg) = app.slack.as_mut() {
-                set_group_reply_mode(&mut cfg.group_reply, &value);
-            }
-        }
-        "mattermost.group_reply.mode" => {
-            if let Some(cfg) = app.mattermost.as_mut() {
-                set_group_reply_mode(&mut cfg.group_reply, &value);
-            }
-        }
-        "lark.group_reply.mode" => {
-            if let Some(cfg) = app.lark.as_mut() {
-                set_group_reply_mode(&mut cfg.group_reply, &value);
-            }
-        }
-        "lark.receive_mode" => {
-            if let Some(cfg) = app.lark.as_mut() {
-                cfg.receive_mode = parse_receive_mode(&value);
-            }
-        }
         "feishu.group_reply.mode" => {
             if let Some(cfg) = app.feishu.as_mut() {
                 set_group_reply_mode(&mut cfg.group_reply, &value);

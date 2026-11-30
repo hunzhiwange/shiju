@@ -137,12 +137,12 @@ fn list_with_invalid_status_fails() {
 
 /// 测试搜索命令能够找到匹配的集成
 ///
-/// 使用 "telegram" 作为查询关键词调用 Search 命令，
+/// 使用 "dingtalk" 作为查询关键词调用 Search 命令，
 /// 验证搜索功能能够正确匹配并返回结果。
 #[test]
 fn search_finds_matching_integrations() {
     let config = Config::default();
-    let result = handle_command(IntegrationCommands::Search { query: "telegram".into() }, &config);
+    let result = handle_command(IntegrationCommands::Search { query: "dingtalk".into() }, &config);
     assert!(result.is_ok());
 }
 

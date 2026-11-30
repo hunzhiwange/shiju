@@ -135,32 +135,11 @@ pub fn qq_receive_mode_value(mode: QQReceiveMode) -> &'static str {
 pub fn is_multiline_list_key(key: &str) -> bool {
     matches!(
         key,
-        "telegram.allowed_users"
-            | "telegram.group_reply.allowed_sender_ids"
-            | "discord.allowed_users"
-            | "discord.group_reply.allowed_sender_ids"
-            | "slack.allowed_users"
-            | "slack.group_reply.allowed_sender_ids"
-            | "mattermost.allowed_users"
-            | "mattermost.group_reply.allowed_sender_ids"
-            | "imessage.allowed_contacts"
-            | "signal.allowed_from"
-            | "whatsapp.allowed_numbers"
-            | "linq.allowed_senders"
-            | "wati.allowed_numbers"
-            | "nextcloud_talk.allowed_users"
-            | "email.allowed_senders"
-            | "irc.channels"
-            | "irc.allowed_users"
-            | "lark.allowed_users"
-            | "lark.group_reply.allowed_sender_ids"
+        "email.allowed_senders"
             | "feishu.allowed_users"
             | "feishu.group_reply.allowed_sender_ids"
             | "dingtalk.allowed_users"
             | "qq.allowed_users"
-            | "nostr.relays"
-            | "nostr.allowed_pubkeys"
-            | "clawdtalk.allowed_destinations"
     ) || matches!(
         named_instance_field(key, "feishu_instances"),
         Some("allowed_users" | "group_reply.allowed_sender_ids")
@@ -175,32 +154,7 @@ pub fn localized_label(label: &'static str) -> &'static str {
         "allowed_users" => "允许用户",
         "group_reply.mode" => "群聊回复模式",
         "group_reply.allowed_sender_ids" => "允许发送者 ID",
-        "mention_only" => "仅提及时回复",
-        "homeserver" => "Homeserver 地址",
-        "access_token" => "访问令牌",
-        "user_id" => "用户 ID",
-        "device_id" => "设备 ID",
-        "room_id" => "房间 ID",
-        "http_url" => "HTTP 地址",
-        "account" => "账号",
-        "group_id" => "群组 ID",
-        "ignore_attachments" => "忽略附件",
-        "ignore_stories" => "忽略动态",
-        "phone_number_id" => "电话号码 ID",
-        "verify_token" => "验证令牌",
         "app_secret" => "应用密钥",
-        "session_path" => "会话路径",
-        "pair_phone" => "配对手机号",
-        "pair_code" => "配对码",
-        "allowed_numbers" => "允许号码",
-        "api_token" => "API 令牌",
-        "from_phone" => "发送号码",
-        "signing_secret" => "签名密钥",
-        "api_url" => "API 地址",
-        "tenant_id" => "租户 ID",
-        "base_url" => "基础地址",
-        "app_token" => "应用令牌",
-        "webhook_secret" => "Webhook 密钥",
         "imap_host" => "IMAP 主机",
         "imap_port" => "IMAP 端口",
         "imap_folder" => "IMAP 文件夹",
@@ -212,30 +166,15 @@ pub fn localized_label(label: &'static str) -> &'static str {
         "from_address" => "发件地址",
         "idle_timeout_secs" => "空闲超时",
         "allowed_senders" => "允许发送者",
-        "server" => "服务器",
         "port" => "端口",
-        "nickname" => "昵称",
-        "channels" => "频道列表",
-        "server_password" => "服务器密码",
-        "nickserv_password" => "NickServ 密码",
-        "sasl_password" => "SASL 密码",
-        "verify_tls" => "验证 TLS",
         "app_id" => "应用 ID",
         "encrypt_key" => "加密密钥",
         "verification_token" => "验证令牌",
-        "use_feishu" => "使用飞书端点",
         "receive_mode" => "接收模式",
         "draft_update_interval_ms" => "草稿刷新间隔",
         "max_draft_edits" => "最大草稿编辑次数",
         "client_id" => "应用 Key",
         "client_secret" => "应用密钥",
-        "private_key" => "私钥",
-        "relays" => "中继列表",
-        "allowed_pubkeys" => "允许公钥",
-        "api_key" => "API 密钥",
-        "connection_id" => "连接 ID",
-        "from_number" => "发送号码",
-        "allowed_destinations" => "允许目的地",
         _ => label,
     }
 }
@@ -243,7 +182,6 @@ pub fn localized_label(label: &'static str) -> &'static str {
 pub fn multiline_placeholder(placeholder: &'static str) -> &'static str {
     match placeholder {
         "逗号或换行分隔" => "每行一个，亦支持逗号分隔",
-        "电话号码或邮箱，逗号或换行分隔" => "每行一个电话号码或邮箱，亦支持逗号分隔",
         "逗号或换行分隔，支持 *" => "每行一个，亦支持逗号分隔，可使用 *",
         _ => placeholder,
     }
@@ -611,14 +549,7 @@ pub fn panel_mapped<'a, M: Clone + 'static>(
     let content = if enabled {
         let mut content = column![header].spacing(16);
         if !matches!(id, "feishu" | "dingtalk" | "qq" | "wecom" | "wechat") {
-            let channel = if id == "lark"
-                && app.channels_settings.lark.as_ref().is_some_and(|cfg| cfg.use_feishu)
-            {
-                "feishu"
-            } else {
-                id
-            };
-            content = content.push(default_project_selector(app, format!("{channel}:default")).map(map));
+                content = content.push(default_project_selector(app, format!("{id}:default")).map(map));
         }
         content.push(body)
     } else {
@@ -683,48 +614,12 @@ pub fn enabled_channels(app: ViewState<'_>) -> Vec<&'static str> {
     if s.cli {
         items.push("CLI");
     }
-    if s.telegram.is_some() {
-        items.push("Telegram");
-    }
-    if s.discord.is_some() {
-        items.push("Discord");
-    }
-    if s.slack.is_some() {
-        items.push("Slack");
-    }
-    if s.mattermost.is_some() {
-        items.push("Mattermost");
-    }
     if s.webhook.is_some() {
         items.push("Webhook");
-    }
-    if s.imessage.is_some() {
-        items.push("iMessage");
-    }
-    if s.signal.is_some() {
-        items.push("Signal");
-    }
-    if s.whatsapp.is_some() {
-        items.push("WhatsApp");
-    }
-    if s.linq.is_some() {
-        items.push("Linq");
-    }
-    if s.wati.is_some() {
-        items.push("WATI");
-    }
-    if s.nextcloud_talk.is_some() {
-        items.push("Nextcloud Talk");
     }
     #[cfg(not(target_arch = "wasm32"))]
     if s.email.is_some() {
         items.push("Email");
-    }
-    if s.irc.is_some() {
-        items.push("IRC");
-    }
-    if s.lark.is_some() {
-        items.push("Lark");
     }
     if s.feishu.is_some() || !s.feishu_instances.is_empty() {
         items.push("飞书");
@@ -746,12 +641,6 @@ pub fn enabled_channels(app: ViewState<'_>) -> Vec<&'static str> {
     }
     if s.wechat.is_some() || !s.wechat_instances.is_empty() {
         items.push("微信");
-    }
-    if s.nostr.is_some() {
-        items.push("Nostr");
-    }
-    if s.clawdtalk.is_some() {
-        items.push("ClawdTalk");
     }
     items
 }

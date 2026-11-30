@@ -262,30 +262,16 @@ impl std::fmt::Debug for Config {
         let delegate_agent_ids: Vec<&str> = self.agents.keys().map(String::as_str).collect();
 
         let enabled_channel_count = [
-            self.channels_config.telegram.is_some(),
-            self.channels_config.discord.is_some(),
-            self.channels_config.slack.is_some(),
-            self.channels_config.mattermost.is_some(),
             self.channels_config.webhook.is_some(),
-            self.channels_config.imessage.is_some(),
-            self.channels_config.signal.is_some(),
-            self.channels_config.whatsapp.is_some(),
-            self.channels_config.linq.is_some(),
-            self.channels_config.wati.is_some(),
-            self.channels_config.nextcloud_talk.is_some(),
             #[cfg(not(target_arch = "wasm32"))]
             self.channels_config.email.is_some(),
             #[cfg(target_arch = "wasm32")]
             false,
-            self.channels_config.irc.is_some(),
-            self.channels_config.lark.is_some(),
             self.channels_config.feishu.is_some(),
             self.channels_config.dingtalk.is_some(),
             self.channels_config.qq.is_some(),
             self.channels_config.wecom.is_some(),
             self.channels_config.wechat.is_some(),
-            self.channels_config.nostr.is_some(),
-            self.channels_config.clawdtalk.is_some(),
         ]
         .into_iter()
         .filter(|enabled| *enabled)

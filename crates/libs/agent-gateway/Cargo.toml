@@ -59,20 +59,8 @@ path = "../gateway-pairing"
 version = "0.1"
 
 
-[dependencies.channel-linq]
-path = "../channel-linq"
-
-[dependencies.channel-nextcloud-talk]
-path = "../channel-nextcloud-talk"
-
 [dependencies.channel-qq]
 path = "../channel-qq"
-
-[dependencies.channel-wati]
-path = "../channel-wati"
-
-[dependencies.channel-whatsapp]
-path = "../channel-whatsapp"
 
 [dependencies.channel-support]
 path = "../channel-support"
@@ -94,7 +82,6 @@ agent-health = { path = "../agent-health" }
 observer-prometheus = { path = "../observer-prometheus" }
 runtime-flags = { path = "../runtime-flags" }
 base64 = "0.22"
-hmac = "0.13"
 channel-types = { path = "../channel-types" }
 gateway-task = { path = "../gateway-task" }
 app-diagnostics-runtime = { path = "../app-diagnostics-runtime" }

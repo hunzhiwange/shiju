@@ -2,7 +2,7 @@
 
 use super::*;
 use agent_config::runtime::{
-    GroupReplyConfig, GroupReplyMode, LarkConfig, LarkReceiveMode, ProxyConfig, ProxyScope,
+    LarkReceiveMode, ProxyConfig, ProxyScope,
     runtime_proxy_config, set_runtime_proxy_config,
 };
 use std::time::{Duration, Instant};
@@ -46,47 +46,6 @@ async fn lark_channel_new_preserves_constructor_fields_and_defaults() {
     assert!(ch.ws_seen_ids.read().await.is_empty());
 }
 
-#[test]
-fn lark_channel_from_config_legacy_feishu_preserves_fields_and_group_reply() {
-    let cfg = LarkConfig {
-        app_id: "cli_feishu".to_string(),
-        app_secret: "secret".to_string(),
-        encrypt_key: None,
-        verification_token: None,
-        allowed_users: vec!["ou_allowed".to_string()],
-        mention_only: true,
-        group_reply: Some(GroupReplyConfig {
-            mode: Some(GroupReplyMode::AllMessages),
-            allowed_sender_ids: vec![
-                " ou_admin ".to_string(),
-                "ou_admin".to_string(),
-                "".to_string(),
-                "ou_ops".to_string(),
-            ],
-        }),
-        use_feishu: true,
-        receive_mode: LarkReceiveMode::Webhook,
-        port: Some(9898),
-        draft_update_interval_ms: 1_000,
-        max_draft_edits: 10,
-    };
-
-    let ch = LarkChannel::from_config(&cfg);
-
-    assert_eq!(ch.name(), "feishu");
-    assert_eq!(ch.api_base(), FEISHU_BASE_URL);
-    assert_eq!(ch.ws_base(), FEISHU_WS_BASE_URL);
-    assert_eq!(ch.verification_token, "");
-    assert_eq!(ch.port, Some(9898));
-    assert_eq!(ch.allowed_users, vec!["ou_allowed".to_string()]);
-    assert!(!ch.mention_only);
-    assert_eq!(
-        ch.group_reply_allowed_sender_ids,
-        vec!["ou_admin".to_string(), "ou_ops".to_string()]
-    );
-    assert_eq!(ch.receive_mode, LarkReceiveMode::Webhook);
-}
-
 #[tokio::test]
 // 健康检查优先复用有效缓存，避免探活触发外部鉴权。
 async fn lark_channel_health_check_uses_cached_valid_token() {
@@ -117,7 +76,7 @@ async fn lark_channel_send_returns_error_when_proxy_is_unreachable() {
         enabled: true,
         https_proxy: Some("http://127.0.0.1:9".to_string()),
         scope: ProxyScope::Services,
-        services: vec!["channel.lark".to_string()],
+        services: vec!["channel.feishu".to_string()],
         ..ProxyConfig::default()
     });
 

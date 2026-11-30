@@ -15,28 +15,14 @@ use iced::Element;
 use iced::{Event, Renderer, Size, Theme, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
-const CHANNELS: [&str; 21] = [
-    "telegram",
-    "discord",
-    "slack",
-    "mattermost",
+const CHANNELS: [&str; 7] = [
     "webhook",
-    "imessage",
-    "signal",
-    "whatsapp",
-    "linq",
-    "wati",
-    "nextcloud_talk",
     "email",
-    "irc",
-    "lark",
     "feishu",
     "dingtalk",
     "qq",
     "wecom",
     "wechat",
-    "nostr",
-    "clawdtalk",
 ];
 
 fn isolated(test: &str) -> bool {
@@ -92,13 +78,7 @@ fn fixture() -> App {
     }
     app.channels_settings.expanded_instances.insert("feishu".into(), [None].into());
     app.channels_settings.expanded_instances.insert("dingtalk".into(), [None].into());
-    let long_url = format!("https://example.invalid/{}", "webhook-segment/".repeat(20));
     for (key, value) in [
-        ("telegram.bot_token", "fixture-token"),
-        ("telegram.base_url", long_url.as_str()),
-        ("telegram.allowed_users", "fixture-one\n示例使用者\nfixture-two"),
-        ("mattermost.url", long_url.as_str()),
-        ("nextcloud_talk.base_url", long_url.as_str()),
         ("email.username", "fixture@example.invalid"),
         ("email.password", "fixture-password"),
         ("email.allowed_senders", "a@example.invalid\nb@example.invalid"),
@@ -186,7 +166,7 @@ async fn ui_refresh_17_layout_and_interaction() {
         "群聊回复模式",
         "all_messages",
         &common::GROUP_REPLY_MODE_OPTIONS,
-        "telegram.group_reply.mode",
+        "feishu.group_reply.mode",
     );
     let size = Size::new(420.0, 200.0);
     let node = layout(&mut field, &renderer, size);
@@ -250,7 +230,7 @@ async fn ui_refresh_17_layout_and_interaction() {
         matches!(
             messages.as_slice(),
             [Message::Settings(SettingsMessage::Channels(ChannelsMessage::ReceiveModeChanged(id, value)))]
-                if id == "telegram.group_reply.mode" && value == "mention_only"
+                if id == "feishu.group_reply.mode" && value == "mention_only"
         ),
         "{messages:?}"
     );
@@ -588,26 +568,12 @@ async fn help_rollout_11_renders_contextual_help() {
         drop(ui);
 
         for (channel, title, description) in [
-            ("telegram", "Telegram", "机器人令牌、群聊行为与白名单控制。"),
-            ("discord", "Discord", "机器人令牌、服务器限制与群聊回复控制。"),
-            ("slack", "Slack", "机器人令牌、Socket Mode 应用令牌与频道限制。"),
-            ("mattermost", "Mattermost", "服务器地址、机器人令牌、线程回复与仅提及时回复。"),
             ("webhook", "Webhook", "接收入站网络事件的轻量端点。"),
-            ("imessage", "iMessage", "macOS 下允许接入的联系人列表。"),
-            ("signal", "Signal", "signal-cli HTTP daemon 地址与来源过滤。"),
-            ("lark", "Lark", "国际版 Lark 的 app、接收模式与草稿编辑节流。"),
             ("feishu", "飞书", "国内版飞书详细配置。"),
             ("qq", "QQ", "QQ 官方机器人 app 信息与接收模式。"),
             ("wecom", "企业微信", "企业微信 AI 机器人长连接凭据。"),
             ("wechat", "微信", "微信 iLink 机器人凭据与可信平台地址。"),
-            ("nostr", "Nostr", "私钥、中继列表和允许的公钥白名单。"),
-            ("clawdtalk", "ClawdTalk", "Telnyx 语音通道的 API 鉴权与目的地限制。"),
-            ("whatsapp", "WhatsApp", "Cloud API 或 Web 模式字段共用一组表单。"),
-            ("linq", "Linq", "Partner API、发信号码与签名校验。"),
-            ("wati", "WATI", "第三方 WhatsApp Business API 集成。"),
-            ("nextcloud_talk", "Nextcloud Talk", "基础地址、应用 token 与 webhook 密钥。"),
             ("email", "Email", "IMAP / SMTP 收发邮件配置。"),
-            ("irc", "IRC", "IRC over TLS、自动加入频道和认证口令。"),
         ] {
             app.channels_settings.active_tab =
                 ChannelsSettingsTab::from_channel_id(channel).unwrap();
@@ -620,7 +586,7 @@ async fn help_rollout_11_renders_contextual_help() {
             let mut ui = scene(view(app.view()), &mut renderer, size);
             let icon =
                 assert_channel_help(&mut ui, &mut renderer, context, channel, title, description);
-            if matches!(channel, "telegram" | "feishu" | "email") {
+            if matches!(channel, "feishu" | "email") {
                 assert_channel_help(
                     &mut ui,
                     &mut renderer,
@@ -862,8 +828,8 @@ async fn settings_help_gap_06_dingtalk_keeps_allowlist_consequences() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn settings_help_gap_06_ordinary_and_wildcard_lists_and_disabled_form() {
-    if !isolated("settings_help_gap_06_ordinary_and_wildcard_lists_and_disabled_form") {
+async fn settings_help_gap_06_disabled_email_form() {
+    if !isolated("settings_help_gap_06_disabled_email_form") {
         return;
     }
     let mut renderer = renderer().await;
@@ -886,14 +852,6 @@ async fn settings_help_gap_06_ordinary_and_wildcard_lists_and_disabled_form() {
                 tr(locale, HELP_GAP_06_DISABLED)
             ),
         );
-        drop(ui);
-        let mut ui = scene(enterprise_channels::lark_panel(app.view()), &mut renderer, size);
-        assert_help_gap_06_card(
-            &mut ui,
-            &mut renderer,
-            (size, &theme, locale),
-            "允许发送者 ID",
-            tr(locale, HELP_GAP_06_FORMAT),
-        );
+
     }
 }

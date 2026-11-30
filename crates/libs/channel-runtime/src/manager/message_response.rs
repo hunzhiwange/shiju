@@ -240,7 +240,7 @@ pub async fn handle_llm_result(
 
             // 构建历史记录中的响应内容
             // 注意：Telegram 通道不附加工具摘要（避免消息过长）
-            let history_response = if tool_summary.is_empty() || msg.channel == "telegram" {
+            let history_response = if tool_summary.is_empty() {
                 delivered_response.clone()
             } else {
                 format!("{tool_summary}\n{delivered_response}")

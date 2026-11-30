@@ -57,7 +57,7 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
     SettingsTabDescriptor::new(
         AgentConfigTab::Channels,
         "通道",
-        &["channels", "message", "CLI", "外部消息", "Telegram", "Slack", "飞书"],
+        &["channels", "message", "CLI", "外部消息", "飞书", "钉钉", "企业微信"],
     ),
     SettingsTabDescriptor::new(
         AgentConfigTab::DialogueFlow,

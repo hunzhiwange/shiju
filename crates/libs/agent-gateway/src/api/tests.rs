@@ -5,9 +5,8 @@
 #[allow(dead_code)]
 mod cases {
 
-
     use agent_config::runtime_schema::{
-        CloudflareTunnelConfig, LarkReceiveMode, NgrokTunnelConfig, WatiConfig,
+        CloudflareTunnelConfig, LarkReceiveMode, NgrokTunnelConfig,
     };
     use crate::api::integrations::{
         apply_integration_credentials_update, build_integration_settings_payload, config_revision,
@@ -53,7 +52,7 @@ mod cases {
     }
 
     #[test]
-    fn mask_sensitive_fields_covers_wati_email_and_feishu_secrets() {
+    fn mask_sensitive_fields_covers_email_and_feishu_secrets() {
         let mut cfg = agent_config::runtime::Config::default();
         cfg.proxy.http_proxy = Some("http://user:pass@proxy.internal:8080".to_string());
         cfg.proxy.https_proxy = Some("https://user:pass@proxy.internal:8443".to_string());
@@ -63,12 +62,6 @@ mod cases {
         cfg.tunnel.ngrok = Some(NgrokTunnelConfig {
             auth_token: "ngrok-real-token".to_string(),
             domain: Some("vibewindow.ngrok.app".to_string()),
-        });
-        cfg.channels_config.wati = Some(WatiConfig {
-            api_token: "wati-real-token".to_string(),
-            api_url: "https://live-mt-server.wati.io".to_string(),
-            tenant_id: Some("tenant-1".to_string()),
-            allowed_numbers: vec!["*".to_string()],
         });
         let email = config_channel_services::EmailConfig {
             password: "email-real-password".to_string(),
@@ -102,10 +95,6 @@ mod cases {
             Some(MASKED_SECRET)
         );
         assert_eq!(
-            masked.channels_config.wati.as_ref().map(|value| value.api_token.as_str()),
-            Some(MASKED_SECRET)
-        );
-        assert_eq!(
             masked.channels_config.email.as_ref().map(|value| value.password.as_str()),
             Some(MASKED_SECRET)
         );
@@ -117,7 +106,7 @@ mod cases {
     }
 
     #[test]
-    fn hydrate_config_for_save_restores_wati_email_and_feishu_secrets() {
+    fn hydrate_config_for_save_restores_email_and_feishu_secrets() {
         let mut current = agent_config::runtime::Config::default();
         current.proxy.http_proxy = Some("http://user:pass@proxy.internal:8080".to_string());
         current.proxy.https_proxy = Some("https://user:pass@proxy.internal:8443".to_string());
@@ -127,12 +116,6 @@ mod cases {
         current.tunnel.ngrok = Some(NgrokTunnelConfig {
             auth_token: "ngrok-real-token".to_string(),
             domain: Some("vibewindow.ngrok.app".to_string()),
-        });
-        current.channels_config.wati = Some(WatiConfig {
-            api_token: "wati-real-token".to_string(),
-            api_url: "https://live-mt-server.wati.io".to_string(),
-            tenant_id: Some("tenant-1".to_string()),
-            allowed_numbers: vec!["*".to_string()],
         });
         let email = config_channel_services::EmailConfig {
             password: "email-real-password".to_string(),
@@ -175,10 +158,6 @@ mod cases {
         assert_eq!(
             restored.tunnel.ngrok.as_ref().map(|value| value.auth_token.as_str()),
             Some("ngrok-real-token")
-        );
-        assert_eq!(
-            restored.channels_config.wati.as_ref().map(|value| value.api_token.as_str()),
-            Some("wati-real-token")
         );
         assert_eq!(
             restored.channels_config.email.as_ref().map(|value| value.password.as_str()),

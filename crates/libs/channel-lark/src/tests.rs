@@ -4,8 +4,6 @@ use super::*;
 
 #[path = "tests/ack_tests.rs"]
 mod ack_tests;
-#[path = "tests/config_tests.rs"]
-mod config_tests;
 #[path = "tests/parsing_tests.rs"]
 mod parsing_tests;
 #[path = "tests/token_tests.rs"]
@@ -33,22 +31,22 @@ pub(super) fn make_channel() -> LarkChannel {
 }
 
 #[test]
-fn lark_channel_new_uses_lark_defaults_and_private_url_helpers() {
+fn lark_channel_new_uses_feishu_defaults_and_private_url_helpers() {
     let ch = make_channel();
 
-    assert_eq!(ch.name(), "lark");
-    assert_eq!(ch.api_base(), LARK_BASE_URL);
-    assert_eq!(ch.ws_base(), LARK_WS_BASE_URL);
+    assert_eq!(ch.name(), "feishu");
+    assert_eq!(ch.api_base(), FEISHU_BASE_URL);
+    assert_eq!(ch.ws_base(), FEISHU_WS_BASE_URL);
     assert_eq!(
         ch.tenant_access_token_url(),
-        format!("{LARK_BASE_URL}/auth/v3/tenant_access_token/internal")
+        format!("{FEISHU_BASE_URL}/auth/v3/tenant_access_token/internal")
     );
-    assert_eq!(ch.bot_info_url(), format!("{LARK_BASE_URL}/bot/v3/info"));
+    assert_eq!(ch.bot_info_url(), format!("{FEISHU_BASE_URL}/bot/v3/info"));
     assert_eq!(
         ch.send_message_url(),
-        format!("{LARK_BASE_URL}/im/v1/messages?receive_id_type=chat_id")
+        format!("{FEISHU_BASE_URL}/im/v1/messages?receive_id_type=chat_id")
     );
-    assert_eq!(ch.image_download_url("img_v2"), format!("{LARK_BASE_URL}/im/v1/images/img_v2"));
+    assert_eq!(ch.image_download_url("img_v2"), format!("{FEISHU_BASE_URL}/im/v1/images/img_v2"));
 }
 
 #[test]

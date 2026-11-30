@@ -72,7 +72,7 @@ async fn codex_plugin_compat_t44_actual_turn_continues_after_stop_block() {
     let mut history = vec![ChatMessage::user("hello")];
     let mut security = SecurityPolicy::default();
     security.workspace_dir = root.path().to_path_buf();
-    let result = super::run_tool_call_loop_with_reply_target(
+    let result = super::run_tool_call_loop_with_non_cli_approval_context(
         &provider,
         &mut history,
         &[],
@@ -123,7 +123,7 @@ async fn codex_plugin_compat_t44_actual_turn_failure_and_cancellation() {
         if cancelled {
             token.cancel();
         }
-        let result = super::run_tool_call_loop_with_reply_target(
+        let result = super::run_tool_call_loop_with_non_cli_approval_context(
             &provider,
             &mut history,
             &[],

@@ -11,7 +11,7 @@ pub(super) fn delivery_schema(update: bool) -> Value {
         "type": "object",
         "properties": {
             "mode": {"type": "string", "enum": ["none", "announce"], "description": "Set to announce to deliver task output"},
-            "channel": {"type": "string", "enum": ["telegram", "discord", "slack", "mattermost", "qq", "email", "wecom", "wecom_cron"]},
+            "channel": {"type": "string", "enum": ["qq", "email", "wecom", "wecom_cron"]},
             "to": {"type": "string", "description": "Destination ID. For wecom use a userid/chatid; for wecom_cron omit to for the default bound bot or use a cron bot instance ID."},
             "best_effort": {"type": "boolean", "description": "If true, delivery failure does not fail the task"}
         }

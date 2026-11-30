@@ -4,7 +4,6 @@
 //! 若干第三方服务。各具体通道类型按子模块拆分，避免顶层配置结构过于臃肿。
 
 pub mod chat;
-pub mod clawdtalk;
 pub mod email;
 pub mod lark;
 pub mod other;
@@ -13,7 +12,6 @@ pub mod wechat;
 pub mod wecom;
 
 pub use chat::*;
-pub use clawdtalk::*;
 pub use email::*;
 pub use lark::*;
 pub use other::*;

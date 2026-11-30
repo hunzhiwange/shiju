@@ -63,19 +63,6 @@ impl Tool for AgentToolStub {
     }
 }
 
-fn telegram_config(interrupt_on_new_message: bool) -> crate::app::agent::config::TelegramConfig {
-    crate::app::agent::config::TelegramConfig {
-        bot_token: "token".to_string(),
-        allowed_users: vec!["alice".to_string()],
-        stream_mode: crate::app::agent::config::StreamMode::Off,
-        draft_update_interval_ms: 1000,
-        interrupt_on_new_message,
-        mention_only: false,
-        group_reply: None,
-        base_url: None,
-    }
-}
-
 fn tool_names(descriptions: &[(&'static str, &'static str)]) -> Vec<&'static str> {
     descriptions.iter().map(|(name, _)| *name).collect()
 }
@@ -199,19 +186,6 @@ fn channels_by_name_and_provider_cache_seed_clone_shared_handles() {
 
     assert_eq!(cache.len(), 1);
     assert!(Arc::ptr_eq(cache.get("default-provider").expect("provider"), &provider));
-}
-
-#[test]
-fn telegram_interrupt_flag_defaults_false_and_tracks_config() {
-    let mut config = Config::default();
-
-    assert!(!channel_interrupt_on_new_message(&config));
-
-    config.channels_config.telegram = Some(telegram_config(false));
-    assert!(!channel_interrupt_on_new_message(&config));
-
-    config.channels_config.telegram = Some(telegram_config(true));
-    assert!(channel_interrupt_on_new_message(&config));
 }
 
 #[test]

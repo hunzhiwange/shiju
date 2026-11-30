@@ -68,7 +68,6 @@ pub(super) fn context(workspace_dir: &Path) -> ChannelRuntimeContext {
         provider_runtime_options: ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
-        interrupt_on_new_message: false,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
         query_classification: QueryClassificationConfig::default(),

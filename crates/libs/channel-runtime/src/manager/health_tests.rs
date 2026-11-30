@@ -1,6 +1,6 @@
 use super::*;
 use channel_types::ChannelMessage;
-use crate::app::agent::config::schema::{NostrConfig, WebhookConfig};
+use crate::app::agent::config::schema::WebhookConfig;
 use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
@@ -58,53 +58,24 @@ async fn classify_health_result_maps_elapsed_to_timeout() {
 
 #[tokio::test]
 async fn doctor_channels_returns_ok_when_no_realtime_channels_are_configured() {
-    doctor_channels(Config::default()).await.expect("empty config should be a no-op");
+    doctor_channels(Config::default(), vw_api_transport::TenantScope::default()).await.expect("empty config should be a no-op");
 }
 
 #[tokio::test]
-async fn doctor_channels_reports_nostr_initialization_failure() {
-    let mut config = Config::default();
-    config.channels_config.nostr = Some(NostrConfig {
-        private_key: "not-a-valid-key".to_string(),
-        relays: Vec::new(),
-        allowed_pubkeys: Vec::new(),
-    });
-
-    let err = doctor_channels(config).await.expect_err("invalid nostr should fail");
-
-    assert!(err.to_string().contains("All configured channels failed"));
-}
-
-#[tokio::test]
-async fn run_channel_health_checks_counts_channel_states_and_init_failures() {
+async fn run_channel_health_checks_counts_channel_states() {
     let summary = run_channel_health_checks(
         vec![
             configured_channel("Healthy", HealthBehavior::Ready(true)),
             configured_channel("Unhealthy", HealthBehavior::Ready(false)),
             configured_channel("Timeout", HealthBehavior::Pending),
         ],
-        vec!["Nostr init failed during health check: invalid key".to_string()],
         true,
         Duration::from_millis(1),
     )
     .await
     .expect("mixed health report should complete");
 
-    assert_eq!(summary, ChannelDoctorSummary { healthy: 1, unhealthy: 2, timeout: 1 });
-}
-
-#[tokio::test]
-async fn run_channel_health_checks_fails_when_only_init_failures_exist() {
-    let err = run_channel_health_checks(
-        Vec::new(),
-        vec!["Nostr init failed during health check: invalid key".to_string()],
-        false,
-        Duration::from_millis(1),
-    )
-    .await
-    .expect_err("init-only failures should fail");
-
-    assert!(err.to_string().contains("All configured channels failed"));
+    assert_eq!(summary, ChannelDoctorSummary { healthy: 1, unhealthy: 1, timeout: 1 });
 }
 
 #[tokio::test]
@@ -114,14 +85,13 @@ async fn doctor_channels_treats_webhook_only_config_as_no_realtime_channels() {
     let mut config = Config::default();
     config.channels_config.webhook = Some(WebhookConfig { port: 8787, secret: None });
 
-    doctor_channels(config).await.expect("webhook-only config should be a no-op");
+    doctor_channels(config, vw_api_transport::TenantScope::default()).await.expect("webhook-only config should be a no-op");
 }
 
 #[tokio::test]
 async fn run_channel_health_checks_reports_summary_without_webhook_hint() {
     let summary = run_channel_health_checks(
         vec![configured_channel("Healthy", HealthBehavior::Ready(true))],
-        Vec::new(),
         false,
         Duration::from_millis(1),
     )

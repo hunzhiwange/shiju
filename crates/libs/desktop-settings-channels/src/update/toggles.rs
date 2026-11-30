@@ -2,17 +2,10 @@
 
 use crate::state::ChannelsSettingsState;
 use std::collections::BTreeSet;
-use config_channel_services::ClawdTalkConfig;
 #[cfg(not(target_arch = "wasm32"))]
 use config_channel_services::EmailConfig;
-use config_channel_types::{
-    DiscordConfig, IMessageConfig, MattermostConfig, SlackConfig, TelegramConfig, WebhookConfig,
-};
-use config_channel_services::{
-    DingTalkInstanceConfig, FeishuInstanceConfig, IrcConfig, LarkConfig, LarkReceiveMode,
-    LinqConfig, NextcloudTalkConfig, NostrConfig, QQConfig, QQReceiveMode, SignalConfig,
-    WatiConfig, WeChatConfig, WeComConfig, WhatsAppConfig,
-};
+use config_channel_services::{DingTalkInstanceConfig, FeishuInstanceConfig, QQConfig, QQReceiveMode, WeChatConfig, WeComConfig};
+use config_channel_types::WebhookConfig;
 use config_channels::DEFAULT_CHANNEL_INSTANCE_ID;
 
 use super::helpers::{default_dingtalk_config, default_feishu_config};
@@ -22,134 +15,12 @@ use super::helpers::{default_dingtalk_config, default_feishu_config};
 /// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 pub(super) fn toggle_enabled(app: &mut ChannelsSettingsState, channel: &str, enabled: bool) {
     match channel {
-        "telegram" => {
-            app.telegram = enabled.then(|| TelegramConfig {
-                bot_token: String::new(),
-                allowed_users: Vec::new(),
-                stream_mode: Default::default(),
-                draft_update_interval_ms: 1000,
-                interrupt_on_new_message: false,
-                mention_only: false,
-                group_reply: None,
-                base_url: None,
-            })
-        }
-        "discord" => {
-            app.discord = enabled.then(|| DiscordConfig {
-                bot_token: String::new(),
-                guild_id: None,
-                allowed_users: Vec::new(),
-                listen_to_bots: false,
-                mention_only: false,
-                group_reply: None,
-            })
-        }
-        "slack" => {
-            app.slack = enabled.then(|| SlackConfig {
-                bot_token: String::new(),
-                app_token: None,
-                channel_id: None,
-                allowed_users: Vec::new(),
-                group_reply: None,
-            })
-        }
-        "mattermost" => {
-            app.mattermost = enabled.then(|| MattermostConfig {
-                url: String::new(),
-                bot_token: String::new(),
-                channel_id: None,
-                allowed_users: Vec::new(),
-                thread_replies: Some(true),
-                mention_only: Some(false),
-                group_reply: None,
-            })
-        }
         "webhook" => {
             app.webhook =
                 enabled.then_some(WebhookConfig { port: 8787, secret: None })
         }
-        "imessage" => {
-            app.imessage =
-                enabled.then(|| IMessageConfig { allowed_contacts: Vec::new() })
-        }
-        "signal" => {
-            app.signal = enabled.then(|| SignalConfig {
-                http_url: String::new(),
-                account: String::new(),
-                group_id: None,
-                allowed_from: Vec::new(),
-                ignore_attachments: false,
-                ignore_stories: false,
-            })
-        }
-        "whatsapp" => {
-            app.whatsapp = enabled.then(|| WhatsAppConfig {
-                access_token: None,
-                phone_number_id: None,
-                verify_token: None,
-                app_secret: None,
-                session_path: None,
-                pair_phone: None,
-                pair_code: None,
-                allowed_numbers: Vec::new(),
-            })
-        }
-        "linq" => {
-            app.linq = enabled.then(|| LinqConfig {
-                api_token: String::new(),
-                from_phone: String::new(),
-                signing_secret: None,
-                allowed_senders: Vec::new(),
-            })
-        }
-        "wati" => {
-            app.wati = enabled.then(|| WatiConfig {
-                api_token: String::new(),
-                api_url: "https://live-mt-server.wati.io".to_string(),
-                tenant_id: None,
-                allowed_numbers: Vec::new(),
-            })
-        }
-        "nextcloud_talk" => {
-            app.nextcloud_talk = enabled.then(|| NextcloudTalkConfig {
-                base_url: String::new(),
-                app_token: String::new(),
-                webhook_secret: None,
-                allowed_users: Vec::new(),
-            })
-        }
         #[cfg(not(target_arch = "wasm32"))]
         "email" => app.email = enabled.then(EmailConfig::default),
-        "irc" => {
-            app.irc = enabled.then(|| IrcConfig {
-                server: String::new(),
-                port: 6697,
-                nickname: String::new(),
-                username: None,
-                channels: Vec::new(),
-                allowed_users: Vec::new(),
-                server_password: None,
-                nickserv_password: None,
-                sasl_password: None,
-                verify_tls: Some(true),
-            })
-        }
-        "lark" => {
-            app.lark = enabled.then(|| LarkConfig {
-                app_id: String::new(),
-                app_secret: String::new(),
-                encrypt_key: None,
-                verification_token: None,
-                allowed_users: Vec::new(),
-                mention_only: false,
-                group_reply: None,
-                use_feishu: false,
-                receive_mode: LarkReceiveMode::Websocket,
-                port: None,
-                draft_update_interval_ms: 3000,
-                max_draft_edits: 20,
-            })
-        }
         "feishu" => {
             if enabled {
                 app.feishu.get_or_insert_with(default_feishu_config);
@@ -192,27 +63,6 @@ pub(super) fn toggle_enabled(app: &mut ChannelsSettingsState, channel: &str, ena
             if !enabled {
                 app.wechat_instances.clear();
             }
-        }
-        "nostr" => {
-            app.nostr = enabled.then(|| NostrConfig {
-                private_key: String::new(),
-                relays: vec![
-                    "wss://relay.damus.io".to_string(),
-                    "wss://nos.lol".to_string(),
-                    "wss://relay.primal.net".to_string(),
-                    "wss://relay.snort.social".to_string(),
-                ],
-                allowed_pubkeys: Vec::new(),
-            })
-        }
-        "clawdtalk" => {
-            app.clawdtalk = enabled.then(|| ClawdTalkConfig {
-                api_key: String::new(),
-                connection_id: String::new(),
-                from_number: String::new(),
-                allowed_destinations: Vec::new(),
-                webhook_secret: None,
-            })
         }
         _ => {}
     }

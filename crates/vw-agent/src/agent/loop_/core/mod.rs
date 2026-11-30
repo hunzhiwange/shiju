@@ -26,7 +26,6 @@ mod timeouts;
 mod tool_loop;
 mod turn;
 
-pub(crate) use agent_loop::core::turn::TOOL_LOOP_REPLY_TARGET;
 
 pub use errors::is_tool_iteration_limit_error;
 #[cfg(any(test, target_arch = "wasm32"))]

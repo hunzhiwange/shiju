@@ -22,7 +22,6 @@ pub async fn failed_tool_execution_emits_failure_progress_and_error_history<C: C
         &tools,
         &observer,
         "test-channel",
-        None,
         "test-provider",
         "test-model",
         "turn-testcov-0090",
@@ -50,59 +49,6 @@ pub async fn failed_tool_execution_emits_failure_progress_and_error_history<C: C
     assert!(progress_messages.iter().any(|message| {
         message.contains(DRAFT_WS_EVENT_SENTINEL) && message.contains("\"success\":false")
     }));
-}
-
-pub async fn cron_add_delivery_is_injected_before_tool_execution<C: ContextHost, N>(services: &ToolExecutionServices<C, ParsedToolCall, PendingToolCall, ToolExecutionOutcome, N>) {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let received_args = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let tools: Vec<Box<dyn Tool>> = vec![Box::new(Testcov0090CronTool {
-        calls: Arc::clone(&calls),
-        received_args: Arc::clone(&received_args),
-    })];
-    let observer = NoopObserver;
-    let context = test_context::<C>();
-    let mut history = vec![ChatMessage::user("schedule followup")];
-    let tool_calls = vec![parsed_call(
-        "cron_add",
-        serde_json::json!({
-            "prompt": "check status",
-            "cron": "0 * * * *"
-        }),
-        Some("call-cron"),
-    )];
-    let mut seen = HashSet::new();
-
-    tool_execution::execute_tool_calls_and_update_history(services,
-        &mut history,
-        &tool_calls,
-        "assistant requested cron".to_string(),
-        &[],
-        &tools,
-        &observer,
-        "telegram",
-        Some("chat-123"),
-        "test-provider",
-        "test-model",
-        "turn-testcov-0090",
-        6,
-        &context,
-        None,
-        &[],
-        false,
-        None,
-        &mut seen,
-        false,
-    )
-    .await
-    .unwrap();
-
-    let args = received_args.lock().unwrap();
-    let delivery = &args[0]["delivery"];
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(delivery["mode"], "announce");
-    assert_eq!(delivery["channel"], "telegram");
-    assert_eq!(delivery["to"], "chat-123");
-    assert_tool_result_message(&history[2], "cron-ok");
 }
 
 pub async fn native_fallback_tool_ids_do_not_make_duplicate_calls_distinct<C: ContextHost, N>(services: &ToolExecutionServices<C, ParsedToolCall, PendingToolCall, ToolExecutionOutcome, N>) {
@@ -133,7 +79,6 @@ pub async fn native_fallback_tool_ids_do_not_make_duplicate_calls_distinct<C: Co
         &tools,
         &observer,
         "test-channel",
-        None,
         "test-provider",
         "test-model",
         "turn-testcov-0090",

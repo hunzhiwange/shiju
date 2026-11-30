@@ -6,7 +6,6 @@ use crate::{
     common::enabled_channels, overview::channel_tab_descriptors, test_support::Fixture as App,
     view::view,
 };
-use config_channel_types::{TelegramConfig, WebhookConfig};
 use iced::advanced::widget::Tree;
 
 // 总览 fixture 不预启用任何渠道，便于精确验证摘要从配置推导。
@@ -64,29 +63,11 @@ fn view_builds_cli_enabled_channel_summary() {
 fn view_builds_multi_channel_enabled_summary() {
     let mut app = test_app();
     app.channels_settings.cli = true;
-    app.channels_settings.telegram = Some(TelegramConfig {
-        bot_token: "token".to_string(),
-        allowed_users: Vec::new(),
-        stream_mode: Default::default(),
-        draft_update_interval_ms: 500,
-        interrupt_on_new_message: false,
-        mention_only: false,
-        group_reply: None,
-        base_url: None,
-    });
-    app.channels_settings.webhook = Some(WebhookConfig { port: 8787, secret: None });
-    app.channels_settings
-        .text_editors
-        .insert("telegram.allowed_users".to_string(), iced::widget::text_editor::Content::new());
-    app.channels_settings.text_editors.insert(
-        "telegram.group_reply.allowed_sender_ids".to_string(),
-        iced::widget::text_editor::Content::new(),
-    );
+    app.channels_settings.webhook = Some(config_channel_types::WebhookConfig { port: 8787, secret: None });
 
     let enabled = enabled_channels(app.view());
 
     assert!(enabled.contains(&"CLI"));
-    assert!(enabled.contains(&"Telegram"));
     assert!(enabled.contains(&"Webhook"));
     keep_element(view(app.view()));
 }

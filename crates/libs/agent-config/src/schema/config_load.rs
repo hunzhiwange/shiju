@@ -12,7 +12,6 @@ use super::config_io::{
 };
 use super::config_secrets::{decrypt_config_secrets, encrypt_config_secrets};
 use super::config_validate::validate_config;
-use super::resolve_telegram_allowed_users_env_refs;
 
 /// 配置加载实际使用的存储操作；初始化必须维持原子竞争语义。
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,7 +46,7 @@ pub fn config_json_path(vibewindow_dir: &Path) -> PathBuf {
 /// 从旧 TOML 配置文件加载完整配置。
 ///
 /// `config_path` 指向 TOML 文件，`workspace_dir` 和 `vibewindow_dir` 分别提供运行时 workspace 与密钥目录。
-/// 加载过程会归一化历史表名、记录未知键、解密密钥、解析 Telegram 环境变量引用、应用环境变量覆盖并校验配置。
+/// 加载过程会归一化历史表名、记录未知键、解密密钥、应用环境变量覆盖并校验配置。
 ///
 /// WASM 目标不支持本地 TOML 文件读取，会直接返回不支持错误；桌面/服务端目标上的读取、解析、解密或校验失败
 /// 都会返回带上下文的错误。
@@ -87,7 +86,6 @@ pub async fn load_config_from_toml_path(
         config.workspace_dir = workspace_dir;
         remove_retired_acp_bindings(&mut config);
         decrypt_config_secrets(&mut config, vibewindow_dir)?;
-        resolve_telegram_allowed_users_env_refs(&mut config.channels_config)?;
         apply_env_overrides(&mut config);
         validate_config(&config)?;
         tracing::debug!(
@@ -129,7 +127,6 @@ pub fn decode_json_config_with_environment(
     config.workspace_dir = workspace_dir;
     remove_retired_acp_bindings(&mut config);
     decrypt_config_secrets(&mut config, vibewindow_dir)?;
-    resolve_telegram_allowed_users_env_refs(&mut config.channels_config)?;
     apply_environment(&mut config);
     validate_config(&config)?;
     Ok(config)
@@ -285,7 +282,6 @@ pub async fn load_config_for_tenant_from_store<S: ConfigLoadStore>(
     log_loaded_config(&config, resolution_source, initialized);
     Ok(*config)
 }
-
 
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn read_for_patch<S: ConfigLoadStore>(store: &S, tenant: &TenantScope, config_dir: &Path, workspace_dir: &Path, apply_env_overrides: fn(&mut Config)) -> Result<(Config, Option<String>)> {

@@ -142,7 +142,7 @@ struct ProjectReplyChannel(Mutex<Vec<SendMessage>>);
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl Channel for ProjectReplyChannel {
     fn name(&self) -> &str {
-        "telegram"
+        "feishu"
     }
     async fn send(&self, message: &SendMessage) -> anyhow::Result<()> {
         self.0.lock().unwrap().push(message.clone());
@@ -161,13 +161,13 @@ async fn channel_project_select_message_entry_recovers_invalid_default() {
     let (_a, mut ctx, a) = registered_context().await;
     let channel = Arc::new(ProjectReplyChannel::default());
     ctx.channels_by_name =
-        Arc::new(HashMap::from([("telegram".into(), channel.clone() as Arc<dyn Channel>)]));
+        Arc::new(HashMap::from([("feishu".into(), channel.clone() as Arc<dyn Channel>)]));
     ctx.project_state
         .lock()
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), "missing".into());
+        .insert("feishu:default".into(), "missing".into());
     let mut msg = channel_message(Some("topic"));
     msg.content = format!("/project {}", a.id);
     manager::process_channel_message(Arc::new(ctx.clone()), msg.clone(), CancellationToken::new())
@@ -186,7 +186,7 @@ async fn channel_project_select_message_entry_busy_does_not_execute() {
     let (_a, mut ctx, _) = registered_context().await;
     let channel = Arc::new(ProjectReplyChannel::default());
     ctx.channels_by_name =
-        Arc::new(HashMap::from([("telegram".into(), channel.clone() as Arc<dyn Channel>)]));
+        Arc::new(HashMap::from([("feishu".into(), channel.clone() as Arc<dyn Channel>)]));
     let msg = channel_message(None);
     let gate = channel_chat_gate(&ctx, &msg);
     let _guard = gate.write().await;
@@ -198,7 +198,7 @@ async fn channel_project_select_message_entry_busy_does_not_execute() {
 #[test]
 fn channel_project_select_commands_parse_on_all_platforms() {
     use runtime_command::{ChannelRuntimeCommand, parse_runtime_command};
-    for platform in ["telegram", "discord", "qq", "lark", "dingtalk"] {
+    for platform in ["feishu", "discord", "qq", "feishu", "dingtalk"] {
         assert_eq!(
             parse_runtime_command(platform, "/projects"),
             Some(ChannelRuntimeCommand::ListProjects)
@@ -225,7 +225,7 @@ async fn channel_project_select_invalid_default_preserves_override_and_session()
         state
             .config
             .instance_default_projects
-            .insert("telegram:default".into(), "missing-default".into());
+            .insert("feishu:default".into(), "missing-default".into());
     }
     let snapshot = resolve_channel_message_snapshot(&ctx, &msg).await.unwrap();
     let session = resolve_or_create_sender_session_id(&snapshot, &msg, None).await.unwrap();
@@ -258,7 +258,7 @@ async fn channel_project_select_lists_chinese_names_and_instance_source() {
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), a.id);
+        .insert("feishu:default".into(), a.id);
     let mut msg = channel_message(None);
     msg.content = "/projects".into();
     assert!(handle_project_command(&ctx, &msg).await.contains("中文项目"));

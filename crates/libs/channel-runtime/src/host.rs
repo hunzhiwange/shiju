@@ -34,7 +34,6 @@ pub trait ChannelHost: crate::command_host::CommandHost + Send + Sync {
     fn now_ms(&self) -> u64;
     fn scrub_credentials(&self, text: &str) -> String;
     fn draft_sentinels(&self) -> (&'static str, &'static str, &'static str);
-    async fn save_config(&self, config: &agent_config::runtime_schema::Config) -> Result<()>;
 
     async fn in_tenant_scope(&self, snapshot: &ChannelMessageSnapshot, operation: ScopedFuture<'_>);
     async fn in_scope(&self, snapshot: &ChannelMessageSnapshot, operation: ScopedFuture<'_>);

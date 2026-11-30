@@ -21,11 +21,7 @@ use observer_types::Observer;
 use model_types::Provider;
 use gateway_pairing::pairing::PairingGuard;
 use tool_types::{Tool, ToolSpec};
-use channel_linq::LinqChannel;
-use channel_nextcloud_talk::NextcloudTalkChannel;
 use channel_qq::QQChannel;
-use channel_wati::WatiChannel;
-use channel_whatsapp::WhatsAppChannel;
 use parking_lot::Mutex;
 use std::sync::Arc;
 
@@ -119,7 +115,7 @@ pub struct AppState<SessionEngines, Channels, Hooks> {
 
 /// Webhook 请求的通道快照，连接与签名凭据始终来自同一版配置。
 #[derive(Clone)]
-pub struct GatewayChannels<Runtimes, WhatsApp = Arc<WhatsAppChannel>> {
+pub struct GatewayChannels<Runtimes> {
     /// Webhook 密钥不可解密时拒绝入口，避免降级为无密钥验证。
     pub webhook_disabled: bool,
     /// 在连接重载之间保留聊天执行状态；按租户隔离。
@@ -129,27 +125,6 @@ pub struct GatewayChannels<Runtimes, WhatsApp = Arc<WhatsAppChannel>> {
     /// **安全注意**: 绝不存储明文密钥，仅存储哈希值用于验证
     pub webhook_secret_hash: Option<Arc<str>>,
 
-    /// WhatsApp 通道实例（可选）
-    pub whatsapp: Option<WhatsApp>,
-
-    /// WhatsApp 应用密钥，用于 Webhook 签名验证（`X-Hub-Signature-256` 头部）
-    pub whatsapp_app_secret: Option<Arc<str>>,
-
-    /// Linq 通道实例（可选）
-    pub linq: Option<Arc<LinqChannel>>,
-
-    /// Linq Webhook 签名密钥，用于验证请求来源
-    pub linq_signing_secret: Option<Arc<str>>,
-
-    /// Nextcloud Talk 通道实例（可选）
-    pub nextcloud_talk: Option<Arc<NextcloudTalkChannel>>,
-
-    /// Nextcloud Talk Webhook 密钥，用于签名验证
-    pub nextcloud_talk_webhook_secret: Option<Arc<str>>,
-
-    /// Wati 通道实例（可选）
-    pub wati: Option<Arc<WatiChannel>>,
-
     /// QQ 通道实例（可选）
     pub qq: Option<Arc<QQChannel>>,
 
@@ -157,19 +132,12 @@ pub struct GatewayChannels<Runtimes, WhatsApp = Arc<WhatsAppChannel>> {
     pub qq_webhook_enabled: bool,
 }
 
-impl<Runtimes: Default, WhatsApp> Default for GatewayChannels<Runtimes, WhatsApp> {
+impl<Runtimes: Default> Default for GatewayChannels<Runtimes> {
     fn default() -> Self {
         Self {
             webhook_disabled: false,
             runtimes: Runtimes::default(),
             webhook_secret_hash: None,
-            whatsapp: None,
-            whatsapp_app_secret: None,
-            linq: None,
-            linq_signing_secret: None,
-            nextcloud_talk: None,
-            nextcloud_talk_webhook_secret: None,
-            wati: None,
             qq: None,
             qq_webhook_enabled: false,
         }

@@ -46,20 +46,21 @@ fn update(app: &mut Fixture, message: ChannelsMessage) {
 }
 fn fixture() -> Fixture {
     let mut app = Fixture::new().0;
-    for channel in ["telegram", "webhook", "email", "nextcloud_talk"] {
+    for channel in ["feishu", "webhook", "email"] {
         update(&mut app, ChannelsMessage::EnabledToggled(channel.into(), true));
     }
     let url = format!("https://example.invalid/{}", "webhook-segment/".repeat(20));
     for (key, value) in [
-        ("telegram.bot_token", "fixture-token"),
-        ("telegram.allowed_users", "fixture-one\n示例使用者\nfixture-two"),
-        ("nextcloud_talk.base_url", url.as_str()),
+        ("feishu.app_secret", "fixture-token"),
+        ("feishu.allowed_users", "fixture-one\n示例使用者\nfixture-two"),
+        ("webhook.secret", url.as_str()),
         ("email.username", "fixture@example.invalid"),
         ("email.password", "fixture-password"),
         ("email.allowed_senders", "a@example.invalid\nb@example.invalid"),
     ] {
         update(&mut app, ChannelsMessage::TextChanged(key.into(), value.into()));
     }
+    app.channels_settings.expanded_instances.insert("feishu".into(), [None].into());
     app.channels_settings.refresh_text_inputs();
     app
 }
@@ -228,14 +229,14 @@ async fn ui_refresh_17_edits_long_inputs_and_number_controls() {
     let mut app = fixture();
     app.desktop_locale = DesktopLocale::TraditionalChinese;
     let size = Size::new(420, 1000);
-    let mut ui = scene(extended_channels::nextcloud_talk_panel(app.view()), &mut renderer, size);
-    let url = &app.channels_settings.nextcloud_talk.as_ref().unwrap().base_url;
+    let mut ui = scene(basic_channels::webhook_panel(app.view()), &mut renderer, size);
+    let url = app.channels_settings.webhook.as_ref().unwrap().secret.as_deref().unwrap();
     let bounds = geometry(&mut ui, &renderer).input(url);
     assert!(bounds.width >= 350.0);
     assert!(matches!(
         enter_text(&mut ui, &mut renderer, bounds, "tail").as_slice(),
         [Message::Settings(SettingsMessage::Channels(ChannelsMessage::TextChanged(key, value)))]
-            if key == "nextcloud_talk.base_url" && *value == format!("{url}tail")
+            if key == "webhook.secret" && *value == format!("{url}tail")
     ));
     screenshot(
         &mut ui,
@@ -246,7 +247,7 @@ async fn ui_refresh_17_edits_long_inputs_and_number_controls() {
         mouse::Cursor::Available(bounds.center()),
     );
 
-    let mut ui = scene(basic_channels::telegram_panel(app.view()), &mut renderer, size);
+    let mut ui = scene(crate::enterprise_channels::feishu_panel(app.view()), &mut renderer, size);
     let geometry = geometry(&mut ui, &renderer);
     let editor = geometry.input_below(tr(app.desktop_locale, "允许用户"));
     assert!(editor.width >= 250.0);
@@ -258,7 +259,7 @@ async fn ui_refresh_17_edits_long_inputs_and_number_controls() {
             edited.as_slice(),
             [Message::Settings(SettingsMessage::Channels(ChannelsMessage::ListEdited(
                 key, desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit::DraftChanged(value)
-            )))] if key == "telegram.allowed_users" && value == "示例"
+            )))] if key == "feishu.allowed_users" && value == "示例"
         ),
         "{edited:?}"
     );

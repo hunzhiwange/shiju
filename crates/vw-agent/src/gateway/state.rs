@@ -9,7 +9,6 @@ pub(crate) type SessionQueryEngineStore =
     Arc<tokio::sync::Mutex<HashMap<(TenantScope, String), SharedQueryEngine>>>;
 pub(crate) type GatewayChannels = gateway_types::state::GatewayChannels<
     Arc<Mutex<HashMap<TenantScope, Arc<crate::channels::ChannelRuntimeContext>>>>,
-    Arc<crate::channels::WhatsAppChannel>,
 >;
 pub type AppState = gateway_types::state::AppState<
     SessionQueryEngineStore,

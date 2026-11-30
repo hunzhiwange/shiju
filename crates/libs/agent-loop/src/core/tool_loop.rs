@@ -86,7 +86,6 @@ pub struct ToolRoundRequest<'a, C: ContextHost, T> {
     pub tools_registry: &'a [Box<dyn Tool>],
     pub observer: &'a dyn Observer,
     pub channel_name: &'a str,
-    pub channel_reply_target: Option<&'a str>,
     pub provider_name: &'a str,
     pub model: &'a str,
     pub turn_id: &'a str,
@@ -108,7 +107,6 @@ pub type LoopFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = 
 pub struct LoopServices<C: ContextHost, T> {
     pub wire: ProgressWire,
     pub non_cli_approval_context: fn() -> Option<NonCliApprovalContext>,
-    pub reply_target: fn() -> Option<String>,
     pub new_discovery: fn(Vec<ToolSpec>) -> C::ToolDiscoverySession,
     pub rebase_discovery: fn(&C::ToolDiscoverySession, Vec<ToolSpec>) -> C::ToolDiscoverySession,
     pub exposed_specs: fn(&C::ToolDiscoverySession) -> Vec<ToolSpec>,
@@ -177,8 +175,6 @@ where
 {
     let non_cli_approval_context =
         (services.non_cli_approval_context)();
-    let channel_reply_target = (services.reply_target)()
-        .or_else(|| non_cli_approval_context.as_ref().map(|ctx| ctx.reply_target.clone()));
     let max_iterations = if max_iterations == 0 { DEFAULT_MAX_ITERATIONS } else { max_iterations };
     let initial_history_len = history.len();
     let mut authorized_specs: Vec<ToolSpec> = tools_registry
@@ -528,7 +524,7 @@ where
         (services.execute_tools)(ToolRoundRequest {
     history, tool_calls: &round.tool_calls, assistant_history_content: round.assistant_history_content,
     native_tool_calls: &round.native_tool_calls, tools_registry, observer, channel_name,
-    channel_reply_target: channel_reply_target.as_deref(), provider_name, model,
+        provider_name, model,
     turn_id: &turn_id, iteration, tool_use_context: &round_tool_use_context,
     on_delta: on_delta.as_ref(), excluded_tools, bypass_non_cli_approval_for_turn,
     cancellation_token: cancellation_token.as_ref(), seen_tool_signatures: &mut seen_tool_signatures,

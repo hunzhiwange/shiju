@@ -262,23 +262,6 @@ fn show_integration_info(config: &Config, name: &str) -> Result<()> {
 
     // Show setup hints based on integration
     match entry.name {
-        "Telegram" => {
-            println!("  Setup:");
-            println!("    1. Message @BotFather on Telegram");
-            println!("    2. Create a bot and copy the token");
-            println!("    3. Start: shiju channel start");
-        }
-        "Discord" => {
-            println!("  Setup:");
-            println!("    1. Go to https://discord.com/developers/applications");
-            println!("    2. Create app → Bot → Copy token");
-            println!("    3. Enable MESSAGE CONTENT intent");
-        }
-        "Slack" => {
-            println!("  Setup:");
-            println!("    1. Go to https://api.slack.com/apps");
-            println!("    2. Create app → Bot Token Scopes → Install");
-        }
         "OpenRouter" => {
             println!("  Setup:");
             println!("    1. Get API key at https://openrouter.ai/keys");
@@ -289,11 +272,6 @@ fn show_integration_info(config: &Config, name: &str) -> Result<()> {
             println!("    1. Install: brew install ollama");
             println!("    2. Pull a model: ollama pull llama3");
             println!("    3. Set provider to 'ollama' in system settings");
-        }
-        "iMessage" => {
-            println!("  Setup (macOS only):");
-            println!("    Uses AppleScript bridge to send/receive iMessages.");
-            println!("    Requires Full Disk Access in System Settings → Privacy.");
         }
         "GitHub" => {
             println!("  Setup:");
@@ -341,7 +319,5 @@ mod mod_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
-
-
 
 pub use agent_cli_types::IntegrationCommands;

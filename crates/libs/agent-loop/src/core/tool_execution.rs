@@ -32,7 +32,6 @@ pub struct ToolExecutionServices<C: ContextHost,T,P,O,N> {
     pub execute_parallel: for<'a> fn(&'a [P], &'a [Box<dyn Tool>], &'a dyn Observer, Arc<ToolUseContext<C>>, Option<&'a CancellationToken>) -> LoopFuture<'a, Result<Vec<O>>>,
     #[expect(clippy::type_complexity, reason = "Preserve the host callback signature")]
     pub execute_sequential: for<'a> fn(&'a [P], &'a [Box<dyn Tool>], &'a dyn Observer, Arc<ToolUseContext<C>>, Option<&'a CancellationToken>) -> LoopFuture<'a, Result<Vec<O>>>,
-    pub inject_cron_delivery: fn(&str, &mut Value, &str, Option<&str>),
     pub call_signature: fn(&str, &Value) -> (String,String),
     pub scrub_credentials: fn(&str) -> String,
     pub progress_actions: fn(&str) -> (&'static str, &'static str),
@@ -58,7 +57,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
     tools_registry: &[Box<dyn Tool>],
     observer: &dyn Observer,
     channel_name: &str,
-    channel_reply_target: Option<&str>,
     provider_name: &str,
     model: &str,
     turn_id: &str,
@@ -117,14 +115,7 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
     for (idx, call) in tool_calls.iter().enumerate() {
         let call = (services.call_view)(call);
         let tool_name = call.name.to_string();
-        let mut tool_args = call.arguments.clone();
-
-        (services.inject_cron_delivery)(
-            &tool_name,
-            &mut tool_args,
-            channel_name,
-            channel_reply_target,
-        );
+        let tool_args = call.arguments.clone();
 
         if excluded_tools.iter().any(|excluded| excluded == &tool_name) {
             // 通道策略是默认拒绝边界：被排除的工具不能进入调度层，错误结果仍写回

@@ -241,7 +241,7 @@ Examples:
 Start the long-running autonomous daemon.
 
 Launches the full VibeWindow runtime: gateway server, all configured \
-channels (Telegram, Discord, Slack, etc.) and \
+channels (Feishu, DingTalk, QQ, etc.) and \
 the cron scheduler. This is the recommended way to run VibeWindow in \
 production or as an always-on assistant.
 
@@ -368,33 +368,7 @@ Examples:
     /// 列出支持的 AI 提供商
     Providers,
 
-    /// 管理通信通道（telegram、discord、slack）
-    ///
-    /// 添加、删除、列出和健康检查连接 VibeWindow 与消息平台的通道。
-    /// 支持的通道类型：telegram、discord、slack、whatsapp、imessage、email。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju channel list
-    /// shiju channel doctor
-    /// shiju channel add telegram '{"bot_token":"...","name":"my-bot"}'
-    /// shiju channel remove my-bot
-    /// shiju channel bind-telegram vibewindow_user
-    /// ```
-    #[command(long_about = "\
-Manage communication channels.
-
-Add, remove, list, and health-check channels that connect VibeWindow \
-to messaging platforms. Supported channel types: telegram, discord, \
-slack, whatsapp, imessage, email.
-
-Examples:
-  shiju channel list
-  shiju channel doctor
-  shiju channel add telegram '{\"bot_token\":\"...\",\"name\":\"my-bot\"}'
-  shiju channel remove my-bot
-  shiju channel bind-telegram vibewindow_user")]
+    /// 列出、启动或诊断消息通道。
     Channel {
         /// 通道子命令
         #[command(subcommand)]
@@ -633,7 +607,6 @@ pub enum TaskCommands {
         limit: usize,
     },
 }
-
 
 /// 诊断子命令
 #[derive(Subcommand, Debug)]

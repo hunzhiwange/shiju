@@ -14,9 +14,6 @@ pub(super) mod handlers {
     pub async fn handle_qq_webhook(state: State<AppState>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
         crate::handlers::handle_qq_webhook(state, headers, body, runtime, dispatch).await
     }
-    pub async fn handle_nextcloud_talk_webhook(state: State<AppState>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
-        crate::handlers::handle_nextcloud_talk_webhook(state, headers, body, runtime, dispatch).await
-    }
 }
 pub(super) mod webhook {
     use super::*;

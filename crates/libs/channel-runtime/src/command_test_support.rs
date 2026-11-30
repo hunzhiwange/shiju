@@ -163,7 +163,6 @@ pub fn context(
         provider_runtime_options: ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
-        interrupt_on_new_message: false,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
         query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
@@ -179,7 +178,7 @@ pub fn message(content: &str) -> traits::ChannelMessage {
         sender: "sender".to_string(),
         reply_target: "chat-1".to_string(),
         content: content.to_string(),
-        channel: "telegram".to_string(),
+        channel: "feishu".to_string(),
         timestamp: 1,
         thread_ts: Some("thread-1".to_string()),
     }
@@ -191,13 +190,12 @@ pub fn message_in_channel(channel_name: &str, content: &str) -> traits::ChannelM
     msg
 }
 
-
 #[derive(Default)]
 pub struct CatalogChannel(pub tokio::sync::Mutex<Vec<SendMessage>>);
 #[async_trait::async_trait]
 impl Channel for CatalogChannel {
     fn name(&self) -> &str {
-        "lark"
+        "feishu"
     }
     async fn send(&self, message: &SendMessage) -> anyhow::Result<()> {
         self.0.lock().await.push(message.clone());

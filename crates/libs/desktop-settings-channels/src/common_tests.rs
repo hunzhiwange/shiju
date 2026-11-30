@@ -13,14 +13,14 @@ use super::common::{
 use crate::{test_support::Fixture as App, messages::Message};
 use iced::widget::text;
 use config_channel_types::{
-    DiscordConfig, GroupReplyConfig, GroupReplyMode, IMessageConfig, MattermostConfig,
-    SlackConfig, TelegramConfig, WebhookConfig,
+    GroupReplyConfig, GroupReplyMode,
+    WebhookConfig,
 };
 use config_channel_services::{
-    ClawdTalkConfig, DingTalkConfig, DingTalkInstanceConfig, FeishuConfig,
-    FeishuInstanceConfig, IrcConfig, LarkConfig, LarkReceiveMode, LinqConfig,
-    NextcloudTalkConfig, NostrConfig, QQConfig, QQReceiveMode, SignalConfig, WatiConfig,
-    WhatsAppConfig,
+    DingTalkConfig, DingTalkInstanceConfig, FeishuConfig,
+    FeishuInstanceConfig, LarkReceiveMode,
+    QQConfig, QQReceiveMode,
+
 };
 
 fn test_app() -> App {
@@ -62,32 +62,7 @@ fn localized_label_maps_every_known_key_and_falls_back_to_original_key() {
         ("allowed_users", "允许用户"),
         ("group_reply.mode", "群聊回复模式"),
         ("group_reply.allowed_sender_ids", "允许发送者 ID"),
-        ("mention_only", "仅提及时回复"),
-        ("homeserver", "Homeserver 地址"),
-        ("access_token", "访问令牌"),
-        ("user_id", "用户 ID"),
-        ("device_id", "设备 ID"),
-        ("room_id", "房间 ID"),
-        ("http_url", "HTTP 地址"),
-        ("account", "账号"),
-        ("group_id", "群组 ID"),
-        ("ignore_attachments", "忽略附件"),
-        ("ignore_stories", "忽略动态"),
-        ("phone_number_id", "电话号码 ID"),
-        ("verify_token", "验证令牌"),
         ("app_secret", "应用密钥"),
-        ("session_path", "会话路径"),
-        ("pair_phone", "配对手机号"),
-        ("pair_code", "配对码"),
-        ("allowed_numbers", "允许号码"),
-        ("api_token", "API 令牌"),
-        ("from_phone", "发送号码"),
-        ("signing_secret", "签名密钥"),
-        ("api_url", "API 地址"),
-        ("tenant_id", "租户 ID"),
-        ("base_url", "基础地址"),
-        ("app_token", "应用令牌"),
-        ("webhook_secret", "Webhook 密钥"),
         ("imap_host", "IMAP 主机"),
         ("imap_port", "IMAP 端口"),
         ("imap_folder", "IMAP 文件夹"),
@@ -99,30 +74,15 @@ fn localized_label_maps_every_known_key_and_falls_back_to_original_key() {
         ("from_address", "发件地址"),
         ("idle_timeout_secs", "空闲超时"),
         ("allowed_senders", "允许发送者"),
-        ("server", "服务器"),
         ("port", "端口"),
-        ("nickname", "昵称"),
-        ("channels", "频道列表"),
-        ("server_password", "服务器密码"),
-        ("nickserv_password", "NickServ 密码"),
-        ("sasl_password", "SASL 密码"),
-        ("verify_tls", "验证 TLS"),
         ("app_id", "应用 ID"),
         ("encrypt_key", "加密密钥"),
         ("verification_token", "验证令牌"),
-        ("use_feishu", "使用飞书端点"),
         ("receive_mode", "接收模式"),
         ("draft_update_interval_ms", "草稿刷新间隔"),
         ("max_draft_edits", "最大草稿编辑次数"),
         ("client_id", "应用 Key"),
         ("client_secret", "应用密钥"),
-        ("private_key", "私钥"),
-        ("relays", "中继列表"),
-        ("allowed_pubkeys", "允许公钥"),
-        ("api_key", "API 密钥"),
-        ("connection_id", "连接 ID"),
-        ("from_number", "发送号码"),
-        ("allowed_destinations", "允许目的地"),
     ] {
         assert_eq!(localized_label(key), expected);
     }
@@ -196,7 +156,7 @@ fn multiline_text_row_rejects_missing_editor_state() {
         "allowed_users",
         "逗号或换行分隔",
         "",
-        "telegram.allowed_users",
+        "feishu.allowed_users",
         false,
     ));
 }

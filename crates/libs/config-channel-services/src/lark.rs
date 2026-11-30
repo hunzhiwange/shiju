@@ -32,67 +32,6 @@ pub fn default_lark_max_draft_edits() -> u32 {
     20
 }
 
-/// LarkConfig 表示该模块对外暴露的结构化状态。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct LarkConfig {
-    /// app_id 字段保存该结构体对外暴露的同名状态。
-    pub app_id: String,
-    /// app_secret 字段保存该结构体对外暴露的同名状态。
-    pub app_secret: String,
-    /// encrypt_key 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub encrypt_key: Option<String>,
-    /// verification_token 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub verification_token: Option<String>,
-    /// allowed_users 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub allowed_users: Vec<String>,
-    /// mention_only 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub mention_only: bool,
-    /// group_reply 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub group_reply: Option<GroupReplyConfig>,
-    /// use_feishu 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub use_feishu: bool,
-    /// receive_mode 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub receive_mode: LarkReceiveMode,
-    /// port 字段保存该结构体对外暴露的同名状态。
-    #[serde(default)]
-    pub port: Option<u16>,
-    /// draft_update_interval_ms 字段保存该结构体对外暴露的同名状态。
-    #[serde(default = "default_lark_draft_update_interval_ms")]
-    pub draft_update_interval_ms: u64,
-    /// max_draft_edits 字段保存该结构体对外暴露的同名状态。
-    #[serde(default = "default_lark_max_draft_edits")]
-    pub max_draft_edits: u32,
-}
-
-impl LarkConfig {
-    /// Returns whether all credentials required to start the channel are configured.
-    #[must_use]
-    pub fn has_required_credentials(&self) -> bool {
-        !self.app_id.trim().is_empty() && !self.app_secret.trim().is_empty()
-    }
-
-    #[must_use]
-    pub fn effective_group_reply_mode(&self) -> GroupReplyMode {
-        resolve_group_reply_mode(
-            self.group_reply.as_ref(),
-            Some(self.mention_only),
-            GroupReplyMode::AllMessages,
-        )
-    }
-
-    #[must_use]
-    pub fn group_reply_allowed_sender_ids(&self) -> Vec<String> {
-        clone_group_reply_allowed_sender_ids(self.group_reply.as_ref())
-    }
-}
-
 /// FeishuConfig 表示该模块对外暴露的结构化状态。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FeishuConfig {

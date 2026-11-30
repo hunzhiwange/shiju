@@ -57,7 +57,6 @@ pub mod ws;
 pub(crate) use bootstrap::run_gateway_until;
 pub use bootstrap::{GatewayRouteEntry, documented_gateway_routes, run_gateway};
 pub use error::ApiError;
-pub use handlers::{WatiVerifyQuery, WhatsAppVerifyQuery, verify_whatsapp_signature};
 pub use limits::{
     GatewayRateLimiter, IDEMPOTENCY_MAX_KEYS_DEFAULT, IdempotencyStore,
     RATE_LIMIT_MAX_KEYS_DEFAULT, RATE_LIMIT_WINDOW_SECS, RATE_LIMITER_SWEEP_INTERVAL_SECS,
@@ -69,10 +68,7 @@ pub use runtime::start;
 pub use state::AppState;
 pub use types::{AgentBody, WebhookBody};
 pub use util::{
-    client_key_from_request, forwarded_client_ip, hash_webhook_secret, linq_memory_key,
-    nextcloud_talk_memory_key, normalize_max_keys, parse_client_ip, qq_memory_key, wati_memory_key,
-    webhook_memory_key, whatsapp_memory_key,
-};
+    client_key_from_request, forwarded_client_ip, hash_webhook_secret, normalize_max_keys, parse_client_ip, qq_memory_key, webhook_memory_key, };
 
 pub use agent_gateway::request_policy::{
     MAX_BODY_SIZE, REQUEST_TIMEOUT_SECS, WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS,

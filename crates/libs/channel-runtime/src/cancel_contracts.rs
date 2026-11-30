@@ -17,7 +17,7 @@ fn channel_chat_gate(ctx: &ChannelRuntimeContext, msg: &traits::ChannelMessage) 
 async fn cancel_idle(host: &'static dyn ChannelHost, channel_name: &'static str, content: &str) -> Vec<String> {
     let tmp = tempfile::tempdir().unwrap();
     let channel = Arc::new(RecordingChannel::new(channel_name));
-    let ctx = Arc::new(context(tmp.path(), channel_name, Some(channel.clone()), false));
+    let ctx = Arc::new(context(tmp.path(), channel_name, Some(channel.clone())));
     let mut msg = message("stop", channel_name, "sender", "room");
     msg.content = content.into();
     let (tx, rx) = tokio::sync::mpsc::channel(2);
@@ -38,17 +38,16 @@ async fn wait_cancel_flag(flag: &AtomicBool) {
     .expect("model stream flag");
 }
 
-
 pub async fn channel_command_cancel_qq_idle_is_idempotent(host: &'static dyn ChannelHost) {
     assert!(cancel_idle(host, "qq", "/stop").await[0].contains("没有正在执行"));
 }
 
 pub async fn channel_command_cancel_lark_idle_is_idempotent(host: &'static dyn ChannelHost) {
-    assert!(cancel_idle(host, "lark", "/stop").await[0].contains("没有正在执行"));
+    assert!(cancel_idle(host, "feishu", "/stop").await[0].contains("没有正在执行"));
 }
 
-pub async fn channel_command_cancel_telegram_does_not_require_auto_interrupt(host: &'static dyn ChannelHost) {
-    assert!(cancel_idle(host, "telegram", "/stop@bot").await[0].contains("没有正在执行"));
+pub async fn channel_command_cancel_qq_stops_active_chat(host: &'static dyn ChannelHost) {
+    assert!(cancel_idle(host, "qq", "/stop@bot").await[0].contains("没有正在执行"));
 }
 
 pub async fn channel_command_cancel_invalid_arguments_preserve_state(host: &'static dyn ChannelHost) {
@@ -200,10 +199,10 @@ pub async fn channel_command_cancel_natural_completion_then_stop_is_idempotent(h
 
 pub async fn channel_command_cancel_waits_for_feedback_before_releasing_scope(host: &'static dyn ChannelHost, fixture: CancelFixture<'_>) {
     let CancelFixture { ctx, channel: _channel, msg, stream, session: _session } = fixture;
-    let channel = Arc::new(RecordingChannel::feedback_blocking("lark"));
+    let channel = Arc::new(RecordingChannel::feedback_blocking("feishu"));
     let mut blocked_ctx = ctx.as_ref().clone();
     blocked_ctx.channels_by_name =
-        Arc::new(HashMap::from([("lark".into(), channel.clone() as Arc<dyn Channel>)]));
+        Arc::new(HashMap::from([("feishu".into(), channel.clone() as Arc<dyn Channel>)]));
     let ctx = Arc::new(blocked_ctx);
     let worker =
         tokio::spawn(process_channel_message(host, ctx.clone(), msg.clone(), CancellationToken::new()));

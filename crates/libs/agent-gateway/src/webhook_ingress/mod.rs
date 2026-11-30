@@ -24,8 +24,8 @@
 
 use super::chat::sanitize_gateway_response;
 use gateway_types::state::{AppState, GatewayChannels};
-pub type WebhookState<S, R, W, H> = AppState<S, GatewayChannels<R, W>, H>;
-pub type WebhookChat<S, R, W, H> = for<'a> fn(&'a WebhookState<S, R, W, H>, &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<String>> + Send + 'a>>;
+pub type WebhookState<S, R, H> = AppState<S, GatewayChannels<R>, H>;
+pub type WebhookChat<S, R, H> = for<'a> fn(&'a WebhookState<S, R, H>, &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<String>> + Send + 'a>>;
 use super::util::webhook_memory_key;
 use gateway_types::{RATE_LIMIT_WINDOW_SECS, WebhookBody};
 use super::util::{client_key_from_request, hash_webhook_secret};
@@ -70,7 +70,7 @@ impl WebhookTelemetry {
     /// # 返回值
     ///
     /// 返回初始化后的 `WebhookTelemetry` 实例，已记录启动事件
-    fn start<S, R: Clone, W: Clone, H>(state: &WebhookState<S, R, W, H>) -> Self {
+    fn start<S, R: Clone, H>(state: &WebhookState<S, R, H>) -> Self {
         // 从配置中获取默认提供者，若未配置则使用 "unknown"
         let provider_label =
             state.config.lock().default_provider.clone().unwrap_or_else(|| "unknown".to_string());
@@ -100,7 +100,7 @@ impl WebhookTelemetry {
     /// # 参数
     ///
     /// - `state`: 应用共享状态的引用，用于记录观测事件和指标
-    fn finish_success<S, R: Clone, W: Clone, H>(self, state: &WebhookState<S, R, W, H>) {
+    fn finish_success<S, R: Clone, H>(self, state: &WebhookState<S, R, H>) {
         let duration = self.started_at.elapsed();
 
         // 记录 LLM 响应事件（成功状态）
@@ -140,7 +140,7 @@ impl WebhookTelemetry {
     ///
     /// - `state`: 应用共享状态的引用，用于记录观测事件和指标
     /// - `error_message`: 错误消息内容，将被记录到错误事件中
-    fn finish_error<S, R: Clone, W: Clone, H>(self, state: &WebhookState<S, R, W, H>, error_message: &str) {
+    fn finish_error<S, R: Clone, H>(self, state: &WebhookState<S, R, H>, error_message: &str) {
         let duration = self.started_at.elapsed();
         let sanitized = error_message.to_string();
 
@@ -205,12 +205,12 @@ impl WebhookTelemetry {
 /// 5. **消息持久化**: 根据配置保存入站消息到记忆系统
 /// 6. **LLM 调用**: 执行语言模型推理
 /// 7. **响应返回**: 返回推理结果或错误信息
-pub async fn handle_webhook_inner<S, R: Clone, W: Clone, H>(
-    state: WebhookState<S, R, W, H>,
+pub async fn handle_webhook_inner<S, R: Clone, H>(
+    state: WebhookState<S, R, H>,
     peer_addr: SocketAddr,
     headers: HeaderMap,
     body: Result<Json<WebhookBody>, JsonRejection>,
-    chat: WebhookChat<S, R, W, H>,
+    chat: WebhookChat<S, R, H>,
 ) -> (StatusCode, Json<Value>) {
     // 步骤 1: 速率限制检查，防止滥用
     if let Some(response) = enforce_rate_limit(&state, peer_addr, &headers) {
@@ -276,8 +276,8 @@ pub async fn handle_webhook_inner<S, R: Clone, W: Clone, H>(
 ///
 /// - `None`: 请求未超过速率限制，可以继续处理
 /// - `Some((StatusCode, Json<Value>))`: 请求被限流，返回 429 状态码和重试信息
-pub fn enforce_rate_limit<S, R: Clone, W: Clone, H>(
-    state: &WebhookState<S, R, W, H>,
+pub fn enforce_rate_limit<S, R: Clone, H>(
+    state: &WebhookState<S, R, H>,
     peer_addr: SocketAddr,
     headers: &HeaderMap,
 ) -> Option<(StatusCode, Json<Value>)> {
@@ -320,8 +320,8 @@ pub fn enforce_rate_limit<S, R: Clone, W: Clone, H>(
 ///
 /// - `None`: 认证通过或无需认证，可以继续处理
 /// - `Some((StatusCode, Json<Value>))`: 认证失败，返回 401 状态码和错误信息
-pub fn authorize_webhook_request<S, R: Clone, W: Clone, H>(
-    state: &WebhookState<S, R, W, H>,
+pub fn authorize_webhook_request<S, R: Clone, H>(
+    state: &WebhookState<S, R, H>,
     peer_addr: SocketAddr,
     headers: &HeaderMap,
 ) -> Option<(StatusCode, Json<Value>)> {
@@ -427,7 +427,7 @@ pub fn parse_webhook_body(
 ///
 /// - `None`: 无幂等键或首次见到该键，可以继续处理
 /// - `Some((StatusCode, Json<Value>))`: 检测到重复请求，返回 200 状态码和重复标识
-pub fn enforce_idempotency<S, R: Clone, W: Clone, H>(state: &WebhookState<S, R, W, H>, headers: &HeaderMap) -> Option<(StatusCode, Json<Value>)> {
+pub fn enforce_idempotency<S, R: Clone, H>(state: &WebhookState<S, R, H>, headers: &HeaderMap) -> Option<(StatusCode, Json<Value>)> {
     // 提取幂等键，如果不存在则跳过幂等性检查
     let idempotency_key = extract_idempotency_key(headers)?;
 
@@ -504,7 +504,7 @@ pub fn extract_webhook_secret_header_hash(headers: &HeaderMap) -> Option<String>
 /// # 错误处理
 ///
 /// 持久化失败时错误会被静默忽略（使用 `let _ = ...`），避免影响主流程。
-pub async fn maybe_persist_inbound_message<S, R: Clone, W: Clone, H>(state: &WebhookState<S, R, W, H>, message: &str) {
+pub async fn maybe_persist_inbound_message<S, R: Clone, H>(state: &WebhookState<S, R, H>, message: &str) {
     // 检查是否启用了自动保存功能
     if !state.auto_save {
         return;

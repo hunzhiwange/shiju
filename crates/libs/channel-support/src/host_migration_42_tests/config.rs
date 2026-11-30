@@ -124,7 +124,6 @@ fn context(vibewindow_dir: Option<PathBuf>) -> ChannelRuntimeContext {
         },
         workspace_dir: Arc::new(PathBuf::from(".")),
         message_timeout_secs: 30,
-        interrupt_on_new_message: false,
         multimodal: Default::default(),
         hooks: None,
         query_classification: Default::default(),

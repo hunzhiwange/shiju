@@ -44,12 +44,8 @@ rusqlite.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 channel-types = { path = "../channel-types" }
-channel-telegram = { path = "../channel-telegram" }
-channel-discord = { path = "../channel-discord" }
 channel-email-channel = { path = "../channel-email-channel" }
-channel-mattermost = { path = "../channel-mattermost" }
 channel-qq = { path = "../channel-qq" }
-channel-slack = { path = "../channel-slack" }
 
 [dependencies.agent-cli-types]
 path = "../agent-cli-types"

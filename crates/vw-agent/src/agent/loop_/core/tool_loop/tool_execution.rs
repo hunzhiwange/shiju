@@ -15,7 +15,6 @@ use std::time::Duration;
 use tokio::sync::mpsc::Sender;
 use tokio_util::sync::CancellationToken;
 
-use super::super::super::cron::maybe_inject_cron_add_delivery;
 use super::super::super::execution::{
     ToolExecutionOutcome, execute_tools_parallel, execute_tools_sequential,
 };
@@ -43,7 +42,6 @@ pub(super) async fn execute_tool_calls_and_update_history(
     tools_registry: &[Box<dyn Tool>],
     observer: &dyn Observer,
     channel_name: &str,
-    channel_reply_target: Option<&str>,
     provider_name: &str,
     model: &str,
     turn_id: &str,
@@ -56,7 +54,7 @@ pub(super) async fn execute_tool_calls_and_update_history(
     seen_tool_signatures: &mut HashSet<(String, String)>,
     use_native_tools: bool,
 ) -> Result<()> {
-    agent_loop::core::tool_execution::execute_tool_calls_and_update_history(&services(), history, tool_calls, assistant_history_content, native_tool_calls, tools_registry, observer, channel_name, channel_reply_target, provider_name, model, turn_id, iteration, tool_use_context, on_delta, excluded_tools, _bypass_non_cli_approval_for_turn, cancellation_token, seen_tool_signatures, use_native_tools).await
+    agent_loop::core::tool_execution::execute_tool_calls_and_update_history(&services(), history, tool_calls, assistant_history_content, native_tool_calls, tools_registry, observer, channel_name, provider_name, model, turn_id, iteration, tool_use_context, on_delta, excluded_tools, _bypass_non_cli_approval_for_turn, cancellation_token, seen_tool_signatures, use_native_tools).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -75,7 +73,6 @@ fn services() -> agent_loop::core::tool_execution::ToolExecutionServices<crate::
         failure: |tool_name, output| ToolExecutionOutcome { tool_name, error_reason: Some(output.clone()), output, success: false, result_dto: None, duration: Duration::ZERO },
         execute_parallel: |calls, tools, observer, context, token| Box::pin(execute_tools_parallel(calls, tools, observer, context, token)),
         execute_sequential: |calls, tools, observer, context, token| Box::pin(execute_tools_sequential(calls, tools, observer, context, token)),
-        inject_cron_delivery: maybe_inject_cron_add_delivery,
         call_signature: tool_call_signature, scrub_credentials,
         progress_actions: tool_progress_actions, progress_label: tool_progress_label,
         progress_sentinel: DRAFT_PROGRESS_SENTINEL, ws_event_sentinel: DRAFT_WS_EVENT_SENTINEL,

@@ -3,7 +3,7 @@
 use super::chat::ChannelsConfigExt;
 use super::other::{QQConfig, QQReceiveMode};
 use super::{
-    ChannelsConfig, DingTalkConfig, FeishuConfig, FeishuInstanceConfig, LarkConfig,
+    ChannelsConfig, DingTalkConfig, FeishuConfig, FeishuInstanceConfig,
     LarkReceiveMode, WebhookConfig,
 };
 use config_channel_services::{WeChatConfig, WeComConfig};
@@ -16,23 +16,6 @@ fn feishu_config(app_id: &str, app_secret: &str) -> FeishuConfig {
         verification_token: None,
         allowed_users: Vec::new(),
         group_reply: None,
-        receive_mode: LarkReceiveMode::Websocket,
-        port: None,
-        draft_update_interval_ms: 3000,
-        max_draft_edits: 20,
-    }
-}
-
-fn legacy_feishu_config(app_id: &str, app_secret: &str) -> LarkConfig {
-    LarkConfig {
-        app_id: app_id.to_string(),
-        app_secret: app_secret.to_string(),
-        encrypt_key: None,
-        verification_token: None,
-        allowed_users: Vec::new(),
-        mention_only: false,
-        group_reply: None,
-        use_feishu: true,
         receive_mode: LarkReceiveMode::Websocket,
         port: None,
         draft_update_interval_ms: 3000,
@@ -64,7 +47,6 @@ fn channels_except_webhook_excludes_configured_webhook() {
 #[test]
 fn blank_feishu_is_not_reported_as_enabled() {
     let config = ChannelsConfig {
-        lark: Some(legacy_feishu_config(" ", "")),
         feishu: Some(feishu_config("", "secret")),
         feishu_instances: vec![FeishuInstanceConfig {
             id: "partial".to_string(),
@@ -78,7 +60,7 @@ fn blank_feishu_is_not_reported_as_enabled() {
     assert!(
         channels
             .iter()
-            .all(|(handle, enabled)| !matches!(handle.name(), "Lark" | "Feishu") || !*enabled)
+            .all(|(handle, enabled)| handle.name() != "Feishu" || !*enabled)
     );
 }
 

@@ -40,25 +40,6 @@ pub(crate) const FEISHU_BASE_URL: &str = "https://open.feishu.cn/open-apis";
 /// 接收实时消息推送和事件通知。
 pub(crate) const FEISHU_WS_BASE_URL: &str = "https://open.feishu.cn";
 
-/// Lark（飞书国际版）REST API 基础 URL
-///
-/// 用于构建所有 Lark Open API 的请求路径。
-/// 海外用户和租户应使用此端点而非飞书国内版。
-///
-/// # 示例
-///
-/// ```ignore
-/// let url = format!("{}/auth/v3/tenant_access_token/internal", LARK_BASE_URL);
-/// // 结果: "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal"
-/// ```
-pub(crate) const LARK_BASE_URL: &str = "https://open.larksuite.com/open-apis";
-
-/// Lark（飞书国际版）WebSocket 基础 URL
-///
-/// 用于建立与 Lark 服务器的 WebSocket 长连接，
-/// 接收实时消息推送和事件通知。
-pub(crate) const LARK_WS_BASE_URL: &str = "https://open.larksuite.com";
-
 // ============================================================================
 // 消息表情反应常量
 // ============================================================================

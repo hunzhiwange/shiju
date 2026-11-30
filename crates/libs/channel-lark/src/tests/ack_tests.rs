@@ -10,7 +10,7 @@ fn lark_reaction_url_matches_region() {
     let ch_lark = make_channel();
     assert_eq!(
         ch_lark.message_reaction_url("om_test_message_id"),
-        "https://open.larksuite.com/open-apis/im/v1/messages/om_test_message_id/reactions"
+        "https://open.feishu.cn/open-apis/im/v1/messages/om_test_message_id/reactions"
     );
 
     let feishu_cfg = config_channel_services::FeishuConfig {

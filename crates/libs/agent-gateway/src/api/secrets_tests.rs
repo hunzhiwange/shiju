@@ -5,13 +5,10 @@ use super::*;
 
 use config_channel_services::EmailConfig;
 use agent_config::runtime_schema::{
-    CloudflareTunnelConfig, CustomTunnelConfig, DingTalkConfig, DiscordConfig,
-    EmbeddingRouteConfig, FeishuConfig, IrcConfig, LarkConfig, LarkReceiveMode, LinqConfig,
-    MattermostConfig, NextcloudTalkConfig, NgrokTunnelConfig, NostrConfig, QQConfig, QQReceiveMode,
-    SlackConfig, StreamMode, TelegramConfig, WatiConfig, WebhookConfig, WhatsAppConfig,
+    CloudflareTunnelConfig, CustomTunnelConfig, DingTalkConfig, EmbeddingRouteConfig,
+    FeishuConfig, LarkReceiveMode, NgrokTunnelConfig, QQConfig, QQReceiveMode, WebhookConfig,
 };
 use agent_config::runtime::{Config, DelegateAgentConfig};
-use config_channel_services::ClawdTalkConfig;
 
 fn secret(value: &str) -> Option<String> {
     Some(value.to_string())
@@ -85,8 +82,8 @@ fn mask_sensitive_fields_masks_every_configured_secret_without_mutating_source()
 
     assert_eq!(config.api_key.as_deref(), Some("api-key"));
     assert_eq!(
-        config.channels_config.telegram.as_ref().map(|value| value.bot_token.as_str()),
-        Some("telegram-token")
+        config.channels_config.qq.as_ref().map(|value| value.app_secret.as_str()),
+        Some("qq-secret")
     );
     assert_all_config_secrets_masked(&masked);
 }
@@ -128,16 +125,7 @@ fn hydrate_config_for_save_restores_masked_fields_and_preserves_user_changes() {
         dimensions: None,
         api_key: Some(MASKED_SECRET.into()),
     });
-    incoming.channels_config.telegram = Some(TelegramConfig {
-        bot_token: "new-telegram-token".into(),
-        allowed_users: vec!["bob".into()],
-        stream_mode: StreamMode::Partial,
-        draft_update_interval_ms: 250,
-        interrupt_on_new_message: true,
-        mention_only: true,
-        group_reply: None,
-        base_url: None,
-    });
+    incoming.channels_config.qq.as_mut().unwrap().app_secret = "new-qq-secret".into();
 
     let restored = hydrate_config_for_save(incoming, &current);
 
@@ -156,16 +144,12 @@ fn hydrate_config_for_save_restores_masked_fields_and_preserves_user_changes() {
     assert_eq!(restored.embedding_routes[0].api_key.as_deref(), Some("embedding-key"));
     assert_eq!(restored.embedding_routes[2].api_key.as_deref(), Some(MASKED_SECRET));
     assert_eq!(
-        restored.channels_config.telegram.as_ref().map(|value| value.bot_token.as_str()),
-        Some("new-telegram-token")
+        restored.channels_config.qq.as_ref().map(|value| value.app_secret.as_str()),
+        Some("new-qq-secret")
     );
     assert_eq!(
-        restored.channels_config.discord.as_ref().map(|value| value.bot_token.as_str()),
-        Some("discord-token")
-    );
-    assert_eq!(
-        restored.channels_config.clawdtalk.as_ref().map(|value| value.api_key.as_str()),
-        Some("clawdtalk-key")
+        restored.channels_config.feishu.as_ref().map(|value| value.app_secret.as_str()),
+        Some("feishu-secret")
     );
 }
 
@@ -196,11 +180,7 @@ fn restore_masked_sensitive_fields_leaves_missing_current_sections_masked() {
         Some(MASKED_SECRET)
     );
     assert_eq!(
-        incoming.channels_config.discord.as_ref().map(|value| value.bot_token.as_str()),
-        Some(MASKED_SECRET)
-    );
-    assert_eq!(
-        incoming.channels_config.clawdtalk.as_ref().map(|value| value.api_key.as_str()),
+        incoming.channels_config.qq.as_ref().map(|value| value.app_secret.as_str()),
         Some(MASKED_SECRET)
     );
 }
@@ -252,69 +232,7 @@ fn full_config() -> Config {
             api_key: None,
         },
     ];
-    config.channels_config.telegram = Some(TelegramConfig {
-        bot_token: "telegram-token".into(),
-        allowed_users: vec!["alice".into()],
-        stream_mode: StreamMode::Off,
-        draft_update_interval_ms: 1000,
-        interrupt_on_new_message: false,
-        mention_only: false,
-        group_reply: None,
-        base_url: None,
-    });
-    config.channels_config.discord = Some(DiscordConfig {
-        bot_token: "discord-token".into(),
-        guild_id: Some("guild".into()),
-        allowed_users: vec!["alice".into()],
-        listen_to_bots: false,
-        mention_only: false,
-        group_reply: None,
-    });
-    config.channels_config.slack = Some(SlackConfig {
-        bot_token: "slack-token".into(),
-        app_token: secret("slack-app-token"),
-        channel_id: Some("channel".into()),
-        allowed_users: vec!["alice".into()],
-        group_reply: None,
-    });
-    config.channels_config.mattermost = Some(MattermostConfig {
-        url: "https://mattermost.example".into(),
-        bot_token: "mattermost-token".into(),
-        channel_id: Some("channel".into()),
-        allowed_users: vec!["alice".into()],
-        thread_replies: None,
-        mention_only: None,
-        group_reply: None,
-    });
     config.channels_config.webhook = Some(WebhookConfig { port: 42617, secret: secret("webhook") });
-    config.channels_config.whatsapp = Some(WhatsAppConfig {
-        access_token: secret("whatsapp-token"),
-        phone_number_id: Some("phone".into()),
-        verify_token: secret("whatsapp-verify"),
-        app_secret: secret("whatsapp-secret"),
-        session_path: None,
-        pair_phone: None,
-        pair_code: None,
-        allowed_numbers: vec!["*".into()],
-    });
-    config.channels_config.linq = Some(LinqConfig {
-        api_token: "linq-token".into(),
-        from_phone: "+15550101".into(),
-        signing_secret: secret("linq-signing"),
-        allowed_senders: vec!["*".into()],
-    });
-    config.channels_config.wati = Some(WatiConfig {
-        api_token: "wati-token".into(),
-        api_url: "https://live-mt-server.wati.io".into(),
-        tenant_id: Some("tenant".into()),
-        allowed_numbers: vec!["*".into()],
-    });
-    config.channels_config.nextcloud_talk = Some(NextcloudTalkConfig {
-        base_url: "https://nextcloud.example".into(),
-        app_token: "nextcloud-token".into(),
-        webhook_secret: secret("nextcloud-webhook"),
-        allowed_users: vec!["alice".into()],
-    });
     config.channels_config.email = Some(EmailConfig {
         imap_host: "imap.example".into(),
         smtp_host: "smtp.example".into(),
@@ -322,33 +240,6 @@ fn full_config() -> Config {
         password: "email-password".into(),
         from_address: "bot@example".into(),
         ..EmailConfig::default()
-    });
-    config.channels_config.irc = Some(IrcConfig {
-        server: "irc.example".into(),
-        port: 6697,
-        nickname: "bot".into(),
-        username: Some("bot".into()),
-        channels: vec!["#ops".into()],
-        allowed_users: vec!["alice".into()],
-        server_password: secret("irc-server"),
-        nickserv_password: secret("irc-nickserv"),
-        sasl_password: secret("irc-sasl"),
-        verify_tls: Some(true),
-    });
-    config.channels_config.lark = Some(LarkConfig {
-        app_id: "lark-app".into(),
-        app_secret: "lark-secret".into(),
-        encrypt_key: secret("lark-encrypt"),
-        verification_token: secret("lark-verify"),
-        allowed_users: vec!["alice".into()],
-        mention_only: false,
-        group_reply: None,
-        use_feishu: false,
-        receive_mode: LarkReceiveMode::Webhook,
-        port: Some(42617),
-        draft_update_interval_ms:
-            agent_config::runtime_schema::default_lark_draft_update_interval_ms(),
-        max_draft_edits: agent_config::runtime_schema::default_lark_max_draft_edits(),
     });
     config.channels_config.feishu = Some(FeishuConfig {
         app_id: "feishu-app".into(),
@@ -373,18 +264,6 @@ fn full_config() -> Config {
         app_secret: "qq-secret".into(),
         allowed_users: vec!["alice".into()],
         receive_mode: QQReceiveMode::Webhook,
-    });
-    config.channels_config.nostr = Some(NostrConfig {
-        private_key: "nostr-private".into(),
-        relays: vec!["wss://relay.example".into()],
-        allowed_pubkeys: vec!["alice".into()],
-    });
-    config.channels_config.clawdtalk = Some(ClawdTalkConfig {
-        api_key: "clawdtalk-key".into(),
-        connection_id: "conn".into(),
-        from_number: "+15550102".into(),
-        allowed_destinations: vec!["*".into()],
-        webhook_secret: secret("clawdtalk-webhook"),
     });
     config
 }
@@ -422,50 +301,13 @@ fn assert_all_config_secrets_masked(config: &Config) {
     assert_eq!(config.embedding_routes[0].api_key.as_deref(), Some(MASKED_SECRET));
     assert_eq!(config.embedding_routes[1].api_key, None);
     assert_eq!(
-        config.channels_config.telegram.as_ref().map(|value| value.bot_token.as_str()),
-        Some(MASKED_SECRET)
-    );
-    assert_eq!(
-        config.channels_config.discord.as_ref().map(|value| value.bot_token.as_str()),
-        Some(MASKED_SECRET)
-    );
-    let slack = config.channels_config.slack.as_ref().expect("slack config");
-    assert_eq!(slack.bot_token, MASKED_SECRET);
-    assert_eq!(slack.app_token.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(
-        config.channels_config.mattermost.as_ref().map(|value| value.bot_token.as_str()),
-        Some(MASKED_SECRET)
-    );
-    assert_eq!(
         config.channels_config.webhook.as_ref().and_then(|value| value.secret.as_deref()),
         Some(MASKED_SECRET)
     );
-    let whatsapp = config.channels_config.whatsapp.as_ref().expect("whatsapp config");
-    assert_eq!(whatsapp.access_token.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(whatsapp.app_secret.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(whatsapp.verify_token.as_deref(), Some(MASKED_SECRET));
-    let linq = config.channels_config.linq.as_ref().expect("linq config");
-    assert_eq!(linq.api_token, MASKED_SECRET);
-    assert_eq!(linq.signing_secret.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(
-        config.channels_config.wati.as_ref().map(|value| value.api_token.as_str()),
-        Some(MASKED_SECRET)
-    );
-    let nextcloud = config.channels_config.nextcloud_talk.as_ref().expect("nextcloud talk config");
-    assert_eq!(nextcloud.app_token, MASKED_SECRET);
-    assert_eq!(nextcloud.webhook_secret.as_deref(), Some(MASKED_SECRET));
     assert_eq!(
         config.channels_config.email.as_ref().map(|value| value.password.as_str()),
         Some(MASKED_SECRET)
     );
-    let irc = config.channels_config.irc.as_ref().expect("irc config");
-    assert_eq!(irc.server_password.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(irc.nickserv_password.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(irc.sasl_password.as_deref(), Some(MASKED_SECRET));
-    let lark = config.channels_config.lark.as_ref().expect("lark config");
-    assert_eq!(lark.app_secret, MASKED_SECRET);
-    assert_eq!(lark.encrypt_key.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(lark.verification_token.as_deref(), Some(MASKED_SECRET));
     let feishu = config.channels_config.feishu.as_ref().expect("feishu config");
     assert_eq!(feishu.app_secret, MASKED_SECRET);
     assert_eq!(feishu.encrypt_key.as_deref(), Some(MASKED_SECRET));
@@ -478,13 +320,6 @@ fn assert_all_config_secrets_masked(config: &Config) {
         config.channels_config.qq.as_ref().map(|value| value.app_secret.as_str()),
         Some(MASKED_SECRET)
     );
-    assert_eq!(
-        config.channels_config.nostr.as_ref().map(|value| value.private_key.as_str()),
-        Some(MASKED_SECRET)
-    );
-    let clawdtalk = config.channels_config.clawdtalk.as_ref().expect("clawdtalk config");
-    assert_eq!(clawdtalk.api_key, MASKED_SECRET);
-    assert_eq!(clawdtalk.webhook_secret.as_deref(), Some(MASKED_SECRET));
 }
 
 #[test]

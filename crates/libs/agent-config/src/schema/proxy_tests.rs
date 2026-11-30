@@ -276,7 +276,7 @@ fn proxy_builder_skips_service_outside_configured_scope() {
     };
 
     assert!(
-        apply_proxy_to_reqwest_builder(&config, reqwest::Client::builder(), "channel.slack")
+        apply_proxy_to_reqwest_builder(&config, reqwest::Client::builder(), "channel.qq")
             .build()
             .is_ok()
     );
@@ -330,7 +330,7 @@ fn runtime_proxy_cache_key_normalizes_service_and_timeout_values() {
     );
     assert_eq!(
         runtime_proxy_cache_key("CHANNEL.SLACK", Some(30), Some(7)),
-        "channel.slack|timeout=30|connect_timeout=7"
+        "channel.qq|timeout=30|connect_timeout=7"
     );
 }
 

@@ -35,10 +35,6 @@ fn webhook_memory_key_uses_expected_prefix_and_unique_uuid() {
 fn channel_memory_keys_include_channel_prefix_sender_and_message_id() {
     let msg = channel_message();
 
-    assert_eq!(whatsapp_memory_key(&msg), "whatsapp_user-456_msg-123");
-    assert_eq!(linq_memory_key(&msg), "linq_user-456_msg-123");
-    assert_eq!(wati_memory_key(&msg), "wati_user-456_msg-123");
-    assert_eq!(nextcloud_talk_memory_key(&msg), "nextcloud_talk_user-456_msg-123");
     assert_eq!(qq_memory_key(&msg), "qq_user-456_msg-123");
 }
 

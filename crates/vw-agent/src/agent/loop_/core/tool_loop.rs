@@ -34,7 +34,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::super::approval::TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT;
 use super::super::utils::scrub_credentials;
-use super::TOOL_LOOP_REPLY_TARGET;
 
 /// 执行代理工具调用循环的核心函数。
 #[allow(clippy::too_many_arguments)]
@@ -111,7 +110,6 @@ pub(super) fn services() -> agent_loop::core::tool_loop::LoopServices<crate::too
     LoopServices {
         wire: agent_loop::core::output::ProgressWire { clear: DRAFT_CLEAR_SENTINEL, progress: DRAFT_PROGRESS_SENTINEL },
         non_cli_approval_context: || TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT.try_with(Clone::clone).ok().flatten(),
-        reply_target: || TOOL_LOOP_REPLY_TARGET.try_with(Clone::clone).ok().flatten(),
         new_discovery: ToolDiscoverySession::new,
         rebase_discovery: |discovery, specs| discovery.rebase(specs),
         exposed_specs: |discovery| {
@@ -131,7 +129,7 @@ pub(super) fn services() -> agent_loop::core::tool_loop::LoopServices<crate::too
         exposed_instructions: super::super::instructions::build_exposed_tool_instructions,
         scrub_credentials,
         llm_round: |r| Box::pin(llm_round::run_llm_round(r.provider, r.history, r.observer, r.provider_name, r.model, r.temperature, r.channel_name, r.multimodal_config, r.cancellation_token, r.hooks, r.tool_specs, r.use_native_tools, r.turn_id, r.iteration)),
-        execute_tools: |r| Box::pin(tool_execution::execute_tool_calls_and_update_history(r.history, r.tool_calls, r.assistant_history_content, r.native_tool_calls, r.tools_registry, r.observer, r.channel_name, r.channel_reply_target, r.provider_name, r.model, r.turn_id, r.iteration, r.tool_use_context, r.on_delta, r.excluded_tools, r.bypass_non_cli_approval_for_turn, r.cancellation_token, r.seen_tool_signatures, r.use_native_tools)),
+        execute_tools: |r| Box::pin(tool_execution::execute_tool_calls_and_update_history(r.history, r.tool_calls, r.assistant_history_content, r.native_tool_calls, r.tools_registry, r.observer, r.channel_name, r.provider_name, r.model, r.turn_id, r.iteration, r.tool_use_context, r.on_delta, r.excluded_tools, r.bypass_non_cli_approval_for_turn, r.cancellation_token, r.seen_tool_signatures, r.use_native_tools)),
         stop_hook: |context, interrupt, active, message| Box::pin(crate::plugins::hook_stop::emit::<crate::tools::context::AgentContextHost>(context, interrupt, active, message)),
         cancel_descendants: |session, children| global_child_agent_coordinator().cancel_descendants(session, children),
         descendant_snapshots: |session, children| global_child_agent_coordinator().descendant_snapshots(session, children),

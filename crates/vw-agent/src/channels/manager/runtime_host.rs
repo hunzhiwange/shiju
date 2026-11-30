@@ -13,7 +13,6 @@ impl ChannelHost for RuntimeHost {
         use crate::agent::loop_::{DRAFT_CLEAR_SENTINEL, DRAFT_PROGRESS_SENTINEL, DRAFT_WS_EVENT_SENTINEL};
         (DRAFT_CLEAR_SENTINEL, DRAFT_PROGRESS_SENTINEL, DRAFT_WS_EVENT_SENTINEL)
     }
-    async fn save_config(&self, config: &Config) -> Result<()> { save_config(config).await }
     async fn in_tenant_scope(&self, snapshot: &ChannelMessageSnapshot, operation: ScopedFuture<'_>) {
         crate::session::ui_store::with_tenant_scope(snapshot.scope.chat.tenant.clone(), operation).await;
     }
@@ -59,7 +58,6 @@ impl ChannelHost for RuntimeHost {
     async fn take_reply(&self, snapshot: &ChannelMessageSnapshot, msg: &traits::ChannelMessage) -> Result<Option<(String, Option<String>)>> { super::super::session_turn::take_committed_channel_reply(snapshot, msg).await }
     async fn retry_reply(&self, snapshot: &ChannelMessageSnapshot, session: &str, msg: &traits::ChannelMessage, reply: String) -> Result<()> { super::super::session_turn::mark_channel_reply_retryable(snapshot, session, msg, reply).await }
 }
-
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]

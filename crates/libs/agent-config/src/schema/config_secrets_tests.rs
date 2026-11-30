@@ -4,7 +4,7 @@ use super::config_secrets::{
     decrypt_config_secrets, decrypt_map_secrets, decrypt_vec_secrets, encrypt_config_secrets,
     encrypt_map_secrets, encrypt_vec_secrets,
 };
-use super::{Config, TelegramConfig};
+use super::{Config};
 use config_agent::DelegateAgentConfig;
 use config_routing::EmbeddingRouteConfig;
 use secret_store::secrets::SecretStore;
@@ -122,16 +122,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
             ..DelegateAgentConfig::default()
         },
     );
-    config.channels_config.telegram = Some(TelegramConfig {
-        bot_token: "telegram-token".to_string(),
-        allowed_users: Vec::new(),
-        stream_mode: Default::default(),
-        draft_update_interval_ms: 1000,
-        interrupt_on_new_message: false,
-        mention_only: false,
-        group_reply: None,
-        base_url: None,
-    });
 
     encrypt_config_secrets(&mut config).unwrap();
 
@@ -147,9 +137,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     assert!(SecretStore::is_encrypted(&config.gateway.paired_tokens[0]));
     assert!(SecretStore::is_encrypted(config.embedding_routes[0].api_key.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(config.agents["writer"].api_key.as_deref().unwrap()));
-    assert!(SecretStore::is_encrypted(
-        &config.channels_config.telegram.as_ref().unwrap().bot_token
-    ));
 
     decrypt_config_secrets(&mut config, tmp.path()).unwrap();
 
@@ -166,7 +153,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     assert_eq!(config.gateway.paired_tokens, vec!["paired-token".to_string()]);
     assert_eq!(config.embedding_routes[0].api_key.as_deref(), Some("embedding-key"));
     assert_eq!(config.agents["writer"].api_key.as_deref(), Some("agent-key"));
-    assert_eq!(config.channels_config.telegram.as_ref().unwrap().bot_token, "telegram-token");
 }
 
 #[test]

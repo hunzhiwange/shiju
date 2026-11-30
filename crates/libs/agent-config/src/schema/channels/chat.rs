@@ -59,58 +59,10 @@ impl ChannelsConfigExt for ChannelsConfig {
         // 这里显式枚举各通道，保持 UI 展示顺序可审计；QQ 只有 websocket 模式
         // 才作为常规接收通道展示，避免把其他接收模式误标为已启用。
         let channels: Vec<(Box<dyn ConfigHandle>, bool)> = vec![
-            (
-                Box::new(ConfigWrapper::new(self.telegram.as_ref())),
-                self.telegram.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.discord.as_ref())),
-                self.discord.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.slack.as_ref())),
-                self.slack.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.mattermost.as_ref())),
-                self.mattermost.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.imessage.as_ref())),
-                self.imessage.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.signal.as_ref())),
-                self.signal.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.whatsapp.as_ref())),
-                self.whatsapp.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.linq.as_ref())),
-                self.linq.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.wati.as_ref())),
-                self.wati.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.nextcloud_talk.as_ref())),
-                self.nextcloud_talk.is_some(),
-            ),
             #[cfg(not(target_arch = "wasm32"))]
             (
                 Box::new(ConfigWrapper::new(self.email.as_ref())),
                 self.email.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.irc.as_ref())),
-                self.irc.is_some()
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.lark.as_ref())),
-                self.lark.as_ref().is_some_and(|lark| !lark.use_feishu),
             ),
             (
                 Box::new(ConfigWrapper::new(self.feishu.as_ref())),
@@ -120,11 +72,7 @@ impl ChannelsConfigExt for ChannelsConfig {
                     || self
                         .feishu_instances
                         .iter()
-                        .any(|instance| instance.config.has_required_credentials())
-                    || (self.feishu.is_none()
-                        && self.lark.as_ref().is_some_and(|lark| {
-                            lark.use_feishu && lark.has_required_credentials()
-                        })),
+                        .any(|instance| instance.config.has_required_credentials()),
             ),
             (
                 Box::new(ConfigWrapper::new(self.dingtalk.as_ref())),
@@ -159,14 +107,6 @@ impl ChannelsConfigExt for ChannelsConfig {
                         && !instance.config.app_id.trim().is_empty()
                         && !instance.config.app_secret.trim().is_empty()
                     })
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.nostr.as_ref())),
-                self.nostr.is_some(),
-            ),
-            (
-                Box::new(ConfigWrapper::new(self.clawdtalk.as_ref())),
-                self.clawdtalk.is_some(),
             ),
         ];
         channels
@@ -208,14 +148,5 @@ impl<T: ChannelConfig> ConfigHandle for ConfigWrapper<T> {
 
     fn desc(&self) -> &'static str {
         T::desc()
-    }
-}
-
-impl ChannelConfig for config_channel_services::ClawdTalkConfig {
-    fn name() -> &'static str {
-        "ClawdTalk"
-    }
-    fn desc() -> &'static str {
-        "ClawdTalk Channel"
     }
 }

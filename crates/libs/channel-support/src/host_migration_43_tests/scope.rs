@@ -37,7 +37,7 @@ pub(crate) async fn channel_project_scope_binding_priority_and_immutable_snapsho
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), b.id.clone());
+        .insert("feishu:default".into(), b.id.clone());
     let default = resolve_channel_message_snapshot(&ctx, &msg).await.unwrap();
     assert_eq!(default.scope.project, b.id);
     assert_eq!(default.source, ChannelProjectSource::Instance);
@@ -55,7 +55,7 @@ pub(crate) async fn channel_project_scope_binding_priority_and_immutable_snapsho
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), "missing".into());
+        .insert("feishu:default".into(), "missing".into());
     assert_eq!(resolve_channel_message_snapshot(&ctx, &msg).await.unwrap().scope.project, a.id);
 }
 
@@ -68,7 +68,7 @@ pub(crate) async fn channel_project_scope_invalid_binding_preserves_state() {
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), "missing-project-for-scope".into());
+        .insert("feishu:default".into(), "missing-project-for-scope".into());
     append_sender_turn(&ctx, "keep", ChatMessage::user("keep"));
     assert!(resolve_channel_message_snapshot(&ctx, &msg).await.is_err());
     assert_eq!(ctx.conversation_histories.lock().unwrap()["keep"].len(), 1);
@@ -93,7 +93,7 @@ pub(crate) async fn channel_project_scope_project_history_and_routes_are_indepen
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), b.id);
+        .insert("feishu:default".into(), b.id);
     let b = resolve_channel_message_snapshot(&ctx, &msg).await.unwrap();
     let mut route = get_route_selection(&ctx, &a.scope.key());
     route.model = "chosen-model".into();
@@ -115,7 +115,7 @@ pub(crate) async fn channel_project_scope_tenant_cannot_resolve_other_tenant_bin
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), a.id);
+        .insert("feishu:default".into(), a.id);
     let first = ChannelChatScope::from_message(&msg, current_tenant_scope());
     with_tenant_scope(
         vw_api_transport::TenantScope::new("scope-platform", "scope-company").unwrap(),

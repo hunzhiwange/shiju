@@ -53,7 +53,6 @@ const DEFAULT_CHANNEL_MAX_BACKOFF_SECS: u64 = 60;
 /// 7. **技能加载**：从工作区加载所有已配置的技能
 /// 8. **工具描述收集**：收集所有工具的描述信息，用于构建系统提示
 /// 9. **系统提示构建**：结合工作区身份、模型信息、工具描述和技能构建系统提示
-/// 10. **通道收集**：收集所有配置的通道，包括 Nostr 通道（如果可用）
 /// 11. **消息总线创建**：创建单消息总线用于所有通道的消息传输
 /// 12. **监听器启动**：为每个通道启动监督监听器任务
 /// 13. **分发循环运行**：运行消息分发循环，处理来自所有通道的消息
@@ -169,37 +168,10 @@ pub async fn run_channels(
     }
 
     // 从共享构建器收集活动通道，保持启动和诊断的奇偶性
-    let mut configured_channels = collect_configured_channels(&config, host.tenant(), "runtime startup");
-    let mut init_failures = Vec::new();
-
-    // 尝试附加 Nostr 通道（如果可用）
-    if let Some(reason) =
-        append_nostr_channel_if_available(&config, &mut configured_channels, "runtime startup")
-            .await
-    {
-        init_failures.push(reason);
-    }
-
-    // 检查是否有配置的通道
-    if configured_channels.is_empty() && init_failures.is_empty() {
+    let configured_channels = collect_configured_channels(&config, host.tenant(), "runtime startup");
+    if configured_channels.is_empty() {
         println!("No channels configured.");
         return Ok(());
-    }
-
-    // 如果所有通道初始化都失败，返回错误
-    if configured_channels.is_empty() && !init_failures.is_empty() {
-        for failure in &init_failures {
-            println!("  ❌ {failure}");
-        }
-        anyhow::bail!("All configured channels failed during initialization.");
-    }
-
-    // 显示初始化失败的警告
-    if !init_failures.is_empty() {
-        for failure in &init_failures {
-            println!("  ⚠️  {failure}");
-        }
-        println!();
     }
 
     // 提取通道实例
@@ -255,7 +227,6 @@ pub async fn run_channels(
     let provider_cache_seed = seed_provider_cache(&provider_name, &provider);
     let message_timeout_secs =
         effective_channel_message_timeout_secs(config.channels_config.message_timeout_secs);
-    let interrupt_on_new_message = channel_interrupt_on_new_message(&config);
     let main_agent = config_agent::effective_main_agent_config(&config.agents);
 
     // 构建通道运行时上下文
@@ -284,7 +255,6 @@ pub async fn run_channels(
         provider_runtime_options,
         workspace_dir: Arc::new(config.workspace_dir.clone()),
         message_timeout_secs,
-        interrupt_on_new_message,
         multimodal: config.multimodal.clone(),
         hooks: host.hooks(&config)?,
         query_classification: config.query_classification.clone(),
@@ -419,8 +389,4 @@ pub fn seed_provider_cache(
     let mut provider_cache_seed: HashMap<String, Arc<dyn Provider>> = HashMap::new();
     provider_cache_seed.insert(provider_name.to_string(), Arc::clone(provider));
     provider_cache_seed
-}
-
-pub fn channel_interrupt_on_new_message(config: &Config) -> bool {
-    config.channels_config.telegram.as_ref().is_some_and(|tg| tg.interrupt_on_new_message)
 }

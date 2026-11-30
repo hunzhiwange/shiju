@@ -225,73 +225,14 @@ pub fn mask_sensitive_fields(config: &Config) -> Config {
         mask_optional_secret(&mut route.api_key);
     }
 
-    // 掩码 Telegram 通道配置
-    if let Some(telegram) = masked.channels_config.telegram.as_mut() {
-        mask_required_secret(&mut telegram.bot_token);
-    }
-
-    // 掩码 Discord 通道配置
-    if let Some(discord) = masked.channels_config.discord.as_mut() {
-        mask_required_secret(&mut discord.bot_token);
-    }
-
-    // 掩码 Slack 通道配置
-    if let Some(slack) = masked.channels_config.slack.as_mut() {
-        mask_required_secret(&mut slack.bot_token);
-        mask_optional_secret(&mut slack.app_token);
-    }
-
-    // 掩码 Mattermost 通道配置
-    if let Some(mattermost) = masked.channels_config.mattermost.as_mut() {
-        mask_required_secret(&mut mattermost.bot_token);
-    }
-
     // 掩码 Webhook 通道配置
     if let Some(webhook) = masked.channels_config.webhook.as_mut() {
         mask_optional_secret(&mut webhook.secret);
     }
 
-    // 掩码 WhatsApp 通道配置
-    if let Some(whatsapp) = masked.channels_config.whatsapp.as_mut() {
-        mask_optional_secret(&mut whatsapp.access_token);
-        mask_optional_secret(&mut whatsapp.app_secret);
-        mask_optional_secret(&mut whatsapp.verify_token);
-    }
-
-    // 掩码 Linq 通道配置
-    if let Some(linq) = masked.channels_config.linq.as_mut() {
-        mask_required_secret(&mut linq.api_token);
-        mask_optional_secret(&mut linq.signing_secret);
-    }
-
-    // 掩码 WATI 通道配置
-    if let Some(wati) = masked.channels_config.wati.as_mut() {
-        mask_required_secret(&mut wati.api_token);
-    }
-
-    // 掩码 Nextcloud Talk 通道配置
-    if let Some(nextcloud) = masked.channels_config.nextcloud_talk.as_mut() {
-        mask_required_secret(&mut nextcloud.app_token);
-        mask_optional_secret(&mut nextcloud.webhook_secret);
-    }
-
     // 掩码 Email 通道配置
     if let Some(email) = masked.channels_config.email.as_mut() {
         mask_required_secret(&mut email.password);
-    }
-
-    // 掩码 IRC 通道配置
-    if let Some(irc) = masked.channels_config.irc.as_mut() {
-        mask_optional_secret(&mut irc.server_password);
-        mask_optional_secret(&mut irc.nickserv_password);
-        mask_optional_secret(&mut irc.sasl_password);
-    }
-
-    // 掩码 Lark（飞书国际版）通道配置
-    if let Some(lark) = masked.channels_config.lark.as_mut() {
-        mask_required_secret(&mut lark.app_secret);
-        mask_optional_secret(&mut lark.encrypt_key);
-        mask_optional_secret(&mut lark.verification_token);
     }
 
     // 掩码 Feishu（飞书国内版）通道配置
@@ -328,17 +269,6 @@ pub fn mask_sensitive_fields(config: &Config) -> Config {
 
     for instance in &mut masked.channels_config.wechat_instances {
         mask_required_secret(&mut instance.config.bot_token);
-    }
-
-    // 掩码 Nostr 通道配置
-    if let Some(nostr) = masked.channels_config.nostr.as_mut() {
-        mask_required_secret(&mut nostr.private_key);
-    }
-
-    // 掩码 ClawdTalk 通道配置
-    if let Some(clawdtalk) = masked.channels_config.clawdtalk.as_mut() {
-        mask_required_secret(&mut clawdtalk.api_key);
-        mask_optional_secret(&mut clawdtalk.webhook_secret);
     }
 
     masked
@@ -420,35 +350,6 @@ fn restore_masked_sensitive_fields(incoming: &mut Config, current: &Config) {
         restore_optional_secret(&mut incoming_route.api_key, &current_route.api_key);
     }
 
-    // 恢复 Telegram 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.telegram.as_mut(), current.channels_config.telegram.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.bot_token, &current_ch.bot_token);
-    }
-
-    // 恢复 Discord 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.discord.as_mut(), current.channels_config.discord.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.bot_token, &current_ch.bot_token);
-    }
-
-    // 恢复 Slack 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.slack.as_mut(), current.channels_config.slack.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.bot_token, &current_ch.bot_token);
-        restore_optional_secret(&mut incoming_ch.app_token, &current_ch.app_token);
-    }
-
-    // 恢复 Mattermost 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.mattermost.as_mut(), current.channels_config.mattermost.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.bot_token, &current_ch.bot_token);
-    }
-
     // 恢复 Webhook 通道配置
     if let (Some(incoming_ch), Some(current_ch)) =
         (incoming.channels_config.webhook.as_mut(), current.channels_config.webhook.as_ref())
@@ -456,65 +357,11 @@ fn restore_masked_sensitive_fields(incoming: &mut Config, current: &Config) {
         restore_optional_secret(&mut incoming_ch.secret, &current_ch.secret);
     }
 
-    // 恢复 WhatsApp 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.whatsapp.as_mut(), current.channels_config.whatsapp.as_ref())
-    {
-        restore_optional_secret(&mut incoming_ch.access_token, &current_ch.access_token);
-        restore_optional_secret(&mut incoming_ch.app_secret, &current_ch.app_secret);
-        restore_optional_secret(&mut incoming_ch.verify_token, &current_ch.verify_token);
-    }
-
-    // 恢复 Linq 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.linq.as_mut(), current.channels_config.linq.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.api_token, &current_ch.api_token);
-        restore_optional_secret(&mut incoming_ch.signing_secret, &current_ch.signing_secret);
-    }
-
-    // 恢复 WATI 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.wati.as_mut(), current.channels_config.wati.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.api_token, &current_ch.api_token);
-    }
-
-    // 恢复 Nextcloud Talk 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) = (
-        incoming.channels_config.nextcloud_talk.as_mut(),
-        current.channels_config.nextcloud_talk.as_ref(),
-    ) {
-        restore_required_secret(&mut incoming_ch.app_token, &current_ch.app_token);
-        restore_optional_secret(&mut incoming_ch.webhook_secret, &current_ch.webhook_secret);
-    }
-
     // 恢复 Email 通道配置
     if let (Some(incoming_ch), Some(current_ch)) =
         (incoming.channels_config.email.as_mut(), current.channels_config.email.as_ref())
     {
         restore_required_secret(&mut incoming_ch.password, &current_ch.password);
-    }
-
-    // 恢复 IRC 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.irc.as_mut(), current.channels_config.irc.as_ref())
-    {
-        restore_optional_secret(&mut incoming_ch.server_password, &current_ch.server_password);
-        restore_optional_secret(&mut incoming_ch.nickserv_password, &current_ch.nickserv_password);
-        restore_optional_secret(&mut incoming_ch.sasl_password, &current_ch.sasl_password);
-    }
-
-    // 恢复 Lark（飞书国际版）通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.lark.as_mut(), current.channels_config.lark.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.app_secret, &current_ch.app_secret);
-        restore_optional_secret(&mut incoming_ch.encrypt_key, &current_ch.encrypt_key);
-        restore_optional_secret(
-            &mut incoming_ch.verification_token,
-            &current_ch.verification_token,
-        );
     }
 
     // 恢复 Feishu（飞书国内版）通道配置
@@ -548,20 +395,7 @@ fn restore_masked_sensitive_fields(incoming: &mut Config, current: &Config) {
         &current.channels_config,
     );
 
-    // 恢复 Nostr 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.nostr.as_mut(), current.channels_config.nostr.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.private_key, &current_ch.private_key);
-    }
-
     // 恢复 ClawdTalk 通道配置
-    if let (Some(incoming_ch), Some(current_ch)) =
-        (incoming.channels_config.clawdtalk.as_mut(), current.channels_config.clawdtalk.as_ref())
-    {
-        restore_required_secret(&mut incoming_ch.api_key, &current_ch.api_key);
-        restore_optional_secret(&mut incoming_ch.webhook_secret, &current_ch.webhook_secret);
-    }
 }
 
 /// 为保存操作补全配置

@@ -82,10 +82,6 @@ async fn external_router_registers_only_declared_webhook_methods() {
     for (method, path) in [
         ("POST", "/v1/health"),
         ("GET", "/v1/webhook"),
-        ("PUT", "/v1/whatsapp"),
-        ("GET", "/v1/linq"),
-        ("PUT", "/v1/wati"),
-        ("GET", "/v1/nextcloud-talk"),
         ("GET", "/v1/qq"),
     ] {
         let request = Request::builder().method(method).uri(path).body(Body::empty()).unwrap();
@@ -93,20 +89,24 @@ async fn external_router_registers_only_declared_webhook_methods() {
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
     }
 
-    let response = app
-        .oneshot(Request::get("/v1/not-an-external-route").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    for (method, path) in [
+        ("GET", "/v1/not-an-external-route"),
+        ("GET", "/v1/whatsapp"),
+        ("POST", "/v1/whatsapp"),
+        ("POST", "/v1/linq"),
+        ("GET", "/v1/wati"),
+        ("POST", "/v1/wati"),
+        ("POST", "/v1/nextcloud-talk"),
+    ] {
+        let request = Request::builder().method(method).uri(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+    }
 }
 
 #[test]
 fn gateway_route_summary_lists_tenant_policy_and_client_api_entries() {
     let lines = gateway_route_summary(GatewayRouteSummaryOptions {
-        whatsapp_enabled: true,
-        linq_enabled: true,
-        wati_enabled: true,
-        nextcloud_talk_enabled: true,
         qq_webhook_enabled: true,
     });
     let text = lines.join("\n");
@@ -116,10 +116,6 @@ fn gateway_route_summary_lists_tenant_policy_and_client_api_entries() {
     assert!(text.contains("Client APIs (require X-Platform-ID and X-Company-ID):"));
     for route in [
         "/v1/webhook",
-        "/v1/whatsapp",
-        "/v1/linq",
-        "/v1/wati",
-        "/v1/nextcloud-talk",
         "/v1/qq",
         "/v1/health",
         "/v1/metrics",
@@ -236,10 +232,6 @@ async fn stateful_handler_router_registers_shiju_gateway_routes() {
 #[test]
 fn gateway_route_summary_hides_disabled_optional_routes() {
     let lines = gateway_route_summary(GatewayRouteSummaryOptions {
-        whatsapp_enabled: false,
-        linq_enabled: false,
-        wati_enabled: false,
-        nextcloud_talk_enabled: false,
         qq_webhook_enabled: false,
     });
     let text = lines.join("\n");

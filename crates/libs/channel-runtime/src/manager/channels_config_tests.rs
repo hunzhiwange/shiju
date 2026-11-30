@@ -7,54 +7,15 @@ use channel_types::{self as traits, Channel, SendMessage};
 use std::sync::Arc;
 use vw_api_transport::id::TenantScope;
 use agent_config::runtime_schema::{
-    DingTalkConfig, DingTalkInstanceConfig, DiscordConfig, EmailConfig, FeishuConfig,
-    GroupReplyConfig, GroupReplyMode, IMessageConfig, IrcConfig, LarkConfig,
-    LarkReceiveMode, LinqConfig, MattermostConfig, NextcloudTalkConfig, QQConfig,
-    QQReceiveMode, SignalConfig, SlackConfig, StreamMode, TelegramConfig, WatiConfig,
-    WhatsAppConfig,
+    DingTalkConfig, DingTalkInstanceConfig, EmailConfig, FeishuConfig, GroupReplyConfig,
+    GroupReplyMode, LarkReceiveMode, QQConfig, QQReceiveMode,
 };
 #[cfg(feature = "channel-lark")]
 use agent_config::runtime_schema::FeishuInstanceConfig;
-use config_channel_services::clawdtalk::ClawdTalkConfig;
 use config_channel_services::{DEFAULT_WECHAT_BASE_URL, WeChatConfig, WeComConfig};
 
 fn channel_names(channels: &[ConfiguredChannel]) -> Vec<&str> {
     channels.iter().map(|channel| channel.display_name.as_ref()).collect()
-}
-
-fn whatsapp_config(
-    access_token: Option<&str>,
-    phone_number_id: Option<&str>,
-    verify_token: Option<&str>,
-    session_path: Option<&str>,
-) -> WhatsAppConfig {
-    WhatsAppConfig {
-        access_token: access_token.map(str::to_string),
-        phone_number_id: phone_number_id.map(str::to_string),
-        verify_token: verify_token.map(str::to_string),
-        app_secret: None,
-        session_path: session_path.map(str::to_string),
-        pair_phone: None,
-        pair_code: None,
-        allowed_numbers: vec!["+15551112222".to_string()],
-    }
-}
-
-fn lark_config(use_feishu: bool) -> LarkConfig {
-    LarkConfig {
-        app_id: "app-id".to_string(),
-        app_secret: "app-secret".to_string(),
-        encrypt_key: None,
-        verification_token: Some("verify".to_string()),
-        allowed_users: vec!["user".to_string()],
-        mention_only: false,
-        group_reply: None,
-        use_feishu,
-        receive_mode: LarkReceiveMode::Websocket,
-        port: None,
-        draft_update_interval_ms: 3000,
-        max_draft_edits: 20,
-    }
 }
 
 fn feishu_config() -> FeishuConfig {
@@ -113,110 +74,8 @@ fn collect_configured_channels_builds_wechat_only_with_trusted_complete_config()
 }
 
 #[test]
-fn collect_configured_channels_builds_common_native_channels() {
+fn collect_configured_channels_builds_email_and_dingtalk() {
     let mut config = Config::default();
-    config.channels_config.telegram = Some(TelegramConfig {
-        bot_token: "tg-token".to_string(),
-        allowed_users: vec!["alice".to_string()],
-        stream_mode: StreamMode::Partial,
-        draft_update_interval_ms: 500,
-        interrupt_on_new_message: true,
-        mention_only: true,
-        group_reply: Some(GroupReplyConfig {
-            mode: Some(GroupReplyMode::MentionOnly),
-            allowed_sender_ids: vec!["admin".to_string()],
-        }),
-        base_url: Some("https://api.telegram.test".to_string()),
-    });
-    config.channels_config.discord = Some(DiscordConfig {
-        bot_token: "discord-token".to_string(),
-        guild_id: Some("guild".to_string()),
-        allowed_users: vec!["bob".to_string()],
-        listen_to_bots: true,
-        mention_only: true,
-        group_reply: Some(GroupReplyConfig {
-            mode: Some(GroupReplyMode::MentionOnly),
-            allowed_sender_ids: vec!["mod".to_string()],
-        }),
-    });
-    config.channels_config.imessage =
-        Some(IMessageConfig { allowed_contacts: vec!["+15551234567".to_string()] });
-    config.channels_config.linq = Some(LinqConfig {
-        api_token: "linq-token".to_string(),
-        from_phone: "+15550000000".to_string(),
-        signing_secret: None,
-        allowed_senders: vec!["+15551111111".to_string()],
-    });
-    config.channels_config.irc = Some(IrcConfig {
-        server: "irc.example.test".to_string(),
-        port: 6697,
-        nickname: "vibe".to_string(),
-        username: None,
-        channels: vec!["#general".to_string()],
-        allowed_users: vec!["alice".to_string()],
-        server_password: None,
-        nickserv_password: None,
-        sasl_password: None,
-        verify_tls: Some(true),
-    });
-
-    let channels = collect_configured_channels(&config, TenantScope::default(), "test");
-    let names = channel_names(&channels);
-
-    assert!(names.contains(&"Telegram"));
-    assert!(names.contains(&"Discord"));
-    assert!(names.contains(&"iMessage"));
-    assert!(names.contains(&"Linq"));
-    assert!(names.contains(&"IRC"));
-}
-
-#[test]
-fn collect_configured_channels_builds_remaining_native_channels() {
-    let mut config = Config::default();
-    config.channels_config.slack = Some(SlackConfig {
-        bot_token: "slack-token".to_string(),
-        app_token: None,
-        channel_id: Some("channel".to_string()),
-        allowed_users: vec!["alice".to_string()],
-        group_reply: Some(GroupReplyConfig {
-            mode: Some(GroupReplyMode::AllMessages),
-            allowed_sender_ids: vec!["sender".to_string()],
-        }),
-    });
-    config.channels_config.mattermost = Some(MattermostConfig {
-        url: "https://mattermost.example.test".to_string(),
-        bot_token: "mattermost-token".to_string(),
-        channel_id: Some("town-square".to_string()),
-        allowed_users: vec!["bob".to_string()],
-        thread_replies: None,
-        mention_only: Some(true),
-        group_reply: Some(GroupReplyConfig {
-            mode: Some(GroupReplyMode::MentionOnly),
-            allowed_sender_ids: vec!["lead".to_string()],
-        }),
-    });
-    config.channels_config.signal = Some(SignalConfig {
-        http_url: "http://127.0.0.1:8080".to_string(),
-        account: "+15550000001".to_string(),
-        group_id: Some("group".to_string()),
-        allowed_from: vec!["+15550000002".to_string()],
-        ignore_attachments: true,
-        ignore_stories: true,
-    });
-    config.channels_config.whatsapp =
-        Some(whatsapp_config(Some("token"), Some("phone"), Some("verify"), Some("/tmp/session")));
-    config.channels_config.wati = Some(WatiConfig {
-        api_token: "wati-token".to_string(),
-        api_url: "https://wati.example.test".to_string(),
-        tenant_id: Some("tenant".to_string()),
-        allowed_numbers: vec!["+15550000003".to_string()],
-    });
-    config.channels_config.nextcloud_talk = Some(NextcloudTalkConfig {
-        base_url: "https://nextcloud.example.test".to_string(),
-        app_token: "nextcloud-token".to_string(),
-        webhook_secret: Some("secret".to_string()),
-        allowed_users: vec!["carol".to_string()],
-    });
     config.channels_config.email = Some(EmailConfig {
         imap_host: "imap.example.test".to_string(),
         imap_port: 993,
@@ -235,92 +94,20 @@ fn collect_configured_channels_builds_remaining_native_channels() {
         client_secret: "ding-secret".to_string(),
         allowed_users: vec!["dingtalk-user".to_string()],
     });
-    config.channels_config.clawdtalk = Some(ClawdTalkConfig {
-        api_key: "clawdtalk-key".to_string(),
-        connection_id: "connection".to_string(),
-        from_number: "+15550000004".to_string(),
-        allowed_destinations: vec!["+1555".to_string()],
-        webhook_secret: Some("webhook-secret".to_string()),
-    });
 
     assert_eq!(
         channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")),
         vec![
-            "Slack",
-            "Mattermost",
-            "Signal",
-            "WhatsApp",
-            "WATI",
-            "Nextcloud Talk",
             "Email",
             "DingTalk",
-            "ClawdTalk"
         ]
     );
 }
 
-#[test]
-fn collect_configured_channels_skips_invalid_whatsapp_cloud_config() {
-    let mut config = Config::default();
-    config.channels_config.whatsapp = Some(whatsapp_config(None, Some("phone"), None, None));
-
-    assert!(collect_configured_channels(&config, TenantScope::default(), "test").is_empty());
-}
-
-#[test]
-fn collect_configured_channels_skips_whatsapp_without_backend_selector() {
-    let mut config = Config::default();
-    config.channels_config.whatsapp = Some(whatsapp_config(None, None, None, None));
-
-    assert!(collect_configured_channels(&config, TenantScope::default(), "test").is_empty());
-}
-
-#[test]
-fn collect_configured_channels_skips_incomplete_whatsapp_cloud_config() {
-    // phone_number_id 已设置，但缺少 access_token / verify_token，不构成完整 Cloud 配置。
-    let mut config = Config::default();
-    config.channels_config.whatsapp = Some(whatsapp_config(None, Some("phone"), None, None));
-
-    assert!(collect_configured_channels(&config, TenantScope::default(), "test").is_empty());
-}
-
-#[test]
-fn collect_configured_channels_prefers_cloud_for_ambiguous_whatsapp_config() {
-    // 同时设置 phone_number_id 与 session_path 时记录歧义警告并优先 Cloud 模式。
-    let mut config = Config::default();
-    config.channels_config.whatsapp =
-        Some(whatsapp_config(Some("token"), Some("phone"), Some("verify"), Some("/tmp/session")));
-
-    assert_eq!(channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")), vec!["WhatsApp"]);
-}
-
-#[cfg(feature = "whatsapp-web")]
-#[test]
-fn collect_configured_channels_builds_whatsapp_web_when_feature_enabled() {
-    let mut config = Config::default();
-    config.channels_config.whatsapp = Some(whatsapp_config(None, None, None, Some("/tmp/session")));
-
-    assert_eq!(channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")), vec!["WhatsApp"]);
-}
-
-#[cfg(not(feature = "whatsapp-web"))]
-#[test]
-fn collect_configured_channels_skips_whatsapp_web_without_feature() {
-    let mut config = Config::default();
-    config.channels_config.whatsapp = Some(whatsapp_config(None, None, None, Some("/tmp/session")));
-
-    assert!(collect_configured_channels(&config, TenantScope::default(), "test").is_empty());
-}
-
 #[cfg(feature = "channel-lark")]
 #[test]
-fn collect_configured_channels_builds_lark_and_feishu_variants() {
+fn collect_configured_channels_builds_feishu() {
     let mut config = Config::default();
-    config.channels_config.lark = Some(lark_config(false));
-    assert_eq!(channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")), vec!["Lark"]);
-
-    config.channels_config.lark = Some(lark_config(true));
-    assert_eq!(channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")), vec!["Feishu"]);
 
     config.channels_config.feishu = Some(feishu_config());
     assert_eq!(channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")), vec!["Feishu"]);
@@ -329,12 +116,6 @@ fn collect_configured_channels_builds_lark_and_feishu_variants() {
 #[cfg(feature = "channel-lark")]
 #[test]
 fn collect_configured_channels_skips_blank_and_partial_feishu_credentials() {
-    let mut legacy_config = Config::default();
-    let mut legacy_feishu = lark_config(true);
-    legacy_feishu.app_secret = " ".to_string();
-    legacy_config.channels_config.lark = Some(legacy_feishu);
-    assert!(collect_configured_channels(&legacy_config, TenantScope::default(), "test").is_empty());
-
     let mut config = Config::default();
     let mut blank_feishu = feishu_config();
     blank_feishu.app_id.clear();
@@ -349,9 +130,8 @@ fn collect_configured_channels_skips_blank_and_partial_feishu_credentials() {
 
 #[cfg(not(feature = "channel-lark"))]
 #[test]
-fn collect_configured_channels_skips_lark_and_feishu_without_feature() {
+fn collect_configured_channels_skips_feishu_without_feature() {
     let mut config = Config::default();
-    config.channels_config.lark = Some(lark_config(false));
     config.channels_config.feishu = Some(feishu_config());
 
     assert!(collect_configured_channels(&config, TenantScope::default(), "test").is_empty());
@@ -368,11 +148,9 @@ fn collect_configured_channels_skips_instance_channels_when_profiles_invalid() {
         .channels_config
         .dingtalk_instances
         .push(DingTalkInstanceConfig { id: "bad:id".to_string(), config: dingtalk_config() });
-    // 同时配置一个不受 profile 校验保护的通道，确认其仍然被收集。
-    config.channels_config.imessage =
-        Some(IMessageConfig { allowed_contacts: vec!["+15551234567".to_string()] });
+    config.channels_config.email = Some(EmailConfig::default());
 
-    assert_eq!(channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")), vec!["iMessage"]);
+    assert_eq!(channel_names(&collect_configured_channels(&config, TenantScope::default(), "test")), vec!["Email"]);
 }
 
 #[test]
@@ -464,17 +242,17 @@ fn unavailable_channel_credentials_are_not_instantiated() {
     let mut config = Config {
         channels_config: serde_json::from_value(serde_json::json!({
                 "cli": true,
-                "discord": {"bot_token":"healthy", "allowed_users":[]},
-                "slack": {"bot_token":"enc2:not-hex"}
+                "dingtalk": {"client_id":"healthy", "client_secret":"secret", "allowed_users":[]},
+                "qq": {"app_id":"qq", "app_secret":"enc2:not-hex", "receive_mode":"websocket"}
             }))
             .unwrap(),
         ..Config::default()
     };
-    config.channels_config.unavailable_channels.insert("slack:default".into());
+    config.channels_config.unavailable_channels.insert("qq:default".into());
     let channels = collect_configured_channels(&config, TenantScope::default(), "credential isolation test");
     let names = channel_names(&channels);
-    assert!(names.contains(&"Discord"));
-    assert!(!names.contains(&"Slack"));
+    assert!(names.contains(&"DingTalk"));
+    assert!(!names.contains(&"QQ"));
 }
 
 #[cfg(not(target_arch = "wasm32"))]

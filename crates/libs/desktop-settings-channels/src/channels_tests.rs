@@ -47,69 +47,8 @@ fn project_dir_trims_blank_input_and_preserves_non_blank_path() {
 }
 
 #[test]
-fn refresh_text_inputs_inserts_empty_group_reply_when_config_omits_group_reply() {
+fn refresh_text_inputs_inserts_empty_group_reply_for_feishu() {
     let mut state = ChannelsSettingsState {
-        telegram: Some(config_channel_types::TelegramConfig {
-            bot_token: "token".to_string(),
-            allowed_users: Vec::new(),
-            stream_mode: config_channel_types::StreamMode::Off,
-            draft_update_interval_ms: 1000,
-            interrupt_on_new_message: false,
-            mention_only: false,
-            group_reply: None,
-            base_url: None,
-        }),
-        ..ChannelsSettingsState::default()
-    };
-
-    state.refresh_text_inputs();
-
-    assert_eq!(state.text_inputs["telegram.allowed_users"], "");
-    assert_eq!(state.text_inputs["telegram.group_reply.allowed_sender_ids"], "");
-    assert_eq!(state.text_editors["telegram.group_reply.allowed_sender_ids"].text(), "");
-}
-
-#[test]
-fn refresh_text_inputs_inserts_empty_group_reply_for_other_optional_group_configs() {
-    let mut state = ChannelsSettingsState {
-        discord: Some(config_channel_types::DiscordConfig {
-            bot_token: "token".to_string(),
-            guild_id: None,
-            allowed_users: Vec::new(),
-            listen_to_bots: false,
-            mention_only: false,
-            group_reply: None,
-        }),
-        slack: Some(config_channel_types::SlackConfig {
-            bot_token: "token".to_string(),
-            app_token: None,
-            channel_id: None,
-            allowed_users: Vec::new(),
-            group_reply: None,
-        }),
-        mattermost: Some(config_channel_types::MattermostConfig {
-            url: "https://mattermost.example".to_string(),
-            bot_token: "token".to_string(),
-            channel_id: None,
-            allowed_users: Vec::new(),
-            thread_replies: None,
-            mention_only: None,
-            group_reply: None,
-        }),
-        lark: Some(config_channel_services::LarkConfig {
-            app_id: "app".to_string(),
-            app_secret: "secret".to_string(),
-            encrypt_key: None,
-            verification_token: None,
-            allowed_users: Vec::new(),
-            mention_only: false,
-            group_reply: None,
-            use_feishu: false,
-            receive_mode: config_channel_services::LarkReceiveMode::Websocket,
-            port: None,
-            draft_update_interval_ms: 3000,
-            max_draft_edits: 20,
-        }),
         feishu: Some(config_channel_services::FeishuConfig {
             app_id: "app".to_string(),
             app_secret: "secret".to_string(),
@@ -132,10 +71,6 @@ fn refresh_text_inputs_inserts_empty_group_reply_for_other_optional_group_config
     state.refresh_text_inputs();
 
     for key in [
-        "discord.group_reply.allowed_sender_ids",
-        "slack.group_reply.allowed_sender_ids",
-        "mattermost.group_reply.allowed_sender_ids",
-        "lark.group_reply.allowed_sender_ids",
         "feishu.group_reply.allowed_sender_ids",
         "feishu_instances.0.group_reply.allowed_sender_ids",
     ] {

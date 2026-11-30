@@ -132,7 +132,6 @@ pub fn context(
     workspace_dir: &Path,
     channel_name: &str,
     channel: Option<Arc<dyn Channel>>,
-    interrupt_on_new_message: bool,
 ) -> ChannelRuntimeContext {
     let provider: Arc<dyn Provider> = Arc::new(StaticProvider);
     let mut channels_by_name = HashMap::new();
@@ -165,7 +164,6 @@ pub fn context(
         provider_runtime_options: agent_providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
-        interrupt_on_new_message,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
         query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),

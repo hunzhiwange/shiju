@@ -191,10 +191,6 @@ async fn serve_gateway(
     agent_gateway::bootstrap::print_gateway_startup(
         &display_addr, tunnel_url.as_deref(), &pairing,
         GatewayRouteSummaryOptions {
-            whatsapp_enabled: channels.whatsapp.is_some(),
-            linq_enabled: channels.linq.is_some(),
-            wati_enabled: channels.wati.is_some(),
-            nextcloud_talk_enabled: channels.nextcloud_talk.is_some(),
             qq_webhook_enabled: channels.qq_webhook_enabled,
         },
     );
@@ -311,12 +307,6 @@ pub(super) fn external_router() -> Router<AppState> {
         .route("/v1/health", get(health::handle_health))
         // 第三方 webhook 协议无法控制请求头，因此保持在租户 middleware 之外。
         .route("/v1/webhook", post(webhook::handle_webhook))
-        .route("/v1/whatsapp", get(handlers::handle_whatsapp_verify))
-        .route("/v1/whatsapp", post(handlers::handle_whatsapp_message))
-        .route("/v1/linq", post(handlers::handle_linq_webhook))
-        .route("/v1/wati", get(handlers::handle_wati_verify))
-        .route("/v1/wati", post(handlers::handle_wati_webhook))
-        .route("/v1/nextcloud-talk", post(handlers::handle_nextcloud_talk_webhook))
         .route("/v1/qq", post(handlers::handle_qq_webhook))
 }
 

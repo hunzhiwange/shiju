@@ -62,12 +62,12 @@ use std::net::SocketAddr;
 ///
 /// - 该函数仅负责请求接收和参数提取，实际业务逻辑在 `webhook_ingress` 模块中实现
 /// - 所有错误处理和响应生成均由内部逻辑完成，确保一致的错误响应格式
-pub async fn handle_webhook<S, R: Clone, W: Clone, H>(
-    State(state): State<WebhookState<S, R, W, H>>,
+pub async fn handle_webhook<S, R: Clone, H>(
+    State(state): State<WebhookState<S, R, H>>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Result<Json<WebhookBody>, axum::extract::rejection::JsonRejection>,
-    chat: WebhookChat<S, R, W, H>,
+    chat: WebhookChat<S, R, H>,
 ) -> Response {
     // 委托给内部处理逻辑，传入所有提取的请求信息
     // 内部逻辑负责验证、处理和生成响应

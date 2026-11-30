@@ -2,7 +2,6 @@
 //! 任务局部变量在有无回复目标和审批上下文时分别验证，防止跨轮泄漏。
 
 use super::services::{agent_turn, run_tool_call_loop_with_non_cli_approval_context};
-use crate::core::turn::TOOL_LOOP_REPLY_TARGET;
 use crate::approval::{NonCliApprovalContext, TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT};
 use model_types::{ChatMessage, Provider};
 use tool_types::Tool;
@@ -113,11 +112,6 @@ impl Tool for ContextCaptureTool {
         &self,
         _args: serde_json::Value,
     ) -> anyhow::Result<tool_types::ToolResult> {
-        let reply_target = TOOL_LOOP_REPLY_TARGET
-            .try_with(Clone::clone)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| "unset".to_string());
         let approval_context = TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT
             .try_with(Clone::clone)
             .ok()
@@ -127,7 +121,7 @@ impl Tool for ContextCaptureTool {
 
         Ok(tool_types::ToolResult {
             success: true,
-            output: format!("reply={reply_target};approval={approval_context}"),
+            output: format!("approval={approval_context}"),
             error: None,
         })
     }
@@ -137,10 +131,6 @@ impl Tool for ContextCaptureTool {
     }
 }
 
-#[test]
-fn reply_target_task_local_defaults_to_unset_outside_scope() {
-    assert!(TOOL_LOOP_REPLY_TARGET.try_with(|target| target.clone()).is_err());
-}
 
 #[tokio::test]
 async fn agent_turn_delegates_to_tool_loop_with_channel_defaults() {
@@ -246,11 +236,10 @@ async fn run_tool_call_loop_with_non_cli_approval_context_scopes_approval_and_re
     assert!(
         history.iter().any(|message| {
             message.role == "tool"
-                && message.content.contains("reply=approval-room;approval=alice:approval-room")
+                && message.content.contains("approval=alice:approval-room")
         }),
-        "tool result should include scoped approval and derived reply target"
+        "tool result should include scoped approval context"
     );
-    assert!(TOOL_LOOP_REPLY_TARGET.try_with(|target| target.clone()).is_err());
     assert!(TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT.try_with(|ctx| ctx.clone()).is_err());
 }
 
@@ -311,10 +300,9 @@ async fn run_tool_call_loop_with_non_cli_approval_context_scopes_none_when_conte
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert!(
         history.iter().any(|message| {
-            message.role == "tool" && message.content.contains("reply=unset;approval=unset")
+            message.role == "tool" && message.content.contains("approval=unset")
         }),
         "tool result should show that no approval context was scoped"
     );
-    assert!(TOOL_LOOP_REPLY_TARGET.try_with(|target| target.clone()).is_err());
     assert!(TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT.try_with(|ctx| ctx.clone()).is_err());
 }

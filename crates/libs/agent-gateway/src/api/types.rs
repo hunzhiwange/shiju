@@ -108,7 +108,7 @@ pub struct IntegrationSettingsEntry {
     /// 集成的唯一标识符
     ///
     /// 用于在 API 请求中引用此集成。
-    /// 通常是集成提供者的名称，如 "slack"、"discord"、"telegram"。
+    /// 通常是集成提供者的名称，如 "qq"、"dingtalk"。
     pub id: String,
 
     /// 集成的显示名称

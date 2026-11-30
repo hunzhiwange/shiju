@@ -4,7 +4,7 @@
 //! 根据使用场景的不同，提供了两种不同级别的聊天接口：
 //!
 //! - **简单聊天** (`run_gateway_chat_simple`)：不使用工具的基础聊天，用于向后兼容和测试场景
-//! - **完整聊天** (`run_gateway_chat_with_tools`)：支持工具调用的完整聊天，用于 WhatsApp、Linq、Nextcloud Talk 等通道处理器
+//! - **完整聊天** (`run_gateway_chat_with_tools`)：支持工具调用的完整聊天，用于 Webhook、Linq、Nextcloud Talk 等通道处理器
 //!
 //! 模块还提供了响应净化和消息日志记录等辅助功能，确保网关通信的安全性和可观测性。
 
@@ -233,7 +233,7 @@ pub async fn run_gateway_chat_simple_with_extractor<H: GatewayChatHost>(
 /// 运行带工具的完整网关聊天
 ///
 /// 该函数提供了功能完整的聊天接口，支持工具调用能力。
-/// 主要用于通道处理器（如 WhatsApp、Linq、Nextcloud Talk）的消息处理。
+/// 主要用于通道处理器（如 Webhook、Linq、Nextcloud Talk）的消息处理。
 ///
 /// # 功能说明
 ///
@@ -258,7 +258,7 @@ pub async fn run_gateway_chat_simple_with_extractor<H: GatewayChatHost>(
 /// ```rust,no_run
 /// use gateway_types::state::AppState;
 ///
-/// async fn handle_whatsapp_message(state: &AppState<H>) -> anyhow::Result<String> {
+/// async fn handle_webhook_message(state: &AppState<H>) -> anyhow::Result<String> {
 ///     let user_message = "请帮我查询今天的天气";
 ///     let session_id = "user_123_session";
 ///     let response = run_gateway_chat_with_tools(state, user_message, session_id).await?;
@@ -351,7 +351,7 @@ pub fn sanitize_gateway_response(response: &str, tools: &[Box<dyn Tool>]) -> Str
 ///
 /// # 参数
 ///
-/// - `channel`：通道名称（如 "WhatsApp"、"Linq"、"Nextcloud Talk"）
+/// - `channel`：通道名称（如 "Webhook"、"QQ"）
 /// - `sender`：消息发送者标识（用户名、用户ID等）
 /// - `content`：消息内容（将被截断至50字符以避免日志过长）
 ///
@@ -363,11 +363,11 @@ pub fn sanitize_gateway_response(response: &str, tools: &[Box<dyn Tool>]) -> Str
 ///
 /// ```rust,no_run
 /// fn log_incoming_message() {
-///     let channel = "WhatsApp";
+///     let channel = "Webhook";
 ///     let sender = "user_123";
 ///     let content = "这是一条很长的测试消息内容，但只会显示前50个字符...";
 ///     log_channel_message(channel, sender, content);
-///     // 日志输出：INFO WhatsApp message from user_123: 这是一条很长的测试消息内容，但只会显示前50个...
+///     // 日志输出：INFO Webhook message from user_123: 这是一条很长的测试消息内容，但只会显示前50个...
 /// }
 /// ```
 pub fn log_channel_message(channel: &str, sender: &str, content: &str) {

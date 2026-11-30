@@ -25,33 +25,6 @@ fn webhook_memory_key_is_unique() {
     assert_ne!(key1, key2);
 }
 
-/// 测试 WhatsApp 内存键包含发送者和消息 ID
-///
-/// 验证 `whatsapp_memory_key()` 生成的键格式为：
-/// `whatsapp_{sender}_{message_id}`
-///
-/// 这种格式确保：
-/// - 可通过键追溯消息来源（发送者）
-/// - 可通过键定位具体消息（消息 ID）
-#[test]
-fn whatsapp_memory_key_includes_sender_and_message_id() {
-    // 构造测试用的 WhatsApp 消息
-    let msg = channel_types::ChannelMessage {
-        instance_id: "default".to_string(),
-        id: "wamid-123".into(),             // WhatsApp 消息 ID
-        sender: "+1234567890".into(),       // 发送者手机号
-        reply_target: "+1234567890".into(), // 回复目标（同发送者）
-        content: "hello".into(),            // 消息内容
-        channel: "whatsapp".into(),         // 通道标识
-        timestamp: 1,                       // 时间戳
-        thread_ts: None,                    // 线程时间戳（不适用）
-    };
-
-    // 生成内存键并验证格式
-    let key = whatsapp_memory_key(&msg);
-    assert_eq!(key, "whatsapp_+1234567890_wamid-123");
-}
-
 /// 测试 QQ 内存键包含发送者和消息 ID
 ///
 /// 验证 `qq_memory_key()` 生成的键格式为：

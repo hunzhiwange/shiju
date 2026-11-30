@@ -1,24 +1,16 @@
-use config_channel_types::{
-    DiscordConfig, IMessageConfig, MattermostConfig, SlackConfig, TelegramConfig, WebhookConfig,
-};
+use config_channel_types::WebhookConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 
-use config_channel_services::clawdtalk::ClawdTalkConfig;
 #[cfg(not(target_arch = "wasm32"))]
 use config_channel_services::email::EmailConfig;
-use config_channel_services::lark::{FeishuConfig, FeishuInstanceConfig, LarkConfig};
+use config_channel_services::lark::{FeishuConfig, FeishuInstanceConfig};
 use config_channel_services::wechat::WeChatConfig;
 use config_channel_services::wecom::{WeComConfig, WeComWebhookConfig};
-use config_channel_services::{
-    other::{
-        DingTalkConfig, DingTalkInstanceConfig, IrcConfig, LinqConfig, NextcloudTalkConfig,
-        NostrConfig, QQConfig, SignalConfig, WatiConfig, WhatsAppConfig,
-    },
-};
+use config_channel_services::other::{DingTalkConfig, DingTalkInstanceConfig, QQConfig};
 
 /// 默认的单条通道消息处理超时时间，单位为秒。
 pub fn default_channel_message_timeout_secs() -> u64 {
@@ -117,35 +109,11 @@ pub struct ChannelsConfig {
     pub unavailable_channels: BTreeSet<String>,
     /// 是否启用 CLI 通道。
     pub cli: bool,
-    /// Telegram 通道配置。
-    pub telegram: Option<TelegramConfig>,
-    /// Discord 通道配置。
-    pub discord: Option<DiscordConfig>,
-    /// Slack 通道配置。
-    pub slack: Option<SlackConfig>,
-    /// Mattermost 通道配置。
-    pub mattermost: Option<MattermostConfig>,
     /// Webhook 通道配置。
     pub webhook: Option<WebhookConfig>,
-    /// iMessage 通道配置。
-    pub imessage: Option<IMessageConfig>,
-    /// Signal 通道配置。
-    pub signal: Option<SignalConfig>,
-    /// WhatsApp 通道配置。
-    pub whatsapp: Option<WhatsAppConfig>,
-    /// Linq 通道配置。
-    pub linq: Option<LinqConfig>,
-    /// Wati 通道配置。
-    pub wati: Option<WatiConfig>,
-    /// Nextcloud Talk 通道配置。
-    pub nextcloud_talk: Option<NextcloudTalkConfig>,
     /// 邮件通道配置，仅在非 WASM 平台可用。
     #[cfg(not(target_arch = "wasm32"))]
     pub email: Option<EmailConfig>,
-    /// IRC 通道配置。
-    pub irc: Option<IrcConfig>,
-    /// Lark 通道配置。
-    pub lark: Option<LarkConfig>,
     /// Feishu 通道配置。
     pub feishu: Option<FeishuConfig>,
     /// 命名 Feishu 通道实例配置。
@@ -174,10 +142,6 @@ pub struct ChannelsConfig {
     pub wechat: Option<WeChatConfig>,
     #[serde(default)]
     pub wechat_instances: Vec<config_channel_services::WeChatInstanceConfig>,
-    /// Nostr 通道配置。
-    pub nostr: Option<NostrConfig>,
-    /// ClawdTalk 通道配置。
-    pub clawdtalk: Option<ClawdTalkConfig>,
     /// 单条消息允许的处理超时，单位为秒。
     #[serde(default = "default_channel_message_timeout_secs")]
     pub message_timeout_secs: u64,
@@ -196,21 +160,9 @@ impl Default for ChannelsConfig {
         Self {
             unavailable_channels: BTreeSet::new(),
             cli: true,
-            telegram: None,
-            discord: None,
-            slack: None,
-            mattermost: None,
             webhook: None,
-            imessage: None,
-            signal: None,
-            whatsapp: None,
-            linq: None,
-            wati: None,
-            nextcloud_talk: None,
             #[cfg(not(target_arch = "wasm32"))]
             email: None,
-            irc: None,
-            lark: None,
             feishu: None,
             feishu_instances: Vec::new(),
             dingtalk: None,
@@ -223,8 +175,6 @@ impl Default for ChannelsConfig {
             wecom_webhook: None,
             wechat: None,
             wechat_instances: Vec::new(),
-            nostr: None,
-            clawdtalk: None,
             message_timeout_secs: default_channel_message_timeout_secs(),
             project_dir: None,
             instance_default_projects: BTreeMap::new(),
@@ -239,23 +189,12 @@ impl ChannelsConfig {
         let mut next = self.clone();
         for profile in &self.unavailable_channels {
             match profile.as_str() {
-                "telegram:default" => next.telegram = None,
-                "discord:default" => next.discord = None,
-                "slack:default" => next.slack = None,
-                "mattermost:default" => next.mattermost = None,
                 "webhook:default" => next.webhook = None,
-                "whatsapp:default" => next.whatsapp = None,
-                "linq:default" => next.linq = None,
-                "nextcloud_talk:default" => next.nextcloud_talk = None,
-                "irc:default" => next.irc = None,
-                "lark:default" => next.lark = None,
                 "dingtalk:default" => next.dingtalk = None,
                 "qq:default" => next.qq = None,
                 "wecom:default" => next.wecom = None,
                 "wecom_webhook:default" => next.wecom_webhook = None,
                 "wechat:default" => next.wechat = None,
-                "nostr:default" => next.nostr = None,
-                "clawdtalk:default" => next.clawdtalk = None,
                 _ => {}
             }
         }
@@ -349,7 +288,7 @@ impl ChannelsConfig {
         push_instance_profiles(
             &mut profiles,
             "feishu",
-            self.feishu.is_some() || self.lark.as_ref().is_some_and(|config| config.use_feishu),
+            self.feishu.is_some(),
             self.feishu_instances.iter().map(|instance| instance.id.as_str()),
         )?;
         push_instance_profiles(
@@ -383,21 +322,7 @@ impl ChannelsConfig {
         )?;
 
         for (channel_type, configured) in [
-            ("telegram", self.telegram.is_some()),
-            ("discord", self.discord.is_some()),
-            ("slack", self.slack.is_some()),
-            ("mattermost", self.mattermost.is_some()),
             ("webhook", self.webhook.is_some()),
-            ("imessage", self.imessage.is_some()),
-            ("signal", self.signal.is_some()),
-            ("whatsapp", self.whatsapp.is_some()),
-            ("linq", self.linq.is_some()),
-            ("wati", self.wati.is_some()),
-            ("nextcloud_talk", self.nextcloud_talk.is_some()),
-            ("irc", self.irc.is_some()),
-            ("nostr", self.nostr.is_some()),
-            ("clawdtalk", self.clawdtalk.is_some()),
-            ("lark", self.lark.as_ref().is_some_and(|config| !config.use_feishu)),
             #[cfg(not(target_arch = "wasm32"))]
             ("email", self.email.is_some()),
         ] {

@@ -1,10 +1,6 @@
 //! Documented gateway routes and startup summaries.
 #[derive(Debug, Clone, Copy)]
 pub struct GatewayRouteSummaryOptions {
-    pub whatsapp_enabled: bool,
-    pub linq_enabled: bool,
-    pub wati_enabled: bool,
-    pub nextcloud_talk_enabled: bool,
     pub qq_webhook_enabled: bool,
 }
 
@@ -39,24 +35,6 @@ impl GatewayRouteEntry {
 pub fn gateway_route_entries(options: GatewayRouteSummaryOptions) -> Vec<GatewayRouteEntry> {
     let mut routes = Vec::new();
     routes.extend(public_route_entries());
-    if options.whatsapp_enabled {
-        routes.extend([
-            public_route("GET", "/v1/whatsapp", "Meta webhook verification"),
-            public_route("POST", "/v1/whatsapp", "WhatsApp message webhook"),
-        ]);
-    }
-    if options.linq_enabled {
-        routes.push(public_route("POST", "/v1/linq", "Linq message webhook"));
-    }
-    if options.wati_enabled {
-        routes.extend([
-            public_route("GET", "/v1/wati", "WATI webhook verification"),
-            public_route("POST", "/v1/wati", "WATI message webhook"),
-        ]);
-    }
-    if options.nextcloud_talk_enabled {
-        routes.push(public_route("POST", "/v1/nextcloud-talk", "Nextcloud Talk bot webhook"));
-    }
     if options.qq_webhook_enabled {
         routes.push(public_route("POST", "/v1/qq", "QQ Bot webhook"));
     }
@@ -67,10 +45,6 @@ pub fn gateway_route_entries(options: GatewayRouteSummaryOptions) -> Vec<Gateway
 /// 返回启动摘要使用的完整文档化路由清单，供跨 crate 覆盖审计复用。
 pub fn documented_gateway_routes() -> Vec<GatewayRouteEntry> {
     gateway_route_entries(GatewayRouteSummaryOptions {
-        whatsapp_enabled: false,
-        linq_enabled: false,
-        wati_enabled: false,
-        nextcloud_talk_enabled: false,
         qq_webhook_enabled: false,
     })
 }

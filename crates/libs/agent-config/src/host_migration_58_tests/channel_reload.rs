@@ -37,10 +37,10 @@ fn fixture() -> (TempDir, Config, ChannelConfigWatcher) {
     (temp, config, source)
 }
 
-fn set_telegram(config: &mut Config, token: &str) {
-    config.channels_config.telegram = Some(
+fn set_qq(config: &mut Config, token: &str) {
+    config.channels_config.qq = Some(
         serde_json::from_value(serde_json::json!({
-            "bot_token": token, "allowed_users": ["alice"]
+            "app_id": "fixture", "app_secret": token, "allowed_users": ["alice"]
         }))
         .unwrap(),
     );
@@ -56,23 +56,23 @@ async fn channel_reload_detects_add_edit_and_disable_without_unrelated_reconnect
     save(&source, &config);
     assert!(source.poll(&config).await.unwrap().is_none());
     let mut saved = config.clone();
-    set_telegram(&mut saved, "first-token");
+    set_qq(&mut saved, "first-token");
     saved.channels_config.wecom_instances.push(config_channel_services::WeComInstanceConfig {
         id: crate::schema::WeComConfig::CRON_INSTANCE.into(),
         config: crate::schema::WeComConfig { bot_id: "test-bot".into(), secret: "test-secret".into() },
     });
     save(&source, &saved);
     config.channels_config = source.poll(&config).await.unwrap().unwrap();
-    assert_eq!(config.channels_config.telegram.as_ref().unwrap().bot_token, "first-token");
+    assert_eq!(config.channels_config.qq.as_ref().unwrap().app_secret, "first-token");
     assert!(source.poll(&config).await.unwrap().is_none());
 
-    set_telegram(&mut saved, "second-token");
-    saved.channels_config.telegram.as_mut().unwrap().allowed_users = vec!["bob".into()];
+    set_qq(&mut saved, "second-token");
+    saved.channels_config.qq.as_mut().unwrap().allowed_users = vec!["bob".into()];
     save(&source, &saved);
     config.channels_config = source.poll(&config).await.unwrap().unwrap();
-    let telegram = config.channels_config.telegram.as_ref().unwrap();
-    assert_eq!(telegram.bot_token, "second-token");
-    assert_eq!(telegram.allowed_users, ["bob"]);
+    let qq = config.channels_config.qq.as_ref().unwrap();
+    assert_eq!(qq.app_secret, "second-token");
+    assert_eq!(qq.allowed_users, ["bob"]);
     saved.default_temperature = 0.2;
     save(&source, &saved); // 加密密文可以变化，但有效通道配置未变。
     assert!(source.poll(&config).await.unwrap().is_none());
@@ -84,9 +84,9 @@ async fn channel_reload_detects_add_edit_and_disable_without_unrelated_reconnect
     save(&source, &saved);
     assert!(source.poll(&config).await.unwrap().is_none());
 
-    saved.channels_config.telegram = None;
+    saved.channels_config.qq = None;
     save(&source, &saved);
-    assert!(source.poll(&config).await.unwrap().unwrap().telegram.is_none());
+    assert!(source.poll(&config).await.unwrap().unwrap().qq.is_none());
 }
 
 #[tokio::test]
@@ -94,19 +94,19 @@ async fn channel_reload_ignores_other_tenants_and_respects_project_overrides() {
     let (_temp, config, mut source) = fixture();
     save(&source, &config);
     let mut saved = config.clone();
-    set_telegram(&mut saved, "other-tenant-token");
+    set_qq(&mut saved, "other-tenant-token");
     save_config_to_store(&saved, &TenantScope::new("other", "company").unwrap(), &source.store)
         .unwrap();
     assert!(source.poll(&config).await.unwrap().is_none());
-    set_telegram(&mut saved, "global-token");
+    set_qq(&mut saved, "global-token");
     save(&source, &saved);
     let store = source.store.clone();
     source = ChannelConfigWatcher::from_store(store, &config, true).unwrap();
     let project = config.workspace_dir.to_str().unwrap();
     source.store.upsert_project(&TenantScope::default(), project,
-        r#"{"channels_config":{"telegram":{"bot_token":"project-token","allowed_users":["project-user"]}}}"#).unwrap();
+        r#"{"channels_config":{"qq":{"app_id":"fixture","app_secret":"project-token","allowed_users":["project-user"]}}}"#).unwrap();
     let channels = source.poll(&config).await.unwrap().unwrap();
-    assert_eq!(channels.telegram.unwrap().bot_token, "project-token");
+    assert_eq!(channels.qq.unwrap().app_secret, "project-token");
 }
 
 #[tokio::test]
@@ -116,19 +116,19 @@ async fn channel_reload_isolates_invalid_secrets_and_recovers_on_next_save() {
     assert!(source.poll(&config).await.unwrap().is_none());
     source
         .store
-        .upsert(&TenantScope::default(), r#"{"channels_config":{"cli":true,"telegram":{"bot_token":"enc2:not-hex","allowed_users":["alice"]}}}"#)
+        .upsert(&TenantScope::default(), r#"{"channels_config":{"cli":true,"qq":{"app_id":"fixture","app_secret":"enc2:not-hex","allowed_users":["alice"]}}}"#)
         .unwrap();
     let isolated = source.poll(&config).await.unwrap().unwrap();
-    assert!(isolated.unavailable_channels.contains("telegram:default"));
-    assert!(isolated.available_channels().telegram.is_none());
-    assert_eq!(isolated.telegram.unwrap().bot_token, "enc2:not-hex");
+    assert!(isolated.unavailable_channels.contains("qq:default"));
+    assert!(isolated.available_channels().qq.is_none());
+    assert_eq!(isolated.qq.unwrap().app_secret, "enc2:not-hex");
     assert!(source.poll(&config).await.unwrap().is_none());
-    assert!(config.channels_config.telegram.is_none());
+    assert!(config.channels_config.qq.is_none());
     let mut saved = config.clone();
-    set_telegram(&mut saved, "recovered-token");
+    set_qq(&mut saved, "recovered-token");
     save(&source, &saved);
     assert_eq!(
-        source.poll(&config).await.unwrap().unwrap().telegram.unwrap().bot_token,
+        source.poll(&config).await.unwrap().unwrap().qq.unwrap().app_secret,
         "recovered-token"
     );
 }

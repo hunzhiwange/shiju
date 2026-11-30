@@ -14,7 +14,7 @@ mod cases {
     use super::*;
 
     use agent_config::schema::{
-        FeishuConfig, FeishuInstanceConfig, LarkConfig, LarkReceiveMode, WebhookConfig,
+        FeishuConfig, FeishuInstanceConfig, LarkReceiveMode, WebhookConfig,
     };
     use tempfile::TempDir;
     use config_channel_services::{WeChatConfig, WeComConfig};
@@ -231,20 +231,6 @@ mod cases {
     #[test]
     fn blank_feishu_is_not_supervised() {
         let mut config = Config::default();
-        config.channels_config.lark = Some(LarkConfig {
-            app_id: "legacy-app".to_string(),
-            app_secret: " ".to_string(),
-            encrypt_key: None,
-            verification_token: None,
-            allowed_users: Vec::new(),
-            mention_only: false,
-            group_reply: None,
-            use_feishu: true,
-            receive_mode: LarkReceiveMode::Websocket,
-            port: None,
-            draft_update_interval_ms: 3000,
-            max_draft_edits: 20,
-        });
         config.channels_config.feishu = Some(FeishuConfig {
             app_id: String::new(),
             app_secret: "secret".to_string(),
@@ -276,26 +262,6 @@ mod cases {
         assert!(!has_supervised_channels(&config));
     }
 
-    /// 测试检测 Telegram 为受监督通道
-    ///
-    /// 验证配置 Telegram 通道后 `has_supervised_channels` 返回 true
-    #[test]
-    fn detects_telegram_as_supervised_channel() {
-        let mut config = Config::default();
-        // 配置 Telegram 通道（仅需必填字段）
-        config.channels_config.telegram = Some(config_channel_types::TelegramConfig {
-            bot_token: "token".into(),
-            allowed_users: vec![],
-            stream_mode: Default::default(),
-            draft_update_interval_ms: 1000,
-            interrupt_on_new_message: false,
-            mention_only: false,
-            group_reply: None,
-            base_url: None,
-        });
-        assert!(has_supervised_channels(&config));
-    }
-
     /// 测试检测钉钉为受监督通道
     ///
     /// 验证配置钉钉通道后 `has_supervised_channels` 返回 true
@@ -308,26 +274,6 @@ mod cases {
             client_secret: "client_secret".into(),
             allowed_users: vec!["*".into()],
         });
-        assert!(has_supervised_channels(&config));
-    }
-
-    /// 测试检测 Mattermost 为受监督通道
-    ///
-    /// 验证配置 Mattermost 通道后 `has_supervised_channels` 返回 true
-    #[test]
-    fn detects_mattermost_as_supervised_channel() {
-        let mut config = Config::default();
-        // 配置 Mattermost 通道（仅需必填字段）
-        config.channels_config.mattermost =
-            Some(agent_config::schema::MattermostConfig {
-                url: "https://mattermost.example.com".into(),
-                bot_token: "token".into(),
-                channel_id: Some("channel-id".into()),
-                allowed_users: vec!["*".into()],
-                thread_replies: Some(true),
-                mention_only: Some(false),
-                group_reply: None,
-            });
         assert!(has_supervised_channels(&config));
     }
 
@@ -372,23 +318,6 @@ mod cases {
             bot_token: "bot-token".into(),
             base_url: "https://ilinkai.weixin.qq.com".into(),
         });
-        assert!(has_supervised_channels(&config));
-    }
-
-    /// 测试检测 Nextcloud Talk 为受监督通道
-    ///
-    /// 验证配置 Nextcloud Talk 通道后 `has_supervised_channels` 返回 true
-    #[test]
-    fn detects_nextcloud_talk_as_supervised_channel() {
-        let mut config = Config::default();
-        // 配置 Nextcloud Talk 通道（仅需必填字段）
-        config.channels_config.nextcloud_talk =
-            Some(agent_config::schema::NextcloudTalkConfig {
-                base_url: "https://cloud.example.com".into(),
-                app_token: "app-token".into(),
-                webhook_secret: None,
-                allowed_users: vec!["*".into()],
-            });
         assert!(has_supervised_channels(&config));
     }
 

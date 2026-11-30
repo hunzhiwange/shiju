@@ -98,7 +98,7 @@ const CHANNELS_HELP: &str = r#"通道配置说明
 
 一、作用
 - 本页集中管理 CLI 与外部消息通道的启用状态、鉴权信息和接收模式。
-- 适合统一维护 Telegram、Slack、Webhook 等多入口集成。
+- 适合统一维护飞书、企业微信、Webhook 等多入口集成。
 
 二、主要区域
 1) 全局参数

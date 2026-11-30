@@ -71,7 +71,6 @@ fn context(
         provider_runtime_options: ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
-        interrupt_on_new_message: false,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
         query_classification: crate::app::agent::config::QueryClassificationConfig::default(),

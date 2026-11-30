@@ -14,11 +14,11 @@ fn channels_top_level_update_delegates_to_updates_module() {
     let _ = update(
         &mut app,
         SettingsMessage::Channels(ChannelsMessage::TabSelected(
-            crate::app::state::ChannelsSettingsTab::Telegram,
+            crate::app::state::ChannelsSettingsTab::Feishu,
         )),
     );
 
-    assert_eq!(app.channels_settings.active_tab, crate::app::state::ChannelsSettingsTab::Telegram);
+    assert_eq!(app.channels_settings.active_tab, crate::app::state::ChannelsSettingsTab::Feishu);
 }
 
 // 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。

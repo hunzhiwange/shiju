@@ -193,88 +193,17 @@ pub fn strip_tool_call_tags(message: &str) -> String {
 
 /// 获取指定通道的投递格式指令
 ///
-/// 返回针对特定通道的格式化指导文本，帮助 LLM 生成符合该通道渲染特性的输出
-///
-/// # 参数
-///
-/// - `channel_name`: 通道名称（如 "telegram"、"whatsapp"）
-///
-/// # 返回值
-///
-/// 返回 `Some(指令文本)` 如果该通道有特定的格式化指导，否则返回 `None`
-///
-/// # 支持的通道
-///
-/// - **telegram**: 支持 Markdown 格式、媒体附件标记、表情符号等
-/// - **whatsapp**: 支持基础格式（粗体）、媒体附件标记，但不支持标题和表格
-/// - **lark/feishu**: 支持 CommonMark 与 GFM 富文本
-/// - **slack**: 使用 mrkdwn 方言
-/// - **discord/mattermost/dingtalk/wecom/qq/nextcloud_talk**: 使用各平台 Markdown 子集
-/// - **signal/imessage/nostr/linq/wati/email**: 使用纯文本
-/// - **irc**: 由入站消息注入专用纯文本约束，不在这里重复添加
+/// 返回已配置平台的消息格式指导。
 pub fn channel_delivery_instructions(channel_name: &str) -> Option<&'static str> {
     match channel_name {
-        "telegram" => Some(
-            "When responding on Telegram:\n\
-             - Include media markers for files or URLs that should be sent as attachments\n\
-             - Use **bold** for key terms, section titles, and important info (renders as <b>)\n\
-             - Use *italic* for emphasis (renders as <i>)\n\
-             - Use `backticks` for inline code, commands, or technical terms\n\
-             - Use triple backticks for code blocks\n\
-             - Use emoji naturally to add personality — but don't overdo it\n\
-             - Be concise and direct. Skip filler phrases like 'Great question!' or 'Certainly!'\n\
-             - Structure longer answers with bold headers, not raw markdown ## headers\n\
-             - For media attachments use markers: [IMAGE:<path-or-url>], [DOCUMENT:<path-or-url>], [VIDEO:<path-or-url>], [AUDIO:<path-or-url>], or [VOICE:<path-or-url>]\n\
-             - Keep normal text outside markers and never wrap markers in code fences.\n\
-             - Use tool results silently: answer the latest user message directly, and do not narrate delayed/internal tool execution bookkeeping.",
-        ),
-        "whatsapp" => Some(
-            "When responding on WhatsApp:\n\
-             - Use *bold* for emphasis (WhatsApp uses single asterisks).\n\
-             - Be concise. No markdown headers (## etc.) — they don't render.\n\
-             - No markdown tables — use bullet lists instead.\n\
-             - For sending images, documents, videos, or audio files use markers: [IMAGE:<absolute-path>], [DOCUMENT:<absolute-path>], [VIDEO:<absolute-path>], [AUDIO:<absolute-path>]\n\
-             - The path MUST be an absolute filesystem path to a local file (e.g. [IMAGE:/home/nicolas/.shiju-harness/workspace/images/chart.png]).\n\
-             - Keep normal text outside markers and never wrap markers in code fences.\n\
-             - You can combine text and media in one response — text is sent first, then each attachment.\n\
-             - Use tool results silently: answer the latest user message directly, and do not narrate delayed/internal tool execution bookkeeping.",
-        ),
-        "lark" | "feishu" => Some(
-            "When responding on Lark or Feishu:\n\
+        "feishu" => Some(
+            "When responding on Feishu:\n\
              - Use Markdown for structured, readable replies.\n\
              - Use headings, bullet or numbered lists, links, and emphasis where helpful.\n\
              - Use fenced code blocks for multiline code and backticks for inline code.\n\
              - Use Markdown tables only when rows and columns materially improve clarity.\n\
              - Be concise and direct, and do not emit raw HTML.\n\
              - Use tool results silently: answer the latest user message directly, and do not narrate delayed/internal tool execution bookkeeping.",
-        ),
-        "slack" => Some(
-            "When responding on Slack:\n\
-             - Use Slack mrkdwn: *bold*, _italic_, ~strikethrough~, and `inline code`.\n\
-             - Use triple backticks for code blocks and > for quotes.\n\
-             - Use bare URLs or <https://example.com|label> for links, not [label](url).\n\
-             - No Markdown headings; use *bold* section labels instead.\n\
-             - No Markdown tables; use simple bullet lists instead, and no raw HTML.\n\
-             - Escape literal &, <, and > as &amp;, &lt;, and &gt; preserve mrkdwn link delimiters.\n\
-             - Be concise and answer the user directly.",
-        ),
-        "discord" => Some(
-            "When responding on Discord:\n\
-             - Use Markdown: **bold**, *italic*, headings, bullet or numbered lists, and > quotes.\n\
-             - Use `inline code` and fenced code blocks for code.\n\
-             - Use [label](https://example.com) or bare URLs for links.\n\
-             - No Markdown tables; use lists instead, and no raw HTML.\n\
-             - Avoid unsupported GFM structures such as task checkboxes; use ordinary lists.\n\
-             - Be concise and answer the user directly.",
-        ),
-        "mattermost" => Some(
-            "When responding on Mattermost:\n\
-             - Use Markdown: **bold**, *italic*, headings, bullet or numbered lists, and > quotes.\n\
-             - Use `inline code`, fenced code blocks, and [label](https://example.com) links.\n\
-             - Use Markdown tables only when rows and columns improve clarity; keep cells single-line.\n\
-             - Use no raw HTML or embedded HTML in table cells.\n\
-             - Avoid task checkboxes and LaTeX that may depend on client or server settings.\n\
-             - Be concise and answer the user directly.",
         ),
         "dingtalk" => Some(
             "When responding on DingTalk:\n\
@@ -302,15 +231,7 @@ pub fn channel_delivery_instructions(channel_name: &str) -> Option<&'static str>
              - Use tool results silently: never include internal reasoning, tool calls, or execution transcripts.\n\
              - Be concise and answer the user directly.",
         ),
-        "nextcloud_talk" => Some(
-            "When responding on Nextcloud Talk:\n\
-             - Use Markdown: **bold**, *italic*, headings, simple lists, and > quotes.\n\
-             - Use `inline code` and fenced code blocks for code; use bare URLs for links.\n\
-             - Use Markdown tables only when rows and columns improve clarity; prefer lists for older clients.\n\
-             - Use no raw HTML and avoid unsupported GFM extensions beyond these structures.\n\
-             - Be concise and answer the user directly.",
-        ),
-        "signal" | "imessage" | "nostr" | "linq" | "wati" | "email" => Some(
+        "email" => Some(
             "When responding on this plain-text channel:\n\
              - Use plain text with short paragraphs, line breaks, and simple numbered or dash lists.\n\
              - No Markdown formatting (headings, emphasis, backticks, code fences, or link markup), no HTML, and no tables.\n\

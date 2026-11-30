@@ -1,7 +1,7 @@
 // 覆盖诊断流程的检查顺序、结构化结果与命令返回语义。
 
 use super::{Severity, diagnose, run};
-use agent_config::runtime::{Config, TelegramConfig};
+use agent_config::runtime::{Config, WebhookConfig};
 use chrono::Utc;
 use tempfile::TempDir;
 
@@ -22,16 +22,6 @@ fn test_config(tmp: &TempDir) -> Config {
         ..Config::default()
     };
     config.gateway.port = 42617;
-    config.channels_config.telegram = Some(TelegramConfig {
-        bot_token: "token".into(),
-        allowed_users: vec!["user".into()],
-        stream_mode: Default::default(),
-        draft_update_interval_ms: 1000,
-        interrupt_on_new_message: false,
-        mention_only: false,
-        group_reply: None,
-        base_url: None,
-    });
     config
 }
 

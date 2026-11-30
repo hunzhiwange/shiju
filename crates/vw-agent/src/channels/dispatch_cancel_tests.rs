@@ -43,7 +43,7 @@ async fn cancel_fixture(
         .await
         .unwrap();
     let channel = Arc::new(RecordingChannel::new("lark"));
-    let mut ctx = context(tmp.path(), "lark", Some(channel.clone()), false);
+    let mut ctx = context(tmp.path(), "lark", Some(channel.clone()));
     ctx.default_provider = Arc::new("channel-cancel-fixture".into());
     ctx.model = Arc::new("cancel-model".into());
     ctx.provider_cache
@@ -67,7 +67,6 @@ async fn cancel_fixture(
     (tmp, ctx, channel, msg, stream, session)
 }
 
-
 #[tokio::test]
 async fn channel_command_cancel_qq_idle_is_idempotent() { channel_runtime::cancel_contracts::channel_command_cancel_qq_idle_is_idempotent(crate::channels::manager::contract_host()).await; }
 
@@ -75,7 +74,7 @@ async fn channel_command_cancel_qq_idle_is_idempotent() { channel_runtime::cance
 async fn channel_command_cancel_lark_idle_is_idempotent() { channel_runtime::cancel_contracts::channel_command_cancel_lark_idle_is_idempotent(crate::channels::manager::contract_host()).await; }
 
 #[tokio::test]
-async fn channel_command_cancel_telegram_does_not_require_auto_interrupt() { channel_runtime::cancel_contracts::channel_command_cancel_telegram_does_not_require_auto_interrupt(crate::channels::manager::contract_host()).await; }
+async fn channel_command_cancel_qq_stops_active_chat() { channel_runtime::cancel_contracts::channel_command_cancel_qq_stops_active_chat(crate::channels::manager::contract_host()).await; }
 
 #[tokio::test]
 async fn channel_command_cancel_invalid_arguments_preserve_state() { channel_runtime::cancel_contracts::channel_command_cancel_invalid_arguments_preserve_state(crate::channels::manager::contract_host()).await; }

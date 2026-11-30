@@ -5,11 +5,11 @@
 
 use crate::{test_support::Fixture as App, messages::Message};
 use config_channel_types::{
-    DiscordConfig, GroupReplyConfig, GroupReplyMode, IMessageConfig, MattermostConfig,
-    SlackConfig, TelegramConfig, WebhookConfig,
+    GroupReplyConfig, GroupReplyMode,
+    WebhookConfig,
 };
 use config_channel_services::{
-    DingTalkConfig, DingTalkInstanceConfig, FeishuConfig, FeishuInstanceConfig, SignalConfig,
+    DingTalkConfig, DingTalkInstanceConfig, FeishuConfig, FeishuInstanceConfig,
 };
 
 // 渠道测试从无启用项的应用状态开始，确保每个面板自行声明所需配置。

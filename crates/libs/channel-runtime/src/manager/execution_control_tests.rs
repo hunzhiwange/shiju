@@ -35,7 +35,7 @@ impl Channel for PanicOnceChannel {
 // 仓库 macOS 链接参数禁用 compact unwind，panic 无法展开，改由下面的 abort 用例验证析构。
 #[cfg(not(target_os = "macos"))]
 async fn channel_worker_panic_releases_busy_state_and_allows_retry() {
-    for name in ["lark", "feishu", "qq", "telegram", "discord", "slack", "dingtalk", "wecom"] {
+    for name in ["lark", "feishu", "qq", "qq", "discord", "slack", "dingtalk", "wecom"] {
         let tmp = tempfile::tempdir().unwrap();
         let channel = Arc::new(PanicOnceChannel {
             panicked: AtomicBool::new(false),
@@ -43,7 +43,7 @@ async fn channel_worker_panic_releases_busy_state_and_allows_retry() {
         });
         // 不可用项目会在持有执行锁后发送错误，稳定触发通道发送 panic。
         let ctx =
-            Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone()), false));
+            Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone())));
         let mut msg = message("first", name, "sender", "room");
         msg.content = "hello".into();
         process_channel_message(ctx.clone(), msg.clone(), CancellationToken::new()).await;
@@ -88,14 +88,14 @@ impl Channel for BlockingFeedbackChannel {
 
 #[tokio::test]
 async fn channel_worker_abort_releases_busy_state_and_notifies_stop() {
-    for name in ["lark", "feishu", "qq", "telegram", "discord", "slack", "dingtalk", "wecom"] {
+    for name in ["lark", "feishu", "qq", "qq", "discord", "slack", "dingtalk", "wecom"] {
         let tmp = tempfile::tempdir().unwrap();
         let channel = Arc::new(BlockingFeedbackChannel {
             entered: tokio::sync::Notify::new(),
             release: tokio::sync::Notify::new(),
         });
         let ctx =
-            Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone()), false));
+            Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone())));
         let mut msg = message("first", name, "sender", "room");
         msg.content = "hello".into();
         let cancellation = CancellationToken::new();

@@ -13,7 +13,6 @@
 //! - `List`：列出所有可用通道
 //! - `Add`：添加新通道配置
 //! - `Remove`：移除通道配置
-//! - `BindTelegram`：绑定 Telegram 身份标识
 
 use super::*;
 use agent_config::runtime_schema::ChannelsConfigExt;
@@ -48,7 +47,7 @@ use agent_config::runtime_schema::ChannelsConfigExt;
 /// // 列出所有通道
 /// let result = handle_command(ChannelCommands::List, &config).await;
 /// ```
-pub async fn handle_command(host: &dyn crate::host::ChannelHost, command: ChannelCommands, config: &Config) -> Result<()> {
+pub async fn handle_command(command: ChannelCommands, config: &Config) -> Result<()> {
     match command {
         // Start 命令必须在 main.rs 中处理，因为需要初始化异步运行时
         ChannelCommands::Start => {
@@ -69,10 +68,10 @@ pub async fn handle_command(host: &dyn crate::host::ChannelHost, command: Channe
                 println!("  {} {}", if configured { "✅" } else { "❌" }, channel.name());
             }
 
-            // 检查 Lark/飞书通道是否在当前构建中启用
+            // 检查 飞书通道是否在当前构建中启用
             if !cfg!(feature = "channel-lark") {
                 println!(
-                    "  ℹ️ Lark/Feishu channel support is disabled in this build (enable `channel-lark`)."
+                    "  ℹ️ Feishu channel support is disabled in this build (enable `channel-lark`)."
                 );
             }
 
@@ -91,10 +90,6 @@ pub async fn handle_command(host: &dyn crate::host::ChannelHost, command: Channe
                 "Remove channel '{name}' — edit {} directly",
                 config.config_path.display()
             )
-        }
-        // BindTelegram 命令：绑定 Telegram 身份标识
-        ChannelCommands::BindTelegram { identity } => {
-            bind_telegram_identity(host, config, &identity).await
         }
     }
 }

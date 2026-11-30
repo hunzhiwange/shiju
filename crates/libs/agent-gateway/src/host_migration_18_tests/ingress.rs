@@ -3,7 +3,6 @@ use gateway_types::{AgentBody, WebhookBody};
 use crate::channel_runtime::GatewayChannels;
 type AppState = gateway_types::AppState<(), GatewayChannels, ()>;
 
-use channel_nextcloud_talk::NextcloudTalkChannel;
 use channel_qq::QQChannel;
 pub(crate) use agent_config::runtime::Config;
 pub(crate) use memory_types::memory::{Memory, MemoryCategory, MemoryEntry};
@@ -382,10 +381,8 @@ fn test_public_connect_info() -> ConnectInfo<SocketAddr> {
     ConnectInfo(SocketAddr::from(([203, 0, 113, 10], 30_300)))
 }
 
-
 mod ports;
 use ports::{agent, handlers, webhook};
 mod agent_auth;
-mod nextcloud;
 mod qq;
 mod webhook_policy;

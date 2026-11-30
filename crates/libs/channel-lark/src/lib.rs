@@ -1,47 +1,9 @@
-//! Lark/飞书通道模块
-//!
-//! 本模块实现了 Lark（海外版飞书）和飞书（国内版）的通道集成，支持机器人通过这两种即时通讯平台
-//! 接收和发送消息。
-//!
-//! # 主要功能
-//!
-//! - **双模式接收**：支持 WebSocket 长连接和 HTTP Webhook 两种事件接收模式
-//! - **多平台支持**：自动适配 Lark 和飞书不同的 API 端点
-//! - **租户令牌管理**：自动获取和刷新 tenant_access_token
-//! - **消息去重**：WebSocket 模式下防止消息重复分发
-//! - **权限控制**：基于用户白名单的访问控制
-//!
-//! # 子模块
-//!
-//! - `ack`：消息确认和响应反应处理
-//! - `constants`：平台相关常量定义
-//! - `parsing`：消息解析和响应判断逻辑
-//! - `platform`：平台类型和端点配置
-//! - `token`：令牌获取和缓存管理
-//! - `types`：Lark API 类型定义
-//! - `webhook`：HTTP Webhook 服务器实现
-//! - `ws`：WebSocket 客户端实现
-//!
-//! # 示例
-//!
-//! ```ignore
-//! use channel_lark::LarkChannel;
-//! use config_channel_services::LarkConfig;
-//!
-//! let config = LarkConfig {
-//!     app_id: "your_app_id".to_string(),
-//!     app_secret: "your_secret".to_string(),
-//!     ..Default::default()
-//! };
-//!
-//! let channel = LarkChannel::from_config(&config);
-//! ```
+//! 飞书通道的 WebSocket、Webhook 和出站投递。
 
 mod ack;
 mod constants;
 mod formatting;
 mod parsing;
-mod platform;
 mod token;
 mod types;
 mod webhook;
@@ -49,7 +11,6 @@ mod ws;
 
 use channel_types::{Channel, SendMessage};
 use async_trait::async_trait;
-use platform::LarkPlatform;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock as StdRwLock};
 use token::CachedTenantToken;
@@ -65,8 +26,8 @@ pub(crate) use ack::{
 #[allow(unused_imports)]
 pub(crate) use constants::{
     FEISHU_BASE_URL, FEISHU_WS_BASE_URL, LARK_ACK_REACTIONS_EN, LARK_ACK_REACTIONS_JA,
-    LARK_ACK_REACTIONS_ZH_CN, LARK_ACK_REACTIONS_ZH_TW, LARK_BASE_URL, LARK_DEFAULT_TOKEN_TTL,
-    LARK_IMAGE_DOWNLOAD_FALLBACK_TEXT, LARK_INVALID_ACCESS_TOKEN_CODE, LARK_WS_BASE_URL,
+    LARK_ACK_REACTIONS_ZH_CN, LARK_ACK_REACTIONS_ZH_TW, LARK_DEFAULT_TOKEN_TTL,
+    LARK_IMAGE_DOWNLOAD_FALLBACK_TEXT, LARK_INVALID_ACCESS_TOKEN_CODE,
 };
 
 /// 重导出消息解析函数
@@ -90,7 +51,7 @@ pub(crate) use ws::should_refresh_last_recv;
 /// 通道消息类型别名
 pub(crate) type ChannelMessage = channel_types::ChannelMessage;
 
-/// Lark/飞书通道实现
+/// 飞书通道实现
 ///
 /// 该结构体实现了 `Channel` trait，提供与 Lark 和飞书平台的完整集成能力。
 /// 支持两种事件接收模式，通过配置中的 `receive_mode` 参数进行选择：
@@ -98,43 +59,11 @@ pub(crate) type ChannelMessage = channel_types::ChannelMessage;
 /// - **`websocket`**（默认）：使用持久化 WebSocket 长连接接收事件，无需公网 URL
 /// - **`webhook`**：启动 HTTP 回调服务器接收事件，需要公网可访问的 HTTPS 端点
 ///
-/// # 字段说明
-///
-/// * `app_id` - Lark/飞书应用的 App ID
-/// * `app_secret` - Lark/飞书应用的 App Secret
-/// * `verification_token` - 用于验证 Webhook 请求的令牌
-/// * `port` - Webhook 模式下监听的端口号（可选）
-/// * `allowed_users` - 允许与机器人交互的用户 open_id 白名单，`"*"` 表示所有用户
-/// * `group_reply_allowed_sender_ids` - 在群聊中允许触发回复的发送者 ID 列表
-/// * `resolved_bot_open_id` - 运行时通过 `/bot/v3/info` 接口解析的机器人 open_id
-/// * `mention_only` - 是否仅在@机器人时才响应群聊消息
-/// * `platform` - 平台类型（Lark 或飞书）
-/// * `receive_mode` - 事件接收模式（WebSocket 或 Webhook）
-/// * `tenant_token` - 缓存的租户访问令牌
-/// * `ws_seen_ids` - WebSocket 消息去重集合，记录最近约 30 分钟内已处理的消息 ID
-///
-/// # 示例
-///
-/// ```ignore
-/// // 创建 Lark 通道
-/// let channel = LarkChannel::new(
-///     "cli_xxx".to_string(),
-///     "secret".to_string(),
-///     "verify_token".to_string(),
-///     Some(8080),
-///     vec!["ou_xxx".to_string()],
-///     true,
-/// );
-///
-/// // 从配置创建
-/// let config = LarkConfig::default();
-/// let channel = LarkChannel::from_config(&config);
-/// ```
 #[derive(Clone)]
 pub struct LarkChannel {
-    /// Lark/飞书应用的 App ID
+    /// 飞书应用的 App ID
     app_id: String,
-    /// Lark/飞书应用的 App Secret
+    /// 飞书应用的 App Secret
     app_secret: String,
     /// 用于验证 Webhook 请求的令牌
     verification_token: String,
@@ -149,7 +78,6 @@ pub struct LarkChannel {
     /// 是否仅在@机器人时才响应群聊消息
     mention_only: bool,
     /// 平台类型（Lark 或飞书）
-    platform: LarkPlatform,
     #[cfg(test)]
     api_base_override: Option<String>,
     /// 事件接收模式：WebSocket 长连接或 HTTP Webhook
@@ -162,80 +90,14 @@ pub struct LarkChannel {
 }
 
 impl LarkChannel {
-    /// 创建新的 Lark 通道实例
-    ///
-    /// 使用默认的 Lark 平台配置创建通道。如需指定飞书平台，
-    /// 请使用 [`from_feishu_config`](Self::from_feishu_config) 方法。
-    ///
-    /// # 参数
-    ///
-    /// * `app_id` - Lark 应用的 App ID
-    /// * `app_secret` - Lark 应用的 App Secret
-    /// * `verification_token` - 用于验证 Webhook 请求的令牌
-    /// * `port` - Webhook 模式下的监听端口（传 `None` 使用默认端口）
-    /// * `allowed_users` - 允许的用户 open_id 列表，传入 `vec!["*"]` 允许所有用户
-    /// * `mention_only` - 是否仅在群聊中被@时才响应
-    ///
-    /// # 返回值
-    ///
-    /// 返回配置好的 `LarkChannel` 实例
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// let channel = LarkChannel::new(
-    ///     "cli_a1b2c3d4e5f6".to_string(),
-    ///     "your_app_secret".to_string(),
-    ///     "verification_token".to_string(),
-    ///     Some(8443),
-    ///     vec!["*".to_string()],
-    ///     false,
-    /// );
-    /// ```
-    pub fn new(
-        app_id: String,
-        app_secret: String,
-        verification_token: String,
-        port: Option<u16>,
-        allowed_users: Vec<String>,
-        mention_only: bool,
-    ) -> Self {
-        Self::new_with_platform(
-            app_id,
-            app_secret,
-            verification_token,
-            port,
-            allowed_users,
-            mention_only,
-            LarkPlatform::Lark,
-        )
-    }
 
-    /// 创建指定平台的 Lark 通道实例
-    ///
-    /// 内部构造函数，允许显式指定平台类型（Lark 或飞书）。
-    ///
-    /// # 参数
-    ///
-    /// * `app_id` - 应用的 App ID
-    /// * `app_secret` - 应用的 App Secret
-    /// * `verification_token` - 验证令牌
-    /// * `port` - Webhook 监听端口
-    /// * `allowed_users` - 用户白名单
-    /// * `mention_only` - 是否仅响应@
-    /// * `platform` - 平台类型（Lark 或飞书）
-    ///
-    /// # 返回值
-    ///
-    /// 返回初始化的通道实例，所有可变字段设为默认值
-    fn new_with_platform(
+    fn new(
         app_id: String,
         app_secret: String,
         verification_token: String,
         port: Option<u16>,
         allowed_users: Vec<String>,
         mention_only: bool,
-        platform: LarkPlatform,
     ) -> Self {
         Self {
             app_id,
@@ -246,84 +108,12 @@ impl LarkChannel {
             group_reply_allowed_sender_ids: Vec::new(),
             resolved_bot_open_id: Arc::new(StdRwLock::new(None)),
             mention_only,
-            platform,
             #[cfg(test)]
             api_base_override: None,
             receive_mode: config_channel_services::LarkReceiveMode::default(),
             tenant_token: Arc::new(RwLock::new(None)),
             ws_seen_ids: Arc::new(RwLock::new(HashMap::new())),
         }
-    }
-
-    /// 从 LarkConfig 配置创建通道实例（支持飞书兼容）
-    ///
-    /// 根据配置中的 `use_feishu` 标志自动选择 Lark 或飞书平台。
-    /// 这是为了兼容旧版配置而提供的便捷方法。
-    ///
-    /// # 参数
-    ///
-    /// * `config` - Lark 配置对象
-    ///
-    /// # 返回值
-    ///
-    /// 返回根据配置创建的通道实例
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// let config = LarkConfig {
-    ///     app_id: "cli_xxx".to_string(),
-    ///     app_secret: "secret".to_string(),
-    ///     use_feishu: true, // 将使用飞书端点
-    ///     ..Default::default()
-    /// };
-    /// let channel = LarkChannel::from_config(&config);
-    /// ```
-    pub fn from_config(config: &config_channel_services::LarkConfig) -> Self {
-        // 根据配置选择平台：use_feishu=true 时使用飞书端点
-        let platform = if config.use_feishu { LarkPlatform::Feishu } else { LarkPlatform::Lark };
-        let mut ch = Self::new_with_platform(
-            config.app_id.clone(),
-            config.app_secret.clone(),
-            config.verification_token.clone().unwrap_or_default(),
-            config.port,
-            config.allowed_users.clone(),
-            config.effective_group_reply_mode().requires_mention(),
-            platform,
-        );
-        // 设置群聊回复允许的发送者 ID
-        ch.group_reply_allowed_sender_ids =
-            normalize_group_reply_allowed_sender_ids(config.group_reply_allowed_sender_ids());
-        // 设置接收模式
-        ch.receive_mode = config.receive_mode.clone();
-        ch
-    }
-
-    /// 从 LarkConfig 创建 Lark 专用通道
-    ///
-    /// 强制使用 Lark（海外版）平台，忽略配置中的 `use_feishu` 标志。
-    ///
-    /// # 参数
-    ///
-    /// * `config` - Lark 配置对象
-    ///
-    /// # 返回值
-    ///
-    /// 返回配置为 Lark 平台的通道实例
-    pub fn from_lark_config(config: &config_channel_services::LarkConfig) -> Self {
-        let mut ch = Self::new_with_platform(
-            config.app_id.clone(),
-            config.app_secret.clone(),
-            config.verification_token.clone().unwrap_or_default(),
-            config.port,
-            config.allowed_users.clone(),
-            config.effective_group_reply_mode().requires_mention(),
-            LarkPlatform::Lark,
-        );
-        ch.group_reply_allowed_sender_ids =
-            normalize_group_reply_allowed_sender_ids(config.group_reply_allowed_sender_ids());
-        ch.receive_mode = config.receive_mode.clone();
-        ch
     }
 
     /// 从 FeishuConfig 创建飞书专用通道
@@ -338,14 +128,13 @@ impl LarkChannel {
     ///
     /// 返回配置为飞书平台的通道实例
     pub fn from_feishu_config(config: &config_channel_services::FeishuConfig) -> Self {
-        let mut ch = Self::new_with_platform(
+        let mut ch = Self::new(
             config.app_id.clone(),
             config.app_secret.clone(),
             config.verification_token.clone().unwrap_or_default(),
             config.port,
             config.allowed_users.clone(),
             config.effective_group_reply_mode().requires_mention(),
-            LarkPlatform::Feishu,
         );
         ch.group_reply_allowed_sender_ids =
             normalize_group_reply_allowed_sender_ids(config.group_reply_allowed_sender_ids());
@@ -358,14 +147,14 @@ impl LarkChannel {
     /// 创建配置了平台代理设置的 HTTP 客户端实例。
     fn http_client(&self) -> reqwest::Client {
         // 令牌获取和媒体下载也必须有期限，不能在模型执行超时之外永久占用聊天。
-        channel_support::http::proxied_client(self.platform.proxy_service_key())
+        channel_support::http::proxied_client("channel.feishu")
     }
 
     /// 获取通道名称
     ///
-    /// 返回当前平台的显示名称（"lark" 或 "feishu"）。
+    /// 返回飞书通道名称。
     fn channel_name(&self) -> &'static str {
-        self.platform.channel_name()
+        "feishu"
     }
 
     /// 获取 API 基础 URL
@@ -377,7 +166,7 @@ impl LarkChannel {
             return api_base;
         }
 
-        self.platform.api_base()
+        FEISHU_BASE_URL
     }
 
     #[cfg(test)]
@@ -390,7 +179,7 @@ impl LarkChannel {
     ///
     /// 根据平台类型返回对应的 WebSocket 服务地址。
     fn ws_base(&self) -> &'static str {
-        self.platform.ws_base()
+        FEISHU_WS_BASE_URL
     }
 
     /// 获取租户访问令牌的 API URL
@@ -459,7 +248,7 @@ impl LarkChannel {
 impl Channel for LarkChannel {
     /// 获取通道名称
     ///
-    /// 返回当前平台的标识符（"lark" 或 "feishu"）。
+    /// 返回飞书通道的稳定标识。
     fn name(&self) -> &str {
         self.channel_name()
     }

@@ -11,13 +11,8 @@ async fn run_message_dispatch_loop_limits_in_flight_workers() {
 }
 
 #[tokio::test]
-async fn run_message_dispatch_loop_skips_interrupt_for_non_telegram_channel() {
-    channel_runtime::dispatch_contracts::run_message_dispatch_loop_skips_interrupt_for_non_telegram_channel(crate::channels::manager::contract_host()).await;
-}
-
-#[tokio::test]
-async fn run_message_dispatch_loop_keeps_distinct_telegram_senders_independent() {
-    channel_runtime::dispatch_contracts::run_message_dispatch_loop_keeps_distinct_telegram_senders_independent(crate::channels::manager::contract_host()).await;
+async fn run_message_dispatch_loop_keeps_distinct_qq_chats_independent() {
+    channel_runtime::dispatch_contracts::run_message_dispatch_loop_keeps_distinct_qq_chats_independent(crate::channels::manager::contract_host()).await;
 }
 
 #[tokio::test]

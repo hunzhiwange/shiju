@@ -59,64 +59,28 @@ fn strip_tool_call_tags_preserves_unparseable_unclosed_blocks() {
 
 #[test]
 fn channel_delivery_instructions_are_known_for_chat_channels() {
-    assert!(channel_delivery_instructions("telegram").is_some());
-    assert!(channel_delivery_instructions("whatsapp").is_some());
-    assert!(channel_delivery_instructions("lark").is_some());
     assert!(channel_delivery_instructions("feishu").is_some());
     for channel in [
-        "slack",
-        "discord",
-        "mattermost",
+
         "dingtalk",
         "wecom",
         "qq",
-        "nextcloud_talk",
-        "signal",
-        "imessage",
-        "nostr",
-        "linq",
-        "wati",
+
         "email",
     ] {
         assert!(channel_delivery_instructions(channel).is_some(), "missing {channel} contract");
     }
-    // IRC supplies its plain-text contract in the inbound message.
     assert!(channel_delivery_instructions("irc").is_none());
     assert!(channel_delivery_instructions("unknown").is_none());
 }
 
 #[test]
 fn channel_delivery_instructions_include_channel_specific_requirements() {
-    let telegram = channel_delivery_instructions("telegram").expect("telegram instructions");
-    let whatsapp = channel_delivery_instructions("whatsapp").expect("whatsapp instructions");
-    let lark = channel_delivery_instructions("lark").expect("lark instructions");
     let feishu = channel_delivery_instructions("feishu").expect("feishu instructions");
+    assert!(feishu.contains("Markdown tables"));
+    assert!(feishu.contains("fenced code blocks"));
 
-    assert!(telegram.contains("[VOICE:<path-or-url>]"));
-    assert!(telegram.contains("bold headers"));
-    assert!(whatsapp.contains("[IMAGE:<absolute-path>]"));
-    assert!(whatsapp.contains("absolute filesystem path"));
-    for instructions in [lark, feishu] {
-        assert!(instructions.contains("Markdown"));
-        assert!(instructions.contains("tables"));
-        assert!(instructions.contains("code blocks"));
-    }
-    assert_eq!(lark, feishu);
-    let slack = channel_delivery_instructions("slack").expect("slack instructions");
-    for requirement in [
-        "mrkdwn",
-        "*bold*",
-        "_italic_",
-        "<https://example.com|label>",
-        "No Markdown headings",
-        "No Markdown tables",
-        "no raw HTML",
-    ] {
-        assert!(slack.contains(requirement), "missing Slack requirement: {requirement}");
-    }
     for (channel, requirements) in [
-        ("discord", vec!["**bold**", "fenced code blocks", "No Markdown tables"]),
-        ("mattermost", vec!["**bold**", "fenced code blocks", "Markdown tables"]),
         (
             "dingtalk",
             vec![
@@ -128,7 +92,6 @@ fn channel_delivery_instructions_include_channel_specific_requirements() {
         ),
         ("wecom", vec!["**bold**", "fenced code blocks", "Markdown tables"]),
         ("qq", vec!["headings", "fenced code blocks", "links"]),
-        ("nextcloud_talk", vec!["**bold**", "fenced code blocks", "Markdown tables"]),
     ] {
         let instructions = channel_delivery_instructions(channel).expect("Markdown instructions");
         assert!(instructions.contains("Markdown"), "{channel}");
@@ -140,7 +103,7 @@ fn channel_delivery_instructions_include_channel_specific_requirements() {
             );
         }
     }
-    for channel in ["signal", "imessage", "nostr", "linq", "wati", "email"] {
+    for channel in ["email"] {
         let instructions = channel_delivery_instructions(channel).expect("plain-text instructions");
         for requirement in ["plain text", "No Markdown", "no HTML", "no tables", "bare URLs"] {
             assert!(

@@ -66,32 +66,7 @@ pub enum ServiceCommands {
     Uninstall,
 }
 
-/// 通道管理子命令
-///
-/// 提供消息通道的配置、管理和健康检查功能。
-/// 支持多种通道类型：Telegram、Discord、Slack、WhatsApp、iMessage、Email。
-///
-/// # 通道类型
-///
-/// - **telegram**：Telegram Bot API
-/// - **discord**：Discord Bot
-/// - **slack**：Slack App
-/// - **whatsapp**：WhatsApp Business API
-/// - **imessage**：Apple iMessage
-/// - **email**：电子邮件
-///
-/// # 示例
-///
-/// ```bash
-/// # 列出所有配置的通道
-/// shiju channel list
-///
-/// # 添加 Telegram 通道
-/// shiju channel add telegram '{"bot_token":"YOUR_TOKEN","name":"my-bot"}'
-///
-/// # 绑定允许的用户
-/// shiju channel bind-telegram vibewindow_user
-/// ```
+/// 管理已开放的消息通道。
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ChannelCommands {
     /// 列出所有已配置的通道
@@ -111,39 +86,10 @@ pub enum ChannelCommands {
     /// 此命令在 main.rs 中以异步方式处理。
     Doctor,
 
-    /// 添加新的通道配置
-    ///
-    /// 通过指定通道类型和 JSON 配置对象来添加新通道。
-    /// 配置对象必须包含该通道类型所需的全部字段。
-    ///
-    /// # 支持的通道类型
-    ///
-    /// - telegram、discord、slack、whatsapp、imessage、email
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 添加 Telegram 通道
-    /// shiju channel add telegram '{"bot_token":"...","name":"my-bot"}'
-    ///
-    /// # 添加 Discord 通道
-    /// shiju channel add discord '{"bot_token":"...","name":"my-discord"}'
-    /// ```
-    #[command(long_about = "\
-添加新的通道配置。
-
-提供通道类型和包含该通道类型所需配置键的 JSON 对象。
-
-支持的通道类型：telegram、discord、slack、whatsapp、imessage、email。
-
-示例：
-  shiju channel add telegram '{\"bot_token\":\"...\",\"name\":\"my-bot\"}'
-  shiju channel add discord '{\"bot_token\":\"...\",\"name\":\"my-discord\"}'")]
+    /// 添加通道配置。
     Add {
         /// 通道类型
         ///
-        /// 指定要添加的通道类型，支持：
-        /// telegram、discord、slack、whatsapp、imessage、email
         channel_type: String,
 
         /// 配置对象（JSON 格式）
@@ -160,41 +106,6 @@ pub enum ChannelCommands {
     Remove {
         /// 要移除的通道名称
         name: String,
-    },
-
-    /// 将 Telegram 身份绑定到允许列表
-    ///
-    /// 添加 Telegram 用户名（不带 '@' 前缀）或数字用户 ID 到通道允许列表，
-    /// 使代理能够响应该身份发送的消息。
-    ///
-    /// # 参数格式
-    ///
-    /// - 用户名：不带 '@' 前缀（例如：vibewindow_user）
-    /// - 用户 ID：纯数字（例如：123456789）
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// # 通过用户名绑定
-    /// shiju channel bind-telegram vibewindow_user
-    ///
-    /// # 通过用户 ID 绑定
-    /// shiju channel bind-telegram 123456789
-    /// ```
-    #[command(long_about = "\
-将 Telegram 身份绑定到允许列表。
-
-添加 Telegram 用户名（不带 '@' 前缀）或数字用户 ID \
-到通道允许列表，使代理能够响应该身份发送的消息。
-
-示例：
-  shiju channel bind-telegram vibewindow_user
-  shiju channel bind-telegram 123456789")]
-    BindTelegram {
-        /// Telegram 身份标识
-        ///
-        /// 可以是用户名（不带 '@'）或数字用户 ID
-        identity: String,
     },
 }
 
@@ -861,10 +772,8 @@ pub enum MemoryCommands {
 /// shiju integration list --status active
 ///
 /// # 搜索集成
-/// shiju integration search slack
 ///
 /// # 查看集成详情
-/// shiju integration info slack
 /// ```
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum IntegrationCommands {
@@ -914,7 +823,6 @@ pub enum IntegrationCommands {
     /// # 示例
     ///
     /// ```bash
-    /// shiju integration search slack
     /// ```
     Search {
         /// 搜索关键词
@@ -934,7 +842,6 @@ pub enum IntegrationCommands {
     /// # 示例
     ///
     /// ```bash
-    /// shiju integration info slack
     /// ```
     Info {
         /// 集成名称

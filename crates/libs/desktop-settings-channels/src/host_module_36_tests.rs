@@ -32,9 +32,9 @@ fn channel_refresh_clears_error_and_tab_selection_updates_state() {
 
     let _ = update(
         &mut state,
-        ChannelsMessage::TabSelected(crate::state::ChannelsSettingsTab::Telegram),
+        ChannelsMessage::TabSelected(crate::state::ChannelsSettingsTab::Feishu),
     );
-    assert_eq!(state.active_tab, crate::state::ChannelsSettingsTab::Telegram);
+    assert_eq!(state.active_tab, crate::state::ChannelsSettingsTab::Feishu);
 }
 
 #[test]
@@ -90,22 +90,22 @@ fn channel_scalar_updates_store_values_and_clamp_timeout() {
 #[test]
 fn channel_text_update_mirrors_input_and_applies_field() {
     let mut state = crate::state::ChannelsSettingsState::default();
-    let _ = update(&mut state, ChannelsMessage::EnabledToggled("telegram".to_string(), true));
+    let _ = update(&mut state, ChannelsMessage::EnabledToggled("feishu".to_string(), true));
 
     let _ = update(
         &mut state,
-        ChannelsMessage::TextChanged("telegram.bot_token".to_string(), "token".to_string()),
+        ChannelsMessage::TextChanged("feishu.app_secret".to_string(), "token".to_string()),
     );
 
-    assert_eq!(state.text_inputs["telegram.bot_token"], "token");
-    assert_eq!(state.telegram.as_ref().expect("telegram enabled").bot_token, "token");
+    assert_eq!(state.text_inputs["feishu.app_secret"], "token");
+    assert_eq!(state.feishu.as_ref().expect("feishu enabled").app_secret, "token");
 }
 
 #[test]
 fn channel_text_editor_edit_updates_editor_mirror_and_channel_field() {
     let mut state = crate::state::ChannelsSettingsState::default();
-    let key = "telegram.allowed_users".to_string();
-    let _ = update(&mut state, ChannelsMessage::EnabledToggled("telegram".to_string(), true));
+    let key = "feishu.allowed_users".to_string();
+    let _ = update(&mut state, ChannelsMessage::EnabledToggled("feishu".to_string(), true));
     state.save_error = Some("old".to_string());
 
     let _ = update(
@@ -119,7 +119,7 @@ fn channel_text_editor_edit_updates_editor_mirror_and_channel_field() {
     assert_eq!(state.text_editors[&key].text(), "alice\nbob");
     assert_eq!(state.text_inputs[&key], "alice\nbob");
     assert_eq!(
-        state.telegram.as_ref().expect("telegram enabled").allowed_users,
+        state.feishu.as_ref().expect("feishu enabled").allowed_users,
         vec!["alice".to_string(), "bob".to_string()]
     );
     assert!(state.save_error.is_none());
@@ -130,8 +130,8 @@ fn channel_text_editor_edit_updates_editor_mirror_and_channel_field() {
 #[test]
 fn channel_text_editor_non_edit_does_not_persist_or_change_text() {
     let mut state = crate::state::ChannelsSettingsState::default();
-    let key = "telegram.allowed_users".to_string();
-    let _ = update(&mut state, ChannelsMessage::EnabledToggled("telegram".to_string(), true));
+    let key = "feishu.allowed_users".to_string();
+    let _ = update(&mut state, ChannelsMessage::EnabledToggled("feishu".to_string(), true));
     state.save_error = Some("keep".to_string());
 
     let _ = update(
@@ -166,25 +166,22 @@ fn channel_text_editor_missing_key_ignores_content_but_edit_still_persists() {
 #[test]
 fn channel_typed_updates_apply_bool_number_and_receive_mode_normalization() {
     let mut state = crate::state::ChannelsSettingsState::default();
-    for channel in ["telegram", "lark"] {
+    for channel in ["feishu", "email"] {
         let _ = update(&mut state, ChannelsMessage::EnabledToggled(channel.to_string(), true));
     }
 
-    let _ =
-        update(&mut state, ChannelsMessage::BoolToggled("telegram.mention_only".to_string(), true));
     let _ = update(
         &mut state,
-        ChannelsMessage::NumberChanged("telegram.draft_update_interval_ms".to_string(), 20),
+        ChannelsMessage::NumberChanged("feishu.draft_update_interval_ms".to_string(), 20),
     );
     let _ = update(
         &mut state,
-        ChannelsMessage::ReceiveModeChanged("lark.receive_mode".to_string(), "webhook".to_string()),
+        ChannelsMessage::ReceiveModeChanged("feishu.receive_mode".to_string(), "webhook".to_string()),
     );
 
-    let telegram = state.telegram.as_ref().expect("telegram enabled");
-    assert!(telegram.mention_only);
-    assert_eq!(telegram.draft_update_interval_ms, 100);
-    assert_eq!(state.lark.as_ref().expect("lark enabled").receive_mode, LarkReceiveMode::Webhook);
+    let feishu = state.feishu.as_ref().expect("feishu enabled");
+    assert_eq!(feishu.draft_update_interval_ms, 100);
+    assert_eq!(state.feishu.as_ref().expect("feishu enabled").receive_mode, LarkReceiveMode::Webhook);
 }
 
 // 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。

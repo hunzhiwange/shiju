@@ -45,7 +45,7 @@ async fn stalled_request_times_out(client: reqwest::Client, stall_body: bool, lo
 
 #[tokio::test]
 async fn channel_http_requests_time_out_before_headers_and_during_body() {
-    for client in [client_builder().build().unwrap(), proxied_client("channel.slack")] {
+    for client in [client_builder().build().unwrap(), proxied_client("channel.qq")] {
         stalled_request_times_out(client.clone(), false, false).await;
         stalled_request_times_out(client, true, false).await;
     }
@@ -53,5 +53,5 @@ async fn channel_http_requests_time_out_before_headers_and_during_body() {
 
 #[tokio::test]
 async fn channel_http_long_poll_override_keeps_a_finite_longer_deadline() {
-    stalled_request_times_out(proxied_client("channel.telegram"), true, true).await;
+    stalled_request_times_out(proxied_client("channel.feishu"), true, true).await;
 }

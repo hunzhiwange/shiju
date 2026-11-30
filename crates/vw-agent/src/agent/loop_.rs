@@ -45,7 +45,6 @@ pub use agent_loop::context;
 pub mod core;
 
 /// 定时任务注入和调度
-pub use agent_loop::cron;
 
 /// 工具执行引擎（并行/顺序执行策略）
 pub mod execution;
@@ -125,7 +124,6 @@ pub(crate) use core::{
 /// - `is_tool_loop_cancelled` - 检查循环是否被取消
 /// - `run_tool_call_loop` - 运行工具调用循环（基本版本）
 /// - `run_tool_call_loop_with_non_cli_approval_context` - 带非CLI审批上下文的循环
-/// - `run_tool_call_loop_with_reply_target` - 带回复目标的循环
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(crate) use core::run_tool_call_loop;
 #[cfg(any(test, target_arch = "wasm32"))]

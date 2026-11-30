@@ -97,20 +97,9 @@ pub async fn process_channel_message(
         Box::pin(super::message::process_channel_message_inner(host, ctx, msg, cancellation)).await;
         return;
     }
-    if let Some(previous) = active_channel_task(&ctx, &msg) {
-        if ctx.interrupt_on_new_message && msg.channel == "telegram" {
-            previous.cancellation.cancel();
-            if tokio::time::timeout(Duration::from_secs(2), previous.completion.wait())
-                .await
-                .is_err()
-            {
-                send_channel_busy(&ctx, &msg).await;
-                return;
-            }
-        } else {
-            send_channel_busy(&ctx, &msg).await;
-            return;
-        }
+    if active_channel_task(&ctx, &msg).is_some() {
+        send_channel_busy(&ctx, &msg).await;
+        return;
     }
     let gate = channel_chat_gate(&ctx, &msg);
     let Ok(guard) = gate.try_write_owned() else {

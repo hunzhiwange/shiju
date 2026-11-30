@@ -60,7 +60,7 @@ async fn execute_job_now_preserves_security_rejection() {
 #[tokio::test]
 async fn unavailable_channel_credentials_prevent_announcement_delivery() {
     let mut config = Config::default();
-    config.channels_config.unavailable_channels.insert("telegram:default".into());
+    config.channels_config.unavailable_channels.insert("qq:default".into());
     let error = super::deliver_announcement(&config, "Telegram", "fixture", "message")
         .await
         .expect_err("blocked channel must not be instantiated");

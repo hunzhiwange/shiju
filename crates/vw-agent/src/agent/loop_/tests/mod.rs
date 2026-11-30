@@ -11,7 +11,6 @@
 //! ## 子模块结构
 //!
 //! - `constants`: 测试常量与工具函数
-//! - `cron_delivery`: 定时任务投递逻辑测试
 //! - `loop_tools`: 主循环工具相关测试
 //! - `memory_context`: 内存上下文管理测试
 //! - `parsing_edge_cases`: 解析器边界条件测试
@@ -44,7 +43,6 @@ use crate::app::agent::tools::Tool;
 use std::sync::Arc;
 
 pub(crate) use super::core::tools_to_openai_format;
-pub(crate) use super::cron::maybe_inject_cron_add_delivery;
 pub(crate) use super::instructions::build_tool_instructions;
 pub(crate) use super::parsing::ParsedToolCall;
 
@@ -53,7 +51,6 @@ pub(crate) use super::parsing::ParsedToolCall;
 // ============================================================================
 
 // constants 测试已在 agent-loop 注册。
-// cron_delivery 测试已在 agent-loop 注册。
 #[path = "../../../../../libs/agent-loop/src/tests/loop_suite/loop_tools.rs"]
 mod loop_tools;
 // parsing_edge_cases 测试已在 agent-loop 注册。

@@ -10,7 +10,7 @@
 //!
 //! ## 集成类别
 //!
-//! - **聊天通道 (Chat)**: Telegram、Discord、Slack 等即时通讯平台
+//! - **聊天通道 (Chat)**: 飞书、钉钉等即时通讯平台
 //! - **AI 模型 (AiModel)**: OpenRouter、Anthropic、OpenAI 等大语言模型服务
 //! - **生产力工具 (Productivity)**: GitHub、Notion、Obsidian 等办公协作工具
 //! - **音乐音频 (MusicAudio)**: Spotify、Sonos 等音频服务
@@ -68,42 +68,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
         // 聊天通道集成
         // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
-            name: "Telegram",
-            description: "Bot API — long-polling",
-            category: IntegrationCategory::Chat,
-            status_fn: |c| {
-                if c.channels_config.telegram.is_some() {
-                    IntegrationStatus::Active
-                } else {
-                    IntegrationStatus::Available
-                }
-            },
-        },
-        IntegrationEntry {
-            name: "Discord",
-            description: "Servers, channels & DMs",
-            category: IntegrationCategory::Chat,
-            status_fn: |c| {
-                if c.channels_config.discord.is_some() {
-                    IntegrationStatus::Active
-                } else {
-                    IntegrationStatus::Available
-                }
-            },
-        },
-        IntegrationEntry {
-            name: "Slack",
-            description: "Workspace apps via Web API",
-            category: IntegrationCategory::Chat,
-            status_fn: |c| {
-                if c.channels_config.slack.is_some() {
-                    IntegrationStatus::Active
-                } else {
-                    IntegrationStatus::Available
-                }
-            },
-        },
-        IntegrationEntry {
             name: "Webhooks",
             description: "HTTP endpoint for triggers",
             category: IntegrationCategory::Chat,
@@ -114,72 +78,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
                     IntegrationStatus::Available
                 }
             },
-        },
-        IntegrationEntry {
-            name: "WhatsApp",
-            description: "Meta Cloud API via webhook",
-            category: IntegrationCategory::Chat,
-            status_fn: |c| {
-                if c.channels_config.whatsapp.is_some() {
-                    IntegrationStatus::Active
-                } else {
-                    IntegrationStatus::Available
-                }
-            },
-        },
-        IntegrationEntry {
-            name: "Signal",
-            description: "Privacy-focused via signal-cli",
-            category: IntegrationCategory::Chat,
-            status_fn: |c| {
-                if c.channels_config.signal.is_some() {
-                    IntegrationStatus::Active
-                } else {
-                    IntegrationStatus::Available
-                }
-            },
-        },
-        IntegrationEntry {
-            name: "iMessage",
-            description: "macOS AppleScript bridge",
-            category: IntegrationCategory::Chat,
-            status_fn: |c| {
-                if c.channels_config.imessage.is_some() {
-                    IntegrationStatus::Active
-                } else {
-                    IntegrationStatus::Available
-                }
-            },
-        },
-        IntegrationEntry {
-            name: "Microsoft Teams",
-            description: "Enterprise chat support",
-            category: IntegrationCategory::Chat,
-            status_fn: |_| IntegrationStatus::ComingSoon,
-        },
-        IntegrationEntry {
-            name: "Nostr",
-            description: "Decentralized DMs (NIP-04)",
-            category: IntegrationCategory::Chat,
-            status_fn: |_| IntegrationStatus::ComingSoon,
-        },
-        IntegrationEntry {
-            name: "WebChat",
-            description: "Browser-based chat UI",
-            category: IntegrationCategory::Chat,
-            status_fn: |_| IntegrationStatus::ComingSoon,
-        },
-        IntegrationEntry {
-            name: "Nextcloud Talk",
-            description: "Self-hosted Nextcloud chat",
-            category: IntegrationCategory::Chat,
-            status_fn: |_| IntegrationStatus::ComingSoon,
-        },
-        IntegrationEntry {
-            name: "Zalo",
-            description: "Zalo Bot API",
-            category: IntegrationCategory::Chat,
-            status_fn: |_| IntegrationStatus::ComingSoon,
         },
         IntegrationEntry {
             name: "DingTalk",
@@ -743,13 +641,13 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
         },
         IntegrationEntry {
             name: "iOS",
-            description: "Chat via Telegram/Discord",
+            description: "Chat from messaging apps",
             category: IntegrationCategory::Platform,
             status_fn: |_| IntegrationStatus::Available,
         },
         IntegrationEntry {
             name: "Android",
-            description: "Chat via Telegram/Discord",
+            description: "Chat from messaging apps",
             category: IntegrationCategory::Platform,
             status_fn: |_| IntegrationStatus::Available,
         },

@@ -47,7 +47,7 @@ pub fn channel_message(thread_ts: Option<&str>) -> traits::ChannelMessage {
         sender: "sender-1".to_string(),
         reply_target: "room-1".to_string(),
         content: "hello".to_string(),
-        channel: "telegram".to_string(),
+        channel: "feishu".to_string(),
         timestamp: 1,
         thread_ts: thread_ts.map(str::to_string),
     }
@@ -80,7 +80,6 @@ fn test_context() -> ChannelRuntimeContext {
         provider_runtime_options: agent_providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(".")),
         message_timeout_secs: 30,
-        interrupt_on_new_message: false,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
         query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
@@ -153,8 +152,6 @@ pub async fn registered_context()
     (temp, ctx, project)
 }
 
-
-
 pub async fn channel_project_scope_sessions_follow_snapshot_and_isolate_rooms(host: &'static dyn ChannelHost) {
     let (_a, ctx, _) = registered_context().await;
     let (_b, _, b) = registered_context().await;
@@ -170,7 +167,7 @@ pub async fn channel_project_scope_sessions_follow_snapshot_and_isolate_rooms(ho
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), b.id);
+        .insert("feishu:default".into(), b.id);
     let selected_b = resolve_channel_message_snapshot(&ctx, &msg).await.unwrap();
     assert_ne!(
         session_a,
@@ -187,7 +184,6 @@ pub async fn channel_project_scope_sessions_follow_snapshot_and_isolate_rooms(ho
     assert_eq!(session_a, host.session_id(&a, &msg, None).await.unwrap());
 }
 
-
 pub async fn channel_project_scope_unavailable_directory_does_not_cache_fake_session(host: &'static dyn ChannelHost) {
     let (temp, ctx, _) = registered_context().await;
     let msg = channel_message(None);
@@ -197,7 +193,6 @@ pub async fn channel_project_scope_unavailable_directory_does_not_cache_fake_ses
     assert!(!sender_session_store().lock().unwrap().contains_key(&snapshot.scope));
     assert!(resolve_channel_message_snapshot(&ctx, &msg).await.is_err());
 }
-
 
 pub async fn channel_project_scope_processor_uses_captured_directory(host: &'static dyn ChannelHost) {
     let (temp_a, ctx, _) = registered_context().await;
@@ -214,7 +209,7 @@ pub async fn channel_project_scope_processor_uses_captured_directory(host: &'sta
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), b.id);
+        .insert("feishu:default".into(), b.id);
     let route = ChannelRouteSelection {
         provider: "channel-scope-fixture".into(),
         model: "scope-model".into(),
@@ -258,7 +253,7 @@ pub async fn channel_project_scope_memory_reads_only_matching_scope() {
         .unwrap()
         .config
         .instance_default_projects
-        .insert("telegram:default".into(), b.id);
+        .insert("feishu:default".into(), b.id);
     let b = resolve_channel_message_snapshot(&ctx, &msg).await.unwrap();
     let mut scoped = ctx.clone();
     scoped.message_snapshot = Some(a.clone());

@@ -35,7 +35,7 @@ fn status_and_command_enums_serialize_with_stable_variant_names() {
     assert_eq!(serde_json::to_value(IntegrationStatus::Available).unwrap(), json!("Available"));
     assert_eq!(serde_json::to_value(IntegrationStatus::ComingSoon).unwrap(), json!("ComingSoon"));
 
-    let command = IntegrationCommands::Search { query: "telegram".to_string() };
+    let command = IntegrationCommands::Search { query: "dingtalk".to_string() };
     let encoded = serde_json::to_value(&command).expect("serialize command");
     let decoded: IntegrationCommands =
         serde_json::from_value(encoded).expect("deserialize command");
@@ -140,17 +140,15 @@ fn show_info_covers_known_setup_hint_branches() {
     let cfg = config();
 
     for name in [
-        "Telegram",
-        "Discord",
-        "Slack",
+        "DingTalk",
+        "QQ Official",
         "OpenRouter",
         "Ollama",
-        "iMessage",
+        "Email",
         "GitHub",
         "Browser",
         "Cron",
         "Webhooks",
-        "Nostr",
     ] {
         show_integration_info(&cfg, name).unwrap_or_else(|error| panic!("{name}: {error}"));
     }

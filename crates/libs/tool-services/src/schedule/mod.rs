@@ -34,8 +34,8 @@ impl Tool for ScheduleTool {
     fn description(&self) -> &str {
         "Manage scheduled Shell-only tasks. Operations: create/add/once/list/get/cancel/remove/pause/resume.\
          Warning: output from Shell tasks created by this tool is logged only and is not sent to any channel.\
-         To send scheduled messages to Discord, Telegram, or Slack, use cron_add with job_type='agent' \
-         and delivery configuration such as {\"mode\":\"announce\",\"channel\":\"discord\",\"to\":\"<channel_id>\"}."
+         To deliver scheduled results to QQ, Email, or WeCom, use cron_add with job_type='agent' \
+         and delivery configuration such as {\"mode\":\"announce\",\"channel\":\"qq\",\"to\":\"<channel_id>\"}."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {

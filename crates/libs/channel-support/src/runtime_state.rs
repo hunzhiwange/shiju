@@ -67,7 +67,6 @@ pub struct ChannelRuntimeContext {
     /// 消息处理超时时间（秒）
     pub message_timeout_secs: u64,
     /// 是否在新消息到达时中断当前处理
-    pub interrupt_on_new_message: bool,
     /// 多模态配置
     pub multimodal: agent_config::runtime_schema::MultimodalConfig,
     /// 可选的 Hook 运行器

@@ -4,8 +4,8 @@
 use crate::{test_support::Fixture as App, messages::Message};
 use config_channel_types::{GroupReplyConfig, GroupReplyMode};
 use config_channel_services::{
-    ClawdTalkConfig, DingTalkConfig, DingTalkInstanceConfig, FeishuConfig,
-    FeishuInstanceConfig, LarkConfig, LarkReceiveMode, NostrConfig, QQConfig, QQReceiveMode,
+    DingTalkConfig, DingTalkInstanceConfig, FeishuConfig,
+    FeishuInstanceConfig, LarkReceiveMode, QQConfig, QQReceiveMode,
     WeChatConfig, WeComConfig,
 };
 
@@ -26,20 +26,6 @@ fn group_reply() -> GroupReplyConfig {
 }
 
 fn configure_enterprise_channels(app: &mut App) {
-    app.channels_settings.lark = Some(LarkConfig {
-        app_id: "lark-app".to_string(),
-        app_secret: "lark-secret".to_string(),
-        encrypt_key: Some("encrypt".to_string()),
-        verification_token: Some("verify".to_string()),
-        allowed_users: vec!["alice".to_string()],
-        mention_only: true,
-        group_reply: Some(group_reply()),
-        use_feishu: true,
-        receive_mode: LarkReceiveMode::Webhook,
-        port: Some(3001),
-        draft_update_interval_ms: 500,
-        max_draft_edits: 2,
-    });
     app.channels_settings.feishu = Some(FeishuConfig {
         app_id: "feishu-app".to_string(),
         app_secret: "feishu-secret".to_string(),
@@ -69,18 +55,6 @@ fn configure_enterprise_channels(app: &mut App) {
         bot_token: "wechat-token".to_string(),
         base_url: config_channel_services::DEFAULT_WECHAT_BASE_URL.to_string(),
     });
-    app.channels_settings.nostr = Some(NostrConfig {
-        private_key: "nsec".to_string(),
-        relays: vec!["wss://relay.example".to_string()],
-        allowed_pubkeys: vec!["npub".to_string()],
-    });
-    app.channels_settings.clawdtalk = Some(ClawdTalkConfig {
-        api_key: "api-key".to_string(),
-        connection_id: "conn".to_string(),
-        from_number: "+1000".to_string(),
-        allowed_destinations: vec!["*".to_string()],
-        webhook_secret: Some("secret".to_string()),
-    });
     for channel in ["feishu", "dingtalk", "qq", "wecom", "wechat"] {
         app.channels_settings.expanded_instances.insert(channel.into(), [None].into());
     }
@@ -95,24 +69,18 @@ fn enterprise_channels_tests_are_wired() {
 #[test]
 fn enterprise_panels_build_disabled_and_expanded_enabled_states() {
     let mut app = test_app();
-    keep_element(super::enterprise_channels::lark_panel(app.view()));
     keep_element(super::enterprise_channels::feishu_panel(app.view()));
     keep_element(super::enterprise_channels::dingtalk_panel(app.view()));
     keep_element(super::enterprise_channels::qq_panel(app.view()));
     keep_element(super::enterprise_channels::wecom_panel(app.view()));
     keep_element(super::enterprise_channels::wechat_panel(app.view()));
-    keep_element(super::enterprise_channels::nostr_panel(app.view()));
-    keep_element(super::enterprise_channels::clawdtalk_panel(app.view()));
 
     configure_enterprise_channels(&mut app);
-    keep_element(super::enterprise_channels::lark_panel(app.view()));
     keep_element(super::enterprise_channels::feishu_panel(app.view()));
     keep_element(super::enterprise_channels::dingtalk_panel(app.view()));
     keep_element(super::enterprise_channels::qq_panel(app.view()));
     keep_element(super::enterprise_channels::wecom_panel(app.view()));
     keep_element(super::enterprise_channels::wechat_panel(app.view()));
-    keep_element(super::enterprise_channels::nostr_panel(app.view()));
-    keep_element(super::enterprise_channels::clawdtalk_panel(app.view()));
 }
 
 #[test]
@@ -138,25 +106,15 @@ fn channel_qr_panels_build_real_image_path_with_non_ascii_labels() {
 fn enterprise_panels_build_configured_state() {
     let mut app = test_app();
     configure_enterprise_channels(&mut app);
-    keep_element(super::enterprise_channels::lark_panel(app.view()));
     keep_element(super::enterprise_channels::feishu_panel(app.view()));
     keep_element(super::enterprise_channels::dingtalk_panel(app.view()));
     keep_element(super::enterprise_channels::qq_panel(app.view()));
-    keep_element(super::enterprise_channels::nostr_panel(app.view()));
-    keep_element(super::enterprise_channels::clawdtalk_panel(app.view()));
 }
 
 #[test]
 fn enterprise_panels_build_when_optional_credentials_are_absent() {
     let mut app = test_app();
     configure_enterprise_channels(&mut app);
-
-    let lark = app.channels_settings.lark.as_mut().expect("configured Lark channel");
-    lark.encrypt_key = None;
-    lark.verification_token = None;
-    lark.group_reply = None;
-    lark.receive_mode = LarkReceiveMode::Websocket;
-    lark.port = None;
 
     let feishu = app.channels_settings.feishu.as_mut().expect("configured Feishu channel");
     feishu.encrypt_key = None;
@@ -167,17 +125,10 @@ fn enterprise_panels_build_when_optional_credentials_are_absent() {
 
     app.channels_settings.qq.as_mut().expect("configured QQ channel").receive_mode =
         QQReceiveMode::Webhook;
-    app.channels_settings
-        .clawdtalk
-        .as_mut()
-        .expect("configured ClawdTalk channel")
-        .webhook_secret = None;
     app.channels_settings.refresh_text_inputs();
 
-    keep_element(super::enterprise_channels::lark_panel(app.view()));
     keep_element(super::enterprise_channels::feishu_panel(app.view()));
     keep_element(super::enterprise_channels::qq_panel(app.view()));
-    keep_element(super::enterprise_channels::clawdtalk_panel(app.view()));
 }
 
 #[test]

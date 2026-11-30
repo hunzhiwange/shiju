@@ -18,7 +18,6 @@ pub(super) fn services() -> LoopServices<DomainHost, ParsedToolCall> {
     LoopServices {
         wire: crate::core::output::ProgressWire { clear: crate::progress::DRAFT_CLEAR_SENTINEL, progress: crate::progress::DRAFT_PROGRESS_SENTINEL },
         non_cli_approval_context: || crate::approval::TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT.try_with(Clone::clone).ok().flatten(),
-        reply_target: || crate::core::turn::TOOL_LOOP_REPLY_TARGET.try_with(Clone::clone).ok().flatten(),
         new_discovery: |specs| specs,
         rebase_discovery: |_, specs| specs,
         exposed_specs: Clone::clone,
@@ -38,7 +37,7 @@ pub(super) fn services() -> LoopServices<DomainHost, ParsedToolCall> {
             crate::core::tool_execution::execute_tool_calls_and_update_history(
                 &tool_services(), r.history, r.tool_calls, r.assistant_history_content,
                 r.native_tool_calls, r.tools_registry, r.observer, r.channel_name,
-                r.channel_reply_target, r.provider_name, r.model, r.turn_id, r.iteration,
+                r.provider_name, r.model, r.turn_id, r.iteration,
                 r.tool_use_context, r.on_delta, r.excluded_tools,
                 r.bypass_non_cli_approval_for_turn, r.cancellation_token,
                 r.seen_tool_signatures, r.use_native_tools,
@@ -77,7 +76,6 @@ fn tool_services() -> ToolExecutionServices<DomainHost, ParsedToolCall, PendingT
         failure: |tool_name, output| ToolExecutionOutcome { tool_name, error_reason: Some(output.clone()), output, success: false, result_dto: None, duration: Duration::ZERO },
         execute_parallel: |calls, tools, observer, context, token| Box::pin(crate::execution::execute_tools_parallel(calls, tools, observer, context, token)),
         execute_sequential: |calls, tools, observer, context, token| Box::pin(crate::execution::execute_tools_sequential(calls, tools, observer, context, token)),
-        inject_cron_delivery: crate::cron::maybe_inject_cron_add_delivery,
         call_signature: crate::parsing::json::tool_call_signature,
         scrub_credentials: agent_util::credentials::scrub_credentials,
         progress_actions: crate::progress::tool_progress_actions,
@@ -134,7 +132,6 @@ pub(super) async fn run_tool_call_loop(
     .await
 }
 
-
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn agent_turn(
     provider: &dyn Provider,
@@ -156,7 +153,6 @@ pub(super) async fn agent_turn(
         max_iterations, hooks, skills,
     ).await
 }
-
 
 use crate::approval::NonCliApprovalContext;
 #[allow(clippy::too_many_arguments)]

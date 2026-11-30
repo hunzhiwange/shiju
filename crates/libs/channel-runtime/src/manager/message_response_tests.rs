@@ -210,7 +210,6 @@ fn context(max_iterations: usize) -> ChannelRuntimeContext {
         provider_runtime_options: crate::app::agent::providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(".")),
         message_timeout_secs: 30,
-        interrupt_on_new_message: false,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
         query_classification: crate::app::agent::config::QueryClassificationConfig::default(),

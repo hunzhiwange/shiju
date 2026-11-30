@@ -25,7 +25,6 @@ pub const CHINA_CHANNEL_CARD_COLUMNS: usize = 3;
 pub enum ChannelTabGroup {
     Global,
     China,
-    International,
 }
 
 pub const CHANNEL_TAB_GROUPS: [(ChannelTabGroup, &str); 2] =
@@ -42,7 +41,6 @@ pub const fn channel_tab_group(tab: ChannelsSettingsTab) -> ChannelTabGroup {
         | ChannelsSettingsTab::WeCom
         | ChannelsSettingsTab::WeComCron
         | ChannelsSettingsTab::WeChat => ChannelTabGroup::China,
-        _ => ChannelTabGroup::International,
     }
 }
 

@@ -4,13 +4,12 @@ use channel_support::{scope::ChannelProjectState, runtime_state::ChannelRuntimeC
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-pub type GatewayChannels<W = channel_whatsapp::WhatsAppChannel> = gateway_types::state::GatewayChannels<
+pub type GatewayChannels = gateway_types::state::GatewayChannels<
     Arc<parking_lot::Mutex<HashMap<vw_api_transport::TenantScope, Arc<ChannelRuntimeContext>>>>,
-    Arc<W>,
 >;
 
-pub fn channel_runtime<E, H, W>(
-    state: &AppState<E, GatewayChannels<W>, H>,
+pub fn channel_runtime<E, H>(
+    state: &AppState<E, GatewayChannels, H>,
     tenant: vw_api_transport::TenantScope,
     prompt: impl FnOnce(&agent_config::runtime::Config, &str, bool) -> anyhow::Result<String>,
     hooks: impl FnOnce() -> Option<Arc<agent_hooks::HookRunner>>,
@@ -57,7 +56,6 @@ pub fn channel_runtime<E, H, W>(
         provider_runtime_options: channel_runtime::manager::start::build_provider_runtime_options(&config),
         workspace_dir: Arc::new(config.workspace_dir.clone()),
         message_timeout_secs: config.channels_config.message_timeout_secs,
-        interrupt_on_new_message: false,
         multimodal: config.multimodal.clone(),
         hooks: hooks(),
         query_classification: config.query_classification.clone(),

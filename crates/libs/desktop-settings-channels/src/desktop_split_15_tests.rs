@@ -79,7 +79,7 @@ mod system_settings_channels_tests {
     }
 
     #[test]
-    fn channel_tabs_group_global_china_and_international_channels() {
+    fn channel_tabs_group_global_and_chinese_channels() {
         for tab in
             [ChannelsSettingsTab::Global, ChannelsSettingsTab::Webhook, ChannelsSettingsTab::Email]
         {
@@ -94,17 +94,7 @@ mod system_settings_channels_tests {
         ] {
             assert!(matches!(channel_tab_group(tab), ChannelTabGroup::China));
         }
-        for tab in [ChannelsSettingsTab::Telegram, ChannelsSettingsTab::Lark] {
-            assert!(matches!(channel_tab_group(tab), ChannelTabGroup::International));
-        }
-
         let descriptors = channel_tab_descriptors();
-        assert!(
-            descriptors
-                .iter()
-                .all(|descriptor| channel_tab_group(descriptor.tab)
-                    != ChannelTabGroup::International)
-        );
         assert_eq!(
             descriptors
                 .iter()

@@ -21,7 +21,6 @@ mod message_result;
 mod provider;
 mod reload;
 mod start;
-mod telegram;
 mod typing;
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -45,8 +44,6 @@ pub(crate) use message_result::*;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use provider::*;
 pub use start::*;
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use telegram::*;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use typing::*;
 

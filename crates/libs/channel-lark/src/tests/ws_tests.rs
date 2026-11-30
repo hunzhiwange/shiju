@@ -8,7 +8,7 @@ use super::*;
 #[test]
 fn lark_channel_name() {
     let ch = make_channel();
-    assert_eq!(ch.name(), "lark");
+    assert_eq!(ch.name(), "feishu");
 }
 
 #[test]

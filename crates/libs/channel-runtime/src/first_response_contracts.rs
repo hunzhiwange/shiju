@@ -10,7 +10,7 @@ fn lifecycle_id(ctx: &ChannelRuntimeContext) -> String {
         .cloned().expect("bound session")
 }
 async fn lifecycle_dispatch(host: &'static dyn ChannelHost, ctx: &ChannelRuntimeContext, msg: &ChannelMessage, text: &str) -> String {
-    let channel = Arc::new(crate::dispatch_test_support::RecordingChannel::new("lark"));
+    let channel = Arc::new(crate::dispatch_test_support::RecordingChannel::new("feishu"));
     let target: Arc<dyn Channel> = channel.clone();
     let mut msg = msg.clone();
     msg.content = text.into();

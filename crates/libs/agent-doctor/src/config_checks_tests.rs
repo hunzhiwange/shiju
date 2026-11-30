@@ -5,7 +5,7 @@ use super::config_checks::{
     check_config_semantics, embedding_provider_validation_error, provider_validation_error,
 };
 use agent_config::runtime::{
-    Config, DelegateAgentConfig, EmbeddingRouteConfig, ModelRouteConfig, TelegramConfig,
+    Config, DelegateAgentConfig, EmbeddingRouteConfig, ModelRouteConfig,
 };
 use std::path::PathBuf;
 
@@ -56,16 +56,6 @@ fn config_semantics_reports_valid_core_settings() {
         ..Config::default()
     };
     config.gateway.port = 42617;
-    config.channels_config.telegram = Some(TelegramConfig {
-        bot_token: "token".into(),
-        allowed_users: vec!["user".into()],
-        stream_mode: Default::default(),
-        draft_update_interval_ms: 1000,
-        interrupt_on_new_message: false,
-        mention_only: false,
-        group_reply: None,
-        base_url: None,
-    });
     let mut items = Vec::new();
 
     check_config_semantics(&config, &mut items);

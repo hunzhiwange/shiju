@@ -57,34 +57,18 @@ clap = { version = "4", features = ["derive"] }
 default = []
 test-support = ["dep:session-store", "dep:ordered-id", "dep:tempfile"]
 channel-lark = ["dep:channel-lark"]
-whatsapp-web = ["dep:channel-whatsapp-web", "channel-whatsapp-web/whatsapp-web"]
 
-[dependencies.channel-clawdtalk]
-path = "../channel-clawdtalk"
 
 [dependencies.channel-lark]
 path = "../channel-lark"
 optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-channel-telegram = { path = "../channel-telegram" }
-channel-discord = { path = "../channel-discord" }
-channel-slack = { path = "../channel-slack" }
-channel-mattermost = { path = "../channel-mattermost" }
-channel-imessage = { path = "../channel-imessage" }
-channel-signal = { path = "../channel-signal" }
-channel-whatsapp = { path = "../channel-whatsapp" }
-channel-wati = { path = "../channel-wati" }
-channel-nextcloud-talk = { path = "../channel-nextcloud-talk" }
 channel-email-channel = { path = "../channel-email-channel" }
-channel-irc = { path = "../channel-irc" }
-channel-linq = { path = "../channel-linq" }
-channel-nostr = { path = "../channel-nostr" }
 channel-dingtalk = { path = "../channel-dingtalk" }
 channel-qq = { path = "../channel-qq" }
 channel-wechat = { path = "../channel-wechat" }
 channel-wecom = { path = "../channel-wecom" }
-channel-whatsapp-web = { path = "../channel-whatsapp-web", optional = true }
 
 [dev-dependencies]
 model-selection = { path = "../model-selection" }

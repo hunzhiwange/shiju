@@ -107,32 +107,11 @@ fn named_instance_field<'a>(key: &'a str, prefix: &str) -> Option<&'a str> {
 fn is_static_multiline_channel_key(key: &str) -> bool {
     matches!(
         key,
-        "telegram.allowed_users"
-            | "telegram.group_reply.allowed_sender_ids"
-            | "discord.allowed_users"
-            | "discord.group_reply.allowed_sender_ids"
-            | "slack.allowed_users"
-            | "slack.group_reply.allowed_sender_ids"
-            | "mattermost.allowed_users"
-            | "mattermost.group_reply.allowed_sender_ids"
-            | "imessage.allowed_contacts"
-            | "signal.allowed_from"
-            | "whatsapp.allowed_numbers"
-            | "linq.allowed_senders"
-            | "wati.allowed_numbers"
-            | "nextcloud_talk.allowed_users"
-            | "email.allowed_senders"
-            | "irc.channels"
-            | "irc.allowed_users"
-            | "lark.allowed_users"
-            | "lark.group_reply.allowed_sender_ids"
+        "email.allowed_senders"
             | "feishu.allowed_users"
             | "feishu.group_reply.allowed_sender_ids"
             | "dingtalk.allowed_users"
             | "qq.allowed_users"
-            | "nostr.relays"
-            | "nostr.allowed_pubkeys"
-            | "clawdtalk.allowed_destinations"
     )
 }
 
@@ -151,55 +130,27 @@ fn is_multiline_channel_key(key: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelsSettingsTab {
     Global,
-    Telegram,
-    Discord,
-    Slack,
-    Mattermost,
     Webhook,
-    IMessage,
-    Signal,
-    WhatsApp,
-    Linq,
-    Wati,
-    NextcloudTalk,
     Email,
-    Irc,
-    Lark,
     Feishu,
     DingTalk,
     Qq,
     WeCom,
     WeComCron,
     WeChat,
-    Nostr,
-    ClawdTalk,
 }
 
 impl ChannelsSettingsTab {
     pub fn from_channel_id(channel: &str) -> Option<Self> {
         match channel {
-            "telegram" => Some(Self::Telegram),
-            "discord" => Some(Self::Discord),
-            "slack" => Some(Self::Slack),
-            "mattermost" => Some(Self::Mattermost),
             "webhook" => Some(Self::Webhook),
-            "imessage" => Some(Self::IMessage),
-            "signal" => Some(Self::Signal),
-            "whatsapp" => Some(Self::WhatsApp),
-            "linq" => Some(Self::Linq),
-            "wati" => Some(Self::Wati),
-            "nextcloud_talk" => Some(Self::NextcloudTalk),
             "email" => Some(Self::Email),
-            "irc" => Some(Self::Irc),
-            "lark" => Some(Self::Lark),
             "feishu" => Some(Self::Feishu),
             "dingtalk" => Some(Self::DingTalk),
             "qq" => Some(Self::Qq),
             "wecom" => Some(Self::WeCom),
             "wecom_cron" => Some(Self::WeComCron),
             "wechat" => Some(Self::WeChat),
-            "nostr" => Some(Self::Nostr),
-            "clawdtalk" => Some(Self::ClawdTalk),
             _ => None,
         }
     }
@@ -207,28 +158,14 @@ impl ChannelsSettingsTab {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Global => "全局",
-            Self::Telegram => "Telegram",
-            Self::Discord => "Discord",
-            Self::Slack => "Slack",
-            Self::Mattermost => "Mattermost",
             Self::Webhook => "Webhook",
-            Self::IMessage => "iMessage",
-            Self::Signal => "Signal",
-            Self::WhatsApp => "WhatsApp",
-            Self::Linq => "Linq",
-            Self::Wati => "WATI",
-            Self::NextcloudTalk => "Nextcloud Talk",
             Self::Email => "Email",
-            Self::Irc => "IRC",
-            Self::Lark => "Lark",
             Self::Feishu => "飞书",
             Self::DingTalk => "钉钉",
             Self::Qq => "QQ",
             Self::WeCom => "企业微信",
             Self::WeComCron => "定时任务企业微信通知",
             Self::WeChat => "微信",
-            Self::Nostr => "Nostr",
-            Self::ClawdTalk => "ClawdTalk",
         }
     }
 }
@@ -260,21 +197,9 @@ pub struct ChannelsSettingsState {
     pub list_drafts: HashMap<String, String>,
     pub text_editors: HashMap<String, text_editor::Content>,
     pub cli: bool,
-    pub telegram: Option<config_channel_types::TelegramConfig>,
-    pub discord: Option<config_channel_types::DiscordConfig>,
-    pub slack: Option<config_channel_types::SlackConfig>,
-    pub mattermost: Option<config_channel_types::MattermostConfig>,
     pub webhook: Option<config_channel_types::WebhookConfig>,
-    pub imessage: Option<config_channel_types::IMessageConfig>,
-    pub signal: Option<config_channel_services::SignalConfig>,
-    pub whatsapp: Option<config_channel_services::WhatsAppConfig>,
-    pub linq: Option<config_channel_services::LinqConfig>,
-    pub wati: Option<config_channel_services::WatiConfig>,
-    pub nextcloud_talk: Option<config_channel_services::NextcloudTalkConfig>,
     #[cfg(not(target_arch = "wasm32"))]
     pub email: Option<config_channel_services::EmailConfig>,
-    pub irc: Option<config_channel_services::IrcConfig>,
-    pub lark: Option<config_channel_services::LarkConfig>,
     pub feishu: Option<config_channel_services::FeishuConfig>,
     pub feishu_instances: Vec<config_channel_services::FeishuInstanceConfig>,
     pub dingtalk: Option<config_channel_services::DingTalkConfig>,
@@ -286,8 +211,6 @@ pub struct ChannelsSettingsState {
     pub wecom_webhook: Option<config_channel_services::WeComWebhookConfig>,
     pub wechat: Option<config_channel_services::WeChatConfig>,
     pub wechat_instances: Vec<config_channel_services::WeChatInstanceConfig>,
-    pub nostr: Option<config_channel_services::NostrConfig>,
-    pub clawdtalk: Option<config_channel_services::ClawdTalkConfig>,
     pub message_timeout_secs: u32,
     pub active_tab: ChannelsSettingsTab,
     /// None identifies the default card; Some identifies a named instance by its row index.
@@ -322,21 +245,9 @@ impl Default for ChannelsSettingsState {
             list_drafts: HashMap::new(),
             text_editors: HashMap::new(),
             cli: true,
-            telegram: None,
-            discord: None,
-            slack: None,
-            mattermost: None,
             webhook: None,
-            imessage: None,
-            signal: None,
-            whatsapp: None,
-            linq: None,
-            wati: None,
-            nextcloud_talk: None,
             #[cfg(not(target_arch = "wasm32"))]
             email: None,
-            irc: None,
-            lark: None,
             feishu: None,
             feishu_instances: Vec::new(),
             dingtalk: None,
@@ -348,8 +259,6 @@ impl Default for ChannelsSettingsState {
             wecom_webhook: None,
             wechat: None,
             wechat_instances: Vec::new(),
-            nostr: None,
-            clawdtalk: None,
             message_timeout_secs: 300,
             active_tab: ChannelsSettingsTab::Global,
             expanded_instances: HashMap::new(),
@@ -457,148 +366,10 @@ impl ChannelsSettingsState {
                 map.insert(key.to_string(), text_editor::Content::with_text(&values.join("\n")));
             };
 
-        if let Some(cfg) = self.telegram.as_ref() {
-            insert_list(&mut self.text_inputs, "telegram.allowed_users", &cfg.allowed_users);
-            insert_editor(&mut self.text_editors, "telegram.allowed_users", &cfg.allowed_users);
-            insert_list(
-                &mut self.text_inputs,
-                "telegram.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-            insert_editor(
-                &mut self.text_editors,
-                "telegram.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-        }
-        if let Some(cfg) = self.discord.as_ref() {
-            insert_list(&mut self.text_inputs, "discord.allowed_users", &cfg.allowed_users);
-            insert_editor(&mut self.text_editors, "discord.allowed_users", &cfg.allowed_users);
-            insert_list(
-                &mut self.text_inputs,
-                "discord.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-            insert_editor(
-                &mut self.text_editors,
-                "discord.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-        }
-        if let Some(cfg) = self.slack.as_ref() {
-            insert_list(&mut self.text_inputs, "slack.allowed_users", &cfg.allowed_users);
-            insert_editor(&mut self.text_editors, "slack.allowed_users", &cfg.allowed_users);
-            insert_list(
-                &mut self.text_inputs,
-                "slack.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-            insert_editor(
-                &mut self.text_editors,
-                "slack.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-        }
-        if let Some(cfg) = self.mattermost.as_ref() {
-            insert_list(&mut self.text_inputs, "mattermost.allowed_users", &cfg.allowed_users);
-            insert_editor(&mut self.text_editors, "mattermost.allowed_users", &cfg.allowed_users);
-            insert_list(
-                &mut self.text_inputs,
-                "mattermost.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-            insert_editor(
-                &mut self.text_editors,
-                "mattermost.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-        }
-        if let Some(cfg) = self.imessage.as_ref() {
-            insert_list(&mut self.text_inputs, "imessage.allowed_contacts", &cfg.allowed_contacts);
-            insert_editor(
-                &mut self.text_editors,
-                "imessage.allowed_contacts",
-                &cfg.allowed_contacts,
-            );
-        }
-        if let Some(cfg) = self.signal.as_ref() {
-            insert_list(&mut self.text_inputs, "signal.allowed_from", &cfg.allowed_from);
-            insert_editor(&mut self.text_editors, "signal.allowed_from", &cfg.allowed_from);
-        }
-        if let Some(cfg) = self.whatsapp.as_ref() {
-            insert_list(&mut self.text_inputs, "whatsapp.allowed_numbers", &cfg.allowed_numbers);
-            insert_editor(&mut self.text_editors, "whatsapp.allowed_numbers", &cfg.allowed_numbers);
-        }
-        if let Some(cfg) = self.linq.as_ref() {
-            insert_list(&mut self.text_inputs, "linq.allowed_senders", &cfg.allowed_senders);
-            insert_editor(&mut self.text_editors, "linq.allowed_senders", &cfg.allowed_senders);
-        }
-        if let Some(cfg) = self.wati.as_ref() {
-            insert_list(&mut self.text_inputs, "wati.allowed_numbers", &cfg.allowed_numbers);
-            insert_editor(&mut self.text_editors, "wati.allowed_numbers", &cfg.allowed_numbers);
-        }
-        if let Some(cfg) = self.nextcloud_talk.as_ref() {
-            insert_list(&mut self.text_inputs, "nextcloud_talk.allowed_users", &cfg.allowed_users);
-            insert_editor(
-                &mut self.text_editors,
-                "nextcloud_talk.allowed_users",
-                &cfg.allowed_users,
-            );
-        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(cfg) = self.email.as_ref() {
             insert_list(&mut self.text_inputs, "email.allowed_senders", &cfg.allowed_senders);
             insert_editor(&mut self.text_editors, "email.allowed_senders", &cfg.allowed_senders);
-        }
-        if let Some(cfg) = self.irc.as_ref() {
-            insert_list(&mut self.text_inputs, "irc.channels", &cfg.channels);
-            insert_list(&mut self.text_inputs, "irc.allowed_users", &cfg.allowed_users);
-            insert_editor(&mut self.text_editors, "irc.channels", &cfg.channels);
-            insert_editor(&mut self.text_editors, "irc.allowed_users", &cfg.allowed_users);
-        }
-        if let Some(cfg) = self.lark.as_ref() {
-            insert_list(&mut self.text_inputs, "lark.allowed_users", &cfg.allowed_users);
-            insert_editor(&mut self.text_editors, "lark.allowed_users", &cfg.allowed_users);
-            insert_list(
-                &mut self.text_inputs,
-                "lark.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
-            insert_editor(
-                &mut self.text_editors,
-                "lark.group_reply.allowed_sender_ids",
-                cfg.group_reply
-                    .as_ref()
-                    .map(|group_reply| group_reply.allowed_sender_ids.as_slice())
-                    .unwrap_or(&[]),
-            );
         }
         if let Some(cfg) = self.feishu.as_ref() {
             insert_list(&mut self.text_inputs, "feishu.allowed_users", &cfg.allowed_users);
@@ -657,31 +428,12 @@ impl ChannelsSettingsState {
             insert_list(&mut self.text_inputs, &key, &instance.config.allowed_users);
             insert_editor(&mut self.text_editors, &key, &instance.config.allowed_users);
         }
-        if let Some(cfg) = self.nostr.as_ref() {
-            insert_list(&mut self.text_inputs, "nostr.relays", &cfg.relays);
-            insert_list(&mut self.text_inputs, "nostr.allowed_pubkeys", &cfg.allowed_pubkeys);
-            insert_editor(&mut self.text_editors, "nostr.relays", &cfg.relays);
-            insert_editor(&mut self.text_editors, "nostr.allowed_pubkeys", &cfg.allowed_pubkeys);
-        }
-        if let Some(cfg) = self.clawdtalk.as_ref() {
-            insert_list(
-                &mut self.text_inputs,
-                "clawdtalk.allowed_destinations",
-                &cfg.allowed_destinations,
-            );
-            insert_editor(
-                &mut self.text_editors,
-                "clawdtalk.allowed_destinations",
-                &cfg.allowed_destinations,
-            );
-        }
         self.list_drafts.retain(|key, _| {
             !is_named_instance_multiline_channel_key(key) && self.text_inputs.contains_key(key)
         });
 
     }
 }
-
 
 #[path = "channel_projects.rs"]
 mod channel_projects;

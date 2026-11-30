@@ -37,7 +37,6 @@ use provider::*;
 use runtime_command::*;
 use typing::*;
 use channels_config::*;
-use telegram::*;
 const CHANNEL_PARALLELISM_PER_CHANNEL: usize = 4;
 const CHANNEL_MIN_IN_FLIGHT_MESSAGES: usize = 8;
 const CHANNEL_MAX_IN_FLIGHT_MESSAGES: usize = 64;
@@ -56,7 +55,6 @@ pub mod message_response;
 pub mod channels_config;
 pub mod command;
 pub mod health;
-pub mod telegram;
 pub mod start;
 pub mod reload;
 fn channel_chat_gate(ctx: &ChannelRuntimeContext, msg: &traits::ChannelMessage) -> Arc<tokio::sync::RwLock<()>> {
@@ -78,29 +76,11 @@ pub fn is_session_lifecycle_command(command: &ChannelRuntimeCommand) -> bool {
     matches!(command, ChannelRuntimeCommand::NewSession | ChannelRuntimeCommand::ClearSession | ChannelRuntimeCommand::ListSessions | ChannelRuntimeCommand::ResumeSession(_) | ChannelRuntimeCommand::ContinueSession | ChannelRuntimeCommand::RenameSession(_) | ChannelRuntimeCommand::ArchiveSession(_) | ChannelRuntimeCommand::ForkSession(_) | ChannelRuntimeCommand::CompactSession(_) | ChannelRuntimeCommand::ResetSession(_))
 }
 #[cfg(not(target_arch="wasm32"))]
-use channel_telegram::TelegramChannel;
-#[cfg(not(target_arch="wasm32"))]
-use channel_discord::DiscordChannel;
-#[cfg(not(target_arch="wasm32"))]
-use channel_mattermost::MattermostChannel;
-#[cfg(not(target_arch="wasm32"))]
-use channel_signal::SignalChannel;
-#[cfg(not(target_arch="wasm32"))]
-use channel_whatsapp::WhatsAppChannel;
-#[cfg(not(target_arch="wasm32"))]
-use channel_wati::WatiChannel;
-#[cfg(not(target_arch="wasm32"))]
-use channel_nextcloud_talk::NextcloudTalkChannel;
-#[cfg(not(target_arch="wasm32"))]
-use channel_nostr::NostrChannel;
-#[cfg(not(target_arch="wasm32"))]
 use channel_dingtalk::DingTalkChannel;
 #[cfg(not(target_arch="wasm32"))]
 use channel_qq::QQChannel;
 #[cfg(feature="channel-lark")]
 use channel_lark::LarkChannel;
-#[cfg(all(feature="whatsapp-web", not(target_arch="wasm32")))]
-use channel_whatsapp_web::WhatsAppWebChannel;
 
 use channel_support::format::{should_expose_internal_tool_details, extract_tool_context_summary};
 use channel_support::session_events::to_session_history;

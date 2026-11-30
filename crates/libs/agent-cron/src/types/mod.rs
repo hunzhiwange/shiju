@@ -246,7 +246,7 @@ pub enum Schedule {
 /// # 字段
 ///
 /// - `mode`: 投递模式标识，默认为 "none"（不投递）
-/// - `channel`: 可选的投递通道标识（如 "telegram"、"slack"）
+/// - `channel`: 可选的投递通道标识（如 "qq"、"email"）
 /// - `to`: 可选的目标接收者标识
 /// - `best_effort`: 是否启用尽力投递模式，默认为 true
 ///

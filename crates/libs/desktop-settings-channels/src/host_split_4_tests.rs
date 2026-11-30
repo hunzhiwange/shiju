@@ -35,7 +35,6 @@ fn fixture() -> Fixture {
         "cli": true,
         "feishu": {"app_id":"fixture-app", "app_secret":"fixture-secret"},
         "dingtalk": {"client_id":"", "client_secret":""},
-        "lark": {"app_id":"", "app_secret":""},
         "email": config_channel_services::EmailConfig::default()
     }))
     .unwrap();
@@ -246,18 +245,6 @@ async fn settings_help_gap_06_ordinary_and_wildcard_lists_and_disabled_form() {
                     if key == "email.allowed_senders" && value == "fixture@example.invalid"
             ));
         }
-        {
-            let mut ui = scene(enterprise_channels::lark_panel(app.view()), &mut renderer, size);
-            snapshot_panel(&mut ui, &mut renderer, &theme, size);
-            let positions = geometry(&mut ui, &renderer);
-            assert_channel_text_absent(
-                &positions,
-                locale,
-                &["填写 * 表示允许所有发送者，推荐使用。", HELP_GAP_06_FORMAT],
-            );
-            positions.label(tr(locale, HELP_GAP_06_SENDERS));
-        }
-
         app.channels_settings.active_tab = ChannelsSettingsTab::Email;
         app.channels_settings.email = None;
         let mut ui = scene(view(&app), &mut renderer, size);

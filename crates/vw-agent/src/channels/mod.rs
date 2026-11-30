@@ -18,121 +18,49 @@
 // 子模块声明
 // ============================================================================
 
-/// ClawdTalk 通道实现
-pub mod clawdtalk;
 /// CLI 命令行通道实现
 pub mod cli;
 /// 钉钉通道实现（非 WASM 平台）
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dingtalk;
-/// Discord 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod discord;
 /// 邮件通道实现（非 WASM 平台）
 #[cfg(not(target_arch = "wasm32"))]
 pub mod email_channel;
-/// iMessage 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod imessage;
-/// IRC 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod irc;
-/// 飞书/Lark 通道实现（需启用 channel-lark 特性）
+/// 飞书通道实现（需启用 channel-lark 特性）
 #[cfg(feature = "channel-lark")]
 pub mod lark;
-/// Linq 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod linq;
 pub(crate) mod markdown_chunk;
-/// Mattermost 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod mattermost;
-/// Nextcloud Talk 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod nextcloud_talk;
-/// Nostr 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod nostr;
 pub(crate) mod outbound_delivery;
 /// QQ 通道实现（非 WASM 平台）
 #[cfg(not(target_arch = "wasm32"))]
 pub mod qq;
-/// Signal 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod signal;
-/// Slack 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod slack;
-/// Telegram 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod telegram;
 /// Channel trait 定义
 pub mod traits;
-/// WATI 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod wati;
 /// 微信 iLink 机器人通道实现（非 WASM 平台）
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wechat;
 /// 企业微信 AI 机器人通道实现（非 WASM 平台）
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wecom;
-/// WhatsApp 通道实现（非 WASM 平台）
-#[cfg(not(target_arch = "wasm32"))]
-pub mod whatsapp;
-/// WhatsApp 存储模块（需启用 whatsapp-web 特性，非 WASM 平台）
-#[cfg(all(feature = "whatsapp-web", not(target_arch = "wasm32")))]
-pub mod whatsapp_storage;
-/// WhatsApp Web 通道实现（需启用 whatsapp-web 特性，非 WASM 平台）
-#[cfg(all(feature = "whatsapp-web", not(target_arch = "wasm32")))]
-pub mod whatsapp_web;
 
 // ============================================================================
 // 公开类型重导出
 // ============================================================================
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use clawdtalk::ClawdTalkChannel;
 pub use cli::CliChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use dingtalk::DingTalkChannel;
 #[cfg(not(target_arch = "wasm32"))]
-pub use discord::DiscordChannel;
-#[cfg(not(target_arch = "wasm32"))]
 pub use email_channel::EmailChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use imessage::IMessageChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use irc::IrcChannel;
 #[cfg(feature = "channel-lark")]
 pub use lark::LarkChannel;
 #[cfg(not(target_arch = "wasm32"))]
-pub use linq::LinqChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use mattermost::MattermostChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use nextcloud_talk::NextcloudTalkChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use channel_nostr::NostrChannel;
-#[cfg(not(target_arch = "wasm32"))]
 pub use qq::QQChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use signal::SignalChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use channel_slack::SlackChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use telegram::TelegramChannel;
 pub use channel_types::{Channel, SendMessage};
-#[cfg(not(target_arch = "wasm32"))]
-pub use channel_wati::WatiChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use wechat::WeChatChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use wecom::WeComChannel;
-#[cfg(not(target_arch = "wasm32"))]
-pub use whatsapp::WhatsAppChannel;
-#[cfg(all(feature = "whatsapp-web", not(target_arch = "wasm32")))]
-pub use whatsapp_web::WhatsAppWebChannel;
 
 // ============================================================================
 // 内部子模块
@@ -194,10 +122,8 @@ use crate::app::agent::agent::loop_::{
 };
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::approval::{ApprovalManager, ApprovalResponse, PendingApprovalError};
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-use crate::app::agent::config::schema::save_config;
 #[cfg(any(test, target_arch = "wasm32"))]
-use crate::app::agent::config::schema::{apply_env_overrides, save_config};
+use crate::app::agent::config::schema::apply_env_overrides;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use crate::app::agent::config::Config;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -283,7 +209,6 @@ const CHANNEL_MIN_IN_FLIGHT_MESSAGES: usize = 8;
 /// 系统同时处理消息的上限，防止资源耗尽。
 const CHANNEL_MAX_IN_FLIGHT_MESSAGES: usize = 64;
 
-
 /// Hook 修改后的出站消息内容最大字符数。
 /// 防止 Hook 产生过长的输出内容。
 const CHANNEL_HOOK_MAX_OUTBOUND_CHARS: usize = 20_000;
@@ -337,10 +262,6 @@ pub(crate) use channel_runtime::ConfiguredChannel;
 
 #[cfg(not(target_arch = "wasm32"))]
 use channel_support::blocking::block_on_future;
-
-
-
-
 
 #[cfg(test)]
 include!("scope_delivery_tests.rs");

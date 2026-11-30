@@ -77,13 +77,6 @@ async fn qq_webhook_returns_not_found_when_not_configured() {
                 webhook_disabled: false,
                 runtimes: Default::default(),
                 webhook_secret_hash: None,
-                whatsapp: None,
-                whatsapp_app_secret: None,
-                linq: None,
-                linq_signing_secret: None,
-                nextcloud_talk: None,
-                nextcloud_talk_webhook_secret: None,
-                wati: None,
                 qq: None,                  // QQ 渠道未配置
                 qq_webhook_enabled: false, // QQ Webhook 未启用
             },
@@ -173,13 +166,6 @@ async fn qq_webhook_validation_returns_signed_challenge() {
                 webhook_disabled: false,
                 runtimes: Default::default(),
                 webhook_secret_hash: None,
-                whatsapp: None,
-                whatsapp_app_secret: None,
-                linq: None,
-                linq_signing_secret: None,
-                nextcloud_talk: None,
-                nextcloud_talk_webhook_secret: None,
-                wati: None,
                 qq: Some(qq),             // QQ 渠道已配置
                 qq_webhook_enabled: true, // QQ Webhook 已启用
             },

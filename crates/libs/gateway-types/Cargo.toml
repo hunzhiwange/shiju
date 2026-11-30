@@ -15,11 +15,7 @@ observer-types = { path = "../observer-types" }
 model-types = { path = "../model-types" }
 gateway-pairing = { path = "../gateway-pairing" }
 tool-types = { path = "../tool-types" }
-channel-linq = { path = "../channel-linq" }
-channel-nextcloud-talk = { path = "../channel-nextcloud-talk" }
 channel-qq = { path = "../channel-qq" }
-channel-wati = { path = "../channel-wati" }
-channel-whatsapp = { path = "../channel-whatsapp" }
 axum = { version = "0.8.8", features = ["json"] }
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }

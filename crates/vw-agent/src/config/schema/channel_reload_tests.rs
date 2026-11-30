@@ -3,10 +3,10 @@ use super::*;
 use vw_api_transport::id::TenantScope;
 use tempfile::TempDir;
 
-fn set_telegram(config: &mut Config, token: &str) {
-    config.channels_config.telegram = Some(
+fn set_qq(config: &mut Config, token: &str) {
+    config.channels_config.qq = Some(
         serde_json::from_value(serde_json::json!({
-            "bot_token": token, "allowed_users": ["alice"]
+            "app_id": "fixture", "app_secret": token, "allowed_users": ["alice"]
         }))
         .unwrap(),
     );
@@ -24,13 +24,13 @@ async fn channel_reload_blocking_open_uses_callers_persisted_configuration() {
             ..Config::default()
         };
         std::fs::create_dir_all(&config.workspace_dir).unwrap();
-        set_telegram(&mut config, "persisted-token");
+        set_qq(&mut config, "persisted-token");
         crate::config::schema::save_config_for_tenant(&config, &tenant).await.unwrap();
-        set_telegram(&mut config, "stale-launch-token");
+        set_qq(&mut config, "stale-launch-token");
 
         let mut source = ChannelConfigWatcher::new(&config, true).await.unwrap();
         let channels = source.load_for_delivery(&config).await.unwrap();
-        assert_eq!(channels.telegram.unwrap().bot_token, "persisted-token");
+        assert_eq!(channels.qq.unwrap().app_secret, "persisted-token");
     })
     .await;
 }

@@ -130,7 +130,7 @@ impl LarkChannel {
     ///
     /// # 配置要求
     ///
-    /// 必须在 `[channels_config.lark]` 中配置以下字段：
+    /// 必须在 `[channels_config.feishu]` 中配置以下字段：
     /// - `port`: 监听端口号
     /// - `verification_token`: 飞书事件验证令牌（可选，用于安全验证）
     ///
@@ -175,7 +175,7 @@ impl LarkChannel {
 
         // 获取配置的监听端口
         let port = self.port.ok_or_else(|| {
-            anyhow::anyhow!("Lark webhook mode requires `port` to be set in [channels_config.lark]")
+            anyhow::anyhow!("Feishu webhook mode requires `port` to be set in [channels_config.feishu]")
         })?;
 
         // 初始化应用状态

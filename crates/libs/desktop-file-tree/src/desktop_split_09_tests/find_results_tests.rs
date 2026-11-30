@@ -4,6 +4,7 @@
 use super::ViewState;
 use super::find_results::{
     FIND_RESULTS_SCROLLBAR_GUTTER, build_find_results_list, build_find_results_tabs,
+    find_preview_fragments,
 };
 use crate::Message;
 use crate::state::{FindInFolderMatch, FindInFolderTab};
@@ -113,8 +114,8 @@ fn find_results_list_builds_controls_empty_results_and_limit_notice() {
     );
     assert_eq!(
         tree.children[1].children.len(),
-        2,
-        "the fixed results status should contain the header and limit notice"
+        3,
+        "the fixed results status should contain the header, progress, and limit notice"
     );
 }
 
@@ -139,13 +140,15 @@ async fn find_results_keeps_header_above_scrollable_cards_in_narrow_panel() {
         ..ViewState::default()
     };
     let mut tab = find_tab("active");
-    tab.matches.push(find_match(
-        "/tmp/project/src/a_very_long_module_name.rs",
-        18,
-        7,
-        "let long_preview_content = build_result();",
-        7,
-    ));
+    let prefix = "let buffer include ".repeat(6);
+    let long_preview = format!("{prefix}main {}", "and continue ".repeat(6));
+    let blank_preview = format!("main{}tail", "\n\t\u{2028}".repeat(200));
+    tab.matches = vec![
+        find_match("/tmp/project/src/a_very_long_module_name.rs", 18, 1, "main tail", 4),
+        find_match("/tmp/project/src/b.rs", 1, prefix.len() + 1, &long_preview, 4),
+        find_match("/tmp/project/src/c.rs", 1, 1, &blank_preview, 4),
+        find_match("/tmp/project/src/d.rs", 1, usize::MAX, &long_preview, 4),
+    ];
     app.active_find_results_tab_id = Some(tab.id.clone());
     app.find_results_tabs.push(tab);
 
@@ -159,6 +162,30 @@ async fn find_results_keeps_header_above_scrollable_cards_in_narrow_panel() {
     assert!(sections[1].bounds().height > 0.0);
     assert!(sections[1].bounds().y + sections[1].bounds().height <= sections[2].bounds().y);
     assert_eq!(FIND_RESULTS_SCROLLBAR_GUTTER, 10.0);
+
+    let cards = sections[2].child(0).child(0);
+    let heights: Vec<_> = cards.children().map(|card| card.bounds().height).collect();
+    assert_eq!(heights.len(), 4);
+    assert!(heights[0] > 0.0);
+    assert!(heights[1] > heights[0], "long content should wrap");
+    assert!((heights[2] - heights[0]).abs() < 1.0, "blank runs should add no height");
+    assert!((heights[3] - heights[1]).abs() < 1.0, "highlighting should not change wrapping");
+}
+
+#[test]
+fn find_preview_fragments_keep_the_unicode_hit_and_remove_hard_breaks() {
+    let leading = format!("  {}", "前".repeat(20));
+    let preview = format!("{leading}\t命中\r\n后\u{2028}续");
+    let item = find_match("file.rs", 1, leading.len() + 2, &preview, "命中".len());
+    let [before, matched, after] = find_preview_fragments(&item);
+
+    assert_eq!(before, format!("{} ", "前".repeat(20)));
+    assert_eq!(matched, "命中");
+    assert_eq!(after, " 后 续");
+
+    let item = find_match("file.rs", 1, "甲 ".len() + 1, "甲 \t\n乙", 1);
+    let [before, matched, after] = find_preview_fragments(&item);
+    assert_eq!((before.as_str(), matched.as_str(), after.as_str()), ("甲", " ", "乙"));
 }
 
 #[test]

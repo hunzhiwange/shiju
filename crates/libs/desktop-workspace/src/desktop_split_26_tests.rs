@@ -329,7 +329,7 @@ fn run_find_task_plain_search_filters_scope_and_reports_match_positions() {
     let included = scoped.join("included.txt");
     let excluded = outside.join("excluded.txt");
     let included_path = included.to_string_lossy().to_string();
-    fs::write(&included, "Alpha alpha\nno match").expect("write included");
+    fs::write(&included, " \tAlpha alpha\nno match").expect("write included");
     fs::write(&excluded, "alpha").expect("write excluded");
 
     let (matches, error, limit_reached) = crate::project_message::search::search(
@@ -345,8 +345,9 @@ fn run_find_task_plain_search_filters_scope_and_reports_match_positions() {
     assert!(!limit_reached);
     assert_eq!(matches.len(), 2);
     assert_eq!(matches[0].line, 1);
-    assert_eq!(matches[0].column, 1);
-    assert_eq!(matches[1].column, 7);
+    assert_eq!(matches[0].column, 3);
+    assert_eq!(matches[1].column, 9);
+    assert_eq!(matches[0].preview, " \tAlpha alpha");
     assert!(matches.iter().all(|item| item.path == included_path));
 }
 

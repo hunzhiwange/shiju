@@ -15,7 +15,7 @@
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{
-    Space, button, column, container, row, scrollable, text, text_editor, text_input,
+    Space, button, column, container, rich_text, row, scrollable, span, text, text_editor, text_input,
 };
 use iced::{Background, Color, Element, Font, Length, Theme};
 
@@ -26,7 +26,7 @@ use crate::widgets::RightClickArea;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
 use crate::ProjectMessage;
-use crate::state::find_results_page_bounds;
+use crate::state::{FindInFolderMatch, find_results_page_bounds};
 use crate::{FileTreeView, Message};
 
 /// 搜索匹配高亮样式枚举
@@ -160,6 +160,46 @@ pub fn find_match_highlight_bg(theme: &Theme) -> Color {
             }
         }
     }
+}
+
+fn is_preview_space(ch: char) -> bool {
+    ch.is_whitespace() || ch.is_control()
+}
+
+pub(super) fn find_preview_fragments(item: &FindInFolderMatch) -> [String; 3] {
+    let source = &item.preview;
+    let start = item.column.saturating_sub(1);
+    let end = start.saturating_add(item.match_len).min(source.len());
+    let fragments = match source.get(start..end) {
+        Some(matched) => [&source[..start], matched, &source[end..]],
+        None => [source.as_str(), "", ""],
+    };
+
+    // 合并跨片段的连续空白。空白本身命中时，将合并后的空格归给高亮片段。
+    let mut compact = [String::new(), String::new(), String::new()];
+    let mut pending_space: Option<usize> = None;
+    let mut has_text = false;
+    for (index, fragment) in fragments.into_iter().enumerate() {
+        for ch in fragment.chars() {
+            if is_preview_space(ch) {
+                if pending_space.is_none() || index == 1 {
+                    pending_space = Some(index);
+                }
+                continue;
+            }
+            if let Some(space_index) = pending_space.take()
+                && (has_text || space_index == 1)
+            {
+                compact[space_index].push(' ');
+            }
+            compact[index].push(ch);
+            has_text = true;
+        }
+    }
+    if pending_space == Some(1) {
+        compact[1].push(' ');
+    }
+    compact
 }
 
 fn find_tab_button_style(
@@ -873,6 +913,7 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     } else {
         // 同一路径可能命中多行，只在当前页渲染一个重命名输入框。
         let mut rename_rendered = false;
+        let match_highlight = find_match_highlight_bg(app.app_theme);
         // 每次只构建当前页，避免大量复杂结果项阻塞 UI 主线程。
         for item in &tab.matches[visible_range] {
             if !rename_rendered && app.file_tree_rename_path.as_deref() == Some(&item.path) {
@@ -882,6 +923,8 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             }
             // 构建标题行：文件图标 + 相对路径 + 行号:列号
             let rel = to_relative_path(root, &item.path);
+            let path_label: String =
+                rel.chars().map(|ch| if is_preview_space(ch) { ' ' } else { ch }).collect();
             let line_col = format!("{}:{}", item.line, item.column);
             let title = row![
                 container(
@@ -892,47 +935,27 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 .width(Length::Fixed(16.0))
                 .align_x(iced::alignment::Horizontal::Center)
                 .align_y(iced::alignment::Vertical::Center),
-                text(rel).size(12).wrapping(text::Wrapping::None).width(Length::Fill),
+                container(text(path_label).size(12).wrapping(text::Wrapping::None))
+                    .width(Length::Fill)
+                    .clip(true),
                 text(line_col).size(11).color(Color::from_rgb(0.5, 0.5, 0.5))
             ]
             .spacing(6)
             .width(Length::Fill)
             .align_y(iced::Alignment::Center);
 
-            // 构建预览行：高亮显示匹配的文本片段
-            let start = item.column.saturating_sub(1).min(item.preview.len());
-            let end = start.saturating_add(item.match_len).min(item.preview.len());
-            let preview: Element<'_, Message> = if start < end
-                && item.preview.is_char_boundary(start)
-                && item.preview.is_char_boundary(end)
-            {
-                // 安全地分割字符串并高亮匹配部分
-                let before = &item.preview[..start];
-                let matched = &item.preview[start..end];
-                let after = &item.preview[end..];
-                row![
-                    text(before).size(12),
-                    container(text(matched).size(12)).padding([0, 3]).style(|theme: &Theme| {
-                        container::Style {
-                            background: Some(Background::Color(find_match_highlight_bg(theme))),
-                            border: iced::Border { radius: 3.0.into(), ..Default::default() },
-                            ..Default::default()
-                        }
-                    }),
-                    text(after).size(12)
-                ]
-                .spacing(0)
-                .width(Length::Fill)
-                .align_y(iced::Alignment::Center)
-                .into()
-            } else {
-                // 边界检查失败时显示完整预览
-                text(item.preview.clone())
-                    .size(12)
-                    .width(Length::Fill)
-                    .wrapping(text::Wrapping::WordOrGlyph)
-                    .into()
-            };
+            let [before, matched, after] = find_preview_fragments(item);
+            // 同一段落共享整列宽度，高亮片段和普通文字一起换行。
+            let preview = rich_text::<(), _, _, _>([
+                span(before),
+                span(matched)
+                    .background(match_highlight)
+                    .border(iced::Border { radius: 3.0.into(), ..Default::default() }),
+                span(after),
+            ])
+            .size(12)
+            .width(Length::Fill)
+            .wrapping(text::Wrapping::WordOrGlyph);
 
             // 保存点击所需的数据
             let path = item.path.clone();

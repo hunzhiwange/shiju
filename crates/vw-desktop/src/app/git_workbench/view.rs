@@ -265,6 +265,7 @@ fn file_manager(app: &App) -> Element<'_, Message> {
         file_index: &[],
         file_tree_model: Some(&files.tree),
         desktop_locale: app.general_settings.desktop_locale,
+        app_theme: &app.appearance.app_theme,
         project_path: &files.root,
         find_results_tabs: &files.find.find_results_tabs,
         active_find_results_tab_id: &files.find.active_find_results_tab_id,

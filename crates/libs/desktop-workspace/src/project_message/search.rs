@@ -67,7 +67,7 @@ const MAX_FIND_RESULTS: usize = 3000;
                                         path: path.clone(),
                                         line: li + 1,
                                         column: m.start() + 1,
-                                        preview: line.trim().to_string(),
+                                        preview: line.to_string(),
                                         match_len: m.end().saturating_sub(m.start()),
                                     });
                                     if out.len() >= MAX_FIND_RESULTS {
@@ -113,7 +113,7 @@ const MAX_FIND_RESULTS: usize = 3000;
                                     path: path.clone(),
                                     line: li + 1,
                                     column: st + 1,
-                                    preview: line.trim().to_string(),
+                                    preview: line.to_string(),
                                     match_len: needle.len(),
                                 });
                                 if out.len() >= MAX_FIND_RESULTS {

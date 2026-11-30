@@ -17,6 +17,7 @@ pub(super) fn inputs(app: &App) -> desktop_file_tree::FileTreeView<'_> {
         file_index: app.current_file_index(),
         file_tree_model: app.current_file_tree_model(),
         desktop_locale: app.general_settings.desktop_locale,
+        app_theme: &app.appearance.app_theme,
         project_path: &app.navigation_tabs.project_path,
         find_results_tabs: &app.project_find.find_results_tabs,
         active_find_results_tab_id: &app.project_find.active_find_results_tab_id,

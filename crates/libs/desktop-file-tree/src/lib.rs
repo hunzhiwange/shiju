@@ -29,6 +29,7 @@ pub struct FileTreeView<'a> {
     pub file_index: &'a [String],
     pub file_tree_model: Option<&'a model::FileTreeNode>,
     pub desktop_locale: config_ui::DesktopLocale,
+    pub app_theme: &'a iced::Theme,
     pub project_path: &'a Option<String>,
     pub find_results_tabs: &'a [state::FindInFolderTab],
     pub active_find_results_tab_id: &'a Option<String>,

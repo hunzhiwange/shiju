@@ -46,6 +46,7 @@ impl ViewState {
             file_manager_show_changes: self.file_manager_show_changes,
             file_index: &self.file_index,
             desktop_locale: self.desktop_locale,
+            app_theme: &iced::Theme::Light,
             project_path: &self.project_path,
             find_results_tabs: &self.find_results_tabs,
             active_find_results_tab_id: &self.active_find_results_tab_id,

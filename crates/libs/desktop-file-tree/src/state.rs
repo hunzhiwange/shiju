@@ -11,7 +11,7 @@ pub struct FindInFolderMatch {
     pub line: usize,
     /// 匹配的列号
     pub column: usize,
-    /// 匹配的预览文本
+    /// 原始匹配行，保留空白以便按列号和匹配长度的字节偏移高亮。
     pub preview: String,
     /// 匹配文本的长度
     pub match_len: usize,

@@ -5,7 +5,6 @@ pub enum MemorySettingsTab {
     Embedding,
     EmbeddingRoutes,
     Storage,
-    Qdrant,
 }
 
 #[derive(Debug, Clone)]
@@ -33,9 +32,6 @@ pub struct MemorySettingsState {
     pub snapshot_on_hygiene: bool,
     pub auto_hydrate: bool,
     pub sqlite_open_timeout_secs: u32,
-    pub qdrant_url_input: String,
-    pub qdrant_collection: String,
-    pub qdrant_api_key_input: String,
     pub save_error: Option<String>,
 }
 
@@ -64,9 +60,6 @@ impl Default for MemorySettingsState {
             snapshot_on_hygiene: false,
             auto_hydrate: true,
             sqlite_open_timeout_secs: 0,
-            qdrant_url_input: String::new(),
-            qdrant_collection: "vibewindow_memories".to_string(),
-            qdrant_api_key_input: String::new(),
             save_error: None,
         }
     }

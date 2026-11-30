@@ -40,14 +40,6 @@ use config_memory::StorageProviderConfig;
     }
 
     #[test]
-    fn factory_lucid() {
-        let tmp = TempDir::new().unwrap();
-        let cfg = MemoryConfig { backend: "lucid".into(), ..MemoryConfig::default() };
-        let mem = create_memory(&cfg, tmp.path(), None).unwrap();
-        assert_eq!(mem.name(), "lucid");
-    }
-
-    #[test]
     fn factory_none_uses_noop_memory() {
         let tmp = TempDir::new().unwrap();
         let cfg = MemoryConfig { backend: "none".into(), ..MemoryConfig::default() };
@@ -56,12 +48,11 @@ use config_memory::StorageProviderConfig;
     }
 
     #[test]
-    fn factory_unknown_falls_back_to_markdown() {
+    fn factory_rejects_unknown_backends() {
         let tmp = TempDir::new().unwrap();
         let cfg = MemoryConfig { backend: "redis".into(), ..MemoryConfig::default() };
-        let mem = create_memory(&cfg, tmp.path(), None).unwrap();
-        // 兼容旧配置：未知后端仍回退到 markdown，避免升级后直接丢失记忆能力。
-        assert_eq!(mem.name(), "markdown");
+        let error = create_memory(&cfg, tmp.path(), None).err().unwrap();
+        assert!(error.to_string().contains("Unsupported memory backend"));
     }
 
     #[test]
@@ -69,21 +60,19 @@ use config_memory::StorageProviderConfig;
     fn injected_memory_builders_propagate_local_and_postgres_errors() {
         let tmp = TempDir::new().unwrap();
 
-        for backend in ["sqlite", "lucid"] {
-            let error = create_memory_with_builders(
-                backend,
-                tmp.path(),
-                || Err(anyhow::anyhow!("local builder failed")),
-                || -> anyhow::Result<Box<dyn Memory>> {
-                    panic!("postgres builder should not be called")
-                },
-                " in test",
-            )
-            .err()
-            .expect("local builder error should be preserved");
+        let sqlite_error = create_memory_with_builders(
+            "sqlite",
+            tmp.path(),
+            || Err(anyhow::anyhow!("local builder failed")),
+            || -> anyhow::Result<Box<dyn Memory>> {
+                panic!("postgres builder should not be called")
+            },
+            " in test",
+        )
+        .err()
+        .expect("local builder error should be preserved");
 
-            assert_eq!(error.to_string(), "local builder failed");
-        }
+        assert_eq!(sqlite_error.to_string(), "local builder failed");
 
         let error = create_memory_with_builders(
             "postgres",
@@ -115,13 +104,6 @@ use config_memory::StorageProviderConfig;
         .unwrap();
 
         assert_eq!(memory.name(), "none");
-    }
-
-    #[test]
-    fn migration_factory_lucid() {
-        let tmp = TempDir::new().unwrap();
-        let mem = create_memory_for_migration("lucid", tmp.path()).unwrap();
-        assert_eq!(mem.name(), "lucid");
     }
 
     #[test]
@@ -162,27 +144,6 @@ use config_memory::StorageProviderConfig;
             assert!(error.to_string().contains("db_url"));
         } else {
             assert!(error.to_string().contains("memory-postgres"));
-        }
-    }
-
-    #[test]
-    fn factory_mariadb_without_db_url_is_rejected() {
-        let tmp = TempDir::new().unwrap();
-        let cfg = MemoryConfig { backend: "mariadb".into(), ..MemoryConfig::default() };
-
-        let storage = StorageProviderConfig {
-            provider: "mariadb".into(),
-            db_url: None,
-            ..StorageProviderConfig::default()
-        };
-
-        let error = create_memory_with_storage(&cfg, Some(&storage), tmp.path(), None)
-            .err()
-            .expect("mariadb without db_url should be rejected");
-        if cfg!(feature = "memory-mariadb") {
-            assert!(error.to_string().contains("db_url"));
-        } else {
-            assert!(error.to_string().contains("memory-mariadb"));
         }
     }
 

@@ -66,9 +66,6 @@ pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     let channel_tabs = system_settings_channels::channel_tab_descriptors();
     extend_tabs!(channel_tabs, "智能体 / 通道", Channels);
     extend_tabs!(system_settings_memory::MEMORY_TABS, "记忆配置", Memory);
-    if app.memory_settings.backend == "qdrant" {
-        extend_tabs!(system_settings_memory::QDRANT_TAB, "记忆配置", Memory);
-    }
     extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "执行权限", Autonomy);
     extend_tabs!(system_settings_security::SECURITY_TABS, "安全配置", Security);
     extend_tabs!(system_settings_gateway::GATEWAY_TABS, "服务端网关", Gateway);

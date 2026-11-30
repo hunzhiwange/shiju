@@ -50,19 +50,14 @@ fn embedding_routes_selection_clears_cross_domain_feedback() {
 #[test]
 fn memory_backend_changes_remain_drafts_until_save() {
     let mut app = app();
+    app.memory_settings.active_tab = MemorySettingsTab::Storage;
 
     let edit_task = update(
         &mut app,
-        SettingsMessage::Memory(MemoryMessage::BackendChanged("qdrant".to_string())),
+        SettingsMessage::Memory(MemoryMessage::BackendChanged("postgres".to_string())),
     );
     assert!(!has_scheduled_action(edit_task));
-    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Qdrant);
-
-    let url_task = update(
-        &mut app,
-        SettingsMessage::Memory(MemoryMessage::QdrantUrlChanged("https://example.org".into())),
-    );
-    assert!(!has_scheduled_action(url_task));
+    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Storage);
 
     let save_task = update(&mut app, SettingsMessage::Memory(MemoryMessage::SaveBackend));
     assert!(has_scheduled_action(save_task));

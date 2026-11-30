@@ -88,16 +88,10 @@ fn update_applies_memory_lifecycle_toggles() {
 }
 
 #[test]
-fn update_applies_sqlite_and_qdrant_fields_without_trimming_user_input() {
+fn update_applies_sqlite_open_timeout() {
     let mut app = MemorySettingsState::default();
 
     apply(&mut app, MemoryMessage::SqliteOpenTimeoutSecsChanged(u32::MAX));
-    apply(&mut app, MemoryMessage::QdrantUrlChanged("  https://qdrant.test  ".to_string()));
-    apply(&mut app, MemoryMessage::QdrantCollectionChanged("  memories  ".to_string()));
-    apply(&mut app, MemoryMessage::QdrantApiKeyChanged("  secret-placeholder  ".to_string()));
 
     assert_eq!(app.sqlite_open_timeout_secs, u32::MAX);
-    assert_eq!(app.qdrant_url_input, "  https://qdrant.test  ");
-    assert_eq!(app.qdrant_collection, "  memories  ");
-    assert_eq!(app.qdrant_api_key_input, "  secret-placeholder  ");
 }

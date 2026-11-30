@@ -35,12 +35,6 @@ pub fn build_memory_settings(
             .sqlite_open_timeout_secs
             .unwrap_or_default()
             .min(u32::MAX as u64) as u32,
-        qdrant_url_input: memory_cfg.qdrant.url.clone().unwrap_or_default(),
-        qdrant_collection: {
-            let value = memory_cfg.qdrant.collection.trim().to_string();
-            if value.is_empty() { "vibewindow_memories".to_string() } else { value }
-        },
-        qdrant_api_key_input: memory_cfg.qdrant.api_key.clone().unwrap_or_default(),
         save_error: None,
     }
 }

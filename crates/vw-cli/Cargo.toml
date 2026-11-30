@@ -24,10 +24,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [features]
 employee-acp-test-support = ["cli-bootstrap/employee-acp-test-support"]
-default = ["agent-defaults", "memory-postgres", "memory-mariadb", "channel-lark"]
+default = ["agent-defaults", "memory-postgres", "channel-lark"]
 agent-defaults = ["cli-bootstrap/agent-defaults"]
 memory-postgres = ["cli-bootstrap/memory-postgres"]
-memory-mariadb = ["cli-bootstrap/memory-mariadb"]
 channel-lark = ["cli-bootstrap/channel-lark"]
 
 [dev-dependencies]

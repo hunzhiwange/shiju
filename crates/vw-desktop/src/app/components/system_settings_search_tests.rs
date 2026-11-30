@@ -8,7 +8,7 @@ use crate::app::state::{MemorySettingsTab, ModelConfigTab};
 
 #[test]
 fn catalog_extracts_unique_navigable_child_tabs_and_scoped_keywords() {
-    let mut app = App::new().0;
+    let app = App::new().0;
     let entries = catalog(&app);
     let child_entries = entries
         .iter()
@@ -61,19 +61,12 @@ fn catalog_extracts_unique_navigable_child_tabs_and_scoped_keywords() {
         vec![SystemSettingsSearchTarget::AgentMcp(crate::app::state::McpSettingsTab::Servers)]
     );
 
-    assert!(
-        !child_entries
-            .iter()
-            .any(|entry| entry.target
-                == SystemSettingsSearchTarget::Memory(MemorySettingsTab::Qdrant))
-    );
-    app.memory_settings.backend = "qdrant".to_string();
-    assert!(
-        catalog(&app)
-            .iter()
-            .any(|entry| entry.target
-                == SystemSettingsSearchTarget::Memory(MemorySettingsTab::Qdrant))
-    );
+    let postgres_matches = child_entries
+        .iter()
+        .filter(|entry| entry.matches("postgresql"))
+        .map(|entry| entry.target)
+        .collect::<Vec<_>>();
+    assert_eq!(postgres_matches, vec![SystemSettingsSearchTarget::Memory(MemorySettingsTab::Storage)]);
 
     #[cfg(target_arch = "wasm32")]
     assert!(!child_entries.iter().any(|entry| {

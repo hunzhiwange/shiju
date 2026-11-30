@@ -303,7 +303,7 @@ pub mod system_settings_tunnel;
 
 /// 系统设置：记忆系统配置
 ///
-/// 配置 memory 后端、嵌入参数、缓存与 Qdrant 连接选项。
+/// 配置 memory 后端、嵌入参数、缓存与数据库连接选项。
 pub mod system_settings_memory;
 
 /// 系统设置：可靠性配置

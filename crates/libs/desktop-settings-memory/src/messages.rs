@@ -25,9 +25,6 @@ pub enum MemoryMessage {
     SnapshotOnHygieneToggled(bool),
     AutoHydrateToggled(bool),
     SqliteOpenTimeoutSecsChanged(u32),
-    QdrantUrlChanged(String),
-    QdrantCollectionChanged(String),
-    QdrantApiKeyChanged(String),
 }
 #[derive(Debug, Clone)]
 pub enum StorageMessage {
@@ -41,7 +38,6 @@ pub enum StorageMessage {
     TableChanged(String),
     ConnectTimeoutSecsChanged(String),
     TlsToggled(bool),
-    Save,
 }
 #[derive(Debug, Clone)]
 pub enum PageMessage<E> {

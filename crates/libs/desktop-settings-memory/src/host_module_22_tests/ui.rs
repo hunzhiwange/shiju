@@ -121,15 +121,11 @@ fn snapshot(
 }
 
 const DB_URL: &str = "postgres://fixture.invalid/資料庫/記憶/長目錄/long-fixture-database-name";
-const QDRANT_KEY: &str = "fixture-secret";
-const QDRANT_URL: &str = "https://fixture.invalid/qdrant";
 
 fn fixture() -> Fixture {
     let mut app = Fixture::default();
     app.memory_settings.active_tab = MemorySettingsTab::General;
-    app.memory_settings.backend = "qdrant".into();
-    app.memory_settings.qdrant_url_input = QDRANT_URL.into();
-    app.memory_settings.qdrant_api_key_input = QDRANT_KEY.into();
+    app.memory_settings.backend = "postgres".into();
     app.storage_settings.schema = "fixture_schema".into();
     app.storage_settings.table = "fixture_memories".into();
     app.storage_settings.tls = false;
@@ -145,17 +141,15 @@ fn render_pages(app: &mut Fixture, renderer: &mut Renderer) {
         (DesktopLocale::English, Theme::Dark, 960, "en-dark"),
     ] {
         app.desktop_locale = locale;
-        for (tab, name) in [
-            (MemorySettingsTab::General, "general"),
-            (MemorySettingsTab::RetentionAndCache, "retention"),
-            (MemorySettingsTab::Embedding, "embedding"),
-            (MemorySettingsTab::Storage, "storage"),
-            (MemorySettingsTab::Qdrant, "qdrant"),
-            (MemorySettingsTab::EmbeddingRoutes, "routes"),
+        for (tab, backend, name) in [
+            (MemorySettingsTab::General, "sqlite", "general"),
+            (MemorySettingsTab::RetentionAndCache, "sqlite", "retention"),
+            (MemorySettingsTab::Embedding, "sqlite", "embedding"),
+            (MemorySettingsTab::Storage, "postgres", "storage"),
+            (MemorySettingsTab::EmbeddingRoutes, "sqlite", "routes"),
         ] {
             app.memory_settings.active_tab = tab;
-            app.memory_settings.backend =
-                if tab == MemorySettingsTab::Storage { "postgres" } else { "qdrant" }.into();
+            app.memory_settings.backend = backend.into();
             snapshot(view(app), renderer, &theme, Size::new(width, 1024), &format!("{name}-{tag}"));
         }
     }
@@ -277,15 +271,15 @@ async fn ui_refresh_20_narrow_tabs_stay_reachable() {
     let size = Size::new(420, 1024);
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
-    let tab = positions.label(memory_tab_label(app.desktop_locale, MemorySettingsTab::Qdrant));
+    let tab = positions.label(memory_tab_label(app.desktop_locale, MemorySettingsTab::Storage));
     assert!(
-        tab.width >= 70.0 && tab.height < 30.0 && tab.x + tab.width <= size.width as f32,
-        "Qdrant tab is clipped or wraps inside its button: {tab:?}"
+        tab.width >= 45.0 && tab.height < 30.0 && tab.x + tab.width <= size.width as f32,
+        "Storage tab is clipped or wraps inside its button: {tab:?}"
     );
     assert!(matches!(
         click(&mut ui, &mut renderer, tab.center()).as_slice(),
         [Message::Settings(SettingsMessage::Memory(MemoryMessage::TabSelected(
-            MemorySettingsTab::Qdrant
+            MemorySettingsTab::Storage
         )))]
     ));
 }
@@ -301,19 +295,15 @@ async fn ui_refresh_20_layout_and_interaction() {
     render_pages(&mut app, &mut renderer);
 
     app.desktop_locale = DesktopLocale::SimplifiedChinese;
-    app.memory_settings.active_tab = MemorySettingsTab::General;
+    app.memory_settings.active_tab = MemorySettingsTab::Storage;
     app.memory_settings.backend = "sqlite".into();
-    // Keep the backend menu tall enough to hover multiple items, with some below the viewport.
     let size = Size::new(640, 380);
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
-    let qdrant_tab = memory_tab_label(app.desktop_locale, MemorySettingsTab::Qdrant);
-    assert!(!positions.labels.iter().any(|(label, _)| label == qdrant_tab));
 
     let trigger = positions.focusable[0];
     let label = positions.label("存储后端");
-    let auto_save = positions.label("自动保存用户输入到记忆");
-    assert!((auto_save.x + auto_save.width - trigger.x - trigger.width).abs() < 0.5);
+    assert!(trigger.width > 300.0);
     assert!((trigger.center_y() - label.center_y()).abs() < 0.5);
     assert!((trigger.height - 38.0).abs() < 0.5);
     assert!(click(&mut ui, &mut renderer, trigger.center()).is_empty());
@@ -356,36 +346,11 @@ async fn ui_refresh_20_layout_and_interaction() {
     assert_ne!(hovered[0], hovered[1]);
     assert!(hovered.iter().all(|pixels| pixels != &unhovered));
 
-    let menu_point = iced::Point::new(trigger.center_x(), trigger.y + trigger.height + 56.0);
-    assert!(
-        send(
-            &mut ui,
-            &mut renderer,
-            mouse::Cursor::Available(menu_point),
-            &[Event::Mouse(mouse::Event::WheelScrolled {
-                delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -180.0 },
-            })],
-        )
-        .is_empty()
-    );
-    assert!(
-        unhovered
-            != capture(
-                &mut ui,
-                &mut renderer,
-                &Theme::Light,
-                size,
-                "backend-menu-scrolled",
-                cursor
-            ),
-        "scroll should reveal the last backend"
-    );
-
     let cursor = mouse::Cursor::Unavailable;
     assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::Escape)]).is_empty());
     assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]).is_empty());
     assert!(
-        send(&mut ui, &mut renderer, cursor, &[key(Named::ArrowDown), key(Named::ArrowDown), key(Named::ArrowDown)])
+        send(&mut ui, &mut renderer, cursor, &[key(Named::ArrowDown)])
             .is_empty()
     );
     let messages = send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]);
@@ -395,18 +360,17 @@ async fn ui_refresh_20_layout_and_interaction() {
     else {
         panic!("expected exactly one backend change");
     };
-    assert_eq!(value, "qdrant");
+    assert_eq!(value, "postgres");
     drop(ui);
     let _ = update(&mut app, settings.clone());
-    assert_eq!(app.memory_settings.backend, "qdrant");
-    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Qdrant);
-    let mut ui = scene(view(&app), &mut renderer, size);
-    let position = geometry(&mut ui, &renderer).label(qdrant_tab);
+    assert_eq!(app.memory_settings.backend, "postgres");
+    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Storage);
+    let mut ui = scene(view(&app), &mut renderer, Size::new(640, 1024));
+    let positions = geometry(&mut ui, &renderer);
+    positions.input(DB_URL);
     assert!(matches!(
-        click(&mut ui, &mut renderer, position.center()).as_slice(),
-        [Message::Settings(SettingsMessage::Memory(MemoryMessage::TabSelected(
-            MemorySettingsTab::Qdrant
-        )))]
+        click(&mut ui, &mut renderer, positions.label("保存").center()).as_slice(),
+        [Message::Settings(SettingsMessage::Memory(MemoryMessage::SaveBackend))]
     ));
 }
 
@@ -484,26 +448,14 @@ async fn ui_refresh_20_preserves_values_and_disabled_states() {
     ));
     drop(ui);
 
-    app.memory_settings.backend = "qdrant".into();
-    app.memory_settings.active_tab = MemorySettingsTab::Qdrant;
-    let mut ui = scene(view(&app), &mut renderer, size);
-    let positions = geometry(&mut ui, &renderer);
-    positions.input(QDRANT_URL);
-    assert!(matches!(
-        edit(&mut ui, &mut renderer, positions.input(QDRANT_KEY).center(), "-updated").as_slice(),
-        [Message::Settings(SettingsMessage::Memory(MemoryMessage::QdrantApiKeyChanged(value)))] if value == "fixture-secret-updated"
-    ));
-    drop(ui);
-
+    app.memory_settings.active_tab = MemorySettingsTab::Storage;
     let _ =
         update(&mut app, SettingsMessage::Memory(MemoryMessage::BackendChanged("sqlite".into())));
     let mut ui = scene(view(&app), &mut renderer, size);
     assert!(
         geometry(&mut ui, &renderer).inputs.is_empty(),
-        "Qdrant fields must no longer be editable"
+        "Remote database fields must no longer be editable"
     );
-    assert_eq!(app.memory_settings.qdrant_url_input, QDRANT_URL);
-    assert_eq!(app.memory_settings.qdrant_api_key_input, QDRANT_KEY);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -536,12 +488,14 @@ async fn help_rollout_13_renders_contextual_help() {
                 "嵌入提供者",
                 "阿里建议在嵌入路由里配置 alibaba-cn、text-embedding-v4 和 DashScope API Key。",
             ),
-            (MemorySettingsTab::Qdrant, "Qdrant 地址", "Qdrant 服务的 HTTP 地址。"),
+            (MemorySettingsTab::Storage, "存储后端", "选择记忆后端并保存。远程后端需要填写连接参数。"),
         ] {
             app.memory_settings.active_tab = tab;
             let mut ui = scene(view(&app), &mut renderer, size);
             let positions = geometry(&mut ui, &renderer);
-            positions.label("fixture memory backend unavailable");
+            if tab != MemorySettingsTab::Storage {
+                positions.label("fixture memory backend unavailable");
+            }
             if tab == MemorySettingsTab::RetentionAndCache {
                 positions.label(runtime_text(locale, "秒（0 表示无限等待）"));
             }
@@ -741,10 +695,10 @@ async fn settings_help_gap_09_memory_sections() {
                 "一键插入常用配置，插入后仍可按需改 provider、模型、维度和 API Key。",
             ),
             (
-                MemorySettingsTab::Qdrant,
-                "Qdrant 连接",
-                "仅在 backend=qdrant 时显示，用于配置向量数据库地址、集合和 API Key。",
-                "仅在 backend=qdrant 时显示，用于配置向量数据库地址、集合和 API Key。",
+                MemorySettingsTab::Storage,
+                "记忆存储",
+                "统一配置后端、保留策略、缓存和向量检索参数。",
+                "选择记忆后端并配置连接。",
             ),
         ] {
             app.memory_settings.active_tab = tab;
@@ -905,18 +859,17 @@ async fn settings_help_gap_09_memory_navigation_and_templates() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::Memory(MemoryMessage::TabSelected(MemorySettingsTab::Qdrant)),
+        SettingsMessage::Memory(MemoryMessage::TabSelected(MemorySettingsTab::Storage)),
     );
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
-    positions.input(QDRANT_URL);
-    positions.input(QDRANT_KEY);
+    positions.input(DB_URL);
     drop(ui);
     let _ =
         update(&mut app, SettingsMessage::Memory(MemoryMessage::BackendChanged("sqlite".into())));
-    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::General);
+    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Storage);
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
-    assert!(!positions.labels.iter().any(|(label, _)| label == "Qdrant 连接"));
+    assert!(!positions.labels.iter().any(|(label, _)| label == "数据库地址"));
     assert!(positions.inputs.is_empty());
 }

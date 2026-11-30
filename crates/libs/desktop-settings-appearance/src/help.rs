@@ -131,10 +131,8 @@ const MEMORY_HELP: &str = r#"记忆系统说明
 - 按匹配模式配置不同场景的 embedding provider、模型、维度与 API Key。
 - 在“嵌入与检索”中填写 hint:模式名 即可引用相应路由。
 5) 记忆存储
-- 配置 PostgreSQL、MariaDB 或 SQLite 记忆后端及远程数据库连接参数。
+- 配置 PostgreSQL 或 SQLite 记忆后端及远程数据库连接参数。
 - Schema、数据表、连接超时和 TLS 主要用于远程 SQL 存储。
-6) Qdrant
-- 在使用 Qdrant 时配置 URL、collection 与 API key。
 
 三、建议
 - embedding 维度与向量库索引必须保持一致。

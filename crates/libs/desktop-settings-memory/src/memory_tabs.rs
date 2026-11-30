@@ -13,7 +13,7 @@ pub const MEMORY_TABS: &[SettingsTabDescriptor<MemorySettingsTab>] = &[
     SettingsTabDescriptor::new(
         MemorySettingsTab::General,
         "基础行为",
-        &["backend", "auto save", "自动保存", "清理"],
+        &["auto save", "自动保存", "清理"],
     ),
     SettingsTabDescriptor::new(
         MemorySettingsTab::RetentionAndCache,
@@ -33,16 +33,12 @@ pub const MEMORY_TABS: &[SettingsTabDescriptor<MemorySettingsTab>] = &[
     SettingsTabDescriptor::new(
         MemorySettingsTab::Storage,
         "记忆存储",
-        &["storage", "database", "存储后端", "连接串", "Schema", "表名", "TLS", "持久化"],
+        &[
+            "backend", "storage", "database", "存储后端", "连接串", "Schema", "表名",
+            "TLS", "持久化", "postgres", "postgresql",
+        ],
     ),
 ];
-pub const QDRANT_TAB: &[SettingsTabDescriptor<MemorySettingsTab>] =
-    &[SettingsTabDescriptor::new(
-        MemorySettingsTab::Qdrant,
-        "Qdrant 连接",
-        &["qdrant", "向量数据库", "collection", "API Key"],
-    )];
-
 pub fn memory_tab_label(
     locale: config_ui::DesktopLocale,
     tab: MemorySettingsTab,
@@ -55,7 +51,6 @@ pub fn memory_tab_label(
             MemorySettingsTab::Embedding => "嵌入与检索",
             MemorySettingsTab::EmbeddingRoutes => "嵌入路由",
             MemorySettingsTab::Storage => "记忆存储",
-            MemorySettingsTab::Qdrant => "Qdrant 连接",
         },
     )
 }

@@ -1,7 +1,7 @@
 //! 内存管理命令行接口模块
 //!
 //! 本模块提供内存子系统的命令行操作支持，包括列出、查询、统计和清除记忆条目。
-//! 支持多种内存后端（SQLite、PostgreSQL、MariaDB 等），并提供分页、过滤等功能。
+//! 支持多种内存后端（SQLite、PostgreSQL 等），并提供分页、过滤等功能。
 //!
 //! # 主要功能
 //!
@@ -21,7 +21,7 @@ use super::{
     effective_memory_backend_name,
 };
 use agent_config::runtime::Config;
-#[cfg(any(feature = "memory-postgres", feature = "memory-mariadb"))]
+#[cfg(feature = "memory-postgres")]
 use anyhow::Context;
 use anyhow::{Result, bail};
 use console::style;
@@ -60,7 +60,7 @@ pub async fn handle_command(command: MemoryCommands, config: &Config) -> Result<
 /// 为 CLI 操作创建内存后端实例
 ///
 /// 根据配置创建适合命令行操作的内存后端。对于需要迁移的后端（如 SQLite），
-/// 会使用迁移专用工厂；对于数据库后端（PostgreSQL、MariaDB），会从配置中
+/// 会使用迁移专用工厂；对于数据库后端（PostgreSQL），会从配置中
 /// 提取连接参数并建立连接。
 ///
 /// # 参数
@@ -114,26 +114,6 @@ fn create_cli_memory(config: &Config) -> Result<Box<dyn Memory>> {
         #[cfg(not(feature = "memory-postgres"))]
         MemoryBackendKind::Postgres => {
             bail!("memory backend 'postgres' requires the 'memory-postgres' feature to be enabled");
-        }
-        #[cfg(feature = "memory-mariadb")]
-        MemoryBackendKind::Mariadb => {
-            let sp = &config.storage.provider.config;
-            let db_url =
-                sp.db_url.as_deref().map(str::trim).filter(|v| !v.is_empty()).context(
-                    "memory backend 'mariadb' requires db_url in [storage.provider.config]",
-                )?;
-            let mem = super::MariadbMemory::new(
-                db_url,
-                &sp.schema,
-                &sp.table,
-                sp.connect_timeout_secs,
-                sp.tls,
-            )?;
-            Ok(Box::new(mem))
-        }
-        #[cfg(not(feature = "memory-mariadb"))]
-        MemoryBackendKind::Mariadb => {
-            bail!("memory backend 'mariadb' requires the 'memory-mariadb' feature to be enabled");
         }
         _ => create_memory_for_migration(&backend, &config.workspace_dir),
     }

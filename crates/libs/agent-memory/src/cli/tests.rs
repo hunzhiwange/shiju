@@ -242,24 +242,6 @@ fn create_cli_memory_prefers_storage_provider_override() {
 }
 
 #[test]
-fn create_cli_memory_rejects_mariadb_without_connection_settings() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let mut config = Config {
-        workspace_dir: tmp.path().to_path_buf(),
-        ..Default::default()
-    };
-    config.memory.backend = "mariadb".into();
-
-    let error = match create_cli_memory(&config) {
-        Ok(_) => panic!("mariadb without db_url should fail"),
-        Err(error) => error,
-    };
-    let message = error.to_string();
-
-    assert!(message.contains("mariadb") || message.contains("memory-mariadb"));
-}
-
-#[test]
 fn create_cli_memory_normalizes_and_creates_markdown_backend() {
     let tmp = tempfile::TempDir::new().unwrap();
     let mut config = Config {

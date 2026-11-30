@@ -1,8 +1,8 @@
 //! 验证记忆后端设置的数值边界、动态标签、字段结构与保存错误。
-//! 仅 Qdrant 后端显示专属标签，非有限数值必须限制到合法范围。
+//! 记忆存储按后端显示连接字段，非有限数值必须限制到合法范围。
 
 use crate::view_test_support::*;
-use crate::{messages::MemoryMessage, memory_tabs::{MEMORY_TABS, QDRANT_TAB}};
+use crate::{messages::MemoryMessage, memory_tabs::MEMORY_TABS};
 
 use crate::state::MemorySettingsTab;
 use iced::Element;
@@ -31,7 +31,7 @@ fn row_helpers_build_expected_control_structure() {
 
     let text =
         element_tree(text_row_with_help(&app, "地址", "说明", "placeholder", "value", |_| {
-            Message::Memory(MemoryMessage::QdrantUrlChanged(
+            Message::Memory(MemoryMessage::EmbeddingProviderChanged(
                 "changed".to_string(),
             ))
         }));
@@ -61,87 +61,47 @@ fn row_helpers_build_expected_control_structure() {
 }
 
 #[test]
-fn view_shows_qdrant_tab_only_for_qdrant_backend() {
+fn storage_panel_shows_connection_fields_for_remote_backends() {
     let mut app = fixture();
+    app.memory_settings.active_tab = MemorySettingsTab::Storage;
 
-    for backend in ["sqlite", "postgres", "chroma", "markdown", "null", "unknown"] {
+    for (backend, sections) in [("sqlite", 2), ("postgres", 3)] {
         app.memory_settings.backend = backend.to_string();
-        assert_eq!(element_tree(view(&app)).children.len(), 3, "backend={backend}");
+        let tree = element_tree(view(&app));
+        assert_eq!(tree.children.last().unwrap().children.len(), sections, "{backend}");
     }
-
-    app.memory_settings.backend = "qdrant".to_string();
-    assert_eq!(element_tree(view(&app)).children.len(), 3);
 }
 
 #[test]
-fn view_builds_intro_tabs_and_selected_section() {
-    let mut app = fixture();
-    app.memory_settings.backend = "sqlite".to_string();
-
-    let sqlite = element_tree(view(&app));
-    assert_eq!(sqlite.children.len(), 3);
-    assert_eq!(sqlite.children[0].children.len(), 2);
-    assert_eq!(sqlite.children[1].children.len(), 5);
-    assert_eq!(sqlite.children[2].children.len(), 2);
-
-    app.memory_settings.backend = "qdrant".to_string();
-    let qdrant = element_tree(view(&app));
-    assert_eq!(qdrant.children.len(), 3);
-    assert_eq!(qdrant.children[1].children.len(), 6);
-    assert_eq!(qdrant.children[2].children.len(), 2);
-}
-
-#[test]
-fn memory_save_error_banner_follows_dynamic_tabs() {
+fn save_error_banner_follows_the_settings_section() {
     let mut app = fixture();
     app.memory_settings.save_error = Some("memory save failed".to_string());
     app.storage_settings.save_error = Some("storage save failed".to_string());
 
     app.memory_settings.active_tab = MemorySettingsTab::General;
-    let general = element_tree(view(&app));
-    assert_eq!(active_save_error(&app), Some("storage save failed"));
-    assert_eq!(general.children.len(), 4);
-    assert_eq!(general.children[1].children.len(), MEMORY_TABS.len());
+    assert_eq!(active_save_error(&app), Some("memory save failed"));
 
     app.memory_settings.active_tab = MemorySettingsTab::Storage;
-    let storage = element_tree(view(&app));
-    assert_eq!(active_save_error(&app), Some("storage save failed"));
-    assert_eq!(storage.children.len(), 4);
-    assert_eq!(storage.children[1].children.len(), MEMORY_TABS.len());
-
-    app.memory_settings.backend = "qdrant".to_string();
-    app.memory_settings.active_tab = MemorySettingsTab::Qdrant;
-    let qdrant = element_tree(view(&app));
-    assert_eq!(active_save_error(&app), Some("storage save failed"));
-    assert_eq!(qdrant.children.len(), 4);
-    assert_eq!(qdrant.children[1].children.len(), MEMORY_TABS.len() + QDRANT_TAB.len());
+    for backend in ["sqlite", "postgres"] {
+        app.memory_settings.backend = backend.to_string();
+        assert_eq!(active_save_error(&app), Some("storage save failed"));
+    }
 }
 
 #[test]
 fn view_switches_between_memory_configuration_tabs() {
     let mut app = fixture();
 
-    for tab in [
-        MemorySettingsTab::General,
-        MemorySettingsTab::RetentionAndCache,
-        MemorySettingsTab::Embedding,
-        MemorySettingsTab::EmbeddingRoutes,
-        MemorySettingsTab::Storage,
-    ] {
-        app.memory_settings.active_tab = tab;
-        assert_eq!(element_tree(view(&app)).children.len(), 3);
+    for descriptor in MEMORY_TABS {
+        app.memory_settings.active_tab = descriptor.tab;
+        assert_eq!(element_tree(view(&app)).children.len(), 2);
     }
-
-    app.memory_settings.backend = "qdrant".to_string();
-    app.memory_settings.active_tab = MemorySettingsTab::Qdrant;
-    assert_eq!(element_tree(view(&app)).children.len(), 3);
 }
 
 #[test]
 fn view_builds_boundary_memory_state() {
     let mut custom = fixture();
 
-    custom.memory_settings.backend = "qdrant".to_string();
     custom.memory_settings.auto_save = false;
     custom.memory_settings.hygiene_enabled = false;
     custom.memory_settings.response_cache_enabled = true;
@@ -162,10 +122,7 @@ fn view_builds_boundary_memory_state() {
     custom.memory_settings.response_cache_ttl_minutes = 0;
     custom.memory_settings.response_cache_max_entries = 0;
     custom.memory_settings.sqlite_open_timeout_secs = 3600;
-    custom.memory_settings.qdrant_url_input = "http://localhost:6333".to_string();
-    custom.memory_settings.qdrant_collection = "memories".to_string();
-    custom.memory_settings.qdrant_api_key_input = "secret".to_string();
     custom.memory_settings.save_error = Some("memory save failed".to_string());
 
-    assert_eq!(element_tree(view(&custom)).children.len(), 4);
+    assert_eq!(element_tree(view(&custom)).children.len(), 3);
 }

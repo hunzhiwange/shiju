@@ -202,7 +202,6 @@ pub async fn global_config_patch(
     Json(patch): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
     let storage_edit = patch.pointer("/memory/backend").is_some()
-        || patch.pointer("/memory/qdrant").is_some()
         || patch.pointer("/storage/provider/config").is_some();
     config::update_global_for_tenant_checked(&tenant, patch, async move |current, next| {
         agent_memory::validate_memory_config_change(current, next, storage_edit)

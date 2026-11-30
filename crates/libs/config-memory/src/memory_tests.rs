@@ -17,7 +17,7 @@ fn storage_provider_supports_legacy_db_url_aliases() {
 
 // 后端选择与向量维度是跨组件契约，升级依赖时不能随库默认值变化。
 #[test]
-fn memory_defaults_and_qdrant_defaults_are_stable() {
+fn memory_defaults_are_stable() {
     let memory = super::MemoryConfig::default();
     assert_eq!(memory.backend, "sqlite");
     assert!(memory.auto_save);
@@ -25,9 +25,6 @@ fn memory_defaults_and_qdrant_defaults_are_stable() {
     assert_eq!(memory.embedding_model, "text-embedding-3-small");
     assert_eq!(memory.embedding_dimensions, 1536);
     assert!(memory.auto_hydrate);
-
-    let qdrant = super::QdrantConfig::default();
-    assert_eq!(qdrant.collection, "vibewindow_memories");
 }
 
 // 其余历史别名与主别名共享相同解析路径，并保留显式表结构设置。
@@ -35,8 +32,8 @@ fn memory_defaults_and_qdrant_defaults_are_stable() {
 fn storage_provider_supports_remaining_db_url_aliases() {
     for alias in ["database_url", "databaseUrl"] {
         let parsed: super::StorageProviderConfig = serde_json::from_value(serde_json::json!({
-            "provider": "mariadb",
-            (alias): "mysql://example",
+            "provider": "postgres",
+            (alias): "postgres://example",
             "schema": "archive",
             "table": "facts",
             "connect_timeout_secs": 8,
@@ -44,7 +41,7 @@ fn storage_provider_supports_remaining_db_url_aliases() {
         }))
         .unwrap();
 
-        assert_eq!(parsed.db_url.as_deref(), Some("mysql://example"));
+        assert_eq!(parsed.db_url.as_deref(), Some("postgres://example"));
         assert_eq!(parsed.schema, "archive");
         assert_eq!(parsed.table, "facts");
         assert_eq!(parsed.connect_timeout_secs, Some(8));
@@ -84,5 +81,4 @@ fn memory_deserialization_defaults_auto_hydrate_to_true() {
     .unwrap();
 
     assert!(memory.auto_hydrate);
-    assert_eq!(memory.qdrant.collection, "vibewindow_memories");
 }

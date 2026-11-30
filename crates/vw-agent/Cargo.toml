@@ -56,18 +56,11 @@ storage-types = { path = "../libs/storage-types" }
 session-port = { path = "../libs/session-port" }
 llm-runtime = { path = "../libs/llm-runtime" }
 channel-types = { path = "../libs/channel-types" }
-channel-mattermost = { path = "../libs/channel-mattermost" }
-channel-slack = { path = "../libs/channel-slack" }
-channel-imessage = { path = "../libs/channel-imessage" }
-channel-clawdtalk = { path = "../libs/channel-clawdtalk" }
 channel-cli = { path = "../libs/channel-cli" }
 channel-support = { path = "../libs/channel-support" }
 channel-qq = { path = "../libs/channel-qq" }
-channel-nextcloud-talk = { path = "../libs/channel-nextcloud-talk" }
 channel-lark = { path = "../libs/channel-lark", optional = true }
 channel-wechat = { path = "../libs/channel-wechat" }
-channel-linq = { path = "../libs/channel-linq" }
-channel-whatsapp = { path = "../libs/channel-whatsapp" }
 runtime-types = { path = "../libs/runtime-types" }
 gateway-shiju-skill = { path = "../libs/gateway-shiju-skill" }
 gateway-shiju-app = { path = "../libs/gateway-shiju-app" }
@@ -334,15 +327,8 @@ channel-dingtalk = { path = "../libs/channel-dingtalk" }
 gateway-model = { path = "../libs/gateway-model" }
 gateway-mcp = { path = "../libs/gateway-mcp" }
 task-scheduler = { path = "../libs/task-scheduler" }
-channel-discord = { path = "../libs/channel-discord" }
 agent-tunnel = { path = "../libs/agent-tunnel" }
-channel-signal = { path = "../libs/channel-signal" }
-channel-whatsapp-web = { path = "../libs/channel-whatsapp-web" }
-channel-whatsapp-storage = { path = "../libs/channel-whatsapp-storage", optional = true, default-features = false }
-channel-telegram = { path = "../libs/channel-telegram" }
 channel-email-channel = { path = "../libs/channel-email-channel" }
-channel-irc = { path = "../libs/channel-irc" }
-channel-wati = { path = "../libs/channel-wati" }
 session-store = { path = "../libs/session-store" }
 model-protocol = { path = "../libs/model-protocol" }
 model-transport = { path = "../libs/model-transport" }
@@ -385,9 +371,7 @@ gateway-agent-apps = { path = "../libs/gateway-agent-apps" }
 gateway-external-sessions = { path = "../libs/gateway-external-sessions" }
 agent-gateway = { path = "../libs/agent-gateway" }
 gateway-usage = { path = "../libs/gateway-usage" }
-memory-mariadb = { path = "../libs/memory-mariadb", optional = true }
 memory-sqlite = { path = "../libs/memory-sqlite" }
-memory-lucid = { path = "../libs/memory-lucid" }
 memory-response-cache = { path = "../libs/memory-response-cache" }
 memory-snapshot = { path = "../libs/memory-snapshot" }
 aisdk.workspace = true
@@ -404,7 +388,6 @@ httparse = "1"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "tokio"] }
 lettre = { version = "0.11.22", default-features = false, features = ["builder", "smtp-transport", "hostname", "pool", "rustls-tls"] }
-channel-nostr = { path = "../libs/channel-nostr" }
 nusb = "0.2.2"
 portable-pty = "0.9"
 probe-rs = { version = "0.32.0", optional = true }
@@ -426,12 +409,6 @@ tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring
 tokio-serial = "5.4.5"
 tokio-stream = { version = "0.1.18", features = ["fs", "sync"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
-wa-rs = { version = "0.2.0", optional = true, default-features = false, features = ["tokio-native", "tokio-transport", "ureq-client"] }
-wa-rs-binary = { version = "0.2.0", optional = true }
-wa-rs-core = { version = "0.2.0", optional = true }
-wa-rs-proto = { version = "0.2.0", optional = true }
-wa-rs-tokio-transport = { version = "0.2.0", optional = true }
-wa-rs-ureq-http = { version = "0.2.0", optional = true }
 which = { version = "6.0" }
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
@@ -480,13 +457,11 @@ firecrawl = ["tool-web/firecrawl"]
 "web-fetch-plaintext" = ["tool-web/web-fetch-plaintext"]
 probe = ["dep:probe-rs"]
 memory-postgres = ["dep:memory-postgres", "agent-memory/memory-postgres"]
-memory-mariadb = ["dep:memory-mariadb", "agent-memory/memory-mariadb"]
 observability-otel = ["agent-observability/observability-otel"]
 sandbox-bubblewrap = ["process-sandbox/sandbox-bubblewrap", "agent-security/sandbox-bubblewrap", "tool-shell/sandbox-bubblewrap"]
 sandbox-landlock = ["process-sandbox/sandbox-landlock", "agent-security/sandbox-landlock", "tool-shell/sandbox-landlock"]
 shell-ast = ["dep:tree-sitter", "dep:tree-sitter-bash", "agent-security/shell-ast", "tool-shell/shell-ast"]
 channel-lark = ["dep:channel-lark", "channel-runtime/channel-lark"]
-whatsapp-web = ["channel-whatsapp-web/whatsapp-web", "dep:prost", "dep:wa-rs", "dep:wa-rs-core", "dep:wa-rs-binary", "dep:wa-rs-proto", "dep:wa-rs-ureq-http", "dep:wa-rs-tokio-transport", "dep:channel-whatsapp-storage", "channel-whatsapp-storage/whatsapp-web", "channel-runtime/whatsapp-web"]
 
 [[test]]
 name = "cc04_accept_transactions"

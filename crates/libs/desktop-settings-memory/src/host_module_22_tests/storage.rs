@@ -67,7 +67,7 @@ fn storage_save_accepts_blank_and_maximum_timeout() {
     );
     assert!(maximum_result.is_ok());
 
-    let _ = update(&mut app, SettingsMessage::Storage(StorageMessage::Save));
+    assert!(crate::storage_update::prepare_save(&mut app.storage_settings).is_some());
     assert!(app.storage_settings.save_error.is_none());
 }
 

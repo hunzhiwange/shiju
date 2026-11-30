@@ -337,7 +337,7 @@ async fn handle_agent_records_failure_events_with_default_labels() {
     state.observer = observer.clone();
     state.model = "endpoint-model".to_string();
     state.config.lock().default_provider = None;
-    state.config.lock().memory.backend = "mariadb".to_string();
+    state.config.lock().memory.backend = "postgres".to_string();
 
     let response = handle_agent(
         State(state),

@@ -29,7 +29,7 @@ pub fn config(s: &StorageSettingsState, storage: &mut config_memory::StorageConf
     Ok(())
 }
 
-pub fn update(state: &mut StorageSettingsState, storage_message: StorageMessage) {
+fn apply_edit(state: &mut StorageSettingsState, storage_message: StorageMessage) {
     match storage_message {
         StorageMessage::DbUrlChanged(value) => {
             state.db_url_input = value;
@@ -46,18 +46,26 @@ pub fn update(state: &mut StorageSettingsState, storage_message: StorageMessage)
         StorageMessage::TlsToggled(value) => {
             state.tls = value;
         }
-        StorageMessage::Save | StorageMessage::None | StorageMessage::HelpCopy(_) | StorageMessage::HelpAppend(_) | StorageMessage::HelpOpenUrl(_) | StorageMessage::HelpSelection(..) => {}
+        StorageMessage::None | StorageMessage::HelpCopy(_) | StorageMessage::HelpAppend(_) | StorageMessage::HelpOpenUrl(_) | StorageMessage::HelpSelection(..) => {}
     }
 
 }
 
-/// Apply an edit, validate the complete draft and update its save feedback.
-/// The host owns the actual persistence port.
-pub fn prepare_save(state: &mut StorageSettingsState, message: StorageMessage) -> Option<config_memory::StorageConfig> {
-    update(state, message);
+pub fn update(state: &mut StorageSettingsState, message: StorageMessage) {
+    apply_edit(state, message);
+    let _ = prepare_save(state);
+}
+
+pub fn prepare_save(state: &mut StorageSettingsState) -> Option<config_memory::StorageConfig> {
     let mut storage = config_memory::StorageConfig::default();
     match config(state, &mut storage) {
-        Ok(()) => { state.save_error = None; Some(storage) }
-        Err(error) => { state.save_error = Some(error); None }
+        Ok(()) => {
+            state.save_error = None;
+            Some(storage)
+        }
+        Err(error) => {
+            state.save_error = Some(error);
+            None
+        }
     }
 }

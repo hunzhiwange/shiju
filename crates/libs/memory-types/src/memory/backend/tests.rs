@@ -10,19 +10,13 @@ use super::*;
 ///
 /// 验证 `classify_memory_backend` 函数能够正确识别以下已知后端类型：
 /// - `sqlite`: SQLite 数据库后端
-/// - `lucid`: Lucid 内存系统（基于 SQLite）
 /// - `postgres`: PostgreSQL 数据库后端
-/// - `mariadb` / `mysql`: MariaDB/MySQL 数据库后端（统一映射为 Mariadb）
 /// - `markdown`: Markdown 文件存储后端
 /// - `none`: 无持久化后端
 #[test]
 fn classify_known_backends() {
     assert_eq!(classify_memory_backend("sqlite"), MemoryBackendKind::Sqlite);
-    assert_eq!(classify_memory_backend("lucid"), MemoryBackendKind::Lucid);
     assert_eq!(classify_memory_backend("postgres"), MemoryBackendKind::Postgres);
-    assert_eq!(classify_memory_backend("mariadb"), MemoryBackendKind::Mariadb);
-    assert_eq!(classify_memory_backend("mysql"), MemoryBackendKind::Mariadb);
-    assert_eq!(classify_memory_backend("qdrant"), MemoryBackendKind::Qdrant);
     assert_eq!(classify_memory_backend("markdown"), MemoryBackendKind::Markdown);
     assert_eq!(classify_memory_backend("none"), MemoryBackendKind::None);
 }
@@ -36,7 +30,6 @@ fn classify_known_backends() {
 fn classify_unknown_backend() {
     assert_eq!(classify_memory_backend("redis"), MemoryBackendKind::Unknown);
     assert_eq!(classify_memory_backend(" SQLITE "), MemoryBackendKind::Unknown);
-    assert_eq!(classify_memory_backend("MYSQL"), MemoryBackendKind::Unknown);
 }
 
 #[test]
@@ -58,26 +51,7 @@ fn default_backend_matches_first_selectable_profile() {
 fn selectable_backends_are_stable_user_facing_choices() {
     let keys: Vec<_> = selectable_memory_backends().iter().map(|profile| profile.key).collect();
 
-    assert_eq!(keys, vec!["sqlite", "lucid", "markdown", "none"]);
-}
-
-#[test]
-fn mysql_alias_returns_mariadb_profile() {
-    assert_eq!(memory_backend_profile("mysql"), memory_backend_profile("mariadb"));
-}
-
-/// 测试 Lucid 后端的配置属性
-///
-/// 验证 `memory_backend_profile` 函数针对 "lucid" 后端返回的配置包含：
-/// - `sqlite_based`: true（基于 SQLite 实现）
-/// - `optional_dependency`: true（为可选依赖）
-/// - `uses_sqlite_hygiene`: true（使用 SQLite 卫生规范）
-#[test]
-fn lucid_profile_is_sqlite_based_optional_backend() {
-    let profile = memory_backend_profile("lucid");
-    assert!(profile.sqlite_based);
-    assert!(profile.optional_dependency);
-    assert!(profile.uses_sqlite_hygiene);
+    assert_eq!(keys, vec!["sqlite", "markdown", "none"]);
 }
 
 /// 测试未知后端配置的默认值与可扩展性
@@ -99,8 +73,7 @@ fn unknown_profile_preserves_extensibility_defaults() {
 #[test]
 fn invalid_backend_spellings_use_custom_profile() {
     let custom_profile = memory_backend_profile("custom-memory");
-
-    for backend in ["", " ", "SQLite", "sqlite ", "MYSQL"] {
+    for backend in ["", " SQLITE ", "POSTGRES", "unregistered"] {
         assert_eq!(memory_backend_profile(backend), custom_profile, "backend={backend:?}");
     }
 }
@@ -109,11 +82,7 @@ fn invalid_backend_spellings_use_custom_profile() {
 fn profiles_cover_all_classified_backends() {
     let cases = [
         ("sqlite", "sqlite", true, true, true, false),
-        ("lucid", "lucid", true, true, true, true),
         ("postgres", "postgres", true, false, false, true),
-        ("mariadb", "mariadb", true, false, false, true),
-        ("mysql", "mariadb", true, false, false, true),
-        ("qdrant", "qdrant", true, false, false, false),
         ("markdown", "markdown", true, false, false, false),
         ("none", "none", false, false, false, false),
         ("custom-backend", "custom", true, false, false, false),

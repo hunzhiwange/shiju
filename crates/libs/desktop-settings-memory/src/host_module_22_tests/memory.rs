@@ -27,15 +27,11 @@ fn tab_selection_updates_only_visible_memory_section() {
         ),
         crate::memory_update::Effect::ClearEmbeddingRouteFeedback
     );
-    apply(&mut app, MemoryMessage::TabSelected(MemorySettingsTab::Qdrant));
-    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::EmbeddingRoutes);
-
-    apply(&mut app, MemoryMessage::BackendChanged("qdrant".to_string()));
-    apply(&mut app, MemoryMessage::TabSelected(MemorySettingsTab::Qdrant));
-    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Qdrant);
-
-    apply(&mut app, MemoryMessage::BackendChanged("sqlite".to_string()));
-    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::General);
+    apply(&mut app, MemoryMessage::TabSelected(MemorySettingsTab::Storage));
+    for backend in ["postgres", "sqlite"] {
+        apply(&mut app, MemoryMessage::BackendChanged(backend.to_string()));
+        assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Storage);
+    }
 }
 
 #[test]

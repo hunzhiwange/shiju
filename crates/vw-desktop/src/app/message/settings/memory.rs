@@ -10,13 +10,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     if matches!(&message, MemoryMessage::SaveBackend) {
         return save_backend(app);
     }
-    if matches!(
-        &message,
-        MemoryMessage::BackendChanged(_)
-            | MemoryMessage::QdrantUrlChanged(_)
-            | MemoryMessage::QdrantCollectionChanged(_)
-            | MemoryMessage::QdrantApiKeyChanged(_)
-    ) {
+    if matches!(&message, MemoryMessage::BackendChanged(_)) {
         if app.storage_settings.saving {
             return Task::none();
         }
@@ -35,14 +29,13 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         let mut fields = serde_json::to_value(config).map_err(|error| error.to_string())?;
         if let Some(fields) = fields.as_object_mut() {
             fields.remove("backend");
-            fields.remove("qdrant");
         }
         crate::app::config::patch_full_agent_config_async(serde_json::json!({ "memory": fields }))
             .await
     })
 }
 
-pub(super) fn save_backend(app: &mut App) -> Task<Message> {
+fn save_backend(app: &mut App) -> Task<Message> {
     if app.storage_settings.saving {
         return Task::none();
     }
@@ -53,18 +46,13 @@ pub(super) fn save_backend(app: &mut App) -> Task<Message> {
         "storage": { "provider": { "config": { "provider": "" } } }
     });
 
-    match app.memory_settings.backend.as_str() {
-        "postgres" | "mariadb" => {
-            let Some(storage) = desktop_settings_memory::storage_update::prepare_save(
-                &mut app.storage_settings,
-                desktop_settings_memory::messages::StorageMessage::Save,
-            ) else {
-                return Task::none();
-            };
-            patch["storage"]["provider"]["config"] = serde_json::json!(storage.provider.config);
-        }
-        "qdrant" => patch["memory"]["qdrant"] = serde_json::json!(memory.qdrant),
-        _ => {}
+    if app.memory_settings.backend == "postgres" {
+        let Some(storage) =
+            desktop_settings_memory::storage_update::prepare_save(&mut app.storage_settings)
+        else {
+            return Task::none();
+        };
+        patch["storage"]["provider"]["config"] = serde_json::json!(storage.provider.config);
     }
 
     app.storage_settings.saving = true;

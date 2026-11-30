@@ -5,41 +5,7 @@ use super::*;
 use crate::{NoneMemory, create_memory_for_migration};
 use config_routing::EmbeddingRouteConfig;
 use config_memory::{MemoryConfig, StorageProviderConfig};
-use std::sync::{Mutex, MutexGuard};
 use tempfile::TempDir;
-
-static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-// 环境覆盖守卫在析构时恢复原值，避免嵌入配置测试污染进程状态。
-struct EnvOverride {
-    previous: Vec<(&'static str, Option<String>)>,
-    _guard: MutexGuard<'static, ()>,
-}
-
-impl EnvOverride {
-    fn new(vars: &[(&'static str, Option<&str>)]) -> Self {
-        let guard = ENV_LOCK.lock().unwrap();
-        let previous = vars.iter().map(|(key, _)| (*key, std::env::var(key).ok())).collect();
-        for (key, value) in vars {
-            match value {
-                Some(value) => unsafe { std::env::set_var(key, value) },
-                None => unsafe { std::env::remove_var(key) },
-            }
-        }
-        Self { previous, _guard: guard }
-    }
-}
-
-impl Drop for EnvOverride {
-    fn drop(&mut self) {
-        for (key, value) in &self.previous {
-            match value {
-                Some(value) => unsafe { std::env::set_var(key, value) },
-                None => unsafe { std::env::remove_var(key) },
-            }
-        }
-    }
-}
 
 fn memory_config(backend: &str) -> MemoryConfig {
     MemoryConfig { backend: backend.to_string(), ..MemoryConfig::default() }
@@ -49,14 +15,14 @@ fn memory_config(backend: &str) -> MemoryConfig {
 fn effective_backend_name_trims_backend_and_blank_storage_override() {
     let blank_override =
         StorageProviderConfig { provider: "   ".to_string(), ..StorageProviderConfig::default() };
-    let mysql_override = StorageProviderConfig {
-        provider: " MySQL ".to_string(),
+    let postgres_override = StorageProviderConfig {
+        provider: " Postgres ".to_string(),
         ..StorageProviderConfig::default()
     };
 
     assert_eq!(effective_memory_backend_name(" SQLite ", None), "sqlite");
-    assert_eq!(effective_memory_backend_name(" Lucid ", Some(&blank_override)), "lucid");
-    assert_eq!(effective_memory_backend_name("sqlite", Some(&mysql_override)), "mysql");
+    assert_eq!(effective_memory_backend_name(" Markdown ", Some(&blank_override)), "markdown");
+    assert_eq!(effective_memory_backend_name("sqlite", Some(&postgres_override)), "postgres");
 }
 
 #[test]
@@ -210,7 +176,7 @@ fn create_embedding_provider_with_routes_returns_resolved_config() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn create_memory_with_builders_dispatches_postgres_and_rejects_mariadb() {
+fn create_memory_with_builders_dispatches_postgres() {
     let tmp = TempDir::new().unwrap();
     let postgres = create_memory_with_builders(
         "postgres",
@@ -222,25 +188,11 @@ fn create_memory_with_builders_dispatches_postgres_and_rejects_mariadb() {
     .unwrap();
 
     assert_eq!(postgres.name(), "none");
-
-    let error = match create_memory_with_builders(
-        "mariadb",
-        tmp.path(),
-        || -> anyhow::Result<SqliteMemory> { panic!("sqlite builder should not be called") },
-        || Ok(Box::new(NoneMemory::new()) as Box<dyn Memory>),
-        " in test",
-    ) {
-        Ok(_) => panic!("mariadb should be rejected"),
-        Err(error) => error.to_string(),
-    };
-
-    assert!(error.contains("mariadb"));
-    assert!(error.contains("not available"));
 }
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn create_memory_with_builders_dispatches_sqlite_lucid_and_file_backends() {
+fn create_memory_with_builders_dispatches_sqlite_and_file_backends() {
     let tmp = TempDir::new().unwrap();
     let mut sqlite_calls = 0usize;
 
@@ -258,33 +210,15 @@ fn create_memory_with_builders_dispatches_sqlite_lucid_and_file_backends() {
     assert_eq!(sqlite.name(), "sqlite");
     assert_eq!(sqlite_calls, 1);
 
-    let lucid = create_memory_with_builders(
-        "lucid",
+    let markdown = create_memory_with_builders(
+        "markdown",
         tmp.path(),
-        || {
-            sqlite_calls += 1;
-            SqliteMemory::new(tmp.path())
-        },
+        || -> anyhow::Result<SqliteMemory> { panic!("sqlite builder should not be called") },
         || -> anyhow::Result<Box<dyn Memory>> { panic!("postgres builder should not be called") },
         " in test",
     )
     .unwrap();
-    assert_eq!(lucid.name(), "lucid");
-    assert_eq!(sqlite_calls, 2);
-
-    for backend in ["markdown", "qdrant", "unknown-custom"] {
-        let memory = create_memory_with_builders(
-            backend,
-            tmp.path(),
-            || -> anyhow::Result<SqliteMemory> { panic!("sqlite builder should not be called") },
-            || -> anyhow::Result<Box<dyn Memory>> {
-                panic!("postgres builder should not be called")
-            },
-            " in test",
-        )
-        .unwrap();
-        assert_eq!(memory.name(), "markdown");
-    }
+    assert_eq!(markdown.name(), "markdown");
 }
 
 #[test]
@@ -298,16 +232,11 @@ fn migration_factory_rejects_sql_backends_and_allows_file_backends() {
     let markdown = create_memory_for_migration("markdown", tmp.path()).unwrap();
     assert_eq!(markdown.name(), "markdown");
 
-    let unknown = create_memory_for_migration("custom-experimental", tmp.path()).unwrap();
-    assert_eq!(unknown.name(), "markdown");
+    let error = create_memory_for_migration("unknown", tmp.path()).err().unwrap();
+    assert!(error.to_string().contains("Unsupported memory backend"));
 
-    for backend in ["postgres", "mariadb", "mysql"] {
-        let error = match create_memory_for_migration(backend, tmp.path()) {
-            Ok(_) => panic!("{backend} should be rejected"),
-            Err(error) => error.to_string(),
-        };
-        assert!(error.contains("unsupported"));
-    }
+    let error = create_memory_for_migration("postgres", tmp.path()).err().unwrap();
+    assert!(error.to_string().contains("unsupported"));
 }
 
 #[test]
@@ -347,62 +276,6 @@ fn postgres_factory_rejects_missing_storage_settings_before_connecting() {
         .expect("postgres without storage settings should be rejected");
 
     assert!(error.to_string().contains("requires [storage.provider.config] settings"));
-}
-
-#[test]
-#[cfg(feature = "memory-mariadb")]
-fn mariadb_factory_rejects_missing_storage_settings_before_connecting() {
-    let tmp = TempDir::new().unwrap();
-    let cfg = memory_config("mariadb");
-
-    let error = create_memory(&cfg, tmp.path(), None)
-        .err()
-        .expect("mariadb without storage settings should be rejected");
-
-    assert!(error.to_string().contains("requires [storage.provider.config] settings"));
-}
-
-#[test]
-fn create_memory_rejects_qdrant_without_config_or_env_url() {
-    let _env = EnvOverride::new(&[("QDRANT_URL", None)]);
-    let tmp = TempDir::new().unwrap();
-    let cfg = memory_config("qdrant");
-
-    let error = match create_memory(&cfg, tmp.path(), None) {
-        Ok(_) => panic!("qdrant without url should be rejected"),
-        Err(error) => error.to_string(),
-    };
-
-    assert!(error.contains("Qdrant memory backend requires url"));
-}
-
-#[test]
-fn qdrant_factory_uses_lazy_backend_when_url_is_configured() {
-    let tmp = TempDir::new().unwrap();
-    let mut cfg = memory_config("qdrant");
-    cfg.qdrant.url = Some("http://127.0.0.1:6333/".to_string());
-    cfg.embedding_provider = "none".to_string();
-
-    let memory = create_memory(&cfg, tmp.path(), None).unwrap();
-
-    assert_eq!(memory.name(), "qdrant");
-}
-
-#[test]
-fn qdrant_factory_uses_env_fallbacks_for_blank_config_values() {
-    let _env = EnvOverride::new(&[
-        ("QDRANT_URL", Some("http://127.0.0.1:6333/")),
-        ("QDRANT_COLLECTION", Some("env_memories")),
-        ("QDRANT_API_KEY", Some("env-key")),
-    ]);
-    let tmp = TempDir::new().unwrap();
-    let mut cfg = memory_config("qdrant");
-    cfg.qdrant.url = Some(" \t ".to_string());
-    cfg.embedding_provider = "none".to_string();
-
-    let memory = create_memory(&cfg, tmp.path(), None).unwrap();
-
-    assert_eq!(memory.name(), "qdrant");
 }
 
 #[test]

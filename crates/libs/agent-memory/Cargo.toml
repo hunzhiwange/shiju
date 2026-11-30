@@ -10,7 +10,6 @@ doctest = false
 [features]
 default = []
 memory-postgres = ["dep:memory-postgres"]
-memory-mariadb = ["dep:memory-mariadb"]
 
 [dependencies]
 agent-config = { path = "../agent-config" }
@@ -22,7 +21,6 @@ chrono = { version = "0.4", features = ["serde"] }
 memory-response-cache = { path = "../memory-response-cache" }
 memory-snapshot = { path = "../memory-snapshot" }
 tokio = { version = "1", features = ["sync"] }
-uuid = { version = "1.11", features = ["v4", "js"] }
 memory-algorithms = { path = "../memory-algorithms" }
 memory-types = { path = "../memory-types" }
 memory-markdown = { path = "../memory-markdown" }
@@ -36,9 +34,7 @@ tracing = "0.1"
 tokio = { version = "1", features = ["rt", "time"] }
 agent-util = { path = "../agent-util" }
 dialoguer = "0.12"
-memory-lucid = { path = "../memory-lucid" }
 memory-sqlite = { path = "../memory-sqlite" }
-memory-mariadb = { path = "../memory-mariadb", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["multipart", "stream", "socks", "blocking", "json", "query", "gzip", "brotli", "deflate", "zstd", "http2", "rustls"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

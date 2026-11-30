@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 /// 持久化存储配置（`[storage]` 配置段）。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 pub struct StorageConfig {
-    /// 存储提供方配置，例如 `sqlite`、`postgres`、`mariadb`。
+    /// 存储提供方配置，例如 `sqlite`、`postgres`。
     #[serde(default)]
     pub provider: StorageProviderSection,
 }
@@ -17,10 +17,10 @@ pub struct StorageProviderSection {
     pub config: StorageProviderConfig,
 }
 
-/// 存储提供方后端配置，例如 postgres 或 mariadb 的连接参数。
+/// 存储提供方后端配置，例如 PostgreSQL 的连接参数。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct StorageProviderConfig {
-    /// 存储引擎标识，例如 `postgres`、`mariadb`、`sqlite`。
+    /// 存储引擎标识，例如 `postgres`、`sqlite`。
     #[serde(default)]
     pub provider: String,
 
@@ -83,43 +83,14 @@ impl Default for StorageProviderConfig {
     }
 }
 
-/// Qdrant 向量数据库后端配置（`[memory.qdrant]`）。
-/// 当 `[memory].backend = "qdrant"` 时使用。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct QdrantConfig {
-    /// Qdrant 服务 URL，例如 `http://localhost:6333`。
-    /// 未设置时回退到环境变量 `QDRANT_URL`。
-    #[serde(default)]
-    pub url: Option<String>,
-    /// 用于存储记忆的 Qdrant collection 名称。
-    /// 未设置时回退到环境变量 `QDRANT_COLLECTION`，否则默认值为 `vibewindow_memories`。
-    #[serde(default = "default_qdrant_collection")]
-    pub collection: String,
-    /// Qdrant Cloud 或受保护实例使用的可选 API Key。
-    /// 未设置时回退到环境变量 `QDRANT_API_KEY`。
-    #[serde(default)]
-    pub api_key: Option<String>,
-}
-
-fn default_qdrant_collection() -> String {
-    "vibewindow_memories".into()
-}
-
-impl Default for QdrantConfig {
-    fn default() -> Self {
-        Self { url: None, collection: default_qdrant_collection(), api_key: None }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct MemoryConfig {
-    /// 记忆后端类型：`sqlite`、`lucid`、`postgres`、`mariadb`、`qdrant`、`markdown`、`none`。
+    /// 记忆后端类型：`sqlite`、`postgres`、`markdown`、`none`。
     ///
     /// `none` 表示显式关闭记忆能力。
-    /// `postgres` / `mariadb` 需要配置 `[storage.provider.config]` 中的 `db_url`
+    /// `postgres` 需要配置 `[storage.provider.config]` 中的 `db_url`
     ///（兼容 `dbURL` 别名）。
-    /// `qdrant` 使用 `[memory.qdrant]` 配置，或回退到 `QDRANT_URL` 环境变量。
     pub backend: String,
     /// 是否自动将用户在对话中明确表达的输入保存到记忆中，不包含助手输出。
     pub auto_save: bool,
@@ -188,12 +159,6 @@ pub struct MemoryConfig {
     /// `None` 表示无限等待（默认）。建议最大值为 `300`。
     #[serde(default)]
     pub sqlite_open_timeout_secs: Option<u64>,
-
-    // ── Qdrant 后端选项 ─────────────────────────────────
-    /// Qdrant 向量数据库后端配置。
-    /// 仅在 `backend = "qdrant"` 时使用。
-    #[serde(default)]
-    pub qdrant: QdrantConfig,
 }
 
 fn default_embedding_provider() -> String {
@@ -267,7 +232,6 @@ impl Default for MemoryConfig {
             snapshot_on_hygiene: false,
             auto_hydrate: true,
             sqlite_open_timeout_secs: None,
-            qdrant: QdrantConfig::default(),
         }
     }
 }

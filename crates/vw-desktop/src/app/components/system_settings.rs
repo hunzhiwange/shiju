@@ -62,7 +62,6 @@ pub(super) fn system_tab_matches_query(tab: SystemTab, query: &str) -> bool {
         }
         SystemTab::Memory => {
             descriptors_match(super::system_settings_memory::MEMORY_TABS, &needle)
-                || descriptors_match(super::system_settings_memory::QDRANT_TAB, &needle)
         }
         SystemTab::Autonomy => {
             descriptors_match(super::system_settings_autonomy::AUTONOMY_TABS, &needle)

@@ -1,16 +1,14 @@
 use crate::{state::{MemorySettingsState, MemorySettingsTab}, messages::MemoryMessage};
-use config_memory::{MemoryConfig, QdrantConfig};
-pub const MEMORY_BACKEND_OPTIONS: [&str; 7] =
-    ["sqlite", "postgres", "mariadb", "qdrant", "lucid", "markdown", "none"];
+use config_memory::MemoryConfig;
+pub const MEMORY_BACKEND_OPTIONS: [&str; 4] =
+    ["sqlite", "postgres", "markdown", "none"];
 
 pub fn normalize_backend(raw: &str) -> String {
     let backend = raw.trim().to_ascii_lowercase();
     match backend.as_str() {
-        "mysql" => "mariadb".to_owned(),
         "null" => "none".to_owned(),
-        "" => "sqlite".to_owned(),
         _ if MEMORY_BACKEND_OPTIONS.contains(&backend.as_str()) => backend,
-        _ => "markdown".to_owned(),
+        _ => "none".to_owned(),
     }
 }
 
@@ -49,22 +47,6 @@ pub fn config(s: &MemorySettingsState) -> MemoryConfig {
     } else {
         Some(s.sqlite_open_timeout_secs as u64)
     };
-    let qdrant_url = if s.qdrant_url_input.trim().is_empty() {
-        None
-    } else {
-        Some(s.qdrant_url_input.trim().to_string())
-    };
-    let qdrant_collection = if s.qdrant_collection.trim().is_empty() {
-        "vibewindow_memories".to_string()
-    } else {
-        s.qdrant_collection.trim().to_string()
-    };
-    let qdrant_api_key = if s.qdrant_api_key_input.trim().is_empty() {
-        None
-    } else {
-        Some(s.qdrant_api_key_input.trim().to_string())
-    };
-
     MemoryConfig {
         backend,
         auto_save,
@@ -87,11 +69,6 @@ pub fn config(s: &MemorySettingsState) -> MemoryConfig {
         snapshot_on_hygiene,
         auto_hydrate,
         sqlite_open_timeout_secs,
-        qdrant: QdrantConfig {
-            url: qdrant_url,
-            collection: qdrant_collection,
-            api_key: qdrant_api_key,
-        },
     }
 }
 
@@ -106,10 +83,6 @@ pub fn update(state: &mut MemorySettingsState, message: MemoryMessage) -> Effect
             return Effect::None;
         }
         MemoryMessage::TabSelected(tab) => {
-            if tab == MemorySettingsTab::Qdrant && state.backend != "qdrant" {
-                return Effect::None;
-            }
-
             state.active_tab = tab;
             if tab == MemorySettingsTab::EmbeddingRoutes {
                 return Effect::ClearEmbeddingRouteFeedback;
@@ -119,11 +92,6 @@ pub fn update(state: &mut MemorySettingsState, message: MemoryMessage) -> Effect
         MemoryMessage::SaveBackend => return Effect::None,
         MemoryMessage::BackendChanged(value) => {
             state.backend = normalize_backend(&value);
-            state.active_tab = match state.backend.as_str() {
-                "postgres" | "mariadb" => MemorySettingsTab::Storage,
-                "qdrant" => MemorySettingsTab::Qdrant,
-                _ => MemorySettingsTab::General,
-            };
             return Effect::None;
         }
         MemoryMessage::AutoSaveToggled(value) => state.auto_save = value,
@@ -175,18 +143,6 @@ pub fn update(state: &mut MemorySettingsState, message: MemoryMessage) -> Effect
         MemoryMessage::AutoHydrateToggled(value) => state.auto_hydrate = value,
         MemoryMessage::SqliteOpenTimeoutSecsChanged(value) => {
             state.sqlite_open_timeout_secs = value
-        }
-        MemoryMessage::QdrantUrlChanged(value) => {
-            state.qdrant_url_input = value;
-            return Effect::None;
-        }
-        MemoryMessage::QdrantCollectionChanged(value) => {
-            state.qdrant_collection = value;
-            return Effect::None;
-        }
-        MemoryMessage::QdrantApiKeyChanged(value) => {
-            state.qdrant_api_key_input = value;
-            return Effect::None;
         }
     }
 

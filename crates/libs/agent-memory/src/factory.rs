@@ -1,5 +1,5 @@
 use crate::{
-    Memory, MemoryBackendKind, QdrantMemory, ResponseCache, classify_memory_backend,
+    Memory, MemoryBackendKind, ResponseCache, classify_memory_backend,
     create_memory_with_builders, effective_memory_backend_name,
     embeddings, hygiene,
 };
@@ -7,9 +7,8 @@ use crate::{
 use crate::{SqliteMemory, snapshot};
 #[cfg(feature = "memory-postgres")]
 use crate::PostgresMemory;
-#[cfg(feature = "memory-mariadb")]
-use crate::MariadbMemory;
 use agent_config::runtime_schema::{EmbeddingRouteConfig, MemoryConfig, StorageProviderConfig};
+#[cfg(feature = "memory-postgres")]
 use anyhow::Context;
 use std::{path::Path, sync::Arc};
 
@@ -301,10 +300,7 @@ pub fn create_memory_with_storage(
 /// # 后端支持
 ///
 /// - **SQLite**: 本地文件数据库，支持向量检索（非 WASM）
-/// - **Lucid**: 基于SQLite的高级后端，支持快照和恢复（非 WASM）
 /// - **PostgreSQL**: 远程数据库，需要配置连接信息（需启用 feature）
-/// - **MariaDB**: 远程数据库，需要配置连接信息（需启用 feature）
-/// - **Qdrant**: 向量数据库，支持高性能向量检索
 /// - **Markdown**: 纯文本文件存储，简单可靠
 /// - **None**: 无操作后端，禁用记忆功能
 ///
@@ -341,6 +337,7 @@ pub fn create_memory_with_storage_and_routes(
 ) -> anyhow::Result<Box<dyn Memory>> {
     let backend_name = effective_memory_backend_name(&config.backend, storage_provider);
     let backend_kind = classify_memory_backend(&backend_name);
+    anyhow::ensure!(backend_kind != MemoryBackendKind::Unknown, "Unsupported memory backend");
     let resolved_embedding = resolve_embedding_config(config, embedding_routes, api_key);
 
     // 尽力执行记忆卫生/保留清理（由状态文件控制节流）
@@ -352,7 +349,7 @@ pub fn create_memory_with_storage_and_routes(
     #[cfg(not(target_arch = "wasm32"))]
     if config.snapshot_enabled
         && config.snapshot_on_hygiene
-        && matches!(backend_kind, MemoryBackendKind::Sqlite | MemoryBackendKind::Lucid)
+        && backend_kind == MemoryBackendKind::Sqlite
         && let Err(e) = snapshot::export_snapshot(workspace_dir) {
             tracing::warn!("memory snapshot skipped: {e}");
         }
@@ -361,7 +358,7 @@ pub fn create_memory_with_storage_and_routes(
     // 在创建后端之前从快照恢复"灵魂"
     #[cfg(not(target_arch = "wasm32"))]
     if config.auto_hydrate
-        && matches!(backend_kind, MemoryBackendKind::Sqlite | MemoryBackendKind::Lucid)
+        && backend_kind == MemoryBackendKind::Sqlite
         && snapshot::should_hydrate(workspace_dir)
     {
         tracing::info!("🧬 Cold boot detected — hydrating from MEMORY_SNAPSHOT.md");
@@ -402,24 +399,6 @@ pub fn create_memory_with_storage_and_routes(
             config.sqlite_open_timeout_secs,
         )?;
         Ok(mem)
-    }
-
-    // Qdrant 后端需要特殊配置
-    if matches!(backend_kind, MemoryBackendKind::Qdrant) {
-        let (url, collection, qdrant_api_key) = resolve_qdrant_config(config)?;
-        let embedder: Arc<dyn embeddings::EmbeddingProvider> =
-            Arc::from(embeddings::create_embedding_provider(
-                &resolved_embedding.provider,
-                resolved_embedding.api_key.as_deref(),
-                &resolved_embedding.model,
-                resolved_embedding.dimensions,
-            ));
-        return Ok(Box::new(QdrantMemory::new_lazy(&url, &collection, qdrant_api_key, embedder)));
-    }
-
-    // MariaDB 后端需要通过构建器创建
-    if matches!(backend_kind, MemoryBackendKind::Mariadb) {
-        return build_mariadb_memory(storage_provider);
     }
 
     // 准备 SQLite 构建器（WASM 环境下为空操作）
@@ -474,76 +453,11 @@ fn build_postgres_memory(
     );
 }
 
-/// 构建 MariaDB 记忆后端（需要启用 feature）
-#[cfg(feature = "memory-mariadb")]
-fn build_mariadb_memory(
-    storage_provider: Option<&StorageProviderConfig>,
-) -> anyhow::Result<Box<dyn Memory>> {
-    let storage_provider = storage_provider
-        .context("memory backend 'mariadb' requires [storage.provider.config] settings")?;
-    let db_url = storage_provider
-        .db_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .context(
-            "memory backend 'mariadb' requires [storage.provider.config].db_url (or dbURL)",
-        )?;
-
-    let memory = MariadbMemory::new(
-        db_url,
-        &storage_provider.schema,
-        &storage_provider.table,
-        storage_provider.connect_timeout_secs,
-        storage_provider.tls,
-    )?;
-    Ok(Box::new(memory))
-}
-
-/// MariaDB 后端未启用时的占位函数
-#[cfg(not(feature = "memory-mariadb"))]
-fn build_mariadb_memory(
-    _storage_provider: Option<&StorageProviderConfig>,
-) -> anyhow::Result<Box<dyn Memory>> {
-    anyhow::bail!(
-        "memory backend 'mariadb' requested but this build was compiled without `memory-mariadb`; rebuild with `--features memory-mariadb`"
-    );
-}
-
-fn resolve_qdrant_config(config: &MemoryConfig) -> anyhow::Result<(String, String, Option<String>)> {
-    let url = config
-        .qdrant
-        .url
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| std::env::var("QDRANT_URL").ok())
-        .filter(|s| !s.trim().is_empty())
-        .context(
-            "Qdrant memory backend requires url in [memory.qdrant] or QDRANT_URL env var",
-        )?;
-    let collection = std::env::var("QDRANT_COLLECTION")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| config.qdrant.collection.clone());
-    let qdrant_api_key = config
-        .qdrant
-        .api_key
-        .clone()
-        .or_else(|| std::env::var("QDRANT_API_KEY").ok())
-        .filter(|s| !s.trim().is_empty());
-    let url = url.trim().to_owned();
-    anyhow::ensure!(
-        reqwest::Url::parse(&url).is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host()),
-        "Qdrant memory backend requires a valid HTTP or HTTPS URL"
-    );
-    Ok((url, collection, qdrant_api_key))
-}
-
 /// Bound initialization so the gateway can serve settings when memory storage is unavailable.
 #[cfg(not(target_arch = "wasm32"))]
 pub const MEMORY_INITIALIZATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Check a changed remote backend before the gateway commits the configuration.
+/// Verify the selected backend before the gateway commits the configuration.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn validate_memory_config_change(
     current: &agent_config::runtime::Config,
@@ -559,12 +473,11 @@ pub async fn validate_memory_config_change(
     let changed = backend != previous;
 
     match backend {
-        MemoryBackendKind::Postgres | MemoryBackendKind::Mariadb
+        MemoryBackendKind::Unknown if storage_edit || changed => Err("Unsupported memory backend"),
+        MemoryBackendKind::Postgres
             if storage_edit || changed || storage != &current.storage.provider.config =>
         {
-            if (backend == MemoryBackendKind::Postgres && !cfg!(feature = "memory-postgres"))
-                || (backend == MemoryBackendKind::Mariadb && !cfg!(feature = "memory-mariadb"))
-            {
+            if !cfg!(feature = "memory-postgres") {
                 return Err("This gateway build does not support the selected memory database.");
             }
             if storage.db_url.as_deref().is_none_or(|url| url.trim().is_empty()) {
@@ -572,32 +485,11 @@ pub async fn validate_memory_config_change(
             }
 
             let storage = storage.clone();
-            let initialize = tokio::task::spawn_blocking(move || match backend {
-                MemoryBackendKind::Postgres => build_postgres_memory(Some(&storage)),
-                _ => build_mariadb_memory(Some(&storage)),
-            });
+            let initialize = tokio::task::spawn_blocking(move || build_postgres_memory(Some(&storage)));
             match tokio::time::timeout(MEMORY_INITIALIZATION_TIMEOUT, initialize).await {
                 Ok(Ok(Ok(_))) => Ok(()),
                 Ok(_) => Err("Could not initialize the memory database. Check the URL, credentials, TLS, schema, and table."),
                 Err(_) => Err("The memory database connection check timed out."),
-            }
-        }
-        MemoryBackendKind::Qdrant
-            if storage_edit || changed || next.memory.qdrant != current.memory.qdrant =>
-        {
-            let (url, collection, api_key) = resolve_qdrant_config(&next.memory)
-                .map_err(|_| "Enter a valid HTTP or HTTPS URL for Qdrant.")?;
-            let (embedder, _) = create_embedding_provider_with_routes(
-                &next.memory,
-                &next.embedding_routes,
-                next.api_key.as_deref(),
-            );
-            // Validate access even when vector search is disabled.
-            let memory = QdrantMemory::new_lazy(&url, &collection, api_key, embedder);
-            match tokio::time::timeout(std::time::Duration::from_secs(10), memory.check_connection()).await {
-                Ok(Ok(())) => Ok(()),
-                Ok(Err(_)) => Err("Could not connect to Qdrant. Check the URL, API key, and collection."),
-                Err(_) => Err("The Qdrant connection check timed out."),
             }
         }
         _ => Ok(()),

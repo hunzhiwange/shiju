@@ -13,7 +13,7 @@ fn desktop_i18n_settings_runtime_views_and_search_follow_locale() {
     };
     use iced::advanced::widget::Tree;
     let mut app = App::new().0;
-    app.memory_settings.backend = "qdrant".into();
+    app.memory_settings.backend = "postgres".into();
     for locale in [
         DesktopLocale::SimplifiedChinese,
         DesktopLocale::TraditionalChinese,
@@ -26,7 +26,6 @@ fn desktop_i18n_settings_runtime_views_and_search_follow_locale() {
             MemorySettingsTab::Embedding,
             MemorySettingsTab::EmbeddingRoutes,
             MemorySettingsTab::Storage,
-            MemorySettingsTab::Qdrant,
         ] {
             app.memory_settings.active_tab = tab;
             let element = memory::view(&app);

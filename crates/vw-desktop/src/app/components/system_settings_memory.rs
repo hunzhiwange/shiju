@@ -15,7 +15,6 @@ pub(super) const MEMORY_TABS: &[SettingsTabDescriptor<MemorySettingsTab>] = &[
     descriptor(domain::MEMORY_TABS[3]),
     descriptor(domain::MEMORY_TABS[4]),
 ];
-pub(super) const QDRANT_TAB: &[SettingsTabDescriptor<MemorySettingsTab>] = &[descriptor(domain::QDRANT_TAB[0])];
 const fn descriptor(d: domain::SettingsTabDescriptor<MemorySettingsTab>) -> SettingsTabDescriptor<MemorySettingsTab> {
     SettingsTabDescriptor::new(d.tab, d.label, d.keywords)
 }

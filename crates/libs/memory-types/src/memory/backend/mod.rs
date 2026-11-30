@@ -1,7 +1,7 @@
 //! 内存后端配置模块
 //!
 //! 本模块提供内存后端的类型定义、配置配置和分类功能。
-//! 支持多种存储后端，包括 SQLite、Markdown、PostgreSQL、MariaDB、Qdrant 等。
+//! 支持多种存储后端，包括 SQLite、Markdown 和 PostgreSQL。
 //!
 //! # 主要功能
 //!
@@ -30,21 +30,9 @@ pub enum MemoryBackendKind {
     /// 支持向量搜索、混合查询、嵌入式存储
     Sqlite,
 
-    /// Lucid 内存桥接后端
-    /// 与本地 lucid-memory CLI 同步，保留 SQLite 回退
-    Lucid,
-
     /// PostgreSQL 远程数据库后端
     /// 通过 [storage.provider.config] 配置远程持久化存储
     Postgres,
-
-    /// MariaDB/MySQL 远程数据库后端
-    /// 通过 [storage.provider.config] 配置远程持久化存储
-    Mariadb,
-
-    /// Qdrant 向量数据库后端
-    /// 通过 [memory.qdrant] 配置语义搜索
-    Qdrant,
 
     /// Markdown 文件后端
     /// 简单、人类可读、无依赖
@@ -110,18 +98,6 @@ const SQLITE_PROFILE: MemoryBackendProfile = MemoryBackendProfile {
     optional_dependency: false,
 };
 
-/// Lucid 内存桥接后端配置配置
-///
-/// 与本地 lucid-memory CLI 同步，保留 SQLite 回退机制。
-const LUCID_PROFILE: MemoryBackendProfile = MemoryBackendProfile {
-    key: "lucid",
-    label: "Lucid Memory bridge — sync with local lucid-memory CLI, keep SQLite fallback",
-    auto_save_default: true,
-    uses_sqlite_hygiene: true,
-    sqlite_based: true,
-    optional_dependency: true,
-};
-
 /// Markdown 文件后端配置配置
 ///
 /// 简单的文件存储方式，人类可读，无需额外依赖。
@@ -144,30 +120,6 @@ const POSTGRES_PROFILE: MemoryBackendProfile = MemoryBackendProfile {
     uses_sqlite_hygiene: false,
     sqlite_based: false,
     optional_dependency: true,
-};
-
-/// MariaDB/MySQL 远程数据库后端配置配置
-///
-/// 通过 [storage.provider.config] 配置的远程持久化存储。
-const MARIADB_PROFILE: MemoryBackendProfile = MemoryBackendProfile {
-    key: "mariadb",
-    label: "MariaDB/MySQL — remote durable storage via [storage.provider.config]",
-    auto_save_default: true,
-    uses_sqlite_hygiene: false,
-    sqlite_based: false,
-    optional_dependency: true,
-};
-
-/// Qdrant 向量数据库后端配置配置
-///
-/// 通过 [memory.qdrant] 配置的语义搜索向量数据库。
-const QDRANT_PROFILE: MemoryBackendProfile = MemoryBackendProfile {
-    key: "qdrant",
-    label: "Qdrant — vector database for semantic search via [memory.qdrant]",
-    auto_save_default: true,
-    uses_sqlite_hygiene: false,
-    sqlite_based: false,
-    optional_dependency: false,
 };
 
 /// 禁用持久化内存的配置配置
@@ -198,8 +150,8 @@ const CUSTOM_PROFILE: MemoryBackendProfile = MemoryBackendProfile {
 ///
 /// 包含用户在配置中可以选择的所有内存后端。
 /// 仅包含主要和推荐的后端选项。
-const SELECTABLE_MEMORY_BACKENDS: [MemoryBackendProfile; 4] =
-    [SQLITE_PROFILE, LUCID_PROFILE, MARKDOWN_PROFILE, NONE_PROFILE];
+const SELECTABLE_MEMORY_BACKENDS: [MemoryBackendProfile; 3] =
+    [SQLITE_PROFILE, MARKDOWN_PROFILE, NONE_PROFILE];
 
 /// 获取可选择的内存后端列表
 ///
@@ -264,16 +216,12 @@ pub fn default_memory_backend_key() -> &'static str {
 ///
 /// assert_eq!(classify_memory_backend("sqlite"), MemoryBackendKind::Sqlite);
 /// assert_eq!(classify_memory_backend("postgres"), MemoryBackendKind::Postgres);
-/// assert_eq!(classify_memory_backend("mysql"), MemoryBackendKind::Mariadb);
 /// assert_eq!(classify_memory_backend("unknown"), MemoryBackendKind::Unknown);
 /// ```
 pub fn classify_memory_backend(backend: &str) -> MemoryBackendKind {
     match backend {
         "sqlite" => MemoryBackendKind::Sqlite,
-        "lucid" => MemoryBackendKind::Lucid,
         "postgres" => MemoryBackendKind::Postgres,
-        "mariadb" | "mysql" => MemoryBackendKind::Mariadb,
-        "qdrant" => MemoryBackendKind::Qdrant,
         "markdown" => MemoryBackendKind::Markdown,
         "none" => MemoryBackendKind::None,
         _ => MemoryBackendKind::Unknown,
@@ -306,10 +254,7 @@ pub fn classify_memory_backend(backend: &str) -> MemoryBackendKind {
 pub fn memory_backend_profile(backend: &str) -> MemoryBackendProfile {
     match classify_memory_backend(backend) {
         MemoryBackendKind::Sqlite => SQLITE_PROFILE,
-        MemoryBackendKind::Lucid => LUCID_PROFILE,
         MemoryBackendKind::Postgres => POSTGRES_PROFILE,
-        MemoryBackendKind::Mariadb => MARIADB_PROFILE,
-        MemoryBackendKind::Qdrant => QDRANT_PROFILE,
         MemoryBackendKind::Markdown => MARKDOWN_PROFILE,
         MemoryBackendKind::None => NONE_PROFILE,
         MemoryBackendKind::Unknown => CUSTOM_PROFILE,

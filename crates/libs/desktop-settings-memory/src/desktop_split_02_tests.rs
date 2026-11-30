@@ -25,9 +25,6 @@ fn memory_defaults_match_runtime_config() {
     assert!(!memory.snapshot_on_hygiene);
     assert!(memory.auto_hydrate);
     assert_eq!(memory.sqlite_open_timeout_secs, 0);
-    assert!(memory.qdrant_url_input.is_empty());
-    assert_eq!(memory.qdrant_collection, "vibewindow_memories");
-    assert!(memory.qdrant_api_key_input.is_empty());
     assert!(memory.save_error.is_none());
 }
 }

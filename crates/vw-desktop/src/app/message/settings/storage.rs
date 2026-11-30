@@ -20,10 +20,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     if app.storage_settings.saving {
         return Task::none();
     }
-    if matches!(&message, S::Save) {
-        return super::memory::save_backend(app);
-    }
-    let _ = domain::prepare_save(&mut app.storage_settings, message);
+    domain::update(&mut app.storage_settings, message);
     Task::none()
 }
 #[cfg(test)]

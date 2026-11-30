@@ -42,7 +42,7 @@ pub fn update(app: &mut Fixture, message: SettingsMessage) -> crate::memory_upda
             effect
         }
         SettingsMessage::Storage(message) => {
-            let _ = crate::storage_update::prepare_save(&mut app.storage_settings, message);
+            crate::storage_update::update(&mut app.storage_settings, message);
             crate::memory_update::Effect::None
         }
         SettingsMessage::EmbeddingRoutes(message) => {

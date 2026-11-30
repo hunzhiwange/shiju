@@ -389,8 +389,7 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         Message::View(message::ViewMessage::ClosePopovers),
     );
 
-    // 隐藏的任务表单不占列间距。
-    let task_mode_form: Element<'_, Message> = if task_mode_enabled {
+    let task_mode_form = task_mode_enabled.then(|| {
         task_mode_form(
             app,
             task_mode_enabled,
@@ -399,19 +398,16 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
             task_mode_executor,
             task_mode_reasoning_effort,
         )
-    } else {
-        Space::new().height(0).into()
-    };
+    });
 
     // 提取并渲染输入文本中的文件引用
     let file_mentions = extract_file_mentions(&input_text);
 
-    let file_refs: Element<'_, Message> = render_file_references(
-        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        &file_mentions,
-        app.input_suggestions.file_ref_hovered_index,
-    );
-    let attachment_strip = attachment::attachment_strip(app);
+    let file_refs = (!file_mentions.is_empty()).then(|| {
+        render_file_references(i18n, &file_mentions, app.input_suggestions.file_ref_hovered_index)
+    });
+    let attachment_strip =
+        (!app.session_state.files.is_empty()).then(|| attachment::attachment_strip(app));
 
     // 读取当前会话的TODO项
     let todo_items: &[todo_types::Todo] = if app.todo_state.chat_todo_session_id == app.session_state.active_session_id

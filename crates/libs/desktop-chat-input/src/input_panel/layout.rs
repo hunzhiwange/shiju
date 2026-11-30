@@ -51,9 +51,9 @@ pub fn composer_surface<'a, Message: 'a>(
 }
 
 pub struct Content<'a, Message> {
-    pub attachment_strip: Element<'a, Message>,
-    pub file_refs: Element<'a, Message>,
-    pub task_mode_form: Element<'a, Message>,
+    pub attachment_strip: Option<Element<'a, Message>>,
+    pub file_refs: Option<Element<'a, Message>>,
+    pub task_mode_form: Option<Element<'a, Message>>,
     pub input: Element<'a, Message>,
     pub bottom_bar: Element<'a, Message>,
     pub context_card: Option<Element<'a, Message>>,
@@ -73,21 +73,21 @@ pub fn content<'a, Message: 'a>(parts: Content<'a, Message>) -> Element<'a, Mess
         queue_panel,
     } = parts;
     let file_padding = [0.0, COMPOSER_HORIZONTAL_PADDING];
-    let attachment_strip = container(attachment_strip).padding(file_padding);
-    let file_refs = container(file_refs).padding(file_padding);
+    let attachment_strip = attachment_strip.map(|strip| container(strip).padding(file_padding));
+    let file_refs = file_refs.map(|refs| container(refs).padding(file_padding));
 
-    let body = if let Some(todo_panel) = todo_panel {
-        // 有待办事项时，将 TODO 面板紧贴输入框上方
-        let input_block = column![todo_panel, input, bottom_bar];
-        column![attachment_strip, file_refs, task_mode_form, input_block].spacing(3)
-    } else if let Some(queue_panel) = queue_panel {
-        // 队列布局：队列面板 + 标准内容
-        column![queue_panel, attachment_strip, file_refs, task_mode_form, column![input, bottom_bar]]
-            .spacing(6)
+    let (spacing, queue_panel, input_block) = if let Some(todo_panel) = todo_panel {
+        (3, None, column![todo_panel, input, bottom_bar])
     } else {
-        // 标准布局：文件引用 + 任务模式表单 + 输入框 + 底部栏
-        column![attachment_strip, file_refs, task_mode_form, column![input, bottom_bar]].spacing(6)
+        (6, queue_panel, column![input, bottom_bar])
     };
+    let body = column![]
+        .spacing(spacing)
+        .extend(queue_panel)
+        .extend(attachment_strip.map(Element::from))
+        .extend(file_refs.map(Element::from))
+        .extend(task_mode_form)
+        .push(input_block);
     let body = container(body).padding(Padding::ZERO.top(4));
     if let Some(context_card) = context_card {
         column![context_card, body].into()

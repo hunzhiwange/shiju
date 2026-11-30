@@ -210,6 +210,8 @@ pub struct App {
     pub(crate) security_settings: SecuritySettingsState,
     /// 自主性设置状态
     pub(crate) autonomy_settings: AutonomySettingsState,
+    pub(crate) autonomy_save_in_flight: bool,
+    pub(crate) autonomy_save_pending: bool,
     /// 可观测性设置状态
     pub(crate) observability_settings: ObservabilitySettingsState,
     /// 存储设置状态

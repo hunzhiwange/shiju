@@ -167,10 +167,6 @@ fn apply_agent_config_saved(app: &mut App, tag: &'static str, result: Result<(),
                 save_error,
             )
         }
-        "autonomy" => desktop_settings_security::save_feedback::autonomy_saved(
-            &mut app.autonomy_settings,
-            save_error,
-        ),
         _ => {}
     }
 }
@@ -282,6 +278,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 agents::handle_agents_config_saved(app, result)
             } else if tag == "memory_storage" {
                 memory::backend_saved(app, result)
+            } else if tag == "autonomy" {
+                autonomy::handle_saved(app, result)
             } else {
                 apply_agent_config_saved(app, tag, result);
                 Task::none()

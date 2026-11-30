@@ -29,6 +29,24 @@ SettingsMessage::AutonomyNonCliNaturalLanguageApprovalModeChanged(v) => Local::A
  if autonomy_update::update(&mut app.autonomy_settings, message) { persist(app) } else { Task::none() }
 }
 fn persist(app: &mut App) -> Task<Message> {
- let settings = app.autonomy_settings.clone();
- crate::app::update_autonomy_config_async(move |config| autonomy_update::apply_autonomy_settings_to_config(&settings, config))
+    if app.autonomy_save_in_flight {
+        app.autonomy_save_pending = true;
+        return Task::none();
+    }
+    app.autonomy_save_in_flight = true;
+    let settings = app.autonomy_settings.clone();
+    crate::app::update_autonomy_config_async(move |config| {
+        autonomy_update::apply_autonomy_settings_to_config(&settings, config)
+    })
+}
+
+pub(super) fn handle_saved(app: &mut App, result: Result<(), String>) -> Task<Message> {
+    // 连续勾选时只在前一份配置保存完成后提交最新快照。
+    app.autonomy_save_in_flight = false;
+    if std::mem::take(&mut app.autonomy_save_pending) {
+        return persist(app);
+    }
+    let save_error = result.err().as_ref().map(super::server_config_unreachable_error);
+    desktop_settings_security::save_feedback::autonomy_saved(&mut app.autonomy_settings, save_error);
+    Task::none()
 }

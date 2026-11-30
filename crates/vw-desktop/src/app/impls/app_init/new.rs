@@ -314,6 +314,8 @@ impl App {
 
             // ========== 自主性设置 ==========
             autonomy_settings: super::state::AutonomySettingsState::from_config(&autonomy_cfg),
+            autonomy_save_in_flight: false,
+            autonomy_save_pending: false,
 
             // ========== 可观测性设置 ==========
             observability_settings: settings::build_observability_settings(&full_agent_cfg),

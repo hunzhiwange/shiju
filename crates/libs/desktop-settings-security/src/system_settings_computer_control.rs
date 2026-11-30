@@ -334,6 +334,17 @@ fn native_permissions(i18n: I18n, state: &ComputerControlSettingsState) -> Eleme
         }
     }
 
+    if cfg!(target_os = "macos") && state.target_is_local {
+        permissions = permissions.push(settings_divider()).push(
+            row![
+                text(i18n.__("ACP 脚本授权")).size(14).width(Length::Fill),
+                action(i18n, "打开 ACP 授权引导", Event::OpenAcpPermissionGuide, !state.busy()),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        );
+    }
+
     let mut installation = column![
         text(i18n.__("目标网关")).size(12).style(settings_muted_text_style),
         text(state.target_host.as_str()).size(13).wrapping(Wrapping::WordOrGlyph),

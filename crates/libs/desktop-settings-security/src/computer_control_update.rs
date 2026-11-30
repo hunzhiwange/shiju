@@ -12,6 +12,7 @@ pub enum Event {
     CopyNativeInstallPath,
     CopyNativeInstallCommand,
     OpenNativePermissionGuide { screen_recording: bool },
+    OpenAcpPermissionGuide,
     OpenSystemPermission { screen_recording: bool },
     NativePermissionRequested { identity: ControlIdentity, generation: u64, result: Result<NativePermissionReport, String> },
     NativeServiceLoaded { identity: ControlIdentity, generation: u64, result: Result<NativeServiceReport, String> },
@@ -88,7 +89,7 @@ fn update_inner(state: &mut ComputerControlSettingsState, endpoint: &GatewayEndp
         }
         Event::Manage(_) => Task::none(),
         Event::ManageClose => { state.management = None; Task::none() }
-        Event::OpenNativePermissionGuide { .. } => Task::none(),
+        Event::OpenNativePermissionGuide { .. } | Event::OpenAcpPermissionGuide => Task::none(),
         event @ (Event::CopyNativeInstallPath | Event::CopyNativeInstallCommand) => {
             let Some(install) = state.native_install.as_ref().filter(|_| endpoint.is_loopback()) else {
                 return Task::none();

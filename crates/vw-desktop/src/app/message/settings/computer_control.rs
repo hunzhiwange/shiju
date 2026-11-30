@@ -12,11 +12,16 @@ pub(crate) fn message(event: Event) -> Message { Message::Settings(SettingsMessa
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     let endpoint = crate::app::config::gateway_client_endpoint();
     #[cfg(target_os = "macos")]
-    if let Event::OpenNativePermissionGuide { screen_recording } = &event {
+    if let Some(guide) = match &event {
+        Event::OpenNativePermissionGuide { screen_recording: false } => Some(permission_guide::Guide::Accessibility),
+        Event::OpenNativePermissionGuide { screen_recording: true } => Some(permission_guide::Guide::ScreenRecording),
+        Event::OpenAcpPermissionGuide => Some(permission_guide::Guide::AcpAccessibility),
+        _ => None,
+    } {
         if !endpoint.is_loopback() {
             return app.show_toast(ToastKind::Error, desktop_i18n::I18n::new(app.general_settings.desktop_locale).__("请在运行网关的 Mac 上打开系统设置"));
         }
-        if let Err(error) = permission_guide::show(desktop_i18n::I18n::new(app.general_settings.desktop_locale), *screen_recording) {
+        if let Err(error) = permission_guide::show(desktop_i18n::I18n::new(app.general_settings.desktop_locale), guide) {
             return app.show_toast(ToastKind::Error, desktop_i18n::settings::message(desktop_i18n::I18n::new(app.general_settings.desktop_locale), &error));
         }
         return Task::none();

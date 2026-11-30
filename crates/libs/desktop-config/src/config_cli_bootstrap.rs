@@ -243,6 +243,17 @@ pub fn installed_computer_use_app() -> Result<PathBuf, String> {
 }
 
 #[cfg(target_os = "macos")]
+pub fn installed_gateway_executable() -> Result<PathBuf, String> {
+    let executable = config_runtime_paths::home_config_dir(resolve_home_dir()?)
+        .join("bin")
+        .join(cli_binary_name());
+    if executable.symlink_metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(executable);
+    }
+    Err("找不到本机 ShiJu 网关程序。".into())
+}
+
+#[cfg(target_os = "macos")]
 fn installed_package_helper(launcher: &Path) -> Option<PathBuf> {
     let app = config_runtime_paths::bundled_computer_use_app(launcher)?;
     app.join(config_runtime_paths::BUNDLED_COMPUTER_USE_EXECUTABLE).is_file().then_some(app)

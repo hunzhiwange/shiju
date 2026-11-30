@@ -34,7 +34,7 @@ pub(crate) enum Event {
     },
     RefreshTerminal,
     CatalogLoaded(u64, String, bool, Result<Vec<CliWorkbenchProject>, String>),
-    SearchToggled(Screen),
+    SearchOpened(Screen),
     SearchChanged(Screen, String),
     SearchClosed(Screen),
     SwitcherExpanded(Screen, bool),
@@ -60,7 +60,6 @@ pub(crate) struct Menu {
 pub(crate) struct Search {
     screen: Screen,
     pub(crate) query: String,
-    pub(crate) open: bool,
 }
 
 #[derive(Default)]
@@ -198,9 +197,6 @@ pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::OpenMenu(id, directory, point) => {
-            if let Some(search) = &mut app.workbench_projects.search {
-                search.open = false;
-            }
             app.workbench_projects.menu = Some(Menu {
                 id,
                 directory,
@@ -317,34 +313,23 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Err(_) => {}
             }
         }
-        Event::SearchToggled(screen) if screen == app.navigation_tabs.screen => {
+        Event::SearchOpened(screen) if screen == app.navigation_tabs.screen => {
             app.workbench_projects.menu = None;
-            let search = &mut app.workbench_projects.search;
-            if let Some(search) = search.as_mut().filter(|search| search.screen == screen) {
-                search.open = !search.open;
-            } else {
-                *search = Some(Search { screen, query: String::new(), open: true });
-            }
-            if search.as_ref().is_some_and(|search| search.open) {
-                return iced::widget::operation::focus(SEARCH_INPUT);
-            }
+            app.workbench_projects.search = Some(Search { screen, query: String::new() });
+            return iced::widget::operation::focus(SEARCH_INPUT);
         }
         Event::SearchChanged(screen, query) => {
             if let Some(search) =
                 app.workbench_projects.search.as_mut().filter(|search| search.screen == screen)
             {
                 search.query = query;
-                if search.open && search.query.is_empty() {
+                if search.query.is_empty() {
                     return iced::widget::operation::focus(SEARCH_INPUT);
                 }
             }
         }
-        Event::SearchClosed(screen) => {
-            if let Some(search) =
-                app.workbench_projects.search.as_mut().filter(|search| search.screen == screen)
-            {
-                search.open = false;
-            }
+        Event::SearchClosed(screen) if app.workbench_projects.search(screen).is_some() => {
+            app.workbench_projects.search = None;
         }
         Event::SwitcherExpanded(screen, expanded) if screen == app.navigation_tabs.screen => {
             app.workbench_projects.switcher_screen = expanded.then_some(screen);

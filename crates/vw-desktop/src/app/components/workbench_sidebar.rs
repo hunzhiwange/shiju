@@ -3,14 +3,14 @@ use crate::app::workbench_projects::{Event, SEARCH_INPUT};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
-use desktop_ui_controls::overlays::{BelowOverlay, PointBelowOverlay};
+use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
-    icon_btn, icon_svg, icons::icon_btn_style, settings_divider, settings_muted_text_style,
-    settings_panel_style, settings_text_input,
+    icon_btn, icon_svg, icons::{icon_btn_style, icon_btn_svg_style}, settings_divider,
+    settings_muted_text_style, settings_panel_style, settings_text_input, with_settings_modal_escape,
 };
-use desktop_ui_controls::tooltip::project_tooltip;
+use desktop_ui_controls::tooltip::{project_tooltip, tooltip_dark_style};
 use iced::widget::{Column, button, column, container, row, scrollable, svg, text, tooltip};
 use iced::{Alignment, Border, Element, Length, Theme};
 
@@ -52,37 +52,54 @@ pub(crate) fn project_header<'a>(
     let search = app.workbench_projects.search(screen);
     let label = i18n.__("搜索项目");
     let close = Message::WorkbenchProjects(Event::SearchClosed(screen));
-    let trigger = icon_btn(Icon::Search, label, Some(Message::WorkbenchProjects(Event::SearchToggled(screen))));
-    let trigger = container(trigger).style(move |theme: &Theme| container::Style {
-        background: search.filter(|search| !search.query.is_empty())
-            .map(|_| theme.extended_palette().primary.base.color.scale_alpha(0.12).into()),
-        border: Border::default().rounded(6),
-        ..Default::default()
-    });
-    let search_button: Element<'a, Message> = if let Some(search) = search.filter(|search| search.open) {
-        let input = settings_text_input(label, &search.query)
-            .id(SEARCH_INPUT)
-            .on_input(move |query| Message::WorkbenchProjects(Event::SearchChanged(screen, query)))
-            .on_submit(close.clone());
-        let clear = icon_btn(Icon::X, i18n.__("清空"), Some(Message::WorkbenchProjects(Event::SearchChanged(screen, String::new()))));
-        let mut controls = row![input].spacing(3).align_y(Alignment::Center);
-        if !search.query.is_empty() {
-            controls = controls.push(clear);
-        }
-        BelowOverlay::new(trigger, container(controls).width(248).padding(6).style(settings_panel_style))
-            .show(true).gap(5.0).within_window().align_right(true).dismiss_on_escape().on_close(close)
-            .into()
+    let search_button = if search.is_some() {
+        project_header_button(Icon::X, i18n.__("收起搜索"), Some(close.clone()))
     } else {
-        trigger.into()
+        project_header_button(
+            Icon::Search,
+            label,
+            Some(Message::WorkbenchProjects(Event::SearchOpened(screen))),
+        )
     };
     let actions = row![
         search_button,
-        icon_btn(Icon::ArrowClockwise, i18n.__("刷新"), refresh),
-        icon_btn(Icon::Plus, i18n.__("新增项目"), add),
+        project_header_button(Icon::ArrowClockwise, i18n.__("刷新"), refresh),
+        project_header_button(Icon::Plus, i18n.__("新增项目"), add),
     ]
     .spacing(3)
     .align_y(Alignment::Center);
-    sidebar_header(i18n.__("项目"), actions.into())
+    let header = sidebar_header(i18n.__("项目"), actions.into());
+    let Some(search) = search else { return header };
+    let input = settings_text_input(label, &search.query)
+        .id(SEARCH_INPUT)
+        .width(Length::Fill)
+        .on_input(move |query| Message::WorkbenchProjects(Event::SearchChanged(screen, query)));
+    let mut controls = row![input].spacing(3).align_y(Alignment::Center);
+    if !search.query.is_empty() {
+        controls = controls.push(icon_btn(
+            Icon::Eraser,
+            i18n.__("清空"),
+            Some(Message::WorkbenchProjects(Event::SearchChanged(screen, String::new()))),
+        ));
+    }
+    let search_row = container(controls).padding([2, 7]).width(Length::Fill);
+    column![header, with_settings_modal_escape(search_row.into(), close)].into()
+}
+
+fn project_header_button(
+    icon: Icon,
+    label: &'static str,
+    action: Option<Message>,
+) -> Element<'static, Message> {
+    let control = button(icon_svg(icon, 14.0).style(icon_btn_svg_style))
+        .padding([4, 6])
+        .style(icon_btn_style)
+        .on_press_maybe(action);
+    tooltip(control, text(label).size(12), tooltip::Position::Bottom)
+        .gap(6)
+        .padding(7)
+        .style(tooltip_dark_style)
+        .into()
 }
 
 pub(crate) fn project_query(app: &App) -> String {

@@ -102,7 +102,7 @@ fn preserves_projection(message: &Message) -> bool {
         Message::PreviewLspTick => true,
         #[cfg(not(target_arch = "wasm32"))]
         Message::WorkbenchProjects(
-            crate::app::workbench_projects::Event::SearchToggled(_)
+            crate::app::workbench_projects::Event::SearchOpened(_)
             | crate::app::workbench_projects::Event::SearchChanged(..)
             | crate::app::workbench_projects::Event::SearchClosed(_),
         ) => true,

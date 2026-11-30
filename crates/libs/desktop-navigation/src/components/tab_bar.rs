@@ -88,9 +88,10 @@ fn add_button_style(
     }
 }
 
-fn tab_bar_style(theme: &Theme, hide_border_for_project: bool) -> iced::widget::container::Style {
+fn tab_bar_style(theme: &Theme, screen: Screen) -> iced::widget::container::Style {
     let palette = theme.extended_palette();
     let base = palette.background.base.color;
+    let hide_border = screen == Screen::Project || screen.shows_workspace_session_sidebar();
     let border_color = if is_dark_theme(theme) {
         palette.background.strong.color
     } else {
@@ -100,7 +101,7 @@ fn tab_bar_style(theme: &Theme, hide_border_for_project: bool) -> iced::widget::
     iced::widget::container::Style {
         background: Some(base.into()),
         border: iced::Border {
-            width: if hide_border_for_project { 0.0 } else { 1.0 },
+            width: if hide_border { 0.0 } else { 1.0 },
             color: border_color,
             ..Default::default()
         },
@@ -177,7 +178,7 @@ fn tab_label_style(theme: &Theme, active: bool, hovered: bool) -> iced::widget::
 ///
 /// - 过滤掉以 `"find:"` 开头的标签（这些是搜索功能的内部标签，不显示在标签栏中）
 /// - 如果不存在 `"apps"` 标签，则在标签栏末尾显示一个"+"按钮
-/// - 在项目屏幕下隐藏标签栏底部边框，以实现与内容区域的无缝衔接
+/// - 在项目页和带会话侧栏的页面隐藏标签栏边框，避免与下方的面板描边重叠
 ///
 /// # 示例
 ///
@@ -186,12 +187,12 @@ fn tab_label_style(theme: &Theme, active: bool, hovered: bool) -> iced::widget::
 /// // 将 tab_bar 添加到布局中
 /// ```
 pub fn view(app: &State<'_>) -> Element<'static, Message> {
-    let hide_border_for_project = matches!(app.screen, Screen::Project);
+    let screen = app.screen;
     let bar = container(Element::new(strip::TabStrip::new(app)))
         .width(Length::Fill)
         .height(Length::Fixed(TAB_BAR_HEIGHT))
         .padding(iced::Padding { top: 4.0, right: 4.0, bottom: 0.0, left: 4.0 })
-        .style(move |theme: &Theme| tab_bar_style(theme, hide_border_for_project));
+        .style(move |theme: &Theme| tab_bar_style(theme, screen));
     if let Some((id, position)) = app.context_menu
         && is_closable_main_tab(id)
         && app.open_tabs.iter().any(|tab| tab.id == *id)

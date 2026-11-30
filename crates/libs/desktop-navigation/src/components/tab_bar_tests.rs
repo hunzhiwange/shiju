@@ -390,9 +390,9 @@ fn add_button_style_only_highlights_hovered_status() {
 }
 
 #[test]
-fn tab_bar_style_switches_theme_border_and_project_visibility() {
-    let dark = tab_bar_style(&Theme::Dark, false);
-    let light_project = tab_bar_style(&Theme::Light, true);
+fn tab_bar_style_uses_theme_border_on_pages_without_workspace_panels() {
+    let dark = tab_bar_style(&Theme::Dark, Screen::Home);
+    let light = tab_bar_style(&Theme::Light, Screen::Home);
 
     assert_eq!(
         background_color(dark.background),
@@ -400,8 +400,19 @@ fn tab_bar_style_switches_theme_border_and_project_visibility() {
     );
     assert_eq!(dark.border.width, 1.0);
     assert_eq!(dark.border.color, Theme::Dark.extended_palette().background.strong.color);
-    assert_eq!(light_project.border.width, 0.0);
-    assert_eq!(light_project.border.color, Theme::Light.extended_palette().background.weak.color);
+    assert_eq!(light.border.width, 1.0);
+    assert_eq!(light.border.color, Theme::Light.extended_palette().background.weak.color);
+
+    for theme in [Theme::Light, Theme::Dark] {
+        for screen in [
+            Screen::Project,
+            Screen::Projects,
+            #[cfg(not(target_arch = "wasm32"))]
+            Screen::ShijuApps,
+        ] {
+            assert_eq!(tab_bar_style(&theme, screen).border.width, 0.0, "{screen:?}");
+        }
+    }
 }
 
 #[test]

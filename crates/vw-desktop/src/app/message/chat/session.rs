@@ -1627,6 +1627,10 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
             project_path,
             app.chat_view.chat.len(),
         );
+        // 切换到新会话前清空原草稿，避免导航回空白会话时恢复已经发送的输入。
+        app.current_session_runtime_mut().input_editor = Default::default();
+        app.session_state.input_editor = Default::default();
+        app.session_state.input_text.clear();
         app.session_state.session_runtime_states.insert(id.clone(), runtime);
         if employee_chat {
             app.current_session_runtime_mut().clear_employee_chat();
@@ -1674,12 +1678,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         );
     }
     if !keep {
-        let is_empty_session = app.session_state.active_session_id.is_none();
-        let runtime = app.current_session_runtime_mut();
-        runtime.input_editor = iced::widget::text_editor::Content::new();
-        if is_empty_session {
-            app.session_state.input_editor = runtime.input_editor.clone();
-        }
+        app.current_session_runtime_mut().input_editor = Default::default();
     }
 
     if let Some(session_id) = app.session_state.active_session_id.clone() {

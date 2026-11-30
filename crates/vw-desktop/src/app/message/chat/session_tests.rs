@@ -1543,6 +1543,28 @@ fn desktop_first_response_keeps_unanswered_session_out_of_history() {
 }
 
 #[test]
+fn first_send_does_not_restore_submitted_input_after_project_reload() {
+    let (mut app, _) = crate::app::App::new();
+    app.workspace_state.project_id = Some("project-1".into());
+    app.navigation_tabs.project_path = Some("/repo".into());
+    app.agents_settings.config_ready = false;
+    super::super::input::fill_new_chat_draft(&mut app, "首轮问题".into());
+
+    super::update(&mut app, super::ChatMessage::SendPressed);
+
+    assert!(app.session_state.active_session_id.is_some());
+    assert_eq!(app.chat_view.chat[0].content, "首轮问题");
+    assert!(app.current_session_runtime().input_editor.text().is_empty());
+
+    app.reload_sessions_for_project(Some("/repo".into()));
+
+    assert!(app.session_state.active_session_id.is_none());
+    assert!(app.current_session_runtime().input_editor.text().is_empty());
+    assert!(app.session_state.input_editor.text().is_empty());
+    assert!(app.session_state.input_text.is_empty());
+}
+
+#[test]
 fn desktop_first_response_failure_and_cancel_retry_on_the_same_id_until_success() {
     use crate::app::state::ChatSendBehavior::Queue;
 

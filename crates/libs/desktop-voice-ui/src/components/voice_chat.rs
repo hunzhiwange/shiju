@@ -181,6 +181,7 @@ pub fn local_inline<'a>(
         match chat.stage {
             Stage::Ready => "点击开始录音",
             Stage::Preparing => "正在准备，可取消",
+            Stage::Listening => "正在聆听",
             Stage::Recording => "点击停止并发送",
             Stage::Recognizing => "正在本机识别",
             Stage::WaitingModel => "正在等待回复",
@@ -193,7 +194,7 @@ pub fn local_inline<'a>(
         Stage::Preparing => Some(Event::ChatInterrupt),
         _ => None,
     };
-    let mut orb = super::voice_moon::view(chat.muted);
+    let mut orb = super::voice_moon::view(chat.stage, chat.muted);
     if chat.stage == Stage::Recording {
         orb = stack![
             orb,
@@ -224,7 +225,12 @@ pub fn local_inline<'a>(
             Event::ChatInterrupt,
         ),
         voice_action("voice-chat-end", CLOSE_ICON, i18n.__("结束语音聊天"), Event::ChatEnd),
-        screen_ui::settings_control(i18n, map, screen, chat.stage == Stage::Ready),
+        screen_ui::settings_control(
+            i18n,
+            map,
+            screen,
+            matches!(chat.stage, Stage::Ready | Stage::Listening),
+        ),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -268,6 +274,7 @@ pub enum ScreenEvent {
 pub enum Stage {
     Ready,
     Preparing,
+    Listening,
     Recording,
     Recognizing,
     WaitingModel,

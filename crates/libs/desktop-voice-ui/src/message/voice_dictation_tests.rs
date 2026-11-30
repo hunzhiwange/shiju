@@ -23,39 +23,12 @@ async fn voice_task_07_local_route_does_not_require_gateway_or_cloud_provider() 
     );
 }
 
-fn capability(permission: PermissionStatus) -> Capabilities {
-    Capabilities {
-        language: "zh-CN".into(),
-        supports_on_device: true,
-        available: true,
-        permission,
-        voices: vec![],
-    }
-}
 #[test]
-fn voice_task_07_local_permission_gate_never_opens_capture_without_speech() {
-    let opened = std::cell::Cell::new(false);
-    for status in
-        [PermissionStatus::NotDetermined, PermissionStatus::Denied, PermissionStatus::Restricted]
-    {
-        assert!(
-            gated_capture(&capability(status), || {
-                opened.set(true);
-                Ok(())
-            })
-            .is_err()
-        );
-        assert!(!opened.get());
-    }
-    gated_capture(&capability(PermissionStatus::Granted), || {
-        opened.set(true);
-        Ok(())
-    })
-    .unwrap();
-    assert!(opened.get());
-    let mut offline = capability(PermissionStatus::Granted);
-    offline.supports_on_device = false;
-    assert!(gated_capture(&offline, || Ok(())).is_err());
+fn voice_task_07_local_feedback_distinguishes_speech_failures() {
+    assert!(local_error(LocalSpeechError::Interrupted).contains("暂时不可用"));
+    assert!(local_error(LocalSpeechError::OfflineUnavailable).contains("语言资源"));
+    assert!(local_error(LocalSpeechError::DictationDisabled).contains("听写已关闭"));
+    assert!(local_error(LocalSpeechError::EmptyResult).contains("没有识别到文字"));
 }
 #[tokio::test]
 async fn voice_task_07_local_native_cancel_discards_late_success() {

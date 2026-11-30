@@ -9,6 +9,7 @@
 | 接口 | 消费方式 |
 | --- | --- |
 | `capabilities(language: Option<&str>) -> Result<Capabilities>` | 只读查询解析后的语言、本机支持、服务可用性、Speech 授权和本机音色；不申请权限、不安装资源 |
+| `wait_for_recognition(language: Option<&str>, cancel: &Cancellation) -> Result<()>` | 录音前检查本机支持及授权，短暂等待识别服务就绪，无需枚举朗读音色 |
 | `voices() -> Result<Vec<SystemVoice>>` | 独立于识别语言/权限列出已安装 Apple 系统音色；ID、语言、名称可用于本机设置和试听 |
 | `transcribe_pcm(pcm: &[i16], language: Option<&str>, cancel: &Cancellation) -> Result<Transcript>` | 直接消费现有 `capture::Recording.pcm`：24kHz、单声道、PCM16，最多60秒；仅最终文本，错误没有文本载荷 |
 | `synthesize(text: &str, voice_id: Option<&str>, cancel: &Cancellation) -> Result<SpeechAudio>` | 最多2000字符，输出最多120秒的24kHz单声道PCM16，不自动播放，不使用第三方语音提供商或未安装音色 |
@@ -35,6 +36,10 @@ VoicePermissions::new(SystemPermissions)
 `bundle_macos.sh` 在签名前写入 `NSSpeechRecognitionUsageDescription`。开发用无此用途说明的非打包进程申请权限会明确报错；查询与转写前置检查不会申请权限，也不会重置 TCC。原任务3的用户授权/拒绝/撤销实测缺口继续保留。
 
 识别创建 `SFSpeechURLRecognitionRequest`，只有当前识别器 `supportsOnDeviceRecognition=true` 才启动，并始终设置/回读 `requiresOnDeviceRecognition=true`；关闭 partial results。无本机支持、未授权、资源不可用、超时均报错，绝不调用联网识别或下载/安装 API。输入只临时写入0600的 WAV 文件，任务取消/结束后清理；不保存历史，不将音频、输入文字、转写或系统 NSError 描述写入日志。Debug 只展示语言和计数。
+
+录音前和转写启动前会短暂等待本机识别服务就绪。系统报告识别服务连接中断或任务仍在退出时，同一段录音最多重试一次，沿用原有超时及取消边界。资源缺失、听写关闭和未听清会分别反馈。[Apple 识别任务错误](https://developer.apple.com/documentation/speech/sfspeechrecognitiontask/error)
+
+本机请求使用听写任务提示。识别器实际使用中文时，如果首选结果只有拉丁字母转写，优先使用系统为同一句话返回的最高排名汉字候选。[Apple 识别候选](https://developer.apple.com/documentation/speech/sfspeechrecognitionresult/transcriptions)
 
 [Apple 的本机模式契约](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)说明：只有识别器支持本机识别时该标志才生效。[Speech 用途说明](https://developer.apple.com/documentation/bundleresources/information-property-list/nsspeechrecognitionusagedescription)即使强制本机模式也必须存在。[AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer)负责本机合成与停止。
 

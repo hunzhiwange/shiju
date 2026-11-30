@@ -17,8 +17,10 @@ pub(super) fn app() -> App {
             engine: crate::app::voice::preferences::VoiceEngine::Local,
             ..Default::default()
         },
+        false,
     );
-    assert!(app.voice.local_conversation.is_some());
+    // Tests explicitly feed media events and do not poll hardware-start tasks.
+    app.voice.local_conversation.as_mut().unwrap().cancel_media();
     app
 }
 fn recognized(app: &mut App, input: &str) {
@@ -45,6 +47,7 @@ fn local_voice_first_turn_creates_session_from_blank_task() {
             engine: crate::app::voice::preferences::VoiceEngine::Local,
             ..Default::default()
         },
+        false,
     );
     assert!(app.voice.local_conversation.is_some());
     assert!(app.session_state.active_session_id.is_none());
@@ -64,6 +67,27 @@ fn local_voice_first_turn_creates_session_from_blank_task() {
     assert_eq!(voice.stage, Stage::WaitingModel);
     assert_eq!(request.query, "空白任务的首条语音");
     assert!(runtime.input_editor.text().is_empty());
+}
+
+#[test]
+fn local_voice_chat_opens_mic_and_resumes_after_reply_unless_muted() {
+    let mut app = app();
+    super::super::end_conversation(&mut app);
+    let _ = start(&mut app, Preferences::default(), false);
+    let state = app.voice.local_conversation.as_mut().unwrap();
+    assert_eq!(state.stage, Stage::Preparing);
+    state.stage = Stage::Speaking;
+    let (call, round) = (state.call, state.round);
+    let _ = update(&mut app, Event::Spoken(call, round, Ok(())));
+    let state = app.voice.local_conversation.as_mut().unwrap();
+    assert_eq!(state.stage, Stage::Preparing);
+    state.stage = Stage::Speaking;
+    let (call, round) = (state.call, state.round);
+    let _ = mute(&mut app);
+    let _ = update(&mut app, Event::Spoken(call, round, Ok(())));
+    let state = app.voice.local_conversation.as_ref().unwrap();
+    assert!(state.muted);
+    assert_eq!(state.stage, Stage::Ready);
 }
 
 #[test]

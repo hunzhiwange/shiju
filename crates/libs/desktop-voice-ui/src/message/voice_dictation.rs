@@ -1,8 +1,8 @@
 //! Completed dictation routing. Local never constructs a gateway client.
-use audio_capture::Capture;
+use audio_capture::{Capture, LiveCapture};
 pub type Device = Arc<Mutex<Option<Capture>>>;
 use desktop_voice::{
-    local::{self, Cancellation, Capabilities, LocalSpeechError},
+    local::{self, Cancellation, LocalSpeechError},
     permissions::{Permission, PermissionStatus, SystemPermissions, VoicePermissions},
     preferences::{Preferences, VoiceEngine},
 };
@@ -72,6 +72,8 @@ pub fn local_error(error: LocalSpeechError) -> String {
             "语音识别尚未授权。请在系统弹窗或系统设置→隐私与安全性→语音识别中允许 ShiJu，返回后重试。".into(),
         LocalSpeechError::OfflineUnavailable | LocalSpeechError::UnsupportedLanguage =>
             "该语言没有可用的本机识别资源。请在 macOS 键盘→听写中检查语言资源，或选择支持的本机语言；不会自动上传云端。".into(),
+        LocalSpeechError::DictationDisabled =>
+            "macOS 听写已关闭，请在系统设置的键盘页面启用听写。".into(),
         LocalSpeechError::AppMetadata =>
             "请使用包含语音识别用途说明的新版 ShiJu.app，重新打开应用后授权。".into(),
         LocalSpeechError::UnsupportedPlatform => "本机语音识别目前仅支持 macOS，请显式选择可用的语音引擎。".into(),
@@ -81,48 +83,23 @@ pub fn local_error(error: LocalSpeechError) -> String {
         LocalSpeechError::Timeout => "本机识别超时，任务已停止，请缩短录音后重试。".into(),
         LocalSpeechError::EmptyResult => "没有识别到文字，请重新录音。".into(),
         LocalSpeechError::Storage => "无法创建私有临时音频，请检查磁盘空间及临时目录权限。".into(),
-        _ => "本机语音服务不可用，请检查系统听写语言资源后重试；不会自动使用云端。".into(),
+        LocalSpeechError::Unavailable | LocalSpeechError::Interrupted =>
+            "macOS 本机语音服务暂时不可用，请稍后重试。".into(),
+        _ => "本机语音识别失败，请重试。".into(),
     }
 }
-fn gated_capture<T>(
-    capabilities: &Capabilities,
-    open: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
-    if !capabilities.supports_on_device {
-        return Err(local_error(LocalSpeechError::OfflineUnavailable));
+fn authorize_speech(language: Option<&str>, cancel: &Cancellation) -> Result<(), String> {
+    match local::wait_for_recognition(language, cancel) {
+        Err(LocalSpeechError::Permission(_)) => {
+            VoicePermissions::new(SystemPermissions)
+                .wait_from_user_action(Permission::SpeechRecognition, Duration::from_secs(60), || {
+                    cancel.is_cancelled()
+                })
+                .map_err(|error| format!("语音识别授权失败：{error}"))?;
+            local::wait_for_recognition(language, cancel).map_err(local_error)
+        }
+        result => result.map_err(local_error),
     }
-    if capabilities.permission != PermissionStatus::Granted {
-        return Err(local_error(LocalSpeechError::Permission(capabilities.permission)));
-    }
-    if !capabilities.available {
-        return Err(local_error(LocalSpeechError::Unavailable));
-    }
-    open()
-}
-fn authorize_speech(language: Option<&str>, cancel: &Cancellation) -> Result<Capabilities, String> {
-    if cancel.is_cancelled() {
-        return Err(local_error(LocalSpeechError::Cancelled));
-    }
-    let mut capabilities = local::capabilities(language).map_err(local_error)?;
-    if cancel.is_cancelled() {
-        return Err(local_error(LocalSpeechError::Cancelled));
-    }
-    if !capabilities.supports_on_device {
-        return Err(local_error(LocalSpeechError::OfflineUnavailable));
-    }
-    if capabilities.permission != PermissionStatus::Granted {
-        VoicePermissions::new(SystemPermissions)
-            .wait_from_user_action(Permission::SpeechRecognition, Duration::from_secs(60), || {
-                cancel.is_cancelled()
-            })
-            .map_err(|error| format!("语音识别授权失败：{error}"))?;
-        capabilities = local::capabilities(language).map_err(local_error)?;
-    }
-    gated_capture(&capabilities, || Ok(()))?;
-    if cancel.is_cancelled() {
-        return Err(local_error(LocalSpeechError::Cancelled));
-    }
-    Ok(capabilities)
 }
 pub async fn prepare(
     preferences: Preferences,
@@ -142,69 +119,97 @@ pub async fn prepare(
         Route::Local { language } => Some(language.clone()),
         Route::Cloud { .. } => None,
     };
-    let device = tokio::task::spawn_blocking(move || {
-        if native_cancel.is_cancelled()
-            || *cancellation.borrow()
-            || cancellation.has_changed().is_err()
-        {
+    let device = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let cancelled = || {
+            native_cancel.is_cancelled()
+                || *cancellation.borrow()
+                || cancellation.has_changed().is_err()
+        };
+        authorize_capture(
+            language.as_ref().map(|locale| locale.as_deref()),
+            &native_cancel,
+            cancelled,
+            true,
+        )?;
+        let capture = Capture::start_with_limit(preferences.microphone, limit)
+            .map_err(|_| "无法开始录音，请检查麦克风、设备选择及系统权限。".to_owned())?;
+        if cancelled() {
+            drop(capture);
             return Err("听写已取消。".into());
         }
-        let permission = VoicePermissions::new(SystemPermissions);
-        let capabilities = language
-            .as_ref()
-            .map(|locale| authorize_speech(locale.as_deref(), &native_cancel))
-            .transpose()?;
-        let open = || {
-            if native_cancel.is_cancelled()
-                || *cancellation.borrow()
-                || cancellation.has_changed().is_err()
-            {
-                return Err("听写已取消。".into());
-            }
-            permission
-                .wait_from_user_action(Permission::Microphone, Duration::from_secs(60), || {
-                    native_cancel.is_cancelled()
-                        || *cancellation.borrow()
-                        || cancellation.has_changed().is_err()
-                })
-                .map_err(|error| format!("麦克风授权失败：{error}"))?;
-            if permission.refresh(Permission::Microphone) != PermissionStatus::Granted {
-                return Err("麦克风尚未授权，请允许 ShiJu 访问后重新点击听写。".into());
-            }
-            if language.is_some()
-                && permission.refresh(Permission::SpeechRecognition) != PermissionStatus::Granted
-            {
-                return Err(local_error(LocalSpeechError::Permission(
-                    permission.refresh(Permission::SpeechRecognition),
-                )));
-            }
-            if native_cancel.is_cancelled()
-                || *cancellation.borrow()
-                || cancellation.has_changed().is_err()
-            {
-                return Err("听写已取消。".into());
-            }
-            let capture = Capture::start_with_limit(preferences.microphone, limit)
-                .map_err(|_| "无法开始录音，请检查麦克风、设备选择及系统权限。".to_owned())?;
-            if native_cancel.is_cancelled()
-                || *cancellation.borrow()
-                || cancellation.has_changed().is_err()
-            {
-                drop(capture);
-                return Err("听写已取消。".into());
-            }
-            Ok(Arc::new(Mutex::new(Some(capture))))
-        };
-        match capabilities {
-            Some(ref c) => gated_capture(c, open),
-            None => open(),
-        }
+        Ok(Arc::new(Mutex::new(Some(capture))))
     })
     .await
     .map_err(|_| "无法开始录音。")??;
     prepare_guard.disarm();
     Ok(Prepared { device, route })
 }
+fn authorize_capture(
+    language: Option<Option<&str>>,
+    token: &Cancellation,
+    cancelled: impl Fn() -> bool,
+    interactive: bool,
+) -> Result<(), String> {
+    if cancelled() {
+        return Err("听写已取消。".into());
+    }
+    let permission = VoicePermissions::new(SystemPermissions);
+    if let Some(locale) = language {
+        if interactive {
+            authorize_speech(locale, token)?;
+        } else {
+            local::wait_for_recognition(locale, token).map_err(local_error)?;
+        }
+    }
+    if cancelled() {
+        return Err("听写已取消。".into());
+    }
+    if interactive {
+        permission
+            .wait_from_user_action(Permission::Microphone, Duration::from_secs(60), &cancelled)
+            .map_err(|error| format!("麦克风授权失败：{error}"))?;
+    }
+    if permission.refresh(Permission::Microphone) != PermissionStatus::Granted {
+        return Err("麦克风尚未授权，请允许 ShiJu 访问后重新点击听写。".into());
+    }
+    if language.is_some() {
+        let status = permission.refresh(Permission::SpeechRecognition);
+        if status != PermissionStatus::Granted {
+            return Err(local_error(LocalSpeechError::Permission(status)));
+        }
+    }
+    if cancelled() {
+        return Err("听写已取消。".into());
+    }
+    Ok(())
+}
+
+pub(super) async fn listen_locally(
+    preferences: Preferences,
+    cancel: Cancellation,
+    interactive: bool,
+) -> Result<Arc<Mutex<Option<LiveCapture>>>, String> {
+    let mut guard = CancelOnDrop::new(cancel.clone());
+    let capture = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        authorize_capture(
+            Some(preferences.local_language.as_deref()),
+            &cancel,
+            || cancel.is_cancelled(),
+            interactive,
+        )?;
+        let capture = LiveCapture::start_device(preferences.microphone)
+            .map_err(|_| "无法开始录音，请检查麦克风、设备选择及系统权限。".to_owned())?;
+        if cancel.is_cancelled() {
+            return Err("听写已取消。".into());
+        }
+        Ok(Arc::new(Mutex::new(Some(capture))))
+    })
+    .await
+    .map_err(|_| "无法开始录音。")??;
+    guard.disarm();
+    Ok(capture)
+}
+
 struct CancelOnDrop {
     token: Cancellation,
     armed: bool,
@@ -253,7 +258,7 @@ where
     guard.disarm();
     transcript.map(|t| t.text).map_err(local_error)
 }
-async fn recognize_local(
+pub(super) async fn recognize_local(
     pcm: Vec<i16>,
     language: Option<String>,
     cancel: Cancellation,

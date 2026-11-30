@@ -47,7 +47,7 @@ pub(super) fn start(app: &mut App, preferences: Preferences, start_muted: bool) 
     let mut chat = desktop_voice_ui::message::voice_local_chat::new(session, preferences);
     chat.muted = start_muted;
     app.voice.local_conversation = Some(chat);
-    Task::none()
+    if start_muted { Task::none() } else { update(app, Event::Begin) }
 }
 /// Capture the old authenticated endpoint before scope invalidation clears it.
 pub(super) fn end(app: &mut App) {
@@ -97,11 +97,14 @@ pub(super) fn tick(app: &mut App) -> Task<Message> {
     };
     let request_active = chat.request.is_some_and(|id| app.find_session_by_request_id(id).is_some());
     desktop_voice_ui::message::voice_local_chat::observe(app.voice.local_conversation.as_mut().unwrap(), request_active);
-    Task::none()
+    update(app, Event::Poll)
 }
 pub(super) fn mute(app: &mut App) -> Task<Message> {
-    if let Some(chat) = app.voice.local_conversation.as_mut() { desktop_voice_ui::message::voice_local_chat::mute(chat); }
-    Task::none()
+    let Some(chat) = app.voice.local_conversation.as_mut() else {
+        return Task::none();
+    };
+    desktop_voice_ui::message::voice_local_chat::mute(chat);
+    if chat.muted { Task::none() } else { update(app, Event::Begin) }
 }
 pub(super) fn interrupt(app: &mut App) -> Task<Message> {
     app.voice.screen.cancel();
@@ -145,13 +148,22 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             Err(error) => outcome(app, error),
         };
     }
-    if matches!(event, Event::Begin) {
+    if matches!(event, Event::Begin | Event::Resume) {
         if chat.stage != Stage::Ready || chat.muted || app.voice.local_stop.is_some() { return Task::none(); }
-        if let Err(error) = ready_to_send(app) { return super::feedback(app, crate::app::state::ToastKind::Error, error); }
-        app.voice.screen.cancel();
+        let interactive = matches!(event, Event::Begin);
+        if let Err(error) = ready_to_send(app) {
+            return if interactive {
+                super::feedback(app, crate::app::state::ToastKind::Error, error)
+            } else {
+                Task::none()
+            };
+        }
+        if interactive {
+            app.voice.screen.cancel();
+        }
     }
     let (task, effect) = desktop_voice_ui::message::voice_local_chat::update_media(
-        app.voice.local_conversation.as_mut().unwrap(), crate::app::gateway_client_endpoint(), event,
+        app.voice.local_conversation.as_mut().unwrap(), event,
     );
     let task = task.map(message);
     match effect {
@@ -160,6 +172,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([task, send])
         }
         Some(desktop_voice_ui::message::voice_local_chat::Effect::Error(error)) => Task::batch([task, super::feedback(app, crate::app::state::ToastKind::Error, error)]),
+        Some(desktop_voice_ui::message::voice_local_chat::Effect::Resume) => {
+            Task::batch([task, update(app, Event::Resume)])
+        }
         None => task,
     }
 }

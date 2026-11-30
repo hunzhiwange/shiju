@@ -16,6 +16,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+const RECOGNIZER_READY_TIMEOUT: Duration = Duration::from_millis(750);
+const RECOGNIZER_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const RECOGNITION_RETRY_DELAY: Duration = Duration::from_millis(250);
+const RECOGNITION_TIMEOUT: Duration = Duration::from_secs(75);
+const SPEECH_TASK_DICTATION: isize = 1; // SFSpeechRecognitionTaskHintDictation
+const MAX_TRANSCRIPT_UTF16_UNITS: usize = 16_000;
+const MAX_TRANSCRIPTION_ALTERNATIVES: usize = 8;
+
 #[link(name = "AVFAudio", kind = "framework")]
 unsafe extern "C" {}
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -111,6 +119,33 @@ pub(super) fn capabilities(locale: Option<&str>) -> Result<Capabilities> {
     })
 }
 
+pub(super) fn wait_for_recognition(locale: Option<&str>, cancel: &Cancellation) -> Result<()> {
+    autoreleasepool(|_| {
+        let deadline = Instant::now() + RECOGNIZER_READY_TIMEOUT;
+        ready_recognizer(locale, cancel, deadline).map(|_| ())
+    })
+}
+
+fn ready_recognizer(
+    locale: Option<&str>,
+    cancel: &Cancellation,
+    deadline: Instant,
+) -> Result<(Retained<AnyObject>, String)> {
+    cancel.check()?;
+    let recognizer = recognizer(locale)?;
+    let ready_until = deadline.min(Instant::now() + RECOGNIZER_READY_TIMEOUT);
+    loop {
+        cancel.check()?;
+        let state = autoreleasepool(|_| recognition_state(&recognizer));
+        match recognition_gate(&state) {
+            Err(LocalSpeechError::Unavailable) if Instant::now() < ready_until => {
+                pause_until((Instant::now() + RECOGNIZER_POLL_INTERVAL).min(ready_until), cancel)?;
+            }
+            result => return result.map(|_| (recognizer, state.language)),
+        }
+    }
+}
+
 enum JobKind {
     Recognition,
     Synthesis,
@@ -137,8 +172,24 @@ impl Drop for NativeJob {
         }
     }
 }
-fn wait<T>(receiver: mpsc::Receiver<Result<T>>, cancel: &Cancellation, seconds: u64) -> Result<T> {
-    let deadline = Instant::now() + Duration::from_secs(seconds);
+fn pump_run_loop() {
+    // Framework callbacks may need a run loop. Each worker pumps at most
+    // 20 ms between cancellation checks, never the Iced UI thread.
+    unsafe {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
+    }
+    std::thread::sleep(Duration::from_millis(5));
+}
+
+fn pause_until(deadline: Instant, cancel: &Cancellation) -> Result<()> {
+    while Instant::now() < deadline {
+        cancel.check()?;
+        pump_run_loop();
+    }
+    cancel.check()
+}
+
+fn wait<T>(receiver: mpsc::Receiver<Result<T>>, cancel: &Cancellation, deadline: Instant) -> Result<T> {
     loop {
         cancel.check()?;
         match receiver.try_recv() {
@@ -149,12 +200,7 @@ fn wait<T>(receiver: mpsc::Receiver<Result<T>>, cancel: &Cancellation, seconds: 
         if Instant::now() >= deadline {
             return Err(LocalSpeechError::Timeout);
         }
-        // Framework callbacks may need a run loop. Each worker pumps at most
-        // 20 ms between cancellation checks, never the Iced UI thread.
-        unsafe {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
-        }
-        std::thread::sleep(Duration::from_millis(5));
+        pump_run_loop();
     }
 }
 fn wav_file(pcm: &[i16]) -> Result<tempfile::NamedTempFile> {
@@ -188,6 +234,7 @@ fn request_for_path(path: &str) -> Result<Retained<AnyObject>> {
         let request: Retained<AnyObject> = msg_send![allocated, initWithURL: &*url];
         let _: () = msg_send![&*request, setRequiresOnDeviceRecognition: Bool::YES];
         let _: () = msg_send![&*request, setShouldReportPartialResults: Bool::NO];
+        let _: () = msg_send![&*request, setTaskHint: SPEECH_TASK_DICTATION];
         let offline: Bool = msg_send![&*request, requiresOnDeviceRecognition];
         if !offline.as_bool() {
             return Err(LocalSpeechError::OfflineUnavailable);
@@ -195,27 +242,80 @@ fn request_for_path(path: &str) -> Result<Retained<AnyObject>> {
         Ok(request)
     }
 }
+
+fn transcription_text(transcription: &AnyObject) -> Result<String> {
+    // SAFETY: The caller borrows an SFTranscription from a live recognition result.
+    unsafe {
+        let text: *mut NSString = msg_send![transcription, formattedString];
+        let text = text.as_ref().ok_or(LocalSpeechError::EmptyResult)?;
+        if text.len_utf16() > MAX_TRANSCRIPT_UTF16_UNITS {
+            return Err(LocalSpeechError::Limit);
+        }
+        let text = text.to_string();
+        if text.trim().is_empty() {
+            return Err(LocalSpeechError::EmptyResult);
+        }
+        Ok(text)
+    }
+}
+
+fn final_transcription(result: &AnyObject, locale: &str) -> Result<String> {
+    // SAFETY: The result and its borrowed transcriptions live through the callback.
+    unsafe {
+        let best: *mut AnyObject = msg_send![result, bestTranscription];
+        let best = transcription_text(best.as_ref().ok_or(LocalSpeechError::EmptyResult)?)?;
+        Ok(prefer_han_transcription(locale, best, || {
+            let alternatives: *mut AnyObject = msg_send![result, transcriptions];
+            let count: usize = msg_send![alternatives, count];
+            // The SDK returns ranked hypotheses for the same utterance.
+            (0..count.min(MAX_TRANSCRIPTION_ALTERNATIVES)).filter_map(move |index| {
+                let alternative: *mut AnyObject = msg_send![alternatives, objectAtIndex: index];
+                transcription_text(alternative.as_ref()?).ok()
+            })
+        }))
+    }
+}
+
 pub(super) fn transcribe(
     pcm: &[i16],
     locale: Option<&str>,
     cancel: &Cancellation,
 ) -> Result<Transcript> {
+    let deadline = Instant::now() + RECOGNITION_TIMEOUT;
+    let result = transcribe_once(pcm, locale, cancel, deadline);
+    // The failed task has been cancelled and released before retrying the same audio.
+    let retry_at = Instant::now() + RECOGNITION_RETRY_DELAY;
+    if matches!(&result, Err(LocalSpeechError::Interrupted)) && retry_at < deadline {
+        pause_until(retry_at, cancel)?;
+        return transcribe_once(pcm, locale, cancel, deadline);
+    }
+    cancel.complete(result)
+}
+
+fn transcribe_once(
+    pcm: &[i16],
+    locale: Option<&str>,
+    cancel: &Cancellation,
+    deadline: Instant,
+) -> Result<Transcript> {
     autoreleasepool(|_| {
-        let recognizer = recognizer(locale)?;
-        let state = recognition_state(&recognizer);
-        recognition_gate(&state)?;
+        let (recognizer, language) = ready_recognizer(locale, cancel, deadline)?;
         if !voice_permissions::permissions_macos::has_usage_description(
             "NSSpeechRecognitionUsageDescription",
         ) {
             return Err(LocalSpeechError::AppMetadata);
         }
         cancel.check()?;
+        if Instant::now() >= deadline {
+            return Err(LocalSpeechError::Timeout);
+        }
         let file = wav_file(pcm)?; // private 0600 temp file, deleted on every exit
         let path = file.path().to_str().ok_or(LocalSpeechError::InvalidAudio)?;
         let request = request_for_path(path)?;
         let active = Arc::new(AtomicBool::new(true));
         let live = active.clone();
         let token = cancel.clone();
+        let result_language = language.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
         // SAFETY: Speech retains the result handler. Its pointer arguments are
         // valid only within the callback; copy final text, never retain raw data.
@@ -226,7 +326,9 @@ pub(super) fn transcribe(
                 }
                 if !error.is_null() {
                     let code: isize = msg_send![error, code];
-                    let _ = sender.try_send(Err(LocalSpeechError::System(code as i64)));
+                    let domain: *mut NSString = msg_send![error, domain];
+                    let domain = domain.as_ref().map(ToString::to_string).unwrap_or_default();
+                    let _ = sender.try_send(Err(recognition_task_error(&domain, code as i64)));
                     return;
                 }
                 if result.is_null() {
@@ -236,20 +338,7 @@ pub(super) fn transcribe(
                 if !final_result.as_bool() {
                     return;
                 }
-                let best: *mut AnyObject = msg_send![result, bestTranscription];
-                let text: *mut NSString = msg_send![best, formattedString];
-                let length: usize = msg_send![text, length];
-                let output = if length > 16_000 {
-                    Err(LocalSpeechError::Limit)
-                } else {
-                    let text = (&*text).to_string();
-                    if text.trim().is_empty() {
-                        Err(LocalSpeechError::EmptyResult)
-                    } else {
-                        Ok(text)
-                    }
-                };
-                let _ = sender.try_send(output);
+                let _ = sender.try_send(final_transcription(&*result, &result_language));
             });
             let queue: Retained<AnyObject> = msg_send![class(c"NSOperationQueue")?, new];
             let _: () = msg_send![&*recognizer, setQueue: &*queue];
@@ -259,8 +348,8 @@ pub(super) fn transcribe(
                 kind: JobKind::Recognition,
                 active,
             };
-            let text = wait(receiver, cancel, 75)?;
-            cancel.complete(Ok(Transcript { text, language: state.language }))
+            let text = wait(receiver, cancel, deadline)?;
+            cancel.complete(Ok(Transcript { text, language }))
         }
     })
 }
@@ -359,7 +448,8 @@ pub(super) fn synthesize(
             cancel.check()?;
             let _: () =
                 msg_send![&*job.object, writeUtterance: &*utterance, toBufferCallback: &*callback];
-            wait(receiver, cancel, MAX_SYNTHESIS_SECONDS as u64 + 5)?;
+            let deadline = Instant::now() + Duration::from_secs(MAX_SYNTHESIS_SECONDS as u64 + 5);
+            wait(receiver, cancel, deadline)?;
             drop(job); // suppress late callback writes before extracting output
             let pcm =
                 std::mem::take(&mut audio.lock().map_err(|_| LocalSpeechError::Unavailable)?.pcm);
@@ -381,7 +471,8 @@ pub(super) fn offline_request_probe() -> Result<bool> {
         unsafe {
             let offline: Bool = msg_send![&*request, requiresOnDeviceRecognition];
             let partial: Bool = msg_send![&*request, shouldReportPartialResults];
-            Ok(offline.as_bool() && !partial.as_bool())
+            let task_hint: isize = msg_send![&*request, taskHint];
+            Ok(offline.as_bool() && !partial.as_bool() && task_hint == SPEECH_TASK_DICTATION)
         }
     })
 }

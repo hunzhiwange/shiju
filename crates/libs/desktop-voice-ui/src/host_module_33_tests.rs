@@ -180,7 +180,9 @@ async fn voice_moon_ui_inline_draws_and_routes_controls() {
         iced::Renderer::new(Font::DEFAULT, 14.0.into(), Some("tiny-skia")).await.unwrap();
     let mut voice = state();
 
-    for stage in [Stage::Ready, Stage::Preparing, Stage::Recording, Stage::Speaking] {
+    for stage in
+        [Stage::Ready, Stage::Preparing, Stage::Recording, Stage::WaitingModel, Stage::Speaking]
+    {
         voice.local_conversation.as_mut().unwrap().stage = stage;
         for size in [Size::new(700.0, 640.0), Size::new(1280.0, 800.0)] {
             let mut ui = UserInterface::build(
@@ -218,6 +220,40 @@ async fn voice_moon_ui_inline_draws_and_routes_controls() {
                     pixels.as_chunks::<4>().0.iter().any(|p| p[2] > 180 && p[2] > p[0].saturating_add(30)),
                     "blue moon must be painted"
                 );
+                if stage == Stage::WaitingModel && matches!(theme, Theme::Light) {
+                    let now = iced::time::Instant::now();
+                    let later = now + std::time::Duration::from_millis(550);
+                    let mut messages = vec![];
+                    ui.update(
+                        &[
+                            InputEvent::Window(iced::window::Event::RedrawRequested(now)),
+                            InputEvent::Window(iced::window::Event::RedrawRequested(later)),
+                        ],
+                        mouse::Cursor::Unavailable,
+                        &mut renderer,
+                        &mut clipboard::Null,
+                        &mut messages,
+                    );
+                    assert!(messages.is_empty());
+                    ui.draw(
+                        &mut renderer,
+                        &theme,
+                        &iced::advanced::renderer::Style { text_color: theme.palette().text },
+                        mouse::Cursor::Unavailable,
+                    );
+                    let moved = renderer.screenshot(
+                        Size::new(size.width as u32, size.height as u32),
+                        1.0,
+                        theme.palette().background,
+                    );
+                    let width = size.width as usize;
+                    let center = (48 * width + width / 2) * 4;
+                    assert_ne!(
+                        pixels[center..center + 4],
+                        moved[center..center + 4],
+                        "the waiting orb must animate without mouse input"
+                    );
+                }
             }
             for (id, expected) in [
                 ("voice-chat-mute", 0),
@@ -259,7 +295,7 @@ async fn voice_moon_ui_inline_draws_and_routes_controls() {
                 ([Event::Local(Local::Begin)], Stage::Ready)
                     | ([Event::Local(Local::Finish)], Stage::Recording)
                     | ([Event::ChatInterrupt], Stage::Preparing)
-                    | ([], Stage::Speaking)
+                    | ([], Stage::WaitingModel | Stage::Speaking)
             ));
         }
     }

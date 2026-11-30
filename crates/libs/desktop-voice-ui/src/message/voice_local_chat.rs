@@ -1,7 +1,13 @@
 //! Local media ownership; the host coordinates ordinary chat requests.
-use super::voice_dictation::{self as dictation, Device};
-use desktop_voice::{local::Cancellation, preferences::Preferences};
+use super::voice_dictation as dictation;
+use audio_capture::LiveCapture;
+use desktop_voice::{local::{Cancellation, LocalSpeechError}, preferences::Preferences};
 use gateway_endpoint::GatewayEndpoint;
+use std::sync::{Arc, Mutex};
+
+#[path = "voice_local_listen.rs"]
+mod listen;
+use listen::Listener;
 pub use crate::components::voice_chat::Stage;
 pub struct State {
     pub stage: Stage,
@@ -14,24 +20,14 @@ pub struct State {
     pub session: Option<String>,
     pub preferences: Preferences,
     pub native: Cancellation,
-    pub cancel: Option<tokio::sync::watch::Sender<bool>>,
-    pub device: Option<Device>,
-    pub route: Option<dictation::Route>,
+    listener: Option<Listener>,
     pub request: Option<u64>,
     pub watermark: usize,
 }
 impl State {
     pub fn cancel_media(&mut self) {
         self.native.cancel();
-        if let Some(tx) = self.cancel.take() {
-            let _ = tx.send(true);
-        }
-        if let Some(device) = self.device.take()
-            && let Ok(mut d) = device.lock()
-        {
-            drop(d.take());
-        }
-        self.route = None;
+        self.listener = None;
         self.round = self.round.wrapping_add(1);
         self.stage = Stage::Ready;
     }
@@ -52,14 +48,18 @@ impl Drop for State {
 #[derive(Clone)]
 pub enum Event {
     Begin,
+    Resume,
+    Poll,
     Finish,
     ViewChat,
-    Prepared(u128, u64, Result<dictation::Prepared, String>),
+    Prepared(u128, u64, Result<Prepared, String>),
     Recognized(u128, u64, Result<String, String>),
     Spoken(u128, u64, Result<(), String>),
     Stopped(u128, Result<(), String>),
     DraftProjectResolved(u128, u64, u64, String, Result<String, String>),
 }
+pub type Prepared = Arc<Mutex<Option<LiveCapture>>>;
+
 pub struct Stop {
     pub call: u128,
     pub endpoint: GatewayEndpoint,
@@ -68,51 +68,84 @@ pub struct Stop {
 }
 
 /// Synchronous effects let the host preserve ordinary chat dispatch ordering.
-pub enum Effect { Send(String), Error(String) }
+pub enum Effect { Send(String), Error(String), Resume }
 fn failed(state: &mut State, error: String) -> (iced::Task<Event>, Option<Effect>) {
     state.cancel_media();
     state.notice = Some(error.clone());
     (iced::Task::none(), Some(Effect::Error(error)))
 }
-pub fn update_media(state: &mut State, endpoint: GatewayEndpoint, event: Event) -> (iced::Task<Event>, Option<Effect>) {
+pub fn update_media(state: &mut State, event: Event) -> (iced::Task<Event>, Option<Effect>) {
     use iced::Task;
     let task = match event {
         Event::ViewChat => { state.show = false; Task::none() }
-        Event::Begin => {
-            if state.stage != Stage::Ready || state.muted { return (Task::none(), None); }
+        Event::Begin | Event::Resume => {
+            if state.stage != Stage::Ready || state.muted {
+                return (Task::none(), None);
+            }
             state.round = state.round.wrapping_add(1);
             state.notice = None;
             state.stage = Stage::Preparing;
             state.native = Cancellation::default();
-            let (tx, rx) = tokio::sync::watch::channel(false);
-            state.cancel = Some(tx);
             let (call, round) = (state.call, state.round);
-            let future = dictation::prepare(state.preferences.clone(), endpoint, state.session.clone(), round, rx, state.native.clone());
+            let future = dictation::listen_locally(
+                state.preferences.clone(),
+                state.native.clone(),
+                matches!(event, Event::Begin),
+            );
             Task::perform(async move {
                 tokio::time::timeout(std::time::Duration::from_secs(20), future).await
                     .unwrap_or_else(|_| Err("准备本机录音超时，请重试。".into()))
             }, move |result| Event::Prepared(call, round, result))
         }
         Event::Prepared(call, round, result) => {
-            if state.call != call || state.round != round || state.stage != Stage::Preparing { return (Task::none(), None); }
+            if state.call != call || state.round != round || state.stage != Stage::Preparing {
+                return (Task::none(), None);
+            }
             match result {
-                Ok(prepared) => { state.device = Some(prepared.device); state.route = Some(prepared.route); state.stage = Stage::Recording; Task::none() }
+                Ok(prepared) => {
+                    let Some(capture) = prepared.lock().ok().and_then(|mut capture| capture.take()) else {
+                        return failed(state, "录音已失效，请重新开始。".into());
+                    };
+                    state.listener = Some(Listener::new(capture));
+                    state.stage = Stage::Listening;
+                    Task::none()
+                }
                 Err(error) => return failed(state, error),
             }
         }
-        Event::Finish => {
-            if state.stage != Stage::Recording { return (Task::none(), None); }
-            let (Some(device), Some(route)) = (state.device.take(), state.route.take()) else { return failed(state, "录音已失效，请重新开始。".into()); };
-            if !matches!(route, dictation::Route::Local { .. }) { return failed(state, "本机语音路由不匹配，录音不会上传。".into()); }
+        Event::Poll | Event::Finish => {
+            if !matches!(state.stage, Stage::Listening | Stage::Recording) {
+                return (Task::none(), None);
+            }
+            let Some(listener) = state.listener.as_mut() else {
+                return failed(state, "录音已失效，请重新开始。".into());
+            };
+            let pcm = match listener.poll(matches!(event, Event::Finish)) {
+                Ok(Some(pcm)) => pcm,
+                Ok(None) => {
+                    state.stage = if listener.in_speech() { Stage::Recording } else { Stage::Listening };
+                    return (Task::none(), None);
+                }
+                Err(error) => return failed(state, error),
+            };
+            state.listener = None;
             state.stage = Stage::Recognizing;
             let (call, round, cancel) = (state.call, state.round, state.native.clone());
-            Task::perform(async move { dictation::transcribe(device, route, cancel).await.map(|(text, _)| text) }, move |result| Event::Recognized(call, round, result))
+            let language = state.preferences.local_language.clone();
+            Task::perform(
+                dictation::recognize_local(pcm, language, cancel),
+                move |result| Event::Recognized(call, round, result),
+            )
         }
         Event::Recognized(call, round, result) => {
             if state.call != call || state.round != round || state.stage != Stage::Recognizing { return (Task::none(), None); }
             let input = match result {
                 Ok(text) if !text.trim().is_empty() && !text.trim_start().starts_with('/') => text.trim().to_owned(),
                 Ok(_) => return failed(state, "未识别到普通聊天文字；斜杠命令请在聊天输入框中发送。".into()),
+                Err(error) if error == dictation::local_error(LocalSpeechError::EmptyResult) => {
+                    state.cancel_media();
+                    return (Task::none(), Some(Effect::Resume));
+                }
                 Err(error) => return failed(state, error),
             };
             return (Task::none(), Some(Effect::Send(input)));
@@ -121,7 +154,7 @@ pub fn update_media(state: &mut State, endpoint: GatewayEndpoint, event: Event) 
             if state.call != call || state.round != round || state.stage != Stage::Speaking { return (Task::none(), None); }
             state.cancel_media();
             if let Err(error) = result { return failed(state, error); }
-            Task::none()
+            return (Task::none(), Some(Effect::Resume));
         }
         Event::Stopped(..) | Event::DraftProjectResolved(..) => Task::none(),
     };
@@ -175,39 +208,24 @@ State {
         session,
         preferences,
         native: Cancellation::default(),
-        cancel: None,
-        device: None,
-        route: None,
+        listener: None,
         request: None,
         watermark: 0,
     }
 }
 
 pub fn observe(chat: &mut State, request_active: bool) {
-    let failed_request = chat.stage == Stage::WaitingModel
-        && chat.request.is_some() && !request_active;
-    let failed_capture = chat.stage == Stage::Recording
-        && chat.device.as_ref().is_some_and(|device| {
-            device.lock().ok().and_then(|mut d| d.as_mut()?.try_result()).is_some()
-        });
-    if failed_request || failed_capture {
+    if chat.stage == Stage::WaitingModel && chat.request.is_some() && !request_active {
         chat.cancel_media();
         chat.request = None;
-        chat.notice = Some(
-            if failed_capture {
-                "录音已停止，请检查麦克风并在60秒内完成录音。"
-            } else {
-                "聊天请求已结束或失败，请查看聊天后重试。"
-            }
-            .into(),
-        );
+        chat.notice = Some("聊天请求已结束或失败，请查看聊天后重试。".into());
     }
 }
 
 pub fn mute(chat: &mut State) {
         chat.muted = !chat.muted;
         if chat.muted
-            && matches!(chat.stage, Stage::Preparing | Stage::Recording | Stage::Recognizing)
+            && matches!(chat.stage, Stage::Preparing | Stage::Listening | Stage::Recording | Stage::Recognizing)
         {
             chat.cancel_media();
         }

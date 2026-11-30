@@ -32,12 +32,49 @@ fn local_voice_offline_gate_rejects_network_only_recognizer() {
     state.available = false;
     assert_eq!(super::local::recognition_gate(&state), Err(LocalSpeechError::Unavailable));
 }
+
+#[test]
+fn local_voice_recognition_errors_distinguish_recoverable_interruptions() {
+    for code in [1100, 1101, 1107] {
+        assert_eq!(
+            recognition_task_error("kAFAssistantErrorDomain", code),
+            LocalSpeechError::Interrupted
+        );
+    }
+    for (domain, code, expected) in [
+        ("kLSRErrorDomain", 102, LocalSpeechError::OfflineUnavailable),
+        ("kLSRErrorDomain", 201, LocalSpeechError::DictationDisabled),
+        ("kLSRErrorDomain", 301, LocalSpeechError::Cancelled),
+        ("kAFAssistantErrorDomain", 1110, LocalSpeechError::EmptyResult),
+        ("kAFAssistantErrorDomain", 1700, LocalSpeechError::Permission(PermissionStatus::Denied)),
+        ("NSOSStatusErrorDomain", 1101, LocalSpeechError::System(1101)),
+    ] {
+        assert_eq!(recognition_task_error(domain, code), expected);
+    }
+}
+
+#[test]
+fn local_voice_chinese_prefers_recognized_han_without_rewriting_other_results() {
+    let select = |locale, best: &str, candidates: &[&str]| {
+        prefer_han_transcription(locale, best.to_owned(), || {
+            candidates.iter().map(|text| (*text).to_owned())
+        })
+    };
+    assert_eq!(select("zh-CN", "Niha", &["Nihao", "你好", "您好"]), "你好");
+    assert_eq!(select("zh_TW", "Nihao", &["你好"]), "你好");
+    assert_eq!(select("en-US", "Hello", &["你好"]), "Hello");
+    assert_eq!(select("zh-CN", "打开 Git", &["打开工具"]), "打开 Git");
+    assert_eq!(select("zh-CN", "GPT", &["GPT", "G P T"]), "GPT");
+    assert_eq!(select("zh-CN", "123", &["一二三"]), "123");
+}
+
 #[test]
 fn local_voice_cancel_rejects_late_result() {
     let cancel = Cancellation::default();
     let other_thread = cancel.clone();
     std::thread::spawn(move || other_thread.cancel()).join().unwrap();
     assert_eq!(cancel.complete(Ok(123)), Err(LocalSpeechError::Cancelled));
+    assert_eq!(wait_for_recognition(Some("zh-CN"), &cancel), Err(LocalSpeechError::Cancelled));
     assert_eq!(
         transcribe_pcm(&[2; 10], Some("zh-CN"), &cancel).unwrap_err(),
         LocalSpeechError::Cancelled

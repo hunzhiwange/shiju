@@ -26,8 +26,10 @@ pub enum LocalSpeechError {
     UnsupportedPlatform,
     UnsupportedLanguage,
     OfflineUnavailable,
+    DictationDisabled,
     Permission(PermissionStatus),
     Unavailable,
+    Interrupted,
     InvalidAudio,
     UnsupportedSynthesisFormat,
     AppMetadata,
@@ -48,12 +50,14 @@ impl fmt::Display for LocalSpeechError {
             Self::OfflineUnavailable => {
                 "No installed on-device recognition for this language; check macOS Keyboard > Dictation language resources. Network recognition is disabled"
             }
+            Self::DictationDisabled => "macOS Dictation is disabled; enable it in Keyboard settings",
             Self::Permission(_) => {
                 "Speech recognition permission required; request authorization for ShiJu, then return from System Settings and retry"
             }
             Self::Unavailable => {
                 "Local speech service unavailable; check macOS speech settings and retry"
             }
+            Self::Interrupted => "The macOS speech process was interrupted; try again",
             Self::InvalidAudio => "Expected non-empty mono 24 kHz PCM16 audio, at most 60 seconds",
             Self::UnsupportedSynthesisFormat => {
                 "The installed voice returned an unsupported audio format; choose another Apple system voice"
@@ -173,6 +177,65 @@ pub(super) fn recognition_gate(capabilities: &Capabilities) -> Result<()> {
         return Err(LocalSpeechError::Unavailable);
     }
     Ok(())
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn recognition_task_error(domain: &str, code: i64) -> LocalSpeechError {
+    match (domain, code) {
+        ("kLSRErrorDomain", 102) => LocalSpeechError::OfflineUnavailable,
+        ("kLSRErrorDomain", 201) => LocalSpeechError::DictationDisabled,
+        ("kLSRErrorDomain", 301) => LocalSpeechError::Cancelled,
+        ("kAFAssistantErrorDomain", 1100 | 1101 | 1107) => LocalSpeechError::Interrupted,
+        ("kAFAssistantErrorDomain", 1110) => LocalSpeechError::EmptyResult,
+        ("kAFAssistantErrorDomain", 1700) => LocalSpeechError::Permission(PermissionStatus::Denied),
+        _ => LocalSpeechError::System(code),
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn prefer_han_transcription<I>(
+    locale: &str,
+    best: String,
+    alternatives: impl FnOnce() -> I,
+) -> String
+where
+    I: IntoIterator<Item = String>,
+{
+    let language = locale.split(['-', '_']).next().unwrap_or_default();
+    let chinese = ["zh", "cmn", "yue", "wuu"].iter().any(|tag| language.eq_ignore_ascii_case(tag));
+    let has_han = |text: &str| {
+        text.chars().any(|ch| {
+            matches!(
+                ch,
+                '\u{3400}'..='\u{4dbf}'
+                    | '\u{4e00}'..='\u{9fff}'
+                    | '\u{f900}'..='\u{faff}'
+                    | '\u{20000}'..='\u{2ee5f}'
+                    | '\u{2f800}'..='\u{2fa1f}'
+                    | '\u{30000}'..='\u{323af}'
+            )
+        })
+    };
+    if chinese && best.chars().any(|ch| ch.is_ascii_alphabetic()) && !has_han(&best) {
+        return alternatives().into_iter().find(|text| has_han(text)).unwrap_or(best);
+    }
+    best
+}
+
+/// Waits briefly for an authorized on-device recognizer to become available.
+/// Call on a worker. This does not start recognition or request permissions.
+pub fn wait_for_recognition(locale: Option<&str>, cancel: &Cancellation) -> Result<()> {
+    cancel.check()?;
+    let locale = language(locale)?;
+    #[cfg(target_os = "macos")]
+    {
+        native::wait_for_recognition(locale.as_deref(), cancel)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = locale;
+        Err(LocalSpeechError::UnsupportedPlatform)
+    }
 }
 
 /// Read-only; does not request permission or install/download resources.

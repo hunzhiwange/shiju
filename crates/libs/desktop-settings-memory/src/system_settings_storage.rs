@@ -6,7 +6,7 @@
 use crate::fields::{field_row_with_help, text_row_with_help};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, settings_checkbox_style, settings_divider, settings_group_card,
-    settings_group_heading_with_help, settings_muted_text_style, settings_select,
+    settings_group_heading_with_help, settings_muted_text_style,
     settings_text_input,
 };
 use desktop_i18n::{I18n, settings_runtime::text as runtime_text};
@@ -14,8 +14,6 @@ use crate::{messages::StorageMessage, state::StorageSettingsState};
 
 use iced::widget::{checkbox, column, text};
 use iced::{Element, Length};
-
-pub const STORAGE_PROVIDER_OPTIONS: [&str; 3] = ["postgres", "mariadb", "sqlite"];
 
 /// 构建或处理 `view` 对应的界面片段与交互数据。
 ///
@@ -33,30 +31,12 @@ pub const STORAGE_PROVIDER_OPTIONS: [&str; 3] = ["postgres", "mariadb", "sqlite"
 pub fn embedded_view<'a>(s: &'a StorageSettingsState, locale: config_ui::DesktopLocale, theme: &iced::Theme) -> Element<'a, StorageMessage> {
     let i18n = I18n::new(locale);
 
-    let provider_pick = settings_select(
-        STORAGE_PROVIDER_OPTIONS,
-        STORAGE_PROVIDER_OPTIONS.into_iter().find(|option| *option == s.provider.as_str()),
-        |value| {
-            StorageMessage::ProviderChanged(
-                value.to_string(),
-            )
-        },
-    )
-    .width(Length::Fill);
-
-    let provider_row = field_row_with_help(
-        locale, theme,
-        runtime_text(locale, "存储类型"),
-        runtime_text(locale, "选择用于保存记忆的数据库后端。"),
-        provider_pick,
-    );
-
     let db_url_row = text_row_with_help(
         locale, theme,
         runtime_text(locale, "数据库地址"),
         runtime_text(
             locale,
-            "远程 SQL 存储使用连接串，例如 postgres://user:pass@db.example:5432/memory。留空时不写入数据库地址。",
+            "输入所选数据库的连接串，例如 postgres://user:pass@db.example:5432/memory。",
         ),
         "",
         &s.db_url_input,
@@ -130,9 +110,9 @@ pub fn embedded_view<'a>(s: &'a StorageSettingsState, locale: config_ui::Desktop
             i18n,
             theme,
             runtime_text(locale, "连接参数"),
-            runtime_text(locale, "选择数据库类型并配置基础连接信息。")
+            runtime_text(locale, "配置远程 SQL 记忆后端的连接信息。")
         ),
-        settings_group_card(column![provider_row, settings_divider(), db_url_row].spacing(0)),
+        settings_group_card(column![db_url_row].spacing(0)),
         settings_group_heading_with_help(
             i18n,
             theme,

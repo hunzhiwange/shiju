@@ -1,5 +1,13 @@
-use crate::system_settings_storage::STORAGE_PROVIDER_OPTIONS;
+use crate::app_init::settings::build_memory_settings;
+
 #[test]
-fn storage_provider_options_keep_supported_order() {
-    assert_eq!(STORAGE_PROVIDER_OPTIONS, ["postgres", "mariadb", "sqlite"]);
+fn memory_settings_display_the_legacy_storage_override() {
+    let mut config = config_aggregate::Config::default();
+    config.memory.backend = "sqlite".into();
+    config.storage.provider.config.provider = " MySQL ".into();
+
+    assert_eq!(build_memory_settings(&config).backend, "mariadb");
+
+    config.storage.provider.config.provider.clear();
+    assert_eq!(build_memory_settings(&config).backend, "sqlite");
 }

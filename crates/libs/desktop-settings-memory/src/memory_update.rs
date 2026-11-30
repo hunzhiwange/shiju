@@ -1,12 +1,16 @@
 use crate::{state::{MemorySettingsState, MemorySettingsTab}, messages::MemoryMessage};
 use config_memory::{MemoryConfig, QdrantConfig};
+pub const MEMORY_BACKEND_OPTIONS: [&str; 7] =
+    ["sqlite", "postgres", "mariadb", "qdrant", "lucid", "markdown", "none"];
+
 pub fn normalize_backend(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "sqlite" | "postgres" | "qdrant" | "chroma" | "markdown" | "none" => {
-            raw.trim().to_ascii_lowercase()
-        }
-        "null" => "none".to_string(),
-        _ => "sqlite".to_string(),
+    let backend = raw.trim().to_ascii_lowercase();
+    match backend.as_str() {
+        "mysql" => "mariadb".to_owned(),
+        "null" => "none".to_owned(),
+        "" => "sqlite".to_owned(),
+        _ if MEMORY_BACKEND_OPTIONS.contains(&backend.as_str()) => backend,
+        _ => "markdown".to_owned(),
     }
 }
 
@@ -112,13 +116,15 @@ pub fn update(state: &mut MemorySettingsState, message: MemoryMessage) -> Effect
             }
             return Effect::None;
         }
+        MemoryMessage::SaveBackend => return Effect::None,
         MemoryMessage::BackendChanged(value) => {
             state.backend = normalize_backend(&value);
-            if state.backend != "qdrant"
-                && state.active_tab == MemorySettingsTab::Qdrant
-            {
-                state.active_tab = MemorySettingsTab::General;
-            }
+            state.active_tab = match state.backend.as_str() {
+                "postgres" | "mariadb" => MemorySettingsTab::Storage,
+                "qdrant" => MemorySettingsTab::Qdrant,
+                _ => MemorySettingsTab::General,
+            };
+            return Effect::None;
         }
         MemoryMessage::AutoSaveToggled(value) => state.auto_save = value,
         MemoryMessage::HygieneEnabledToggled(value) => state.hygiene_enabled = value,
@@ -170,12 +176,17 @@ pub fn update(state: &mut MemorySettingsState, message: MemoryMessage) -> Effect
         MemoryMessage::SqliteOpenTimeoutSecsChanged(value) => {
             state.sqlite_open_timeout_secs = value
         }
-        MemoryMessage::QdrantUrlChanged(value) => state.qdrant_url_input = value,
+        MemoryMessage::QdrantUrlChanged(value) => {
+            state.qdrant_url_input = value;
+            return Effect::None;
+        }
         MemoryMessage::QdrantCollectionChanged(value) => {
-            state.qdrant_collection = value
+            state.qdrant_collection = value;
+            return Effect::None;
         }
         MemoryMessage::QdrantApiKeyChanged(value) => {
-            state.qdrant_api_key_input = value
+            state.qdrant_api_key_input = value;
+            return Effect::None;
         }
     }
 

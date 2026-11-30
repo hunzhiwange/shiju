@@ -1,6 +1,5 @@
 use crate::{state::StorageSettingsState, messages::StorageMessage};
 pub fn config(s: &StorageSettingsState, storage: &mut config_memory::StorageConfig) -> Result<(), String> {
-    let provider = s.provider.trim().to_string();
     let db_url = s.db_url_input.trim().to_string();
     let schema = {
         let value = s.schema.trim();
@@ -22,7 +21,6 @@ pub fn config(s: &StorageSettingsState, storage: &mut config_memory::StorageConf
     };
     let tls = s.tls;
 
-    storage.provider.config.provider = provider;
     storage.provider.config.db_url = if db_url.is_empty() { None } else { Some(db_url) };
     storage.provider.config.schema = schema;
     storage.provider.config.table = table;
@@ -33,9 +31,6 @@ pub fn config(s: &StorageSettingsState, storage: &mut config_memory::StorageConf
 
 pub fn update(state: &mut StorageSettingsState, storage_message: StorageMessage) {
     match storage_message {
-        StorageMessage::ProviderChanged(value) => {
-            state.provider = value;
-        }
         StorageMessage::DbUrlChanged(value) => {
             state.db_url_input = value;
         }

@@ -280,6 +280,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsRoute::AgentConfigSaved { tag, result } => {
             if tag == "agent" {
                 agents::handle_agents_config_saved(app, result)
+            } else if tag == "memory_storage" {
+                memory::backend_saved(app, result)
             } else {
                 apply_agent_config_saved(app, tag, result);
                 Task::none()

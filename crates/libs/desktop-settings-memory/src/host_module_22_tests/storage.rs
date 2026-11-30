@@ -17,10 +17,6 @@ fn storage_update_applies_each_field_and_clears_save_error() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::Storage(StorageMessage::ProviderChanged("postgres".to_string())),
-    );
-    let _ = update(
-        &mut app,
         SettingsMessage::Storage(StorageMessage::DbUrlChanged(
             "postgres://localhost/vibe".to_string(),
         )),
@@ -39,7 +35,6 @@ fn storage_update_applies_each_field_and_clears_save_error() {
     );
     let _ = update(&mut app, SettingsMessage::Storage(StorageMessage::TlsToggled(true)));
 
-    assert_eq!(app.storage_settings.provider, "postgres");
     assert_eq!(app.storage_settings.db_url_input, "postgres://localhost/vibe");
     assert_eq!(app.storage_settings.schema, "archive");
     assert_eq!(app.storage_settings.table, "entries");
@@ -53,7 +48,6 @@ fn storage_update_applies_each_field_and_clears_save_error() {
 #[test]
 fn storage_save_accepts_blank_and_maximum_timeout() {
     let mut app = app();
-    app.storage_settings.provider = " postgres ".to_string();
     app.storage_settings.db_url_input = " ".to_string();
     app.storage_settings.schema = " ".to_string();
     app.storage_settings.table = " ".to_string();

@@ -37,7 +37,7 @@ use crate::state::StorageSettingsState;
 #[test]
 fn storage_proxy_and_tunnel_defaults_are_stable_0() {
     let storage = StorageSettingsState::default();
-    assert!(storage.provider.is_empty());
+    assert!(!storage.saving);
     assert!(storage.db_url_input.is_empty());
     assert_eq!(storage.schema, "public");
     assert_eq!(storage.table, "memories");

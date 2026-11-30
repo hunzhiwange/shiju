@@ -11,7 +11,6 @@ fn fixture() -> App {
     app.memory_settings.backend = "qdrant".into();
     app.memory_settings.qdrant_url_input = QDRANT_URL.into();
     app.memory_settings.qdrant_api_key_input = QDRANT_KEY.into();
-    app.storage_settings.provider = "postgres".into();
     app.storage_settings.schema = "fixture_schema".into();
     app.storage_settings.table = "fixture_memories".into();
     app.storage_settings.tls = false;

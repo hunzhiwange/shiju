@@ -1,9 +1,8 @@
-//! 验证存储提供商选项、连接字段和不同配置状态下的布局。
+//! 验证连接字段和不同配置状态下的布局。
 //!
 //! 连接字符串包含空值、Unicode 与多行内容，确保输入控件不误改原始配置。
 
 use crate::view_test_support::*;
-use crate::system_settings_storage::STORAGE_PROVIDER_OPTIONS;
 
 use iced::Element;
 use iced::advanced::widget::Tree;
@@ -53,7 +52,7 @@ fn embedded_view_builds_all_storage_sections_and_field_rows() {
         assert_eq!(heading.children.len(), 2);
     }
 
-    for (panel_index, field_count) in [(1, 2), (3, 3), (5, 1)] {
+    for (panel_index, field_count) in [(1, 1), (3, 3), (5, 1)] {
         let panel = &tree.children[panel_index];
         assert_eq!(panel.children.len(), 2 * field_count - 1);
         for field in panel.children.iter().step_by(2) {
@@ -66,22 +65,8 @@ fn embedded_view_builds_all_storage_sections_and_field_rows() {
 }
 
 #[test]
-fn view_builds_each_supported_and_unknown_provider_state() {
-    let mut app = fixture();
-
-    for provider in STORAGE_PROVIDER_OPTIONS {
-        app.storage_settings.provider = provider.to_string();
-        assert_eq!(element_tree(embedded_view(&app)).children.len(), 6, "provider={provider}");
-    }
-
-    app.storage_settings.provider = "unsupported".to_string();
-    assert_eq!(element_tree(embedded_view(&app)).children.len(), 6);
-}
-
-#[test]
 fn view_builds_empty_and_populated_connection_states() {
     let mut app = fixture();
-    app.storage_settings.provider.clear();
     app.storage_settings.db_url_input.clear();
     app.storage_settings.schema.clear();
     app.storage_settings.table.clear();
@@ -89,7 +74,6 @@ fn view_builds_empty_and_populated_connection_states() {
     app.storage_settings.tls = false;
     assert_eq!(element_tree(embedded_view(&app)).children.len(), 6);
 
-    app.storage_settings.provider = "postgres".to_string();
     app.storage_settings.db_url_input = "postgres://user:pass@localhost/db".to_string();
     app.storage_settings.schema = "public".to_string();
     app.storage_settings.table = "memories".to_string();

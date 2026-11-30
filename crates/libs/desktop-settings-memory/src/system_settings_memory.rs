@@ -10,26 +10,26 @@ pub use crate::memory_tabs::{SettingsTabDescriptor, MEMORY_TABS, QDRANT_TAB, mem
 pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage + 'static>(s: &'a MemorySettingsState, storage: &'a StorageSettingsState, locale: config_ui::DesktopLocale, theme: &iced::Theme, embedding_routes: Element<'a, PageMessage<E>>) -> Element<'a, PageMessage<E>> {
     let i18n = I18n::new(locale);
 
-    let backend_pick = settings_select(
-        [
-            "sqlite".to_string(),
-            "postgres".to_string(),
-            "qdrant".to_string(),
-            "chroma".to_string(),
-            "markdown".to_string(),
-            "null".to_string(),
-        ],
-        Some(s.backend.clone()),
-        |value| PageMessage::Memory(MemoryMessage::BackendChanged(value)),
-    )
-    .width(Length::Fill);
-
     let backend_row = field_row_with_help(
-        locale, theme,
+        locale,
+        theme,
         runtime_text(locale, "存储后端"),
-        runtime_text(locale, "选择记忆系统使用的持久化后端。"),
-        backend_pick,
+        runtime_text(locale, "选择记忆后端并保存。远程后端需要填写连接参数。"),
+        settings_select(
+            crate::memory_update::MEMORY_BACKEND_OPTIONS.map(str::to_owned),
+            Some(s.backend.clone()),
+            |value| PageMessage::Memory(MemoryMessage::BackendChanged(value)),
+        )
+        .disabled(storage.saving)
+        .width(Length::Fill),
     );
+    let sql_backend = matches!(s.backend.as_str(), "postgres" | "mariadb");
+    let save_button = |message| {
+        button(text(runtime_text(locale, if storage.saving { "正在保存…" } else { "保存" })))
+            .padding([8, 14])
+            .style(primary_action_btn_style)
+            .on_press_maybe((!storage.saving).then_some(message))
+    };
 
     let general_section = column![
         settings_group_card(
@@ -451,6 +451,12 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
     .wrap();
 
     let selected_section: Element<'_, PageMessage<E>> = match s.active_tab {
+        MemorySettingsTab::General if !sql_backend && s.backend != "qdrant" => column![
+            general_section,
+            save_button(PageMessage::Memory(MemoryMessage::SaveBackend)),
+        ]
+        .spacing(16)
+        .into(),
         MemorySettingsTab::General => general_section.into(),
         MemorySettingsTab::RetentionAndCache => retention_section.into(),
         MemorySettingsTab::Embedding => embedding_section.into(),
@@ -458,10 +464,22 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
             embedding_routes
         }
         MemorySettingsTab::Storage => {
-            crate::system_settings_storage::embedded_view(storage, locale, theme).map(PageMessage::Storage)
+            if sql_backend {
+                column![
+                    crate::system_settings_storage::embedded_view(storage, locale, theme)
+                        .map(PageMessage::Storage),
+                    save_button(PageMessage::Storage(crate::messages::StorageMessage::Save)),
+                ]
+                .spacing(16)
+                .into()
+            } else {
+                text(runtime_text(locale, "请先在基础行为中选择 PostgreSQL 或 MariaDB。")).into()
+            }
         }
         MemorySettingsTab::Qdrant => {
-            qdrant_section.map(Into::into).unwrap_or_else(|| general_section.into())
+            qdrant_section
+                .map(|section| section.push(save_button(PageMessage::Memory(MemoryMessage::SaveBackend))).into())
+                .unwrap_or_else(|| general_section.into())
         }
     };
 
@@ -479,5 +497,11 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
 }
 
 pub fn active_save_error<'a>(s: &'a MemorySettingsState, storage: &'a StorageSettingsState) -> Option<&'a str> {
-    match s.active_tab { MemorySettingsTab::Storage => storage.save_error.as_deref(), _ => s.save_error.as_deref() }
+    match s.active_tab {
+        MemorySettingsTab::Storage => storage.save_error.as_deref(),
+        MemorySettingsTab::General | MemorySettingsTab::Qdrant => {
+            storage.save_error.as_deref().or(s.save_error.as_deref())
+        }
+        _ => s.save_error.as_deref(),
+    }
 }

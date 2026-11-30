@@ -7,13 +7,10 @@ pub fn build_memory_settings(
 
     crate::state::MemorySettingsState {
         active_tab: crate::state::MemorySettingsTab::General,
-        backend: match memory_cfg.backend.trim().to_ascii_lowercase().as_str() {
-            "sqlite" | "postgres" | "qdrant" | "markdown" | "none" => {
-                memory_cfg.backend.trim().to_ascii_lowercase()
-            }
-            "null" => "none".to_string(),
-            _ => "sqlite".to_string(),
-        },
+        backend: crate::memory_update::normalize_backend(&config_memory::effective_memory_backend_name(
+            &memory_cfg.backend,
+            Some(&full_agent_cfg.storage.provider.config),
+        )),
         auto_save: memory_cfg.auto_save,
         hygiene_enabled: memory_cfg.hygiene_enabled,
         archive_after_days: memory_cfg.archive_after_days,
@@ -54,7 +51,7 @@ pub fn build_storage_settings(
     let storage_cfg = &full_agent_cfg.storage;
 
     crate::state::StorageSettingsState {
-        provider: storage_cfg.provider.config.provider.clone(),
+        saving: false,
         db_url_input: storage_cfg.provider.config.db_url.clone().unwrap_or_default(),
         schema: {
             let value = storage_cfg.provider.config.schema.trim().to_string();

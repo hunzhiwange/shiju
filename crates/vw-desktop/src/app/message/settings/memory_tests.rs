@@ -48,14 +48,25 @@ fn embedding_routes_selection_clears_cross_domain_feedback() {
 // 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
 // 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
-fn memory_edits_schedule_persistence_while_refresh_and_unrelated_messages_do_not() {
+fn memory_backend_changes_remain_drafts_until_save() {
     let mut app = app();
 
     let edit_task = update(
         &mut app,
         SettingsMessage::Memory(MemoryMessage::BackendChanged("qdrant".to_string())),
     );
-    assert!(has_scheduled_action(edit_task));
+    assert!(!has_scheduled_action(edit_task));
+    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Qdrant);
+
+    let url_task = update(
+        &mut app,
+        SettingsMessage::Memory(MemoryMessage::QdrantUrlChanged("https://example.org".into())),
+    );
+    assert!(!has_scheduled_action(url_task));
+
+    let save_task = update(&mut app, SettingsMessage::Memory(MemoryMessage::SaveBackend));
+    assert!(has_scheduled_action(save_task));
+    assert!(app.storage_settings.saving);
 
     let refresh_task = update(&mut app, SettingsMessage::Memory(MemoryMessage::Refresh));
     assert!(!has_scheduled_action(refresh_task));

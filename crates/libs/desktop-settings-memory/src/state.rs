@@ -74,8 +74,7 @@ impl Default for MemorySettingsState {
 
 #[derive(Debug, Clone)]
 pub struct StorageSettingsState {
-    /// 存储 provider 标识
-    pub provider: String,
+    pub saving: bool,
     /// 数据库连接 URL 输入
     pub db_url_input: String,
     /// schema 输入
@@ -93,7 +92,7 @@ pub struct StorageSettingsState {
 impl Default for StorageSettingsState {
     fn default() -> Self {
         Self {
-            provider: String::new(),
+            saving: false,
             db_url_input: String::new(),
             schema: "public".to_string(),
             table: "memories".to_string(),

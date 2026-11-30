@@ -17,12 +17,14 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         _ => None,
     };
     if let Some(help) = help { return Task::done(help); }
-    let Some(config) = domain::prepare_save(&mut app.storage_settings, message) else {
+    if app.storage_settings.saving {
         return Task::none();
-    };
-    crate::app::update_storage_config_async(move |storage| {
-        storage.provider.config = config.provider.config
-    })
+    }
+    if matches!(&message, S::Save) {
+        return super::memory::save_backend(app);
+    }
+    let _ = domain::prepare_save(&mut app.storage_settings, message);
+    Task::none()
 }
 #[cfg(test)]
 #[path = "storage_tests.rs"]

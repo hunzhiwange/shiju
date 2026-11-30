@@ -130,7 +130,6 @@ fn fixture() -> Fixture {
     app.memory_settings.backend = "qdrant".into();
     app.memory_settings.qdrant_url_input = QDRANT_URL.into();
     app.memory_settings.qdrant_api_key_input = QDRANT_KEY.into();
-    app.storage_settings.provider = "postgres".into();
     app.storage_settings.schema = "fixture_schema".into();
     app.storage_settings.table = "fixture_memories".into();
     app.storage_settings.tls = false;
@@ -155,6 +154,8 @@ fn render_pages(app: &mut Fixture, renderer: &mut Renderer) {
             (MemorySettingsTab::EmbeddingRoutes, "routes"),
         ] {
             app.memory_settings.active_tab = tab;
+            app.memory_settings.backend =
+                if tab == MemorySettingsTab::Storage { "postgres" } else { "qdrant" }.into();
             snapshot(view(app), renderer, &theme, Size::new(width, 1024), &format!("{name}-{tag}"));
         }
     }
@@ -384,7 +385,7 @@ async fn ui_refresh_20_layout_and_interaction() {
     assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::Escape)]).is_empty());
     assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]).is_empty());
     assert!(
-        send(&mut ui, &mut renderer, cursor, &[key(Named::ArrowDown), key(Named::ArrowDown)])
+        send(&mut ui, &mut renderer, cursor, &[key(Named::ArrowDown), key(Named::ArrowDown), key(Named::ArrowDown)])
             .is_empty()
     );
     let messages = send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]);
@@ -396,9 +397,9 @@ async fn ui_refresh_20_layout_and_interaction() {
     };
     assert_eq!(value, "qdrant");
     drop(ui);
-    // The update is synchronous; drop the returned save task without executing it.
     let _ = update(&mut app, settings.clone());
     assert_eq!(app.memory_settings.backend, "qdrant");
+    assert_eq!(app.memory_settings.active_tab, MemorySettingsTab::Qdrant);
     let mut ui = scene(view(&app), &mut renderer, size);
     let position = geometry(&mut ui, &renderer).label(qdrant_tab);
     assert!(matches!(
@@ -421,33 +422,12 @@ async fn ui_refresh_20_preserves_values_and_disabled_states() {
     let size = Size::new(640, 800);
     let mut renderer = renderer().await;
 
+    app.memory_settings.backend = "postgres".into();
     app.memory_settings.active_tab = MemorySettingsTab::Storage;
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
     let url = positions.input(DB_URL);
     assert!(url.width > 300.0, "{url:?}");
-    let trigger = positions.focusable[0];
-    assert!(click(&mut ui, &mut renderer, trigger.center()).is_empty());
-    assert!(
-        send(&mut ui, &mut renderer, mouse::Cursor::Unavailable, &[key(Named::ArrowDown)])
-            .is_empty()
-    );
-    let messages = send(&mut ui, &mut renderer, mouse::Cursor::Unavailable, &[key(Named::Enter)]);
-    let [
-        Message::Settings(
-            settings @ SettingsMessage::Storage(StorageMessage::ProviderChanged(value)),
-        ),
-    ] = messages.as_slice()
-    else {
-        panic!("expected exactly one provider change");
-    };
-    assert_eq!(value, "mariadb");
-    drop(ui);
-    let _ = update(&mut app, settings.clone());
-
-    let mut ui = scene(view(&app), &mut renderer, size);
-    let positions = geometry(&mut ui, &renderer);
-    positions.input(DB_URL);
     positions.input("fixture_schema");
     positions.input("fixture_memories");
     let timeout = positions.input("30");
@@ -504,6 +484,7 @@ async fn ui_refresh_20_preserves_values_and_disabled_states() {
     ));
     drop(ui);
 
+    app.memory_settings.backend = "qdrant".into();
     app.memory_settings.active_tab = MemorySettingsTab::Qdrant;
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
@@ -544,7 +525,7 @@ async fn help_rollout_13_renders_contextual_help() {
         app.app_theme = theme.clone();
         let size = Size::new(width, 900);
         for (tab, title, explanation) in [
-            (MemorySettingsTab::General, "存储后端", "选择记忆系统使用的持久化后端。"),
+            (MemorySettingsTab::General, "存储后端", "选择记忆后端并保存。远程后端需要填写连接参数。"),
             (
                 MemorySettingsTab::RetentionAndCache,
                 "保留与缓存",
@@ -690,6 +671,7 @@ async fn settings_help_gap_09_storage_fields_and_sections() {
     }
     let mut renderer = renderer().await;
     let mut app = fixture();
+    app.memory_settings.backend = "postgres".into();
     app.memory_settings.active_tab = MemorySettingsTab::Storage;
     for locale in [
         DesktopLocale::SimplifiedChinese,
@@ -702,16 +684,15 @@ async fn settings_help_gap_09_storage_fields_and_sections() {
             app.app_theme = theme;
             let size = Size::new(width, 1024);
             for (title, old, help) in [
-                ("存储类型", "选择后端数据库类型。", "选择用于保存记忆的数据库后端。"),
                 (
                     "连接参数",
                     "选择数据库类型并配置基础连接信息。",
-                    "选择数据库类型并配置基础连接信息。",
+                    "配置远程 SQL 记忆后端的连接信息。",
                 ),
                 (
                     "数据库地址",
                     "远程 SQL 存储使用连接串；留空时不写入数据库地址。",
-                    "远程 SQL 存储使用连接串，例如 postgres://user:pass@db.example:5432/memory。留空时不写入数据库地址。",
+                    "输入所选数据库的连接串，例如 postgres://user:pass@db.example:5432/memory。",
                 ),
                 ("命名与超时", "配置 schema、表名和连接超时。", "配置 schema、表名和连接超时。"),
                 ("Schema 名称", "数据库 schema 名称。", "存储表所在的数据库 schema，例如 public。"),
@@ -806,35 +787,11 @@ async fn settings_help_gap_09_storage_controls_and_validation() {
     let mut renderer = renderer().await;
     let mut app = fixture();
     app.desktop_locale = DesktopLocale::English;
+    app.memory_settings.backend = "postgres".into();
     app.memory_settings.active_tab = MemorySettingsTab::Storage;
     app.memory_settings.save_error = Some("fixture memory failure".into());
     let size = Size::new(420, 1024);
     let away = mouse::Cursor::Unavailable;
-
-    for (arrows, expected) in [
-        (vec![key(Named::ArrowDown)], "mariadb"),
-        (vec![key(Named::ArrowDown)], "sqlite"),
-        (vec![key(Named::ArrowUp), key(Named::ArrowUp)], "postgres"),
-    ] {
-        let mut ui = scene(view(&app), &mut renderer, size);
-        let positions = geometry(&mut ui, &renderer);
-        let trigger = positions.focusable[0].center();
-        assert!(click(&mut ui, &mut renderer, trigger).is_empty());
-        assert!(send(&mut ui, &mut renderer, away, &arrows).is_empty());
-        let messages = send(&mut ui, &mut renderer, away, &[key(Named::Enter)]);
-        let [
-            Message::Settings(
-                settings @ SettingsMessage::Storage(StorageMessage::ProviderChanged(value)),
-            ),
-        ] = messages.as_slice()
-        else {
-            panic!("expected storage provider change");
-        };
-        assert_eq!(value, expected);
-        drop(ui);
-        let _ = update(&mut app, settings.clone());
-        assert_eq!(app.storage_settings.provider, expected);
-    }
 
     let mut ui = scene(view(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);

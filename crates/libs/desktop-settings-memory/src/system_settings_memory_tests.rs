@@ -99,7 +99,7 @@ fn memory_save_error_banner_follows_dynamic_tabs() {
 
     app.memory_settings.active_tab = MemorySettingsTab::General;
     let general = element_tree(view(&app));
-    assert_eq!(active_save_error(&app), Some("memory save failed"));
+    assert_eq!(active_save_error(&app), Some("storage save failed"));
     assert_eq!(general.children.len(), 4);
     assert_eq!(general.children[1].children.len(), MEMORY_TABS.len());
 
@@ -112,7 +112,7 @@ fn memory_save_error_banner_follows_dynamic_tabs() {
     app.memory_settings.backend = "qdrant".to_string();
     app.memory_settings.active_tab = MemorySettingsTab::Qdrant;
     let qdrant = element_tree(view(&app));
-    assert_eq!(active_save_error(&app), Some("memory save failed"));
+    assert_eq!(active_save_error(&app), Some("storage save failed"));
     assert_eq!(qdrant.children.len(), 4);
     assert_eq!(qdrant.children[1].children.len(), MEMORY_TABS.len() + QDRANT_TAB.len());
 }

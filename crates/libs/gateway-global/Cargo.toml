@@ -12,6 +12,7 @@ agent-bus = { path = "../agent-bus" }
 agent-config = { path = "../agent-config" }
 agent-health = { path = "../agent-health" }
 agent-installation = { path = "../agent-installation" }
+agent-memory = { path = "../agent-memory" }
 agent-project = { path = "../agent-project" }
 gateway-types = { path = "../gateway-types" }
 acp-agent-registry = { path = "../acp-agent-registry" }

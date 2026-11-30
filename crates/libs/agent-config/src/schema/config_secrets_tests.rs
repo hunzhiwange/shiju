@@ -240,3 +240,25 @@ fn config_secrets_channel_failure_does_not_block_core_configuration() {
     config.api_key = Some("enc2:not-hex".into());
     assert!(decrypt_config_secrets(&mut config, tmp.path()).is_err());
 }
+
+#[test]
+fn unreadable_memory_database_url_can_be_replaced_without_blocking_config_load() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = Config {
+        config_path: tmp.path().join("config.json"),
+        ..Config::default()
+    };
+    let unreadable = "enc2:not-hex";
+    config.memory.backend = "postgres".into();
+    config.storage.provider.config.db_url = Some(unreadable.into());
+
+    decrypt_config_secrets(&mut config, tmp.path()).unwrap();
+    encrypt_config_secrets(&mut config).unwrap();
+    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some(unreadable));
+
+    let replacement = "postgres://localhost/memory";
+    config.storage.provider.config.db_url = Some(replacement.into());
+    encrypt_config_secrets(&mut config).unwrap();
+    decrypt_config_secrets(&mut config, tmp.path()).unwrap();
+    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some(replacement));
+}

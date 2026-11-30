@@ -63,3 +63,43 @@ async fn global_config_patch_stateful_concurrent_fields_preserve_both_values() {
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
 }
+
+
+#[tokio::test]
+async fn global_config_rejects_invalid_memory_switch_and_accepts_repair() {
+    use axum::{Extension, Json};
+    use serde_json::json;
+
+    let _env_lock = crate::test_support::global_async_env_lock().lock().await;
+    let temp = TempDir::new().unwrap();
+    let (_home, _config_dir, _workspace) = use_temp_config_dir(&temp);
+    let tenant = TenantScope::new("patch-test", "memory").unwrap();
+    let before = config::get_global_for_tenant(&tenant).await.unwrap();
+
+    let result = gateway_global::global_config_patch(
+        Extension(tenant.clone()),
+        Json(json!({
+            "memory": {"backend": "qdrant", "qdrant": {"url": "invalid-url"}},
+            "storage": {"provider": {"config": {"provider": ""}}}
+        })),
+    ).await;
+    assert!(result.is_err());
+    let unchanged = config::get_global_for_tenant(&tenant).await.unwrap();
+    assert_eq!(unchanged.memory.backend, before.memory.backend);
+    assert_eq!(unchanged.memory.qdrant, before.memory.qdrant);
+
+    config::update_global_for_tenant(
+        &tenant,
+        json!({"storage": {"provider": {"config": {"provider": "postgres"}}}}),
+    ).await.unwrap();
+    gateway_global::global_config_patch(
+        Extension(tenant.clone()),
+        Json(json!({
+            "memory": {"backend": "sqlite"},
+            "storage": {"provider": {"config": {"provider": ""}}}
+        })),
+    ).await.unwrap();
+    let repaired = config::get_global_for_tenant(&tenant).await.unwrap();
+    assert_eq!(repaired.memory.backend, "sqlite");
+    assert!(repaired.storage.provider.config.provider.is_empty());
+}

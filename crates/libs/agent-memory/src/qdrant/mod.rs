@@ -167,6 +167,18 @@ impl QdrantMemory {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn check_connection(&self) -> Result<()> {
+        if self.embedder.dimensions() == 0 {
+            self.request(reqwest::Method::GET, "/collections")
+                .send()
+                .await?
+                .error_for_status()?;
+            return Ok(());
+        }
+        self.ensure_initialized().await
+    }
+
     /// 确保集合已初始化（在首次操作时懒加载调用）
     ///
     /// 该方法是线程安全的，只会执行一次初始化逻辑。

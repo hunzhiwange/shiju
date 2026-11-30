@@ -18,7 +18,7 @@ pub struct StorageProviderSection {
 }
 
 /// 存储提供方后端配置，例如 postgres 或 mariadb 的连接参数。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct StorageProviderConfig {
     /// 存储引擎标识，例如 `postgres`、`mariadb`、`sqlite`。
     #[serde(default)]
@@ -50,6 +50,18 @@ pub struct StorageProviderConfig {
     pub tls: bool,
 }
 
+/// A nonempty legacy provider overrides the memory backend.
+pub fn effective_memory_backend_name(
+    memory_backend: &str,
+    storage_provider: Option<&StorageProviderConfig>,
+) -> String {
+    storage_provider
+        .map(|config| config.provider.trim())
+        .filter(|provider| !provider.is_empty())
+        .unwrap_or_else(|| memory_backend.trim())
+        .to_ascii_lowercase()
+}
+
 fn default_storage_schema() -> String {
     "public".into()
 }
@@ -73,7 +85,7 @@ impl Default for StorageProviderConfig {
 
 /// Qdrant 向量数据库后端配置（`[memory.qdrant]`）。
 /// 当 `[memory].backend = "qdrant"` 时使用。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QdrantConfig {
     /// Qdrant 服务 URL，例如 `http://localhost:6333`。
     /// 未设置时回退到环境变量 `QDRANT_URL`。

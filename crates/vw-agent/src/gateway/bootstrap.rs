@@ -57,6 +57,38 @@ pub(crate) async fn run_gateway_until(
     result
 }
 
+async fn initialize_gateway_memory(config: &Config) -> Arc<dyn Memory> {
+    let memory_config = config.memory.clone();
+    let storage_config = config.storage.provider.config.clone();
+    let workspace_dir = config.workspace_dir.clone();
+    let api_key = config.api_key.clone();
+    let initialize_memory = tokio::task::spawn_blocking(move || {
+        memory::create_memory_with_storage(
+            &memory_config,
+            Some(&storage_config),
+            &workspace_dir,
+            api_key.as_deref(),
+        )
+    });
+    // Leave time for the rest of gateway startup before clients give up waiting for health.
+    match tokio::time::timeout(memory::MEMORY_INITIALIZATION_TIMEOUT, initialize_memory).await {
+        Ok(Ok(Ok(memory))) => {
+            agent_health::mark_component_ok("memory");
+            Arc::from(memory)
+        }
+        result => {
+            let message = if result.is_err() {
+                "Memory initialization timed out. Check the memory storage settings."
+            } else {
+                "Memory initialization failed. Check the memory storage settings."
+            };
+            tracing::warn!("{message}");
+            agent_health::mark_component_error("memory", message);
+            Arc::new(memory::NoneMemory::new())
+        }
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 async fn serve_gateway(
     host: &str,
@@ -98,12 +130,7 @@ async fn serve_gateway(
     let provider = gateway_provider(&config);
     let model = config.default_model.clone().unwrap_or_else(|| "anthropic/claude-sonnet-4".into());
     let temperature = config.default_temperature;
-    let mem: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage(
-        &config.memory,
-        Some(&config.storage.provider.config),
-        &config.workspace_dir,
-        config.api_key.as_deref(),
-    )?);
+    let mem = initialize_gateway_memory(&config).await;
     let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
         Arc::from(agent_runtime::create_runtime(&config.runtime)?);
     let security = Arc::new(SecurityPolicy::from_configs(

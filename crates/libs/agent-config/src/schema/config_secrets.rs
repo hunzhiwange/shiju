@@ -92,7 +92,7 @@ pub fn encrypt_map_secrets(
 /// `vibewindow_dir` 用于定位或初始化密钥存储。函数会原地更新 `config` 中的 API key、代理凭据、
 /// 数据库 URL、gateway token、agent key 以及各渠道密钥。
 ///
-/// 核心字段解密失败返回错误；渠道凭据失败仅隔离对应实例，保留原密文。
+/// 核心字段解密失败返回错误。记忆数据库地址和渠道凭据解密失败时保留原密文，供界面修复。
 pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Result<()> {
     let store =
         secret_store::secrets::SecretStore::new(vibewindow_dir, config.secrets.encrypt);
@@ -110,11 +110,16 @@ pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Res
         &mut config.web_search.brave_api_key,
         "config.web_search.brave_api_key",
     )?;
-    decrypt_optional_secret(
+    // Keep the encrypted value so unrelated config saves do not erase the credential.
+    if decrypt_optional_secret(
         &store,
         &mut config.storage.provider.config.db_url,
         "config.storage.provider.config.db_url",
-    )?;
+    )
+    .is_err()
+    {
+        tracing::warn!("Could not decrypt the memory database URL. Replace it in memory storage settings.");
+    }
     decrypt_vec_secrets(&store, &mut config.gateway.paired_tokens, "config.gateway.paired_tokens")?;
     for route in &mut config.embedding_routes {
         decrypt_optional_secret(&store, &mut route.api_key, "config.embedding_routes.*.api_key")?;

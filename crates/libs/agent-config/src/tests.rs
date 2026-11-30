@@ -162,10 +162,10 @@ fn mcp_install_upgrade_compares_the_previous_entry_and_preserves_others() {
     let patch = json!({"mcpServerToReplace":{"previous":previous,"replacement":replacement}});
     let mut current = Config::default();
     current.mcp_servers = vec![previous.clone(), unrelated.clone()];
-    let updated = merge_global_config_patch(current.clone(), patch.clone()).unwrap();
+    let updated = merge_global_config_patch(&current, patch.clone()).unwrap();
     assert_eq!(updated.mcp_servers, vec![replacement.clone(), unrelated]);
-    assert!(merge_global_config_patch(updated, patch.clone()).is_ok());
+    assert!(merge_global_config_patch(&updated, patch.clone()).is_ok());
 
     current.mcp_servers[0]["enabled"] = json!(true);
-    assert!(merge_global_config_patch(current, patch).is_err());
+    assert!(merge_global_config_patch(&current, patch).is_err());
 }

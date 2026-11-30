@@ -40,7 +40,6 @@ pub use postgres::PostgresMemory;
 #[cfg(feature = "memory-mariadb")]
 pub use mariadb::MariadbMemory;
 
-use agent_config::runtime_schema::StorageProviderConfig;
 use std::path::Path;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -115,20 +114,7 @@ where
     }
 }
 
-pub fn effective_memory_backend_name(
-    memory_backend: &str,
-    storage_provider: Option<&StorageProviderConfig>,
-) -> String {
-    // 如果存储提供者配置中有明确指定后端，优先使用
-    if let Some(override_provider) =
-        storage_provider.map(|cfg| cfg.provider.trim()).filter(|provider| !provider.is_empty())
-    {
-        return override_provider.to_ascii_lowercase();
-    }
-
-    // 否则使用默认的记忆后端配置
-    memory_backend.trim().to_ascii_lowercase()
-}
+pub use agent_config::runtime_schema::memory::effective_memory_backend_name;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn create_memory_for_migration(

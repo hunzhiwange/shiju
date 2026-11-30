@@ -404,100 +404,9 @@ pub fn create_memory_with_storage_and_routes(
         Ok(mem)
     }
 
-    /// 构建 PostgreSQL 记忆后端（需要启用 feature）
-    #[cfg(feature = "memory-postgres")]
-    fn build_postgres_memory(
-        storage_provider: Option<&StorageProviderConfig>,
-    ) -> anyhow::Result<Box<dyn Memory>> {
-        let storage_provider = storage_provider
-            .context("memory backend 'postgres' requires [storage.provider.config] settings")?;
-        let db_url = storage_provider
-            .db_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .context(
-                "memory backend 'postgres' requires [storage.provider.config].db_url (or dbURL)",
-            )?;
-
-        let memory = PostgresMemory::new(
-            db_url,
-            &storage_provider.schema,
-            &storage_provider.table,
-            storage_provider.connect_timeout_secs,
-            storage_provider.tls,
-        )?;
-        Ok(Box::new(memory))
-    }
-
-    /// PostgreSQL 后端未启用时的占位函数
-    #[cfg(not(feature = "memory-postgres"))]
-    fn build_postgres_memory(
-        _storage_provider: Option<&StorageProviderConfig>,
-    ) -> anyhow::Result<Box<dyn Memory>> {
-        anyhow::bail!(
-            "memory backend 'postgres' requested but this build was compiled without `memory-postgres`; rebuild with `--features memory-postgres`"
-        );
-    }
-
-    /// 构建 MariaDB 记忆后端（需要启用 feature）
-    #[cfg(feature = "memory-mariadb")]
-    fn build_mariadb_memory(
-        storage_provider: Option<&StorageProviderConfig>,
-    ) -> anyhow::Result<Box<dyn Memory>> {
-        let storage_provider = storage_provider
-            .context("memory backend 'mariadb' requires [storage.provider.config] settings")?;
-        let db_url = storage_provider
-            .db_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .context(
-                "memory backend 'mariadb' requires [storage.provider.config].db_url (or dbURL)",
-            )?;
-
-        let memory = MariadbMemory::new(
-            db_url,
-            &storage_provider.schema,
-            &storage_provider.table,
-            storage_provider.connect_timeout_secs,
-            storage_provider.tls,
-        )?;
-        Ok(Box::new(memory))
-    }
-
-    /// MariaDB 后端未启用时的占位函数
-    #[cfg(not(feature = "memory-mariadb"))]
-    fn build_mariadb_memory(
-        _storage_provider: Option<&StorageProviderConfig>,
-    ) -> anyhow::Result<Box<dyn Memory>> {
-        anyhow::bail!(
-            "memory backend 'mariadb' requested but this build was compiled without `memory-mariadb`; rebuild with `--features memory-mariadb`"
-        );
-    }
-
     // Qdrant 后端需要特殊配置
     if matches!(backend_kind, MemoryBackendKind::Qdrant) {
-        let url = config
-            .qdrant
-            .url
-            .clone()
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| std::env::var("QDRANT_URL").ok())
-            .filter(|s| !s.trim().is_empty())
-            .context(
-                "Qdrant memory backend requires url in [memory.qdrant] or QDRANT_URL env var",
-            )?;
-        let collection = std::env::var("QDRANT_COLLECTION")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| config.qdrant.collection.clone());
-        let qdrant_api_key = config
-            .qdrant
-            .api_key
-            .clone()
-            .or_else(|| std::env::var("QDRANT_API_KEY").ok())
-            .filter(|s| !s.trim().is_empty());
+        let (url, collection, qdrant_api_key) = resolve_qdrant_config(config)?;
         let embedder: Arc<dyn embeddings::EmbeddingProvider> =
             Arc::from(embeddings::create_embedding_provider(
                 &resolved_embedding.provider,
@@ -505,11 +414,6 @@ pub fn create_memory_with_storage_and_routes(
                 &resolved_embedding.model,
                 resolved_embedding.dimensions,
             ));
-        tracing::info!(
-            "📦 Qdrant memory backend configured (url: {}, collection: {})",
-            url,
-            collection
-        );
         return Ok(Box::new(QdrantMemory::new_lazy(&url, &collection, qdrant_api_key, embedder)));
     }
 
@@ -532,6 +436,172 @@ pub fn create_memory_with_storage_and_routes(
         || build_postgres_memory(storage_provider),
         "",
     )
+}
+
+/// 构建 PostgreSQL 记忆后端（需要启用 feature）
+#[cfg(feature = "memory-postgres")]
+fn build_postgres_memory(
+    storage_provider: Option<&StorageProviderConfig>,
+) -> anyhow::Result<Box<dyn Memory>> {
+    let storage_provider = storage_provider
+        .context("memory backend 'postgres' requires [storage.provider.config] settings")?;
+    let db_url = storage_provider
+        .db_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .context(
+            "memory backend 'postgres' requires [storage.provider.config].db_url (or dbURL)",
+        )?;
+
+    let memory = PostgresMemory::new(
+        db_url,
+        &storage_provider.schema,
+        &storage_provider.table,
+        storage_provider.connect_timeout_secs,
+        storage_provider.tls,
+    )?;
+    Ok(Box::new(memory))
+}
+
+/// PostgreSQL 后端未启用时的占位函数
+#[cfg(not(feature = "memory-postgres"))]
+fn build_postgres_memory(
+    _storage_provider: Option<&StorageProviderConfig>,
+) -> anyhow::Result<Box<dyn Memory>> {
+    anyhow::bail!(
+        "memory backend 'postgres' requested but this build was compiled without `memory-postgres`; rebuild with `--features memory-postgres`"
+    );
+}
+
+/// 构建 MariaDB 记忆后端（需要启用 feature）
+#[cfg(feature = "memory-mariadb")]
+fn build_mariadb_memory(
+    storage_provider: Option<&StorageProviderConfig>,
+) -> anyhow::Result<Box<dyn Memory>> {
+    let storage_provider = storage_provider
+        .context("memory backend 'mariadb' requires [storage.provider.config] settings")?;
+    let db_url = storage_provider
+        .db_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .context(
+            "memory backend 'mariadb' requires [storage.provider.config].db_url (or dbURL)",
+        )?;
+
+    let memory = MariadbMemory::new(
+        db_url,
+        &storage_provider.schema,
+        &storage_provider.table,
+        storage_provider.connect_timeout_secs,
+        storage_provider.tls,
+    )?;
+    Ok(Box::new(memory))
+}
+
+/// MariaDB 后端未启用时的占位函数
+#[cfg(not(feature = "memory-mariadb"))]
+fn build_mariadb_memory(
+    _storage_provider: Option<&StorageProviderConfig>,
+) -> anyhow::Result<Box<dyn Memory>> {
+    anyhow::bail!(
+        "memory backend 'mariadb' requested but this build was compiled without `memory-mariadb`; rebuild with `--features memory-mariadb`"
+    );
+}
+
+fn resolve_qdrant_config(config: &MemoryConfig) -> anyhow::Result<(String, String, Option<String>)> {
+    let url = config
+        .qdrant
+        .url
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("QDRANT_URL").ok())
+        .filter(|s| !s.trim().is_empty())
+        .context(
+            "Qdrant memory backend requires url in [memory.qdrant] or QDRANT_URL env var",
+        )?;
+    let collection = std::env::var("QDRANT_COLLECTION")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| config.qdrant.collection.clone());
+    let qdrant_api_key = config
+        .qdrant
+        .api_key
+        .clone()
+        .or_else(|| std::env::var("QDRANT_API_KEY").ok())
+        .filter(|s| !s.trim().is_empty());
+    let url = url.trim().to_owned();
+    anyhow::ensure!(
+        reqwest::Url::parse(&url).is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host()),
+        "Qdrant memory backend requires a valid HTTP or HTTPS URL"
+    );
+    Ok((url, collection, qdrant_api_key))
+}
+
+/// Bound initialization so the gateway can serve settings when memory storage is unavailable.
+#[cfg(not(target_arch = "wasm32"))]
+pub const MEMORY_INITIALIZATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Check a changed remote backend before the gateway commits the configuration.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn validate_memory_config_change(
+    current: &agent_config::runtime::Config,
+    next: &agent_config::runtime::Config,
+    storage_edit: bool,
+) -> Result<(), &'static str> {
+    let storage = &next.storage.provider.config;
+    let backend = classify_memory_backend(&effective_memory_backend_name(&next.memory.backend, Some(storage)));
+    let previous = classify_memory_backend(&effective_memory_backend_name(
+        &current.memory.backend,
+        Some(&current.storage.provider.config),
+    ));
+    let changed = backend != previous;
+
+    match backend {
+        MemoryBackendKind::Postgres | MemoryBackendKind::Mariadb
+            if storage_edit || changed || storage != &current.storage.provider.config =>
+        {
+            if (backend == MemoryBackendKind::Postgres && !cfg!(feature = "memory-postgres"))
+                || (backend == MemoryBackendKind::Mariadb && !cfg!(feature = "memory-mariadb"))
+            {
+                return Err("This gateway build does not support the selected memory database.");
+            }
+            if storage.db_url.as_deref().is_none_or(|url| url.trim().is_empty()) {
+                return Err("Enter the connection URL for the selected memory database.");
+            }
+
+            let storage = storage.clone();
+            let initialize = tokio::task::spawn_blocking(move || match backend {
+                MemoryBackendKind::Postgres => build_postgres_memory(Some(&storage)),
+                _ => build_mariadb_memory(Some(&storage)),
+            });
+            match tokio::time::timeout(MEMORY_INITIALIZATION_TIMEOUT, initialize).await {
+                Ok(Ok(Ok(_))) => Ok(()),
+                Ok(_) => Err("Could not initialize the memory database. Check the URL, credentials, TLS, schema, and table."),
+                Err(_) => Err("The memory database connection check timed out."),
+            }
+        }
+        MemoryBackendKind::Qdrant
+            if storage_edit || changed || next.memory.qdrant != current.memory.qdrant =>
+        {
+            let (url, collection, api_key) = resolve_qdrant_config(&next.memory)
+                .map_err(|_| "Enter a valid HTTP or HTTPS URL for Qdrant.")?;
+            let (embedder, _) = create_embedding_provider_with_routes(
+                &next.memory,
+                &next.embedding_routes,
+                next.api_key.as_deref(),
+            );
+            // Validate access even when vector search is disabled.
+            let memory = QdrantMemory::new_lazy(&url, &collection, api_key, embedder);
+            match tokio::time::timeout(std::time::Duration::from_secs(10), memory.check_connection()).await {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(_)) => Err("Could not connect to Qdrant. Check the URL, API key, and collection."),
+                Err(_) => Err("The Qdrant connection check timed out."),
+            }
+        }
+        _ => Ok(()),
+    }
 }
 
 /// 工厂函数：根据配置创建可选的响应缓存

@@ -9911,6 +9911,7 @@ dependencies = [
  "agent-config",
  "agent-health",
  "agent-installation",
+ "agent-memory",
  "agent-project",
  "axum",
  "gateway-types",

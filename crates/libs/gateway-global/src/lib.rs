@@ -201,7 +201,14 @@ pub async fn global_config_patch(
     Extension(tenant): Extension<TenantScope>,
     Json(patch): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    config::update_global_for_tenant(&tenant, patch)
+    let storage_edit = patch.pointer("/memory/backend").is_some()
+        || patch.pointer("/memory/qdrant").is_some()
+        || patch.pointer("/storage/provider/config").is_some();
+    config::update_global_for_tenant_checked(&tenant, patch, async move |current, next| {
+        agent_memory::validate_memory_config_change(current, next, storage_edit)
+            .await
+            .map_err(|error| config::Error::Invalid(error.to_owned()))
+    })
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     Ok(Json(Value::Null))

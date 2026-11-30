@@ -612,7 +612,16 @@ tokio::task_local! {
 /// });
 /// config::update_global(patch).await?;
 /// ```
-pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) -> Result<(), Error> {
+pub async fn update_global_for_tenant(tenant: &TenantScope, patch: Value) -> Result<(), Error> {
+    update_global_for_tenant_checked(tenant, patch, async |_, _| Ok(())).await
+}
+
+/// Validate each merged candidate against the same snapshot used for the compare-and-swap.
+pub async fn update_global_for_tenant_checked(
+    tenant: &TenantScope,
+    mut patch: Value,
+    check: impl AsyncFn(&Config, &Config) -> Result<(), Error>,
+) -> Result<(), Error> {
     // 验证 patch 必须是对象
     if !patch.is_object() {
         return Err(Error::Invalid("config patch must be a JSON object".to_string()));
@@ -646,7 +655,8 @@ pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) ->
         for attempt in 1..=MAX_ATTEMPTS {
             let (mut current, expected) = snapshot;
             current.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
-            let next = merge_global_config_patch(current, patch.clone())?;
+            let next = merge_global_config_patch(&current, patch.clone())?;
+            check(&current, &next).await?;
             let payload = schema::encode_config_for_storage(&next)
                 .map_err(|error| Error::Invalid(error.to_string()))?;
             let store = source.store.clone();
@@ -677,7 +687,8 @@ pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) ->
     #[cfg(target_arch = "wasm32")]
     {
         let current = get_global_for_tenant(tenant).await?;
-        let mut next = merge_global_config_patch(current, patch)?;
+        let mut next = merge_global_config_patch(&current, patch)?;
+        check(&current, &next).await?;
         if let Some(skeys) = gateway_skeys {
             replace_gateway_skeys_for_tenant(tenant, &skeys).await?;
             next.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
@@ -689,7 +700,7 @@ pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) ->
     }
 }
 
-fn merge_global_config_patch(current: Config, mut patch: Value) -> Result<Config, Error> {
+fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Config, Error> {
     // Apply the append to the latest snapshot on every compare-and-swap attempt.
     if let Some(server) = patch.as_object_mut().and_then(|patch| patch.remove("mcpServerToAdd")) {
         let name = server.get("name").and_then(Value::as_str).map(str::trim)
@@ -728,10 +739,10 @@ fn merge_global_config_patch(current: Config, mut patch: Value) -> Result<Config
         *entry = replacement.clone();
         patch["mcpServers"] = Value::Array(servers);
     }
-    schema::seed_agent_profile_patch(&current, &mut patch)
+    schema::seed_agent_profile_patch(current, &mut patch)
         .map_err(|error| Error::Invalid(error.to_string()))?;
     // 将配置转换为 JSON 值
-    let mut merged = serde_json::to_value(&current).map_err(Error::Json)?;
+    let mut merged = serde_json::to_value(current).map_err(Error::Json)?;
     // 深度合并补丁
     merge_json_value(&mut merged, patch);
 
@@ -746,10 +757,10 @@ fn merge_global_config_patch(current: Config, mut patch: Value) -> Result<Config
             && schema::WeComConfig::is_cron_instance(id)
             && instances.iter().any(|instance| &instance.id == id)
     });
-    validate_config_update(&current, &next)?;
+    validate_config_update(current, &next)?;
     // 保留路径字段（不被 patch 覆盖）
-    next.workspace_dir = current.workspace_dir;
-    next.config_path = current.config_path;
+    next.workspace_dir = current.workspace_dir.clone();
+    next.config_path = current.config_path.clone();
     validate_config(&next).map_err(|e| Error::Invalid(e.to_string()))?;
     Ok(next)
 }

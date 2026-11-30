@@ -2,7 +2,7 @@
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use vw_api_voice::VoiceErrorCode;
-use config_voice::VoiceConfig;
+use config_voice::{RecognitionLanguage, VoiceConfig};
 
 pub struct TranscriptionProvider {
     client: reqwest::Client,
@@ -94,8 +94,9 @@ impl TranscriptionProvider {
         for word in &config.dictionary {
             form = form.text("keywords[]", word.clone());
         }
-        if !config.prompt.is_empty() {
-            form = form.text("prompt", config.prompt.clone());
+        let prompt = transcription_prompt(config);
+        if !prompt.is_empty() {
+            form = form.text("prompt", prompt);
         }
         let work = async {
             let mut response = self
@@ -145,6 +146,21 @@ impl TranscriptionProvider {
         }
     }
 }
+pub(super) fn transcription_prompt(config: &VoiceConfig) -> String {
+    let script_hint = match config.language {
+        RecognitionLanguage::Auto => {
+            "Transcribe speech in its original language. Write Chinese speech in Chinese characters, without pinyin."
+        }
+        RecognitionLanguage::Zh => "中文语音请用汉字转写，不要写成拼音。",
+        RecognitionLanguage::En | RecognitionLanguage::Es | RecognitionLanguage::Fr => "",
+    };
+    match (config.prompt.is_empty(), script_hint.is_empty()) {
+        (true, _) => script_hint.to_owned(),
+        (_, true) => config.prompt.clone(),
+        (false, false) => format!("{}\n{}", config.prompt, script_hint),
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct WireTranscript {
     text: String,

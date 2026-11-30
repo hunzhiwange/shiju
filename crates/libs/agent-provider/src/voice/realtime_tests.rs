@@ -338,7 +338,15 @@ async fn voice_task_09_user_transcript_merges_and_finalizes_once() {
     );
     assert!(session.next().await.unwrap().is_empty());
     session.stop().await;
-    server.await.unwrap();
+    let commands = server.await.unwrap();
+    let config = &commands[0]["session"];
+    let transcription = &config["audio"]["input"]["transcription"];
+    assert_eq!(
+        transcription["prompt"],
+        "Transcribe speech in its original language. Write Chinese speech in Chinese characters, without pinyin."
+    );
+    assert!(transcription.get("languages").is_none());
+    assert!(config["instructions"].as_str().unwrap().contains("回复字幕中的中文使用汉字"));
 }
 
 fn screen_fixture() -> ScreenPayload {

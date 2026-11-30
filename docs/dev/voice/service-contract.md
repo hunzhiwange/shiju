@@ -27,6 +27,8 @@ v1 产品允许的识别语言集合为 `auto, en, es, fr, zh`，这是官方可
 
 `POST https://api.openai.com/v1/audio/transcriptions`，`Authorization: Bearer <gateway-resolved-service-key>`，multipart 由 HTTP 库生成 boundary。必填 `file` 是文件字节而非路径，带文件名与正确媒体类型；`model=gpt-transcribe`。首版发送 `response_format=json`、`stream=false`，可选 `languages[]`、`keywords[]`、`prompt`，不请求说话人、时间戳或翻译。[请求字段](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create)
 
+文件听写在 `auto` 和 `zh` 模式下通过 `prompt` 提示模型用汉字转写中文语音。配置了识别上下文时，网关将该提示附加在上下文后。`auto` 继续省略 `languages[]`。[转写提示词](https://developers.openai.com/api/docs/guides/speech-to-text#prompting)
+
 公开指南接受 mp3/mp4/mpeg/mpga/m4a/wav/webm，最大 25 MB。ShiJu v1 只上传 WAV（`audio/wav`，单声道 24 kHz、16 位有符号小端 PCM），文件字节最多 24,000,000，录音最多 180 秒，二者取先到者。这些更严格的媒体、大小与时长是 ShiJu 决策，服务文件接口没有在此要求 24 kHz。服务器检查实际容器、采样元数据和时长，不能只信扩展名。[服务格式与上限](https://developers.openai.com/api/docs/guides/speech-to-text)
 
 词典映射为 `keywords[]`（提示，不是强制替换），拒绝包含 `<`、`>`、CR/LF 的词条；prompt 只放识别上下文，不放执行命令。ShiJu 自定词典上限 100 条、每条 80 个 Unicode 标量、prompt 2,000 个标量；若服务仍拒绝则返回结构化错误，不静默截断或重试旧模型。[提示限制](https://developers.openai.com/api/docs/guides/speech-to-text#add-transcription-context)
@@ -82,11 +84,13 @@ Content-Type: application/json
 
 输入、输出均选择 `audio/pcm`、24000 Hz，PCM16 单声道小端原始字节，不带 WAV 头；JSON 中用标准 Base64。设备原生格式必须在本机转换，不能仅改采样率标签。公开协议另支持 G.711，首版不协商；不能将 Live 分支允许的 16 kHz 搬到 Realtime。[格式](https://developers.openai.com/api/reference/resources/realtime/client-events#session.update)
 
+语音聊天的输入字幕复用文件听写的汉字转写提示。会话指令另行提示模型用自然中文口语回答，并在回复字幕中使用汉字。[转写配置](https://developers.openai.com/api/reference/resources/realtime/client-events#session.update)
+
 以下是一轮手动提交的完整应用消息顺序；`AAAAAA==` 是两个静音采样的编码示意，实际一轮必须累积真实有效音频，不使用该短片段做服务成功验证。服务端示例只展示本方消费的字段。
 
 ```jsonl
 {"type":"session.created","event_id":"e1","session":{"id":"sess_demo","type":"realtime"}}
-{"type":"session.update","event_id":"cfg1","session":{"type":"realtime","output_modalities":["audio"],"instructions":"用简短中文回答。需要执行工作时调用 shiju_handoff；遵守审批结果。","audio":{"input":{"format":{"type":"audio/pcm","rate":24000},"transcription":{"model":"gpt-transcribe","languages":["zh"],"keywords":["ShiJu"]},"turn_detection":null},"output":{"format":{"type":"audio/pcm","rate":24000},"voice":"marin"}},"tools":[{"type":"function","name":"shiju_handoff","description":"交给当前 ShiJu 会话执行用户工作，沿用权限审批。","parameters":{"type":"object","properties":{"instruction":{"type":"string"}},"required":["instruction"],"additionalProperties":false}}],"tool_choice":"auto"}}
+{"type":"session.update","event_id":"cfg1","session":{"type":"realtime","output_modalities":["audio"],"instructions":"用简短中文回答。需要执行工作时调用 shiju_handoff；遵守审批结果。","audio":{"input":{"format":{"type":"audio/pcm","rate":24000},"transcription":{"model":"gpt-transcribe","languages":["zh"],"keywords":["ShiJu"],"prompt":"中文语音请用汉字转写，不要写成拼音。"},"turn_detection":null},"output":{"format":{"type":"audio/pcm","rate":24000},"voice":"marin"}},"tools":[{"type":"function","name":"shiju_handoff","description":"交给当前 ShiJu 会话执行用户工作，沿用权限审批。","parameters":{"type":"object","properties":{"instruction":{"type":"string"}},"required":["instruction"],"additionalProperties":false}}],"tool_choice":"auto"}}
 {"type":"session.updated","event_id":"e2","session":{"id":"sess_demo","type":"realtime","output_modalities":["audio"]}}
 {"type":"input_audio_buffer.append","event_id":"a1","audio":"AAAAAA=="}
 {"type":"input_audio_buffer.commit","event_id":"commit1"}

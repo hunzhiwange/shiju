@@ -112,7 +112,7 @@ async fn voice_task_05_transcription_forwards_language_dictionary() {
         ("languages[]", "zh"),
         ("keywords[]", "ShiJu"),
         ("keywords[]", "识矩"),
-        ("prompt", "技术讨论"),
+        ("prompt", "技术讨论\n中文语音请用汉字转写，不要写成拼音。"),
         ("response_format", "json"),
         ("stream", "false"),
     ] {
@@ -156,7 +156,7 @@ async fn voice_task_05_transcription_error_redacts_payload() {
 }
 
 #[tokio::test]
-async fn voice_task_05_auto_language_omits_hints_and_empty_text_explains() {
+async fn voice_task_05_auto_language_requests_chinese_characters_and_empty_text_explains() {
     let mut f = fixture(200, r#"{"text":"plain final text"}"#, Duration::ZERO).await;
     let result = f
         .provider
@@ -167,9 +167,13 @@ async fn voice_task_05_auto_language_omits_hints_and_empty_text_explains() {
     assert!(result.detected_languages.is_empty());
     let request = (&mut f.request).await.unwrap();
     let request = String::from_utf8_lossy(&request);
-    for field in ["language", "languages[]", "keywords[]", "prompt"] {
+    for field in ["language", "languages[]", "keywords[]"] {
         assert!(!request.contains(&format!("name=\"{field}\"")));
     }
+    assert!(request.contains(concat!(
+        "name=\"prompt\"\r\n\r\nTranscribe speech in its original language. ",
+        "Write Chinese speech in Chinese characters, without pinyin.\r\n"
+    )));
     let f = fixture(200, r#"{"text":"  \n","languages":[]}"#, Duration::ZERO).await;
     let error = f
         .provider

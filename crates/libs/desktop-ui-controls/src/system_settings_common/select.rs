@@ -72,6 +72,7 @@ pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString 
         roomy_menu: false,
         open_on_right_click: false,
         align_menu_right: false,
+        option_tooltips: false,
     }
 }
 
@@ -94,6 +95,7 @@ pub struct SettingsSelect<'a, T, Message> {
     roomy_menu: bool,
     open_on_right_click: bool,
     align_menu_right: bool,
+    option_tooltips: bool,
 }
 
 impl<T, Message> SettingsSelect<'_, T, Message> {
@@ -160,6 +162,12 @@ impl<T, Message> SettingsSelect<'_, T, Message> {
     /// Align the menu's right edge with the trigger when viewport space permits.
     pub fn align_menu_right(mut self) -> Self {
         self.align_menu_right = true;
+        self
+    }
+
+    /// Show each option's full label when hovered.
+    pub fn option_tooltips(mut self) -> Self {
+        self.option_tooltips = true;
         self
     }
 
@@ -505,6 +513,7 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             self.selected,
             state.menu.keyboard_option,
             row_height,
+            self.option_tooltips,
         );
         tree.children[1].diff(content.as_widget());
         Some(overlay::Element::new(Box::new(menu::SelectMenu {

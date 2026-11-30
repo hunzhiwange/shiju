@@ -49,7 +49,7 @@ fn multimodal_defaults_match_runtime_config() {
     assert_eq!(multimodal.max_images, 10);
     assert_eq!(multimodal.max_image_size_mb, 5);
     assert!(multimodal.allow_remote_fetch);
-    assert!(!multimodal.ocr_enabled);
+    assert!(multimodal.ocr_enabled);
     assert!(multimodal.model_supports_images);
     assert!(multimodal.ocr_model.is_empty());
     assert!(multimodal.save_error.is_none());

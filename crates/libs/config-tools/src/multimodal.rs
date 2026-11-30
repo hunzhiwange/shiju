@@ -35,8 +35,8 @@ pub type MediaModelDefaults = BTreeMap<MediaDefaultOperation, MediaModelRef>;
 /// 多模态 OCR 图片模型配置（`[multimodal.ocr]` 配置段）。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MultimodalOcrConfig {
-    /// 是否启用图片 OCR。默认关闭。
-    #[serde(default)]
+    /// 是否启用视觉模型分析。默认开启。
+    #[serde(default = "default_vision_analysis_enabled")]
     pub enabled: bool,
     /// 当前模型是否支持直接接收图片。默认开启；开启时优先由当前模型处理图片。
     #[serde(default = "default_model_supports_images")]
@@ -46,13 +46,21 @@ pub struct MultimodalOcrConfig {
     pub model: Option<String>,
 }
 
+fn default_vision_analysis_enabled() -> bool {
+    true
+}
+
 fn default_model_supports_images() -> bool {
     true
 }
 
 impl Default for MultimodalOcrConfig {
     fn default() -> Self {
-        Self { enabled: false, model_supports_images: default_model_supports_images(), model: None }
+        Self {
+            enabled: default_vision_analysis_enabled(),
+            model_supports_images: default_model_supports_images(),
+            model: None,
+        }
     }
 }
 

@@ -141,7 +141,7 @@ impl Default for MultimodalSettingsState {
             max_images: 10,
             max_image_size_mb: 5,
             allow_remote_fetch: true,
-            ocr_enabled: false,
+            ocr_enabled: config_tools::MultimodalOcrConfig::default().enabled,
             model_supports_images: true,
             ocr_model: String::new(),
             media_models: Default::default(),

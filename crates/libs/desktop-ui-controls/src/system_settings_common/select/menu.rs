@@ -1,9 +1,10 @@
 use super::super::icons::icon_svg;
 use super::{MenuState, forward_shell, label::Label, option::MenuOption, styles};
+use crate::tooltip::tooltip_dark_style;
 use desktop_assets::assets::Icon;
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer, widget};
-use iced::widget::{Space, button, column, container, row, scrollable};
-use iced::{Alignment, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
+use iced::widget::{Space, button, column, container, row, scrollable, text, tooltip};
+use iced::{Alignment, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 pub(super) const ROW_HEIGHT: f32 = 36.0;
 const ROW_SPACING: f32 = 2.0;
@@ -17,6 +18,7 @@ pub(super) fn content(
     selected: Option<usize>,
     keyboard: Option<usize>,
     row_height: f32,
+    option_tooltips: bool,
 ) -> Element<'static, usize> {
     let items = labels.iter().enumerate().map(|(index, label)| {
         let mark: Element<'static, usize> = if selected == Some(index) {
@@ -38,10 +40,23 @@ pub(super) fn content(
             text_color: theme.palette().text,
             ..Default::default()
         });
-        Element::new(MenuOption {
+        let option = Element::new(MenuOption {
             button: button.into(),
             keyboard_highlight: keyboard.map(|focused| focused == index),
-        })
+        });
+        if option_tooltips {
+            let label = text(label.clone())
+                .size(13)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(text::Wrapping::WordOrGlyph);
+            tooltip(option, container(label).max_width(420), tooltip::Position::Right)
+                .gap(8)
+                .padding(8)
+                .style(tooltip_dark_style)
+                .into()
+        } else {
+            option
+        }
     });
     container(
         scrollable(container(column(items).spacing(ROW_SPACING)).padding([0, 7]))
@@ -271,5 +286,17 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
         operation: &mut dyn widget::Operation,
     ) {
         self.content.as_widget_mut().operate(self.tree, layout, renderer, operation);
+    }
+
+    fn overlay<'a>(
+        &'a mut self,
+        layout: Layout<'a>,
+        renderer: &Renderer,
+    ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
+        let on_selected = self.on_selected;
+        self.content
+            .as_widget_mut()
+            .overlay(self.tree, layout, renderer, &layout.bounds(), Vector::ZERO)
+            .map(|overlay| overlay.map(on_selected))
     }
 }

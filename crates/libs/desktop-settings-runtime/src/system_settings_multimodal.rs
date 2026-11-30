@@ -19,6 +19,7 @@ use iced::widget::{checkbox, column, row, text};
 use iced::{Alignment, Element, Length};
 
 const NO_IMAGE_MODEL_OPTION: &str = "请选择";
+const MODEL_PICKER_WIDTH: f32 = 420.0;
 
 fn number_control<'a>(
     value: u32,
@@ -96,7 +97,10 @@ fn image_model_control<'a>(app: View<'a>) -> Element<'a, Message> {
         Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::OcrModelChanged(model)))
     })
     .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("请选择支持图片输入的模型"))
-    .width(Length::Fill);
+    .width(Length::Fill)
+    .menu_min_width(MODEL_PICKER_WIDTH)
+    .align_menu_right()
+    .option_tooltips();
 
     let mut status = column![picker].spacing(6);
     if app.model_settings.loading {
@@ -239,6 +243,9 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
                 ))
             })
             .width(Length::Fill)
+            .menu_min_width(MODEL_PICKER_WIDTH)
+            .align_menu_right()
+            .option_tooltips()
             .disabled(state.saving_media_model || state.media_catalog.is_none())
         ]
         .spacing(6);
@@ -251,7 +258,7 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
         } {
             control = control.push(text(i18n.__(status)).size(11).style(settings_muted_text_style));
         }
-        rows = rows.push(settings_flexible_row(i18n.__(label), "", 220.0, control));
+        rows = rows.push(settings_flexible_row(i18n.__(label), "", MODEL_PICKER_WIDTH, control));
     }
 
     let refresh = button(text(i18n.__("刷新")).size(SETTINGS_CONTROL_TEXT_SIZE))
@@ -393,9 +400,13 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
                     .into(),
                 ),
                 settings_divider(),
-                help_row(
+                settings_flexible_row_with_help(
+                    app.render_help,
+                    i18n,
+                    theme,
                     i18n.__("图片模型"),
                     i18n.__("选择用于文字识别和视觉摘要的多模态大模型；只显示已启用且明确支持图片输入的 provider/model。"),
+                    MODEL_PICKER_WIDTH,
                     image_model_control(app),
                 ),
             ]

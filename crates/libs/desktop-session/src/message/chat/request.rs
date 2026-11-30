@@ -323,7 +323,7 @@ impl QueueItem {
 mod request_tests;
 
 pub enum DispatchKind {
-    StopDraft,
+    StopActive,
     Replace,
     Guide,
     Queue,
@@ -331,9 +331,9 @@ pub enum DispatchKind {
 }
 
 impl RequestLifecycle {
-    pub fn dispatch_kind(&self, behavior: ChatSendBehavior, has_active_draft: bool) -> DispatchKind {
+    pub fn dispatch_kind(&self, behavior: ChatSendBehavior, can_stop_active: bool) -> DispatchKind {
         match behavior {
-            ChatSendBehavior::StopAndSend if self.is_requesting && has_active_draft => DispatchKind::StopDraft,
+            ChatSendBehavior::StopAndSend if self.is_requesting && can_stop_active => DispatchKind::StopActive,
             ChatSendBehavior::StopAndSend => DispatchKind::Replace,
             ChatSendBehavior::Guide if self.is_requesting => DispatchKind::Guide,
             ChatSendBehavior::Queue if self.is_requesting => DispatchKind::Queue,

@@ -213,11 +213,16 @@ pub(super) fn register_stream_session_messages(
     start: usize,
     end: usize,
     updated_ms: u64,
+    flush_now: bool,
 ) -> Task<Message> {
     for index in start..end {
         stream_events::mark_agent_stream_session_dirty(app, session_id, index, updated_ms, None);
     }
-    stream_events::schedule_agent_stream_session_save(app, session_id)
+    if flush_now {
+        stream_events::save_latest_agent_stream_session(app, session_id)
+    } else {
+        stream_events::schedule_agent_stream_session_save(app, session_id)
+    }
 }
 
 /// 启动队列中的下一个请求。
@@ -445,10 +450,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             ])
         }
         ChatMessage::SessionSaveAck => Task::none(),
-        ChatMessage::SessionSaveFailed(error) => app.show_localized_toast(
+        ChatMessage::SessionSaveFailed(_) => app.show_localized_toast(
             crate::app::state::ToastKind::Error,
-            "会话保存失败：%s",
-            vec![format!("{}", error).into()],
+            "会话保存失败，请稍后重试",
+            vec![],
         ),
         ChatMessage::AgentStepCostLoaded(_id, session_id, step_index, resolved_model, cost) => {
             steps::handle_agent_step_cost_loaded(app, session_id, step_index, resolved_model, cost)
@@ -519,7 +524,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             draft::apply_published_title(app, &info);
             Task::none()
         }
-        ChatMessage::AgentStreamCancelled(id) => handle_agent_stream_cancelled(app, id),
+        ChatMessage::AgentStreamCancelled(id, message_ids) => {
+            handle_agent_stream_cancelled(app, id, message_ids)
+        }
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::AgentStreamStopFinished(id, _) | ChatMessage::AgentStreamError(id, _)
             if crate::app::digital_employees::chat::request_is_retired(app, id) => Task::none(),
@@ -621,7 +628,11 @@ fn handle_plan_run_session_waiting(app: &mut App, session_id: String) -> Task<Me
     flush_task
 }
 
-fn handle_agent_stream_cancelled(app: &mut App, id: u64) -> Task<Message> {
+fn handle_agent_stream_cancelled(
+    app: &mut App,
+    id: u64,
+    message_ids: Option<(String, String)>,
+) -> Task<Message> {
     let Some(session_id) = app.find_session_by_request_id(id) else {
         return Task::none();
     };
@@ -632,6 +643,9 @@ fn handle_agent_stream_cancelled(app: &mut App, id: u64) -> Task<Message> {
         crate::app::components::chat_panel::message_view::COMPACTION_CANCELLED_TEXT,
     );
     let _ = stream_events::flush_agent_stream_delta(app, session_id.clone());
+    if let Some((assistant_id, user_id)) = message_ids {
+        stream_events::confirm_cancelled_turn_ids(app, &session_id, id, assistant_id, user_id);
+    }
     let save_task = stream_events::force_save_agent_stream_session(app, &session_id);
     crate::app::state::clear_pending_guide_handoff(id);
     let is_active_session = app.session_state.active_session_id.as_ref() == Some(&session_id);

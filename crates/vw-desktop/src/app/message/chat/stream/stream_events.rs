@@ -283,7 +283,7 @@ fn clear_agent_stream_session_save_flush(app: &mut App, session_id: &str) {
     app.get_session_runtime_mut(session_id).stream_save.flush_scheduled = false;
 }
 
-fn save_latest_agent_stream_session(app: &mut App, session_id: &str) -> Task<Message> {
+pub(super) fn save_latest_agent_stream_session(app: &mut App, session_id: &str) -> Task<Message> {
     let directory = session_directory_for_save(app, session_id);
     let runtime = app.get_session_runtime_mut(session_id);
     let Some((generation, revision, delta)) =
@@ -324,7 +324,7 @@ pub(super) fn handle_agent_stream_session_delta_saved(
     updated_ms: u64,
     result: Result<(), desktop_session::session_gateway::SessionMessageDeltaSaveError>,
 ) -> Task<Message> {
-    use desktop_session::message::chat::stream::save::SaveOutcome;
+    use desktop_session::message::chat::stream::save::{SaveOutcome, SessionMessageDeltaSaveError};
     let runtime = app.get_session_runtime_mut(&session_id);
     let is_plan_run = runtime.is_plan_run_session;
     let request_generation =
@@ -368,7 +368,14 @@ pub(super) fn handle_agent_stream_session_delta_saved(
             Some((message, message_id))
         },
     );
-    app.get_session_runtime_mut(&session_id).stream_save = save;
+    let runtime = app.get_session_runtime_mut(&session_id);
+    let waiting_for_handoff_ids = request_generation == Some(generation)
+        && matches!(&result, Err(SessionMessageDeltaSaveError::HistoryConflict(_)))
+        && save.dirty_records.iter().any(|record| record.message_id.is_none())
+        && runtime.request_lifecycle.queue.first().is_some_and(|item| {
+            item.send_behavior == crate::app::state::ChatSendBehavior::StopAndSend
+        });
+    runtime.stream_save = save;
     if repaired {
         app.chat_view.active_session_view_state.updated_ms = updated_ms;
     }
@@ -382,17 +389,51 @@ pub(super) fn handle_agent_stream_session_delta_saved(
             schedule_agent_stream_session_save(app, &session_id)
         }
         SaveOutcome::Stopped => {
+            if waiting_for_handoff_ids {
+                // The stopped turn will confirm its IDs before the guide sends.
+                return Task::none();
+            }
             let Err(error) = &result else {
                 return Task::none();
             };
             tracing::warn!(target: "vw_desktop", session_id = %session_id, error = %error, "stream message save stopped; keeping unsaved records");
             app.show_localized_toast(
                 crate::app::state::ToastKind::Error,
-                "会话消息保存失败，已停止自动重试，待存消息仍保留在内存中：%s",
-                vec![format!("{}", error).into()],
+                "会话消息保存失败，内容仍保留在当前窗口",
+                vec![],
             )
         }
     }
+}
+
+pub(super) fn confirm_cancelled_turn_ids(
+    app: &mut App,
+    session_id: &str,
+    generation: u64,
+    assistant_id: String,
+    user_id: String,
+) {
+    let is_active = app.session_state.active_session_id.as_deref() == Some(session_id);
+    let chat = if is_active {
+        crate::app::session::shared_chat_messages(app.chat_view.chat.clone())
+    } else if let Some(chat) = app.cached_chat_messages(session_id) {
+        chat
+    } else {
+        return;
+    };
+    let mut ids = if is_active {
+        app.chat_view.chat_message_ids.clone()
+    } else {
+        app.cached_chat_message_ids(session_id).unwrap_or_default()
+    };
+    apply_stream_done_message_ids(&chat, &mut ids, Some(assistant_id.clone()), Some(user_id.clone()));
+    app.get_session_runtime_mut(session_id)
+        .stream_save
+        .confirm_terminal_ids(generation, &chat, &ids, Some(&user_id), Some(&assistant_id));
+    if is_active {
+        app.chat_view.chat_message_ids = ids.clone();
+    }
+    app.store_session_chat_snapshot(session_id.to_owned(), chat, ids);
 }
 
 pub(super) fn force_save_agent_stream_session(app: &mut App, session_id: &str) -> Task<Message> {

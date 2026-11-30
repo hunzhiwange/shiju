@@ -184,7 +184,7 @@ fn desktop_plan_run_waiting_and_cancelled_events_keep_session_lifecycle_consiste
     assert!(!app.get_session_runtime("task-2-sub-9").request_lifecycle.is_requesting);
     assert!(app.get_session_runtime("main-session").request_lifecycle.is_requesting);
 
-    let _parent_cancelled = super::update(&mut app, super::ChatMessage::AgentStreamCancelled(42));
+    let _parent_cancelled = super::update(&mut app, super::ChatMessage::AgentStreamCancelled(42, None));
 
     let parent = app.get_session_runtime("main-session");
     assert!(!parent.request_lifecycle.is_requesting);
@@ -238,7 +238,7 @@ fn stream_terminal_flushes_pending_active_delta_immediately() {
         52,
         "cancelled tail".to_string(),
     );
-    let _ = super::update(&mut cancelled_app, super::ChatMessage::AgentStreamCancelled(52));
+    let _ = super::update(&mut cancelled_app, super::ChatMessage::AgentStreamCancelled(52, None));
     assert_eq!(cancelled_app.chat_view.chat[1].content, "cancelled tail");
     assert!(cancelled_app.get_session_runtime(&cancelled_session).pending_stream_delta.is_empty());
     assert!(!cancelled_app.get_session_runtime(&cancelled_session).stream_delta_flush_scheduled);

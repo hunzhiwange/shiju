@@ -60,35 +60,17 @@ fn queue_guide_removes_item_and_dispatches_with_stop_and_send() {
     else {
         panic!("expected send");
     };
-    let crate::message::chat::lifecycle::DispatchEffect::Start { item, .. } =
-        dispatch(&mut runtime, item, true)
-    else {
-        panic!("expected replacement");
-    };
-    let prepared = crate::message::chat::lifecycle::prepare_request(
-        &mut runtime,
-        item,
-        &mut Vec::new(),
-        &mut Vec::new(),
-        100,
-    );
-    crate::message::chat::lifecycle::begin_request(
-        &mut runtime,
-        prepared.item,
-        43,
-        "s1".into(),
-        prepared.request_query,
-        prepared.request_history,
-        prepared.is_draft,
-        100,
-        false,
-    );
-
-    assert_eq!(runtime.request_lifecycle.queue.len(), 1);
-    assert_eq!(runtime.request_lifecycle.queue[0].query, "waiting");
+    assert!(matches!(
+        dispatch(&mut runtime, item, true),
+        crate::message::chat::lifecycle::DispatchEffect::StopActive
+    ));
+    assert_eq!(runtime.request_lifecycle.active_agent_request.as_ref().unwrap().id, 42);
+    assert_eq!(runtime.request_lifecycle.queue.len(), 2);
+    assert_eq!(runtime.request_lifecycle.queue[0].query, "guide now");
+    assert_eq!(runtime.request_lifecycle.queue[1].query, "waiting");
     assert!(!crate::session::agent::has_pending_guide_handoff(42));
 
     update_queue(&mut runtime.request_lifecycle.queue, QueueAction::Guide(9));
-    assert_eq!(runtime.request_lifecycle.queue.len(), 1);
+    assert_eq!(runtime.request_lifecycle.queue.len(), 2);
     assert!(!crate::session::agent::has_pending_guide_handoff(42));
 }

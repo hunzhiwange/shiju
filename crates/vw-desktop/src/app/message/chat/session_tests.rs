@@ -1599,7 +1599,7 @@ fn desktop_first_response_failure_and_cancel_retry_on_the_same_id_until_success(
 
     super::update(&mut app, super::ChatMessage::CancelPressed);
     assert!(app.current_session_is_requesting(), "wait for the original request's terminal");
-    super::stream::update(&mut app, super::ChatMessage::AgentStreamCancelled(second_request));
+    super::stream::update(&mut app, super::ChatMessage::AgentStreamCancelled(second_request, None));
     assert!(!app.current_session_is_requesting());
     assert!(app.session_state.sessions.is_empty());
     assert!(!app.current_session_runtime().stream_save.dirty_records.is_empty());
@@ -1767,8 +1767,8 @@ fn queue_guide_preserves_draft_history_across_repeated_handoffs() {
     super::start(&mut app, queue_item("original question", Queue), false);
     let session_id = app.session_state.active_session_id.clone().unwrap();
 
-    for (query, delta) in
-        [("first guidance", "first partial"), ("second guidance", "second partial")]
+    for (index, (query, delta)) in
+        [("first guidance", "first partial"), ("second guidance", "second partial")].into_iter().enumerate()
     {
         let request_id = app.current_session_runtime().request_lifecycle.active_agent_request.unwrap().id;
         super::stream::update(
@@ -1777,7 +1777,28 @@ fn queue_guide_preserves_draft_history_across_repeated_handoffs() {
         );
         super::dispatch_queue_item(&mut app, queue_item(query, Queue));
         super::update(&mut app, super::ChatMessage::QueueGuide(0));
-        super::stream::update(&mut app, super::ChatMessage::AgentStreamCancelled(request_id));
+        assert_eq!(app.current_session_runtime().request_lifecycle.active_agent_request.unwrap().id, request_id);
+        if index == 0 {
+            let (generation, revision, delta) = app.current_session_runtime_mut().stream_save
+                .prepare(&session_id, false, crate::app::time::now_ms())
+                .unwrap();
+            super::stream::update(&mut app, super::ChatMessage::AgentStreamSessionDeltaSaved {
+                session_id: session_id.clone(),
+                generation,
+                revision,
+                updated_ms: delta.updated_ms,
+                result: Err(desktop_session::session_gateway::SessionMessageDeltaSaveError::HistoryConflict(
+                    "session history conflict at seq_no 0".into(),
+                )),
+            });
+            assert!(app.toast_state.active_toast.is_none());
+        }
+        let user_id = format!("user-{index}");
+        let assistant_id = format!("assistant-{index}");
+        super::stream::update(
+            &mut app,
+            super::ChatMessage::AgentStreamCancelled(request_id, Some((assistant_id.clone(), user_id.clone()))),
+        );
         assert_eq!(app.session_state.active_session_id.as_ref(), Some(&session_id));
         assert_eq!(app.chat_view.chat[0].content, "original question");
         assert!(app.chat_view.chat.iter().any(|message| message.content.contains(delta)));
@@ -1786,6 +1807,8 @@ fn queue_guide_preserves_draft_history_across_repeated_handoffs() {
         assert!(request.history.iter().any(|message| message.content.contains(delta)));
         assert_eq!(request.query, query);
         assert_eq!(app.chat_view.chat.len(), app.chat_view.chat_message_ids.len());
+        assert_eq!(app.chat_view.chat_message_ids[index * 2], Some(user_id));
+        assert_eq!(app.chat_view.chat_message_ids[index * 2 + 1], Some(assistant_id));
     }
     assert_eq!(app.chat_view.chat.len(), 6);
     assert_eq!(app.chat_view.chat[2].content, "first guidance");

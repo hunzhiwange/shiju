@@ -352,7 +352,7 @@ fn employee_stop_prioritizes_cancellation_over_queued_messages() {
     let mut queued = item.clone();
     queued.query = "下一条消息".into();
     runtime.request_lifecycle.queue.push(queued);
-    assert!(matches!(dispatch(&mut runtime, item, true), DispatchEffect::StopDraft));
+    assert!(matches!(dispatch(&mut runtime, item, true), DispatchEffect::StopActive));
     assert_eq!(runtime.request_lifecycle.queue[0].query, "/stop");
     assert_eq!(runtime.request_lifecycle.queue[1].query, "下一条消息");
 }

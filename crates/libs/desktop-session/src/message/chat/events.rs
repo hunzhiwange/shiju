@@ -461,7 +461,7 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     AgentStreamDone(u64, session_ui_types::TokenUsage, Option<String>, Option<String>),
 
     /// plan-run 的父请求已被取消，不应按成功或错误收尾。
-    AgentStreamCancelled(u64),
+    AgentStreamCancelled(u64, Option<(String, String)>),
     /// 用户显式停止请求的 Gateway 确认。
     AgentStreamStopFinished(u64, Result<bool, String>),
 

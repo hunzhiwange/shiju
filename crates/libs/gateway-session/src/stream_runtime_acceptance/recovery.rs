@@ -210,6 +210,20 @@ pub async fn gateway_first_response_disconnect_after_tool_start_replays_cancella
     assert!(!body.contains(r#""type":"chat.done""#), "{body}");
     let scope =
         ui_store::resolve_session_scope_id_for_tenant(&tenant, Some(&directory), None).unwrap();
+    let events: Vec<serde_json::Value> = body.lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(|data| serde_json::from_str(data).unwrap())
+        .collect();
+    let [.., persisted, terminal] = events.as_slice() else {
+        panic!("cancelled turn identity and terminal events missing: {body}");
+    };
+    assert_eq!(persisted["type"], "chat.cancelled_turn_persisted");
+    assert_eq!(terminal["error"], "cancelled");
+    let transcript = ui_store::load_session_scoped_for_tenant_fallible(&tenant, &session_id, Some(&scope))
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted["parent_message_id"].as_str(), transcript.message_ids[0].as_deref());
+    assert_eq!(persisted["message_id"].as_str(), transcript.message_ids[1].as_deref());
     let info =
         ui_store::load_agent_session_scoped_for_tenant(&tenant, &session_id, Some(&scope)).unwrap();
     assert!(info.is_first_response_pending());

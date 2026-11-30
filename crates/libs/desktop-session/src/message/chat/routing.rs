@@ -175,7 +175,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::SessionSaveAck
             | ChatMessage::SessionSaveFailed(_)
             | ChatMessage::AgentStreamDone(_, _, _, _)
-            | ChatMessage::AgentStreamCancelled(_)
+            | ChatMessage::AgentStreamCancelled(..)
             | ChatMessage::AgentStreamStopFinished(_, _)
             | ChatMessage::AgentStreamError(_, _)
             | ChatMessage::DraftResponseReloaded { .. }

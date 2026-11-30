@@ -538,6 +538,7 @@ fn gateway_agent_stream(
 
             let mut received_delta = false;
             let mut reconnect = GatewayReconnectState::new(rpc_id);
+            let mut cancelled_turn_ids = None;
             stream_done = false;
 
             loop {
@@ -816,7 +817,7 @@ fn gateway_agent_stream(
                                     ref finish_reason,
                                     ..
                                 } if employee.is_some() && finish_reason.as_deref() == Some("cancelled") => {
-                                    Some(StreamMessage::AgentStreamCancelled(req.id))
+                                    Some(StreamMessage::AgentStreamCancelled(req.id, None))
                                 }
                                 gateway_chat_stream::GatewayChatStreamEvent::Done {
                                     usage,
@@ -843,7 +844,9 @@ fn gateway_agent_stream(
                                 gateway_chat_stream::GatewayChatStreamEvent::Error(error)
                                     if error == "cancelled" =>
                                 {
-                                    Some(StreamMessage::AgentStreamCancelled(req.id))
+                                    Some(StreamMessage::AgentStreamCancelled(
+                                        req.id, cancelled_turn_ids.clone(),
+                                    ))
                                 }
                                 gateway_chat_stream::GatewayChatStreamEvent::Error(error) => {
                                     info!(
@@ -863,6 +866,15 @@ fn gateway_agent_stream(
                                         .unwrap_or_default()
                                     {
                                         "chat.tool" => chat_tool_message(req.id, &payload),
+                                        "chat.cancelled_turn_persisted" => {
+                                            let assistant_id = payload.get("message_id")
+                                                .and_then(serde_json::Value::as_str);
+                                            let user_id = payload.get("parent_message_id")
+                                                .and_then(serde_json::Value::as_str);
+                                            cancelled_turn_ids = assistant_id.zip(user_id)
+                                                .map(|(assistant, user)| (assistant.to_owned(), user.to_owned()));
+                                            None
+                                        }
                                         "chat.session_updated" => payload
                                             .get("session")
                                             .and_then(|session| session.get("summary"))
@@ -1089,7 +1101,7 @@ fn gateway_agent_stream(
                         .await;
                 }
                 let terminal_message = if plan_run_cancelled {
-                    StreamMessage::AgentStreamCancelled(req.id)
+                    StreamMessage::AgentStreamCancelled(req.id, None)
                 } else {
                     match plan_run_terminal_error {
                         Some(error) => {

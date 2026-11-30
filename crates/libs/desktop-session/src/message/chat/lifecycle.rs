@@ -179,7 +179,7 @@ pub fn begin_request<R>(
 
 pub enum DispatchEffect {
     None,
-    StopDraft,
+    StopActive,
     Start { item: QueueItem, replaced_request: Option<u64>, replace: bool },
 }
 pub fn dispatch<R>(
@@ -187,14 +187,19 @@ pub fn dispatch<R>(
     item: QueueItem,
     active: bool,
 ) -> DispatchEffect {
-    let kind = runtime
-        .request_lifecycle
-        .dispatch_kind(item.send_behavior, active && (runtime.draft.is_some() || runtime.is_employee_chat()));
+    let can_stop_active = active
+        && (runtime.request_lifecycle.active_agent_request.is_some()
+            || runtime.draft.is_some()
+            || runtime.is_employee_chat());
+    let kind = runtime.request_lifecycle.dispatch_kind(item.send_behavior, can_stop_active);
     match kind {
-        DispatchKind::StopDraft => {
+        DispatchKind::StopActive => {
+            if let Some(request) = &runtime.request_lifecycle.active_agent_request {
+                crate::session::agent::clear_pending_guide_handoff(request.id);
+            }
             runtime.request_lifecycle.queue.insert(0, item);
             runtime.input_editor = iced::widget::text_editor::Content::new();
-            DispatchEffect::StopDraft
+            DispatchEffect::StopActive
         }
         DispatchKind::Replace => {
             let replaced_request = active

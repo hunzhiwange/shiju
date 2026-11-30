@@ -11,7 +11,7 @@ use super::ForkSessionTarget;
 
 use crate::app::message::TaskBoardMessage;
 use crate::app::message::chat::stream;
-use crate::app::state::{MAIN_AGENT_KEY, QuickMessageGitCommitAction, SessionToolSelectorTab};
+use crate::app::state::{ChatSendBehavior, MAIN_AGENT_KEY, QuickMessageGitCommitAction, SessionToolSelectorTab};
 use crate::app::{App, Message, QueueItem, message, models};
 use iced::Task;
 use ordered_id as id;
@@ -93,10 +93,19 @@ fn dispatch_queue_item(app: &mut App, item: QueueItem) -> Task<Message> {
     let active = app.session_state.active_session_id.is_some();
     match dispatch(app.current_session_runtime_mut(), item, active) {
         DispatchEffect::None => Task::none(),
-        DispatchEffect::StopDraft => {
+        DispatchEffect::StopActive => {
             let Some(session_id) = app.session_state.active_session_id.clone() else {
                 return Task::none();
             };
+            if let Some(request_id) = app
+                .get_session_runtime(&session_id)
+                .request_lifecycle
+                .active_agent_request
+                .as_ref()
+                .map(|request| request.id)
+            {
+                clear_quick_message_handoff_for_request(app, request_id);
+            }
             stream::stop_agent_stream(app, &session_id)
         }
         DispatchEffect::Start { item, replaced_request, replace } => {
@@ -1660,6 +1669,11 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         appended_start_idx,
         appended_user_idx,
     } = prepared;
+    let guided_from_saved_turn = item.send_behavior == ChatSendBehavior::StopAndSend
+        && appended_start_idx
+            .checked_sub(1)
+            .and_then(|index| app.chat_view.chat_message_ids.get(index))
+            .is_some_and(Option::is_some);
     app.invalidate_chat_ui_for_message_idx(
         appended_start_idx.min(app.chat_view.chat.len().saturating_sub(1)),
     );
@@ -1699,28 +1713,26 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         app.sync_task_pet_from_runtime();
 
         if !employee_chat {
-            // Persist accepted input before model execution, including first-response failures.
             let now = crate::app::time::now_ms();
-            let title = app.session_state.sessions
-                .iter()
-                .find(|s| s.id == session_id)
-                .map(|s| s.title.clone())
-                .unwrap_or_else(|| "新会话".to_string());
-            let local = desktop_session::message::chat::lifecycle::session_snapshot(
-                session_id.clone(),
-                title,
-                app.chat_view.chat.clone(),
-                app.chat_view.chat_message_ids.clone(),
-                now,
-            );
-            let session_directory =
-                current_session_directory(app).or_else(|| app.navigation_tabs.project_path.clone());
-            // A bounded history page is not a complete replacement snapshot.
-            if app.session_state.session_runtime_states
-                .get(&session_id)
-                .is_none_or(|runtime| runtime.stream_save.seq_base == 0)
+            // A guide following a committed turn can save its new rows by delta.
+            // The initial snapshot still reserves drafts before normal delta saves.
+            if !guided_from_saved_turn
+                && app.get_session_runtime(&session_id).stream_save.seq_base == 0
             {
-                // Persist the initial rows of a registered session before starting deltas.
+                let title = app.session_state.sessions
+                    .iter()
+                    .find(|s| s.id == session_id)
+                    .map(|s| s.title.clone())
+                    .unwrap_or_else(|| "新会话".to_string());
+                let local = desktop_session::message::chat::lifecycle::session_snapshot(
+                    session_id.clone(),
+                    title,
+                    app.chat_view.chat.clone(),
+                    app.chat_view.chat_message_ids.clone(),
+                    now,
+                );
+                let session_directory = current_session_directory(app)
+                    .or_else(|| app.navigation_tabs.project_path.clone());
                 initial_save = save_session_task(local, session_directory);
             }
             // The snapshot writer can fail or be coalesced independently. Include the
@@ -1732,6 +1744,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
                 appended_start_idx,
                 app.chat_view.chat.len(),
                 now,
+                guided_from_saved_turn,
             ));
         }
     }

@@ -16,7 +16,7 @@ pub enum StreamMessage {
         Option<String>,
     ),
     AgentStepStart(u64, String, u32, u64, Option<String>),
-    AgentStreamCancelled(u64),
+    AgentStreamCancelled(u64, Option<(String, String)>),
     AgentStreamDelta(u64, String),
     AgentStreamDone(u64, session_ui_types::TokenUsage, Option<String>, Option<String>),
     AgentStreamError(u64, String),
@@ -64,7 +64,9 @@ impl<M, P, V, D, T, G, Media> From<StreamMessage>
             StreamMessage::AgentStepStart(v0, v1, v2, v3, v4) => {
                 ChatMessage::AgentStepStart(v0, v1, v2, v3, v4)
             }
-            StreamMessage::AgentStreamCancelled(v0) => ChatMessage::AgentStreamCancelled(v0),
+            StreamMessage::AgentStreamCancelled(id, message_ids) => {
+                ChatMessage::AgentStreamCancelled(id, message_ids)
+            }
             StreamMessage::AgentStreamDelta(v0, v1) => ChatMessage::AgentStreamDelta(v0, v1),
             StreamMessage::AgentStreamDone(v0, v1, v2, v3) => {
                 ChatMessage::AgentStreamDone(v0, v1, v2, v3)

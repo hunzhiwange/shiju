@@ -1742,6 +1742,7 @@ async fn start_chat_producer<H: StreamHost>(
                     Vec::new()
                 };
                 let mut summary_update = None;
+                let mut cancelled_turn_ids = None;
                 if matches!(ev, session_engine::processor_events::StreamEvent::PostToolRound { .. })
                     || (preserve_structured_prompt
                         && matches!(
@@ -1920,7 +1921,6 @@ async fn start_chat_producer<H: StreamHost>(
                         if should_persist_app_session_artifacts
                             && !(resume_history_only && query.trim().is_empty())
                         {
-                            let stream_message_ids = stream_message_ids.clone();
                             let assistant_text = if assistant_text.trim().is_empty() {
                                 error.as_str()
                             } else {
@@ -1961,8 +1961,8 @@ async fn start_chat_producer<H: StreamHost>(
                                 ))
                             {
                                 summary_update = summary;
-                                if let Some(ids) = stream_message_ids.as_ref()
-                                    && let Err(persist_error) = commit_stream_session_trajectory(
+                                if let Some(ids) = stream_message_ids.as_ref() {
+                                    match commit_stream_session_trajectory(
                                         &tenant,
                                         app_session_scope.as_deref(),
                                         &stream_session_id,
@@ -1974,10 +1974,17 @@ async fn start_chat_producer<H: StreamHost>(
                                         processing_started_ms,
                                         processing_completed_ms,
                                         first_response_preview,
-                                    )
-                                {
-                                    tracing::error!(session_id = %stream_session_id,
-                                        error = %persist_error, "failed to persist failed stream trajectory");
+                                    ) {
+                                        Ok(_) if !employee && error == "cancelled" => {
+                                            cancelled_turn_ids = Some(ids);
+                                        }
+                                        Ok(_) => {}
+                                        Err(persist_error) => tracing::error!(
+                                            session_id = %stream_session_id,
+                                            error = %persist_error,
+                                            "failed to persist failed stream trajectory"
+                                        ),
+                                    }
                                 }
                             } else {
                                 tracing::error!(session_id = %stream_session_id,
@@ -2006,6 +2013,17 @@ async fn start_chat_producer<H: StreamHost>(
                             "type": "chat.session_updated",
                             "session_id": stream_session_id,
                             "session": { "id": stream_session_id, "summary": summary },
+                        }),
+                        false,
+                    );
+                }
+                if let Some(ids) = cancelled_turn_ids {
+                    let _ = (sink.send)(
+                        serde_json::json!({
+                            "type": "chat.cancelled_turn_persisted",
+                            "session_id": stream_session_id,
+                            "message_id": ids.assistant_id,
+                            "parent_message_id": ids.user_id,
                         }),
                         false,
                     );

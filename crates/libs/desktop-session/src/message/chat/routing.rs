@@ -94,6 +94,9 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::InputAreaDragHoverChanged(_)
             | ChatMessage::ToolFilesFilterChanged(_)
             | ChatMessage::OpenToolDetail(_, _, _)
+            | ChatMessage::CopyToolDetail
+            | ChatMessage::ToolDetailCopyFinished(_, _)
+            | ChatMessage::ToolDetailCopyExpired(_)
             | ChatMessage::ToolDetailEditorAction(_)
             | ChatMessage::ToolDetailUndo
             | ChatMessage::ToolDetailRedo

@@ -3,8 +3,8 @@
 //! 本模块构建工具输入输出详情的编辑器面板，并通过滚轮拦截避免弹窗滚动影响底层聊天列表。
 
 use desktop_ui_controls::system_settings_common::{
-    settings_close_button, settings_modal_card, settings_modal_overlay, settings_muted_text_style,
-    settings_panel_style,
+    rounded_action_btn_style, settings_close_button, settings_modal_card, settings_modal_overlay,
+    settings_muted_text_style, settings_panel_style,
 };
 /// 重新导出 use desktop_ui_controls::text_editor_context_menu::{，让上层模块通过稳定路径访问。
 use desktop_ui_controls::text_editor_context_menu::{
@@ -26,7 +26,9 @@ use iced::mouse;
 /// 重新导出 use iced::widget::slider::Rail，让上层模块通过稳定路径访问。
 use iced::widget::slider::Rail;
 /// 重新导出 use iced::widget::{，让上层模块通过稳定路径访问。
-use iced::widget::{Space, column, container, responsive, row, text, text_editor, vertical_slider};
+use iced::widget::{
+    Space, button, column, container, responsive, row, text, text_editor, vertical_slider,
+};
 /// 重新导出 use iced::{，让上层模块通过稳定路径访问。
 use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, Vector};
 
@@ -51,12 +53,21 @@ pub fn tool_detail_dialog_view<'a>(app: DetailInput<'a>) -> Option<Element<'a, M
         // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         color: Some(theme.extended_palette().background.base.text.scale_alpha(0.95)),
     });
+    let copy_label = app.i18n.__(if dialog.copied { "已复制" } else { "复制" });
+    let copy = button(text(copy_label).size(12))
+        .padding([3, 8])
+        .style(rounded_action_btn_style)
+        .on_press(Message::CopyToolDetail);
 
     let panel = settings_modal_card(
         column![
             row![
                 column![
-                    title,
+                    row![title, copy]
+                        .align_y(iced::Alignment::Center)
+                        .spacing(10)
+                        .wrap()
+                        .vertical_spacing(4),
                     text(app.i18n.__("查看工具输出详情。"))
                         .size(12)
                         .style(settings_muted_text_style),

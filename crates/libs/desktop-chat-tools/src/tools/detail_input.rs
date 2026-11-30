@@ -3,6 +3,7 @@ use iced::{widget::{Id, text_editor}, mouse};
 #[derive(Clone, Copy)]
 pub struct DialogInput<'a> {
  pub title: &'a str,
+ pub copied: bool,
  pub editor: &'a text_editor::Content,
  pub editor_id: &'a Id,
  pub scroll_top_line: f32,
@@ -18,6 +19,7 @@ pub struct DetailInput<'a> {
 #[derive(Debug, Clone)]
 pub enum Message {
  CloseToolDetail,
+ CopyToolDetail,
  ToolDetailEditorAction(text_editor::Action),
  ToolDetailEditorWheelScrolled {delta: mouse::ScrollDelta, viewport_height: f32},
  ToolDetailScrollbarChanged {top_line: f32, viewport_height: f32},

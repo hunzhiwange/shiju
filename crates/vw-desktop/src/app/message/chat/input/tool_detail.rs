@@ -4,8 +4,71 @@ use crate::app::components::chat_panel::tools::{
 };
 use crate::app::{App, Message};
 use super::ChatMessage;
-use iced::{Task, mouse, widget::text_editor};
-use desktop_session::message::chat::input::tool_detail as domain;
+use desktop_session::message::chat::input::tool_detail::{self as domain, ToolDetailCopy};
+use iced::{
+    Task, mouse,
+    widget::{Id, text_editor},
+};
+
+pub(super) fn handle_copy_tool_detail(app: &mut App) -> Task<Message> {
+    let Some(dialog) = app.chat_interaction.tool_detail_dialog.as_mut() else {
+        return Task::none();
+    };
+    if matches!(dialog.copy, ToolDetailCopy::Pending(_)) {
+        return Task::none();
+    }
+
+    let request = Id::unique();
+    dialog.copy = ToolDetailCopy::Pending(request.clone());
+    let text = dialog.editor.text();
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let write = crate::app::message::write_native_clipboard(text).map(|result| result.is_ok());
+    #[cfg(target_arch = "wasm32")]
+    let write = iced::clipboard::write(text).chain(Task::done(true));
+
+    write.map(move |succeeded| {
+        Message::Chat(ChatMessage::ToolDetailCopyFinished(request.clone(), succeeded))
+    })
+}
+
+pub(super) fn handle_tool_detail_copy_finished(
+    app: &mut App,
+    request: Id,
+    succeeded: bool,
+) -> Task<Message> {
+    let Some(dialog) = app.chat_interaction.tool_detail_dialog.as_mut() else {
+        return Task::none();
+    };
+    if !matches!(&dialog.copy, ToolDetailCopy::Pending(pending) if pending == &request) {
+        return Task::none();
+    }
+
+    if succeeded {
+        dialog.copy = ToolDetailCopy::Copied(request.clone());
+        crate::app::message::after(
+            std::time::Duration::from_secs(2),
+            Message::Chat(ChatMessage::ToolDetailCopyExpired(request)),
+        )
+    } else {
+        dialog.copy = ToolDetailCopy::Idle;
+        app.show_localized_toast(
+            crate::app::state::ToastKind::Error,
+            "复制失败：系统剪贴板不可用或访问被拒绝",
+            vec![],
+        )
+    }
+}
+
+pub(super) fn handle_tool_detail_copy_expired(app: &mut App, request: Id) -> Task<Message> {
+    if let Some(dialog) = app.chat_interaction.tool_detail_dialog.as_mut()
+        && matches!(&dialog.copy, ToolDetailCopy::Copied(copied) if copied == &request)
+    {
+        dialog.copy = ToolDetailCopy::Idle;
+    }
+    Task::none()
+}
+
 pub(super) fn handle_open_tool_detail(
     app: &mut App,
     msg_idx: usize,

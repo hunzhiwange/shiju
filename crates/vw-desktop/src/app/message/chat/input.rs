@@ -648,6 +648,13 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::OpenToolDetail(msg_idx, tool_idx, raw) => {
             tool_detail::handle_open_tool_detail(app, msg_idx, tool_idx, raw)
         }
+        ChatMessage::CopyToolDetail => tool_detail::handle_copy_tool_detail(app),
+        ChatMessage::ToolDetailCopyFinished(request, succeeded) => {
+            tool_detail::handle_tool_detail_copy_finished(app, request, succeeded)
+        }
+        ChatMessage::ToolDetailCopyExpired(request) => {
+            tool_detail::handle_tool_detail_copy_expired(app, request)
+        }
         ChatMessage::ToolDetailEditorAction(action) => {
             tool_detail::handle_tool_detail_editor_action(app, action)
         }

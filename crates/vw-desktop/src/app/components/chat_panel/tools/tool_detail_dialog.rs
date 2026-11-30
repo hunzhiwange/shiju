@@ -1,13 +1,31 @@
 //! 会话状态借用投影与详情动作映射。
 use crate::app::{App, Message, message::ChatMessage};
-use desktop_chat_tools::tools::{detail_input::{DetailInput, DialogInput, Message as Local}, tool_detail_dialog as domain};
+use desktop_chat_tools::tools::{
+    detail_input::{DetailInput, DialogInput, Message as Local},
+    tool_detail_dialog as domain,
+};
+use desktop_session::message::chat::input::tool_detail::ToolDetailCopy;
+
 fn input(app: &App) -> DetailInput<'_> {
- DetailInput { i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale), line_height: app.preview_state.current_line_height,
- dialog: app.chat_interaction.tool_detail_dialog.as_ref().map(|d| DialogInput {title: &d.title, editor: &d.editor, editor_id: &d.editor_id, scroll_top_line: d.scroll_top_line, context_menu_open: d.context_menu_open, context_menu_pos: d.context_menu_pos}) }
+    let dialog = app.chat_interaction.tool_detail_dialog.as_ref().map(|dialog| DialogInput {
+        title: &dialog.title,
+        copied: matches!(dialog.copy, ToolDetailCopy::Copied(_)),
+        editor: &dialog.editor,
+        editor_id: &dialog.editor_id,
+        scroll_top_line: dialog.scroll_top_line,
+        context_menu_open: dialog.context_menu_open,
+        context_menu_pos: dialog.context_menu_pos,
+    });
+    DetailInput {
+        dialog,
+        i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+        line_height: app.preview_state.current_line_height,
+    }
 }
 fn map(message: Local) -> Message {
  Message::Chat(match message {
  Local::CloseToolDetail => ChatMessage::CloseToolDetail,
+ Local::CopyToolDetail => ChatMessage::CopyToolDetail,
  Local::ToolDetailEditorAction(action) => ChatMessage::ToolDetailEditorAction(action),
  Local::ToolDetailEditorWheelScrolled {delta, viewport_height} => ChatMessage::ToolDetailEditorWheelScrolled {delta, viewport_height},
  Local::ToolDetailScrollbarChanged {top_line, viewport_height} => ChatMessage::ToolDetailScrollbarChanged {top_line, viewport_height},

@@ -32,6 +32,7 @@ pub fn handle_open_tool_detail(
             content,
             editor,
             editor_id: iced::widget::Id::unique(),
+            copy: ToolDetailCopy::Idle,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             context_menu_open: false,
@@ -290,6 +291,7 @@ pub struct ToolDetailDialog {
     pub content: String,
     pub editor: text_editor::Content,
     pub editor_id: Id,
+    pub copy: ToolDetailCopy,
     pub undo_stack: Vec<String>,
     pub redo_stack: Vec<String>,
     pub context_menu_open: bool,
@@ -297,6 +299,13 @@ pub struct ToolDetailDialog {
     pub scroll_top_line: f32,
     pub scroll_remainder: f32,
     pub viewport_height: f32,
+}
+
+#[derive(Debug, Clone)]
+pub enum ToolDetailCopy {
+    Idle,
+    Pending(Id),
+    Copied(Id),
 }
 
 #[derive(Debug)]

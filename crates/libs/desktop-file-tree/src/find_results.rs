@@ -24,6 +24,7 @@ use crate::icons::{file_icon_for, static_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
 use crate::widgets::RightClickArea;
 use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
 use crate::ProjectMessage;
 use crate::state::find_results_page_bounds;
 use crate::{FileTreeView, Message};
@@ -327,7 +328,9 @@ fn build_find_tab_menu<'a>(app: FileTreeView<'_>, tab_id: &str) -> Element<'a, M
 /// 构建搜索结果标签页栏，允许在多个搜索会话之间切换。
 pub fn build_find_results_tabs(app: FileTreeView<'_>) -> Element<'_, Message> {
     let mut tabs = row![].spacing(4).width(Length::Fill).height(Length::Fixed(28.0));
-    let selection_locked = app.find_results_tabs.iter().any(|tab| tab.running);
+    let selection_locked = app.find_results_tabs.iter().any(|tab| {
+        tab.running && app.active_find_results_tab_id.as_deref() == Some(tab.id.as_str())
+    });
 
     for tab in app.find_results_tabs {
         let active = app.active_find_results_tab_id.as_deref() == Some(tab.id.as_str());
@@ -755,19 +758,22 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     .width(Length::Fill)
     .style(find_scope_input_style);
 
-    // 构建搜索按钮（搜索进行中时禁用）
-    let run_btn = button(if tab.running {
-        text(desktop_i18n::I18n::new(app.desktop_locale).__("搜索中...")).size(14)
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let run_btn = if tab.running {
+        button(text(i18n.__("取消搜索")).size(14))
+            .on_press(Message::Project(ProjectMessage::FileTreeFindCancel(active_id.clone())))
+            .style(|theme, status| {
+                let mut style = rounded_action_btn_style(theme, status);
+                style.border.radius = 999.0.into();
+                style
+            })
     } else {
-        text(desktop_i18n::I18n::new(app.desktop_locale).__("搜索")).size(14)
-    })
-    .on_press_maybe(
-        (!tab.running)
-            .then_some(Message::Project(ProjectMessage::FileTreeFindRun(active_id.clone()))),
-    )
+        button(text(i18n.__("搜索")).size(14))
+            .on_press(Message::Project(ProjectMessage::FileTreeFindRun(active_id.clone())))
+            .style(find_run_button_style)
+    }
     .padding([10, 16])
-    .width(Length::Fill)
-    .style(find_run_button_style);
+    .width(Length::Fill);
 
     // 显示错误信息（如果存在）
     let error_line: Element<'_, Message> = if let Some(err) = &tab.error {
@@ -842,6 +848,9 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
 
     // 结果状态保持在滚动列表上方，翻页或滚动时始终可见。
     let mut results_status = column![results_header].spacing(4).width(Length::Fill);
+    if tab.running {
+        results_status = results_status.push(text(i18n.__("搜索中...")).size(12));
+    }
     if tab.limit_reached {
         results_status = results_status.push(
             text(
@@ -857,7 +866,7 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     // 构建搜索结果列表
     let mut results = column![].spacing(4).width(Length::Fill);
 
-    if tab.matches.is_empty() {
+    if tab.matches.is_empty() && !tab.running {
         // 无匹配结果
         results = results
             .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("没有匹配项")).size(13));

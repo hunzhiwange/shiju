@@ -99,6 +99,7 @@ fn find_completed_updates_existing_tab_without_replacing_matches_on_error() {
         project_path.as_deref(),
         Vec::new(),
         FindMessage::FileTreeFindCompleted {
+            request_id: None,
             tab_id: "a".to_string(),
             title: "查找: main".to_string(),
             scope_path: "/tmp/project".to_string(),
@@ -143,6 +144,7 @@ fn find_completed_creates_missing_tab_with_matches() {
         project_path.as_deref(),
         Vec::new(),
         FindMessage::FileTreeFindCompleted {
+            request_id: None,
             tab_id: "new".to_string(),
             title: "查找: main".to_string(),
             scope_path: "/tmp/project".to_string(),
@@ -179,6 +181,7 @@ fn find_completed_success_replaces_existing_matches_and_clears_running() {
         project_path.as_deref(),
         Vec::new(),
         FindMessage::FileTreeFindCompleted {
+            request_id: None,
             tab_id: "a".to_string(),
             title: "查找: new".to_string(),
             scope_path: "/tmp/project/src".to_string(),

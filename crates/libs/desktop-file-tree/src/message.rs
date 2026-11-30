@@ -46,6 +46,7 @@ FileTreeFindWholeWordToggled(String, bool),
 FileTreeFindRegexToggled(String, bool),
 FileTreeFindResultsPageChanged(String, usize),
 FileTreeFindRun(String),
+FileTreeFindCancel(String),
 FileTreeFindInProject,
 FileTreeFindMatchSelected {
         path: String,

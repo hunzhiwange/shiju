@@ -140,10 +140,12 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     FileTreeFindRegexShortcut,
     FileTreeFindResultsPageChanged(String, usize),
     FileTreeFindRun(String),
+    FileTreeFindCancel(String),
     FileTreeFindRefreshActive,
     FileTreeFindInProject,
     FileTreeReplaceInProject,
     FileTreeFindCompleted {
+        request_id: Option<u64>,
         tab_id: String,
         title: String,
         scope_path: String,

@@ -382,6 +382,7 @@ pub(crate) async fn gateway_delete_path(
 /// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
 /// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub(crate) fn run_find_task(
+    request_id: u64,
     tab_id: String,
     title: String,
     scope_path: String,
@@ -393,6 +394,7 @@ pub(crate) fn run_find_task(
     files: Vec<String>,
 ) -> Task<Message> {
     desktop_workspace::project_message::tasks::run_find_task(
+        request_id,
         tab_id,
         title,
         scope_path,

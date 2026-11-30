@@ -23,6 +23,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             FindEffect::None => {}
             FindEffect::ShowFileManager => app.file_manager.show_file_manager = true,
             FindEffect::Search {
+                request_id,
                 tab_id,
                 title,
                 scope_path,
@@ -32,17 +33,21 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 whole_word,
                 use_regex,
                 files,
-            } => tasks.push(run_find_task(
-                tab_id,
-                title,
-                scope_path,
-                query,
-                replace_text,
-                case_sensitive,
-                whole_word,
-                use_regex,
-                files,
-            )),
+            } => {
+                let task = run_find_task(
+                    request_id,
+                    tab_id.clone(),
+                    title,
+                    scope_path,
+                    query,
+                    replace_text,
+                    case_sensitive,
+                    whole_word,
+                    use_regex,
+                    files,
+                );
+                tasks.push(app.project_find.track_search(tab_id, request_id, task));
+            }
             FindEffect::Open { id, count } => {
                 let open_tab_id = format!("find:{id}");
                 if !app.navigation_tabs.open_tabs.iter().any(|t| t.id == open_tab_id) {

@@ -1,8 +1,12 @@
 // 覆盖文件遍历、目录树与文本搜索的过滤和限制规则。
 
-use super::{FilesInput, SearchInput, files, is_hidden_path, match_globs, search, tree};
+use super::{
+    FilesInput, SearchInput, files, is_hidden_path, match_globs, search, search_cancellable, tree,
+};
 use glob::Pattern;
+use std::cell::Cell;
 use std::fs;
+use std::path::Path;
 
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
@@ -319,4 +323,92 @@ fn search_records_only_the_first_match_per_line_with_utf8_byte_offsets() {
     assert_eq!(result[1].line_number, 3);
     assert_eq!(result[1].start, 3);
     assert_eq!(result[1].end, 9);
+}
+
+#[test]
+fn scoped_search_stops_walking_at_the_match_limit() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    fs::create_dir(temp.path().join("scope")).expect("scope");
+    for i in 0..100 {
+        fs::write(temp.path().join(format!("scope/{i}.txt")), "needle needle")
+            .expect("searchable file");
+    }
+
+    let checks = Cell::new(0);
+    let result = search_cancellable(
+        SearchInput {
+            cwd: temp.path().to_path_buf(),
+            pattern: "needle".into(),
+            glob: None,
+            limit: Some(2),
+            follow: None,
+        },
+        Some(Path::new("scope")),
+        || {
+            checks.set(checks.get() + 1);
+            false
+        },
+    )
+    .expect("search should work");
+
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].path, result[1].path);
+    assert_eq!((result[0].start, result[1].start), (0, 7));
+    assert!(checks.get() < 32, "search should not walk all entries");
+}
+
+#[test]
+fn scoped_search_checks_cancellation_while_scanning_lines() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    fs::write(temp.path().join("large.txt"), "text\n".repeat(100)).expect("searchable file");
+
+    let checks = Cell::new(0);
+    let error = search_cancellable(
+        SearchInput {
+            cwd: temp.path().to_path_buf(),
+            pattern: "needle".into(),
+            glob: None,
+            limit: None,
+            follow: None,
+        },
+        Some(Path::new("")),
+        || {
+            checks.set(checks.get() + 1);
+            checks.get() >= 20
+        },
+    )
+    .expect_err("search should stop before scanning every line");
+
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn scoped_search_preserves_tracked_files_in_gitignored_directories() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = git2::Repository::init(temp.path()).expect("repo");
+    fs::write(temp.path().join(".gitignore"), "ignored/\n").expect("ignore rules");
+    for path in ["src/ignored", "src/target", "src/assets.log", "src-sibling"] {
+        fs::create_dir_all(temp.path().join(path)).expect("search directory");
+        fs::write(temp.path().join(path).join("untracked.txt"), "needle").expect("file");
+    }
+    let tracked = Path::new("src/ignored/tracked.txt");
+    fs::write(temp.path().join(tracked), "needle").expect("tracked file");
+    let mut index = repo.index().expect("index");
+    index.add_path(tracked).expect("stage tracked file");
+    index.write().expect("save index");
+
+    let result = super::search_all_matches(
+        SearchInput {
+            cwd: temp.path().to_path_buf(),
+            pattern: "needle".into(),
+            glob: None,
+            limit: None,
+            follow: None,
+        },
+        Path::new("src"),
+    )
+    .expect("search should work");
+    let paths: Vec<_> = result.iter().map(|item| item.path.as_str()).collect();
+    assert_eq!(paths, ["src/assets.log/untracked.txt", "src/ignored/tracked.txt"]);
 }

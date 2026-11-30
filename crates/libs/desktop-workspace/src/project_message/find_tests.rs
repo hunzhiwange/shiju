@@ -342,6 +342,60 @@ fn refresh_with_nonempty_query_marks_active_tab_running() {
     assert!(!tab.limit_reached);
 }
 
+#[test]
+fn cancelled_search_completion_cannot_replace_a_new_search_or_reopen_a_closed_tab() {
+    use super::{FindEffect, FindMessage, FindState, handle};
+
+    let mut app = FindState::default();
+    app.open_scope("/tmp/project".into(), "a".into());
+    app.find_results_tabs[0].query_input = "needle".into();
+
+    let start = |app: &mut FindState| {
+        let effects = handle(app, None, Vec::new(), FindMessage::FileTreeFindRun("a".into()));
+        let [FindEffect::Search { request_id, .. }] = effects.as_slice() else {
+            panic!("expected one search");
+        };
+        let _task = app.track_search("a".into(), *request_id, iced::Task::<()>::none());
+        *request_id
+    };
+    let complete = |app: &mut FindState, request_id| {
+        handle(
+            app,
+            None,
+            Vec::new(),
+            FindMessage::FileTreeFindCompleted {
+                request_id: Some(request_id),
+                tab_id: "a".into(),
+                title: "Search".into(),
+                scope_path: "/tmp/project".into(),
+                query: "needle".into(),
+                replace_text: String::new(),
+                case_sensitive: false,
+                whole_word: false,
+                use_regex: false,
+                matches: Vec::new(),
+                error: Some("old error".into()),
+                localized_error: None,
+                limit_reached: false,
+            },
+        )
+    };
+
+    let cancelled = start(&mut app);
+    let _ = handle(&mut app, None, Vec::new(), FindMessage::FileTreeFindCancel("a".into()));
+    assert!(!app.find_results_tabs[0].running);
+
+    let restarted = start(&mut app);
+    assert_ne!(restarted, cancelled);
+    let _ = complete(&mut app, cancelled);
+    assert!(app.find_results_tabs[0].running);
+    assert!(app.find_results_tabs[0].error.is_none());
+
+    let _ = handle(&mut app, None, Vec::new(), FindMessage::FileTreeFindTabClosed("a".into()));
+    let _ = complete(&mut app, restarted);
+    assert!(app.find_results_tabs.is_empty());
+}
+
 fn find_match(preview: &str) -> desktop_file_tree::state::FindInFolderMatch {
     desktop_file_tree::state::FindInFolderMatch {
         path: "/tmp/project/a.rs".to_string(),

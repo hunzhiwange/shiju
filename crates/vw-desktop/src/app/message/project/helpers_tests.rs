@@ -158,6 +158,7 @@ async fn file_tree_empty_directory_async_refresh_retains_originating_project() {
 #[tokio::test(flavor = "multi_thread")]
 async fn run_find_task_maps_request_and_localized_error_to_completion() {
     let messages = collect_task_messages(run_find_task(
+        1,
         "tab".into(),
         "Search".into(),
         "/unused".into(),
@@ -172,6 +173,7 @@ async fn run_find_task_maps_request_and_localized_error_to_completion() {
     let [
         crate::app::Message::Project(
             crate::app::message::project::ProjectMessage::FileTreeFindCompleted {
+                request_id: Some(1),
                 tab_id,
                 title,
                 scope_path,

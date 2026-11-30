@@ -7,6 +7,7 @@
 use crate::ignore;
 use regex::Regex;
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -64,6 +65,21 @@ fn match_globs(globs: &[glob::Pattern], rel: &str) -> bool {
 /// `walkdir` 单个条目的读取错误会被跳过；函数签名保留 `std::io::Error`，与同模块
 /// 其他文件 API 保持一致。
 pub fn files(input: FilesInput) -> Result<Vec<String>, std::io::Error> {
+    Ok(sorted_paths(walk_files(input, None, &|| false)))
+}
+
+fn sorted_paths(paths: impl Iterator<Item = String>) -> Vec<String> {
+    let mut paths = paths.collect::<Vec<_>>();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+fn walk_files<'a>(
+    input: FilesInput,
+    scope: Option<&'a Path>,
+    cancelled: &'a impl Fn() -> bool,
+) -> impl Iterator<Item = String> + 'a {
     let include_hidden = input.hidden.unwrap_or(true);
     let follow = input.follow.unwrap_or(false);
 
@@ -74,50 +90,54 @@ pub fn files(input: FilesInput) -> Result<Vec<String>, std::io::Error> {
         .filter_map(|g| glob::Pattern::new(&g).ok())
         .collect::<Vec<_>>();
 
-    let mut out = Vec::new();
     let mut walker = WalkDir::new(&input.cwd).follow_links(follow);
     if let Some(depth) = input.max_depth {
         walker = walker.max_depth(depth);
     }
 
-    for entry in walker.into_iter().filter_map(|e| e.ok()) {
-        if entry.file_type().is_dir() {
-            let name = entry.file_name().to_string_lossy();
-            if name == ".git" {
+    #[cfg(not(target_arch = "wasm32"))]
+    let git_ignore = scope.and_then(|_| crate::fs_ops::git_ignore_for_directory(&input.cwd));
+    let cwd = input.cwd;
+    let mut entries = walker.into_iter();
+    std::iter::from_fn(move || {
+        while !cancelled() {
+            let Ok(entry) = entries.next()? else {
                 continue;
+            };
+            let path = entry.path().strip_prefix(&cwd).unwrap_or(entry.path());
+            let relative = path.to_string_lossy().replace('\\', "/");
+            let path = Path::new(&relative);
+            let is_dir = entry.file_type().is_dir();
+            let in_scope = scope.is_none_or(|scope| path.starts_with(scope));
+            let on_scope_path =
+                in_scope || (is_dir && scope.is_some_and(|scope| scope.starts_with(path)));
+
+            let ignored = !on_scope_path
+                || (!include_hidden && is_hidden_path(&relative))
+                || if is_dir {
+                    // Only prune when the rule covers the directory's contents.
+                    ignore::matches(&format!("{relative}/"), None, None)
+                } else {
+                    ignore::matches(&relative, None, None)
+                };
+            #[cfg(not(target_arch = "wasm32"))]
+            let ignored = ignored
+                || (!relative.is_empty()
+                    && git_ignore.as_ref().is_some_and(|ignore| ignore(path.as_os_str(), is_dir)));
+
+            if is_dir && ignored {
+                entries.skip_current_dir();
+            }
+            if !ignored
+                && in_scope
+                && entry.file_type().is_file()
+                && (globs.is_empty() || match_globs(&globs, &relative))
+            {
+                return Some(relative);
             }
         }
-
-        if !entry.file_type().is_file() {
-            continue;
-        }
-
-        let path = entry.path();
-        let rel = path.strip_prefix(&input.cwd).unwrap_or(path);
-        let rel = rel.to_string_lossy().to_string().replace('\\', "/");
-
-        if !include_hidden && is_hidden_path(&rel) {
-            continue;
-        }
-
-        if rel.starts_with(".git/") {
-            continue;
-        }
-
-        if ignore::matches(&rel, None, None) {
-            continue;
-        }
-
-        if !globs.is_empty() && !match_globs(&globs, &rel) {
-            continue;
-        }
-
-        out.push(rel);
-    }
-
-    out.sort();
-    out.dedup();
-    Ok(out)
+        None
+    })
 }
 
 /// 构建目录树摘要。
@@ -221,7 +241,7 @@ pub struct MatchData {
 /// 正则编译失败会转换为 `std::io::Error`；无法以 UTF-8 读取的文件会被跳过，避免
 /// 二进制文件或权限问题中断整个搜索。
 pub fn search(input: SearchInput) -> Result<Vec<MatchData>, std::io::Error> {
-    search_matches(input, None)
+    search_cancellable(input, None, || false)
 }
 
 /// 返回同行中的每个命中，供文件管理器定位。
@@ -229,42 +249,54 @@ pub fn search_all_matches(
     input: SearchInput,
     scope: &Path,
 ) -> Result<Vec<MatchData>, std::io::Error> {
-    search_matches(input, Some(scope))
+    search_cancellable(input, Some(scope), || false)
 }
 
-fn search_matches(input: SearchInput, scope: Option<&Path>) -> Result<Vec<MatchData>, std::io::Error> {
+/// 执行可取消的文本搜索。指定作用域时，启用 Git 忽略规则并返回同行的每次命中。
+pub fn search_cancellable(
+    input: SearchInput,
+    scope: Option<&Path>,
+    cancelled: impl Fn() -> bool,
+) -> Result<Vec<MatchData>, std::io::Error> {
+    if cancelled() {
+        return Err(std::io::ErrorKind::Interrupted.into());
+    }
     let re = Regex::new(&input.pattern)
         .map_err(std::io::Error::other)?;
-    let files = files(FilesInput {
-        cwd: input.cwd.clone(),
-        glob: input.glob.clone(),
-        hidden: Some(true),
-        follow: input.follow,
-        max_depth: None,
-    })?;
-
-    let mut out = Vec::new();
     let limit = input.limit.unwrap_or(100);
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut paths = walk_files(
+        FilesInput {
+            cwd: input.cwd.clone(),
+            glob: input.glob,
+            hidden: Some(true),
+            follow: input.follow,
+            max_depth: None,
+        },
+        scope,
+        &cancelled,
+    );
+    let mut out = Vec::new();
     let per_line = if scope.is_some() { usize::MAX } else { 1 };
-    #[cfg(not(target_arch = "wasm32"))]
-    let git_ignore = scope.and_then(|_| crate::fs_ops::git_ignore_for_directory(&input.cwd));
-    'files: for rel in files {
-        if out.len() >= limit {
-            break;
-        }
-        if scope.is_some_and(|scope| !Path::new(&rel).starts_with(scope)) {
-            continue;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if git_ignore.as_ref().is_some_and(|ignore| ignore(std::ffi::OsStr::new(&rel), false)) {
-            continue;
+    let scan_file = |rel: String| {
+        if cancelled() {
+            return ControlFlow::Break(());
         }
         let full = input.cwd.join(&rel);
         let Ok(content) = std::fs::read_to_string(&full) else {
-            continue;
+            return ControlFlow::Continue(());
         };
         for (i, line) in content.lines().enumerate() {
+            if cancelled() {
+                return ControlFlow::Break(());
+            }
             for m in re.find_iter(line).take(per_line) {
+                if cancelled() {
+                    return ControlFlow::Break(());
+                }
                 out.push(MatchData {
                     path: rel.clone(),
                     line_number: i + 1,
@@ -273,10 +305,20 @@ fn search_matches(input: SearchInput, scope: Option<&Path>) -> Result<Vec<MatchD
                     end: m.end(),
                 });
                 if out.len() >= limit {
-                    break 'files;
+                    return ControlFlow::Break(());
                 }
             }
         }
+        ControlFlow::Continue(())
+    };
+    if scope.is_some() {
+        let _ = paths.try_for_each(scan_file);
+        out.sort_by(|a, b| a.path.cmp(&b.path));
+    } else {
+        let _ = sorted_paths(paths).into_iter().try_for_each(scan_file);
+    }
+    if cancelled() {
+        return Err(std::io::ErrorKind::Interrupted.into());
     }
     Ok(out)
 }

@@ -144,7 +144,7 @@ pub fn list(root: impl AsRef<Path>, dir: Option<&str>) -> Result<Vec<Node>, Erro
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn git_ignore_for_directory(
     dir: &Path,
-) -> Option<impl Fn(&std::ffi::OsStr, bool) -> bool> {
+) -> Option<impl Fn(&std::ffi::OsStr, bool) -> bool + use<>> {
     let dir = dir.canonicalize().ok()?;
     let repo = git2::Repository::discover(&dir).ok()?;
     let workdir = repo.workdir()?.canonicalize().ok()?;

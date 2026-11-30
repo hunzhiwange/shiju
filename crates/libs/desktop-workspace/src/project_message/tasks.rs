@@ -1,8 +1,10 @@
 //! Project background work; completion remains scoped to its originating request.
 use desktop_file_tree::state::FindInFolderMatch;
 use iced::Task;
+use std::sync::Arc;
 #[derive(Clone)]
 pub struct SearchCompletion {
+    pub request_id: u64,
     pub tab_id: String,
     pub title: String,
     pub scope_path: String,
@@ -31,6 +33,7 @@ where
     }
 }
 pub fn run_find_task(
+    request_id: u64,
     tab_id: String,
     title: String,
     scope_path: String,
@@ -49,24 +52,29 @@ pub fn run_find_task(
 
     Task::perform(
         async move {
-            spawn_blocking_opt(move || {
-                Some(super::search::search(
+            let request = Arc::new(());
+            let worker = Arc::downgrade(&request);
+            let result = spawn_blocking_opt(move || {
+                Some(super::search::search_cancellable(
                     scope_path,
                     query,
                     case_sensitive,
                     whole_word,
                     use_regex,
                     files,
+                    || worker.strong_count() == 0,
                 ))
             })
-            .await
-            .unwrap_or((
+            .await;
+            drop(request);
+            result.unwrap_or((
                 Vec::new(),
                 Some(desktop_i18n::input::Feedback::new("搜索失败", vec![])),
                 false,
             ))
         },
         move |(matches, error, limit_reached)| SearchCompletion {
+            request_id,
             tab_id: tab_id_for_msg.clone(),
             title: title_for_msg.clone(),
             scope_path: scope_for_msg.clone(),
@@ -124,6 +132,7 @@ pub async fn refresh_index(
 impl SearchCompletion {
     pub fn into_message<P, H, U>(self) -> super::message::ProjectMessage<P, H, U> {
         let SearchCompletion {
+            request_id,
             tab_id,
             title,
             scope_path,
@@ -138,6 +147,7 @@ impl SearchCompletion {
             limit_reached,
         } = self;
         super::message::ProjectMessage::FileTreeFindCompleted {
+            request_id: Some(request_id),
             tab_id,
             title,
             scope_path,

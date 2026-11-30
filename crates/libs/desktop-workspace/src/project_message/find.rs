@@ -1,5 +1,7 @@
-use desktop_file_tree::state::{FindInFolderTab, FindInFolderMatch, find_results_page_bounds};
+use desktop_file_tree::state::{FindInFolderMatch, FindInFolderTab, find_results_page_bounds};
 use iced::widget::text_editor;
+use iced::{Task, task};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 #[derive(Debug, Clone)]
 pub enum FindMessage {
@@ -14,10 +16,12 @@ pub enum FindMessage {
     FileTreeFindRegexShortcut,
     FileTreeFindResultsPageChanged(String, usize),
     FileTreeFindRun(String),
+    FileTreeFindCancel(String),
     FileTreeFindRefreshActive,
     FileTreeFindInProject,
     FileTreeReplaceInProject,
     FileTreeFindCompleted {
+        request_id: Option<u64>,
         tab_id: String,
         title: String,
         scope_path: String,
@@ -46,11 +50,13 @@ pub enum FindMessage {
 }
 #[derive(Debug, Default)]
 pub struct FindState {
- pub find_results_tabs: Vec<FindInFolderTab>,
- pub active_find_results_tab_id: Option<String>,
- pub find_results_tab_menu_id: Option<String>,
- pub find_results_tab_menu_pos: Option<iced::Point>,
- effects: Vec<FindEffect>,
+    pub find_results_tabs: Vec<FindInFolderTab>,
+    pub active_find_results_tab_id: Option<String>,
+    pub find_results_tab_menu_id: Option<String>,
+    pub find_results_tab_menu_pos: Option<iced::Point>,
+    searches: HashMap<String, (u64, task::Handle)>,
+    next_request_id: u64,
+    effects: Vec<FindEffect>,
 }
 #[derive(Debug)]
 pub enum FindEffect {
@@ -58,11 +64,19 @@ pub enum FindEffect {
  Open { id: String, count: usize },
  Close { id: String, closing_active_find: bool, active_find: Option<String> },
  Preview { path: String, line: usize, column: usize },
- Search { tab_id: String, title: String, scope_path: String, query: String, replace_text: String, case_sensitive: bool, whole_word: bool, use_regex: bool, files: Vec<String> },
+ Search {
+     request_id: u64,
+     tab_id: String,
+     title: String,
+     scope_path: String,
+     query: String,
+     replace_text: String,
+     case_sensitive: bool,
+     whole_word: bool,
+     use_regex: bool,
+     files: Vec<String>,
+ },
  ShowFileManager,
-}
-fn run_find_task(tab_id: String, title: String, scope_path: String, query: String, replace_text: String, case_sensitive: bool, whole_word: bool, use_regex: bool, files: Vec<String>) -> FindEffect {
- FindEffect::Search {tab_id,title,scope_path,query,replace_text,case_sensitive,whole_word,use_regex,files}
 }
 use runtime_time::now_ms;
 const FIND_SCOPE_ERROR: &str = "作用域必须是项目内的相对路径";
@@ -73,11 +87,20 @@ fn dismiss_find_tab_menu(app: &mut FindState) {
 }
 
 fn close_find_results_tab(app: &mut FindState, id: &str) {
- let closing_active_find = app.active_find_results_tab_id.as_deref() == Some(id);
- app.find_results_tabs.retain(|tab| tab.id != id);
- if closing_active_find { app.active_find_results_tab_id = app.find_results_tabs.last().map(|tab| tab.id.clone()); }
- app.effects.push(FindEffect::Close { id: id.to_owned(), closing_active_find, active_find: app.active_find_results_tab_id.clone() });
- if app.find_results_tab_menu_id.as_deref() == Some(id) { dismiss_find_tab_menu(app); }
+    app.searches.remove(id);
+    let closing_active_find = app.active_find_results_tab_id.as_deref() == Some(id);
+    app.find_results_tabs.retain(|tab| tab.id != id);
+    if closing_active_find {
+        app.active_find_results_tab_id = app.find_results_tabs.last().map(|tab| tab.id.clone());
+    }
+    app.effects.push(FindEffect::Close {
+        id: id.to_owned(),
+        closing_active_find,
+        active_find: app.active_find_results_tab_id.clone(),
+    });
+    if app.find_results_tab_menu_id.as_deref() == Some(id) {
+        dismiss_find_tab_menu(app);
+    }
 }
 
 pub fn resolve_find_scope_path(project_root: &str, input: &str) -> Result<String, &'static str> {
@@ -221,103 +244,53 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             Some(FindEffect::None)
         }
 
-        // 执行查找操作
         FindMessage::FileTreeFindRun(tab_id) => {
-            // 克隆标签页信息（因为后续需要在 app 中再次查找并修改）
-            let Some(tab) = app.find_results_tabs.iter().find(|t| t.id == tab_id).cloned() else {
+            let Some(tab) = app.find_results_tabs.iter_mut().find(|tab| tab.id == tab_id) else {
                 return Some(FindEffect::None);
             };
-
-            // 获取搜索范围路径
-            let scope_path = tab.scope_path;
-            // 获取并清理查询字符串
+            if tab.running {
+                return Some(FindEffect::None);
+            }
             let query = tab.query_input.trim().to_string();
-
-            // 验证查询字符串是否为空
             if query.is_empty() {
-                if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
-                    tab.error = Some("请输入查找关键字".to_string());
-                    tab.localized_error =
-                        Some(desktop_i18n::input::Feedback::new("请输入查找关键字", vec![]));
-                }
+                tab.error = Some("请输入查找关键字".to_string());
+                tab.localized_error =
+                    Some(desktop_i18n::input::Feedback::new("请输入查找关键字", vec![]));
                 return Some(FindEffect::None);
             }
 
-            // 收集查找所需的所有参数
-            let replace_text = tab.replace_input; // 替换文本
-            let case_sensitive = tab.case_sensitive; // 大小写敏感
-            let whole_word = tab.whole_word; // 全词匹配
-            let use_regex = tab.use_regex; // 正则表达式模式
-            let title = format!("查找: {}", query); // 标签页标题
-
-            // 标记标签页为运行中状态，并清除之前的错误和限制标志
-            if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
-                tab.running = true;
-                tab.error = None;
-                tab.localized_error = None;
-                tab.limit_reached = false;
-            }
-
-            // 运行异步查找任务并返回任务句柄
-            Some(run_find_task(
+            tab.running = true;
+            tab.error = None;
+            tab.localized_error = None;
+            tab.limit_reached = false;
+            app.next_request_id = app.next_request_id.wrapping_add(1);
+            Some(FindEffect::Search {
+                request_id: app.next_request_id,
                 tab_id,
-                title,
-                scope_path,
+                title: format!("查找: {query}"),
+                scope_path: tab.scope_path.clone(),
                 query,
-                replace_text,
-                case_sensitive,
-                whole_word,
-                use_regex,
+                replace_text: tab.replace_input.clone(),
+                case_sensitive: tab.case_sensitive,
+                whole_word: tab.whole_word,
+                use_regex: tab.use_regex,
                 files,
-            ))
+            })
         }
 
-        // 刷新当前活动的查找标签页
+        FindMessage::FileTreeFindCancel(tab_id) => {
+            app.searches.remove(&tab_id);
+            if let Some(tab) = app.find_results_tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                tab.running = false;
+            }
+            Some(FindEffect::None)
+        }
+
         FindMessage::FileTreeFindRefreshActive => {
-            // 获取当前活动的查找标签页 ID
-            let Some(active_id) = app.active_find_results_tab_id.clone() else {
+            let Some(tab_id) = app.active_find_results_tab_id.clone() else {
                 return Some(FindEffect::None);
             };
-
-            // 查找并克隆活动标签页
-            let Some(tab) = app.find_results_tabs.iter().find(|t| t.id == active_id).cloned()
-            else {
-                return Some(FindEffect::None);
-            };
-
-            // 获取并清理查询字符串
-            let query = tab.query_input.trim().to_string();
-
-            // 验证查询字符串是否为空
-            if query.is_empty() {
-                if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == active_id) {
-                    tab.error = Some("请输入查找关键字".to_string());
-                    tab.localized_error =
-                        Some(desktop_i18n::input::Feedback::new("请输入查找关键字", vec![]));
-                }
-                return Some(FindEffect::None);
-            }
-
-            // 标记标签页为运行中状态
-            if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == active_id) {
-                tab.running = true;
-                tab.error = None;
-                tab.localized_error = None;
-                tab.limit_reached = false;
-            }
-
-            // 运行异步查找任务
-            Some(run_find_task(
-                tab.id,
-                format!("查找: {}", query),
-                tab.scope_path,
-                query,
-                tab.replace_input,
-                tab.case_sensitive,
-                tab.whole_word,
-                tab.use_regex,
-                files,
-            ))
+            update(app, project_path, files, FindMessage::FileTreeFindRun(tab_id))
         }
 
         // 在项目中查找或替换（创建新的查找标签页）
@@ -342,6 +315,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
 
         // 处理查找任务完成的结果
         FindMessage::FileTreeFindCompleted {
+            request_id,
             tab_id,         // 标签页 ID
             title,          // 标题
             scope_path,     // 搜索范围路径
@@ -355,6 +329,12 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             localized_error,
             limit_reached, // 是否达到结果限制
         } => {
+            if let Some(request_id) = request_id
+                && app.searches.get(&tab_id).is_none_or(|(id, _)| *id != request_id)
+            {
+                return Some(FindEffect::None);
+            }
+            app.searches.remove(&tab_id);
 
             // 尝试更新现有标签页
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
@@ -401,6 +381,12 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 });
             }
 
+            if request_id.is_some()
+                && app.active_find_results_tab_id.as_deref() != Some(tab_id.as_str())
+            {
+                return Some(FindEffect::None);
+            }
+
             // 设置为活动标签页
             app.active_find_results_tab_id = Some(tab_id.clone());
 
@@ -417,7 +403,9 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
 
         // 选择查找标签页
         FindMessage::FileTreeFindTabSelected(id) => {
-            if app.find_results_tabs.iter().any(|tab| tab.running) {
+            if app.find_results_tabs.iter().any(|tab| {
+                tab.running && app.active_find_results_tab_id.as_deref() == Some(tab.id.as_str())
+            }) {
                 return Some(FindEffect::None);
             }
 
@@ -508,6 +496,17 @@ pub fn handle(state: &mut FindState, project_path: Option<&str>, files: Vec<Stri
 mod find_tests;
 
 impl FindState {
+    pub fn track_search<T: 'static>(
+        &mut self,
+        tab_id: String,
+        request_id: u64,
+        task: Task<T>,
+    ) -> Task<T> {
+        let (task, handle) = task.abortable();
+        self.searches.insert(tab_id, (request_id, handle.abort_on_drop()));
+        task
+    }
+
     pub fn open_scope(&mut self, scope_path: String, tab_id: String) {
             self.find_results_tabs.push(FindInFolderTab {
                 id: tab_id.clone(),                          // 唯一标识符
@@ -567,10 +566,12 @@ impl<P, H, U> TryFrom<super::message::ProjectMessage<P, H, U>> for FindMessage {
             FindMessage::FileTreeFindResultsPageChanged(v0, v1)
         }
         super::message::ProjectMessage::FileTreeFindRun(v0) => FindMessage::FileTreeFindRun(v0),
+        super::message::ProjectMessage::FileTreeFindCancel(v0) => FindMessage::FileTreeFindCancel(v0),
         super::message::ProjectMessage::FileTreeFindRefreshActive => FindMessage::FileTreeFindRefreshActive,
         super::message::ProjectMessage::FileTreeFindInProject => FindMessage::FileTreeFindInProject,
         super::message::ProjectMessage::FileTreeReplaceInProject => FindMessage::FileTreeReplaceInProject,
         super::message::ProjectMessage::FileTreeFindCompleted {
+            request_id,
             tab_id,
             title,
             scope_path,
@@ -584,6 +585,7 @@ impl<P, H, U> TryFrom<super::message::ProjectMessage<P, H, U>> for FindMessage {
             localized_error,
             limit_reached,
         } => FindMessage::FileTreeFindCompleted {
+            request_id,
             tab_id,
             title,
             scope_path,

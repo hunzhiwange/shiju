@@ -17,11 +17,6 @@ pub(super) fn update(state: &mut Workbench, event: ProjectMessage) -> Task<Messa
     let Ok(event) = FindMessage::try_from(event) else {
         return Task::none();
     };
-    if let FindMessage::FileTreeFindRun(id) = &event
-        && state.files.find.find_results_tabs.iter().any(|tab| &tab.id == id && tab.running)
-    {
-        return Task::none();
-    }
     let root = state.files.root.clone();
     let effects = find::handle(&mut state.files.find, root.as_deref(), Vec::new(), event);
     Task::batch(effects.into_iter().filter_map(|effect| match effect {
@@ -30,6 +25,7 @@ pub(super) fn update(state: &mut Workbench, event: ProjectMessage) -> Task<Messa
             Some(files::open_file(state, relative, Some((line, column))))
         }
         FindEffect::Search {
+            request_id,
             tab_id,
             title,
             scope_path,
@@ -41,11 +37,12 @@ pub(super) fn update(state: &mut Workbench, event: ProjectMessage) -> Task<Messa
             ..
         } => {
             let root = root.as_deref()?.to_owned();
-            Some(search(
+            let task = search(
                 state,
                 root,
                 SearchCompletion {
-                    tab_id,
+                    request_id,
+                    tab_id: tab_id.clone(),
                     title,
                     scope_path,
                     query,
@@ -58,7 +55,8 @@ pub(super) fn update(state: &mut Workbench, event: ProjectMessage) -> Task<Messa
                     localized_error: None,
                     limit_reached: false,
                 },
-            ))
+            );
+            Some(state.files.find.track_search(tab_id, request_id, task))
         }
         FindEffect::None
         | FindEffect::ShowFileManager
@@ -133,13 +131,7 @@ async fn search_matches(
 }
 
 pub(super) fn complete(state: &mut Workbench, completion: SearchCompletion) {
-    let find = &mut state.files.find;
-    if !find.find_results_tabs.iter().any(|tab| tab.id == completion.tab_id && tab.running) {
-        return;
-    }
-    let active = find.active_find_results_tab_id.clone();
     let event = FindMessage::try_from(completion.into_message::<(), (), ()>())
         .expect("search completion maps to a find event");
-    let _ = find::handle(find, state.files.root.as_deref(), Vec::new(), event);
-    find.active_find_results_tab_id = active;
+    let _ = find::handle(&mut state.files.find, state.files.root.as_deref(), Vec::new(), event);
 }

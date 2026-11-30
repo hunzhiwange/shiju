@@ -21,6 +21,7 @@ mod file_duplicate;
 mod file_import;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::Query;
@@ -203,16 +204,20 @@ async fn file_find_text<H: crate::Host>(
                 limit: Some(if all_matches { 3001 } else { 10 }),
                 follow: None,
             };
+            // The request future owns this guard. Disconnecting drops it even
+            // though the blocking worker may already be running.
+            let request = Arc::new(());
+            let worker = Arc::downgrade(&request);
             let matches = tokio::task::spawn_blocking(move || {
-                if all_matches {
-                    file::ripgrep::search_all_matches(input, &scope)
-                } else {
-                    file::ripgrep::search(input)
-                }
+                file::ripgrep::search_cancellable(input, all_matches.then_some(scope.as_path()), || {
+                    worker.strong_count() == 0
+                })
             })
-            .await
-            .map_err(|e| ApiError::bad_request(e.to_string()))?
-            .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            .await;
+            drop(request);
+            let matches = matches
+                .map_err(|e| ApiError::bad_request(e.to_string()))?
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
 
             // 转换为 API 响应格式
             Ok(matches

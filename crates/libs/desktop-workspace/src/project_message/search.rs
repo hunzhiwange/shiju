@@ -2,6 +2,18 @@ use desktop_file_tree::state::FindInFolderMatch;
 use regex::RegexBuilder;
 fn is_word_byte(b: u8) -> bool { b.is_ascii_alphanumeric() || b == b'_' }
 pub fn search(scope_path: String, query: String, case_sensitive: bool, whole_word: bool, use_regex: bool, files: Vec<String>) -> (Vec<FindInFolderMatch>, Option<desktop_i18n::input::Feedback>, bool) {
+    search_cancellable(scope_path, query, case_sensitive, whole_word, use_regex, files, || false)
+}
+
+pub(super) fn search_cancellable(
+    scope_path: String,
+    query: String,
+    case_sensitive: bool,
+    whole_word: bool,
+    use_regex: bool,
+    files: Vec<String>,
+    cancelled: impl Fn() -> bool,
+) -> (Vec<FindInFolderMatch>, Option<desktop_i18n::input::Feedback>, bool) {
 const MAX_FIND_RESULTS: usize = 3000;
                 let mut out = Vec::<FindInFolderMatch>::new();
                 let mut error: Option<desktop_i18n::input::Feedback> = None;
@@ -27,15 +39,15 @@ const MAX_FIND_RESULTS: usize = 3000;
                 }
 
                 if error.is_none() {
-                    let scope = std::path::Path::new(&scope_path);
-                    let scope_prefix = scope.to_string_lossy().to_string();
+                    let scope_prefix = format!("{scope_path}/");
                     let plain_query =
                         if case_sensitive { query.clone() } else { query.to_ascii_lowercase() };
 
                     'files: for path in files {
-                        if !(path == scope_prefix
-                            || path.starts_with(&(scope_prefix.clone() + "/")))
-                        {
+                        if cancelled() {
+                            break;
+                        }
+                        if path != scope_path && !path.starts_with(&scope_prefix) {
                             continue;
                         }
                         let Ok(content) = std::fs::read_to_string(&path) else {
@@ -43,8 +55,14 @@ const MAX_FIND_RESULTS: usize = 3000;
                         };
 
                         for (li, line) in content.lines().enumerate() {
+                            if cancelled() {
+                                break 'files;
+                            }
                             if let Some(re) = &compiled_regex {
                                 for m in re.find_iter(line) {
+                                    if cancelled() {
+                                        break 'files;
+                                    }
                                     out.push(FindInFolderMatch {
                                         path: path.clone(),
                                         line: li + 1,
@@ -72,6 +90,9 @@ const MAX_FIND_RESULTS: usize = 3000;
 
                             let mut start = 0usize;
                             while start <= line_cmp.len() {
+                                if cancelled() {
+                                    break 'files;
+                                }
                                 let Some(pos) = line_cmp[start..].find(needle) else {
                                     break;
                                 };

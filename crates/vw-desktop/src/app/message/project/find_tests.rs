@@ -90,6 +90,7 @@ fn find_completed_reuses_existing_open_tab_without_duplication() {
     let _ = super::handle(
         &mut app,
         crate::app::message::project::ProjectMessage::FileTreeFindCompleted {
+            request_id: None,
             tab_id: "a".to_string(),
             title: "查找: main".to_string(),
             scope_path: "/tmp/project".to_string(),

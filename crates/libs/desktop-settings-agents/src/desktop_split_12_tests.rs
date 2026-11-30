@@ -32,6 +32,8 @@ fn basic_view<'a>(
     entry: &'a DelegateAgentSettingsEntry,
     providers: Vec<String>,
 ) -> Element<'a, Event> {
+    static EMPTY_ACP_ICONS: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
     crate::basic::view(
         crate::basic::Input {
             help,
@@ -43,6 +45,8 @@ fn basic_view<'a>(
                 saving: state.profile_saving,
                 acp_loading: false,
                 acp_error: None,
+                acp_icons: &EMPTY_ACP_ICONS,
+                icon_picker: false,
             },
             defaults: crate::defaults::Input {
                 help,

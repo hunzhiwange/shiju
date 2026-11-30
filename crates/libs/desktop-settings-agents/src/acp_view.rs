@@ -4,7 +4,7 @@ use crate::message::{AcpMessage, AgentsMessage, Event};
 
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_divider,
-    settings_error_banner, settings_field_label, settings_group_card, settings_group_header,
+    settings_error_banner, settings_field_label, settings_flexible_row, settings_group_card, settings_group_header,
     settings_icon_tile_style,
     settings_modal_card_style, settings_modal_header, settings_modal_layout,
     settings_modal_overlay, settings_muted_text_style, settings_panel, settings_panel_style, settings_success_banner, settings_text_input,
@@ -465,6 +465,7 @@ pub fn new_agent_form(input: Input<'_>) -> Element<'_, Event> {
         I18n::new(locale),
         state.editor_icon.as_deref(),
         || desktop_ui_controls::agent_icons::acp(None, &state.new_agent_name_input, 18.0),
+        None,
         !state.adding_agent && state.icon_picker,
         (!state.adding_agent).then_some(acp_message(AcpMessage::IconPicker(!state.icon_picker))),
         acp_message(AcpMessage::IconPicker(false)),
@@ -481,8 +482,8 @@ pub fn new_agent_form(input: Input<'_>) -> Element<'_, Event> {
         .push(settings_section_content(
             column![
                 form_field(tr("名称（已有名称不可修改）"), name),
+                settings_flexible_row(tr("图标"), "", 180.0, icon).padding([6, 0]),
                 form_field(tr("启动命令"), command),
-                form_field(tr("图标"), icon),
             ]
             .spacing(12),
         ))

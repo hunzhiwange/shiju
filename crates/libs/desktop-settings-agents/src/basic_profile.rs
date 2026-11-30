@@ -1,7 +1,7 @@
 use crate::message::{Event, AgentsMessage, AcpMessage};
 use crate::state::*;
 // 基础参数中的资料字段；描述编辑缓冲不参与持久化。
-use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::{agent_icons, system_settings_common::*};
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use iced::widget::{button, column, container, responsive, row, text};
 use iced::{Alignment, Element, Length};
@@ -23,6 +23,30 @@ pub fn view<'a>(
     let name = settings_responsive_row(label("名称"), "", move || {
         text_input(label("智能体名称"), &draft.label, AgentsMessage::ProfileNameChanged)
             .width(Length::Fill)
+    });
+    let icon = (draft.key != MAIN_AGENT_KEY).then(|| {
+        let backend = match &draft.runtime {
+            AgentRuntime::Native => None,
+            AgentRuntime::Acp { backend } => Some(backend.as_str()),
+        };
+        let backend_icon = backend.and_then(|name| input.acp_icons.get(name)).map(String::as_str);
+        let default_glyph = match backend {
+            Some(_) => backend_icon.and_then(agent_icons::find),
+            None => Some(agent_icons::native_default(&draft.key)),
+        };
+        let open = !input.saving && input.icon_picker;
+        let picker = crate::icon_picker::view(
+            I18n::new(locale),
+            draft.icon.as_deref(),
+            || agent_icons::profile(None, &draft.key, backend, backend_icon, 18.0)
+                .expect("non-main agent has a default icon"),
+            default_glyph,
+            open,
+            (!input.saving).then_some(message(AgentsMessage::ProfileIconPicker(!open))),
+            message(AgentsMessage::ProfileIconPicker(false)),
+            |icon| message(AgentsMessage::ProfileIconChanged(icon)),
+        );
+        settings_flexible_row(label("图标"), "", 460.0, picker).padding([6, 0])
     });
     let description = column![
         settings_field_label(label("描述")),
@@ -137,7 +161,7 @@ pub fn view<'a>(
         },
     );
     settings_group_card(
-        container(column![name, description, prompts, settings_divider(), runtime].spacing(14))
+        container(column![name, icon, description, prompts, settings_divider(), runtime].spacing(14))
             .padding([14, 0]),
     )
     .into()
@@ -157,4 +181,6 @@ pub struct Input<'a> {
     pub saving: bool,
     pub acp_loading: bool,
     pub acp_error: Option<&'a String>,
+    pub acp_icons: &'a std::collections::BTreeMap<String, String>,
+    pub icon_picker: bool,
 }

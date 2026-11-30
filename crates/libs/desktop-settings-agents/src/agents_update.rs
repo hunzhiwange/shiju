@@ -996,6 +996,7 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             Task::batch([refresh_skill_catalog(app), app.effect(Effect::RefreshMcp), catalog])
         }
         AgentsMessage::DetailTabSelected(tab_key) => {
+            app.state.profile_icon_picker = false;
             let acp_draft = app.state.profile_modal.as_ref().is_some_and(|draft| {
                 matches!(draft.runtime, config_agent_profile::AgentRuntime::Acp { .. })
             });

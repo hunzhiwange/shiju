@@ -80,28 +80,7 @@ fn profile_form<'a>(
         label(if busy { "保存中…" } else { "保存配置" }),
         (!busy).then_some(message(AgentsMessage::ProfileSave)),
     ));
-    let mut header = column![header(&input, label("智能体配置")), tabs].spacing(12);
-    if draft.key != MAIN_AGENT_KEY {
-        let backend = match &draft.runtime {
-            config_agent_profile::AgentRuntime::Native => None,
-            config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.as_str()),
-        };
-        let backend_icon = backend.and_then(|backend| input.acp_icons.get(backend)).map(String::as_str);
-        let open = !busy && input.icon_picker;
-        let picker = crate::icon_picker::view(
-            I18n::new(input.locale),
-            draft.icon.as_deref(),
-            || desktop_ui_controls::agent_icons::profile(None, &draft.key, backend, backend_icon, 18.0)
-                .expect("non-main agent has a default icon"),
-            open,
-            (!busy).then_some(message(AgentsMessage::ProfileIconPicker(!open))),
-            message(AgentsMessage::ProfileIconPicker(false)),
-            |icon| message(AgentsMessage::ProfileIconChanged(icon)),
-        );
-        header = header.push(row![settings_field_label(label("图标")), picker]
-            .spacing(8)
-            .align_y(Alignment::Center));
-    }
+    let header = column![header(&input, label("智能体配置")), tabs].spacing(12);
     let card = settings_modal_layout(header, fields, Some(actions(footer)))
         .width(Length::Fixed(1000.0))
         .height(Length::Fill)
@@ -155,8 +134,6 @@ pub struct Input<'a> {
     pub draft: Option<&'a DelegateAgentSettingsEntry>,
     pub profile_saving: bool,
     pub active_detail_tab: &'a str,
-    pub icon_picker: bool,
-    pub acp_icons: &'a std::collections::BTreeMap<String, String>,
 }
 
 /// Borrowed page context for the profile and its resource catalogs.
@@ -250,6 +227,8 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
                         saving: state.profile_saving,
                         acp_loading: input.acp_loading,
                         acp_error: input.acp_error,
+                        acp_icons: input.acp_icons,
+                        icon_picker: state.profile_icon_picker,
                     },
                     defaults: defaults(entry),
                 },
@@ -271,8 +250,6 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
             draft,
             profile_saving: state.profile_saving,
             active_detail_tab: &state.active_detail_tab,
-            icon_picker: state.profile_icon_picker,
-            acp_icons: input.acp_icons,
         },
         fields,
     )

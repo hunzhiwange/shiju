@@ -245,6 +245,8 @@ async fn agent_runtime_creation_controls_render_in_both_themes() {
                     saving: app.agents_settings.profile_saving,
                     acp_loading: app.acp_settings.loading,
                     acp_error: app.acp_settings.save_error.as_ref(),
+                    acp_icons: &app.acp_settings.icons,
+                    icon_picker: false,
                 },
                 draft,
             );

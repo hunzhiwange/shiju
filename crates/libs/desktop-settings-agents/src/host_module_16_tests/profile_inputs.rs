@@ -9,6 +9,8 @@ pub(super) fn profile_input(app: &ProfileFixture) -> crate::basic_profile::Input
         saving: app.agents_settings.profile_saving,
         acp_loading: app.acp_settings.loading,
         acp_error: app.acp_settings.save_error.as_ref(),
+        acp_icons: &app.acp_settings.icons,
+        icon_picker: false,
     }
 }
 pub(super) fn basic<'a>(

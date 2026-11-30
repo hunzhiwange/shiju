@@ -39,18 +39,33 @@ unsafe extern "C" {
 fn class(name: &CStr) -> Result<&'static AnyClass> {
     AnyClass::get(name).ok_or(LocalSpeechError::Unavailable)
 }
+
+fn preferred_system_language() -> Result<String> {
+    // SAFETY: NSLocale returns an array of NSString language identifiers.
+    unsafe {
+        let languages: Retained<AnyObject> = msg_send![class(c"NSLocale")?, preferredLanguages];
+        let first: Option<Retained<NSString>> = msg_send![&*languages, firstObject];
+        first.map(|tag| tag.to_string()).ok_or(LocalSpeechError::UnsupportedLanguage)
+    }
+}
+
 fn recognizer(locale: Option<&str>) -> Result<Retained<AnyObject>> {
+    let preferred;
+    let locale = match locale {
+        Some(locale) => locale,
+        None => {
+            // The no-argument Speech initializer can use the app bundle's language.
+            preferred = preferred_system_language()?;
+            &preferred
+        }
+    };
     // SAFETY: All selectors/signatures below are SDK-declared Foundation/Speech
     // methods. Owned returns retain objects; NSString arguments live through calls.
     unsafe {
         let class = voice_permissions::permissions_macos::speech_class();
-        let object: Option<Retained<AnyObject>> = if let Some(locale) = locale {
-            let locale: Retained<AnyObject> = msg_send![self::class(c"NSLocale")?, localeWithLocaleIdentifier: &*NSString::from_str(locale)];
-            let allocated: Allocated<AnyObject> = msg_send![class, alloc];
-            msg_send![allocated, initWithLocale: &*locale]
-        } else {
-            msg_send![class, new]
-        };
+        let locale: Retained<AnyObject> = msg_send![self::class(c"NSLocale")?, localeWithLocaleIdentifier: &*NSString::from_str(locale)];
+        let allocated: Allocated<AnyObject> = msg_send![class, alloc];
+        let object: Option<Retained<AnyObject>> = msg_send![allocated, initWithLocale: &*locale];
         object.ok_or(LocalSpeechError::UnsupportedLanguage)
     }
 }
@@ -71,6 +86,10 @@ fn recognition_state(recognizer: &AnyObject) -> Capabilities {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "local_macos_tests.rs"]
+mod tests;
 fn system_voices() -> Result<Vec<SystemVoice>> {
     // SAFETY: SDK NSArray of AVSpeechSynthesisVoice; objects borrowed from the
     // retained array. Only installed Apple voices are eligible, excluding plugins.

@@ -113,7 +113,7 @@ pub struct SystemVoice {
 }
 #[derive(Clone, Debug)]
 pub struct Capabilities {
-    /// Resolved system locale when the caller supplied None. No language detection.
+    /// Resolved preferred system language when the caller supplied None.
     pub language: String,
     pub supports_on_device: bool,
     pub available: bool,
@@ -263,7 +263,7 @@ pub fn voices() -> Result<Vec<SystemVoice>> {
     }
 }
 /// Existing capture::Recording.pcm can be passed directly. None uses the system
-/// speech locale, not automatic language detection. Never falls back to a server.
+/// preferred language for speech recognition. Never falls back to a server.
 pub fn transcribe_pcm(
     pcm: &[i16],
     locale: Option<&str>,

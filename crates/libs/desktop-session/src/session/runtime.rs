@@ -288,11 +288,25 @@ pub fn request_tools<R>(
     settings: &AgentsSettingsState,
     runtime: &SessionRuntimeState<R>,
 ) -> Option<Vec<String>> {
-    allowed_tools_for_request(
+    let mut allowed_tools = allowed_tools_for_request(
         &runtime.tool_selector,
         &tool_inventory(settings, runtime),
         settings.registered_tools.as_ref().unwrap_or(&settings.available_tools),
-    )
+    );
+    let agent = runtime.agent.as_deref().unwrap_or(MAIN_AGENT_KEY);
+    if runtime.acp_agent.is_some()
+        || !settings.entries.iter().any(|entry| entry.key == agent && entry.inherits_mcp_tools())
+    {
+        return allowed_tools;
+    }
+    if runtime.tool_selector.has_tool_filter() {
+        return Some(allowed_tools.unwrap_or_default());
+    }
+    if let Some(tools) = &mut allowed_tools {
+        tools.push(gateway_chat_stream::INHERIT_MCP_TOOLS.to_string());
+        tools.sort_unstable();
+    }
+    allowed_tools
 }
 pub fn reset_draft_full_access<R>(
     runtime: Option<&mut SessionRuntimeState<R>>,

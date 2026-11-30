@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
-use vw_api_chat::chat::GatewayChatStreamRequest;
+use vw_api_chat::chat::{GatewayChatStreamRequest, INHERIT_MCP_TOOLS};
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_transport::id::TenantScope;
 
@@ -965,9 +965,13 @@ pub fn resolve_delegate_policy(
             && !config.allowed_tools.is_empty()
         {
             let configured = normalize_tool_ids(config.allowed_tools).unwrap_or_default();
+            let can_inherit_mcp = matches!(config.runtime, config_agent_profile::AgentRuntime::Native)
+                && configured.iter().all(|tool| !tool.starts_with("mcp__"));
             Some(match explicit_allowed_tools {
                 Some(mut requested) => {
-                    requested.retain(|tool| configured.contains(tool));
+                    requested.retain(|tool| {
+                        configured.contains(tool) || (can_inherit_mcp && tool == INHERIT_MCP_TOOLS)
+                    });
                     requested
                 }
                 None => configured,

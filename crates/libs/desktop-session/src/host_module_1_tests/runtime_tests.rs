@@ -1,6 +1,7 @@
 use crate::message::chat::request::{AcpHistoryReplayMode, AgentRequest};
 use crate::session::{agent::SessionRuntimeState as RuntimeState, runtime::*};
 use desktop_settings_agents::{agents_state::AgentsSettingsState, state::MAIN_AGENT_KEY};
+use gateway_chat_stream::INHERIT_MCP_TOOLS;
 use std::collections::HashMap;
 type SessionRuntimeState = RuntimeState<()>;
 struct Fixture {
@@ -241,7 +242,7 @@ fn session_tool_inventory_handles_unrestricted_intersection_and_static_fallbacks
     app.agents_settings.available_tools.clear();
     assert_eq!(
         app.session_allowed_tools_for_request(&runtime),
-        Some(vec!["custom_shell".to_string()])
+        Some(vec!["custom_shell".to_string(), INHERIT_MCP_TOOLS.to_string()])
     );
 }
 
@@ -271,7 +272,12 @@ fn session_tool_inventory_includes_registered_builtin_tools_locked_by_settings()
     assert!(inventory.restricts_tools);
     assert_eq!(
         app.session_allowed_tools_for_request(&runtime),
-        Some(vec!["bash".to_string(), "custom_tool".to_string(), "file_read".to_string(),])
+        Some(vec![
+            "bash".to_string(),
+            "custom_tool".to_string(),
+            "file_read".to_string(),
+            INHERIT_MCP_TOOLS.to_string(),
+        ])
     );
 }
 
@@ -317,14 +323,14 @@ fn restricted_request_preserves_registered_agent_tool() {
 
     assert_eq!(
         app.session_allowed_tools_for_request(&runtime),
-        Some(vec!["AgentTool".to_string(), "shell".to_string()])
+        Some(vec!["AgentTool".to_string(), INHERIT_MCP_TOOLS.to_string(), "shell".to_string()])
     );
 }
 
 #[test]
 fn restricted_request_does_not_invent_unregistered_agent_tool() {
     let mut app = test_app();
-    let runtime = SessionRuntimeState::default();
+    let mut runtime = SessionRuntimeState::default();
     app.agents_settings
         .entries
         .iter_mut()
@@ -333,6 +339,12 @@ fn restricted_request_does_not_invent_unregistered_agent_tool() {
         .allowed_tools = vec!["shell".to_string()];
     app.agents_settings.registered_tools = Some(vec!["shell".to_string()]);
 
+    assert_eq!(
+        app.session_allowed_tools_for_request(&runtime),
+        Some(vec![INHERIT_MCP_TOOLS.to_string(), "shell".to_string()]),
+    );
+
+    runtime.tool_selector.toggle_bucket(desktop_chat_tools::state::SessionToolBucket::ReadOnly);
     assert_eq!(app.session_allowed_tools_for_request(&runtime), Some(vec!["shell".to_string()]));
 }
 
@@ -351,7 +363,7 @@ fn empty_restricted_request_keeps_only_registered_agent_tool() {
 
     assert_eq!(
         app.session_allowed_tools_for_request(&runtime),
-        Some(vec!["AgentTool".to_string()])
+        Some(vec!["AgentTool".to_string(), INHERIT_MCP_TOOLS.to_string()])
     );
 }
 

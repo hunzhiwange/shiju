@@ -349,7 +349,7 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
             model: None,
             agent: Some(name.into()),
             allowed_tools: if name == "main" {
-                None
+                Some(vec!["file_read".into(), vw_api_chat::INHERIT_MCP_TOOLS.into()])
             } else {
                 Some(vec!["skill".into(), "file_read".into(), "AgentTool".into()])
             },
@@ -387,6 +387,7 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
             let discovery = discovery.expect("selected MCP must reach the first model request");
             assert!(discovery.description.contains("selected"));
             assert!(!discovery.description.contains("unselected"));
+            assert!(!captured[0].tool_specs.iter().any(|spec| spec.id.starts_with("mcp__")));
         } else {
             assert!(discovery.is_none(), "fixed empty MCP list must isolate worker sessions");
         }

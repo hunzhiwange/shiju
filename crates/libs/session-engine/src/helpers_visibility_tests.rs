@@ -91,6 +91,55 @@ fn allowed_tool_ids_for_request_does_not_expand_to_unselected_dynamic_mcp_specs(
 }
 
 #[test]
+fn request_can_inherit_live_mcp_tools_without_enabling_other_tools() {
+    use tool_assembly::tool_search::{TOOL_SEARCH_ID, ToolDiscoverySession};
+    use vw_api_chat::INHERIT_MCP_TOOLS;
+    use vw_api_tools::{ToolExposure, ToolSource};
+
+    let mut mcp = tools::ToolSpec::new("mcp__rustcodegraph__search", "Search code", json!({}));
+    mcp.source = ToolSource::Mcp;
+    mcp.exposure = ToolExposure::Deferred;
+    let mut client = tools::ToolSpec::new("mcp__client__search", "Search client", json!({}));
+    client.source = ToolSource::Client;
+    client.exposure = ToolExposure::Deferred;
+    let mut hidden = tools::ToolSpec::new("mcp__hidden__search", "Search hidden", json!({}));
+    hidden.source = ToolSource::Mcp;
+    hidden.exposure = ToolExposure::Hidden;
+    let specs = vec![
+        tools::ToolSpec::new(TOOL_SEARCH_ID, "Find tools", json!({})),
+        tools::ToolSpec::new("file_read", "Read file", json!({})),
+        tools::ToolSpec::new("web_fetch", "Fetch URL", json!({})),
+        client,
+        hidden,
+        mcp,
+    ];
+    let options = json!({"allowed_tools": ["file_read", INHERIT_MCP_TOOLS]});
+    let allowed = allowed_tool_ids_for_request_from_specs(&specs, &options);
+    assert_eq!(
+        allowed,
+        HashSet::from(["file_read", TOOL_SEARCH_ID, "mcp__rustcodegraph__search"].map(String::from)),
+    );
+    assert_eq!(
+        allowed_tool_ids_for_request_from_specs(&specs[..specs.len() - 1], &options),
+        HashSet::from(["file_read".to_string()]),
+    );
+    assert_eq!(
+        allowed_tool_ids_for_request_from_specs(
+            &specs,
+            &json!({"allowed_tools": ["file_read", INHERIT_MCP_TOOLS], "acp_agent": "codex-acp"}),
+        ),
+        HashSet::from(["file_read".to_string()]),
+    );
+
+    let discovery = ToolDiscoverySession::new(
+        specs.into_iter().filter(|spec| allowed.contains(&spec.id)).collect(),
+    );
+    assert!(!discovery.exposed_specs().iter().any(|spec| spec.source == ToolSource::Mcp));
+    discovery.search(json!({"query": "search code"})).unwrap();
+    assert!(discovery.exposed_specs().iter().any(|spec| spec.id == "mcp__rustcodegraph__search"));
+}
+
+#[test]
 fn allowed_tool_ids_from_specs_collects_ids_aliases_and_deduplicates_collisions() {
     let specs = vec![
         tools::ToolSpec::new(

@@ -58,6 +58,11 @@ impl DelegateAgentSettingsEntry {
         self.kind == AgentSettingsEntryKind::Butler && self.allowed_tools.is_empty()
     }
 
+    pub fn inherits_mcp_tools(&self) -> bool {
+        matches!(self.runtime, config_agent_profile::AgentRuntime::Native)
+            && !self.allowed_tools.iter().any(|id| is_mcp_dynamic_tool_id(id.trim()))
+    }
+
     pub fn can_start_session(&self) -> bool {
         self.enabled
             && (!cfg!(target_arch = "wasm32") || self.key != crate::acp::EMPLOYEE_ACP_PROFILE)

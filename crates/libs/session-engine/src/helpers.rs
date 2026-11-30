@@ -3,9 +3,12 @@
 //! 本模块仅承接无状态的纯辅助逻辑，避免主循环入口承担工具权限解析、
 //! 预览裁剪与 ACP 请求识别等细节职责。
 
-use tool_types as tools;
 use serde_json::Value;
 use std::collections::HashSet;
+use tool_assembly::tool_search::TOOL_SEARCH_ID;
+use tool_types as tools;
+use vw_api_chat::INHERIT_MCP_TOOLS;
+use vw_api_tools::ToolSource;
 
 /// Actual registry snapshot and existing input redaction boundary.
 pub trait HelperHost {
@@ -58,12 +61,27 @@ pub fn allowed_tool_ids_for_request_from_specs(
         .collect::<HashSet<_>>();
 
     // 内置必需工具始终注册；其余工具必须同时存在于请求清单和当前注册表中。
-    base.iter()
+    let mut allowed: HashSet<_> = base
+        .into_iter()
         .filter(|tool| {
-            requested.contains(*tool) || config_tools::is_builtin_required_tool_id(tool)
+            requested.contains(tool) || config_tools::is_builtin_required_tool_id(tool)
         })
-        .cloned()
-        .collect()
+        .collect();
+
+    if requested.contains(INHERIT_MCP_TOOLS) && !is_acp_request(options) {
+        // The request catalog already applies workspace, service and delegated permissions.
+        let mut has_deferred_mcp = false;
+        for spec in specs.iter().filter(|spec| {
+            spec.source == ToolSource::Mcp && (spec.exposure.is_direct() || spec.exposure.is_deferred())
+        }) {
+            allowed.insert(spec.id.clone());
+            has_deferred_mcp |= spec.exposure.is_deferred();
+        }
+        if has_deferred_mcp && specs.iter().any(|spec| spec.id == TOOL_SEARCH_ID) {
+            allowed.insert(TOOL_SEARCH_ID.to_string());
+        }
+    }
+    allowed
 }
 
 /// 构建用于日志输出的响应预览。

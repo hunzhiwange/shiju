@@ -145,6 +145,9 @@ pub struct ChatStreamRequest {
     pub context: ChatContextDto,
 }
 
+/// Select the tools of MCP servers enabled for the current native session.
+pub const INHERIT_MCP_TOOLS: &str = "mcp__*";
+
 /// 与网关兼容的聊天流请求体。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -172,7 +175,7 @@ pub struct GatewayChatStreamRequest {
     /// 新会话的智能体标识。已有会话使用服务端绑定。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
-    /// 显式指定委托 agent 允许工具列表。
+    /// Allowlisted tool IDs. `mcp__*` selects the tools of the native session's enabled MCP servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<String>>,
     /// 显式指定 ACP 允许工具列表。

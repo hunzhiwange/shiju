@@ -178,6 +178,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AgentStreamCancelled(..)
             | ChatMessage::AgentStreamStopFinished(_, _)
             | ChatMessage::AgentStreamError(_, _)
+            | ChatMessage::AgentStreamTurnFailed { .. }
             | ChatMessage::DraftResponseReloaded { .. }
             | ChatMessage::DraftPublicationRefreshed { .. }
             | ChatMessage::DraftReplayChecked { .. }

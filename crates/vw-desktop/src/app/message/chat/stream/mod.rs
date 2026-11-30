@@ -528,7 +528,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             handle_agent_stream_cancelled(app, id, message_ids)
         }
         #[cfg(not(target_arch = "wasm32"))]
-        ChatMessage::AgentStreamStopFinished(id, _) | ChatMessage::AgentStreamError(id, _)
+        ChatMessage::AgentStreamStopFinished(id, _)
+        | ChatMessage::AgentStreamError(id, _)
+        | ChatMessage::AgentStreamTurnFailed { id, .. }
             if crate::app::digital_employees::chat::request_is_retired(app, id) => Task::none(),
         ChatMessage::AgentStreamStopFinished(id, Ok(false))
             if app.find_session_by_request_id(id)
@@ -560,6 +562,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 );
             }
             stream_events::handle_agent_stream_error(app, id, err)
+        }
+        ChatMessage::AgentStreamTurnFailed { id, error, assistant_id, user_id } => {
+            stream_events::settle_agent_stream_error(app, id, error, Some((assistant_id, user_id)))
         }
         ChatMessage::DraftReplayChecked { id, error, recovered } => match recovered {
             Some(recovered) => draft::complete_recovered(app, id, *recovered),

@@ -20,6 +20,12 @@ pub enum StreamMessage {
     AgentStreamDelta(u64, String),
     AgentStreamDone(u64, session_ui_types::TokenUsage, Option<String>, Option<String>),
     AgentStreamError(u64, String),
+    AgentStreamTurnFailed {
+        id: u64,
+        error: String,
+        assistant_id: String,
+        user_id: String,
+    },
     AgentTodoContinuation(u64),
     AgentToolLifecycle(u64, gateway_chat_stream::GatewayChatToolEvent),
     AgentWorkflowNodeUpdate(u64, String),
@@ -72,6 +78,9 @@ impl<M, P, V, D, T, G, Media> From<StreamMessage>
                 ChatMessage::AgentStreamDone(v0, v1, v2, v3)
             }
             StreamMessage::AgentStreamError(v0, v1) => ChatMessage::AgentStreamError(v0, v1),
+            StreamMessage::AgentStreamTurnFailed { id, error, assistant_id, user_id } => {
+                ChatMessage::AgentStreamTurnFailed { id, error, assistant_id, user_id }
+            }
             StreamMessage::AgentTodoContinuation(v0) => ChatMessage::AgentTodoContinuation(v0),
             StreamMessage::AgentToolLifecycle(v0, v1) => ChatMessage::AgentToolLifecycle(v0, v1),
             StreamMessage::AgentWorkflowNodeUpdate(v0, v1) => {

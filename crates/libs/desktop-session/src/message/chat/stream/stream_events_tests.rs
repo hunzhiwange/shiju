@@ -100,6 +100,50 @@ fn stream_done_message_ids_ignore_assistant_id_without_assistant_message() {
 }
 
 #[test]
+fn committed_stream_error_updates_history_and_pending_ids() {
+    use super::save::{SaveOutcome, SessionMessageDeltaSaveError, StreamSaveState};
+    use session_ui_types::SessionMessageRecord;
+
+    for partial in ["", "partial response"] {
+        let mut chat = vec![message(ChatRole::User, "query"), message(ChatRole::Assistant, partial)];
+        let mut ids = vec![None, None];
+        let mut save = StreamSaveState::default();
+        save.seq_base = 10;
+        for (index, message) in chat.iter().enumerate() {
+            save.mark(
+                SessionMessageRecord { seq_no: 10 + index as u64, message_id: None, message: message.clone() },
+                1,
+                Some(42),
+            );
+        }
+        let (generation, revision, first_delta) = save.prepare("session", false, 2).unwrap();
+        let (outcome, _) = save.acknowledge(
+            generation, revision, first_delta.updated_ms,
+            &Err(SessionMessageDeltaSaveError::HistoryConflict("history conflict".into())),
+            1, Some(42), |_| None,
+        );
+        assert_eq!(outcome, SaveOutcome::Stopped);
+
+        let save_from = settle_failed_turn_messages(
+            &mut chat, &mut ids, &mut save, generation,
+            Some(("assistant-id".into(), "user-id".into())), "model failed".into(),
+        );
+        assert_eq!(save_from, 1);
+        assert_eq!(chat.len(), if partial.is_empty() { 2 } else { 3 });
+        assert_eq!(chat.last().unwrap().content, "model failed");
+        if !partial.is_empty() {
+            assert_eq!(chat[1].content, partial);
+            assert_eq!(chat[2].role, ChatRole::System);
+        }
+        assert_eq!(ids[0].as_deref(), Some("user-id"));
+        assert_eq!(ids[1].as_deref(), Some("assistant-id"));
+        let (_, _, retry) = save.prepare("session", false, 3).unwrap();
+        assert_eq!(retry.upserts[0].message_id.as_deref(), Some("user-id"));
+        assert_eq!(retry.upserts[1].message_id.as_deref(), Some("assistant-id"));
+    }
+}
+
+#[test]
 fn message_ids_tail_returns_at_most_four_entries() {
     let ids = vec![Some("1".to_string()), None, Some("3".to_string()), None, Some("5".to_string())];
 

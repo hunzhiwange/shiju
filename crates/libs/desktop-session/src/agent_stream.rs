@@ -538,7 +538,7 @@ fn gateway_agent_stream(
 
             let mut received_delta = false;
             let mut reconnect = GatewayReconnectState::new(rpc_id);
-            let mut cancelled_turn_ids = None;
+            let mut failed_turn_ids = None;
             stream_done = false;
 
             loop {
@@ -845,7 +845,7 @@ fn gateway_agent_stream(
                                     if error == "cancelled" =>
                                 {
                                     Some(StreamMessage::AgentStreamCancelled(
-                                        req.id, cancelled_turn_ids.clone(),
+                                        req.id, failed_turn_ids.clone(),
                                     ))
                                 }
                                 gateway_chat_stream::GatewayChatStreamEvent::Error(error) => {
@@ -855,9 +855,17 @@ fn gateway_agent_stream(
                                         event_id,
                                         "desktop received gateway error"
                                     );
-                                    Some(StreamMessage::AgentStreamError(
-                                        req.id, error,
-                                    ))
+                                    Some(match &failed_turn_ids {
+                                        Some((assistant_id, user_id)) => {
+                                            StreamMessage::AgentStreamTurnFailed {
+                                                id: req.id,
+                                                error,
+                                                assistant_id: assistant_id.clone(),
+                                                user_id: user_id.clone(),
+                                            }
+                                        }
+                                        None => StreamMessage::AgentStreamError(req.id, error),
+                                    })
                                 }
                                 gateway_chat_stream::GatewayChatStreamEvent::Other(payload) => {
                                     match payload
@@ -866,12 +874,15 @@ fn gateway_agent_stream(
                                         .unwrap_or_default()
                                     {
                                         "chat.tool" => chat_tool_message(req.id, &payload),
-                                        "chat.cancelled_turn_persisted" => {
+                                        "chat.cancelled_turn_persisted" | "chat.failed_turn_persisted"
+                                            if payload.get("session_id").and_then(Value::as_str)
+                                                == Some(req.session.as_str()) =>
+                                        {
                                             let assistant_id = payload.get("message_id")
                                                 .and_then(serde_json::Value::as_str);
                                             let user_id = payload.get("parent_message_id")
                                                 .and_then(serde_json::Value::as_str);
-                                            cancelled_turn_ids = assistant_id.zip(user_id)
+                                            failed_turn_ids = assistant_id.zip(user_id)
                                                 .map(|(assistant, user)| (assistant.to_owned(), user.to_owned()));
                                             None
                                         }

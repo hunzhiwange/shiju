@@ -722,7 +722,7 @@ fn active_stream_terminal_flushes_pending_delta() {
 
     let mut cancelled_app = active_app(44);
     queue_first_and_pending(&mut cancelled_app, 44);
-    let _terminal_task = super::super::handle_agent_stream_cancelled(&mut cancelled_app, 44);
+    let _terminal_task = super::super::handle_agent_stream_cancelled(&mut cancelled_app, 44, None);
     assert_flushed(&cancelled_app);
 }
 
@@ -1338,6 +1338,41 @@ fn active_stream_error_appends_system_message_and_clears_request_state() {
 }
 
 #[test]
+fn persisted_stream_error_updates_active_and_cached_ids() {
+    let (mut app, _) = crate::app::App::new();
+    let session_id = "session-1";
+    let request_id = 42;
+    app.session_state.active_session_id = Some(session_id.to_owned());
+    app.chat_view.chat = vec![message(ChatRole::User, "query"), message(ChatRole::Assistant, "")];
+    app.chat_view.chat_message_ids = vec![None, None];
+    let runtime = app.get_session_runtime_mut(session_id);
+    runtime.request_lifecycle.is_requesting = true;
+    runtime.request_lifecycle.active_agent_request = Some(agent_request(request_id, session_id));
+    runtime.stream_save.seq_base = 10;
+    for index in 0..2 {
+        super::mark_agent_stream_session_dirty(&mut app, session_id, index, 1, None);
+    }
+
+    let _ = super::super::update(
+        &mut app,
+        super::super::ChatMessage::AgentStreamTurnFailed {
+            id: request_id,
+            error: "model failed".into(),
+            assistant_id: "assistant-id".into(),
+            user_id: "user-id".into(),
+        },
+    );
+    let expected_ids = vec![Some("user-id".to_owned()), Some("assistant-id".to_owned())];
+    assert_eq!(app.chat_view.chat_message_ids, expected_ids);
+    assert_eq!(app.cached_chat_message_ids(session_id).unwrap(), expected_ids);
+    let save = &app.get_session_runtime(session_id).stream_save;
+    assert!(save.in_flight.is_some());
+    assert_eq!(save.dirty_records[1].seq_no, 11);
+    assert_eq!(save.dirty_records[1].message_id.as_deref(), Some("assistant-id"));
+    assert_eq!(save.dirty_records[1].message.content, "model failed");
+}
+
+#[test]
 fn processing_timing_stream_error_closes_and_saves_background_cycle() {
     let (mut app, _) = crate::app::App::new();
     let active_id = "active-session".to_string();
@@ -1563,7 +1598,7 @@ fn compaction_error_and_cancel_settle_active_and_background_status() {
             runtime.request_lifecycle.active_agent_request = Some(agent_request(42, &session_id));
             let _ = super::handle_agent_compaction_status(&mut app, 42, false);
             if cancelled {
-                let _ = super::super::handle_agent_stream_cancelled(&mut app, 42);
+                let _ = super::super::handle_agent_stream_cancelled(&mut app, 42, None);
             } else {
                 let _ = super::handle_agent_stream_error(
                     &mut app,
@@ -1709,7 +1744,7 @@ fn recovery_notice_cancel_terminal_and_old_error_keep_new_request() {
         42,
         recovery_notice_event("notice", Waiting, 1),
     );
-    let _ = super::super::handle_agent_stream_cancelled(&mut app, 42);
+    let _ = super::super::handle_agent_stream_cancelled(&mut app, 42, None);
     assert!(app.get_session_runtime("notice").model_recovery.is_none());
     app.get_session_runtime_mut("notice").request_lifecycle.active_agent_request = Some(agent_request(43, "notice"));
     app.get_session_runtime_mut("notice").request_lifecycle.is_requesting = true;

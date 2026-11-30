@@ -1231,6 +1231,15 @@ pub(super) fn handle_agent_post_tool_round(
 /// 模块内可见函数，执行 handle_agent_stream_error 对应的应用流程。
 /// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_agent_stream_error(app: &mut App, id: u64, err: String) -> Task<Message> {
+    settle_agent_stream_error(app, id, err, None)
+}
+
+pub(super) fn settle_agent_stream_error(
+    app: &mut App,
+    id: u64,
+    err: String,
+    persisted_turn_ids: Option<(String, String)>,
+) -> Task<Message> {
     if matches!(
         app.session_state.quick_message_handoff,
         Some(QuickMessageHandoffState::WaitingForGitCommitMessage {
@@ -1326,9 +1335,16 @@ pub(super) fn handle_agent_stream_error(app: &mut App, id: u64, err: String) -> 
             .unwrap_or_else(|| vec![None; persisted_chat.len()])
     };
     domain::complete_terminal_messages(&mut persisted_chat, &terminal, completed_ms);
+    let save_from = domain::settle_failed_turn_messages(
+        &mut persisted_chat,
+        &mut persisted_ids,
+        &mut app.get_session_runtime_mut(&session_id).stream_save,
+        terminal.generation,
+        persisted_turn_ids,
+        display_err,
+    );
     let terminal_tail =
         calibrate_stream_tail_at_terminal(app, &session_id, &mut persisted_chat, completed_ms);
-    domain::append_system_notice(&mut persisted_chat, &mut persisted_ids, display_err);
     app.store_session_chat_snapshot(
         session_id.clone(),
         crate::app::session::shared_chat_messages(persisted_chat.clone()),
@@ -1350,7 +1366,7 @@ pub(super) fn handle_agent_stream_error(app: &mut App, id: u64, err: String) -> 
     } else {
         app.cached_chat_messages(&session_id).map_or(0, |messages| messages.len())
     };
-    for index in message_count.saturating_sub(2)..message_count {
+    for index in save_from..message_count {
         mark_agent_stream_session_dirty(app, &session_id, index, completed_ms, None);
     }
     let save_task = force_save_agent_stream_session(app, &session_id);

@@ -469,6 +469,12 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     ///
     /// Agent 响应过程中发生错误
     AgentStreamError(u64, String),
+    AgentStreamTurnFailed {
+        id: u64,
+        error: String,
+        assistant_id: String,
+        user_id: String,
+    },
 
     DraftResponseReloaded {
         id: u64,

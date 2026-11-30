@@ -1491,6 +1491,71 @@ async fn session_history_ui_save_rejects_newer_incomplete_content_with_conflict(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn session_history_ui_saves_accept_confirmed_failed_turn_ids() {
+    use crate::stream::{
+        StreamTrajectoryRecorder, commit_stream_session_trajectory,
+        preallocate_stream_turn_message_ids, reserve_stream_agent_session,
+    };
+    use axum::http::StatusCode;
+
+    let _guard = UI_OPS_TEST_LOCK.lock().await;
+    ensure_test_home();
+    let project = TempDir::new().unwrap();
+    let directory = project.path().to_string_lossy();
+    let tenant = ui_store::current_tenant_scope();
+    let scope = ui_store::resolve_session_scope_id_for_tenant(&tenant, Some(&directory), None)
+        .unwrap();
+    let session_id = "failed-turn-ui-save";
+    let ids = preallocate_stream_turn_message_ids().unwrap();
+    reserve_stream_agent_session(&tenant, &scope, session_id, &directory, 10).unwrap();
+    commit_stream_session_trajectory(
+        &tenant, Some(&scope), session_id, "first question", "model failed",
+        None, &ids, &StreamTrajectoryRecorder::new(ids.assistant_id.clone()), 10, 20, None,
+    )
+    .unwrap();
+    let mut snapshot =
+        ui_store::load_session_scoped_for_tenant(&tenant, session_id, Some(&scope)).unwrap();
+    let path = || Path(session_id.to_owned());
+    let query = || Query(query_for(project.path()));
+    let mut delta = ui_models::SessionMessageDelta {
+        session_id: session_id.to_owned(),
+        expected_updated_ms: snapshot.updated_ms,
+        updated_ms: snapshot.updated_ms + 1,
+        upserts: vec![ui_models::SessionMessageRecord {
+            seq_no: 1,
+            message_id: None,
+            message: snapshot.messages[1].clone(),
+        }],
+        truncate_after: None,
+    };
+    let conflict = session_ui_message_delta::<Host>(path(), query(), HeaderMap::new(), Json(delta.clone()))
+        .await.unwrap_err();
+    assert_eq!(conflict.status, StatusCode::CONFLICT);
+    delta.upserts[0].message_id = Some(ids.assistant_id.clone());
+    snapshot.updated_ms = delta.updated_ms + 1;
+    let Json(saved) = session_ui_message_delta::<Host>(path(), query(), HeaderMap::new(), Json(delta))
+        .await.unwrap();
+    assert_eq!(saved.upserted_rows, 1);
+
+    let mut next_user = snapshot.messages[0].clone();
+    next_user.content = "continue".into();
+    snapshot.messages.push(next_user);
+    snapshot.message_ids = vec![None, None, None];
+    let conflict = session_ui_save::<Host>(path(), query(), HeaderMap::new(), Json(snapshot.clone()))
+        .await.unwrap_err();
+    assert_eq!(conflict.status, StatusCode::CONFLICT);
+    snapshot.message_ids = vec![Some(ids.user_id), Some(ids.assistant_id), None];
+    let Json(saved) = session_ui_save::<Host>(path(), query(), HeaderMap::new(), Json(snapshot))
+        .await.unwrap();
+    assert!(saved);
+    let Json(reopened) = session_ui_get::<Host>(path(), query(), HeaderMap::new()).await.unwrap();
+    let reopened = reopened.unwrap();
+    assert_eq!(reopened.messages.len(), 3);
+    assert_eq!(reopened.messages[1].content, "model failed");
+    assert_eq!(reopened.messages[2].content, "continue");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ui_snapshot_handlers_round_trip_scoped_sessions_and_metadata() {
     let _guard = UI_OPS_TEST_LOCK.lock().await;
     ensure_test_home();

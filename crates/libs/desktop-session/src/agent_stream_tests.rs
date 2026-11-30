@@ -2549,6 +2549,39 @@ fn recovery_notice_gateway_payload_keeps_request_and_rejects_other_session() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
+async fn committed_stream_error_delivers_confirmed_ids_to_desktop() {
+    use iced::futures::StreamExt;
+    use super::StreamMessage;
+
+    let request = sample_agent_request(false, false, None);
+    let (endpoint, server) = spawn_workflow_stream_response(
+        "200 OK",
+        concat!(
+            "id: 1\ndata: {\"type\":\"chat.failed_turn_persisted\",\"session_id\":\"route-session\",\"message_id\":\"assistant-id\",\"parent_message_id\":\"user-id\"}\n\n",
+            "id: 2\ndata: {\"type\":\"chat.error\",\"error\":\"model failed\"}\n\n",
+        ).into(),
+    );
+    let config = desktop_config::ConfigAccess::new(
+        gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1), None,
+    );
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        super::agent_stream(&request, config, endpoint).collect::<Vec<_>>(),
+    )
+    .await
+    .expect("gateway should deliver the terminal error");
+    server.join().unwrap();
+
+    assert!(matches!(
+        output.as_slice(),
+        [StreamMessage::AgentStreamTurnFailed { id, error, assistant_id, user_id }]
+            if *id == request.id && error == "model failed"
+                && assistant_id == "assistant-id" && user_id == "user-id"
+    ), "{output:?}");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
 async fn pending_guide_handoff_keeps_streaming_until_desktop_releases_request() {
     use iced::futures::StreamExt;
     use std::time::Duration;

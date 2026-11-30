@@ -1,5 +1,5 @@
 //! 流消息投影、工具块合并与终止标识处理。
-use super::tail::StreamTailState;
+use super::{save::StreamSaveState, tail::StreamTailState};
 use crate::message::chat::request::{ChatSendBehavior, QueueItem};
 use crate::session::agent::SessionRuntimeState;
 use serde::Deserialize;
@@ -462,6 +462,37 @@ pub fn append_system_notice(
     ids.push(None);
     index
 }
+
+/// Settle the visible failed turn and return the first row to mark dirty.
+pub fn settle_failed_turn_messages(
+    chat: &mut Vec<models::ChatMessage>,
+    ids: &mut Vec<Option<String>>,
+    save: &mut StreamSaveState,
+    generation: u64,
+    persisted_turn_ids: Option<(String, String)>,
+    error: String,
+) -> usize {
+    let mut save_from = chat.len().saturating_sub(1);
+    if let Some((assistant_id, user_id)) = persisted_turn_ids
+        && let Some(index) = chat.iter().rposition(|message| message.role == models::ChatRole::Assistant)
+    {
+        // Resolve the provisional rows while they still contain the original streamed text.
+        apply_stream_done_message_ids(chat, ids, Some(assistant_id.clone()), Some(user_id.clone()));
+        save.confirm_terminal_ids(generation, chat, ids, Some(&user_id), Some(&assistant_id));
+
+        let assistant = &mut chat[index];
+        if assistant.content.trim().is_empty() {
+            assistant.content.clone_from(&error);
+        }
+        if assistant.content == error {
+            return index;
+        }
+        save_from = index;
+    }
+    append_system_notice(chat, ids, error);
+    save_from
+}
+
 pub fn instruction_read_tool_blocks(paths: Vec<String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     paths

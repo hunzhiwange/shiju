@@ -67,7 +67,18 @@ pub async fn gateway_first_response_failure_preserves_history_until_same_session
         .unwrap()
         .into_response();
     let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    assert!(std::str::from_utf8(&body).unwrap().contains("chat.error"));
+    let events: Vec<Value> = std::str::from_utf8(&body)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(|data| serde_json::from_str(data).unwrap())
+        .collect();
+    let [.., persisted, terminal] = events.as_slice() else {
+        panic!("failed turn identity and terminal events missing");
+    };
+    assert_eq!(persisted["type"], "chat.failed_turn_persisted");
+    assert_eq!(persisted["session_id"].as_str(), Some(session_id.as_str()));
+    assert_eq!(terminal["type"], "chat.error");
     let info =
         ui_store::load_agent_session_scoped_for_tenant(&tenant, &session_id, Some(&scope)).unwrap();
     assert!(info.is_first_response_pending());
@@ -82,6 +93,14 @@ pub async fn gateway_first_response_failure_preserves_history_until_same_session
         .expect("failed turn remains readable");
     assert!(failed.messages.iter().any(|message| message.content == "failed prompt"));
     assert!(failed.messages.iter().any(|message| message.content.contains("fixture failure")));
+    assert_eq!(
+        persisted["parent_message_id"].as_str().unwrap(),
+        failed.message_ids[0].as_deref().unwrap(),
+    );
+    assert_eq!(
+        persisted["message_id"].as_str().unwrap(),
+        failed.message_ids[1].as_deref().unwrap(),
+    );
 
     assert!(title_requests.try_recv().is_err());
 

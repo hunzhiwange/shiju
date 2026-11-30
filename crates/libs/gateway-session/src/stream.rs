@@ -1742,7 +1742,7 @@ async fn start_chat_producer<H: StreamHost>(
                     Vec::new()
                 };
                 let mut summary_update = None;
-                let mut cancelled_turn_ids = None;
+                let mut failed_turn_ids = None;
                 if matches!(ev, session_engine::processor_events::StreamEvent::PostToolRound { .. })
                     || (preserve_structured_prompt
                         && matches!(
@@ -1975,8 +1975,13 @@ async fn start_chat_producer<H: StreamHost>(
                                         processing_completed_ms,
                                         first_response_preview,
                                     ) {
-                                        Ok(_) if !employee && error == "cancelled" => {
-                                            cancelled_turn_ids = Some(ids);
+                                        Ok(_) if !employee => {
+                                            let event_type = if error == "cancelled" {
+                                                "chat.cancelled_turn_persisted"
+                                            } else {
+                                                "chat.failed_turn_persisted"
+                                            };
+                                            failed_turn_ids = Some((event_type, ids));
                                         }
                                         Ok(_) => {}
                                         Err(persist_error) => tracing::error!(
@@ -2017,10 +2022,10 @@ async fn start_chat_producer<H: StreamHost>(
                         false,
                     );
                 }
-                if let Some(ids) = cancelled_turn_ids {
+                if let Some((event_type, ids)) = failed_turn_ids {
                     let _ = (sink.send)(
                         serde_json::json!({
-                            "type": "chat.cancelled_turn_persisted",
+                            "type": event_type,
                             "session_id": stream_session_id,
                             "message_id": ids.assistant_id,
                             "parent_message_id": ids.user_id,

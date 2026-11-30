@@ -619,7 +619,7 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
     .style(rounded_action_btn_style);
 
     let title = i18n.__("可用 ACP");
-    let mut content = column![
+    let catalog_controls = column![
         row![add_btn, refresh_btn].spacing(8).align_y(Alignment::Center).wrap(),
         settings_group_card(
             column![
@@ -638,10 +638,10 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
             ]
             .spacing(10),
         )
-        .padding([14, 0]),
+        .padding(iced::Padding::ZERO.bottom(14)),
     ]
-    .spacing(16)
-    .width(Length::Fill);
+    .spacing(8);
+    let mut content = column![catalog_controls].spacing(16).width(Length::Fill);
 
     if let Some(message) = &input.state.status_message {
         content = content.push(settings_success_banner(

@@ -354,6 +354,32 @@ pub async fn project_resolve_v1(
         .map_err(|error| ApiError::bad_request(error.to_string()))?
         .into_iter()
         .find(|info| project_owns_directory(info, &body.directory));
+    let registered = if body.create_if_missing
+        && let Some(info) = registered.as_ref()
+        && matches!(info.vcs, Some(project::Vcs::Git))
+        && normalize_path(&info.worktree) != normalize_path(&body.directory)
+    {
+        // Older discovery stored the parent of the Git directory as the project
+        // root for submodules, and put the actual checkout in sandboxes.
+        let directory = body.directory.clone();
+        let worktree = info.worktree.clone();
+        let stale_root = tokio::task::spawn_blocking(move || {
+            git2::Repository::open(directory).is_ok_and(|repo| {
+                repo.workdir().is_some()
+                    && !repo.is_worktree()
+                    && repo.commondir().parent().is_some_and(|parent| {
+                        parent
+                            .canonicalize()
+                            .is_ok_and(|parent| parent == std::path::Path::new(&worktree))
+                    })
+            })
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+        registered.filter(|_| !stale_root)
+    } else {
+        registered
+    };
     let info = match registered {
         Some(info) => info,
         None if body.create_if_missing => project::from_directory(&tenant, body.directory)

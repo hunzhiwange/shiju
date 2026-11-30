@@ -299,8 +299,8 @@ pub async fn from_directory(
         {
             result.sandboxes.push(sandbox_s.clone());
         }
-        // 清理已不存在的 sandbox，避免 UI 展示陈旧目录或后续操作落到无效路径。
-        result.sandboxes.retain(|p| Path::new(p).is_dir());
+        // 清理已不存在的目录及旧记录中被误登记为 sandbox 的主工作树。
+        result.sandboxes.retain(|p| p != &worktree_s && Path::new(p).is_dir());
         // 同一个目录可能通过符号链接或不同的路径拼写打开。保留已登记的项目根目录。
         if result.worktree != worktree_s
             && !std::fs::canonicalize(&worktree).is_ok_and(|resolved| {

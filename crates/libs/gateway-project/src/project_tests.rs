@@ -621,6 +621,50 @@ async fn project_resolve_reuses_registered_project_in_both_modes() {
 }
 
 #[tokio::test]
+async fn project_resolve_uses_submodule_checkout_and_repairs_legacy_root() {
+    let temp = TempDir::new().expect("tempdir");
+    let root = temp.path().canonicalize().expect("canonical fixture root");
+    git2::Repository::init(&root).expect("superproject init");
+    let metadata = root.join(".git/modules/packages/submodule");
+    let checkout = root.join("packages/submodule");
+    let mut options = git2::RepositoryInitOptions::new();
+    options.no_dotgit_dir(true).mkpath(true).workdir_path(&checkout);
+    git2::Repository::init_opts(&metadata, &options).expect("submodule init");
+    let checkout = checkout.to_str().expect("checkout path").to_owned();
+    let resolve = |directory| {
+        project_resolve_v1(
+            Extension(project_host()),
+            default_tenant_scope(),
+            Json(ResolveProjectRequest { directory, create_if_missing: true }),
+        )
+    };
+
+    let Json(opened) = resolve(metadata.to_str().expect("metadata path").to_owned())
+        .await
+        .expect("open submodule using its Git directory");
+    assert_eq!(opened.project.directory, checkout);
+    assert_eq!(opened.project.name, "submodule");
+    remove_project(&opened.project.id.0);
+
+    let mut legacy = project_info(
+        &opened.project.id.0,
+        metadata.parent().unwrap().to_str().unwrap().to_owned(),
+        vec![checkout.clone()],
+    );
+    legacy.vcs = Some(project::Vcs::Git);
+    store_project(&legacy);
+
+    let Json(reopened) = resolve(checkout.clone()).await.expect("reopen submodule checkout");
+    assert_eq!(reopened.project.id, opened.project.id);
+    assert_eq!(reopened.project.directory, checkout);
+    let scope = ProjectScope::new(project::default_tenant_scope(), reopened.project.id.clone())
+        .expect("project scope");
+    let stored = load_project(&scope).await.expect("repaired project");
+    assert!(stored.sandboxes.is_empty());
+    remove_project(&reopened.project.id.0);
+}
+
+#[tokio::test]
 async fn project_change_records_uses_stored_sandbox_match() {
     let temp = TempDir::new().expect("tempdir");
     let repo = git2::Repository::init(temp.path()).expect("repo init");

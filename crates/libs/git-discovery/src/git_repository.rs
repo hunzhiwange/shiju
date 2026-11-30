@@ -14,7 +14,7 @@ pub struct DiscoveredRepository {
     pub workdir: PathBuf,
     /// 公共 git 目录（等价于 `rev-parse --git-common-dir` 的规范化结果）。
     pub common_dir: PathBuf,
-    /// 公共 git 目录的父目录，用作项目 worktree 身份路径。
+    /// 主工作树根目录，用作项目 worktree 身份路径。
     pub common_root: PathBuf,
     /// 按字典序排序的根提交 ID 列表（无父提交）；空仓库为空。
     pub root_commit_ids: Vec<String>,
@@ -29,11 +29,17 @@ pub fn discover(path: &Path) -> Option<DiscoveredRepository> {
     let workdir = repo.workdir()?.to_path_buf();
     let workdir = canonicalize(&workdir);
     let common_dir = canonicalize(repo.commondir());
-    let common_root = common_dir
-        .parent()
-        .map(Path::to_path_buf)
-        .filter(|parent| parent.as_os_str() != ".")
-        .unwrap_or_else(|| workdir.clone());
+    let common_root = if repo.is_worktree() {
+        // Linked worktrees share metadata with the primary checkout. Its Git
+        // directory can itself live outside that checkout (e.g. a submodule).
+        Repository::open(&common_dir)
+            .ok()
+            .and_then(|primary| primary.workdir().map(canonicalize))
+            .or_else(|| common_dir.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| workdir.clone())
+    } else {
+        workdir.clone()
+    };
     let root_commit_ids = root_commit_ids(&repo);
     Some(DiscoveredRepository { workdir, common_dir, common_root, root_commit_ids })
 }

@@ -6,6 +6,7 @@ pub use agent_provider::model_catalog::*;
 mod connections {
     use super::*;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
+    use crate::provider::connections::minimax_token;
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
@@ -53,6 +54,9 @@ mod connections {
             catalogs
                 .entry(super::super::connections::opencode_go::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
+            for provider in minimax_token::PROVIDERS {
+                catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
+            }
             if !discover || selections.is_empty() {
                 return Ok(catalogs);
             }
@@ -237,6 +241,15 @@ mod connections {
                 } else {
                     return Err(unavailable());
                 };
+                if minimax_token::base(&key.provider_id).is_some() {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = match catalog.providers.get(&key.provider_id) {
+                        Some(provider) => minimax_token::discover(provider, &endpoint, &bearer).await,
+                        None => None,
+                    };
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
                 let model_ids = if key.method_id == gateway_provider::API_KEY_METHOD_ID
                     || key.method_id == poe_oauth::METHOD_ID
                 {

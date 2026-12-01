@@ -9,6 +9,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    MiniMaxToken { key: String, base: &'static str },
     OpenCodeGo { key: String, session: header::HeaderValue },
     ChatGpt(HeaderMap),
     Copilot { base: reqwest::Url, headers: HeaderMap },
@@ -30,6 +31,18 @@ impl BoundCredential {
         validate_key(&key)?;
         let session = header::HeaderValue::from_str(session).map_err(|_| StatusCode::BAD_REQUEST)?;
         Ok(Self(BoundAuth::OpenCodeGo { key, session }))
+    }
+
+    pub fn minimax_token(key: String, base: &'static str) -> Result<Self, StatusCode> {
+        if !key.strip_prefix("sk-cp-").is_some_and(|suffix| !suffix.is_empty())
+            || !key.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        if !matches!(base, "https://api.minimax.io/anthropic/v1" | "https://api.minimax.cn/anthropic/v1") {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(Self(BoundAuth::MiniMaxToken { key, base }))
     }
 
     pub fn chatgpt(token: &str) -> Result<Self, StatusCode> {
@@ -91,6 +104,16 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::MiniMaxToken { key, base } => {
+                if endpoint.protocol != ModelProtocol::Messages
+                    || !matches!(&endpoint.authentication, ProtocolAuthentication::ApiKeyHeader { name } if name == "x-api-key")
+                    || endpoint.deployment != *base
+                    || url.as_str() != format!("{base}/messages")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::OpenCodeGo { key, session } => {
                 if !opencode_go_target(endpoint, url) {
                     return Err(StatusCode::FORBIDDEN);
@@ -239,6 +262,11 @@ impl CredentialSource<'_> {
 
     pub(super) fn is_opencode_go(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::OpenCodeGo { .. })))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_minimax_token(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::MiniMaxToken { .. })))
     }
 
     pub fn is_chatgpt_plan(&self) -> bool {

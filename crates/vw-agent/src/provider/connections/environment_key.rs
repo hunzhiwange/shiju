@@ -24,6 +24,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
     provider_model_cache::bundled_models("environment_key")
         .into_iter()
         .filter_map(|(id, raw)| {
+            if let Some(variable) = super::minimax_token::environment_variable(&id) {
+                let endpoint = super::minimax_token::target(&id, &raw)?;
+                return Some((id, Deployment { variables: vec![variable.into()], endpoint }));
+            }
             let variables =
                 raw.env.iter().filter(|name| is_api_key(name)).cloned().collect::<Vec<_>>();
             if variables.is_empty() {
@@ -87,6 +91,8 @@ fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> 
         .map(|value| value.trim().to_owned())
         .find(|value| {
             provider_model_discovery::is_real_bearer(value)
+                && (super::minimax_token::base(provider).is_none()
+                    || super::minimax_token::is_subscription_key(value))
                 && value.len() <= 8192
                 && axum::http::HeaderValue::from_str(value).is_ok()
         })

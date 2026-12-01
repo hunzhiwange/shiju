@@ -16,6 +16,7 @@ pub(crate) async fn credential(
     directory: String,
 ) -> Result<model_transport::credential::BoundCredential, StatusCode> {
     use model_transport::credential::BoundCredential;
+    let provider = binding.relay.provider.clone();
     let binding = binding.clone();
     let credential = on_storage_thread(move || {
         let registry = super::chatgpt::open_registry(&binding.relay.tenant, &directory)?;
@@ -104,7 +105,10 @@ pub(crate) async fn credential(
     .map_err(|error| error.status)?;
 
     match credential {
-        RelayCredential::Key(key) => BoundCredential::api_key(key),
+        RelayCredential::Key(key) => match super::minimax_token::base(&provider) {
+            Some(base) => BoundCredential::minimax_token(key, base),
+            None => BoundCredential::api_key(key),
+        },
         RelayCredential::OpenCodeGo { key, session } => BoundCredential::opencode_go(key, &session),
         RelayCredential::ChatGpt(account) => {
             let bearer = account.access_token().await.map_err(|error| error.status)?;

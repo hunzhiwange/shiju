@@ -36,13 +36,20 @@ pub(super) fn connect(
         // Those credentials cannot be used by this relay until there is a valid target.
         let target = match target {
             Ok(target) => Some(ApiKeyTarget { url: target.url, adapter: target.adapter }),
-            Err(error) if select && error.status != StatusCode::BAD_REQUEST => None,
+            Err(error) if select
+                && error.status != StatusCode::BAD_REQUEST
+                && super::minimax_token::base(&request.provider_id).is_none() => None,
             Err(error) => return Err(error),
         };
         if !provider_model_discovery::is_real_bearer(&input.key)
             || axum::http::HeaderValue::from_str(input.key.trim()).is_err()
         {
             return Err(ApiError::bad_request("invalid API key"));
+        }
+        if super::minimax_token::base(&request.provider_id).is_some()
+            && !super::minimax_token::is_subscription_key(&input.key)
+        {
+            return Err(ApiError::bad_request("invalid MiniMax subscription key"));
         }
         on_storage_thread(move || {
             let connection = registry.store.save_api_key_for_target(
@@ -91,6 +98,11 @@ pub(in crate::provider) fn target(
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
     let provider = catalog.providers.get(provider_id);
+    if super::minimax_token::base(provider_id).is_some() {
+        return provider
+            .and_then(|provider| super::minimax_token::target(provider_id, provider))
+            .ok_or_else(super::unsupported);
+    }
     if provider_id == super::opencode_go::PROVIDER {
         return provider.and_then(super::opencode_go::default_target)
             .ok_or_else(super::unsupported);
@@ -202,6 +214,12 @@ pub(in crate::provider) async fn discover(
     key: &str,
 ) -> Option<BTreeSet<String>> {
     let (protocol, models_url) = catalog_operation(endpoint)?;
+    #[cfg(test)]
+    let models_url = {
+        let mut url = models_url;
+        model_transport::provider_transport::use_loopback_minimax_token(&mut url);
+        url
+    };
     let headers = protocol.headers(key, false)?;
     let models = if protocol == ModelProtocol::Gemini {
         provider_model_discovery::discover_gemini_generation_models(&models_url, &headers).await

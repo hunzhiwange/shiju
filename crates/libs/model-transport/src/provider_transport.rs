@@ -68,6 +68,35 @@ pub fn use_loopback_opencode_go(url: &mut reqwest::Url) {
     }
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static MINIMAX_TOKEN_FIXTURE: (reqwest::Url, reqwest::Url);
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_minimax_token<T>(
+    base: &str,
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let base = reqwest::Url::parse(base).unwrap();
+    let fixture = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    MINIMAX_TOKEN_FIXTURE.scope((base, fixture), test).await
+}
+
+#[cfg(feature = "test-support")]
+pub fn use_loopback_minimax_token(url: &mut reqwest::Url) {
+    let _ = MINIMAX_TOKEN_FIXTURE.try_with(|(base, fixture)| {
+        if url.origin() == base.origin() && url.path().starts_with("/anthropic/v1/") {
+            let mut origin = fixture.clone();
+            origin.set_path(url.path());
+            origin.set_query(url.query());
+            *url = origin;
+        }
+    });
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -388,6 +417,10 @@ impl ProviderTransport {
             }
             #[cfg(feature = "test-support")]
             use_loopback_opencode_go(&mut url);
+        }
+        #[cfg(feature = "test-support")]
+        if credential.is_minimax_token() {
+            use_loopback_minimax_token(&mut url);
         }
         let no_model_headers = std::collections::HashMap::new();
         let model_headers = match credential {

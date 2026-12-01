@@ -192,6 +192,28 @@ mod connections {
         if !scnet_token::available(&key.provider_id, tenant) {
             return Ok(ConnectionCatalog::Unavailable);
         }
+        if key.method_id == super::super::connections::azure_entra::METHOD_ID {
+            let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
+            let Ok(cli) = super::super::connections::azure_entra::AzureCli::selected(&owner, selection)
+            else {
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            let cached = CACHE.read(&key);
+            if (discover || cached.as_ref().is_some_and(|snapshot| snapshot.models.is_some()))
+                && cli.verify_user().await.is_err()
+            {
+                CACHE.invalidate(&key);
+                return Ok(ConnectionCatalog::Unavailable);
+            }
+            if discover
+                && (refresh
+                    || cached.as_ref().is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                ticket.finish(cli.catalog().await.ok());
+            }
+            return Ok(api_key_catalog(key));
+        }
         if gitlab_oauth::is_duo_method(&key.method_id) {
             return gitlab_catalog(key, discover, refresh).await;
         }

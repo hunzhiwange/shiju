@@ -33,6 +33,21 @@ pub async fn with_loopback_kuae_coding<T>(
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
+    static AZURE_ENTRA_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_azure_entra<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    AZURE_ENTRA_FIXTURE_ORIGIN.scope(origin, test).await
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
     static CODEX_FIXTURE_ORIGIN: reqwest::Url;
 }
 
@@ -340,7 +355,8 @@ impl ProviderTransport {
         body: &[u8],
         cancel: CancellationToken,
     ) -> Result<Response, StatusCode> {
-        if model.provider_id != identity.relay.provider
+        if credential.azure_deployment().is_some_and(|deployment| model.api.id != deployment)
+            || model.provider_id != identity.relay.provider
             || model.id != identity.relay.model
             || model.status != "active"
             || !model.connection().is_some_and(|connection| {
@@ -652,6 +668,13 @@ impl ProviderTransport {
         };
         // The fixture only replaces execution after the official target and
         // bound credentials pass the same validation as a production request.
+        #[cfg(feature = "test-support")]
+        if matches!(&credential, CredentialSource::Bound(bound) if bound.azure_deployment().is_some())
+            && let Ok(mut origin) = AZURE_ENTRA_FIXTURE_ORIGIN.try_with(Clone::clone)
+        {
+            origin.set_path(url.path());
+            url = origin;
+        }
         #[cfg(feature = "test-support")]
         if codex_quota.is_some()
             && let Ok(mut origin) = CODEX_FIXTURE_ORIGIN.try_with(Clone::clone)

@@ -22,7 +22,7 @@ pub use connection_routes::{
     ScopedConnectionRequest,
 };
 pub use connection_store::{
-    ApiKeyTarget, ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
+    ApiKeyTarget, AzureCliBinding, ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
 };
 pub use provider::provider::CatalogError as SettingsProviderError;
 

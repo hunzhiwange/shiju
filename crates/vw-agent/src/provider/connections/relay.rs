@@ -24,6 +24,7 @@ pub(crate) async fn credential(
         return Err(StatusCode::FORBIDDEN);
     }
     let binding = binding.clone();
+    let model = binding.relay.model.clone();
     let credential = on_storage_thread(move || {
         let registry = super::chatgpt::open_registry(&binding.relay.tenant, &directory)?;
         let selected = registry
@@ -49,6 +50,10 @@ pub(crate) async fn credential(
         if selected.summary.method_id == super::chatgpt::METHOD_ID {
             return super::chatgpt::selected_account(&registry, &selected.summary, &selected.credential)
                 .map(RelayCredential::ChatGpt);
+        }
+        if selected.summary.method_id == super::azure_entra::METHOD_ID {
+            return super::azure_entra::AzureCli::selected(&registry.owner(), &selected)
+                .map(RelayCredential::AzureCli);
         }
         let credential = match selected.credential {
             ref credential @ ConnectionCredential::PoeOAuth { ref encrypted, .. }
@@ -193,6 +198,7 @@ pub(crate) async fn credential(
         RelayCredential::KimiCode { key, base } => {
             BoundCredential::kimi_code(key, base, &crate::installation::user_agent())
         }
+        RelayCredential::AzureCli(cli) => cli.credential(&model).await,
         RelayCredential::ChatGpt(account) => {
             let bearer = account.access_token().await.map_err(|error| error.status)?;
             BoundCredential::chatgpt(&bearer)
@@ -238,6 +244,7 @@ fn uses_credential_revision(method: &str) -> bool {
 }
 
 enum RelayCredential {
+    AzureCli(super::azure_entra::AzureCli),
     Key(String),
     KimiCode { key: String, base: &'static str },
     OpenCodeGo { key: String, session: String },

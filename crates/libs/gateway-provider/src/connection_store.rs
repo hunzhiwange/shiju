@@ -40,6 +40,17 @@ pub enum ConnectionCredential {
     GitLabOAuth { instance: String, subject: u64, encrypted: String },
     GitLabPat { instance: String, subject: u64, encrypted: String },
     Environment,
+    AzureCli { binding: AzureCliBinding },
+}
+
+/// The user and resource authorized through the gateway's existing Azure CLI login.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AzureCliBinding {
+    pub tenant_id: String,
+    pub subscription_id: String,
+    pub resource_id: String,
+    pub subdomain: String,
+    pub principal: String,
 }
 
 /// Where this key was authorized to be used when saved.
@@ -248,6 +259,17 @@ impl ConnectionStore {
         select: bool,
     ) -> Result<ProviderConnectionSummary, ApiError> {
         self.save(owner, provider_id, method_id, ConnectionCredential::Environment, select)
+    }
+
+    pub fn save_azure_cli(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        binding: AzureCliBinding,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.save(owner, provider_id, method_id, ConnectionCredential::AzureCli { binding }, select)
     }
 
     /// The adapter must verify the reference in the existing credential owner's

@@ -1,5 +1,9 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
+pub(super) mod azure_entra;
+#[cfg(test)]
+mod azure_entra_tests;
+
 #[cfg(unix)]
 pub(super) mod copilot_device;
 
@@ -227,6 +231,7 @@ const METHODS: &[Method] = &[
         connect: copilot_device::connect,
         flow: Some(copilot_device::enterprise_flow),
     },
+    azure_entra::METHOD,
     gitlab_oauth::METHOD,
     gitlab_pat::METHOD,
     poe_oauth::METHOD,
@@ -595,6 +600,9 @@ impl Registry {
         #[cfg(unix)]
         if summary.method_id == kimi_native::METHOD_ID {
             return kimi_native::check(self, summary, credential, require_ready);
+        }
+        if summary.method_id == azure_entra::METHOD_ID {
+            return azure_entra::authorize(&self.owner(), summary, credential).map(drop);
         }
         if summary.method_id == chatgpt::METHOD_ID {
             return chatgpt::authorize(self, summary, credential, require_ready);

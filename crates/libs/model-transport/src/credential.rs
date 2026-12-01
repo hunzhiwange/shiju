@@ -52,6 +52,12 @@ enum BoundAuth {
     },
     ChatGpt(HeaderMap),
     Copilot { base: reqwest::Url, headers: HeaderMap },
+    AzureEntra {
+        url: reqwest::Url,
+        protocol: ModelProtocol,
+        deployment: String,
+        headers: HeaderMap,
+    },
     Managed {
         url: reqwest::Url,
         protocol: ModelProtocol,
@@ -194,6 +200,53 @@ impl BoundCredential {
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, value);
         Ok(Self(BoundAuth::ChatGpt(headers)))
+    }
+
+    pub fn azure_entra(
+        url: reqwest::Url,
+        protocol: ModelProtocol,
+        deployment: &str,
+        token: &str,
+    ) -> Result<Self, StatusCode> {
+        use model_protocol::generation::GenerationTransport;
+
+        let host = url.host_str().ok_or(StatusCode::FORBIDDEN)?;
+        let (domain, path) = match protocol {
+            ModelProtocol::Messages => (".services.ai.azure.com", "/anthropic/v1/messages"),
+            ModelProtocol::Chat => (".openai.azure.com", "/openai/v1/chat/completions"),
+            ModelProtocol::Responses => (".openai.azure.com", "/openai/v1/responses"),
+            ModelProtocol::Gemini => return Err(StatusCode::FORBIDDEN),
+        };
+        let resource = host.strip_suffix(domain).or_else(|| {
+            (protocol != ModelProtocol::Messages)
+                .then(|| host.strip_suffix(".services.ai.azure.com"))
+                .flatten()
+        });
+        if url.scheme() != "https"
+            || url.port().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != path
+            || !resource.is_some_and(|name| !name.is_empty() && !name.contains('.'))
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let headers = protocol.headers(token, true).ok_or(StatusCode::UNAUTHORIZED)?;
+        Ok(Self(BoundAuth::AzureEntra {
+            url, protocol, deployment: deployment.into(), headers,
+        }))
+    }
+
+    pub(super) fn azure_deployment(&self) -> Option<&str> {
+        match &self.0 {
+            BoundAuth::AzureEntra { deployment, .. } => Some(deployment),
+            _ => None,
+        }
     }
 
     pub fn codex(
@@ -383,6 +436,16 @@ impl BoundCredential {
                     headers.insert("anthropic-version", header::HeaderValue::from_static("2023-06-01"));
                 }
                 Ok(headers)
+            }
+            BoundAuth::AzureEntra { url: target, protocol, deployment, headers } => {
+                if target != url
+                    || *protocol != endpoint.protocol
+                    || !matches!(endpoint.authentication, ProtocolAuthentication::OAuthBearer {})
+                    || !endpoint.models.contains(deployment)
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                Ok(headers.clone())
             }
             BoundAuth::Managed { url: target, protocol, headers, .. } => {
                 if target != url

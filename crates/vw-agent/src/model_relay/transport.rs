@@ -117,10 +117,17 @@ pub(crate) async fn start_connection_relay(
         .await
         .map_err(error)?
         .is_kimi_code();
+    let azure_messages = model.provider_id == "azure"
+        && model.api.protocols.as_ref().is_some_and(|endpoints| {
+            endpoints.iter().any(|endpoint| {
+                endpoint.protocol == ModelProtocol::Messages
+                    && matches!(endpoint.authentication, model_protocols::ProtocolAuthentication::OAuthBearer {})
+            })
+        });
     let (adapter, path) = match protocol {
         ModelProtocol::Responses => ("openai-responses", "/v1/responses"),
         ModelProtocol::Messages
-            if model.provider_id == "github-copilot" || kimi_messages =>
+            if model.provider_id == "github-copilot" || kimi_messages || azure_messages =>
         {
             ("anthropic", "/v1/messages")
         }

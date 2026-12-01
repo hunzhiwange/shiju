@@ -268,6 +268,123 @@ pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
     }
 }
 
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_supergrok_device_rejection_preserves_selected_xai_key() {
+    const TEST: &str = "model_connection_supergrok_device_rejection_preserves_selected_xai_key";
+    const PROVIDER: &str = "xai";
+    const MODEL: &str = "grok-4.5";
+    const MANUAL: &str = "fixture-xai-manual";
+    const ENVIRONMENT: &str = "fixture-xai-environment";
+    const MESSAGE: &str = "fixture xAI response";
+    if isolate(TEST, |path| {
+        let mut providers = provider_model_cache::bundled_models("supergrok_device");
+        providers.retain(|id, _| id == PROVIDER);
+        std::fs::write(path, serde_json::to_vec(&providers).unwrap()).unwrap();
+    })
+    .await
+    {
+        return;
+    }
+    agent_env::set("XAI_API_KEY", ENVIRONMENT);
+
+    let (capture, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let upstream = Router::new()
+        .route("/v1/models", get(|| async { Json(json!({"data": [{"id": MODEL}]})) }))
+        .route(
+            "/v1/chat/completions",
+            post(move |headers: axum::http::HeaderMap, Json(body): Json<Value>| {
+                let capture = capture.clone();
+                async move {
+                    capture
+                        .send((headers["authorization"].to_str().unwrap().to_owned(), body))
+                        .unwrap();
+                    let chunk = |delta, finish| {
+                        json!({
+                            "id": "fixture", "object": "chat.completion.chunk", "created": 1,
+                            "model": MODEL, "choices": [
+                                {"index": 0, "delta": delta, "finish_reason": finish}
+                            ]
+                        })
+                    };
+                    let text = chunk(json!({"role": "assistant", "content": MESSAGE}), Value::Null);
+                    let stop = chunk(json!({}), json!("stop"));
+                    (
+                        [("content-type", "text/event-stream")],
+                        format!("data: {text}\n\ndata: {stop}\n\ndata: [DONE]\n\n"),
+                    )
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _upstream = AbortOnDropHandle::new(tokio::spawn(async move {
+        axum::serve(listener, upstream).await.unwrap();
+    }));
+    let tenant = TenantScope::default();
+    crate::config::update_global_for_tenant(
+        &tenant,
+        json!({"providers": {
+            (PROVIDER): {"api": format!("http://{address}/v1"), "adapter": "openai-compatible"}
+        }}),
+    )
+    .await
+    .unwrap();
+    let gateway = Gateway::start(tenant.clone()).await;
+    let key = gateway.connect(PROVIDER, "api-key", json!({"key": MANUAL})).await;
+    let (status, selected) = gateway.select(&key.connection_id).await;
+    assert_eq!(status, StatusCode::OK, "{selected}");
+
+    let (status, denied) = gateway
+        .request(
+            HttpMethod::POST,
+            "/provider/connections",
+            json!({
+                "provider_id": PROVIDER, "method_id": "supergrok-device", "input": {}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{denied}");
+    assert!(denied["error"].as_str().unwrap().contains("xAI-authorized ShiJu client"));
+    assert!(requests.try_recv().is_err());
+    let (status, list) =
+        gateway.request(HttpMethod::GET, "/provider/connections", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let connections: Vec<ProviderConnectionSummary> = serde_json::from_value(list).unwrap();
+    assert_eq!(connections.len(), 1);
+    assert!(connections[0].selected);
+    assert_eq!(connections[0].connection_id, key.connection_id);
+
+    let (status, catalog) = gateway.request(HttpMethod::GET, "/provider", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{catalog}");
+    let id = key.connection_id;
+    crate::session::ui_store::with_tenant_scope(
+        tenant,
+        agent_project::instance::provide(std::env::current_dir().unwrap(), None, move || {
+            Box::pin(async move {
+                let model =
+                    crate::provider::provider::get_model_for_connection(PROVIDER, MODEL, &id)
+                        .await
+                        .unwrap();
+                let events = run_stream(base_stream_input(model)).await;
+                assert!(
+                    events.iter().any(|event| {
+                        matches!(event, StreamEvent::Delta(text) if text.contains(MESSAGE))
+                    }),
+                    "{events:?}"
+                );
+                assert!(events.iter().any(|event| matches!(event, StreamEvent::Done { .. })));
+            })
+        }),
+    )
+    .await
+    .unwrap();
+    let (authorization, request) = requests.try_recv().unwrap();
+    assert_eq!(authorization, format!("Bearer {MANUAL}"));
+    assert_eq!(request["model"], MODEL);
+    assert_eq!(request["stream"], true);
+    assert!(requests.try_recv().is_err());
+}
+
 #[cfg(unix)]
 #[cfg_attr(test, tokio::test)]
 pub async fn model_connections_end_to_end_managed_account_checks_owner() {

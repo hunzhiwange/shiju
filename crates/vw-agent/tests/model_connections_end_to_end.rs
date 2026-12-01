@@ -42,6 +42,7 @@ macro_rules! vendor_gateway_cases {
 }
 
 vendor_gateway_cases!(
+    model_connection_supergrok_device_rejection_preserves_selected_xai_key,
     model_connection_alibaba_coding_gateway,
     model_connection_alibaba_token_gateway,
     model_connection_minimax_token_gateway,

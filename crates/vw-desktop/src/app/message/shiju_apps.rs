@@ -57,72 +57,45 @@ fn launch(
     generation: u64,
     installation_id: &str,
 ) -> Task<Message> {
-    #[cfg(not(target_arch = "wasm32"))]
-    match crate::app::shiju_apps::launch_embedded_shiju_app(
-        &target,
-        installation_id,
-        app.general_settings.desktop_locale,
-    ) {
-        Ok(child) => {
-            use desktop_app_launch::{ShijuAppsLoadState, ShijuDetailMetadata};
+    use desktop_app_launch::{ShijuAppsLoadState, ShijuDetailMetadata};
 
-            let mut version = match &app.shiju_apps.detail_metadata {
-                ShijuAppsLoadState::Loaded(ShijuDetailMetadata::Installation(item))
-                    if item.installation_id == installation_id && !item.version.trim().is_empty() =>
-                {
-                    Some(item.version.clone())
-                }
-                _ => None,
-            };
-            app.shiju_apps.launch = ShijuAppLaunchState::Idle;
-            if let ShijuAppsLoadState::Loaded(mine) = &mut app.shiju_apps.mine {
-                if let Some(item) =
-                    mine.apps.iter_mut().find(|item| item.installation_id == installation_id)
-                {
-                    item.presentation.last_used_at = Some(chrono::Utc::now().to_rfc3339());
-                    version.get_or_insert_with(|| item.version.clone());
-                }
-            }
-            let version = version.filter(|version| !version.trim().is_empty());
-            preview::close(app);
-            app.shiju_app_preview = Some(preview::Preview::new(child, target.name, version));
-            open_shiju_apps_tab(app);
-            super::view::panel::sync_work_browser(app)
+    let version = match &app.shiju_apps.detail_metadata {
+        ShijuAppsLoadState::Loaded(ShijuDetailMetadata::Installation(item))
+            if item.installation_id == installation_id && !item.version.trim().is_empty() =>
+        {
+            Some(item.version.clone())
         }
-        Err(error) => {
-            let original = error.to_string();
-            set_launch_error(app, generation, installation_id, original.clone());
-            app.shiju_apps.launch_feedback = Some((generation, original.clone(), error.clone()));
-            let task = app.show_error_toast(original);
-            if let Some(toast) = &mut app.toast_state.active_toast {
-                toast.localized_message = Some(error.message());
-            }
-            task
-        }
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = target;
-        set_launch_error(
-            app,
-            generation,
-            installation_id,
-            "当前平台不支持识矩应用 WebView".to_string(),
-        );
-        app.show_localized_toast(
-            crate::app::state::ToastKind::Error,
-            "当前平台不支持识矩应用 WebView",
-            vec![],
-        )
-    }
-}
-fn set_launch_error(app: &mut App, generation: u64, installation_id: &str, message: String) {
-    app.shiju_apps.launch_feedback = None;
-    app.shiju_apps.launch = ShijuAppLaunchState::Error {
-        generation,
-        installation_id: installation_id.to_string(),
-        message,
+        _ => None,
     };
+    let version = version.or_else(|| match &app.shiju_apps.mine {
+        ShijuAppsLoadState::Loaded(mine) => mine
+            .apps
+            .iter()
+            .find(|item| item.installation_id == installation_id && !item.version.trim().is_empty())
+            .map(|item| item.version.clone()),
+        _ => None,
+    });
+    preview::close(app);
+    app.shiju_app_preview =
+        Some(preview::Preview::new(target, generation, installation_id.to_owned(), version));
+    open_shiju_apps_tab(app);
+    super::view::panel::sync_work_browser(app)
+}
+pub(crate) fn report_launch_error(
+    app: &mut App,
+    generation: u64,
+    installation_id: String,
+    error: crate::app::skill_hub::SkillHubError,
+) -> Task<Message> {
+    let message = error.to_string();
+    app.shiju_apps.launch =
+        ShijuAppLaunchState::Error { generation, installation_id, message: message.clone() };
+    app.shiju_apps.launch_feedback = Some((generation, message.clone(), error.clone()));
+    let task = app.show_error_toast(message);
+    if let Some(toast) = &mut app.toast_state.active_toast {
+        toast.localized_message = Some(error.message());
+    }
+    task
 }
 
 #[cfg(test)]

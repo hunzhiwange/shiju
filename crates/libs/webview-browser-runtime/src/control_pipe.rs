@@ -4,7 +4,7 @@ use tao::event_loop::EventLoopProxy;
 use webview_core::events::UserEvent;
 use webview_ipc::{navigation_event_line, parse_stdin_event};
 
-pub(crate) fn spawn(proxy: &EventLoopProxy<UserEvent>, embedded_mode: bool) {
+pub(crate) fn spawn(proxy: &EventLoopProxy<UserEvent>, parent_owned: bool) {
     let stdin_proxy = proxy.clone();
     thread::spawn(move || {
         let stdin = io::stdin();
@@ -13,8 +13,7 @@ pub(crate) fn spawn(proxy: &EventLoopProxy<UserEvent>, embedded_mode: bool) {
                 let _ = stdin_proxy.send_event(event);
             }
         }
-        // The desktop owns the embedded control pipe. Closing it ends the view's lifetime.
-        if embedded_mode {
+        if parent_owned {
             let _ = stdin_proxy.send_event(UserEvent::Close);
         }
     });
@@ -29,5 +28,13 @@ pub(crate) fn emit_navigation_url(url: &str) {
     let stdout = std::io::stdout();
     let mut output = stdout.lock();
     let _ = writeln!(output, "{line}");
+    let _ = output.flush();
+}
+
+pub(crate) fn emit_content_ready() {
+    use std::io::Write;
+
+    let mut output = io::stdout().lock();
+    let _ = writeln!(output, "shiju-app-ready");
     let _ = output.flush();
 }

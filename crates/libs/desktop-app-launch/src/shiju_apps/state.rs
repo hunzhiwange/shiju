@@ -78,6 +78,16 @@ pub enum ShijuAppLaunchState {
 }
 
 impl ShijuAppLaunchState {
+    pub fn is_opening(&self) -> bool {
+        !matches!(self, Self::Idle | Self::Error { .. })
+    }
+
+    pub fn opening_installation(&self) -> Option<&str> {
+        self.request_identity()
+            .filter(|_| self.is_opening())
+            .map(|(_, installation_id)| installation_id)
+    }
+
     fn request_identity(&self) -> Option<(u64, &str)> {
         match self {
             Self::CheckingBinding { generation, installation_id }

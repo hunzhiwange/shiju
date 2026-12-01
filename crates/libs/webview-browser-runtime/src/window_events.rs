@@ -1,17 +1,12 @@
-use tao::event::{Event, WindowEvent};
+use tao::event::{ElementState, Event, WindowEvent};
 use tao::event_loop::ControlFlow;
-use webview_browser_views::{show_toolbar_view, to_wry_rect};
+use tao::keyboard::Key;
+use tao::window::Fullscreen;
+use webview_browser_views::to_wry_rect;
 use webview_core::events::UserEvent;
 use webview_core::navigation::{ExternalTarget, is_safe_navigation_url};
 use webview_launch::DEFAULT_TARGET;
 use webview_toolbar::{toolbar_address_script, window_regions};
-
-#[derive(Clone, Copy)]
-pub(crate) enum Presentation {
-    Hidden,
-    Embedded,
-    Fullscreen,
-}
 
 pub(crate) struct BrowserEvents {
     pub(crate) window: tao::window::Window,
@@ -25,41 +20,11 @@ pub(crate) struct BrowserEvents {
     pub(crate) current_url: String,
     pub(crate) browser_cleared: bool,
     pub(crate) dialog_i18n: std::rc::Rc<std::cell::Cell<desktop_i18n::I18n>>,
-    pub(crate) pending_presentation: Option<Presentation>,
+    /// Desired visibility until the authenticated first page has loaded.
+    pub(crate) pending_visibility: Option<bool>,
 }
-
 impl BrowserEvents {
     pub(crate) fn handle(&mut self, event: Event<'_, UserEvent>, control_flow: &mut ControlFlow) {
-        let event = if let Some(presentation) = self.pending_presentation.as_mut() {
-            match event {
-                Event::UserEvent(UserEvent::ContentLoaded) => {
-                    let ready_event = match *presentation {
-                        Presentation::Hidden => None,
-                        Presentation::Embedded => Some(UserEvent::Show),
-                        Presentation::Fullscreen => Some(UserEvent::OpenIndependentFullscreen),
-                    };
-                    self.pending_presentation = None;
-                    let Some(ready_event) = ready_event else { return };
-                    Event::UserEvent(ready_event)
-                }
-                Event::UserEvent(UserEvent::Show) => {
-                    *presentation = Presentation::Embedded;
-                    return;
-                }
-                Event::UserEvent(UserEvent::Hide) => {
-                    *presentation = Presentation::Hidden;
-                    return;
-                }
-                Event::UserEvent(UserEvent::OpenIndependentFullscreen) => {
-                    *presentation = Presentation::Fullscreen;
-                    return;
-                }
-                Event::UserEvent(UserEvent::Reload) => return,
-                event => event,
-            }
-        } else {
-            event
-        };
         let Self {
             window,
             webview,
@@ -72,7 +37,7 @@ impl BrowserEvents {
             current_url,
             browser_cleared,
             dialog_i18n,
-            ..
+            pending_visibility,
         } = self;
         match event {
             Event::UserEvent(UserEvent::SetLocale(locale)) => {
@@ -152,22 +117,14 @@ impl BrowserEvents {
                     let _ = toolbar.evaluate_script(&script);
                 }
             }
-            Event::UserEvent(UserEvent::OpenIndependentFullscreen)
-                if *embedded_mode && *read_only_address =>
-            {
-                *embedded_mode = false;
-                window.set_always_on_top(false);
-                window.set_decorations(true);
-                if let Some(toolbar) = toolbar_webview.as_ref() {
-                    let _ = show_toolbar_view(toolbar);
-                }
-                let size = window.inner_size().to_logical::<u32>(window.scale_factor());
-                resize_views(webview, toolbar_webview.as_ref(), size, true);
-                window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
-                if window.is_visible() {
-                    window.set_focus();
-                } else {
-                    window.set_visible(true);
+            Event::UserEvent(UserEvent::ContentLoaded) => {
+                if let Some(visible) = pending_visibility.take() {
+                    if visible {
+                        window.set_visible(true);
+                    }
+                    if *embedded_mode {
+                        crate::control_pipe::emit_content_ready();
+                    }
                 }
             }
             Event::UserEvent(UserEvent::Back) => {
@@ -181,18 +138,20 @@ impl BrowserEvents {
                 }
             }
             Event::UserEvent(UserEvent::Reload) => {
-                if !*browser_cleared {
+                if !*browser_cleared && pending_visibility.is_none() {
                     let _ = webview.reload();
                 }
             }
             Event::UserEvent(UserEvent::SetAlwaysOnTop(always_on_top)) => {
                 window.set_always_on_top(always_on_top);
             }
-            Event::UserEvent(UserEvent::Show) => {
-                window.set_visible(true);
-            }
-            Event::UserEvent(UserEvent::Hide) => {
-                window.set_visible(false);
+            Event::UserEvent(event @ (UserEvent::Show | UserEvent::Hide)) => {
+                let visible = matches!(event, UserEvent::Show);
+                if pending_visibility.is_some() {
+                    *pending_visibility = Some(visible);
+                } else {
+                    window.set_visible(visible);
+                }
             }
             Event::UserEvent(UserEvent::Close) => {
                 *control_flow = ControlFlow::Exit;
@@ -213,27 +172,28 @@ impl BrowserEvents {
                 if window_id == window.id() && toolbar_webview.is_some() =>
             {
                 let size = size.to_logical::<u32>(window.scale_factor());
-                resize_views(webview, toolbar_webview.as_ref(), size, !*embedded_mode);
+                let (toolbar_region, content_region) =
+                    window_regions(size.width, size.height, !*embedded_mode);
+                if let (Some(toolbar), Some(region)) = (toolbar_webview.as_ref(), toolbar_region) {
+                    let _ = toolbar.set_bounds(to_wry_rect(region));
+                }
+                let _ = webview.set_bounds(to_wry_rect(content_region));
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. }
                 if window_id == window.id() =>
             {
                 *control_flow = ControlFlow::Exit;
             }
+            Event::WindowEvent { window_id, event: WindowEvent::KeyboardInput { event, .. }, .. }
+                if window_id == window.id() && !*embedded_mode
+                    && event.state == ElementState::Pressed && !event.repeat
+                    && event.logical_key == Key::F11 =>
+            {
+                window.set_fullscreen(
+                    window.fullscreen().is_none().then_some(Fullscreen::Borderless(None)),
+                );
+            }
             _ => (),
         }
     }
-}
-
-fn resize_views(
-    webview: &wry::WebView,
-    toolbar: Option<&wry::WebView>,
-    size: tao::dpi::LogicalSize<u32>,
-    independent: bool,
-) {
-    let (toolbar_region, content_region) = window_regions(size.width, size.height, independent);
-    if let (Some(toolbar), Some(region)) = (toolbar, toolbar_region) {
-        let _ = toolbar.set_bounds(to_wry_rect(region));
-    }
-    let _ = webview.set_bounds(to_wry_rect(content_region));
 }

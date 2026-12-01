@@ -25,10 +25,6 @@ fn work_browser_protocol_parses_navigation_history_visibility_and_close() {
     assert_eq!(parse_stdin_event("back"), Some(UserEvent::Back));
     assert_eq!(parse_stdin_event("forward"), Some(UserEvent::Forward));
     assert_eq!(parse_stdin_event("reload"), Some(UserEvent::Reload));
-    assert_eq!(
-        parse_stdin_event("open-independent-fullscreen"),
-        Some(UserEvent::OpenIndependentFullscreen)
-    );
     assert_eq!(parse_stdin_event("raise"), Some(UserEvent::SetAlwaysOnTop(true)));
     assert_eq!(parse_stdin_event("lower"), Some(UserEvent::SetAlwaysOnTop(false)));
     assert_eq!(parse_stdin_event("show"), Some(UserEvent::Show));

@@ -6,6 +6,7 @@ fn input(app: &App) -> domain::ViewInput<'_> {
     domain::ViewInput {
         expert_hub: &app.expert_hub,
         shiju_apps: &app.shiju_apps,
+        status_animation_frame: app.status_animation_frame,
         desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme,
         last_copied_code_hash: app.clipboard_state.last_copied_code_hash,

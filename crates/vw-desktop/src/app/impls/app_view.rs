@@ -109,6 +109,9 @@ impl App {
             );
         }
 
+        #[cfg(not(target_arch = "wasm32"))]
+        let fullscreen_preview = crate::app::shiju_apps::preview::is_fullscreen(self);
+
         let mut top = components::top_bar::view(self);
         let mut tab_bar = components::tab_bar::view(self);
         let theme = &self.appearance.app_theme;
@@ -170,7 +173,14 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Screen::ShijuApps => self.shiju_app_preview.as_ref().map_or_else(
                 || views::expert_hub::shiju_apps::view(self),
-                |preview| crate::app::shiju_apps::preview::view(self, preview),
+                |preview| {
+                    let content = crate::app::shiju_apps::preview::view(self, preview);
+                    if fullscreen_preview {
+                        content
+                    } else {
+                        views::project::with_session_sidebar(self, content)
+                    }
+                },
             ),
             #[cfg(not(target_arch = "wasm32"))]
             Screen::ShijuSkills => views::expert_hub::shiju_skills_view(self),

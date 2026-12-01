@@ -122,6 +122,7 @@ pub use desktop_apps_ui::shiju_apps::ShijuAppsMessage;
 pub struct ViewInput<'a> {
     pub expert_hub: &'a desktop_skill_hub::skill_hub::ExpertHubState,
     pub shiju_apps: &'a desktop_app_launch::ShijuAppsState,
+    pub status_animation_frame: usize,
     pub desktop_locale: config_ui::DesktopLocale,
     pub app_theme: &'a iced::Theme,
     pub last_copied_code_hash: Option<u64>,

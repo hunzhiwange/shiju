@@ -2,6 +2,7 @@ use desktop_app_launch::{ShijuAppsBrowse, ShijuAppsState, ShijuAppsTab};
 use desktop_apps_ui::shiju_apps::ShijuAppsMessage as Event;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
+use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, icon_svg, settings_select,
     settings_text_input_style,
@@ -33,6 +34,7 @@ impl From<Event> for Message {
 
 pub struct ViewInput<'a> {
     pub shiju_apps: &'a ShijuAppsState,
+    pub status_animation_frame: usize,
     pub desktop_locale: config_ui::DesktopLocale,
 }
 
@@ -66,9 +68,31 @@ fn action(label: &'static str, event: Option<Event>) -> iced::widget::Button<'st
         .on_press_maybe(event.map(Message::from))
 }
 
-pub(super) fn open_installed(installation_id: &str) -> Option<Event> {
-    gateway_shiju_app::valid_installation_id(installation_id)
+pub(super) fn open_installed(state: &ShijuAppsState, installation_id: &str) -> Option<Event> {
+    (!state.launch.is_opening() && gateway_shiju_app::valid_installation_id(installation_id))
         .then(|| Event::OpenInstalled(installation_id.to_owned()))
+}
+
+fn open_button(
+    i18n: I18n,
+    state: &ShijuAppsState,
+    installation_id: &str,
+    animation_frame: usize,
+) -> iced::widget::Button<'static, Message> {
+    if state.launch.opening_installation() != Some(installation_id) {
+        return action(i18n.__("打开"), open_installed(state, installation_id));
+    }
+
+    button(
+        row![
+            activity_spinner(animation_frame, 13.0).style(styles::muted_icon),
+            title(i18n.__("打开中"), 13),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center),
+    )
+    .padding([6, 13])
+    .style(styles::quiet_button_style)
 }
 
 fn pill(label: String, selected: bool, event: Event) -> iced::widget::Button<'static, Message> {
@@ -270,19 +294,20 @@ pub fn view<'a, M: Clone + 'static>(
     layout: impl FnOnce(Element<'a, M>) -> Element<'a, M>,
 ) -> Element<'a, M> {
     let state = app.shiju_apps.clone();
+    let animation_frame = app.status_animation_frame;
     let i18n = I18n::new(app.desktop_locale);
     let content = responsive(move |size| {
         let width = (size.width - 14.0).max(0.0);
         let body = if let Some(target) = state.detail {
-            detail::view(i18n, &state, target, width)
+            detail::view(i18n, &state, target, width, animation_frame)
         } else {
             let navigation = tab_specs().iter().fold(row![].spacing(4), |tabs, (label, tab)| {
                 tabs.push(pill(i18n.__(label).into(), state.tab == *tab, Event::SelectTab(*tab)))
             });
             let body = match state.tab {
-                ShijuAppsTab::Mine | ShijuAppsTab::Favorites => mine::view(i18n, &state, width),
+                ShijuAppsTab::Mine | ShijuAppsTab::Favorites => mine::view(i18n, &state, width, animation_frame),
                 ShijuAppsTab::Store => store::view(i18n, &state, width),
-                ShijuAppsTab::Created => created::view(i18n, &state, width),
+                ShijuAppsTab::Created => created::view(i18n, &state, width, animation_frame),
             };
             column![container(navigation.wrap()).padding(4).style(styles::pill_track), body]
                 .spacing(24)

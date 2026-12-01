@@ -29,10 +29,10 @@ pub fn build_content_view(
 ) -> wry::Result<WebView> {
     #[cfg(all(unix, not(target_os = "macos")))]
     let gtk_container = window.default_vbox();
+    let loads_after_build = initial_url.is_none();
     let mut builder = {
         let page_load_proxy = proxy.clone();
         let navigation_proxy = proxy.clone();
-        let loads_after_build = initial_url.is_none();
         WebViewBuilder::new_with_web_context(web_context)
             .with_devtools(true)
             .with_clipboard(true)
@@ -81,7 +81,7 @@ pub fn build_content_view(
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
-    let webview_result = if independent_mode {
+    let webview_result = if independent_mode || loads_after_build {
         gtk_container
             .ok_or(wry::Error::UnsupportedWindowHandle)
             .and_then(|container| builder.build_gtk(container))

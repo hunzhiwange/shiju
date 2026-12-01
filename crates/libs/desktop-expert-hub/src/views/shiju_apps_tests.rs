@@ -21,6 +21,7 @@ fn view(app: &App) -> iced::Element<'_, Message> {
     shiju_apps::view(
         &shiju_apps::ViewInput {
             shiju_apps: &app.shiju_apps,
+            status_animation_frame: 0,
             desktop_locale: Default::default(),
         },
         iced::widget::text("").into(),
@@ -128,16 +129,23 @@ fn shiju_apps_view_exposes_loading_empty_error_and_login_states() {
 
 #[test]
 fn shiju_apps_cards_surface_runtime_readiness() {
+    let mut state = desktop_app_launch::ShijuAppsState::default();
     assert_eq!(shiju_apps::mine::runtime_readiness(&installed_app(true)), Ok("运行就绪"));
     assert_eq!(
         shiju_apps::mine::runtime_readiness(&installed_app(false)),
         Err("协调状态：pending；运行状态：unavailable".to_string())
     );
     assert!(matches!(
-        shiju_apps::open_installed("INSTALL01"),
+        shiju_apps::open_installed(&state, "INSTALL01"),
         Some(ShijuAppsMessage::OpenInstalled(id)) if id == "INSTALL01"
     ));
-    assert!(shiju_apps::open_installed("").is_none());
+    assert!(shiju_apps::open_installed(&state, "").is_none());
+    state.launch = ShijuAppLaunchState::CheckingBinding {
+        generation: 1,
+        installation_id: "INSTALL01".into(),
+    };
+    assert!(shiju_apps::open_installed(&state, "INSTALL01").is_none());
+    assert!(shiju_apps::open_installed(&state, "INSTALL02").is_none());
     assert_eq!(shiju_apps::styles::SCROLLBAR_WIDTH, 4);
     assert_eq!(shiju_apps::styles::SCROLLABLE_SIDE_PADDING, 7);
 }

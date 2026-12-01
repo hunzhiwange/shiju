@@ -341,10 +341,7 @@ fn prepare_installed_launch(
     app: &mut Input<'_>,
     installation_id: String,
 ) -> Task<ShijuAppsMessage> {
-    if !matches!(
-        app.shiju_apps.launch,
-        ShijuAppLaunchState::Idle | ShijuAppLaunchState::Error { .. }
-    ) {
+    if app.shiju_apps.launch.is_opening() {
         return Task::none();
     }
     app.shiju_apps.changing_binding = false;

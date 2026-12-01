@@ -11,7 +11,7 @@ use iced::widget::{Column, button, column, container, row, rule};
 use iced::{Alignment, Element, Font, Length};
 
 use super::{
-    Event, Message, action, app_icon, date, icon_svg, mine, muted, open_installed, styles, title,
+    Event, Message, action, app_icon, date, icon_svg, mine, muted, open_button, styles, title,
 };
 
 struct Detail<'a> {
@@ -275,6 +275,7 @@ pub(super) fn view(
     state: &ShijuAppsState,
     target: ShijuAppDetailTarget,
     width: f32,
+    animation_frame: usize,
 ) -> Element<'static, Message> {
     let back = super::tab_specs()
         .iter()
@@ -364,7 +365,7 @@ pub(super) fn view(
         );
     } else if let Some(app) = installed {
         actions = actions.push(
-            action(i18n.__("打开"), open_installed(&app.installation_id))
+            open_button(i18n, state, &app.installation_id, animation_frame)
                 .style(styles::primary_button_style),
         );
     }

@@ -16,6 +16,7 @@ pub fn view<'a, M: Clone + 'static>(
 fn input<'a>(app: &WorkspaceInput<'a>) -> crate::views::shiju_apps::ViewInput<'a> {
     crate::views::shiju_apps::ViewInput {
         shiju_apps: app.shiju_apps,
+        status_animation_frame: app.status_animation_frame,
         desktop_locale: app.desktop_locale,
     }
 }

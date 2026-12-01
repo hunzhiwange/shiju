@@ -10,7 +10,6 @@ pub enum UserEvent {
     NavigationChanged(String),
     ContentLoaded,
     ToolbarReady,
-    OpenIndependentFullscreen,
     SetLocale(config_ui::DesktopLocale),
     ClearBrowser,
     Back,

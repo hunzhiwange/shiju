@@ -3,8 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use super::launcher::{LaunchProcess, launch_with};
+use super::launcher::{LaunchProcess, ShijuAppWindowMode, launch_with};
 use gateway_shiju_app::ShijuAppLaunchDto;
+
+const EMBEDDED_WINDOW: ShijuAppWindowMode =
+    ShijuAppWindowMode::Embedded { x: -20, y: 54, width: 1712, height: 857 };
 
 #[derive(Default)]
 struct MemoryProcess {
@@ -55,33 +58,42 @@ fn target(runtime_url: &str) -> ShijuAppLaunchDto {
 
 #[test]
 fn launcher_passes_set_cookie_only_over_stdin() {
-    let mut process = MemoryProcess::default();
-    launch_with(
-        &mut process,
-        &[PathBuf::from("/safe/vw-webview")],
-        &target("https://app.shiju.cloud/app/01K1APP0000000000000000001/"),
-        "01K1APP0000000000000000001",
-        config_ui::DesktopLocale::English,
-    )
-    .unwrap();
+    for (mode, layout_args) in [
+        (
+            EMBEDDED_WINDOW,
+            &["--mode=embedded", "--x=-20", "--y=54", "--width=1712", "--height=857"][..],
+        ),
+        (ShijuAppWindowMode::Independent, &["--mode=window"][..]),
+    ] {
+        let mut process = MemoryProcess::default();
+        launch_with(
+            &mut process,
+            &[PathBuf::from("/safe/vw-webview")],
+            &target("https://app.shiju.cloud/app/01K1APP0000000000000000001/"),
+            "01K1APP0000000000000000001",
+            config_ui::DesktopLocale::English,
+            mode,
+        )
+        .unwrap();
 
-    assert_eq!(
-        process.argv,
-        [
-            "/safe/vw-webview",
-            "https://app.shiju.cloud/app/01K1APP0000000000000000001/",
-            "--title=会议纪要助手",
-            "--shiju-app-set-cookie-stdin",
-            "--locale=en",
-            "--mode=embedded",
-        ]
-    );
-    assert!(!process.argv.join(" ").contains("fixture-runtime-session-secret"));
-    assert_eq!(
-        process.stdin,
-        b"app_runtime_session=fixture-runtime-session-secret; Path=/; HttpOnly; Secure; SameSite=None\n"
-    );
-    assert!(!process.terminated);
+        assert_eq!(
+            process.argv[..5],
+            [
+                "/safe/vw-webview",
+                "https://app.shiju.cloud/app/01K1APP0000000000000000001/",
+                "--title=会议纪要助手",
+                "--shiju-app-set-cookie-stdin",
+                "--locale=en",
+            ]
+        );
+        assert_eq!(&process.argv[5..], layout_args);
+        assert!(!process.argv.join(" ").contains("fixture-runtime-session-secret"));
+        assert_eq!(
+            process.stdin,
+            b"app_runtime_session=fixture-runtime-session-secret; Path=/; HttpOnly; Secure; SameSite=None\n"
+        );
+        assert!(!process.terminated);
+    }
 }
 
 #[test]
@@ -98,7 +110,8 @@ fn launcher_rejects_untrusted_runtime_without_external_fallback() {
             &[PathBuf::from("/safe/vw-webview")],
             &target(runtime_url),
             "01K1APP0000000000000000001",
-        config_ui::DesktopLocale::English,
+            config_ui::DesktopLocale::English,
+            ShijuAppWindowMode::Independent,
         )
         .unwrap_err();
         assert!(error.contains("不受信任"));
@@ -117,6 +130,7 @@ fn launcher_terminates_child_when_stdin_write_fails() {
         &target("https://app.shiju.cloud/app/01K1APP0000000000000000001/"),
         "01K1APP0000000000000000001",
         config_ui::DesktopLocale::English,
+        EMBEDDED_WINDOW,
     )
     .unwrap_err();
 
@@ -135,6 +149,7 @@ fn launcher_reports_missing_helper_without_exposing_secret() {
         &target("https://app.shiju.cloud/app/01K1APP0000000000000000001/"),
         "01K1APP0000000000000000001",
         config_ui::DesktopLocale::English,
+        ShijuAppWindowMode::Independent,
     )
     .unwrap_err();
 

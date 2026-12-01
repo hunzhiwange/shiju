@@ -27,6 +27,7 @@ impl Fixture {
         ViewInput {
             expert_hub: &self.expert_hub,
             shiju_apps: &self.shiju_apps,
+            status_animation_frame: 0,
             desktop_locale: self.desktop_locale,
             app_theme: &self.app_theme,
             last_copied_code_hash: None,

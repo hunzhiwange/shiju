@@ -18,7 +18,6 @@ pub fn build_toolbar_view(
     window: &Window,
     region: ViewRegion,
     read_only_address: bool,
-    visible: bool,
     proxy: &EventLoopProxy<UserEvent>,
     locale: config_ui::DesktopLocale,
 ) -> wry::Result<WebView> {
@@ -35,7 +34,6 @@ pub fn build_toolbar_view(
             toolbar_html_with_locale(locale)
         })
         .with_clipboard(true)
-        .with_visible(visible)
         .with_bounds(to_wry_rect(region))
         .with_on_page_load_handler(move |event, _url| {
             if matches!(event, wry::PageLoadEvent::Finished) {
@@ -66,7 +64,6 @@ pub fn build_toolbar_view(
             // X11 child windows leaves the address bar without keyboard input.
             let toolbar = toolbar_builder.build_gtk(container)?;
             let native = toolbar.webview();
-            native.set_no_show_all(!visible);
             native.set_size_request(-1, region.height as i32);
             container.set_child_packing(&native, false, true, 0, gtk::PackType::Start);
             Ok(toolbar)
@@ -75,10 +72,4 @@ pub fn build_toolbar_view(
     let toolbar_result = toolbar_builder.build_as_child(window);
 
     toolbar_result
-}
-
-pub fn show_toolbar_view(toolbar: &WebView) -> wry::Result<()> {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    toolbar.webview().set_no_show_all(false);
-    toolbar.set_visible(true)
 }

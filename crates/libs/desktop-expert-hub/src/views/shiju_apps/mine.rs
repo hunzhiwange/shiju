@@ -12,8 +12,8 @@ use iced::widget::{Space, button, column, container, row, rule, text, tooltip};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    Event, Message, action, app_icon, card_grid, columns, date, heading, icon_svg, list_feedback,
-    matches_query, muted, open_installed, page_range, pagination, pill, search, settings_select,
+    Event, Message, app_icon, card_grid, columns, date, heading, icon_svg, list_feedback,
+    matches_query, muted, open_button, page_range, pagination, pill, search, settings_select,
     styles, title,
 };
 
@@ -30,6 +30,7 @@ fn installed_card(
     index: usize,
     app: &ShijuInstalledAppDto,
     state: &ShijuAppsState,
+    animation_frame: usize,
 ) -> Element<'static, Message> {
     let metadata = &app.presentation;
     let developer = metadata
@@ -77,7 +78,7 @@ fn installed_card(
                 column![row![name, star].align_y(Alignment::Center).spacing(4), muted(byline, 12)]
                     .spacing(3)
                     .width(Length::Fill),
-                action(i18n.__("打开"), open_installed(&app.installation_id)),
+                open_button(i18n, state, &app.installation_id, animation_frame),
             ]
             .align_y(Alignment::Start)
             .spacing(12),
@@ -172,7 +173,7 @@ fn filters(i18n: I18n, state: &ShijuAppsState, width: f32) -> Element<'static, M
     }
 }
 
-pub fn view(i18n: I18n, state: &ShijuAppsState, width: f32) -> Element<'static, Message> {
+pub fn view(i18n: I18n, state: &ShijuAppsState, width: f32, animation_frame: usize) -> Element<'static, Message> {
     let favorites = state.tab == ShijuAppsTab::Favorites;
     let browse = &state.browse;
     let mut page = if favorites {
@@ -256,7 +257,7 @@ pub fn view(i18n: I18n, state: &ShijuAppsState, width: f32) -> Element<'static, 
     }
     let cards = apps[page_range(total, browse)]
         .iter()
-        .map(|&(index, app)| installed_card(i18n, index, app, state))
+        .map(|&(index, app)| installed_card(i18n, index, app, state, animation_frame))
         .collect();
     if total == 0 {
         page = page.push(list_feedback(i18n, &state.mine));

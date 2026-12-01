@@ -81,6 +81,11 @@ fn needs_activity_animation_tick(app: &App, startup_transition_active: bool) -> 
     use crate::app::components::{system_settings::SystemTab, system_settings_agents};
     use desktop_ui_controls::settings_navigation::AgentManagementPage;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.navigation_tabs.screen == Screen::ShijuApps && app.shiju_apps.launch.is_opening() {
+        return true;
+    }
+
     let loading_page = if app.navigation_panels.show_system_settings
         && app.navigation_panels.system_settings_tab == SystemTab::Agents
     {

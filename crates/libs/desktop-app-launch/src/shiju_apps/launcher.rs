@@ -10,6 +10,12 @@ use reqwest::Url;
 
 const RUNTIME_HOST: &str = "app.shiju.cloud";
 
+#[derive(Debug, Clone, Copy)]
+pub enum ShijuAppWindowMode {
+    Embedded { x: i32, y: i32, width: u32, height: u32 },
+    Independent,
+}
+
 /// 抽象受测的进程创建、标准输入写入与失败清理边界。
 pub(super) trait LaunchProcess {
     type Child;
@@ -19,7 +25,9 @@ pub(super) trait LaunchProcess {
     fn terminate(&mut self, child: &mut Self::Child);
 }
 
-struct SystemProcess;
+struct SystemProcess {
+    report_ready: bool,
+}
 
 impl LaunchProcess for SystemProcess {
     type Child = Child;
@@ -28,7 +36,7 @@ impl LaunchProcess for SystemProcess {
         Command::new(program)
             .args(args)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(if self.report_ready { Stdio::piped() } else { Stdio::null() })
             .stderr(Stdio::null())
             .spawn()
             .map_err(|error| SkillHubError::from(error.to_string()))
@@ -82,6 +90,7 @@ pub(super) fn launch_with<P: LaunchProcess>(
     target: &ShijuAppLaunchDto,
     expected_installation_id: &str,
     locale: config_ui::DesktopLocale,
+    mode: ShijuAppWindowMode,
 ) -> Result<P::Child, SkillHubError> {
     validate_target(target, expected_installation_id)?;
     if target.runtime_set_cookie.is_empty()
@@ -90,7 +99,7 @@ pub(super) fn launch_with<P: LaunchProcess>(
         return Err(SkillHubError::localized("识矩应用浏览器会话格式无效", vec![]));
     }
 
-    let args = vec![
+    let mut args = vec![
         target.runtime_url.clone(),
         format!("--title={}", target.name),
         "--shiju-app-set-cookie-stdin".to_string(),
@@ -102,8 +111,17 @@ pub(super) fn launch_with<P: LaunchProcess>(
                 config_ui::DesktopLocale::English => "en",
             }
         ),
-        "--mode=embedded".to_string(),
     ];
+    match mode {
+        ShijuAppWindowMode::Embedded { x, y, width, height } => args.extend([
+            "--mode=embedded".to_string(),
+            format!("--x={x}"),
+            format!("--y={y}"),
+            format!("--width={width}"),
+            format!("--height={height}"),
+        ]),
+        ShijuAppWindowMode::Independent => args.push("--mode=window".to_string()),
+    }
     let mut failures = Vec::new();
     for candidate in candidates {
         let mut child = match process.spawn(candidate, &args) {
@@ -128,12 +146,16 @@ pub(super) fn launch_with<P: LaunchProcess>(
     }
 }
 
-/// 使用系统进程启动由桌面控制的识矩应用 WebView。
-pub fn launch_embedded_shiju_app(
+/// 使用系统进程启动识矩应用 WebView。
+pub fn launch_shiju_app(
     candidates: &[PathBuf],
     target: &ShijuAppLaunchDto,
     expected_installation_id: &str,
     locale: config_ui::DesktopLocale,
+    mode: ShijuAppWindowMode,
 ) -> Result<Child, SkillHubError> {
-    launch_with(&mut SystemProcess, candidates, target, expected_installation_id, locale)
+    let mut process = SystemProcess {
+        report_ready: matches!(mode, ShijuAppWindowMode::Embedded { .. }),
+    };
+    launch_with(&mut process, candidates, target, expected_installation_id, locale, mode)
 }

@@ -8,9 +8,10 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tao::event::{Event, WindowEvent};
+use tao::event::{ElementState, Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::WindowBuilder;
+use tao::keyboard::Key;
+use tao::window::{Fullscreen, WindowBuilder};
 use webview_mcp_policy::{
     APP_URL, ENGINE_WRAPPER_URL, MAX_MESSAGE_BYTES, WRAPPER_URL,
     frame_origin_allowed, internal_navigation_allowed,
@@ -47,7 +48,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let popup_proxy = proxy.clone();
     let active = Arc::new(AtomicBool::new(true));
     crate::stdin_bridge::spawn(proxy, active.clone());
-    let window = WindowBuilder::new().with_title("ShiJu MCP App").build(&event_loop)?;
+    let window = WindowBuilder::new()
+        .with_title("ShiJu MCP App")
+        .with_fullscreen(Some(Fullscreen::Borderless(None)))
+        .with_visible(false)
+        .build(&event_loop)?;
     let submitted = Rc::new(Cell::new(false));
     let ipc_submitted = submitted.clone();
     let ipc_active = active.clone();
@@ -169,8 +174,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    window.set_visible(true);
     event_loop.run(move |event, _, flow| {
-        let _ = window.id();
         #[cfg(all(not(coverage), target_os = "macos"))]
         let _ = &_form_delegate;
         *flow = ControlFlow::Wait;
@@ -196,6 +201,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 active.store(false, Ordering::Release);
                 *flow = ControlFlow::Exit
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::KeyboardInput { event, .. }, .. }
+                if window_id == window.id() && event.state == ElementState::Pressed
+                    && !event.repeat && event.logical_key == Key::F11 =>
+            {
+                window.set_fullscreen(
+                    window.fullscreen().is_none().then_some(Fullscreen::Borderless(None)),
+                );
             }
             _ => {}
         }

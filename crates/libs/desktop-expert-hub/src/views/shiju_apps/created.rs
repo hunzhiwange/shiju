@@ -2,6 +2,7 @@
 use desktop_app_launch::{ShijuAppDetailTarget, ShijuAppsLoadState, ShijuAppsState};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
+use desktop_ui_controls::status_animation::activity_spinner;
 use iced::widget::{button, column, container, row, rule, text, tooltip};
 use iced::{Alignment, Element, Font, Length};
 
@@ -10,7 +11,7 @@ use super::{
     page_range, pagination, pill, search, styles, title,
 };
 
-pub(super) fn view(i18n: I18n, state: &ShijuAppsState, width: f32) -> Element<'static, Message> {
+pub(super) fn view(i18n: I18n, state: &ShijuAppsState, width: f32, animation_frame: usize) -> Element<'static, Message> {
     let browse = &state.browse;
     let tabs = ["", "草稿", "审核中", "已发布"].into_iter().fold(row![].spacing(4), |tabs, key| {
         tabs.push(pill(
@@ -118,21 +119,28 @@ pub(super) fn view(i18n: I18n, state: &ShijuAppsState, width: f32) -> Element<'s
                     .width(Length::FillPortion(27)),
             );
         }
-        let launch = match &state.mine {
+        let installation_id = match &state.mine {
             ShijuAppsLoadState::Loaded(mine) => mine
                 .apps
                 .iter()
                 .find(|item| Some(item.installation_id.as_str()) == app.installation_id.as_deref())
-                .and_then(|item| super::open_installed(&item.installation_id)),
+                .map(|item| item.installation_id.as_str()),
             _ => None,
+        };
+        let opening = installation_id.is_some_and(|id| state.launch.opening_installation() == Some(id));
+        let launch = installation_id.and_then(|id| super::open_installed(state, id));
+        let launch_icon = if opening {
+            activity_spinner(animation_frame, 15.0)
+        } else {
+            icon_svg(Icon::ArrowRight, 15.0)
         };
         let tools = row![
             table_action(
-                Icon::Eye,
+                icon_svg(Icon::Eye, 15.0),
                 i18n.__("详情"),
                 Some(Event::OpenDetail(ShijuAppDetailTarget::Created(index)))
             ),
-            table_action(Icon::ArrowRight, i18n.__("打开"), launch),
+            table_action(launch_icon, i18n.__(if opening { "打开中" } else { "打开" }), launch),
         ]
         .spacing(5);
         line = line.push(container(tools).align_right(72));
@@ -150,11 +158,11 @@ pub(super) fn view(i18n: I18n, state: &ShijuAppsState, width: f32) -> Element<'s
 }
 
 fn table_action(
-    icon: Icon,
+    icon: iced::widget::Svg<'static>,
     label: &'static str,
     event: Option<Event>,
 ) -> Element<'static, Message> {
-    let control = button(icon_svg(icon, 15.0).style(styles::muted_icon))
+    let control = button(icon.style(styles::muted_icon))
         .padding(8)
         .style(styles::quiet_button_style)
         .on_press_maybe(event.map(Message::from));

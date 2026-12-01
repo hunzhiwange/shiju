@@ -11,6 +11,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    AlibabaToken { key: String, base: &'static str },
     AlibabaCoding { key: String, base: &'static str },
     KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
     VolcengineCoding(String),
@@ -30,6 +31,19 @@ impl BoundCredential {
     pub fn api_key(key: String) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         Ok(Self(BoundAuth::ApiKey(key)))
+    }
+
+    /// Bind an Alibaba Token Plan key to the selected region's Chat operation.
+    pub fn alibaba_token(key: String, base: &'static str) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        if !matches!(
+            base,
+            "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+                | "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+        ) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(Self(BoundAuth::AlibabaToken { key, base }))
     }
 
     pub fn volcengine_coding(key: String) -> Result<Self, StatusCode> {
@@ -150,6 +164,16 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::AlibabaToken { key, base } => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || !matches!(endpoint.authentication, ProtocolAuthentication::Bearer {})
+                    || endpoint.deployment != *base
+                    || url.as_str() != format!("{base}/chat/completions")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::AlibabaCoding { key, base } => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || !matches!(endpoint.authentication, ProtocolAuthentication::Bearer {})
@@ -265,6 +289,10 @@ impl BoundCredential {
     }
 }
 
+#[cfg(test)]
+#[path = "alibaba_token_credential_tests.rs"]
+mod alibaba_token_credential_tests;
+
 fn validate_key(key: &str) -> Result<(), StatusCode> {
     if key.trim().is_empty() || key.trim() == auth_types::OAUTH_DUMMY_KEY {
         return Err(StatusCode::UNAUTHORIZED);
@@ -366,6 +394,11 @@ impl CredentialSource<'_> {
 
     pub fn is_chatgpt_plan(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::ChatGpt(_))))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_alibaba_token(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::AlibabaToken { .. })))
     }
 
     pub fn codex_quota(&self) -> Option<&Account> {

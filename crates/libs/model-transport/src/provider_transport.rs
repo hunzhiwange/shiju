@@ -160,6 +160,39 @@ pub async fn with_loopback_alibaba_coding<T>(
     ALIBABA_CODING_FIXTURE_ORIGIN.scope(origin, test).await
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static ALIBABA_TOKEN_FIXTURE: (reqwest::Url, reqwest::Url);
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_alibaba_token<T>(
+    base: &str,
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let base = reqwest::Url::parse(base).unwrap();
+    let fixture = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    ALIBABA_TOKEN_FIXTURE.scope((base, fixture), test).await
+}
+
+#[cfg(feature = "test-support")]
+pub fn use_loopback_alibaba_token(url: &mut reqwest::Url) {
+    let _ = ALIBABA_TOKEN_FIXTURE.try_with(|(base, fixture)| {
+        if url.origin() == base.origin()
+            && matches!(
+                url.path(),
+                "/compatible-mode/v1/models" | "/compatible-mode/v1/chat/completions"
+            )
+        {
+            let mut fixture = fixture.clone();
+            fixture.set_path(url.path());
+            *url = fixture;
+        }
+    });
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -528,6 +561,10 @@ impl ProviderTransport {
         {
             origin.set_path(url.path());
             url = origin;
+        }
+        #[cfg(feature = "test-support")]
+        if credential.is_alibaba_token() {
+            use_loopback_alibaba_token(&mut url);
         }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, codex_quota,

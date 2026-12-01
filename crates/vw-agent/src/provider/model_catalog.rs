@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
     use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
@@ -68,6 +69,9 @@ mod connections {
                 .entry(volcengine_coding::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             for provider in minimax_token::PROVIDERS {
+                catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
+            }
+            for provider in alibaba_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
             for provider in alibaba_coding::PROVIDERS {
@@ -306,7 +310,13 @@ mod connections {
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
                 }
-                let model_ids = if key.method_id == gateway_provider::API_KEY_METHOD_ID
+                let model_ids = if alibaba_token::base(&key.provider_id).is_some() {
+                    let catalog = provider_model_cache::snapshot().await;
+                    match catalog.providers.get(&key.provider_id) {
+                        Some(provider) => alibaba_token::discover(provider, &endpoint, &bearer).await,
+                        None => None,
+                    }
+                } else if key.method_id == gateway_provider::API_KEY_METHOD_ID
                     || key.provider_id == volcengine_coding::PROVIDER
                     || key.method_id == poe_oauth::METHOD_ID
                 {

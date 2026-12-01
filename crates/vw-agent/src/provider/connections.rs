@@ -6,6 +6,11 @@ pub(super) mod copilot_device;
 #[cfg(unix)]
 mod codex_device;
 
+pub(super) mod alibaba_token;
+
+#[cfg(test)]
+mod alibaba_token_tests;
+
 pub(crate) mod chatgpt;
 pub(super) mod alibaba_coding;
 pub(crate) mod gitlab_oauth;

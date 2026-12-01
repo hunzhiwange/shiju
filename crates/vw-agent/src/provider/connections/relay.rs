@@ -113,6 +113,12 @@ pub(crate) async fn credential(
     .map_err(|error| error.status)?;
 
     match credential {
+        RelayCredential::Key(key) if let Some(base) = super::alibaba_token::base(&provider) => {
+            if !super::alibaba_token::accepts_key(&provider, &key) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            BoundCredential::alibaba_token(key, base)
+        }
         RelayCredential::Key(key) if !super::alibaba_coding::accepts_key(&provider, &key) => {
             Err(StatusCode::UNAUTHORIZED)
         }

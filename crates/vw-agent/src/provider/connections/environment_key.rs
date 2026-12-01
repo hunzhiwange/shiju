@@ -33,6 +33,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             if variables.is_empty() {
                 return None;
             }
+            if super::alibaba_token::base(&id).is_some() {
+                let endpoint = super::alibaba_token::target(&id, &raw)?;
+                return Some((id, Deployment { variables, endpoint }));
+            }
             if id == super::volcengine_coding::PROVIDER {
                 let endpoint = super::volcengine_coding::target(&raw)?;
                 return Some((id, Deployment { variables, endpoint }));
@@ -99,6 +103,7 @@ fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> 
         .map(|value| value.trim().to_owned())
         .find(|value| {
             provider_model_discovery::is_real_bearer(value)
+                && super::alibaba_token::accepts_key(provider, value)
                 && super::alibaba_coding::accepts_key(provider, value)
                 && (super::minimax_token::base(provider).is_none()
                     || super::minimax_token::is_subscription_key(value))

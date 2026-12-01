@@ -1,11 +1,13 @@
 //! Project-scoped collaboration through the workbench gateway.
 
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
 use clap::{Args, Subcommand, ValueEnum};
 use cli_api_core::{ApiOptions, context::ApiContext, ensure_confirmed, output::write_json};
+use cli_gateway_transport::gateway::GatewayClientBootstrapConfig;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
@@ -24,12 +26,12 @@ pub struct WorkbenchArgs {
     #[command(flatten)]
     options: ApiOptions,
 
-    /// Registered project ID. Outside a workbench child, defaults to the project
-    /// containing --directory or the current directory, registering it if needed.
+    /// Registered project ID. Outside a workbench child, defaults to the registered
+    /// project containing --directory or the current directory.
     #[arg(long, global = true)]
     project: Option<String>,
 
-    /// Override the default gateway user (0) for calls outside a workbench child.
+    /// Use an explicit gateway connection as this user outside a workbench child.
     #[arg(long, global = true)]
     user: Option<String>,
 
@@ -40,6 +42,9 @@ pub struct WorkbenchArgs {
 #[derive(Debug, Subcommand)]
 enum WorkbenchCommand {
     /// List sessions in the current project.
+    ///
+    /// Uses the workbench session's connection or the active desktop gateway when
+    /// connection flags are omitted. Directory lookup only uses registered projects.
     List,
     /// Start a workbench session. Requires --yes.
     Start {
@@ -175,11 +180,17 @@ impl From<CliWorkbenchError> for Failure {
 }
 
 pub async fn run(args: WorkbenchArgs) -> Result<()> {
+    let config_path = std::env::var_os("VIBEWINDOW_CONFIG_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(config_runtime_paths::home_config_dir))
+        .map(|directory| directory.join(config_runtime_paths::CONFIG_JSON_FILENAME));
     run_with_io(
         args,
         &mut std::io::stdin().lock(),
         &mut std::io::stdout().lock(),
         std::env::var_os(CHILD_CONTEXT_ENV),
+        config_path.as_deref(),
     )
     .await
 }
@@ -189,9 +200,10 @@ async fn run_with_io(
     stdin: &mut impl Read,
     writer: &mut impl Write,
     child_context: Option<std::ffi::OsString>,
+    config_path: Option<&Path>,
 ) -> Result<()> {
     let format = args.options.output();
-    match execute(args, stdin, child_context).await {
+    match execute(args, stdin, child_context, config_path).await {
         Ok(result) => {
             write_json(writer, &serde_json::json!({ "ok": true, "result": result }), format)
         }
@@ -211,6 +223,7 @@ async fn run_with_io(
 async fn connection(
     args: &WorkbenchArgs,
     child_context: Option<std::ffi::OsString>,
+    config_path: Option<&Path>,
 ) -> Result<(GatewayClient, String), Failure> {
     if let Some(context) = child_context {
         let parse_error = || Failure::invalid("invalid workbench child context");
@@ -236,15 +249,20 @@ async fn connection(
         return Ok((client, context.project_id));
     }
 
-    let context = match args.user.as_deref() {
+    let client = match args.user.as_deref() {
         Some(user) => {
             let user = UserId::new(user).map_err(|e| Failure::invalid(e.to_string()))?;
-            ApiContext::for_user(&args.options, user)
+            ApiContext::for_user(&args.options, user).map(|context| context.client().clone())
         }
-        None => ApiContext::from_options(&args.options),
+        None if args.options.has_explicit_gateway_connection() => {
+            ApiContext::from_options(&args.options).map(|context| context.client().clone())
+        }
+        None => {
+            let bootstrap = config_path.map(GatewayClientBootstrapConfig::load).unwrap_or_default();
+            GatewayClient::new(bootstrap.endpoint()).map_err(anyhow::Error::msg)
+        }
     }
     .map_err(|e| Failure::invalid(e.to_string()))?;
-    let client = context.client().clone();
     if let Some(project) = &args.project {
         if project.trim().is_empty() {
             return Err(Failure::invalid("--project must not be blank"));
@@ -253,7 +271,7 @@ async fn connection(
     }
 
     let current_directory;
-    let directory = match context.directory() {
+    let directory = match args.options.directory() {
         Some(directory) if directory.trim().is_empty() => {
             return Err(Failure::invalid("--directory must not be blank"));
         }
@@ -266,7 +284,17 @@ async fn connection(
                 .ok_or_else(|| Failure::invalid("current directory is not UTF-8"))?
         }
     };
-    let project = client.cli_workbench_resolve_project(directory).await?;
+    let project = client
+        .cli_workbench_registered_project(directory)
+        .await?
+        .ok_or_else(|| {
+            Failure::new(
+                CliWorkbenchErrorCode::NotFound,
+                format!(
+                    "no registered workbench project for {directory:?}. Open it in ShiJu or specify --project"
+                ),
+            )
+        })?;
     Ok((client, project))
 }
 
@@ -274,6 +302,7 @@ async fn execute(
     args: WorkbenchArgs,
     stdin: &mut impl Read,
     child_context: Option<std::ffi::OsString>,
+    config_path: Option<&Path>,
 ) -> Result<Value, Failure> {
     let operation = match &args.command {
         WorkbenchCommand::Start { .. } => Some("workbench start"),
@@ -284,7 +313,7 @@ async fn execute(
         ensure_confirmed(args.options.yes(), operation)
             .map_err(|e| Failure::invalid(e.to_string()))?;
     }
-    let (client, project) = connection(&args, child_context).await?;
+    let (client, project) = connection(&args, child_context, config_path).await?;
 
     match args.command {
         WorkbenchCommand::List => encode(&client.cli_workbench_list(&project).await?),

@@ -38,12 +38,12 @@ impl ApiContext {
         user_id: Option<UserId>,
         env_lookup: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Self> {
-        let tenant_scope = TenantScope::new(args.platform.clone(), args.company.clone())
-            .context("invalid API tenant scope")?;
+        let tenant_scope =
+            TenantScope::new(args.platform(), args.company()).context("invalid API tenant scope")?;
         let skey = resolve_skey(args, env_lookup)?;
 
         let mut endpoint =
-            GatewayEndpoint::new(args.host.clone(), args.port).with_tenant_scope(tenant_scope);
+            GatewayEndpoint::new(args.host(), args.port()).with_tenant_scope(tenant_scope);
         if skey.is_some() {
             endpoint = endpoint.with_auth(GatewayAuth { skey });
         }

@@ -70,6 +70,17 @@ impl GatewayClient {
         .await
     }
 
+    pub async fn cli_workbench_registered_project(
+        &self,
+        directory: &str,
+    ) -> Result<Option<String>, CliWorkbenchError> {
+        let directory = gateway_project::encode_path_segment(directory);
+        let path = format!("/v1/cli-workbench/projects?catalog_only=true&directory={directory}");
+        let snapshot: CliWorkbenchProjects =
+            self.cli_workbench_request(reqwest::Method::GET, &path, None::<&()>).await?;
+        Ok(snapshot.preferred_project)
+    }
+
     pub async fn cli_workbench_list(
         &self,
         project_id: &str,

@@ -6,7 +6,7 @@ use crate::{Cli, Commands};
 fn cli_workbench_parse_accepts_skill_workflow() {
     for args in [
         vec!["list"],
-        vec!["start", "acp", "acp-claude", "--yes"],
+        vec!["start", "acp", "acp-claude", "--model-source", "cli-local", "--yes"],
         vec!["send", "session-a", "--request-id", "review-01", "--yes"],
         vec!["wait", "session-a", "--request-id", "review-01", "--timeout-secs", "60"],
         vec!["status", "session-a", "--request-id", "review-01"],

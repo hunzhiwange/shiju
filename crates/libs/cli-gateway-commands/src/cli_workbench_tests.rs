@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::io::{Cursor, Write};
 use std::net::TcpListener;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use crate::session_tests::{RecordedRequest, read_request};
 use crate::test_cli::{Cli, Commands};
 
 const SESSIONS: &str = "/v1/projects/demo/cli-workbench/sessions";
-const RESOLVE_PROJECT: &str = "/v1/cli-workbench/projects/resolve";
+const PROJECT_LOOKUP: &str = "/v1/cli-workbench/projects?catalog_only=true&directory=";
 const SESSION_ID: &str = "session-a";
 const REQUEST_ID: &str = "review-01";
 
@@ -256,16 +257,17 @@ async fn cli_workbench_command_child_connection_is_project_bound_and_fails_close
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cli_workbench_command_defaults_to_local_user_and_resolves_project() {
+async fn cli_workbench_command_looks_up_registered_project_without_creating_it() {
+    let registered = json!({"projects": [], "preferred_project": "demo", "terminal_available": true});
     let (port, requests) = serve([
         Reply::json("200 OK", json!([])),
-        Reply::json("200 OK", json!("demo")),
+        Reply::json("200 OK", registered.clone()),
         Reply::json("200 OK", json!([])),
-        Reply::json("200 OK", json!("demo")),
+        Reply::json("200 OK", registered),
         Reply::json("200 OK", json!([])),
         Reply::json(
-            "400 Bad Request",
-            json!({"code": "invalid_request", "message": "invalid directory"}),
+            "200 OK",
+            json!({"projects": [], "preferred_project": null, "terminal_available": true}),
         ),
     ]);
 
@@ -280,10 +282,10 @@ async fn cli_workbench_command_defaults_to_local_user_and_resolves_project() {
     result.unwrap();
     assert_eq!(output["result"], json!([]));
     let request = next_request(&requests);
-    assert_eq!(request.method, "POST");
-    assert_eq!(request.path, RESOLVE_PROJECT);
-    let directory = std::env::current_dir().unwrap();
-    assert_eq!(request.body, json!({"directory": directory.to_str().unwrap()}));
+    assert_eq!(request.method, "GET");
+    assert!(
+        request.path.strip_prefix(PROJECT_LOOKUP).is_some_and(|directory| !directory.is_empty())
+    );
     assert!(request.headers.iter().any(|h| h.eq_ignore_ascii_case("x-user-id: 0")));
     assert_eq!(next_request(&requests).path, SESSIONS);
 
@@ -292,17 +294,68 @@ async fn cli_workbench_command_defaults_to_local_user_and_resolves_project() {
     result.unwrap();
     assert_eq!(output["result"], json!([]));
     let request = next_request(&requests);
-    assert_eq!(request.path, RESOLVE_PROJECT);
-    assert_eq!(request.body, json!({"directory": "/demo/project path"}));
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, format!("{PROJECT_LOOKUP}%2Fdemo%2Fproject%20path"));
     assert_eq!(next_request(&requests).path, SESSIONS);
 
     let (result, output) =
         run_command(port, &["list", "--directory", "/missing"], b"", None).await;
     assert!(result.is_err());
-    assert_eq!(output["error"]["code"], "invalid_request");
+    assert_eq!(output["error"]["code"], "not_found");
     let request = next_request(&requests);
-    assert_eq!(request.path, RESOLVE_PROJECT);
-    assert_eq!(request.body, json!({"directory": "/missing"}));
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, format!("{PROJECT_LOOKUP}%2Fmissing"));
+    assert!(requests.try_recv().is_err());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cli_workbench_command_uses_active_desktop_gateway_for_implicit_connection() {
+    let (port, requests) = serve([
+        Reply::json("200 OK", json!([])),
+        Reply::json("200 OK", json!([])),
+    ]);
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("gateway-client-bootstrap.json"),
+        json!({
+            "active_server_id": "desktop",
+            "servers": [
+                {"id": "other", "port": 1},
+                {"id": "desktop", "port": port, "platform_id": "desktop-platform",
+                    "company_id": "desktop-company", "user_id": "desktop-user", "skey": "desktop-key"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let config_path = directory.path().join("shiju.json");
+    let base = ["shiju", "workbench", "list", "--project", "demo"];
+
+    let (result, _) = run_cli(&base, b"", None, Some(&config_path)).await;
+    result.unwrap();
+    let request = next_request(&requests);
+    assert_eq!(request.path, SESSIONS);
+    for header in [
+        "x-platform-id: desktop-platform",
+        "x-company-id: desktop-company",
+        "x-user-id: desktop-user",
+        "authorization: bearer desktop-key",
+    ] {
+        assert!(request.headers.iter().any(|value| value.eq_ignore_ascii_case(header)));
+    }
+
+    let port = port.to_string();
+    let mut explicit = base.to_vec();
+    explicit.extend(["--port", &port, "--platform", "local", "--company", "local"]);
+    let (result, _) = run_cli(&explicit, b"", None, Some(&config_path)).await;
+    result.unwrap();
+    let request = next_request(&requests);
+    for header in ["x-platform-id: local", "x-company-id: local"] {
+        assert!(request.headers.iter().any(|value| value.eq_ignore_ascii_case(header)));
+    }
+    assert!(
+        !request.headers.iter().any(|header| header.to_ascii_lowercase().starts_with("authorization:"))
+    );
 }
 
 async fn run_command(
@@ -312,11 +365,21 @@ async fn run_command(
     child: Option<OsString>,
 ) -> (anyhow::Result<()>, Value) {
     let port = port.to_string();
-    let args = ["shiju", "workbench", "--port", port.as_str()];
-    let cli = Cli::try_parse_from(args.into_iter().chain(command.iter().copied())).unwrap();
+    let mut args = vec!["shiju", "workbench", "--port", port.as_str()];
+    args.extend_from_slice(command);
+    run_cli(&args, input, child, None).await
+}
+
+async fn run_cli(
+    args: &[&str],
+    input: &[u8],
+    child: Option<OsString>,
+    config_path: Option<&Path>,
+) -> (anyhow::Result<()>, Value) {
+    let cli = Cli::try_parse_from(args.iter().copied()).unwrap();
     let Commands::Workbench(args) = cli.command else { panic!("expected workbench command") };
     let mut output = Vec::new();
-    let result = run_with_io(args, &mut Cursor::new(input), &mut output, child).await;
+    let result = run_with_io(args, &mut Cursor::new(input), &mut output, child, config_path).await;
     (result, serde_json::from_slice(&output).unwrap())
 }
 

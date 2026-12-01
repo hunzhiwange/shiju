@@ -7,9 +7,9 @@
 1. 在识矩右上角打开 **设置 → 智能体 → ACP**，搜索 `Codex`。找到 **Codex CLI**，缺少适配器时点 **一键安装**，然后点 **测试连接**。若显示「需要认证」，在运行识矩网关的机器上按 Codex CLI 的提示完成认证。使用 ChatGPT 登录时可在该机器的终端运行 `codex login`，再用 `codex login status` 查看。最后以工作台 ACP 会话实际能回复为准。
 2. 在 **设置 → 智能体 → 官方智能体** 搜索 `Codex`。确认 **Codex CLI** 卡片标记为「已启用」，并记下卡片上的配置标识 `acp-codex`。适配器安装和智能体启用是两个状态。使用自定义配置时，记下自己的标识，并确认网关支持该配置使用 CLI 本地模型来源。
 3. 回到 **识矩首页 → 我的工作台 → 打开**，在左侧选要工作的项目。点会话栏右侧的 **＋**。可选择 **Codex · 终端** 当主会话，在终端里直接粘贴提示词。也可以使用同一工作台中已能调用命令的 ACP 对话当主会话。选择 ACP 对话后，用右侧的 **↑ 发送消息** 输入提示词。
-4. 让主会话读取 `shiju-cli-workbench` 技能。在 ShiJu 源码仓库里可直接让它读取 `skills/shiju-cli-workbench/SKILL.md`。其它项目可将整个技能目录复制到项目的 `.agents/skills/shiju-cli-workbench/`，或放到主会话所用 Agent 的技能目录，然后新开主会话。工作台主会话使用继承的连接，先运行 `shiju workbench list` 验证。
+4. 让主会话读取 `shiju-cli-workbench` 技能。在 ShiJu 源码仓库里可直接让它读取 `skills/create-task-plan-skills/shiju-cli-workbench/SKILL.md`。其它项目可将整个技能目录复制到项目的 `.agents/skills/shiju-cli-workbench/`，或放到主会话所用 Agent 的技能目录，然后新开主会话。工作台主会话使用继承的连接和项目，先运行 `shiju workbench list` 验证。
 
-普通终端也能运行 `shiju workbench list`。默认用网关用户 `0`，由网关按当前终端目录匹配项目。普通文件夹尚未登记时，首次调用会在网关登记该目录，随后即可列出会话。从其它目录执行时，可以传 `--directory "/项目的绝对路径"` 或 `--project <项目 ID>`。要查看配对用户的会话，按通用连接参数提供匹配的 `--user` 和网关凭据。
+普通终端省略连接参数时，使用本机桌面配置中启用的网关、平台、公司和用户。工作台命令按当前终端目录查找已登记的项目，找不到会报错。从其他目录执行时，传网关主机上的项目绝对路径 `--directory "/项目的绝对路径"` 或已登记的 `--project <项目 ID>`。显式指定连接参数或凭据来源时，按命令行连接参数访问。旧版 CLI 的帮助仍提示会自动登记时，请使用已登记的项目 ID，并显式提供目标网关的连接参数。
 
 ## 复制这段话做首次验收
 
@@ -34,7 +34,7 @@
 | 「启动成功 · 握手成功 · 需要认证」 | 按网关主机上的 Codex CLI 提示处理认证，再试发一条短消息。握手结果只覆盖适配器连接。 |
 | `waiting_for_approval` 或 `timed_out` | 在工作台处理审批，或用原会话 ID 和请求 ID 查询状态后继续等待。 |
 
-命令详见 [shiju-cli-workbench 技能](../../skills/shiju-cli-workbench/SKILL.md)。
+命令详见 [shiju-cli-workbench 技能](../../skills/create-task-plan-skills/shiju-cli-workbench/SKILL.md)。
 
 ## 2026-11-26 实测记录
 

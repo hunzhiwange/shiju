@@ -10,6 +10,8 @@ cli-api-automation = { path = "../cli-api-automation" }
 cli-api-session = { path = "../cli-api-session" }
 cli-api-workspace = { path = "../cli-api-workspace" }
 cli-api-core = { path = "../cli-api-core" }
+cli-gateway-transport = { path = "../cli-gateway-transport" }
+config-runtime-paths = { path = "../config-runtime-paths" }
 vw-api-transport = { path = "../api-transport" }
 anyhow = "1"
 clap = { version = "4.5", features = ["derive"] }

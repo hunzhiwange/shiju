@@ -4648,6 +4648,8 @@ dependencies = [
  "cli-api-session",
  "cli-api-system",
  "cli-api-workspace",
+ "cli-gateway-transport",
+ "config-runtime-paths",
  "serde",
  "serde_json",
  "tempfile",

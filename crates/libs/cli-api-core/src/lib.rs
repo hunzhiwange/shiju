@@ -13,34 +13,20 @@ pub mod output;
 #[derive(Args, Debug)]
 pub struct ApiOptions {
     /// Gateway 主机名或 IP。
-    #[arg(long, global = true, default_value = "127.0.0.1")]
-    host: String,
+    #[arg(long, global = true)]
+    host: Option<String>,
 
     /// Gateway 端口。
-    #[arg(
-        long,
-        global = true,
-        default_value_t = vw_config_types::gateway::DEFAULT_GATEWAY_PORT
-    )]
-    port: u16,
+    #[arg(long, global = true)]
+    port: Option<u16>,
 
     /// 请求的平台租户 ID。
-    #[arg(
-        long,
-        global = true,
-        default_value = "local",
-        value_parser = parse_required_scope_id
-    )]
-    platform: String,
+    #[arg(long, global = true, value_parser = parse_required_scope_id)]
+    platform: Option<String>,
 
     /// 请求的公司租户 ID。
-    #[arg(
-        long,
-        global = true,
-        default_value = "local",
-        value_parser = parse_required_scope_id
-    )]
-    company: String,
+    #[arg(long, global = true, value_parser = parse_required_scope_id)]
+    company: Option<String>,
 
     /// 从指定环境变量读取 Gateway skey。
     #[arg(long, global = true, conflicts_with = "skey_file")]
@@ -64,20 +50,29 @@ pub struct ApiOptions {
 }
 
 impl ApiOptions {
+    pub fn has_explicit_gateway_connection(&self) -> bool {
+        self.host.is_some()
+            || self.port.is_some()
+            || self.platform.is_some()
+            || self.company.is_some()
+            || self.skey_env.is_some()
+            || self.skey_file.is_some()
+    }
+
     pub fn host(&self) -> &str {
-        &self.host
+        self.host.as_deref().unwrap_or("127.0.0.1")
     }
 
     pub fn port(&self) -> u16 {
-        self.port
+        self.port.unwrap_or(vw_config_types::gateway::DEFAULT_GATEWAY_PORT)
     }
 
     pub fn platform(&self) -> &str {
-        &self.platform
+        self.platform.as_deref().unwrap_or("local")
     }
 
     pub fn company(&self) -> &str {
-        &self.company
+        self.company.as_deref().unwrap_or("local")
     }
 
     pub fn directory(&self) -> Option<&str> {

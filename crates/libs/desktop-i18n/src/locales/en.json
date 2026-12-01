@@ -7123,6 +7123,8 @@
   "恢复提醒": "Restore reminder",
   "移除提醒": "Dismiss reminder",
   "新建聊天": "New chat",
+  "置顶会话": "Pinned chats",
+  "最近会话": "Recent chats",
   "新快捷消息": "New quick message",
   "无未来触发，请修改规则或有效期。": "No future triggers. Change the rule or validity period.",
   "无法保存本机语音偏好，请重试。": "Cannot save local voice preferences. Try again.",

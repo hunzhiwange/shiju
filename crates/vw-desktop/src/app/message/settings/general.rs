@@ -236,21 +236,65 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             );
         }
         GeneralSettingsMessage::TrayTick => {
+            if !app.lifecycle.close_to_tray {
+                return Task::none();
+            }
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::desktop_lifecycle::refresh_tray_providers(app);
+            let events = if app.shutdown_requested {
+                Vec::new()
+            } else {
+                crate::app::desktop_lifecycle::poll_tray()
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            if !app.shutdown_requested {
+                crate::app::desktop_lifecycle::refresh_tray_chats(app);
+            }
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::desktop_lifecycle::refresh_tray_state(
                 app.general_settings.desktop_locale,
                 app.shutdown_requested,
                 cfg!(target_os = "macos") && app.main_window_id.is_none(),
             );
-            if app.shutdown_requested {
-                return Task::none();
+            return Task::batch(events.into_iter().map(|message| {
+                Task::done(Message::Settings(SettingsMessage::General(message)))
+            }));
+        }
+        GeneralSettingsMessage::TrayNewChat => {
+            return open_tray_shortcut(
+                app,
+                Message::View(crate::app::message::ViewMessage::ProjectFileNewSession),
+                true,
+            );
+        }
+        GeneralSettingsMessage::TraySearch => {
+            return open_tray_shortcut(
+                app,
+                Message::Search(crate::app::message::search::SearchMessage::Open),
+                false,
+            );
+        }
+        GeneralSettingsMessage::TrayOpenChat { directory, id } => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::app::desktop_lifecycle::tray_chat_sessions(app)
+                .any(|session| session.id == id && session.directory == directory)
+            {
+                return open_tray_shortcut(
+                    app,
+                    Message::Project(crate::app::message::ProjectMessage::OpenProjectSessionPressed(
+                        directory, id,
+                    )),
+                    true,
+                );
             }
-            return Task::batch(
-                crate::app::desktop_lifecycle::poll_tray().into_iter().map(|message| {
-                    Task::done(Message::Settings(SettingsMessage::General(message)))
-                }),
+            #[cfg(target_arch = "wasm32")]
+            let _ = (directory, id);
+        }
+        GeneralSettingsMessage::TrayCheckUpdate => {
+            return open_tray_shortcut(
+                app,
+                Message::View(crate::app::message::ViewMessage::OpenAppUpdateModal),
+                false,
             );
         }
         GeneralSettingsMessage::TrayOpenApp(id) => {
@@ -449,6 +493,17 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         }
     }
     Task::none()
+}
+
+fn open_tray_shortcut(app: &mut App, message: Message, opens_chat: bool) -> Task<Message> {
+    if !app.lifecycle.close_to_tray || app.shutdown_requested {
+        return Task::none();
+    }
+    if opens_chat {
+        app.navigation_panels.show_system_settings = false;
+    }
+    app.search.show_search_overlay = false;
+    app.reopen_main_window().chain(Task::done(message))
 }
 
 #[cfg(test)]

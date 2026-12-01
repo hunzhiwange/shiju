@@ -34,6 +34,13 @@ pub enum GeneralSettingsMessage {
         result: Result<(), String>,
     },
     TrayShow,
+    TrayNewChat,
+    TraySearch,
+    TrayOpenChat {
+        directory: String,
+        id: String,
+    },
+    TrayCheckUpdate,
     TrayOpenApp(vw_api_app_identity::AppId),
     TrayQuit,
 }

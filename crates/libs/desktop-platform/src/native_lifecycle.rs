@@ -2,13 +2,26 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-pub enum TrayEvent { Show, Quit, OpenApp(AppId), ProviderSwitch(String) }
 use auto_launch::{AutoLaunch, AutoLaunchBuilder};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, Submenu};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-
 use vw_api_app_identity::AppId;
+
+pub enum TrayEvent {
+    Show,
+    Quit,
+    NewChat,
+    Search,
+    OpenChat {
+        directory: String,
+        id: String,
+    },
+    CheckUpdate,
+    OpenApp(AppId),
+    ProviderSwitch(String),
+}
 
 const APP_PAGES: &[(AppId, &str, &str)] = &[
     (AppId::Claude, "shiju.tray.app.claude", "Claude"),
@@ -29,6 +42,9 @@ const APP_PAGES: &[(AppId, &str, &str)] = &[
 
 const SHOW_ID: &str = "shiju.tray.show";
 const QUIT_ID: &str = "shiju.tray.quit";
+const NEW_CHAT_ID: &str = "shiju.tray.chat.new";
+const SEARCH_ID: &str = "shiju.tray.search";
+const CHECK_UPDATE_ID: &str = "shiju.tray.check-update";
 thread_local! {
     static TRAY: RefCell<Option<LocalizedTray>> = const { RefCell::new(None) };
 }
@@ -40,10 +56,53 @@ struct LocalizedTray {
     provider_rows: Vec<(String, String, MenuItem)>,
     provider_signature: String,
     show: MenuItem,
+    new_chat: MenuItem,
+    search: MenuItem,
+    pinned: ChatMenu,
+    recent: ChatMenu,
+    last_chat_refresh: Option<Instant>,
+    check_update: MenuItem,
     quit: MenuItem,
     status: MenuItem,
     shutting_down: bool,
     background: bool,
+}
+
+#[derive(PartialEq, Eq)]
+pub struct TrayChat {
+    pub directory: String,
+    pub id: String,
+    pub label: String,
+}
+
+struct ChatMenu {
+    menu: Submenu,
+    rows: Vec<(TrayChat, MenuItem)>,
+}
+
+impl ChatMenu {
+    fn new(label: &str) -> Self {
+        Self {
+            menu: Submenu::new(label, false),
+            rows: Vec::new(),
+        }
+    }
+
+    fn refresh(&mut self, chats: Vec<TrayChat>) {
+        if self.rows.iter().map(|(chat, _)| chat).eq(&chats) {
+            return;
+        }
+        for (_, item) in self.rows.drain(..) {
+            let _ = self.menu.remove(&item);
+        }
+        for chat in chats {
+            let label = chat.label.replace('&', "&&");
+            let item = MenuItem::new(label, true, None);
+            if self.menu.append(&item).is_ok() {
+                self.rows.push((chat, item));
+            }
+        }
+    }
 }
 
 /// Update existing native items without creating a tray when the preference is disabled.
@@ -52,6 +111,11 @@ pub fn refresh_tray_locale(locale: config_ui::DesktopLocale) {
         if let Some(tray) = slot.borrow().as_ref() {
             let i18n = desktop_i18n::I18n::new(locale);
             tray.show.set_text(i18n.__("显示主窗口"));
+            tray.new_chat.set_text(i18n.__("新建聊天"));
+            tray.search.set_text(i18n.__("搜索"));
+            tray.pinned.menu.set_text(i18n.__("置顶会话"));
+            tray.recent.menu.set_text(i18n.__("最近会话"));
+            tray.check_update.set_text(i18n.__("检查更新"));
             tray.apps.set_text(i18n.__("应用列表"));
             tray.providers.set_text(i18n.__("切换当前应用供应商"));
             tray.quit.set_text(i18n.__("退出识矩"));
@@ -73,8 +137,34 @@ pub fn refresh_tray_state(
             tray.status.set_text(tray_status_label(locale, shutting_down, background));
             tray.apps.set_enabled(!shutting_down);
             tray.show.set_enabled(!shutting_down);
+            tray.new_chat.set_enabled(!shutting_down);
+            tray.search.set_enabled(!shutting_down);
+            tray.pinned.menu.set_enabled(!shutting_down && !tray.pinned.rows.is_empty());
+            tray.recent.menu.set_enabled(!shutting_down && !tray.recent.rows.is_empty());
+            tray.check_update.set_enabled(!shutting_down);
             tray.quit.set_enabled(!shutting_down);
         }
+    });
+}
+
+pub fn refresh_tray_chats(snapshot: impl FnOnce() -> (Vec<TrayChat>, Vec<TrayChat>)) {
+    TRAY.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some(tray) = slot.as_mut() else {
+            return;
+        };
+        // Menu polling is more frequent than the session snapshot needs to be rebuilt.
+        if tray.shutting_down
+            || tray
+                .last_chat_refresh
+                .is_some_and(|last| last.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        let (pinned, recent) = snapshot();
+        tray.pinned.refresh(pinned);
+        tray.recent.refresh(recent);
+        tray.last_chat_refresh = Some(Instant::now());
     });
 }
 
@@ -274,14 +364,30 @@ pub fn ensure_tray(locale: config_ui::DesktopLocale) -> Result<(), String> {
             apps.append(&MenuItem::with_id(*event_id, *label, true, None))
                 .map_err(|err| err.to_string())?;
         }
-        menu.append(&apps).map_err(|err| err.to_string())?;
         let providers = Submenu::new(i18n.__("切换当前应用供应商"), false);
-        menu.append(&providers).map_err(|err| err.to_string())?;
         let show = MenuItem::with_id(SHOW_ID, i18n.__("显示主窗口"), true, None);
+        let new_chat = MenuItem::with_id(NEW_CHAT_ID, i18n.__("新建聊天"), true, None);
+        let search = MenuItem::with_id(SEARCH_ID, i18n.__("搜索"), true, None);
+        let pinned = ChatMenu::new(i18n.__("置顶会话"));
+        let recent = ChatMenu::new(i18n.__("最近会话"));
+        let check_update = MenuItem::with_id(CHECK_UPDATE_ID, i18n.__("检查更新"), true, None);
         let quit = MenuItem::with_id(QUIT_ID, i18n.__("退出识矩"), true, None);
-        menu.append(&status).map_err(|err| err.to_string())?;
-        menu.append(&show).map_err(|err| err.to_string())?;
-        menu.append(&quit).map_err(|err| err.to_string())?;
+        menu.append_items(&[
+            &show,
+            &PredefinedMenuItem::separator(),
+            &new_chat,
+            &search,
+            &pinned.menu,
+            &recent.menu,
+            &PredefinedMenuItem::separator(),
+            &apps,
+            &providers,
+            &PredefinedMenuItem::separator(),
+            &status,
+            &check_update,
+            &quit,
+        ])
+        .map_err(|err| err.to_string())?;
         let image = image::load_from_memory(include_bytes!(
             "../../../../assets/logo/icons.iconset/icon_32x32.png"
         ))
@@ -305,6 +411,12 @@ pub fn ensure_tray(locale: config_ui::DesktopLocale) -> Result<(), String> {
             provider_rows: Vec::new(),
             provider_signature: String::new(),
             show,
+            new_chat,
+            search,
+            pinned,
+            recent,
+            last_chat_refresh: None,
+            check_update,
             quit,
             status,
             shutting_down: false,
@@ -328,12 +440,29 @@ pub fn poll_tray() -> Vec<TrayEvent> {
         .filter_map(|event| match event.id.as_ref() {
             SHOW_ID => Some(TrayEvent::Show),
             QUIT_ID => Some(TrayEvent::Quit),
+            NEW_CHAT_ID => Some(TrayEvent::NewChat),
+            SEARCH_ID => Some(TrayEvent::Search),
+            CHECK_UPDATE_ID => Some(TrayEvent::CheckUpdate),
             id if APP_PAGES.iter().any(|(_, event_id, _)| *event_id == id) => {
                 APP_PAGES.iter().find(|(_, event_id, _)| *event_id == id)
                     .map(|(app, _, _)| TrayEvent::OpenApp(*app))
             }
             id => TRAY.with(|slot| {
-                slot.borrow().as_ref()?.provider_rows.iter()
+                let slot = slot.borrow();
+                let tray = slot.as_ref()?;
+                if let Some((chat, _)) = tray
+                    .pinned
+                    .rows
+                    .iter()
+                    .chain(&tray.recent.rows)
+                    .find(|(_, item)| item.id() == &event.id)
+                {
+                    return Some(TrayEvent::OpenChat {
+                        directory: chat.directory.clone(),
+                        id: chat.id.clone(),
+                    });
+                }
+                tray.provider_rows.iter()
                     .find(|(event_id, _, _)| event_id == id)
                     .map(|(_, provider, _)| TrayEvent::ProviderSwitch(provider.clone()))
             }),

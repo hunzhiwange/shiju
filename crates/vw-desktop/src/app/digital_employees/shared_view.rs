@@ -7,7 +7,7 @@ use desktop_ui_controls::system_settings_common::{
     settings_modal_overlay_with_escape, settings_select, settings_text_input,
 };
 use iced::widget::tooltip::Position;
-use iced::widget::{Column, Row, Space, column, container, image, row, tooltip};
+use iced::widget::{Column, Row, Space, column, container, row, tooltip};
 use iced::{Alignment, Length};
 
 use crate::app::{Message, message::AccountMessage};
@@ -16,8 +16,8 @@ use super::{departments, portraits};
 use super::shared::{Kind, ListEvent, Runtime, Shared, message};
 use super::shared_api::{Access, Directory, Operation, SharedEmployee};
 use super::view::{
-    Item, Tone, action, divider, format_time, icon, label, page_notice, panel_style, segment,
-    segmented, status_label, strong, table_header_style, tint_style,
+    Item, Tone, action, divider, format_time, label, page_header, page_notice, panel_style,
+    portrait_frame, segment, segmented, status_label, strong, table_header_style,
 };
 
 pub(super) fn view<'a>(i18n: desktop_i18n::I18n,
@@ -26,7 +26,7 @@ pub(super) fn view<'a>(i18n: desktop_i18n::I18n,
     signed_in: bool,
     width: f32,
 ) -> Item<'a> {
-    let mut heading = row![strong(i18n.__("共享员工"), 24, Tone::Ink), Space::new().width(Length::Fill)]
+    let mut heading = row![strong(i18n.__("共享员工"), 27, Tone::Ink).width(Length::Fill)]
         .spacing(10)
         .align_y(Alignment::Center);
     if signed_in {
@@ -37,7 +37,7 @@ pub(super) fn view<'a>(i18n: desktop_i18n::I18n,
             false,
         ));
     }
-    let mut page = column![heading].spacing(20).width(Length::Fill);
+    let mut page = column![page_header(heading, Tone::Blue)].spacing(20).width(Length::Fill);
     if !signed_in {
         return page
             .push(page_notice(
@@ -245,17 +245,12 @@ fn cards<'a>(i18n: desktop_i18n::I18n, employees: &[&'a SharedEmployee], directo
 
 fn employee_card<'a>(i18n: desktop_i18n::I18n, employee: &'a SharedEmployee, directory: &Directory) -> Item<'a> {
     let role = employee.role();
-    let portrait: Item<'_> = match portraits::shared_avatar(
-        &employee.name,
-        employee.manager(),
-        role.unwrap_or_default(),
-    ) {
-        Some(handle) => image(handle).width(44).height(44).into(),
-        None => container(icon(Icon::Person, 20, Tone::Accent))
-            .center(44)
-            .style(|theme| tint_style(theme, Tone::Accent, 22.0))
-            .into(),
-    };
+    let (_, tone) = runtime_badge(i18n, employee);
+    let portrait = portrait_frame(
+        portraits::shared_avatar(&employee.name, employee.manager(), role.unwrap_or_default()),
+        44.0,
+        tone,
+    );
     let identity = row![
         portrait,
         column![

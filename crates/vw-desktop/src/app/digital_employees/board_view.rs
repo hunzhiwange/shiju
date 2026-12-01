@@ -1,11 +1,16 @@
+use std::f32::consts::TAU;
+use std::time::Duration;
+
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::{
-    rounded_action_btn_style, settings_error_banner,
-};
+use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::settings_error_banner;
+use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, Row, Space, button, canvas, column, container, image, progress_bar, row, stack,
+    Column, Row, Space, button, canvas, column, container, image, progress_bar, row, scrollable,
+    stack,
 };
-use iced::{Alignment, Color, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
+use iced::time::Instant;
+use iced::{Alignment, Length, Point, Rectangle, Renderer, Size, Theme, mouse, window};
 
 use crate::app::Message;
 use crate::app::message::view::ViewMessage;
@@ -15,11 +20,10 @@ use super::board::{Board, BoardEvent as Event, PAGE_SIZE, Queue, message};
 use super::board_api::{Handoff, Profile, Snapshot, Step, WorkItem};
 use super::portraits;
 use super::view::{
-    Item, Palette, Tone, action, card, divider, format_time, label, link, panel_style, segment,
-    segmented, status_label as status, strong, task_ref, tint_style, web,
+    Item, Palette, Tone, action, card, divider, feature_style, format_time, icon, label, link,
+    page_header, panel_style, portrait_frame, segment, segmented, selection_style,
+    status_label as status, strong, task_ref, tint_style, web,
 };
-
-const ORANGE: Color = Color::from_rgb(0.906, 0.475, 0.318);
 
 pub(super) fn view(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_fullscreen: bool) -> Item<'_> {
     let mut page = Column::new().spacing(20);
@@ -57,7 +61,7 @@ pub(super) fn view(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_full
 }
 
 pub(super) fn header(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_fullscreen: bool) -> Item<'_> {
-    let heading = strong(i18n.__("任务看板"), 24, Tone::Ink).width(Length::Fill);
+    let heading = strong(i18n.__("任务看板"), 27, Tone::Ink).width(Length::Fill);
     let controls = row![
         action(
             i18n.__("刷新"),
@@ -79,18 +83,19 @@ pub(super) fn header(i18n: desktop_i18n::I18n, board: &Board, width: f32, can_fu
         ),
         action(
             if board.fullscreen { i18n.__("退出全屏") } else { i18n.__("全屏展示 ↗") },
-            None,
+            Some(Icon::ArrowsFullscreen),
             can_fullscreen.then(|| message(Event::ToggleFullscreen)),
             false
         ),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    if width < 880.0 {
+    let header: Item<'_> = if width < 880.0 {
         column![heading, controls.wrap()].spacing(12).into()
     } else {
         row![heading, controls].spacing(16).align_y(Alignment::Center).into()
-    }
+    };
+    page_header(header, Tone::Blue)
 }
 
 fn employees(data: &Snapshot) -> &[Employee] {
@@ -197,8 +202,12 @@ fn work_state<'a>(i18n: desktop_i18n::I18n, person: &'a Employee, tasks: &'a [Wo
     {
         (i18n.__("团队执行中"), i18n.__("任务由团队推进"), Tone::Accent, false)
     } else {
-        let name = if person.runtime.status == "on_duty" { i18n.__("在岗") } else { i18n.__("状态未确认") };
-        (name, nonempty(person.availability.as_deref(), i18n.__("等待工作安排")), Tone::Green, false)
+        let (name, tone) = if person.runtime.status == "on_duty" {
+            (i18n.__("在岗"), Tone::Green)
+        } else {
+            (i18n.__("状态未确认"), Tone::Muted)
+        };
+        (name, nonempty(person.availability.as_deref(), i18n.__("等待工作安排")), tone, false)
     };
     WorkState { name, action, tone, working }
 }
@@ -209,11 +218,11 @@ fn office<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot, wi
         .find(|employee| Some(employee.employee_id.as_str()) == board.employee.as_deref());
     let wide = width >= 1000.0;
     let inspector_width = if width >= 1250.0 { 330.0 } else { 260.0 };
-    let office_width = if wide { width - inspector_width - 52.0 } else { width - 32.0 };
+    let office_width = width - 32.0 - if wide { inspector_width + 18.0 } else { 0.0 };
     let focus =
         board.focus.as_ref().and_then(|id| data.tasks.iter().find(|task| &task.task_id == id));
     let title = column![
-        strong(i18n.__("数字员工办公室"), 16, Tone::Ink),
+        strong(i18n.__("数字员工办公室"), 21, Tone::Ink),
         label(
             focus.map_or_else(
                 || i18n.__("点击一位员工，看看 TA 正在忙什么").to_owned(),
@@ -232,8 +241,12 @@ fn office<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot, wi
         status(i18n.__("需要协助"), Tone::Red),
     ]
     .spacing(12);
-    let mut panel =
-        column![section_header(title, legend.wrap().into(), office_width < 620.0)].spacing(14);
+    let mut panel = column![section_header(title, legend.wrap().into(), width < 760.0)]
+        .spacing(12)
+        .width(Length::Fill);
+    if !employees(data).is_empty() {
+        panel = panel.push(roster_dock(i18n, board, data));
+    }
     if let Some(task) = focus {
         let detail = board
             .details
@@ -310,25 +323,55 @@ fn office<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot, wi
     } else {
         column![manager, worker].spacing(12).into()
     };
-    let office = card(
-        panel
-            .push(zones)
-            .push(label(
-                i18n.format("展示授权名单中的 %s 位员工", &[format!("{}", employees(data).len()).into()]).expect("valid workbench template"),
-                12,
-                Tone::Muted,
-            ))
-            .padding(16),
-    );
-    let inspect = card(match selected {
+    let office: Item<'_> = container(zones)
+        .padding(16)
+        .width(Length::Fill)
+        .style(|theme| feature_style(theme, Tone::Blue))
+        .into();
+    let inspect = container(match selected {
         Some(person) => inspector(i18n, board, data, person),
         None => container(label(i18n.__("当前没有可展示的员工"), 13, Tone::Muted)).padding(18).into(),
-    });
-    if wide {
-        row![office, container(inspect).width(inspector_width)].spacing(20).into()
+    })
+    .width(if wide { Length::Fixed(inspector_width) } else { Length::Fill })
+    .style(|theme| feature_style(theme, Tone::Accent));
+    let workstation: Item<'_> = if wide {
+        row![office, inspect].spacing(18).into()
     } else {
-        column![office, inspect].spacing(14).into()
-    }
+        column![inspect, office].spacing(14).into()
+    };
+    panel.push(workstation).into()
+}
+
+fn roster_dock(i18n: desktop_i18n::I18n, board: &Board, data: &Snapshot) -> Item<'static> {
+    let people = Row::with_children(employees(data).iter().map(|person| {
+        let manager = person.agent_kind == "manager";
+        let selected = board.employee.as_deref() == Some(person.employee_id.as_str());
+        let tone = work_state(i18n, person, &data.tasks).tone;
+        let name_tone = if selected { Tone::Accent } else { Tone::Ink };
+        let name = container(SingleLineLabel::new(person.name.clone(), 12.0).centered())
+            .width(Length::Fill)
+            .style(move |theme| container::Style::default().color(name_tone.color(theme)));
+        button(
+            column![portrait_frame(portraits::avatar(&person.name, manager), 38.0, tone), name]
+                .spacing(4)
+                .align_x(Alignment::Center),
+        )
+        .width(90)
+        .padding([6, 7])
+        .on_press(message(Event::Select(person.employee_id.clone())))
+        .style(move |theme, status| selection_style(theme, status, Tone::Accent, selected))
+        .into()
+    }))
+    .spacing(5);
+    container(
+        scrollable(container(people).padding(iced::Padding::ZERO.bottom(7)))
+            .width(Length::Fill)
+            .direction(Direction::Horizontal(Scrollbar::new().width(4).scroller_width(4))),
+    )
+    .padding(7)
+    .width(Length::Fill)
+    .style(|theme| feature_style(theme, Tone::Accent))
+    .into()
 }
 
 fn zone<'a>(i18n: desktop_i18n::I18n,
@@ -401,23 +444,20 @@ fn desk<'a>(i18n: desktop_i18n::I18n,
     let picture = image(portraits::office_avatar(&person.name, manager))
         .width(height * 0.75)
         .height(height * 0.75);
-    let scene = stack![
+    let scene = container(stack![
         container(container(picture).padding(iced::Padding::ZERO.top(6)))
             .center_x(Length::Fill)
             .height(height),
-        canvas(Furniture { tone: state.tone, bright: board.pulse && state.working })
-            .width(Length::Fill)
-            .height(height),
-    ];
-    let speech = label(
-        if state.working && board.pulse {
-            format!("{} …", state.action)
-        } else {
-            state.action.to_owned()
-        },
-        12,
-        Tone::Muted,
-    );
+        canvas(Furniture {
+            tone: state.tone,
+            working: state.working,
+            animate: selected && state.working && !board.still,
+        })
+        .width(Length::Fill)
+        .height(height),
+    ])
+    .width(Length::Fill)
+    .style(move |theme| tint_style(theme, state.tone, 9.0));
     let title = data
         .tasks
         .iter()
@@ -430,7 +470,7 @@ fn desk<'a>(i18n: desktop_i18n::I18n,
         status(state.name, state.tone),
         scene,
         strong(title, 12, Tone::Ink),
-        speech
+        label(state.action, 12, Tone::Muted),
     ]
     .spacing(6)
     .width(Length::Fill);
@@ -439,21 +479,8 @@ fn desk<'a>(i18n: desktop_i18n::I18n,
         .width(Length::Fill)
         .on_press(message(Event::Select(person.employee_id.clone())))
         .style(move |theme, status| {
-            let colors = Palette::new(theme);
-            let mut style = rounded_action_btn_style(theme, status);
-            style.background = Some(
-                if selected || participant {
-                    colors.accent.scale_alpha(if selected { 0.16 } else { 0.09 })
-                } else if status == button::Status::Active {
-                    colors.surface
-                } else {
-                    colors.header
-                }
-                .into(),
-            );
-            style.text_color = colors.ink;
-            style.border = iced::border::rounded(8);
-            style
+            let tone = if participant && !selected { Tone::Blue } else { Tone::Accent };
+            selection_style(theme, status, tone, selected || participant)
         })
         .into()
 }
@@ -463,16 +490,16 @@ fn inspector<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot,
     let manager = person.agent_kind == "manager";
     let profile = data.profiles.get(&person.employee_id);
     let role = role_title(i18n, profile, manager);
-    let portrait =
-        portraits::avatar(&person.name, manager).map(|handle| image(handle).width(44).height(44));
+    let portrait = portrait_frame(portraits::avatar(&person.name, manager), 58.0, state.tone);
     let header = row![
         portrait,
         column![
-            strong(person.name.as_str(), 17, Tone::Ink),
+            strong(person.name.as_str(), 20, Tone::Ink),
             label(role, 12, Tone::Muted),
             status(state.name, state.tone),
         ]
-        .spacing(4),
+        .spacing(5)
+        .width(Length::Fill),
     ]
     .align_y(Alignment::Center)
     .spacing(10);
@@ -487,7 +514,7 @@ fn inspector<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot,
     {
         info = info.push(label(i18n.__("所属主管"), 11, Tone::Muted)).push(strong(manager, 13, Tone::Ink));
     }
-    let mut body = column![info].spacing(11);
+    let mut body = column![divider(), info].spacing(11);
     if let Some(profile) = profile {
         let tags = profile
             .tags
@@ -596,7 +623,7 @@ fn inspector<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot,
         Some(Message::View(ViewMessage::OpenUrlExternal(employee_config_url(&person.employee_id)))),
         false,
     ));
-    column![header, body].spacing(16).padding(16).width(Length::Fill).into()
+    column![header, body].spacing(16).padding(18).width(Length::Fill).into()
 }
 
 fn tasks_panel<'a>(i18n: desktop_i18n::I18n, board: &'a Board, data: &'a Snapshot, width: f32) -> Item<'a> {
@@ -916,9 +943,10 @@ fn progress(i18n: desktop_i18n::I18n, task: &WorkItem) -> Item<'_> {
     .spacing(5);
     if let Some(value) = value {
         content = content.push(progress_bar(0.0..=100.0, value).girth(3).style(|theme| {
+            let palette = Palette::new(theme);
             let mut style = progress_bar::primary(theme);
-            style.background = Palette::new(theme).border.into();
-            style.bar = ORANGE.into();
+            style.background = palette.border.into();
+            style.bar = palette.accent.into();
             style
         }));
     }
@@ -960,15 +988,43 @@ fn grid<'a>(cells: Vec<Item<'a>>, columns: usize, gap: u32) -> Item<'a> {
 
 struct Furniture {
     tone: Tone,
-    bright: bool,
+    working: bool,
+    animate: bool,
+}
+
+#[derive(Default)]
+struct DeskMotion {
+    started: Option<Instant>,
+    phase: f32,
 }
 
 impl canvas::Program<Message> for Furniture {
-    type State = ();
+    type State = DeskMotion;
+
+    fn update(
+        &self,
+        motion: &mut DeskMotion,
+        event: &iced::Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        if !self.animate {
+            *motion = DeskMotion::default();
+            return None;
+        }
+        let iced::Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return None;
+        };
+        let started = *motion.started.get_or_insert(*now);
+        let elapsed = now.saturating_duration_since(started).as_secs_f32();
+        motion.phase = (elapsed / 3.2).min(1.0);
+        (motion.phase < 1.0)
+            .then(|| canvas::Action::request_redraw_at(*now + Duration::from_millis(40)))
+    }
 
     fn draw(
         &self,
-        _: &(),
+        motion: &DeskMotion,
         renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
@@ -985,7 +1041,25 @@ impl canvas::Program<Message> for Furniture {
             bounds.height - 180.0 * scale,
         ));
         frame.scale(scale);
-        frame.fill(&canvas::Path::circle(Point::new(110.0, 164.0), 1.0), colors.muted);
+        let signal = self.tone.color(theme);
+        let trace = canvas::Path::new(|path| {
+            path.move_to(Point::new(16.0, 55.0));
+            path.line_to(Point::new(34.0, 55.0));
+            path.line_to(Point::new(51.0, 72.0));
+            path.line_to(Point::new(51.0, 98.0));
+            path.move_to(Point::new(204.0, 78.0));
+            path.line_to(Point::new(186.0, 78.0));
+            path.line_to(Point::new(169.0, 95.0));
+        });
+        frame.stroke(&trace, canvas::Stroke::default().with_color(signal.scale_alpha(0.24)));
+        for node in [Point::new(16.0, 55.0), Point::new(204.0, 78.0)] {
+            frame.fill(&canvas::Path::circle(node, 2.0), signal.scale_alpha(0.55));
+        }
+        frame.fill_rectangle(
+            Point::new(21.0, 170.0),
+            Size::new(178.0, 1.0),
+            signal.scale_alpha(0.25),
+        );
         frame.fill_rectangle(
             Point::new(40.0, 146.0),
             Size::new(4.0, 22.0),
@@ -1004,7 +1078,7 @@ impl canvas::Program<Message> for Furniture {
             path.line_to(Point::new(131.0, 169.0));
         });
         frame.stroke(&chair, canvas::Stroke::default().with_width(4.0).with_color(colors.muted));
-        frame.fill_rectangle(Point::new(25.0, 141.0), Size::new(170.0, 6.0), colors.surface);
+        frame.fill_rectangle(Point::new(25.0, 141.0), Size::new(170.0, 6.0), colors.header);
         let top = canvas::Path::new(|path| {
             path.move_to(Point::new(25.0, 141.0));
             path.line_to(Point::new(43.0, 126.0));
@@ -1017,9 +1091,21 @@ impl canvas::Program<Message> for Furniture {
         frame.fill_rectangle(
             Point::new(27.0, 143.0),
             Size::new(166.0, 2.0),
-            self.tone.color(theme).scale_alpha(if self.bright { 0.95 } else { 0.54 }),
+            signal.scale_alpha(if self.working { 0.7 } else { 0.36 }),
         );
-        frame.fill_rectangle(Point::new(58.0, 124.0), Size::new(12.0, 14.0), ORANGE);
+        if self.animate {
+            let strength = 0.5 - 0.5 * (motion.phase * TAU).cos();
+            frame.fill_rectangle(
+                Point::new(28.0 + 138.0 * motion.phase, 142.5),
+                Size::new(26.0, 3.0),
+                signal.scale_alpha(strength),
+            );
+        }
+        frame.fill_rectangle(
+            Point::new(58.0, 124.0),
+            Size::new(12.0, 14.0),
+            signal.scale_alpha(0.64),
+        );
         let laptop = canvas::Path::new(|path| {
             path.move_to(Point::new(89.0, 111.0));
             path.line_to(Point::new(145.0, 111.0));
@@ -1027,14 +1113,18 @@ impl canvas::Program<Message> for Furniture {
             path.line_to(Point::new(93.0, 138.0));
             path.close();
         });
-        frame.fill(&laptop, Color::from_rgb8(212, 218, 228));
-        frame.stroke(&laptop, canvas::Stroke::default().with_color(colors.muted));
-        frame.fill_rectangle(Point::new(86.0, 138.0), Size::new(62.0, 3.0), colors.muted);
-        frame.fill_rectangle(Point::new(98.0, 120.0), Size::new(30.0, 2.0), colors.muted);
+        frame.fill(&laptop, colors.header);
+        frame.stroke(&laptop, canvas::Stroke::default().with_color(colors.border));
+        frame.fill_rectangle(Point::new(86.0, 138.0), Size::new(62.0, 3.0), colors.border);
+        frame.fill_rectangle(
+            Point::new(98.0, 120.0),
+            Size::new(30.0, 2.0),
+            signal.scale_alpha(0.65),
+        );
         frame.fill_rectangle(
             Point::new(98.0, 126.0),
-            Size::new(if self.bright { 25.0 } else { 18.0 }, 2.0),
-            colors.muted,
+            Size::new(18.0, 2.0),
+            signal.scale_alpha(0.38),
         );
         vec![frame.into_geometry()]
     }

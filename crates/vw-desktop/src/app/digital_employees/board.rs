@@ -34,7 +34,6 @@ pub(super) struct Board {
     pub tour: bool,
     pub fullscreen: bool,
     pub still: bool,
-    pub pulse: bool,
     generation: u64,
 }
 
@@ -58,7 +57,6 @@ pub(crate) enum BoardEvent {
     DetailLoaded(u64, String, Result<Arc<TaskRecord>, desktop_i18n::workflow::Feedback>),
     ToggleTour,
     ToggleMotion,
-    MotionTick,
     TourTick,
     ToggleFullscreen,
 }
@@ -76,28 +74,11 @@ pub(crate) fn subscription(app: &App) -> Subscription<Message> {
     if app.navigation_tabs.screen != Screen::DigitalEmployees
         || app.digital_employees.page != Page::Board
         || board.task_view
+        || !board.tour
     {
         return Subscription::none();
     }
-    Subscription::batch([
-        if board.tour {
-            iced::time::every(std::time::Duration::from_secs(8))
-                .map(|_| message(BoardEvent::TourTick))
-        } else {
-            Subscription::none()
-        },
-        if !board.still
-            && board
-                .snapshot
-                .as_ref()
-                .is_some_and(|data| data.tasks.iter().any(|task| task.running() && !task.paused()))
-        {
-            iced::time::every(std::time::Duration::from_millis(650))
-                .map(|_| message(BoardEvent::MotionTick))
-        } else {
-            Subscription::none()
-        },
-    ])
+    iced::time::every(std::time::Duration::from_secs(8)).map(|_| message(BoardEvent::TourTick))
 }
 
 pub(super) fn message(event: BoardEvent) -> Message {
@@ -208,15 +189,7 @@ pub(super) fn update(app: &mut App, event: BoardEvent) -> Task<Message> {
             }
         }
         BoardEvent::ToggleTour => board.tour = !board.tour,
-        BoardEvent::ToggleMotion => {
-            board.still = !board.still;
-            board.pulse = false;
-        }
-        BoardEvent::MotionTick => {
-            if !board.still {
-                board.pulse = !board.pulse;
-            }
-        }
+        BoardEvent::ToggleMotion => board.still = !board.still,
         BoardEvent::TourTick => {
             if board.tour
                 && !board.task_view

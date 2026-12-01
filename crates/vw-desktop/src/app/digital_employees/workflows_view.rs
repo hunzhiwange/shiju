@@ -9,7 +9,8 @@ use iced::{Alignment, Length};
 
 use super::departments;
 use super::view::{
-    Item, Tone, action, card, divider, label, page_notice, segment, segmented, status_label, strong,
+    Item, Tone, action, card, divider, label, page_header, page_notice, segment, segmented,
+    status_label, strong,
 };
 use super::workflows::{Department, List, ListEvent, PAGE_SIZE, Sort, Status, Workflow, message};
 
@@ -29,17 +30,20 @@ pub(super) fn view<'a>(i18n: desktop_i18n::I18n,
         scoped.iter().filter_map(|item| item.active_task_count).reduce(u64::saturating_add)
     };
     let page = column![
-        row![
-            strong(i18n.__("工作流程"), 24, Tone::Ink).width(Length::Fill),
-            action(
-                if state.loading { i18n.__("刷新中…") } else { i18n.__("刷新") },
-                Some(Icon::ArrowRepeat),
-                (!state.loading).then(|| message(ListEvent::Refresh)),
-                false,
-            ),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
+        page_header(
+            row![
+                strong(i18n.__("工作流程"), 27, Tone::Ink).width(Length::Fill),
+                action(
+                    if state.loading { i18n.__("刷新中…") } else { i18n.__("刷新") },
+                    Some(Icon::ArrowRepeat),
+                    (!state.loading).then(|| message(ListEvent::Refresh)),
+                    false,
+                ),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+            Tone::Blue,
+        ),
         filters(i18n, state, items, directory, [scoped.len(), published, drafts, offline], active, width),
     ]
     .spacing(20)

@@ -4,29 +4,32 @@ use desktop_ui_controls::system_settings_common::{
     settings_modal_overlay_with_escape, settings_select, settings_text_input,
 };
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Column, Row, Space, column, container, image, row, scrollable};
+use iced::widget::{Column, Row, Space, column, container, row, scrollable};
 use iced::{Alignment, Length};
 
 use super::assistants::{Assistant, List, ListEvent, PAGE_SIZE, RunFilter, Snapshot, message};
 use super::portraits;
 use super::view::{
-    Item, Tone, action, card, divider, icon, label, page_notice, segment, segmented, status_label,
-    strong, tint_style,
+    Item, Tone, action, card, divider, label, page_header, page_notice, portrait_frame, segment,
+    segmented, status_label, strong,
 };
 
 pub(super) fn view<'a>(i18n: desktop_i18n::I18n, state: &'a List, width: f32, actor: Option<&'a str>) -> Item<'a> {
     let mut page = column![
-        row![
-            strong(i18n.__("私有员工"), 24, Tone::Ink).width(Length::Fill),
-            action(
-                if state.loading { i18n.__("刷新中…") } else { i18n.__("刷新") },
-                Some(Icon::ArrowRepeat),
-                (!state.loading).then(|| message(ListEvent::Refresh)),
-                false,
-            ),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
+        page_header(
+            row![
+                strong(i18n.__("私有员工"), 27, Tone::Ink).width(Length::Fill),
+                action(
+                    if state.loading { i18n.__("刷新中…") } else { i18n.__("刷新") },
+                    Some(Icon::ArrowRepeat),
+                    (!state.loading).then(|| message(ListEvent::Refresh)),
+                    false,
+                ),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+            Tone::Accent,
+        ),
     ]
     .spacing(20)
     .width(Length::Fill);
@@ -278,13 +281,7 @@ fn employee_card<'a>(i18n: desktop_i18n::I18n,
     .align_y(Alignment::Center)
     .spacing(10)
     .wrap();
-    let picture: Item<'_> = match portraits::avatar(&person.name, false) {
-        Some(handle) => image(handle).width(44).height(44).into(),
-        None => container(icon(Icon::Person, 20, Tone::Accent))
-            .center(44)
-            .style(|theme| tint_style(theme, Tone::Accent, 22.0))
-            .into(),
-    };
+    let picture = portrait_frame(portraits::avatar(&person.name, false), 44.0, runtime_tone);
     let identity = row![
         picture,
         column![

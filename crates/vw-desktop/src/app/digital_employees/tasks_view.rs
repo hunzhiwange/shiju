@@ -27,15 +27,15 @@ use super::tasks::{
     ScheduleAction, Sort, TaskConfirmation, Trigger, message, row_schedule_action,
 };
 use super::view::{
-    Item, Palette, Tone, action, card, divider, format_time, icon, label, page_notice, segment,
-    segmented, status_label, strong, table_header_style, task_ref, tint_style,
+    Item, Palette, Tone, action, card, divider, format_time, icon, label, page_header, page_notice,
+    segment, segmented, status_label, strong, table_header_style, task_ref, tint_style,
 };
 use crate::app::Message;
 
 const FAILED: &[&str] = &["FAILED", "REJECTED"];
 
 pub(super) fn view(i18n: desktop_i18n::I18n, center: &Center, width: f32) -> Item<'_> {
-    let title = strong(i18n.__("任务中心"), 24, Tone::Ink).width(Length::Fill);
+    let title = strong(i18n.__("任务中心"), 27, Tone::Ink).width(Length::Fill);
     let actions = row![
         action(i18n.__("新建定时任务"), None, Some(message(E::New(Trigger::Once, String::new()))), false),
         action(
@@ -59,7 +59,7 @@ pub(super) fn view(i18n: desktop_i18n::I18n, center: &Center, width: f32) -> Ite
         .spacing(2)
         .into(),
     );
-    let mut body = column![heading, mode].spacing(20).width(Length::Fill);
+    let mut body = column![page_header(heading, Tone::Blue), mode].spacing(20).width(Length::Fill);
     if let Some(notice) = center.notice.as_ref() {
         body = body.push(label(notice.render(i18n), 13, Tone::Green));
     }
@@ -1110,8 +1110,10 @@ fn results(i18n: desktop_i18n::I18n, record: &Record) -> Item<'_> {
     }
     match &record.handoff {
         Ok(handoff) => {
-            for output in &handoff.outputs {
-                body = body.push(meta(i18n.__("交接产出"), nonempty(output.name.as_deref())));
+            if artifacts.is_empty() {
+                for output in &handoff.outputs {
+                    body = body.push(meta(i18n.__("交接产出"), nonempty(output.name.as_deref())));
+                }
             }
             for report in &handoff.reports {
                 if let Some(summary) = report.summary.as_deref() {

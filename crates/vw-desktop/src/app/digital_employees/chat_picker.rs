@@ -1,4 +1,4 @@
-use super::view::{Item, Palette, Tone, icon, label, panel_style, status_label, tint_style};
+use super::view::{Item, Tone, icon, label, portrait_frame, selection_style, status_label};
 use super::{
     Event as EmployeesEvent, assistants, assistants_view, chat, departments, shared,
     shared_view, tasks,
@@ -14,7 +14,7 @@ use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::panels::{
     settings_modal_layout, settings_modal_overlay_with_escape,
 };
-use iced::widget::{Space, button, column, container, image, row, text};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Element, Length, Task};
 
 pub(super) struct Picker {
@@ -323,13 +323,7 @@ impl Choice<'_> {
 }
 
 pub(super) fn employee_card(choice: Choice<'_>, selected: bool, select: Option<Message>) -> Item<'_> {
-    let avatar: Item<'_> = match choice.selection.portrait {
-        Some(handle) => image(handle).width(32).height(32).into(),
-        None => container(icon(Icon::Person, 15, Tone::Accent))
-            .center(32)
-            .style(|theme| tint_style(theme, Tone::Accent, 16.0))
-            .into(),
-    };
+    let avatar = portrait_frame(choice.selection.portrait, 32.0, choice.status.1);
     let details = choice.department.map_or_else(
         || choice.role.to_owned(),
         |department| format!("{} · {department}", choice.role),
@@ -350,25 +344,12 @@ pub(super) fn employee_card(choice: Choice<'_>, selected: bool, select: Option<M
         details,
         status_label(choice.status.0, choice.status.1),
     ]
-    .spacing(2)
+    .spacing(3)
     .width(Length::Fill);
-    button(row![avatar, info].spacing(7).align_y(Alignment::Center))
-        .width(176)
-        .padding([7, 8])
-        .style(move |theme, status| {
-            let palette = Palette::new(theme);
-            let panel = panel_style(theme);
-            let mut style = rounded_action_btn_style(theme, status);
-            style.background = match status {
-                button::Status::Hovered | button::Status::Pressed => Some(palette.header.into()),
-                _ => panel.background,
-            };
-            style.border = panel.border;
-            if selected || status == button::Status::Hovered {
-                style.border.color = palette.accent;
-            }
-            style
-        })
+    button(row![avatar, info].spacing(8).align_y(Alignment::Center))
+        .width(180)
+        .padding([9, 8])
+        .style(move |theme, status| selection_style(theme, status, Tone::Accent, selected))
         .on_press_maybe(select)
         .into()
 }

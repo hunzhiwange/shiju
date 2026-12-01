@@ -1,13 +1,15 @@
 use desktop_assets::assets::{Icon, get_icon};
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_error_banner,
+    white_label_button_background,
 };
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
     Column, Row, Space, Stack, button, canvas, column, container, image, responsive, row, rule,
     scrollable, svg, text,
 };
-use iced::{Alignment, Border, Color, Element, Font, Length, Theme, border};
+use iced::theme::palette::mix;
+use iced::{Alignment, Border, Color, Element, Font, Length, Radians, Theme, border, gradient};
 
 use crate::app::message::view::ViewMessage;
 use crate::app::{App, Message};
@@ -20,6 +22,7 @@ use super::{Event, Page, State};
 pub(super) type Item<'a> = Element<'a, Message>;
 
 pub(super) struct Palette {
+    ground: Color,
     pub surface: Color,
     pub header: Color,
     pub border: Color,
@@ -29,37 +32,35 @@ pub(super) struct Palette {
     pub blue: Color,
     green: Color,
     red: Color,
-    violet: Color,
 }
 
 impl Palette {
     pub fn new(theme: &Theme) -> Self {
         if theme.extended_palette().is_dark {
-            let palette = theme.extended_palette();
             return Self {
-                surface: palette.background.weak.color,
-                header: palette.background.base.color,
-                border: palette.background.strong.color,
-                ink: theme.palette().text,
-                muted: theme.palette().text.scale_alpha(0.72),
-                accent: Color::from_rgb8(249, 137, 92),
-                blue: Color::from_rgb8(131, 177, 236),
-                green: Color::from_rgb8(166, 197, 137),
-                red: Color::from_rgb8(246, 145, 138),
-                violet: Color::from_rgb8(199, 177, 211),
+                ground: Color::from_rgb8(12, 21, 32),
+                surface: Color::from_rgb8(20, 34, 48),
+                header: Color::from_rgb8(25, 43, 58),
+                border: Color::from_rgb8(56, 82, 102),
+                ink: Color::from_rgb8(231, 242, 251),
+                muted: Color::from_rgb8(164, 188, 204),
+                accent: Color::from_rgb8(96, 224, 218),
+                blue: Color::from_rgb8(145, 190, 255),
+                green: Color::from_rgb8(129, 215, 167),
+                red: Color::from_rgb8(255, 156, 151),
             };
         }
         Self {
-            surface: Color::from_rgb8(254, 254, 254),
-            header: Color::from_rgb8(249, 248, 246),
-            border: Color::from_rgb8(230, 225, 216),
-            ink: Color::from_rgb8(23, 39, 70),
-            muted: Color::from_rgb8(96, 110, 133),
-            accent: Color::from_rgb8(210, 96, 56),
-            blue: Color::from_rgb8(43, 89, 146),
-            green: Color::from_rgb8(78, 111, 57),
-            red: Color::from_rgb8(169, 53, 46),
-            violet: Color::from_rgb8(116, 99, 132),
+            ground: Color::from_rgb8(239, 245, 250),
+            surface: Color::from_rgb8(252, 254, 255),
+            header: Color::from_rgb8(231, 241, 248),
+            border: Color::from_rgb8(195, 213, 225),
+            ink: Color::from_rgb8(17, 41, 62),
+            muted: Color::from_rgb8(70, 97, 118),
+            accent: Color::from_rgb8(0, 112, 119),
+            blue: Color::from_rgb8(34, 85, 160),
+            green: Color::from_rgb8(34, 108, 74),
+            red: Color::from_rgb8(164, 53, 58),
         }
     }
 }
@@ -92,24 +93,26 @@ pub(crate) fn page_content(app: &App) -> Item<'_> {
     let actor = account.map(|_| profile_name.unwrap_or(i18n.__("你好")));
     let state = &app.digital_employees;
     responsive(move |size| {
-        let pad = if size.width >= 880.0 { 24.0 } else { 16.0 };
-        let width = size.width - 2.0 * pad - 7.0;
-        let tabs = segmented(
+        let pad = if size.width >= 880.0 { 24.0 } else { 14.0 };
+        let width = (size.width - 2.0 * (pad + 7.0)).max(0.0);
+        let tabs = container(
             row![
-                page_tab(i18n.__("工作台"), Page::Workbench, state.page),
-                page_tab(i18n.__("任务看板"), Page::Board, state.page),
-                page_tab(i18n.__("任务中心"), Page::Tasks, state.page),
-                page_tab(i18n.__("私有员工"), Page::Assistants, state.page),
-                page_tab(i18n.__("共享员工"), Page::Shared, state.page),
-                page_tab(i18n.__("工作流程"), Page::Workflows, state.page),
+                page_tab(i18n.__("工作台"), Icon::Home, Page::Workbench, state.page),
+                page_tab(i18n.__("任务看板"), Icon::Grid1x2, Page::Board, state.page),
+                page_tab(i18n.__("任务中心"), Icon::ClipboardCheck, Page::Tasks, state.page),
+                page_tab(i18n.__("私有员工"), Icon::PersonCircle, Page::Assistants, state.page),
+                page_tab(i18n.__("共享员工"), Icon::Person, Page::Shared, state.page),
+                page_tab(i18n.__("工作流程"), Icon::GitBranch, Page::Workflows, state.page),
             ]
-            .spacing(2)
-            .wrap()
-            .into()
-        );
+            .spacing(4)
+            .wrap(),
+        )
+        .width(Length::Fill)
+        .padding(5)
+        .style(panel_style);
         let mut page = Column::new().spacing(20);
         if state.page == Page::Workbench {
-            page = page.push(heading(i18n, state, actor, size.width < 520.0));
+            page = page.push(heading(i18n, state, actor, width));
         }
         if state.page == Page::Shared {
             page = page.push(super::shared_view::view(i18n,
@@ -167,8 +170,8 @@ pub(crate) fn page_content(app: &App) -> Item<'_> {
         } else if state.loading {
             page = page.push(page_notice(label(i18n.__("正在加载工作台…"), 14, Tone::Muted)));
         }
-        let padding = iced::Padding::new(pad).right(pad + 7.0).bottom(0.0);
-        let mut layout = column![container(tabs).padding(padding)];
+        let padding = iced::Padding::new(pad + 7.0).top(pad).bottom(0.0);
+        let mut layout = column![container(tabs).padding(padding).width(Length::Fill)];
         if super::is_fullscreen(app) {
             layout = layout.push(
                 container(super::board_view::header(i18n, &state.board, width, true))
@@ -176,28 +179,50 @@ pub(crate) fn page_content(app: &App) -> Item<'_> {
                     .width(Length::Fill),
             );
         }
-        layout.push(
+        let layout = layout.push(
             scrollable(
                 container(page.width(Length::Fill))
-                    .padding(iced::Padding::new(pad).right(pad + 7.0).top(20.0)),
+                    .padding(padding.top(18).bottom(24)),
             )
             .id(iced::widget::Id::new(super::board::SCROLL_ID))
             .width(Length::Fill)
             .height(Length::Fill)
-            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).margin(3))),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+            .direction(Direction::Vertical(
+                Scrollbar::new().width(4).scroller_width(4).margin(3),
+            )),
+        );
+        container(layout)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|theme| {
+                let colors = Palette::new(theme);
+                container::Style::default().background(
+                    gradient::Linear::new(Radians(0.4))
+                        .add_stop(0.0, colors.ground)
+                        .add_stop(1.0, mix(colors.ground, colors.header, 0.65)),
+                )
+            })
+            .into()
     })
     .into()
 }
 
-fn page_tab(title: &'static str, page: Page, active: Page) -> Item<'static> {
-    segment(title, page == active, event(Event::SelectPage(page)))
+fn page_tab(title: &'static str, glyph: Icon, page: Page, active: Page) -> Item<'static> {
+    let selected = page == active;
+    let tone = if selected { Tone::Accent } else { Tone::Muted };
+    button(row![icon(glyph, 15, tone), strong(title, 13, tone)].spacing(7).align_y(Alignment::Center))
+        .padding([9, 12])
+        .on_press(event(Event::SelectPage(page)))
+        .style(move |theme, status| segment_style(theme, status, selected))
+        .into()
 }
 
-fn heading<'a>(i18n: desktop_i18n::I18n, state: &'a State, actor: Option<&str>, narrow: bool) -> Item<'a> {
+fn heading<'a>(
+    i18n: desktop_i18n::I18n,
+    state: &'a State,
+    actor: Option<&str>,
+    width: f32,
+) -> Item<'a> {
     let subtitle = match (actor, state.summary.as_deref()) {
         (Some(name), Some(data)) => {
             let pending = data.other_todos().count() + data.decision_inbox.len();
@@ -210,9 +235,13 @@ fn heading<'a>(i18n: desktop_i18n::I18n, state: &'a State, actor: Option<&str>, 
         (Some(name), None) => name.to_owned(),
         (None, _) => i18n.__("识矩数字员工").to_owned(),
     };
-    let title = column![strong(i18n.__("工作台"), 25, Tone::Ink), label(subtitle, 14, Tone::Muted)]
-        .spacing(7)
-        .width(Length::Fill);
+    let narrow = width < 610.0;
+    let title = column![
+        strong(i18n.__("工作台"), if narrow { 27 } else { 34 }, Tone::Ink),
+        label(subtitle, 14, Tone::Muted),
+    ]
+    .spacing(7)
+    .width(Length::Fill);
     let actions = row![
         action(
             if state.loading { i18n.__("刷新中") } else { i18n.__("刷新") },
@@ -229,11 +258,16 @@ fn heading<'a>(i18n: desktop_i18n::I18n, state: &'a State, actor: Option<&str>, 
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    if narrow {
-        column![title, actions].spacing(12).into()
+    let content: Item<'_> = if narrow {
+        column![title, actions.wrap()].spacing(14).into()
     } else {
-        row![title, actions].align_y(Alignment::Center).into()
-    }
+        row![title, actions].spacing(18).align_y(Alignment::Center).into()
+    };
+    container(content)
+        .padding(if narrow { 18 } else { 24 })
+        .width(Length::Fill)
+        .style(|theme| feature_style(theme, Tone::Accent))
+        .into()
 }
 
 fn kpis(i18n: desktop_i18n::I18n, summary: &Summary, width: f32) -> Item<'_> {
@@ -264,7 +298,7 @@ fn kpis(i18n: desktop_i18n::I18n, summary: &Summary, width: f32) -> Item<'_> {
         count(pending),
         Some(i18n.__("审批、补材料、转人工").to_owned()),
         Icon::Clock,
-        if pending.unwrap_or(0) > 0 { Tone::Accent } else { Tone::Green },
+        if pending.unwrap_or(0) > 0 { Tone::Warning } else { Tone::Green },
         web("/tasks?phase=waiting_human", None),
     );
     let success = stat(
@@ -272,7 +306,7 @@ fn kpis(i18n: desktop_i18n::I18n, summary: &Summary, width: f32) -> Item<'_> {
         rate,
         kpi.tasks_completed_today.map(|n| i18n.format("今日完成 %s", &[format!("{}", n).into()]).expect("valid workbench template")),
         Icon::Speedometer2,
-        Tone::Violet,
+        Tone::Blue,
         web("/tasks?phase=done", None),
     );
     if width >= 900.0 {
@@ -299,23 +333,28 @@ fn stat<'a>(
         .height(38)
         .center(38)
         .style(move |theme| tint_style(theme, tone, 8.0));
-    let mut values =
-        Row::new().push(strong(value, 23, Tone::Ink)).spacing(6).align_y(Alignment::End);
-    if let Some(hint) = hint {
-        values = values.push(label(hint, 12, Tone::Muted));
-    }
     button(
-        row![badge, column![label(title, 13, Tone::Muted), values.wrap()].spacing(8)].spacing(12),
+        column![
+            row![
+                badge,
+                strong(title, 13, Tone::Ink).width(Length::Fill),
+                icon(Icon::ArrowRight, 13, Tone::Muted),
+            ]
+            .spacing(9)
+            .align_y(Alignment::Center),
+            strong(value, 29, Tone::Ink),
+            hint.map(|hint| label(hint, 12, Tone::Muted)),
+        ]
+        .spacing(7)
+        .width(Length::Fill),
     )
     .padding(16)
     .width(Length::Fill)
     .on_press(message)
-    .style(|theme, status| {
-        let mut style = rounded_action_btn_style(theme, status);
-        let palette = Palette::new(theme);
-        style.border = panel_style(theme).border;
+    .style(move |theme, status| {
+        let mut style = selection_style(theme, status, tone, false);
         if status == button::Status::Active {
-            style.background = Some(palette.surface.into());
+            style.background = feature_style(theme, tone).background;
         }
         style
     })
@@ -396,7 +435,7 @@ fn decisions(i18n: desktop_i18n::I18n, summary: &Summary) -> Item<'_> {
                     row![
                         status_label(
                             caption,
-                            if item.sla_breached { Tone::Red } else { Tone::Accent }
+                            if item.sla_breached { Tone::Red } else { Tone::Warning }
                         ),
                         Space::new().width(Length::Fill),
                         label(
@@ -429,12 +468,12 @@ fn decisions(i18n: desktop_i18n::I18n, summary: &Summary) -> Item<'_> {
         );
     }
     let kinds = [
-        ("approval", i18n.__("待审批"), Tone::Accent),
-        ("supplemental_input", i18n.__("待补充材料"), Tone::Accent),
+        ("approval", i18n.__("待审批"), Tone::Warning),
+        ("supplemental_input", i18n.__("待补充材料"), Tone::Warning),
         ("incident", i18n.__("运行事故"), Tone::Red),
         ("failed_operation", i18n.__("执行失败"), Tone::Red),
         ("sla_breached", i18n.__("SLA 超时"), Tone::Red),
-        ("human_takeover", i18n.__("人工接管"), Tone::Accent),
+        ("human_takeover", i18n.__("人工接管"), Tone::Warning),
     ];
     for (kind, title, tone) in kinds {
         let todos: Vec<_> = summary.other_todos().filter(|todo| todo.kind == kind).collect();
@@ -508,13 +547,7 @@ fn roster(i18n: desktop_i18n::I18n, summary: &Summary) -> Item<'_> {
 
 fn employee(i18n: desktop_i18n::I18n, person: &Employee) -> Item<'_> {
     let manager = person.agent_kind == "manager";
-    let avatar: Item<'_> = match portraits::avatar(&person.name, manager) {
-        Some(handle) => image(handle).width(36).height(36).into(),
-        None => container(strong("—", 16, Tone::Muted))
-            .center(36)
-            .style(|theme| tint_style(theme, Tone::Muted, 18.0))
-            .into(),
-    };
+    let avatar = portrait_frame(portraits::avatar(&person.name, manager), 36.0, Tone::Accent);
     let who = row![
         avatar,
         column![
@@ -670,9 +703,9 @@ fn activity_item(i18n: desktop_i18n::I18n, item: &Activity, wide: bool) -> Item<
         "RUNNING" => (i18n.__("执行中"), Tone::Blue),
         "QUEUED" => (i18n.__("排队中"), Tone::Muted),
         "SCHEDULED" => (i18n.__("已计划"), Tone::Muted),
-        "WAITING_APPROVAL" => (i18n.__("待审批"), Tone::Accent),
-        "WAITING_INPUT" => (i18n.__("待补材料"), Tone::Accent),
-        "HUMAN_TAKEOVER" => (i18n.__("人工接管"), Tone::Accent),
+        "WAITING_APPROVAL" => (i18n.__("待审批"), Tone::Warning),
+        "WAITING_INPUT" => (i18n.__("待补材料"), Tone::Warning),
+        "HUMAN_TAKEOVER" => (i18n.__("人工接管"), Tone::Warning),
         "CANCEL_REQUESTED" => (i18n.__("取消中"), Tone::Muted),
         "CANCELLED" => (i18n.__("已取消"), Tone::Muted),
         "REJECTED" => (i18n.__("已拒绝"), Tone::Red),
@@ -768,11 +801,7 @@ pub(super) fn format_time(value: Option<&str>) -> String {
 }
 
 pub(super) fn chat_action(i18n: desktop_i18n::I18n, message: Option<Message>) -> Item<'static> {
-    button(text(i18n.__("聊天")).size(14))
-        .padding([8, 12])
-        .on_press_maybe(message)
-        .style(rounded_action_btn_style)
-        .into()
+    action(i18n.__("聊天"), Some(Icon::ChatTextFill), message, false)
 }
 
 pub(super) fn action<'a>(
@@ -783,7 +812,11 @@ pub(super) fn action<'a>(
 ) -> Item<'a> {
     let mut body = Row::new().spacing(6).align_y(Alignment::Center);
     if let Some(glyph) = glyph {
-        let color = if primary { Tone::White } else { Tone::Ink };
+        let color = match (message.is_some(), primary) {
+            (false, _) => Tone::Muted,
+            (true, true) => Tone::White,
+            (true, false) => Tone::Ink,
+        };
         body = body.push(icon(glyph, 14, color));
     }
     button(body.push(text(title).size(14)))
@@ -792,18 +825,20 @@ pub(super) fn action<'a>(
         .style(move |theme, status| {
             if primary {
                 let mut style = primary_action_btn_style(theme, status);
-                if !theme.extended_palette().is_dark && status != button::Status::Disabled {
-                    let color = match status {
-                        button::Status::Pressed => Color::from_rgb8(166, 66, 32),
-                        button::Status::Hovered => Color::from_rgb8(189, 76, 41),
-                        _ => Palette::new(theme).accent,
+                if status != button::Status::Disabled {
+                    let base = white_label_button_background(Palette::new(theme).accent);
+                    let shade = match status {
+                        button::Status::Pressed => 0.25,
+                        button::Status::Hovered => 0.12,
+                        _ => 0.0,
                     };
-                    style.background = Some(color.into());
+                    style.background = Some(mix(base, Color::BLACK, shade).into());
                     style.text_color = Color::WHITE;
                 }
+                style.border.radius = 9.0.into();
                 style
             } else {
-                rounded_action_btn_style(theme, status)
+                selection_style(theme, status, Tone::Accent, false)
             }
         })
         .into()
@@ -830,7 +865,7 @@ pub(super) fn link<'a>(
     title: impl iced::widget::text::IntoFragment<'a>,
     message: Message,
 ) -> Item<'a> {
-    button(strong(title, 12, Tone::Ink))
+    button(strong(title, 12, Tone::Accent))
         .on_press(message)
         .padding([5, 3])
         .style(|theme, status| {
@@ -838,7 +873,7 @@ pub(super) fn link<'a>(
             button::Style {
                 text_color: colors.ink,
                 background: (status != button::Status::Active)
-                    .then(|| colors.border.scale_alpha(0.32).into()),
+                    .then(|| colors.accent.scale_alpha(0.10).into()),
                 border: border::rounded(4),
                 ..Default::default()
             }
@@ -847,15 +882,22 @@ pub(super) fn link<'a>(
 }
 
 pub(super) fn page_notice<'a>(content: impl Into<Item<'a>>) -> Item<'a> {
-    container(content).center_x(Length::Fill).padding([40, 16]).into()
+    container(content).center_x(Length::Fill).padding([36, 16]).style(panel_style).into()
+}
+
+pub(super) fn page_header<'a>(content: impl Into<Item<'a>>, tone: Tone) -> Item<'a> {
+    container(content)
+        .padding(18)
+        .width(Length::Fill)
+        .style(move |theme| feature_style(theme, tone))
+        .into()
 }
 
 pub(super) fn status_label<'a>(title: &'a str, tone: Tone) -> Item<'a> {
     let dot = container(Space::new()).width(6).height(6).style(move |theme| {
         container::Style::default().background(tone.color(theme)).border(border::rounded(3))
     });
-    let text_tone = if matches!(tone, Tone::Red) { Tone::Red } else { Tone::Muted };
-    row![dot, label(title, 12, text_tone)].spacing(6).align_y(Alignment::Center).into()
+    row![dot, label(title, 12, tone)].spacing(6).align_y(Alignment::Center).into()
 }
 
 pub(super) fn segment<'a>(
@@ -866,29 +908,26 @@ pub(super) fn segment<'a>(
     button(text(title).size(13))
         .padding([7, 10])
         .on_press(message)
-        .style(move |theme, status| {
-            let colors = Palette::new(theme);
-            let mut style = rounded_action_btn_style(theme, status);
-            style.background = match status {
-                button::Status::Pressed => Some(colors.border.into()),
-                _ if selected => Some(colors.surface.into()),
-                button::Status::Hovered => Some(colors.surface.scale_alpha(0.65).into()),
-                _ => None,
-            };
-            style.text_color = if selected { colors.ink } else { colors.muted };
-            style.border = border::rounded(6);
-            style
-        })
+        .style(move |theme, status| segment_style(theme, status, selected))
         .into()
+}
+
+fn segment_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+    let colors = Palette::new(theme);
+    let mut style = selection_style(theme, status, Tone::Accent, selected);
+    if status == button::Status::Active && !selected {
+        style.background = None;
+        style.border.color = Color::TRANSPARENT;
+    }
+    style.text_color = if selected { colors.accent } else { colors.muted };
+    style
 }
 
 pub(super) fn segmented(content: Item<'_>) -> Item<'_> {
     container(content)
         .padding(3)
         .style(|theme| {
-            container::Style::default()
-                .background(Palette::new(theme).border.scale_alpha(0.38))
-                .border(border::rounded(8))
+            panel_style(theme).background(Palette::new(theme).header)
         })
         .into()
 }
@@ -900,16 +939,79 @@ pub(super) fn card<'a>(content: impl Into<Item<'a>>) -> Item<'a> {
 pub(super) fn panel_style(theme: &Theme) -> container::Style {
     let colors = Palette::new(theme);
     container::Style::default().background(colors.surface).border(Border {
-        color: colors.border.scale_alpha(0.72),
+        color: colors.border,
         width: 1.0,
-        radius: 12.0.into(),
+        radius: 14.0.into(),
     })
+}
+
+pub(super) fn feature_style(theme: &Theme, tone: Tone) -> container::Style {
+    let colors = Palette::new(theme);
+    let accent = tone.color(theme);
+    let fill = gradient::Linear::new(Radians(0.95))
+        .add_stop(0.0, mix(colors.surface, accent, 0.06))
+        .add_stop(0.62, colors.surface)
+        .add_stop(1.0, mix(colors.header, colors.blue, 0.045));
+    let mut style = panel_style(theme).background(fill);
+    style.border.color = mix(colors.border, accent, 0.2);
+    style
+}
+
+pub(super) fn selection_style(
+    theme: &Theme,
+    status: button::Status,
+    tone: Tone,
+    selected: bool,
+) -> button::Style {
+    let colors = Palette::new(theme);
+    let accent = tone.color(theme);
+    let mut style = rounded_action_btn_style(theme, status);
+    let tint_strength: f32 = if theme.extended_palette().is_dark { 0.24 } else { 1.0 };
+    let tint = |amount: f32| mix(colors.surface, accent, amount * tint_strength);
+    let fill = match status {
+        button::Status::Active if selected => tint(0.13),
+        button::Status::Active => colors.surface,
+        button::Status::Hovered => tint(if selected { 0.21 } else { 0.12 }),
+        button::Status::Pressed => tint(0.24),
+        button::Status::Disabled => colors.header,
+    };
+    style.background = Some(fill.into());
+    style.text_color = if status == button::Status::Disabled { colors.muted } else { colors.ink };
+    style.border = Border {
+        radius: 9.0.into(),
+        width: 1.0,
+        color: if selected || matches!(status, button::Status::Hovered | button::Status::Pressed) {
+            accent
+        } else {
+            colors.border
+        },
+    };
+    style
+}
+
+pub(super) fn portrait_frame(handle: Option<image::Handle>, size: f32, tone: Tone) -> Item<'static> {
+    let portrait: Item<'_> = match handle {
+        Some(handle) => image(handle).width(size).height(size).into(),
+        None => icon(Icon::Person, (size / 2.0) as u16, tone).into(),
+    };
+    let diameter = size + 8.0;
+    container(portrait)
+        .center(diameter)
+        .style(move |theme| {
+            let accent = tone.color(theme);
+            tint_style(theme, tone, diameter / 2.0).border(Border {
+                radius: (diameter / 2.0).into(),
+                width: 1.0,
+                color: accent.scale_alpha(0.5),
+            })
+        })
+        .into()
 }
 
 pub(super) fn table_header_style(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(Palette::new(theme).header)
-        .border(border::rounded(border::top(12)))
+        .border(border::rounded(border::top(14)))
 }
 
 pub(super) fn divider<'a>() -> Item<'a> {
@@ -975,7 +1077,6 @@ pub(super) enum Tone {
     Green,
     Red,
     Blue,
-    Violet,
     Warning,
     White,
 }
@@ -990,12 +1091,11 @@ impl Tone {
             Self::Green => p.green,
             Self::Red => p.red,
             Self::Blue => p.blue,
-            Self::Violet => p.violet,
             Self::Warning => {
                 if theme.extended_palette().is_dark {
-                    Color::from_rgb8(225, 185, 97)
+                    Color::from_rgb8(252, 199, 110)
                 } else {
-                    Color::from_rgb8(164, 116, 32)
+                    Color::from_rgb8(135, 78, 12)
                 }
             }
             Self::White => Color::WHITE,

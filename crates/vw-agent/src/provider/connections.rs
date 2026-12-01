@@ -7,6 +7,10 @@ mod azure_entra_tests;
 #[cfg(unix)]
 pub(super) mod copilot_device;
 
+pub(super) mod bedrock_key;
+#[cfg(test)]
+mod bedrock_key_tests;
+
 #[cfg(unix)]
 mod codex_device;
 

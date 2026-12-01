@@ -18,6 +18,32 @@ pub fn apply_openrouter_attribution(headers: &mut reqwest::header::HeaderMap) {
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
+    static BEDROCK_KEY_FIXTURE: (String, std::net::SocketAddr);
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_bedrock_key<T>(
+    base: &str,
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    BEDROCK_KEY_FIXTURE.scope((base.to_owned(), address), test).await
+}
+
+#[cfg(feature = "test-support")]
+pub fn use_loopback_bedrock_key(url: &mut reqwest::Url) {
+    if let Ok((base, address)) = BEDROCK_KEY_FIXTURE.try_with(Clone::clone) {
+        assert!(
+            matches!(url.as_str().strip_prefix(base.as_str()), Some("/models" | "/chat/completions")),
+            "unexpected Bedrock request outside the fixture region",
+        );
+        *url = reqwest::Url::parse(&format!("http://{address}{}", url.path())).unwrap();
+    }
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
     static KUAE_CODING_FIXTURE_ORIGIN: reqwest::Url;
 }
 
@@ -734,6 +760,10 @@ impl ProviderTransport {
         {
             origin.set_path(url.path());
             url = origin;
+        }
+        #[cfg(feature = "test-support")]
+        if credential.is_bedrock_key() {
+            use_loopback_bedrock_key(&mut url);
         }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential,

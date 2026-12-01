@@ -10,6 +10,7 @@ mod connections {
     use crate::provider::connections::kuae_coding;
     use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
+    use crate::provider::connections::bedrock_key;
     use crate::provider::connections::{GLM_CODING_PLAN_PROVIDERS, RETIRED_UMANS_CODING_PLAN};
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
     use crate::provider::connections::scnet_token;
@@ -81,6 +82,9 @@ mod connections {
                 .entry(azure_key::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs.entry(kuae_coding::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
+            catalogs
+                .entry(bedrock_key::PROVIDER.into())
+                .or_insert(ConnectionCatalog::Unavailable);
             for provider in minimax_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
@@ -340,6 +344,7 @@ mod connections {
                             endpoint.url == target.url && endpoint.adapter == target.adapter
                         }
                         None => key.provider_id != kuae_coding::PROVIDER
+                            && key.provider_id != bedrock_key::PROVIDER
                             && xiaomi_token::region(&key.provider_id).is_none()
                             && (key.provider_id != openrouter_key::PROVIDER
                                 || endpoint.url == openrouter_key::BASE),
@@ -394,6 +399,10 @@ mod connections {
                 } else {
                     return Err(unavailable());
                 };
+                if key.provider_id == bedrock_key::PROVIDER {
+                    ticket.finish(bedrock_key::discover(&endpoint, &bearer).await);
+                    return Ok(api_key_catalog(key));
+                }
                 if key.provider_id == scnet_token::PROVIDER {
                     let catalog = provider_model_cache::snapshot().await;
                     let grants = match catalog.providers.get(scnet_token::PROVIDER) {

@@ -88,6 +88,17 @@ pub(crate) async fn credential(
             return Ok(RelayCredential::AzureKey { target, key });
         }
         let credential = match selected.credential {
+            ConnectionCredential::Environment
+                if selected.summary.provider_id == super::bedrock_key::PROVIDER
+                    && selected.summary.method_id == environment_key::METHOD_ID =>
+            {
+                let (revision, endpoint, key) =
+                    environment_key::catalog(&registry.owner(), &selected)?;
+                if revision != binding.revision {
+                    return Err(ApiError::conflict("model connection changed or was removed"));
+                }
+                RelayCredential::BedrockKey { key, base: endpoint.url }
+            }
             ref credential @ ConnectionCredential::PoeOAuth { ref encrypted, .. }
                 if selected.summary.method_id == super::poe_oauth::METHOD_ID =>
             {
@@ -133,6 +144,18 @@ pub(crate) async fn credential(
                     .filter(|base| *base == target.url)
                     .ok_or_else(unsupported)?;
                 RelayCredential::KimiCode { key: registry.store.open_api_key(&encrypted)?, base }
+            }
+            ConnectionCredential::ApiKey { encrypted, target }
+                if selected.summary.provider_id == super::bedrock_key::PROVIDER
+                    && selected.summary.method_id == API_KEY_METHOD_ID =>
+            {
+                let target = target
+                    .filter(|target| super::bedrock_key::trusted_base(&target.url, &target.adapter))
+                    .ok_or_else(unsupported)?;
+                RelayCredential::BedrockKey {
+                    key: registry.store.open_api_key(&encrypted)?,
+                    base: target.url,
+                }
             }
             ConnectionCredential::ApiKey { encrypted, .. }
                 if selected.summary.method_id == API_KEY_METHOD_ID =>
@@ -228,6 +251,7 @@ pub(crate) async fn credential(
             BoundCredential::opencode_console(key, &session, &crate::installation::user_agent())
         }
         RelayCredential::AzureCli(cli) => cli.credential(&model).await,
+        RelayCredential::BedrockKey { key, base } => BoundCredential::bedrock_key(key, base),
         RelayCredential::KimiCode { key, base } => {
             BoundCredential::kimi_code(key, base, &crate::installation::user_agent())
         }
@@ -277,6 +301,7 @@ fn uses_credential_revision(method: &str) -> bool {
 }
 
 enum RelayCredential {
+    BedrockKey { key: String, base: String },
     AzureKey { target: model_transport::credential::azure_key::AzureKeyTarget, key: String },
     AzureCli(super::azure_entra::AzureCli),
     Key(String),

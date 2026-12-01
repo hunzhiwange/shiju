@@ -120,6 +120,12 @@ pub(super) fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String,
     if !allowed(owner) {
         return Err(ApiError::not_found("gateway environment connection unavailable"));
     }
+    if provider == super::bedrock_key::PROVIDER {
+        return agent_env::get(super::bedrock_key::ENVIRONMENT_KEY)
+            .map(|value| value.trim().to_owned())
+            .filter(|value| super::bedrock_key::valid_key(value))
+            .ok_or_else(|| ApiError::not_found("gateway environment connection unavailable"));
+    }
     if provider == super::azure_key::PROVIDER {
         return agent_env::get(super::azure_key::ENVIRONMENT_KEY)
             .map(|value| value.trim().to_owned())
@@ -154,8 +160,13 @@ pub(super) fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String,
 
 pub(super) fn available(registry: &Registry) -> Vec<String> {
     let owner = registry.owner();
-    let mut providers: Vec<_> =
-        DEPLOYMENTS.keys().filter(|provider| key(&owner, provider).is_ok()).cloned().collect();
+    let mut providers: Vec<_> = DEPLOYMENTS
+        .keys()
+        .map(String::as_str)
+        .chain([super::bedrock_key::PROVIDER])
+        .filter(|provider| authorize(&owner, provider).is_ok())
+        .map(str::to_owned)
+        .collect();
     if key(&owner, super::azure_key::PROVIDER).is_ok() {
         providers.push(super::azure_key::PROVIDER.into());
     }
@@ -186,7 +197,7 @@ pub(super) fn connect(
                 return Err(invalid_input());
             }
             let owner = registry.owner();
-            key(&owner, &request.provider_id)?;
+            authorize(&owner, &request.provider_id)?;
             let connection =
                 registry.store.save_environment(&owner, &request.provider_id, METHOD_ID, select)?;
             Ok(ProviderConnectResult::Connected { connection })
@@ -196,7 +207,11 @@ pub(super) fn connect(
 }
 
 pub(super) fn authorize(owner: &ConnectionOwner<'_>, provider: &str) -> Result<(), ApiError> {
-    key(owner, provider).map(drop)
+    key(owner, provider)?;
+    if provider == super::bedrock_key::PROVIDER {
+        super::bedrock_key::target(None)?;
+    }
+    Ok(())
 }
 
 /// The store revision covers the selection. A process-private salt also binds
@@ -221,7 +236,17 @@ pub(in crate::provider) fn catalog(
 ) -> Result<(String, ApiInfo, String), ApiError> {
     let provider = &selection.summary.provider_id;
     let key = key(owner, provider)?;
-    Ok((revision(&selection.revision, &key, None), DEPLOYMENTS[provider].endpoint.clone(), key))
+    let endpoint = if provider == super::bedrock_key::PROVIDER {
+        super::bedrock_key::target(None)?
+    } else {
+        DEPLOYMENTS
+            .get(provider)
+            .ok_or_else(|| ApiError::not_found("gateway environment connection unavailable"))?
+            .endpoint
+            .clone()
+    };
+    let region_base = (provider == super::bedrock_key::PROVIDER).then_some(endpoint.url.as_str());
+    Ok((revision(&selection.revision, &key, region_base), endpoint, key))
 }
 
 pub(super) fn relay_key(
@@ -229,8 +254,8 @@ pub(super) fn relay_key(
     selection: &SelectedConnection,
     expected_revision: &str,
 ) -> Result<String, ApiError> {
-    let key = key(owner, &selection.summary.provider_id)?;
-    if revision(&selection.revision, &key, None) != expected_revision {
+    let (current_revision, _, key) = catalog(owner, selection)?;
+    if current_revision != expected_revision {
         return Err(ApiError::conflict("model connection changed or was removed"));
     }
     Ok(key)

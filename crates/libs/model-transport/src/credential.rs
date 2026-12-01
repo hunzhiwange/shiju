@@ -4,6 +4,10 @@ use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
 
 use crate::quota_gate::Account;
 
+#[cfg(test)]
+#[path = "bedrock_key_tests.rs"]
+mod bedrock_key_tests;
+
 pub mod azure_key;
 #[cfg(test)]
 #[path = "credential/azure_key_tests.rs"]
@@ -40,6 +44,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    BedrockKey { key: String, base: String },
     AzureKey { target: azure_key::AzureKeyTarget, key: String },
     TencentToken { key: String, base: &'static str },
     KuaeCoding(String),
@@ -89,6 +94,15 @@ impl BoundCredential {
     #[cfg(feature = "test-support")]
     pub(super) fn is_azure_key(&self) -> bool {
         matches!(&self.0, BoundAuth::AzureKey { .. })
+    }
+
+    /// The gateway supplies the official regional base validated for this connection.
+    pub fn bedrock_key(key: String, base: String) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Self(BoundAuth::BedrockKey { key, base }))
     }
 
     pub fn kuae_coding(key: String) -> Result<Self, StatusCode> {
@@ -328,6 +342,16 @@ impl BoundCredential {
                     || !target
                         .operation(endpoint.protocol, deployment)
                         .is_some_and(|expected| &expected == url)
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
+            BoundAuth::BedrockKey { key, base } => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || endpoint.authentication != (ProtocolAuthentication::Bearer {})
+                    || endpoint.deployment != *base
+                    || url.as_str().strip_prefix(base.as_str()) != Some("/chat/completions")
                 {
                     return Err(StatusCode::FORBIDDEN);
                 }
@@ -576,6 +600,11 @@ pub(super) enum CredentialSource<'a> {
 }
 
 impl CredentialSource<'_> {
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_bedrock_key(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::BedrockKey { .. })))
+    }
+
     pub fn headers(
         &self,
         endpoint: &ProtocolEndpoint,

@@ -45,6 +45,8 @@ pub(super) fn connect(
             Err(error) => return Err(error),
         };
         if !provider_model_discovery::is_real_bearer(&input.key)
+            || (request.provider_id == super::bedrock_key::PROVIDER
+                && !super::bedrock_key::valid_key(&input.key))
             || !super::scnet_token::accepts_key(&request.provider_id, &input.key)
             || !super::tencent_coding::accepts_key(&request.provider_id, &input.key)
             || !super::tencent_token::accepts_key(&request.provider_id, &input.key)
@@ -81,12 +83,18 @@ pub(super) async fn providers(
 ) -> Result<Vec<String>, ApiError> {
     let config = read_config(tenant, directory).await?;
     let catalog = provider_model_cache::snapshot().await;
-    let ids: BTreeSet<_> = catalog.providers.keys().chain(config.providers.keys()).collect();
+    let ids: BTreeSet<_> = catalog
+        .providers
+        .keys()
+        .chain(config.providers.keys())
+        .map(String::as_str)
+        .chain([super::bedrock_key::PROVIDER])
+        .collect();
     Ok(ids
         .into_iter()
         .filter(|id| valid_id(id) && target(&config, &catalog, id).is_ok())
         .filter(|id| super::scnet_token::available(id, tenant))
-        .cloned()
+        .map(str::to_owned)
         .collect())
 }
 
@@ -109,6 +117,9 @@ pub(in crate::provider) fn target(
 ) -> Result<ApiInfo, ApiError> {
     if provider_id == super::azure_key::PROVIDER {
         return super::azure_key::api_target(config);
+    }
+    if provider_id == super::bedrock_key::PROVIDER {
+        return super::bedrock_key::target(config.providers.get(provider_id));
     }
     let provider = catalog.providers.get(provider_id);
     if provider_id == super::kuae_coding::PROVIDER {

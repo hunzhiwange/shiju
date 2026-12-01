@@ -373,8 +373,9 @@ async fn assert_approved_relay(
                     .header("content-type", "text/event-stream")
                     .header("connection", "close")
                     .body(axum::body::Body::from(concat!(
+                        "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_fixture\",\"object\":\"response\",\"status\":\"in_progress\",\"output\":[]}}\n\n",
                         "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"fixture reply\"}\n\n",
-                        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fixture\",\"output\":[]}}\n\n",
+                        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_fixture\",\"object\":\"response\",\"status\":\"completed\",\"output\":[]}}\n\n",
                     )))
                     .unwrap())
             }

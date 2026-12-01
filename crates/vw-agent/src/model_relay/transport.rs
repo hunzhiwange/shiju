@@ -215,6 +215,16 @@ impl RelayBackend for ConnectionBackend {
             return Err(StatusCode::FORBIDDEN);
         }
         crate::provider::connections::chatgpt::with_local(self.chatgpt_local.clone(), async {
+            if self.binding.relay.provider == crate::provider::connections::gitlab_oauth::PROVIDER {
+                let model = self.current_model().await?;
+                if let Some(response) = crate::provider::connections::gitlab_oauth::relay(
+                    &self.binding, &model, request.path, &request.body, cancel.clone(),
+                )
+                .await?
+                {
+                    return Ok(response);
+                }
+            }
             let credential = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),

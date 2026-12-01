@@ -7,6 +7,7 @@ pub(super) mod copilot_device;
 mod codex_device;
 
 pub(crate) mod chatgpt;
+pub(crate) mod gitlab_oauth;
 pub(crate) mod relay;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
@@ -151,6 +152,7 @@ const METHODS: &[Method] = &[
         connect: copilot_device::connect,
         flow: Some(copilot_device::enterprise_flow),
     },
+    gitlab_oauth::METHOD,
     chatgpt::METHOD,
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
@@ -424,6 +426,12 @@ impl Registry {
             .flat_map(|method| {
                 (method.available)(self).into_iter().map(|provider| {
                     let description = method.describe(provider);
+                    if method.id == gitlab_oauth::METHOD_ID {
+                        return ProviderConnectionMethod {
+                            trusted_login_hosts: gitlab_oauth::trusted_hosts(),
+                            ..description
+                        };
+                    }
                     #[cfg(unix)]
                     if method.id == copilot_device::ENTERPRISE_METHOD_ID {
                         return ProviderConnectionMethod {
@@ -481,6 +489,9 @@ impl Registry {
     ) -> Result<(), ApiError> {
         if summary.method_id == chatgpt::METHOD_ID {
             return chatgpt::authorize(self, summary, credential, require_ready);
+        }
+        if summary.method_id == gitlab_oauth::METHOD_ID && require_ready {
+            return gitlab_oauth::check(self, summary, credential);
         }
         if matches!(credential, ConnectionCredential::Environment) && require_ready {
             environment_key::authorize(&self.owner(), &summary.provider_id)?;
@@ -633,3 +644,6 @@ mod copilot_device_tests;
 
 #[cfg(all(test, unix))]
 mod codex_device_tests;
+
+#[cfg(test)]
+mod gitlab_oauth_tests;

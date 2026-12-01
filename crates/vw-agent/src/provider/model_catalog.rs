@@ -5,7 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
-    use crate::provider::connections::{chatgpt, environment_key, manual_key};
+    use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key};
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
@@ -54,11 +54,13 @@ mod connections {
             // Account discovery runs outside the resolver's lock. Re-read the store so a
             // late response cannot make an old connection visible to the caller.
             let current = read_selections(&tenant, &directory).await?;
-            if current == selections {
+            if current.len() == selections.len()
+                && selections.iter().all(|(id, selected)| same_selection(current.get(id), selected))
+            {
                 return Ok(catalogs);
             }
             for (id, selection) in &selections {
-                if current.get(id) != Some(selection)
+                if !same_selection(current.get(id), selection)
                     && let Some(selection) = selection
                 {
                     CACHE.invalidate(&key(tenant.clone(), &directory, selection));
@@ -68,6 +70,22 @@ mod connections {
             // The new selection must be probed with the resolver's freshly read configuration.
             discover = false;
             refresh = false;
+        }
+    }
+
+    fn same_selection(
+        current: Option<&Option<SelectedConnection>>,
+        previous: &Option<SelectedConnection>,
+    ) -> bool {
+        match (current, previous) {
+            (Some(Some(current)), Some(previous))
+                if previous.summary.method_id == gitlab_oauth::METHOD_ID =>
+            {
+                // Refresh rotates the encrypted grant while keeping the account binding.
+
+                current.summary == previous.summary && current.revision == previous.revision
+            }
+            _ => current == Some(previous),
         }
     }
 
@@ -124,6 +142,9 @@ mod connections {
         refresh: bool,
     ) -> Result<ConnectionCatalog, Error> {
         let mut key = key(tenant.clone(), directory, selection);
+        if key.method_id == gitlab_oauth::METHOD_ID {
+            return gitlab_catalog(key, discover, refresh).await;
+        }
         if key.method_id == chatgpt::METHOD_ID {
             return chatgpt_catalog(key, discover, refresh).await;
         }
@@ -234,6 +255,37 @@ mod connections {
             return Ok(ConnectionCatalog::Unavailable);
         };
         key.binding_revision = account.revision.clone();
+        if discover
+            && (refresh
+                || CACHE.read(&key)
+                    .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+            && let Some(ticket) = CACHE.begin(key.clone())
+        {
+            ticket.finish(account.models().await.ok());
+        }
+        let snapshot = CACHE.read(&key)
+            .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
+            .unwrap_or_default();
+        Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
+    }
+
+    async fn gitlab_catalog(
+        mut key: ConnectionCatalogKey,
+        discover: bool,
+        refresh: bool,
+    ) -> Result<ConnectionCatalog, Error> {
+        let scope = key.scope.clone();
+        let directory = key.directory.clone();
+        let id = key.connection_id.clone();
+        let account = crate::global_database::run_isolated(move || {
+            gitlab_oauth::Account::selected(&scope, &directory, &id)
+        })
+        .await
+        .map_err(|_| unavailable())?;
+        let Ok(account) = account else {
+            return Ok(ConnectionCatalog::Unavailable);
+        };
+        key.binding_revision.clone_from(&account.revision);
         if discover
             && (refresh
                 || CACHE.read(&key)

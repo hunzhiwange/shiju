@@ -36,6 +36,7 @@ pub enum ConnectionCredential {
         target: Option<ApiKeyTarget>,
     },
     Managed { principal: String, account_id: String },
+    GitLabOAuth { instance: String, subject: u64, encrypted: String },
     Environment,
 }
 
@@ -257,6 +258,45 @@ impl ConnectionStore {
         )
     }
 
+    pub fn save_gitlab_oauth(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        instance: String,
+        subject: u64,
+        grant: &str,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        let encrypted = self.secrets.encrypt(grant).map_err(|_| unavailable())?;
+        self.save(
+            owner,
+            "gitlab",
+            "gitlab-duo-oauth",
+            ConnectionCredential::GitLabOAuth { instance, subject, encrypted },
+            select,
+        )
+    }
+
+    /// Replace a rotating grant without changing the account or resurrecting a removed connection.
+    pub fn rotate_gitlab_oauth(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        id: &str,
+        previous: &str,
+        grant: &str,
+    ) -> Result<(), ApiError> {
+        let replacement = self.secrets.encrypt(grant).map_err(|_| unavailable())?;
+        self.update(owner, |records| {
+            let record = records.connections.iter_mut().find(|record| record.id == id);
+            match record.map(|record| &mut record.credential) {
+                Some(ConnectionCredential::GitLabOAuth { encrypted, .. }) if encrypted == previous => {
+                    *encrypted = replacement;
+                    Ok(())
+                }
+                _ => Err(ApiError::conflict("GitLab model connection changed")),
+            }
+        })
+    }
+
     fn save(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -274,6 +314,12 @@ impl ConnectionStore {
                             ConnectionCredential::ApiKey { .. },
                             ConnectionCredential::ApiKey { .. },
                         ) => true,
+                        (
+                            ConnectionCredential::GitLabOAuth { instance, subject, .. },
+                            ConnectionCredential::GitLabOAuth {
+                                instance: next_instance, subject: next_subject, ..
+                            },
+                        ) => instance == next_instance && subject == next_subject,
                         (current, incoming) => current == incoming,
                     }
             });

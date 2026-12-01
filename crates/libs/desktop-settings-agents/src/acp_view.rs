@@ -3,6 +3,7 @@ use crate::message::{AcpMessage, AgentsMessage, Event};
 // 系统设置中 ACP 配置页面的界面拼装与交互消息转换。
 
 use desktop_ui_controls::system_settings_common::{
+    SETTINGS_CONTROL_HEIGHT, SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE,
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_divider,
     settings_error_banner, settings_field_label, settings_flexible_row, settings_group_card, settings_group_header,
     settings_icon_tile_style,
@@ -600,28 +601,34 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
             .into();
     }
 
-    let refresh_btn = button(text(i18n.__(if input.state.loading { "刷新中..." } else { "刷新" })).size(13))
-        .padding([7, 14])
+    let refresh_label = if input.state.loading { "刷新中..." } else { "刷新" };
+    let refresh_btn = button(text(i18n.__(refresh_label)).size(SETTINGS_CONTROL_TEXT_SIZE))
+        .height(SETTINGS_CONTROL_HEIGHT)
+        .padding(SETTINGS_CONTROL_PADDING)
         .on_press_maybe(
             (!input.state.loading && !input.state.adding_agent && input.state.saving_agent.is_none())
                 .then_some(Event::Acp(AcpMessage::Refresh)),
         )
         .style(rounded_action_btn_style);
     let add_btn = button(
-        text(if input.state.new_agent_expanded {
-            I18n::new(input.locale).__("收起新增")
-        } else {
-            I18n::new(input.locale).__("新增 ACP")
-        })
-        .size(13),
+        text(i18n.__(if input.state.new_agent_expanded { "收起新增" } else { "新增 ACP" }))
+            .size(SETTINGS_CONTROL_TEXT_SIZE),
     )
-    .padding([7, 14])
+    .height(SETTINGS_CONTROL_HEIGHT)
+    .padding(SETTINGS_CONTROL_PADDING)
     .on_press(Event::Acp(AcpMessage::NewAgentPanelToggled))
     .style(rounded_action_btn_style);
 
     let title = i18n.__("可用 ACP");
     let catalog_controls = column![
-        row![add_btn, refresh_btn].spacing(8).align_y(Alignment::Center).wrap(),
+        container(
+            row![refresh_btn, add_btn]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .wrap()
+                .align_x(iced::alignment::Horizontal::Right),
+        )
+        .align_right(Length::Fill),
         settings_group_card(
             column![
                 settings_group_header(

@@ -665,16 +665,16 @@ fn check_contextual_help(
     size: Size<u32>,
     title: &str,
     description: &str,
-    preview: (&str, bool),
+    preview: (&str, bool, f32),
 ) -> Point {
-    let (preview, opens_on_hover) = preview;
+    let (preview, opens_on_hover, icon_offset) = preview;
     let geometry = bounds(ui, renderer);
     assert!(
         geometry.labels.iter().all(|(label, _)| label != description),
         "{title}: static explanation is still inline: {description}"
     );
     let label = position(&geometry.labels, title);
-    let icon = Point::new(label.x + label.width + 15.0, label.center_y());
+    let icon = Point::new(label.x + label.width + icon_offset, label.center_y());
     assert!(Rectangle::with_size(Size::new(size.width as f32, size.height as f32)).contains(icon));
 
     let theme = &app.app_theme;
@@ -747,7 +747,7 @@ async fn help_rollout_23_renders_contextual_help() {
                 size,
                 i18n.__(title),
                 i18n.__(description),
-                (&format!("connector-{locale:?}-{id}"), true),
+                (&format!("connector-{locale:?}-{id}"), true, 15.0),
             );
         }
         let geometry = bounds(&mut ui, &renderer);
@@ -801,7 +801,7 @@ async fn help_rollout_23_connector_page_uses_only_static_menu_text() {
         size,
         account_tab,
         description,
-        ("connector-page", false),
+        ("connector-page", false, 27.0),
     );
 
     assert!(click(&mut ui, &mut renderer, icon).is_empty());
@@ -882,7 +882,7 @@ async fn help_rollout_23_installed_skills_renders_contextual_help() {
             size,
             i18n.__("我安装的技能"),
             i18n.__("管理当前目录范围内可启用、关闭或卸载的本地技能"),
-            (&format!("installed-skills-{locale:?}"), true),
+            (&format!("installed-skills-{locale:?}"), true, 15.0),
         );
         let geometry = bounds(&mut ui, &renderer);
         position(&geometry.labels, i18n.__("已启用"));

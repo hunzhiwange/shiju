@@ -376,7 +376,9 @@ fn protocol(adapter: &str, id: &str) -> Option<ModelProtocol> {
         "@ai-sdk/google-vertex/anthropic" if id.starts_with("claude-") => {
             Some(ModelProtocol::Messages)
         }
-        "@ai-sdk/openai-compatible" if id.contains('/') => Some(ModelProtocol::Chat),
+        "openai-compatible" | "@ai-sdk/openai-compatible" if id.contains('/') => {
+            Some(ModelProtocol::Chat)
+        }
         _ => None,
     }
 }

@@ -24,11 +24,11 @@ use vw_agent_apps::auth::credential_file::{
 use vw_api_app_auth::AuthRegion;
 use vw_api_transport::{TenantScope, TimestampMs};
 
-const TEST: &str = "model_connection_kimi_native_gateway_checks_account_after_signout";
+const TEST: &str = "model_connection_kimi_native_gateway_preserves_account_without_routing";
 const CHILD: &str = "SHIJU_KIMI_NATIVE_TEST_CHILD";
 
 #[tokio::test]
-async fn model_connection_kimi_native_gateway_checks_account_after_signout() {
+async fn model_connection_kimi_native_gateway_preserves_account_without_routing() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
         let module = module_path!().split_once("::").unwrap().1;
@@ -149,18 +149,19 @@ async fn model_connection_kimi_native_gateway_checks_account_after_signout() {
     assert_eq!(connection.inference_available, Some(false));
     assert_eq!(connection.account_provider.as_deref(), Some("kimi"));
     let select = format!("/{}/select", connection.connection_id);
-    assert!(
-        request(Method::POST, &select)
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .json::<ProviderConnectionSummary>()
-            .await
-            .unwrap()
-            .selected
-    );
+    let unavailable = request(Method::POST, &select).send().await.unwrap();
+    assert_eq!(unavailable.status(), StatusCode::NOT_IMPLEMENTED);
+    assert!(unavailable.text().await.unwrap().contains("isolated runtime"));
+    let list = request(Method::GET, "")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Vec<ProviderConnectionSummary>>()
+        .await
+        .unwrap();
+    assert!(list.iter().any(|entry| entry == &connection && !entry.selected));
 
     tokio::task::spawn_blocking(move || {
         accounts

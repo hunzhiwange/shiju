@@ -53,7 +53,6 @@ struct Attempt {
     directory: String,
     principal: String,
     credential_root: std::path::PathBuf,
-    select: bool,
     retained_until: Instant,
     published: tokio::sync::OnceCell<ProviderConnectionSummary>,
 }
@@ -85,7 +84,7 @@ fn authorize(registry: &Registry) -> Result<Authorization, ApiError> {
 fn connect(
     registry: Registry,
     request: ProviderConnectRequest,
-    select: bool,
+    _select: bool,
 ) -> HostFuture<Result<ProviderConnectResult, ApiError>> {
     Box::pin(async move {
         if request.provider_id != PROVIDER {
@@ -101,8 +100,7 @@ fn connect(
             (Some(region), None) => region,
             (None, Some(account_id)) => {
                 let connection =
-                    on_storage_thread(move || save(&registry, authorization, account_id, select))
-                        .await?;
+                    on_storage_thread(move || save(&registry, authorization, account_id)).await?;
                 return Ok(ProviderConnectResult::Connected { connection });
             }
             _ => return Err(invalid_input()),
@@ -134,7 +132,6 @@ fn connect(
             directory: registry.context.directory,
             principal: authorization.principal,
             credential_root: root,
-            select,
             // The Agent Apps OAuth adapter bounds the challenge lifetime to 24 hours.
             retained_until: Instant::now() + Duration::from_secs(86_700),
             published: tokio::sync::OnceCell::new(),
@@ -191,14 +188,11 @@ fn flow(
             AuthFlow::Approved { account, .. } => {
                 let registry = Arc::new(registry);
                 let writer = registry.clone();
-                let select = attempt.select;
                 let account_id = account.account_id;
                 let id = account_id.clone();
                 let published = attempt
                     .published
-                    .get_or_try_init(|| {
-                        on_storage_thread(move || save(&writer, authorization, id, select))
-                    })
+                    .get_or_try_init(|| on_storage_thread(move || save(&writer, authorization, id)))
                     .await?;
                 let connection_id = published.connection_id.clone();
                 let connection = on_storage_thread(move || {
@@ -251,16 +245,14 @@ fn save(
     registry: &Registry,
     authorization: Authorization,
     account_id: String,
-    select: bool,
 ) -> Result<ProviderConnectionSummary, ApiError> {
     registry.check_managed_account(&authorization, SERVICE, &account_id)?;
-    let mut summary = registry.store.save_managed_connection(
+    let mut summary = registry.store.save_managed(
         &registry.owner(),
         PROVIDER,
         METHOD_ID,
         authorization.principal,
         account_id,
-        select,
     )?;
     describe(&mut summary);
     Ok(summary)

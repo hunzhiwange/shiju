@@ -546,13 +546,15 @@ impl Registry {
             ConnectionAction::Select(id) => {
                 let (summary, credential) = self.resolve_connection(&owner, &id)?;
                 self.authorize_connection(&summary, &credential, true)?;
+                #[cfg(unix)]
+                if summary.method_id == kimi_native::METHOD_ID {
+                    return Err(ApiError::not_implemented(
+                        "Kimi native sessions require an isolated runtime bound to the connected account",
+                    ));
+                }
                 let mut selected = self.store.select(&owner, &id)?;
                 if selected.method_id == chatgpt::METHOD_ID {
                     selected.inference_available = Some(true);
-                }
-                #[cfg(unix)]
-                if selected.method_id == kimi_native::METHOD_ID {
-                    kimi_native::describe(&mut selected);
                 }
                 Ok(ConnectionReply::Selected(selected))
             }

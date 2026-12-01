@@ -51,7 +51,18 @@ fn workbench_recovery_acp_original_id_is_eligible_after_gateway_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
-    use crate::gateway::api::handlers::cli_workbench_tests::{ACP_PEER, request, wait_for_state};
+    use crate::gateway::api::handlers::cli_workbench_tests::{
+        ACP_PEER, request, run_isolated_acp_peer_test, wait_for_state,
+    };
+
+    if run_isolated_acp_peer_test(concat!(
+        module_path!(),
+        "::workbench_recovery_acp_loads_original_without_replaying_a_turn"
+    ))
+    .await
+    {
+        return;
+    }
 
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _config = crate::session::llm::recovery_test_support::RecoveryConfig::new(

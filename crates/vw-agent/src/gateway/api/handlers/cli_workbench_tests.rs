@@ -244,7 +244,7 @@ for line in sys.stdin:
         with open(sys.argv[2], 'a') as out:
             if method:
                 out.write(method + ':' + req.get('params', {}).get('sessionId', '') + '\n')
-        if method in ('session/load', 'session/resume') and os.path.exists('unsupported'):
+        if method in ('session/load', 'session/resume') and os.path.exists(os.path.join(os.path.dirname(__file__), 'unsupported')):
             send(dict(id=req['id'], error=dict(code=-32601, message='Method not found')))
             continue
         if method == 'session/load':
@@ -252,8 +252,12 @@ for line in sys.stdin:
             send(dict(method='session/update', params=dict(sessionId=req['params']['sessionId'],
                 update=dict(sessionUpdate='agent_message_chunk', content=dict(type='text', text='old history')))))
     if method is None and req.get('id') == 'permission-2':
-        assert req['result']['outcome']['optionId'] == 'allow', req
-        complete(pending, 'second result')
+        outcome = req['result']['outcome']
+        if outcome.get('optionId') == 'allow':
+            complete(pending, 'second result')
+        else:
+            assert outcome.get('optionId') == 'reject' or outcome['outcome'] == 'cancelled', req
+            send(dict(id=pending['id'], result=dict(stopReason='cancelled')))
         pending = None
         continue
     if method == 'session/cancel':
@@ -273,6 +277,11 @@ for line in sys.stdin:
             availableModes=[dict(id='default', name='Restricted fixture')])
     if method == 'session/prompt':
         marker = req['params']['prompt'][-1]['text']
+        prefix = '<current_user_request>\n'
+        suffix = '\n</current_user_request>'
+        if marker.endswith(suffix) and prefix in marker:
+            marker = marker.rsplit(prefix, 1)[-1][:-len(suffix)]
+        assert marker in ('first turn', 'second turn')
         with open(sys.argv[1], 'a') as out:
             out.write(marker + '\n')
         if marker == 'first turn':
@@ -298,6 +307,42 @@ for line in sys.stdin:
         continue
     send(dict(id=req['id'], result=result))
 "#;
+
+#[cfg(unix)]
+pub(super) async fn run_isolated_acp_peer_test(test: &str) -> bool {
+    const CHILD: &str = "SHIJU_WORKBENCH_ACP_PEER_TEST";
+    if std::env::var_os(CHILD).is_some() {
+        return false;
+    }
+    // The real transport switch and ACP storage paths are process-wide.
+    let home = tempfile::tempdir().unwrap();
+    let test = test.split_once("::").unwrap().1;
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(120),
+        tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", home.path())
+            .env("TMPDIR", home.path())
+            .env("VIBEWINDOW_TEST_ROOT", home.path())
+            .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
+            .env("VW_RECOVERY_WINDOW_HTTP", "1")
+            .env(CHILD, "1")
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .expect("isolated workbench ACP test timed out")
+    .expect("launch isolated workbench ACP test");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
 
 #[cfg(unix)]
 pub(super) async fn wait_for_state(
@@ -328,6 +373,9 @@ pub(super) async fn wait_for_state(
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns() {
+    if run_isolated_acp_peer_test(concat!(module_path!(), "::cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns")).await {
+        return;
+    }
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
         "https://example.test/v1",

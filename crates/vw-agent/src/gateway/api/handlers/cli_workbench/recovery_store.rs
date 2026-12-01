@@ -1,26 +1,608 @@
-use std::{collections::HashMap, path::Path};
+//! Local journal for authorized workbench recovery. Call its blocking methods on a worker.
+use std::{
+    fs::{self, DirBuilder, OpenOptions},
+    num::{NonZeroU32, NonZeroU64},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
+use parking_lot::Mutex;
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use vw_api_transport::ProjectScope;
+use vw_api_types::cli_workbench::{CliWorkbenchAcpOptions, CliWorkbenchAgentActivity};
+
+use super::MAX_SESSIONS_PER_PROJECT;
 
 #[cfg(test)]
 #[path = "recovery_store_tests.rs"]
 mod tests;
 
-#[derive(Default)]
-struct RecoveryStore {
-    records: HashMap<(ProjectScope, String), String>,
+const STORE_DIRECTORY: &str = "cli-workbench";
+const DATABASE_FILE: &str = "recovery.sqlite3";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RecoveryStoreError {
+    InvalidRecord,
+    NotFound,
+    NotEligible,
+    AtCapacity,
+    Conflict,
+    StaleAttempt,
+    Unavailable,
+}
+
+use RecoveryStoreError as Error;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum RecoveryTarget {
+    NativeCodex,
+    ManagedCodex { model: String },
+    Acp { agent: String, options: CliWorkbenchAcpOptions },
+}
+
+impl RecoveryTarget {
+    fn is_valid(&self) -> bool {
+        match self {
+            Self::NativeCodex => true,
+            Self::ManagedCodex { model } => valid_identifier(model),
+            Self::Acp { agent, options } => {
+                valid_identifier(agent) && options.model.as_deref().is_none_or(valid_identifier)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct RecoveryLaunch {
+    /// Stable execution-host identity, independent of the current boot and account.
+    pub host_id: String,
+    pub directory: String,
+    pub target: RecoveryTarget,
+}
+
+/// Only populate this after authenticating and verifying the target's native history.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum NativeSessionRef {
+    Codex { id: Uuid, installation_id: String },
+    Acp { id: String, backend: String, installation_id: String },
+}
+
+impl NativeSessionRef {
+    fn matches_target(&self, target: &RecoveryTarget) -> bool {
+        match (self, target) {
+            (
+                Self::Codex { id, installation_id },
+                RecoveryTarget::NativeCodex | RecoveryTarget::ManagedCodex { .. },
+            ) => !id.is_nil() && valid_identifier(installation_id),
+            (Self::Acp { id, backend, installation_id }, RecoveryTarget::Acp { .. }) => {
+                valid_identifier(id)
+                    && valid_identifier(backend)
+                    && valid_identifier(installation_id)
+            }
+            _ => false,
+        }
+    }
+
+    // A different installation must share the same live reservation for this native ID.
+    fn occupancy_key(&self) -> (String, String) {
+        match self {
+            Self::Codex { id, .. } => ("codex".to_owned(), id.to_string()),
+            Self::Acp { id, backend, .. } => (format!("acp:{backend}"), id.clone()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ProcessIdentity {
+    pub pid: NonZeroU32,
+    /// OS process birth marker in host-native units, compared only within a boot.
+    pub started_at: NonZeroU64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct AttemptOwner {
+    pub boot_id: Uuid,
+    pub gateway: ProcessIdentity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct RecoveryAttempt {
+    pub generation: i64,
+    pub owner: AttemptOwner,
+    pub child: Option<ProcessIdentity>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum RecoveryState {
+    Starting,
+    Running,
+    Exited,
+    Interrupted,
+    Stopped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AttemptOutcome {
+    Exited,
+    Interrupted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RecoveryRequest {
+    Automatic { round: Uuid },
+    Manual,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct RecoveryRecord {
+    pub session_id: String,
+    pub launch: RecoveryLaunch,
+    pub reference: Option<NativeSessionRef>,
+    pub auto_resume: bool,
+    pub state: RecoveryState,
+    pub activity: Option<CliWorkbenchAgentActivity>,
+    pub attempt: Option<RecoveryAttempt>,
+    generation: i64,
+    last_automatic_round: Option<Uuid>,
+}
+
+impl RecoveryRecord {
+    fn ensure_active(&self, generation: i64) -> Result<(), Error> {
+        if self.state == RecoveryState::Stopped
+            || self.attempt.is_none_or(|attempt| attempt.generation != generation)
+        {
+            return Err(Error::StaleAttempt);
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct RecoveryStore {
+    database: Mutex<Connection>,
 }
 
 impl RecoveryStore {
-    fn open(_directory: &Path) -> Self {
-        Self::default()
+    pub fn open_local() -> Result<Self, Error> {
+        Self::open(&crate::global::paths().state)
     }
 
-    fn create(&mut self, scope: &ProjectScope, id: &str, directory: String) {
-        self.records.insert((scope.clone(), id.to_owned()), directory);
+    pub fn open(state_directory: &Path) -> Result<Self, Error> {
+        let path = prepare_private_database(state_directory)?;
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        let database = Connection::open_with_flags(&path, flags).map_err(database_error)?;
+        database.busy_timeout(Duration::from_secs(2)).map_err(database_error)?;
+        database
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS workbench_recovery (
+                    platform TEXT NOT NULL,
+                    company TEXT NOT NULL,
+                    account TEXT NOT NULL,
+                    project TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    generation INTEGER NOT NULL,
+                    occupied_host TEXT,
+                    occupied_provider TEXT,
+                    occupied_reference TEXT,
+                    snapshot TEXT NOT NULL,
+                    PRIMARY KEY (platform, company, account, project, session_id)
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS workbench_recovery_native_attempt
+                    ON workbench_recovery (occupied_host, occupied_provider, occupied_reference)
+                    WHERE occupied_reference IS NOT NULL;",
+            )
+            .map_err(database_error)?;
+        Ok(Self { database: Mutex::new(database) })
     }
 
-    fn get(&self, scope: &ProjectScope, id: &str) -> Option<&String> {
-        self.records.get(&(scope.clone(), id.to_owned()))
+    /// Persist an initial launch slot before dispatching the agent.
+    pub fn create(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        launch: RecoveryLaunch,
+        auto_resume: bool,
+        owner: AttemptOwner,
+    ) -> Result<RecoveryRecord, Error> {
+        let directory = Path::new(&launch.directory);
+        if !valid_identifier(session_id)
+            || !valid_identifier(&launch.host_id)
+            || !launch.target.is_valid()
+            || owner.boot_id.is_nil()
+            || !directory.is_absolute()
+            || !directory
+                .canonicalize()
+                .is_ok_and(|path| path.as_os_str() == directory.as_os_str() && path.is_dir())
+        {
+            return Err(Error::InvalidRecord);
+        }
+        let record = RecoveryRecord {
+            session_id: session_id.to_owned(),
+            launch,
+            reference: None,
+            auto_resume,
+            state: RecoveryState::Starting,
+            activity: None,
+            attempt: Some(RecoveryAttempt { generation: 1, owner, child: None }),
+            generation: 1,
+            last_automatic_round: None,
+        };
+        self.write(|tx| {
+            let [platform, company, account, project] = scope_parts(scope);
+            let count: usize = tx
+                .query_row(
+                    "SELECT count(*) FROM workbench_recovery
+                     WHERE platform = ?1 AND company = ?2 AND account = ?3 AND project = ?4",
+                    params![platform, company, account, project],
+                    |row| row.get(0),
+                )
+                .map_err(database_error)?;
+            if count >= MAX_SESSIONS_PER_PROJECT {
+                return Err(Error::AtCapacity);
+            }
+            tx.execute(
+                "INSERT INTO workbench_recovery
+                 (platform, company, account, project, session_id, generation, snapshot)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    platform,
+                    company,
+                    account,
+                    project,
+                    session_id,
+                    record.generation,
+                    encode(&record)?
+                ],
+            )
+            .map_err(database_error)?;
+            Ok(record)
+        })
     }
+
+    pub fn get(&self, scope: &ProjectScope, session_id: &str) -> Result<RecoveryRecord, Error> {
+        load(&self.database.lock(), scope, session_id)
+    }
+
+    pub fn list(&self, scope: &ProjectScope) -> Result<Vec<RecoveryRecord>, Error> {
+        let database = self.database.lock();
+        let mut query = database
+            .prepare(
+                "SELECT snapshot FROM workbench_recovery
+                 WHERE platform = ?1 AND company = ?2 AND account = ?3 AND project = ?4
+                 ORDER BY session_id",
+            )
+            .map_err(database_error)?;
+        let [platform, company, account, project] = scope_parts(scope);
+        let rows = query
+            .query_map(params![platform, company, account, project], |row| row.get::<_, String>(0))
+            .map_err(database_error)?;
+        rows.map(|row| decode(&row.map_err(database_error)?)).collect()
+    }
+
+    /// The caller supplies a single automatic round per recovery supervisor startup.
+    pub fn claim(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        host_id: &str,
+        request: RecoveryRequest,
+        owner: AttemptOwner,
+    ) -> Result<RecoveryRecord, Error> {
+        if owner.boot_id.is_nil() {
+            return Err(Error::InvalidRecord);
+        }
+        self.change(scope, session_id, |record| {
+            if record.launch.host_id != host_id
+                || record.state == RecoveryState::Stopped
+                || record.reference.is_none()
+            {
+                return Err(Error::NotEligible);
+            }
+            if record.attempt.is_some() {
+                return Err(Error::Conflict);
+            }
+            if let RecoveryRequest::Automatic { round } = request {
+                if round.is_nil() {
+                    return Err(Error::InvalidRecord);
+                }
+                if !record.auto_resume || record.last_automatic_round == Some(round) {
+                    return Err(Error::NotEligible);
+                }
+                record.last_automatic_round = Some(round);
+            }
+            record.generation = record.generation.checked_add(1).ok_or(Error::Unavailable)?;
+            record.state = RecoveryState::Starting;
+            record.attempt =
+                Some(RecoveryAttempt { generation: record.generation, owner, child: None });
+            Ok(())
+        })
+    }
+
+    pub fn record_reference(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        reference: NativeSessionRef,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            if !reference.matches_target(&record.launch.target) {
+                return Err(Error::InvalidRecord);
+            }
+            if record.reference.as_ref().is_some_and(|current| current != &reference) {
+                return Err(Error::Conflict);
+            }
+            record.reference = Some(reference);
+            Ok(())
+        })
+    }
+
+    pub fn record_process(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        child: ProcessIdentity,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            let attempt = record.attempt.as_mut().ok_or(Error::StaleAttempt)?;
+            if attempt.child.is_some_and(|current| current != child) {
+                return Err(Error::Conflict);
+            }
+            attempt.child = Some(child);
+            Ok(())
+        })
+    }
+
+    pub fn mark_running(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        activity: Option<CliWorkbenchAgentActivity>,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            record.state = RecoveryState::Running;
+            record.activity = activity;
+            Ok(())
+        })
+    }
+
+    /// Called on a confirmed end by the current supervisor.
+    pub fn finish(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        outcome: AttemptOutcome,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            record.state = match outcome {
+                AttemptOutcome::Exited => RecoveryState::Exited,
+                AttemptOutcome::Interrupted => RecoveryState::Interrupted,
+            };
+            record.attempt = None;
+            Ok(())
+        })
+    }
+
+    /// Release only after accounting for every process the observed attempt could have started.
+    /// The caller verifies liveness before calling this; an unknown process must keep its slot.
+    pub fn release_ended_attempt(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        host_id: &str,
+        observed: RecoveryAttempt,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            if record.launch.host_id != host_id {
+                return Err(Error::NotEligible);
+            }
+            if record.attempt != Some(observed) {
+                return Err(Error::StaleAttempt);
+            }
+            if record.state != RecoveryState::Stopped {
+                record.state = RecoveryState::Interrupted;
+            }
+            record.attempt = None;
+            Ok(())
+        })
+    }
+
+    pub fn disable_auto_resume(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.auto_resume = false;
+            Ok(())
+        })
+    }
+
+    /// Keep the attempt reserved until its supervisor confirms that the process ended.
+    pub fn stop(&self, scope: &ProjectScope, session_id: &str) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.auto_resume = false;
+            record.state = RecoveryState::Stopped;
+            Ok(())
+        })
+    }
+
+    fn change(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        update: impl FnOnce(&mut RecoveryRecord) -> Result<(), Error>,
+    ) -> Result<RecoveryRecord, Error> {
+        self.write(|tx| {
+            let mut record = load(tx, scope, session_id)?;
+            let previous_generation = record.generation;
+            update(&mut record)?;
+            let [platform, company, account, project] = scope_parts(scope);
+            let occupancy = record
+                .reference
+                .as_ref()
+                .filter(|_| record.attempt.is_some())
+                .map(NativeSessionRef::occupancy_key);
+            let changed = tx
+                .execute(
+                    "UPDATE workbench_recovery
+                     SET generation = ?7, occupied_host = ?8, occupied_provider = ?9,
+                         occupied_reference = ?10, snapshot = ?11
+                     WHERE platform = ?1 AND company = ?2 AND account = ?3 AND project = ?4
+                       AND session_id = ?5 AND generation = ?6",
+                    params![
+                        platform,
+                        company,
+                        account,
+                        project,
+                        session_id,
+                        previous_generation,
+                        record.generation,
+                        occupancy.as_ref().map(|_| record.launch.host_id.as_str()),
+                        occupancy.as_ref().map(|(provider, _)| provider.as_str()),
+                        occupancy.as_ref().map(|(_, reference)| reference.as_str()),
+                        encode(&record)?,
+                    ],
+                )
+                .map_err(database_error)?;
+            if changed != 1 {
+                return Err(Error::StaleAttempt);
+            }
+            Ok(record)
+        })
+    }
+
+    fn write<T>(
+        &self,
+        apply: impl FnOnce(&Transaction<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut database = self.database.lock();
+        let tx = database
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database_error)?;
+        let value = apply(&tx)?;
+        tx.commit().map_err(database_error)?;
+        Ok(value)
+    }
+}
+
+fn scope_parts(scope: &ProjectScope) -> [&str; 4] {
+    let tenant = scope.tenant_scope();
+    [
+        tenant.platform_id().as_ref(),
+        tenant.company_id().as_ref(),
+        tenant.user_id().as_ref(),
+        scope.project_id().as_ref(),
+    ]
+}
+
+fn load(
+    database: &Connection,
+    scope: &ProjectScope,
+    session_id: &str,
+) -> Result<RecoveryRecord, Error> {
+    let [platform, company, account, project] = scope_parts(scope);
+    let snapshot: String = database
+        .query_row(
+            "SELECT snapshot FROM workbench_recovery
+             WHERE platform = ?1 AND company = ?2 AND account = ?3 AND project = ?4
+               AND session_id = ?5",
+            params![platform, company, account, project, session_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(database_error)?
+        .ok_or(Error::NotFound)?;
+    decode(&snapshot)
+}
+
+fn encode(record: &RecoveryRecord) -> Result<String, Error> {
+    serde_json::to_string(record).map_err(|_| Error::Unavailable)
+}
+
+fn decode(snapshot: &str) -> Result<RecoveryRecord, Error> {
+    serde_json::from_str(snapshot).map_err(|_| Error::Unavailable)
+}
+
+fn database_error(error: rusqlite::Error) -> Error {
+    match error {
+        rusqlite::Error::SqliteFailure(code, _)
+            if matches!(
+                code.extended_code,
+                rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
+                    | rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+            ) =>
+        {
+            Error::Conflict
+        }
+        _ => Error::Unavailable,
+    }
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 512
+        && value.trim() == value
+        && !value.chars().any(char::is_control)
+}
+
+fn prepare_private_database(state_directory: &Path) -> Result<PathBuf, Error> {
+    let directory = state_directory.join(STORE_DIRECTORY);
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+        builder.mode(0o700);
+        options.mode(0o600);
+    }
+    builder.create(&directory).map_err(|_| Error::Unavailable)?;
+    let parent = fs::symlink_metadata(&directory).map_err(|_| Error::Unavailable)?;
+    if !parent.is_dir() {
+        return Err(Error::Unavailable);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if parent.mode() & 0o077 != 0 {
+            return Err(Error::Unavailable);
+        }
+    }
+    // Resolve trusted ancestors such as macOS /var before applying SQLite's no-follow flag.
+    let directory = directory.canonicalize().map_err(|_| Error::Unavailable)?;
+    let path = directory.join(DATABASE_FILE);
+    match options.open(&path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(Error::Unavailable),
+    }
+    let file = fs::symlink_metadata(&path).map_err(|_| Error::Unavailable)?;
+    if !file.is_file() {
+        return Err(Error::Unavailable);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if file.mode() & 0o077 != 0 || file.nlink() != 1 {
+            return Err(Error::Unavailable);
+        }
+    }
+    Ok(path)
 }

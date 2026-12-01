@@ -10,6 +10,7 @@ mod connections {
     use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
     use crate::provider::connections::scnet_token;
+    use crate::provider::connections::tencent_token;
     use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
     use model_transport::xiaomi_token;
@@ -87,6 +88,9 @@ mod connections {
                 .entry(tencent_coding::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs.entry(scnet_token::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
+            for provider in tencent_token::PROVIDERS {
+                catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
+            }
             if !discover || selections.is_empty() {
                 return Ok(catalogs);
             }
@@ -343,6 +347,19 @@ mod connections {
                         }
                         None => None,
                     };
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
+                if !tencent_token::accepts_key(&key.provider_id, &bearer) {
+                    ticket.finish(None);
+                    return Ok(api_key_catalog(key));
+                }
+                if tencent_token::base(&key.provider_id).is_some() {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = catalog
+                        .providers
+                        .get(&key.provider_id)
+                        .and_then(|provider| tencent_token::catalog(provider, &endpoint));
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
                 }

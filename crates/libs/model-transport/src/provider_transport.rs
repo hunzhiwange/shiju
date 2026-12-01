@@ -235,6 +235,21 @@ pub async fn with_loopback_tencent_coding<T>(
     TENCENT_CODING_FIXTURE_ORIGIN.scope(origin, test).await
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static TENCENT_TOKEN_FIXTURE: (&'static str, std::net::SocketAddr);
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_tencent_token<T>(
+    base: &'static str,
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    TENCENT_TOKEN_FIXTURE.scope((base, address), test).await
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -621,6 +636,13 @@ impl ProviderTransport {
         }
         #[cfg(feature = "test-support")]
         use_loopback_scnet_token(&mut url);
+        #[cfg(feature = "test-support")]
+        if credential.is_tencent_token()
+            && let Ok((base, address)) = TENCENT_TOKEN_FIXTURE.try_with(|target| *target)
+            && url.as_str().strip_prefix(base) == Some("/chat/completions")
+        {
+            url = reqwest::Url::parse(&format!("http://{address}{}", url.path())).unwrap();
+        }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential,
         ).await?;

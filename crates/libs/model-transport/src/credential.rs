@@ -4,6 +4,14 @@ use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
 
 use crate::quota_gate::Account;
 
+pub const TENCENT_TOKEN_CHINA_BASE: &str = "https://tokenhub.tencentmaas.com/plan/v3";
+pub const TENCENT_TOKEN_INTL_BASE: &str = "https://tokenhub-intl.tencentcloudmaas.com/plan/v3";
+
+pub fn valid_tencent_token_key(key: &str) -> bool {
+    key.strip_prefix("sk-tp-").is_some_and(|suffix| !suffix.is_empty())
+        && key.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
 pub const VOLCENGINE_CODING_BASE: &str = "https://ark.cn-beijing.volces.com/api/coding/v3";
 
 pub const SCNET_TOKEN_BASE: &str = "https://api.scnet.cn/api/llm/v1";
@@ -18,6 +26,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    TencentToken { key: String, base: &'static str },
     ScnetToken(String),
     TencentCoding(String),
     AlibabaToken { key: String, base: &'static str },
@@ -89,6 +98,16 @@ impl BoundCredential {
             return Err(StatusCode::UNAUTHORIZED);
         }
         Ok(Self(BoundAuth::TencentCoding(key)))
+    }
+
+    pub fn tencent_token(key: String, base: &'static str) -> Result<Self, StatusCode> {
+        if !valid_tencent_token_key(&key) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        if !matches!(base, TENCENT_TOKEN_CHINA_BASE | TENCENT_TOKEN_INTL_BASE) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(Self(BoundAuth::TencentToken { key, base }))
     }
 
     pub fn opencode_go(key: String, session: &str) -> Result<Self, StatusCode> {
@@ -206,7 +225,7 @@ impl BoundCredential {
                 }
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
-            BoundAuth::AlibabaToken { key, base } => {
+            BoundAuth::TencentToken { key, base } | BoundAuth::AlibabaToken { key, base } => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || !matches!(endpoint.authentication, ProtocolAuthentication::Bearer {})
                     || endpoint.deployment != *base
@@ -440,6 +459,10 @@ impl CredentialSource<'_> {
 
     pub(super) fn is_tencent_coding(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::TencentCoding(_))))
+    }
+
+    pub(super) fn is_tencent_token(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::TencentToken { .. })))
     }
 
     pub(super) fn is_opencode_go(&self) -> bool {

@@ -59,6 +59,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
                 let endpoint = super::alibaba_coding::target(&id, &raw)?;
                 return Some((id, Deployment { variables, endpoint }));
             }
+            if super::tencent_token::base(&id).is_some() {
+                let endpoint = super::tencent_token::target(&id, &raw)?;
+                return Some((id, Deployment { variables, endpoint }));
+            }
             let base = raw.api.clone()?;
             let url = reqwest::Url::parse(&base).ok()?;
             if url.scheme() != "https"
@@ -124,6 +128,7 @@ fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> 
                 && super::alibaba_coding::accepts_key(provider, value)
                 && (super::minimax_token::base(provider).is_none()
                     || super::minimax_token::is_subscription_key(value))
+                && super::tencent_token::accepts_key(provider, value)
                 && value.len() <= 8192
                 && axum::http::HeaderValue::from_str(value).is_ok()
         })

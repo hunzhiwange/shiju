@@ -146,6 +146,12 @@ pub(crate) async fn credential(
         RelayCredential::Key(key) if provider == super::volcengine_coding::PROVIDER => {
             BoundCredential::volcengine_coding(key)
         }
+        RelayCredential::Key(key) if !super::tencent_token::accepts_key(&provider, &key) => {
+            Err(StatusCode::UNAUTHORIZED)
+        }
+        RelayCredential::Key(key) if let Some(base) = super::tencent_token::base(&provider) => {
+            BoundCredential::tencent_token(key, base)
+        }
         RelayCredential::Key(key) => match super::minimax_token::base(&provider) {
             Some(base) => BoundCredential::minimax_token(key, base),
             None => BoundCredential::api_key(key),

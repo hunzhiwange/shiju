@@ -65,6 +65,11 @@ pub(super) mod tencent_coding;
 #[cfg(test)]
 mod tencent_coding_tests;
 
+pub(super) mod tencent_token;
+
+#[cfg(test)]
+mod tencent_token_tests;
+
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
 use gateway_provider::{

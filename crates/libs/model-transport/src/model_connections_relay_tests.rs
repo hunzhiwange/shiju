@@ -16,6 +16,10 @@ use serde_json::{Value, json};
 #[path = "tencent_coding_tests.rs"]
 mod tencent_coding_tests;
 
+#[cfg(feature = "test-support")]
+#[path = "tencent_token_tests.rs"]
+mod tencent_token_tests;
+
 const ENV_KEY: &str = "SHIJU_TEST_MODEL_CONNECTION_BILLING_KEY";
 const WIRE: &str = concat!(
     "data: {\"id\":\"chatcmpl-fixture\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}\n\n",

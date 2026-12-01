@@ -49,7 +49,7 @@ pub(super) async fn send(
         // transient provider failures without exposing upstream bodies or headers.
         let status = response.status();
         let fallback = if status.is_client_error() { status } else { StatusCode::BAD_GATEWAY };
-        if credential.is_tencent_coding() {
+        if credential.is_tencent_coding() || credential.is_tencent_token() {
             return Err(crate::tencent_coding::error_status(response, cancel)
                 .await
                 .unwrap_or(fallback));

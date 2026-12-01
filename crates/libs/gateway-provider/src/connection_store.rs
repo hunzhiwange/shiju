@@ -32,6 +32,7 @@ pub struct ConnectionOwner<'a> {
 pub enum ConnectionCredential {
     ApiKey { encrypted: String },
     Managed { principal: String, account_id: String },
+    Environment,
 }
 
 /// Internal selection read atomically with its credential and revision.
@@ -182,6 +183,16 @@ impl ConnectionStore {
         }
         let encrypted = self.secrets.encrypt(key).map_err(|_| unavailable())?;
         self.save(owner, provider_id, method_id, ConnectionCredential::ApiKey { encrypted }, select)
+    }
+
+    pub fn save_environment(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.save(owner, provider_id, method_id, ConnectionCredential::Environment, select)
     }
 
     /// The adapter must verify the reference in the existing credential owner's

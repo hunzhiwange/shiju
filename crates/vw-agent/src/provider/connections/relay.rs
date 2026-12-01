@@ -2,7 +2,8 @@
 
 use super::{
     API_KEY_METHOD_ID, ApiError, ConnectionContext, ConnectionCredential, ConnectionStore,
-    GlobalDatabase, Registry, StatusCode, on_storage_thread, unavailable, unsupported,
+    GlobalDatabase, Registry, StatusCode, environment_key, on_storage_thread, unavailable,
+    unsupported,
 };
 #[cfg(target_os = "macos")]
 use super::{
@@ -38,11 +39,21 @@ pub(crate) async fn credential(
             .flatten()
             .filter(|selected| {
                 selected.summary.connection_id == binding.connection_id
-                    && selected.revision == binding.revision
+                    && (selected.summary.method_id == environment_key::METHOD_ID
+                        || selected.revision == binding.revision)
             })
             .ok_or_else(|| ApiError::conflict("model connection changed or was removed"))?;
 
         let credential = match selected.credential {
+            ConnectionCredential::Environment
+                if selected.summary.method_id == environment_key::METHOD_ID =>
+            {
+                RelayCredential::Key(environment_key::relay_key(
+                    &registry.owner(),
+                    &selected,
+                    &binding.revision,
+                )?)
+            }
             ConnectionCredential::ApiKey { encrypted }
                 if selected.summary.method_id == API_KEY_METHOD_ID =>
             {

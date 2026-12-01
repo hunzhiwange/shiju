@@ -34,7 +34,7 @@ use agent_project::instance;
 #[cfg(not(target_arch = "wasm32"))]
 use provider_model_discovery::{discover_and_merge_provider, is_real_bearer};
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 
@@ -639,6 +639,18 @@ async fn build_state_from_config(
     // 初始化模型基线数据源
     super::models::init();
     let mut models_dev = super::models::get().await;
+    let gateway_connections = HOST.get().is_some_and(|(_, connections)| connections.is_some());
+    let catalog_env = gateway_connections.then(|| {
+        static BUNDLED: LazyLock<HashSet<String>> = LazyLock::new(|| {
+            provider_model_cache::bundled_models("provider_environment")
+                .into_values()
+                .flat_map(|provider| provider.env)
+                .collect()
+        });
+        let mut variables = (*BUNDLED).clone();
+        variables.extend(models_dev.values().flat_map(|provider| provider.env.iter().cloned()));
+        variables
+    });
     model_catalog::enrich_connection_baselines(&mut models_dev, connections);
 
     // 将模型基线数据转换为内部格式
@@ -859,6 +871,22 @@ async fn build_state_from_config(
                 models,
             },
         );
+    }
+
+    if let Some(variables) = catalog_env {
+        // Catalog credentials belong to the scoped gateway adapter. Custom deployments
+        // may still use their own explicitly configured variables.
+        for provider in database.values_mut() {
+            provider.env.retain(|name| {
+                !variables.contains(name)
+                    && !matches!(
+                        name.as_str(),
+                        "AWS_REGION" | "AWS_DEFAULT_REGION" | "AWS_PROFILE"
+                            | "AWS_ACCESS_KEY_ID" | "AWS_SECRET_ACCESS_KEY" | "AWS_SESSION_TOKEN"
+                            | "AWS_BEARER_TOKEN_BEDROCK" | "GOOGLE_APPLICATION_CREDENTIALS"
+                    )
+            });
+        }
     }
 
     let env_vars = match accounts {

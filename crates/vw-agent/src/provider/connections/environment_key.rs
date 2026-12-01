@@ -1,0 +1,153 @@
+//! Environment keys belong to the local gateway and the bundled deployment that declares them.
+
+use std::{collections::HashMap, sync::LazyLock};
+
+use gateway_provider::SelectedConnection;
+use model_types::ApiInfo;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+use vw_api_transport::TenantScope;
+
+use super::{
+    ApiError, ConnectionOwner, HostFuture, ProviderConnectRequest, ProviderConnectResult, Registry,
+    invalid_input, on_storage_thread,
+};
+
+pub(in crate::provider) const METHOD_ID: &str = "environment-key";
+
+struct Deployment {
+    variables: Vec<String>,
+    endpoint: ApiInfo,
+}
+
+static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
+    provider_model_cache::bundled_models("environment_key")
+        .into_iter()
+        .filter_map(|(id, raw)| {
+            let variables =
+                raw.env.iter().filter(|name| is_api_key(name)).cloned().collect::<Vec<_>>();
+            if variables.is_empty() {
+                return None;
+            }
+            let base = raw.api.clone()?;
+            let url = reqwest::Url::parse(&base).ok()?;
+            if url.scheme() != "https"
+                || url.host_str().is_none()
+                || url.port().is_some()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.query().is_some()
+                || url.fragment().is_some()
+                || base.contains('$')
+            {
+                return None;
+            }
+            let provider = crate::provider::provider::from_models_dev_provider(raw);
+            let mut adapters = provider.models.values().map(|model| &model.api.adapter);
+            let adapter = adapters.next()?;
+            if !matches!(adapter.as_str(), "openai-compatible" | "openai-responses")
+                || adapters.any(|other| other != adapter)
+            {
+                return None;
+            }
+            let endpoint = ApiInfo {
+                id: String::new(),
+                url: base.trim_end_matches('/').to_owned(),
+                adapter: adapter.clone(),
+                protocols: None,
+            };
+            Some((id, Deployment { variables, endpoint }))
+        })
+        .collect()
+});
+
+fn is_api_key(name: &str) -> bool {
+    name.ends_with("_API_KEY")
+        || name.ends_with("_API_TOKEN")
+        || matches!(name, "DIGITALOCEAN_ACCESS_TOKEN" | "FRIENDLI_TOKEN" | "HF_TOKEN")
+}
+
+fn allowed(owner: &ConnectionOwner<'_>) -> bool {
+    owner.host == super::LOCAL_HOST_ID && *owner.tenant == TenantScope::default()
+}
+
+fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> {
+    if !allowed(owner) {
+        return Err(ApiError::not_found("gateway environment connection unavailable"));
+    }
+    DEPLOYMENTS
+        .get(provider)
+        .into_iter()
+        .flat_map(|deployment| &deployment.variables)
+        .filter_map(|name| agent_env::get(name))
+        .map(|value| value.trim().to_owned())
+        .find(|value| {
+            provider_model_discovery::is_real_bearer(value)
+                && value.len() <= 8192
+                && axum::http::HeaderValue::from_str(value).is_ok()
+        })
+        .ok_or_else(|| ApiError::not_found("gateway environment connection unavailable"))
+}
+
+pub(super) fn available(registry: &Registry) -> Vec<String> {
+    let owner = registry.owner();
+    let mut providers: Vec<_> =
+        DEPLOYMENTS.keys().filter(|provider| key(&owner, provider).is_ok()).cloned().collect();
+    providers.sort_unstable();
+    providers
+}
+
+pub(super) fn connect(
+    registry: Registry,
+    request: ProviderConnectRequest,
+    select: bool,
+) -> HostFuture<Result<ProviderConnectResult, ApiError>> {
+    Box::pin(on_storage_thread(move || {
+        if !request.input.is_null() && !request.input.as_object().is_some_and(|map| map.is_empty())
+        {
+            return Err(invalid_input());
+        }
+        let owner = registry.owner();
+        key(&owner, &request.provider_id)?;
+        let connection =
+            registry.store.save_environment(&owner, &request.provider_id, METHOD_ID, select)?;
+        Ok(ProviderConnectResult::Connected { connection })
+    }))
+}
+
+pub(super) fn authorize(owner: &ConnectionOwner<'_>, provider: &str) -> Result<(), ApiError> {
+    key(owner, provider).map(drop)
+}
+
+/// The store revision covers the selection. A process-private salt also binds
+/// execution to the current key without storing the key or publishing its digest.
+fn revision(selection: &str, key: &str) -> String {
+    static SALT: LazyLock<Uuid> = LazyLock::new(Uuid::new_v4);
+    let mut hash = Sha256::new();
+    hash.update(SALT.as_bytes());
+    hash.update(selection.as_bytes());
+    hash.update([0]);
+    hash.update(key.as_bytes());
+    hex::encode(hash.finalize())
+}
+
+pub(in crate::provider) fn catalog(
+    owner: &ConnectionOwner<'_>,
+    selection: &SelectedConnection,
+) -> Result<(String, ApiInfo, String), ApiError> {
+    let provider = &selection.summary.provider_id;
+    let key = key(owner, provider)?;
+    Ok((revision(&selection.revision, &key), DEPLOYMENTS[provider].endpoint.clone(), key))
+}
+
+pub(super) fn relay_key(
+    owner: &ConnectionOwner<'_>,
+    selection: &SelectedConnection,
+    expected_revision: &str,
+) -> Result<String, ApiError> {
+    let key = key(owner, &selection.summary.provider_id)?;
+    if revision(&selection.revision, &key) != expected_revision {
+        return Err(ApiError::conflict("model connection changed or was removed"));
+    }
+    Ok(key)
+}

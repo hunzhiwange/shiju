@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::environment_key;
     use agent_provider::provider::{ApiInfo, from_models_dev_provider, normalize_adapter};
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
@@ -129,10 +130,24 @@ mod connections {
         {
             return managed_codex_catalog(key, discover, refresh).await;
         }
-        if let ConnectionCredential::ApiKey { encrypted } = &selection.credential
-            && selection.summary.method_id == gateway_provider::API_KEY_METHOD_ID
-            && let Some(endpoint) = api_key_endpoint(config, &key.provider_id).await
-        {
+        let api_key = match &selection.credential {
+            ConnectionCredential::Environment if key.method_id == environment_key::METHOD_ID => {
+                let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
+                let Ok((revision, endpoint, bearer)) = environment_key::catalog(&owner, selection)
+                else {
+                    return Ok(ConnectionCatalog::Unavailable);
+                };
+                key.binding_revision = revision;
+                Some((endpoint, Some(bearer)))
+            }
+            ConnectionCredential::ApiKey { .. }
+                if key.method_id == gateway_provider::API_KEY_METHOD_ID =>
+            {
+                api_key_endpoint(config, &key.provider_id).await.map(|endpoint| (endpoint, None))
+            }
+            _ => None,
+        };
+        if let Some((endpoint, environment_key)) = api_key {
             // A credential selected for one endpoint must not make a previous endpoint
             // or its model list reusable after a provider configuration change.
             key.endpoint_revision = Some((endpoint.url.clone(), endpoint.adapter.clone()));
@@ -144,12 +159,18 @@ mod connections {
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
-                let encrypted = encrypted.clone();
-                let bearer = crate::global_database::run_isolated(move || {
-                    open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
-                })
-                .await
-                .map_err(|_| unavailable())??;
+                let bearer = if let Some(bearer) = environment_key {
+                    bearer
+                } else if let ConnectionCredential::ApiKey { encrypted } = &selection.credential {
+                    let encrypted = encrypted.clone();
+                    crate::global_database::run_isolated(move || {
+                        open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
+                    })
+                    .await
+                    .map_err(|_| unavailable())??
+                } else {
+                    return Err(unavailable());
+                };
                 let result = provider_model_discovery::discover_openai_compatible_models(
                     &endpoint.url,
                     Some(&bearer),

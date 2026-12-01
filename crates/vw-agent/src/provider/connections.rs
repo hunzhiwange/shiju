@@ -1,6 +1,10 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
 pub(crate) mod relay;
+pub(super) mod environment_key;
+
+#[cfg(test)]
+mod environment_key_tests;
 
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
@@ -66,6 +70,17 @@ const METHODS: &[Method] = &[
         capabilities: &[],
         available: |registry| registry.providers.clone(),
         connect: connect_api_key,
+        flow: None,
+    },
+    Method {
+        id: environment_key::METHOD_ID,
+        label: "Gateway environment API key",
+        kind: ProviderConnectionKind::Local,
+        trusted_login_hosts: &[],
+        fields: &[],
+        capabilities: &[],
+        available: environment_key::available,
+        connect: environment_key::connect,
         flow: None,
     },
     Method {
@@ -360,6 +375,9 @@ impl Registry {
         credential: &ConnectionCredential,
         require_ready: bool,
     ) -> Result<(), ApiError> {
+        if matches!(credential, ConnectionCredential::Environment) && require_ready {
+            environment_key::authorize(&self.owner(), &summary.provider_id)?;
+        }
         if let ConnectionCredential::Managed { principal, account_id } = credential {
             let service = managed_service(&summary.provider_id)?;
             let authorization = self.authorize_managed(service)?;

@@ -39,8 +39,7 @@ impl SubscriptionProfile {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-use provider_model_catalog::bundled_models;
+pub use provider_model_catalog::bundled_models;
 pub use provider_model_catalog::{
     Model, ModelCost, ModelCostOver200k, ModelInterleaved, ModelLimit, ModelModalities,
     ModelProviderInfo, Provider,

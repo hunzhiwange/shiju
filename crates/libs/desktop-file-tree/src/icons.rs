@@ -57,7 +57,7 @@ pub fn static_icon_svg(icon: Icon) -> Svg<'static> {
 ///
 /// # 返回值
 ///
-/// 返回一个 `Svg<'static>` 组件，颜色会随主题自动变化
+/// 返回一个颜色随主题自动变化的 `Svg` 组件
 ///
 /// # 示例
 ///
@@ -68,7 +68,7 @@ pub fn static_icon_svg(icon: Icon) -> Svg<'static> {
 /// let folder_icon = themed_icon_svg(Icon::Folder);
 /// // 在 UI 中使用该图标，颜色会随主题自动调整
 /// ```
-pub fn themed_icon_svg(icon: Icon) -> Svg<'static> {
+pub fn themed_icon_svg<'a>(icon: Icon) -> Svg<'a> {
     Svg::new(assets::get_icon(icon))
         .width(Length::Fixed(ICON_SIZE))
         .height(Length::Fixed(ICON_SIZE))

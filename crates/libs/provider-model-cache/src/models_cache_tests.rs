@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 // Isolate proxy settings without mutating the environment of parallel tests.
-fn run_without_proxy(test: &str) -> bool {
+pub(super) fn run_without_proxy(test: &str) -> bool {
     const CHILD: &str = "SHIJU_MODEL_CACHE_OFFLINE_TEST";
     if std::env::var(CHILD).as_deref() == Ok(test) {
         return false;
@@ -36,7 +36,7 @@ fn run_without_proxy(test: &str) -> bool {
     true
 }
 
-fn spawn_http(
+pub(super) fn spawn_http(
     handler: impl FnOnce(TcpStream, String) + Send + 'static,
 ) -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

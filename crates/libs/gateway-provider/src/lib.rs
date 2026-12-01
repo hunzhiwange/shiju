@@ -130,3 +130,6 @@ pub async fn provider_oauth_callback(
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod host_migration_16_tests;
+
+#[cfg(test)]
+mod model_connections_tests;

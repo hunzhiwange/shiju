@@ -50,3 +50,7 @@ fn init_is_idempotent() {
     init();
     init();
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "subscription_catalog_tests.rs"]
+mod subscription_catalog_tests;

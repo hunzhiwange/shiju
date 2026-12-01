@@ -35,6 +35,8 @@ mod child_access;
 pub(crate) use child_access::cli_search_path;
 
 mod drafts;
+#[cfg(not(target_arch = "wasm32"))]
+mod recovery_store;
 #[cfg(unix)]
 mod ssh;
 mod terminal;

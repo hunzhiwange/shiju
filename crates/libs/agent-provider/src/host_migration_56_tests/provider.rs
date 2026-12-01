@@ -483,3 +483,6 @@ async fn provider_catalog_disable_and_delete_revoke_cached_models() {
     assert!(get_model("catalog-revocation", "original").await.is_err());
     invalidate_cache().await;
 }
+
+#[path = "../model_connections_catalog_tests.rs"]
+mod model_connections_catalog_tests;

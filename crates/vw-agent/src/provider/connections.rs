@@ -20,6 +20,7 @@ pub(crate) mod kimi_code;
 pub(super) mod poe_oauth;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
+pub(super) mod openrouter_key;
 pub(super) mod minimax_token;
 pub(super) mod opencode_go;
 pub(super) mod environment_key;
@@ -719,6 +720,9 @@ fn unavailable() -> ApiError {
 #[cfg(test)]
 #[path = "connections/manual_key_tests.rs"]
 mod manual_key_tests;
+
+#[cfg(test)]
+mod openrouter_key_tests;
 
 #[cfg(test)]
 mod codex_browser_tests;

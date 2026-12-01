@@ -128,6 +128,53 @@ async fn upstream() -> (
 }
 
 #[tokio::test]
+async fn model_connection_openrouter_key_attributes_bound_chat() {
+    let (address, mut requests, server) = upstream().await;
+    let transport = ProviderTransport::new().unwrap();
+    let mut info = provider(address);
+    let model = info.models.get_mut("selected").unwrap();
+    model.api.protocols = None;
+    let mut binding = subscription_binding();
+    let credential = BoundCredential::api_key("fixture-openrouter-key".into()).unwrap();
+    let body = serde_json::to_vec(&json!({
+        "model": "selected",
+        "messages": [{"role":"user","content":"hello"}],
+        "stream": true
+    }))
+    .unwrap();
+
+    for (provider, attributed) in [("openrouter", true), ("fixture", false)] {
+        model.provider_id = provider.into();
+        binding.relay.provider = provider.into();
+        let response = transport
+            .execute_bound(
+                &binding,
+                model,
+                &credential,
+                "/v1/chat/completions",
+                &body,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let response = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert!(!response.is_empty());
+        let (uri, headers, body) = requests.try_recv().unwrap();
+        assert_eq!(uri.path(), "/subscription/chat/completions");
+        assert_eq!(headers["authorization"], "Bearer fixture-openrouter-key");
+        assert_eq!(body["model"], "subscription-model");
+        if attributed {
+            assert_eq!(headers["http-referer"], "https://github.com/hunzhiwange/shiju");
+            assert_eq!(headers["x-title"], "ShiJu");
+        } else {
+            assert!(!headers.contains_key("http-referer"));
+            assert!(!headers.contains_key("x-title"));
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn model_connections_relay_streams_tool_round_trip_under_bound_credential() {
     agent_env::set(ENV_KEY, "billing-key");
     let (address, mut requests, server) = upstream().await;

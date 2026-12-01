@@ -13,6 +13,7 @@ mod connections {
     use crate::provider::connections::tencent_token;
     use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
+    use crate::provider::connections::openrouter_key;
     use model_transport::xiaomi_token;
     use crate::provider::connections::kimi_code;
     use crate::provider::connections::tencent_coding;
@@ -265,7 +266,9 @@ mod connections {
                         Some(target) => {
                             endpoint.url == target.url && endpoint.adapter == target.adapter
                         }
-                        None => xiaomi_token::region(&key.provider_id).is_none(),
+                        None => xiaomi_token::region(&key.provider_id).is_none()
+                            && (key.provider_id != openrouter_key::PROVIDER
+                                || endpoint.url == openrouter_key::BASE),
                     });
                 let Some(endpoint) = endpoint else {
                     return Ok(ConnectionCatalog::Unavailable);
@@ -383,7 +386,9 @@ mod connections {
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
                 }
-                let model_ids = if alibaba_token::base(&key.provider_id).is_some() {
+                let model_ids = if key.provider_id == openrouter_key::PROVIDER {
+                    openrouter_key::discover(&endpoint, &bearer).await
+                } else if alibaba_token::base(&key.provider_id).is_some() {
                     let catalog = provider_model_cache::snapshot().await;
                     match catalog.providers.get(&key.provider_id) {
                         Some(provider) => alibaba_token::discover(provider, &endpoint, &bearer).await,

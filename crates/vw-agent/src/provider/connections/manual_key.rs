@@ -214,7 +214,10 @@ pub(in crate::provider) fn target(
         protocols: None,
     };
     // Validate the generation operation as well as the account's catalog operation.
-    catalog_operation(&endpoint).ok_or_else(invalid)?;
+    let (protocol, _) = catalog_operation(&endpoint).ok_or_else(invalid)?;
+    if provider_id == super::openrouter_key::PROVIDER && protocol != ModelProtocol::Chat {
+        return Err(invalid());
+    }
     Ok(endpoint)
 }
 
@@ -223,6 +226,9 @@ fn metadata_adapter(provider: &Provider) -> Option<&str> {
         match provider.npm.as_deref()? {
             "@ai-sdk/openai" => Some("openai-responses"),
             "@ai-sdk/openai-compatible" => Some("openai-compatible"),
+            "@openrouter/ai-sdk-provider" if provider.id == super::openrouter_key::PROVIDER => {
+                Some("openai-compatible")
+            }
             "@ai-sdk/anthropic" => Some("anthropic"),
             "@ai-sdk/google" => Some("google"),
             "@ai-sdk/xai" if provider.id == "xai" => Some("openai-compatible"),

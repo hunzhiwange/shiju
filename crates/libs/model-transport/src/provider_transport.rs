@@ -8,6 +8,14 @@ use model_relay_state::{ConnectionRelayIdentity, References, RelayIdentity};
 use provider_protocol_routes::RouteCapability as C;
 use tokio_util::sync::CancellationToken;
 
+/// Attribute OpenRouter requests to this application.
+pub fn apply_openrouter_attribution(headers: &mut reqwest::header::HeaderMap) {
+    use reqwest::header::HeaderValue;
+
+    headers.insert("http-referer", HeaderValue::from_static("https://github.com/hunzhiwange/shiju"));
+    headers.insert("x-title", HeaderValue::from_static("ShiJu"));
+}
+
 #[cfg(feature = "test-support")]
 tokio::task_local! {
     static CODEX_FIXTURE_ORIGIN: reqwest::Url;
@@ -404,6 +412,12 @@ impl ProviderTransport {
             url.query_pairs_mut().append_pair("alt", "sse");
         }
         let mut headers = credential.headers(&route.endpoint, &url)?;
+        if identity.provider == "openrouter"
+            && route.target == P::Chat
+            && matches!(&credential, CredentialSource::Bound(_))
+        {
+            apply_openrouter_attribution(&mut headers);
+        }
         if credential.is_copilot() {
             crate::copilot_transport::Context::new(&input).apply_headers(&mut headers);
         }

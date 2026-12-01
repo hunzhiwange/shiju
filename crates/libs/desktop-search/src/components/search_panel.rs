@@ -7,12 +7,40 @@ use iced::{Background, Color, Element, Length, Theme};
 use crate::message::SearchMessage;
 type Message = SearchMessage;
 
+mod keyboard;
+mod result_scroll;
+pub use result_scroll::{reset_scroll, reveal_result};
+
 pub struct ViewData<'a> {
     pub search_text: &'a str,
     pub files: &'a [String],
-    pub recent_projects: &'a [String],
+    pub projects: Vec<&'a str>,
     pub sessions: Vec<SessionSearchMatch>,
+    pub selected_result: Option<usize>,
     pub labels: [&'static str; 5],
+}
+
+impl ViewData<'_> {
+    pub fn result_count(&self) -> usize {
+        if self.search_text.trim().is_empty() {
+            return 0;
+        }
+        self.files.len() + self.projects.len() + self.sessions.len()
+    }
+
+    pub fn selected_message(&self) -> Option<Message> {
+        let index = self.selected_result.filter(|&index| index < self.result_count())?;
+        if let Some(file) = self.files.get(index) {
+            return Some(Message::SelectFile(file.clone()));
+        }
+        let index = index - self.files.len();
+        if let Some(project) = self.projects.get(index) {
+            return Some(Message::SelectProject((*project).to_owned()));
+        }
+        self.sessions
+            .get(index - self.projects.len())
+            .map(|session| Message::SelectSession(session.id.clone()))
+    }
 }
 
 const SEARCH_PANEL_SCROLLBAR_WIDTH: f32 = 4.0;
@@ -33,20 +61,38 @@ pub struct SessionSearchMatch {
 pub(super) fn result_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
+    selected: bool,
 ) -> iced::widget::button::Style {
     let palette = theme.extended_palette();
-    let background = match status {
-        iced::widget::button::Status::Hovered => Some(palette.background.weak.color),
-        iced::widget::button::Status::Pressed => Some(palette.background.strong.color),
-        _ => Some(palette.background.base.color),
+    let colors = match status {
+        _ if selected => palette.primary.weak,
+        iced::widget::button::Status::Hovered => palette.background.weak,
+        iced::widget::button::Status::Pressed => palette.background.strong,
+        _ => palette.background.base,
     };
 
     iced::widget::button::Style {
-        background: background.map(Background::Color),
-        text_color: palette.background.base.text,
+        background: Some(Background::Color(colors.color)),
+        text_color: colors.text,
         border: iced::Border { width: 0.0, color: Color::TRANSPARENT, radius: 6.0.into() },
         ..Default::default()
     }
+}
+
+fn result_button<'a>(
+    content: impl Into<Element<'a, Message>>,
+    action: Message,
+    index: usize,
+    selected: Option<usize>,
+) -> Element<'a, Message> {
+    container(
+        button(content)
+            .width(Length::Fill)
+            .on_press(action)
+            .style(move |theme, status| result_button_style(theme, status, selected == Some(index))),
+    )
+    .id(result_scroll::row_id(index))
+    .into()
 }
 
 pub(super) fn search_input_style(
@@ -73,6 +119,19 @@ pub(super) fn search_input_style(
         value: palette.background.base.text,
         selection: palette.primary.base.color.scale_alpha(0.30),
     }
+}
+
+pub fn matching_projects<'a>(projects: &'a [String], query: &str) -> Vec<&'a str> {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    projects
+        .iter()
+        .filter(|path| path.to_ascii_lowercase().contains(&needle))
+        .take(8)
+        .map(String::as_str)
+        .collect()
 }
 
 pub fn matching_sessions(sessions: &[session_info::Info], previews: &std::collections::HashMap<String, String>, title: impl Fn(&session_info::Info) -> String, query: &str) -> Vec<SessionSearchMatch> {
@@ -113,6 +172,7 @@ pub fn overlay<'a>(app: ViewData<'a>) -> Element<'a, Message> {
     )
     .id(input_id())
     .on_input(Message::InputChanged)
+    .on_submit(Message::SelectCurrent)
     .padding([8, 10])
     .size(14)
     .style(search_input_style);
@@ -178,18 +238,14 @@ pub fn overlay<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         .padding(iced::Padding::default().top(54).right(0).bottom(0).left(0))
         .into();
 
-    stack![scrim, modal].into()
+    stack![scrim, modal, Element::new(keyboard::Arrows)].into()
 }
 
 /// 构建搜索结果列表。
 pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
-    // 获取并清理搜索文本
-    let q = app.search_text.trim();
-    let q_lower = q.to_ascii_lowercase();
-
     // 如果搜索文本为空，返回一个尺寸收缩的空容器
     // 这样可以避免在用户尚未输入任何内容时显示空白面板
-    if q.is_empty() {
+    if app.search_text.trim().is_empty() {
         return container(Space::new().height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fill)
@@ -208,23 +264,20 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         content = content.push(text(app.labels[2]));
 
         // 为每个匹配的文件创建按钮
-        for f in files {
-            let btn = button(text(f.clone()))
-                .on_press(Message::SelectFile(f.clone()))
-                .style(result_button_style);
-            content = content.push(btn);
+        for (index, path) in files.iter().enumerate() {
+            content = content.push(result_button(
+                text(path.clone()),
+                Message::SelectFile(path.clone()),
+                index,
+                app.selected_result,
+            ));
         }
     }
 
     // ========== 项目搜索部分 ==========
     // 在最近打开的项目中搜索
-    let projects = app
-        .recent_projects
-        .iter()
-        .filter(|p| p.to_ascii_lowercase().contains(&q_lower))
-        .take(8)
-        .cloned()
-        .collect::<Vec<_>>();
+    let projects = app.projects;
+    let session_start = files.len() + projects.len();
 
     // 如果有匹配的项目，添加到结果列表
     if !projects.is_empty() {
@@ -232,11 +285,13 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         content = content.push(text(app.labels[3]));
 
         // 为每个匹配的项目创建按钮
-        for p in projects {
-            let btn = button(text(p.clone()))
-                .on_press(Message::SelectProject(p))
-                .style(result_button_style);
-            content = content.push(btn);
+        for (index, path) in projects.into_iter().enumerate() {
+            content = content.push(result_button(
+                text(path),
+                Message::SelectProject(path.to_owned()),
+                files.len() + index,
+                app.selected_result,
+            ));
         }
     }
 
@@ -251,35 +306,28 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
             content.push(text(app.labels[4]));
 
         // 为每个匹配的会话创建按钮
-        for session in sessions {
+        for (index, session) in sessions.into_iter().enumerate() {
             let mut label = column![text(session.title.clone())]
             .spacing(2);
             if let Some(preview) = session.preview.filter(|value| !value.trim().is_empty()) {
-                label = label.push(text(preview).size(12).style(|theme: &Theme| {
-                    iced::widget::text::Style {
-                        color: Some(theme.extended_palette().secondary.base.text),
-                    }
-                }));
+                label = label.push(text(preview).size(12));
             }
             if !session.directory.trim().is_empty() {
-                label =
-                    label.push(text(session.directory.clone()).size(11).style(|theme: &Theme| {
-                        iced::widget::text::Style {
-                            color: Some(theme.palette().text.scale_alpha(0.55)),
-                        }
-                    }));
+                label = label.push(text(session.directory).size(11));
             }
 
-            let btn = button(label)
-                .width(Length::Fill)
-                .on_press(Message::SelectSession(session.id))
-                .style(result_button_style);
-            content = content.push(btn);
+            content = content.push(result_button(
+                label,
+                Message::SelectSession(session.id),
+                session_start + index,
+                app.selected_result,
+            ));
         }
     }
 
     // 将内容包装在可滚动容器中返回
     scrollable(container(content).width(Length::Fill).padding(iced::Padding::default().right(4.0)))
+        .id(result_scroll::scroll_id())
         .direction(iced::widget::scrollable::Direction::Vertical(
             iced::widget::scrollable::Scrollbar::new()
                 .width(SEARCH_PANEL_SCROLLBAR_WIDTH)

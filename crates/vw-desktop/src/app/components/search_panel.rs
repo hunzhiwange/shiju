@@ -1,25 +1,42 @@
 //! 搜索领域与桌面数据、翻译及全局消息的适配。
 use crate::app::{App, Message};
-use iced::Element;
-pub(crate) use desktop_search::components::search_panel::input_id;
 use desktop_search::components::search_panel::{self as panel, ViewData};
+pub(crate) use desktop_search::components::search_panel::{input_id, reset_scroll, reveal_result};
+use desktop_ui_controls::system_settings_common::settings_inactive_view;
+use iced::Element;
 
-fn data(app: &App) -> ViewData<'_> {
+pub(crate) fn data(app: &App) -> ViewData<'_> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let query = &app.search.search_text;
     ViewData {
-        search_text: &app.search.search_text,
+        search_text: query,
         files: app.cached_search_panel_file_results(),
-        recent_projects: &app.workspace_state.recent_projects,
-        sessions: panel::matching_sessions(&app.session_state.sessions, &app.session_state.session_previews,
+        projects: panel::matching_projects(&app.workspace_state.recent_projects, query),
+        sessions: panel::matching_sessions(
+            &app.session_state.sessions,
+            &app.session_state.session_previews,
             |session| crate::app::i18n::other::session_title(app, &session.id, &session.title),
-            &app.search.search_text),
-        labels: [i18n.__("搜索文件 / 项目 / 历史会话"), i18n.__("关闭"),
-            i18n.__("文件"), i18n.__("项目"), i18n.__("历史会话")],
+            query,
+        ),
+        selected_result: app.search.selected_result,
+        labels: [
+            i18n.__("搜索文件 / 项目 / 历史会话"),
+            i18n.__("关闭"),
+            i18n.__("文件"),
+            i18n.__("项目"),
+            i18n.__("历史会话"),
+        ],
     }
 }
 
-pub fn overlay(app: &App) -> Element<'_, Message> {
-    panel::overlay(data(app)).map(Message::Search)
+pub fn with_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    use iced::widget::stack;
+    if app.search.show_search_overlay {
+        let modal = panel::overlay(data(app)).map(Message::Search);
+        stack![settings_inactive_view(base), modal].into()
+    } else {
+        stack![base].into()
+    }
 }
 
 #[cfg(test)]

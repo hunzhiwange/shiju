@@ -122,6 +122,29 @@ fn select_file_sets_file_input_and_hides_overlay() {
     assert!(!app.search.show_search_overlay);
 }
 
+#[test]
+fn arrow_navigation_crosses_result_groups_and_enter_uses_the_highlighted_file() {
+    let mut app = app();
+    app.navigation_tabs.project_path = Some("/workspace".into());
+    app.set_file_index("/workspace", vec!["src/needle.rs".into()]);
+    app.workspace_state.recent_projects = vec!["/workspace/needle".into()];
+    app.session_state.sessions = vec![session_info("needle-session", "/workspace")];
+
+    update(&mut app, SearchMessage::Open);
+    update(&mut app, SearchMessage::Navigate { down: true });
+    assert_eq!(app.search.selected_result, None);
+    update(&mut app, SearchMessage::InputChanged("needle".into()));
+
+    for (down, index) in [(true, 0), (true, 1), (true, 2), (true, 2), (false, 1), (false, 0)] {
+        update(&mut app, SearchMessage::Navigate { down });
+        assert_eq!(app.search.selected_result, Some(index));
+    }
+
+    update(&mut app, SearchMessage::SelectCurrent);
+    assert_eq!(app.project_input.file_url_input, "src/needle.rs");
+    assert!(!app.search.show_search_overlay);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn select_session_with_known_directory_routes_to_project_session() {
     let mut app = app();

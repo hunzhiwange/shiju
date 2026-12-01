@@ -1,6 +1,6 @@
 use super::search_panel::{result_button_style, search_input_style, SessionSearchMatch};
 use iced::widget::{button, text_input};
-use iced::{Background, Theme};
+use iced::{Background, Color, Theme};
 #[derive(Default)]
 struct Fixture {
     sessions: Vec<session_info::Info>,
@@ -43,9 +43,9 @@ fn bg(style: &iced::widget::button::Style) -> iced::Color {
 fn result_button_style_changes_background_by_status() {
     let theme = Theme::Light;
 
-    let active = result_button_style(&theme, button::Status::Active);
-    let hovered = result_button_style(&theme, button::Status::Hovered);
-    let pressed = result_button_style(&theme, button::Status::Pressed);
+    let active = result_button_style(&theme, button::Status::Active, false);
+    let hovered = result_button_style(&theme, button::Status::Hovered, false);
+    let pressed = result_button_style(&theme, button::Status::Pressed, false);
 
     assert_ne!(bg(&active), bg(&hovered));
     assert_ne!(bg(&hovered), bg(&pressed));
@@ -54,16 +54,32 @@ fn result_button_style_changes_background_by_status() {
 }
 
 #[test]
-fn result_button_style_uses_base_surface_for_fallback_statuses() {
-    for theme in [Theme::Light, Theme::Dark] {
-        let palette = theme.extended_palette();
-        let active = result_button_style(&theme, button::Status::Active);
-        let disabled = result_button_style(&theme, button::Status::Disabled);
+fn result_button_style_pairs_text_with_the_current_background() {
+    let custom = Theme::custom(
+        "Gray",
+        iced::theme::Palette {
+            background: Color::from_rgb8(102, 102, 102),
+            text: Color::WHITE,
+            ..Theme::Dark.palette()
+        },
+    );
+    let palette = custom.extended_palette();
+    assert_ne!(palette.background.base.text, palette.background.weak.text);
 
-        assert_eq!(bg(&active), palette.background.base.color);
-        assert_eq!(bg(&disabled), palette.background.base.color);
-        assert_eq!(active.text_color, palette.background.base.text);
-        assert_eq!(disabled.text_color, palette.background.base.text);
+    for theme in [Theme::Light, Theme::Dark, custom] {
+        let palette = theme.extended_palette();
+        for (status, selected, colors) in [
+            (button::Status::Active, false, palette.background.base),
+            (button::Status::Disabled, false, palette.background.base),
+            (button::Status::Hovered, false, palette.background.weak),
+            (button::Status::Pressed, false, palette.background.strong),
+            (button::Status::Active, true, palette.primary.weak),
+            (button::Status::Hovered, true, palette.primary.weak),
+        ] {
+            let style = result_button_style(&theme, status, selected);
+            assert_eq!(bg(&style), colors.color);
+            assert_eq!(style.text_color, colors.text);
+        }
     }
 }
 

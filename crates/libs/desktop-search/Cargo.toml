@@ -8,5 +8,5 @@ license = "MIT"
 doctest = false
 
 [dependencies]
-iced = "0.14"
+iced = { version = "0.14", features = ["advanced"] }
 session-info = { path = "../session-info" }

@@ -1,7 +1,7 @@
 //! 验证桌面数据适配后的搜索分组、空态与模态布局。
 //! 无匹配、选中索引和长结果列表用于覆盖滚动与焦点反馈。
 
-use crate::components::search_panel::{ViewData, matching_sessions, overlay, view};
+use crate::components::search_panel::{ViewData, matching_projects, matching_sessions, overlay, view};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -17,13 +17,14 @@ impl SearchFixture {
         ViewData {
             search_text: &self.search_text,
             files: &self.files,
-            recent_projects: &self.recent_projects,
+            projects: matching_projects(&self.recent_projects, &self.search_text),
             sessions: matching_sessions(
                 &self.sessions,
                 &self.session_previews,
                 |session| session.title.clone(),
                 &self.search_text,
             ),
+            selected_result: None,
             labels: ["搜索文件 / 项目 / 历史会话", "关闭", "文件", "项目", "历史会话"],
         }
     }
@@ -125,10 +126,10 @@ fn view_session_labels_render_only_non_blank_metadata() {
 }
 
 #[test]
-fn overlay_contains_scrim_and_modal_layers() {
+fn overlay_contains_scrim_modal_and_keyboard_layers() {
     let app = SearchFixture::default();
 
     let search_overlay = overlay(app.data());
 
-    assert_eq!(search_overlay.as_widget().children().len(), 2);
+    assert_eq!(search_overlay.as_widget().children().len(), 3);
 }

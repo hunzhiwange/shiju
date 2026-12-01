@@ -1,7 +1,7 @@
 //! 搜索效果的桌面跨域适配。
 use crate::app::{App, Message, components::search_panel};
-use iced::{Task, widget::operation};
 pub use desktop_search::SearchMessage;
+use iced::{Task, widget::operation};
 
 #[cfg(test)]
 mod tests;
@@ -11,7 +11,21 @@ pub fn update(app: &mut App, message: SearchMessage) -> Task<Message> {
         desktop_search::Effect::None => Task::none(),
         desktop_search::Effect::RefreshFiles { focus } => {
             app.refresh_search_panel_file_cache();
-            if focus { operation::focus(search_panel::input_id()) } else { Task::none() }
+            if focus {
+                operation::focus(search_panel::input_id())
+            } else {
+                search_panel::reset_scroll()
+            }
+        }
+        desktop_search::Effect::Navigate { down } => {
+            let count = search_panel::data(app).result_count();
+            app.search
+                .navigate(down, count)
+                .map_or_else(Task::none, |index| search_panel::reveal_result(index).discard())
+        }
+        desktop_search::Effect::SelectCurrent => {
+            let selected = search_panel::data(app).selected_message();
+            selected.map_or_else(Task::none, |message| update(app, message))
         }
         desktop_search::Effect::OpenProject(path) => app.open_project_and_index(path),
         desktop_search::Effect::SelectFile(path) => {

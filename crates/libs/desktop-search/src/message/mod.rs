@@ -13,6 +13,11 @@ pub enum SearchMessage {
     /// 输入内容不控制搜索遮罩层，清空查询时弹窗仍保持打开。
     InputChanged(String),
 
+    Navigate {
+        down: bool,
+    },
+    SelectCurrent,
+
     /// 切换搜索遮罩层的显示状态
     ///
     /// 用于手动控制搜索遮罩层的显示或隐藏。
@@ -37,16 +42,32 @@ pub enum SearchMessage {
     SelectSession(String),
 }
 
-
 #[derive(Debug, Default)]
 pub struct State {
     pub search_text: String,
     pub show_search_overlay: bool,
+    pub selected_result: Option<usize>,
+}
+
+impl State {
+    pub fn navigate(&mut self, down: bool, count: usize) -> Option<usize> {
+        self.selected_result = count.checked_sub(1).map(|last| {
+            match (self.selected_result.filter(|&index| index <= last), down) {
+                (Some(index), true) => (index + 1).min(last),
+                (Some(index), false) => index.saturating_sub(1),
+                (None, true) => 0,
+                (None, false) => last,
+            }
+        });
+        self.selected_result
+    }
 }
 
 pub enum Effect {
     None,
     RefreshFiles { focus: bool },
+    Navigate { down: bool },
+    SelectCurrent,
     OpenProject(String),
     SelectFile(String),
     OpenSession(String),
@@ -58,14 +79,20 @@ pub fn update(state: &mut State, message: SearchMessage) -> Effect {
         SearchMessage::Open => {
             state.search_text.clear();
             state.show_search_overlay = true;
+            state.selected_result = None;
             Effect::RefreshFiles { focus: true }
         }
         SearchMessage::InputChanged(value) => {
             state.search_text = value;
+            state.selected_result = None;
             Effect::RefreshFiles { focus: false }
         }
+        SearchMessage::Navigate { down } if state.show_search_overlay => Effect::Navigate { down },
+        SearchMessage::SelectCurrent if state.show_search_overlay => Effect::SelectCurrent,
+        SearchMessage::Navigate { .. } | SearchMessage::SelectCurrent => Effect::None,
         SearchMessage::Toggle(value) => {
             state.show_search_overlay = value;
+            state.selected_result = None;
             Effect::None
         }
         SearchMessage::SelectProject(path) => {

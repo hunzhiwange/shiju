@@ -57,17 +57,20 @@ pub fn controls(input: Input<'_>) -> Element<'_, Event> {
     settings_group_card(
         container(
             column![
-                settings_tab_row([
-                    tab(false, label("已启用智能体")).into(),
-                    tab(true, label("官方智能体")).into(),
-                    settings_tab_button(
-                        label("新增智能体"),
-                        settings.profile_entering_key,
-                        can_add.then_some(message(AgentsMessage::AddAgentOpened)),
-                    )
-                    .into(),
-                ])
-                .wrap(),
+                row![
+                    settings_tab_row([
+                        tab(false, label("已启用智能体")).into(),
+                        tab(true, label("官方智能体")).into(),
+                    ])
+                    .width(Length::Fill)
+                    .wrap(),
+                    button(text(label("新增智能体")).size(SETTINGS_CONTROL_TEXT_SIZE))
+                        .padding([8, 14])
+                        .style(primary_action_btn_style)
+                        .on_press_maybe(can_add.then_some(message(AgentsMessage::AddAgentOpened))),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
                 row![
                     icon_svg(Icon::Search, 16.0).style(|theme: &Theme, _| {
                         iced::widget::svg::Style {
@@ -273,7 +276,6 @@ pub struct Input<'a> {
     pub save_in_flight: bool,
     pub profile_saving: bool,
     pub dirty: bool,
-    pub profile_entering_key: bool,
     pub diagnostic_results: &'a std::collections::BTreeMap<String, crate::acp_state::AcpDiagnosticStatus>,
     pub new_session_creating: bool,
     pub acp_icons: &'a std::collections::BTreeMap<String, String>,

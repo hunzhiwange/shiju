@@ -20,7 +20,6 @@ impl CatalogFixture {
             save_in_flight: state.save_in_flight,
             profile_saving: state.profile_saving,
             dirty: state.dirty,
-            profile_entering_key: state.profile_entering_key,
             diagnostic_results: &self.diagnostics,
             new_session_creating: self.new_session_creating,
             acp_icons: &EMPTY_ICONS,

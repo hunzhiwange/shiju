@@ -118,7 +118,6 @@ pub(super) fn catalog_input(app: &ProfileFixture) -> crate::catalog::Input<'_> {
         save_in_flight: state.save_in_flight,
         profile_saving: state.profile_saving,
         dirty: state.dirty,
-        profile_entering_key: state.profile_entering_key,
         diagnostic_results: &app.acp_settings.diagnostic_results,
         new_session_creating: false,
         acp_icons: &app.acp_settings.icons,

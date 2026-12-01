@@ -42,6 +42,29 @@ impl RelayBackend for ProviderRelayBackend {
     }
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) async fn managed_codex_backend(
+    model: &model_types::Model,
+    identity: &RelayIdentity,
+) -> Result<std::sync::Arc<dyn RelayBackend>, StatusCode> {
+    if let Some(connection) = model.connection() {
+        let backend = ConnectionBackend {
+            transport: model_transport::provider_transport::ProviderTransport::new()
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+            binding: model_transport::ConnectionRelayIdentity {
+                relay: identity.clone(),
+                connection_id: connection.id.clone(),
+                revision: connection.revision.clone(),
+            },
+            expected_api: model.api.clone(),
+        };
+        backend.current_model().await?;
+        return Ok(std::sync::Arc::new(backend));
+    }
+    let backend = ProviderRelayBackend::new().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(std::sync::Arc::new(backend))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn start_connection_relay(
     model: &model_types::Model,

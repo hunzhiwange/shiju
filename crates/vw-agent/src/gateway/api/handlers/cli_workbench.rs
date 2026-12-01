@@ -491,7 +491,7 @@ async fn start(
     })?;
     #[cfg(target_os = "macos")]
     if request.auto_resume && request.acp.is_none() {
-        return recovery::start(scope, id, directory, authority).await;
+        return recovery::start(scope, id, directory, request.target, authority).await;
     }
     let (CliWorkbenchTarget::Acp { agent }, Some(acp)) = (&request.target, request.acp) else {
         return terminal::start(scope, project.id, directory, id, request.target, request.ssh_surface, authority).await;

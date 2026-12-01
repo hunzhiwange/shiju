@@ -210,6 +210,31 @@ fn acp_model_source_codex_chat_accepts_tool_capable_models_and_disables_hosted_s
 }
 
 #[test]
+fn acp_model_source_codex_history_native_relay_configuration_stays_in_arguments() {
+    let profile = profile(&Default::default());
+    let token = profile.binding.bearer_token();
+    let args = native_relay_args(&profile, "http://127.0.0.1:12345").unwrap();
+    assert_eq!(&args[..2], ["--model", "selected-model"]);
+    let overrides = args[2..]
+        .chunks_exact(2)
+        .map(|pair| {
+            assert_eq!(pair[0], "-c");
+            pair[1].as_str()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let config: toml::Table = overrides.parse().unwrap();
+    let provider = config["model_provider"].as_str().unwrap();
+    let relay = &config["model_providers"][provider];
+    assert_eq!(relay["base_url"].as_str(), Some("http://127.0.0.1:12345/v1"));
+    assert_eq!(relay["env_key"].as_str(), Some("SHIJU_CODEX_RELAY_TOKEN"));
+    assert_eq!(relay["requires_openai_auth"].as_bool(), Some(false));
+    assert_eq!(config["cli_auth_credentials_store"].as_str(), Some("ephemeral"));
+    assert!(!overrides.contains(token));
+    assert_eq!(std::fs::read_dir(profile.directory()).unwrap().count(), 0);
+}
+
+#[test]
 fn acp_model_source_codex_history_rejects_symlinks_and_broad_permissions() {
     use std::os::unix::fs::PermissionsExt;
     let profile = profile(&Default::default());

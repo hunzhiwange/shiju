@@ -132,6 +132,7 @@ impl Fixture {
         let (_, Json(info)) = publish(
             &tracked,
             self.directory.clone(),
+            codex(),
             pty.clone(),
             None,
             &Authority::recovery_fixture(supervisor.clone()),

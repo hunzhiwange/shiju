@@ -11,6 +11,8 @@ use super::*;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "managed_codex.rs"]
 mod managed_codex;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(in super::super) use managed_codex::supported_targets as managed_recovery_targets;
 
 #[cfg(target_os = "macos")]
 #[path = "codex_resume.rs"]
@@ -85,7 +87,7 @@ pub(in super::super) async fn start(
     let context = child_access.as_ref().map(|access| access.context().to_owned());
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     let managed = if let CliWorkbenchTarget::ManagedCodex { model } = &target {
-        Some(managed_codex::prepare(&scope, &directory, &id, model).await?)
+        Some(managed_codex::prepare(&scope, &directory, &id, model, false).await?)
     } else {
         None
     };
@@ -93,13 +95,13 @@ pub(in super::super) async fn start(
     let process = tokio::task::spawn_blocking(move || {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         let (command, owner) = match managed {
-            Some((executable, profile)) => {
+            Some(launch) => {
                 let mut command = gateway_agent_apps::launch::workbench_managed_codex_command(
-                    launch_scope.tenant_scope(), &launch_target, &cwd, executable,
+                    launch_scope.tenant_scope(), &launch_target, &cwd, launch.executable,
                 ).map_err(launch_error)?;
-                command.env("CODEX_HOME", profile.directory());
-                command.env("SHIJU_CODEX_RELAY_TOKEN", profile.binding.bearer_token());
-                (command, Some(profile))
+                command.env("CODEX_HOME", launch.profile.directory());
+                command.env("SHIJU_CODEX_RELAY_TOKEN", launch.profile.binding.bearer_token());
+                (command, Some(launch.profile))
             }
             None => (terminal_command(&launch_scope, &launch_target, &cwd)?, None),
         };
@@ -170,7 +172,14 @@ pub(in super::super) async fn start_codex_recovery(
 ) -> Result<(StatusCode, Json<CliWorkbenchSession>), WorkbenchError> {
     use super::super::recovery_store::{NativeSessionRef, RecoveryState, RecoveryTarget};
 
-    let target = CliWorkbenchTarget::NativeCli { app_id: "codex".into() };
+    let target = match &record.launch.target {
+        RecoveryTarget::NativeCodex => CliWorkbenchTarget::NativeCli { app_id: "codex".into() },
+        #[cfg(target_arch = "aarch64")]
+        RecoveryTarget::ManagedCodex { model } => {
+            CliWorkbenchTarget::ManagedCodex { model: model.clone() }
+        }
+        _ => return Err(unavailable()),
+    };
     authority.require_target(&target)?;
     let invalid_attempt = || {
         error(
@@ -181,10 +190,7 @@ pub(in super::super) async fn start_codex_recovery(
     };
     let attempt =
         record.attempt.filter(|attempt| attempt.child.is_none()).ok_or_else(invalid_attempt)?;
-    if record.launch.host_id != current_host_id
-        || record.launch.target != RecoveryTarget::NativeCodex
-        || record.state != RecoveryState::Starting
-    {
+    if record.launch.host_id != current_host_id || record.state != RecoveryState::Starting {
         return Err(invalid_attempt());
     }
     let id = record.session_id.clone();
@@ -209,9 +215,17 @@ pub(in super::super) async fn start_codex_recovery(
         None if record.auto_resume => None,
         _ => return Err(invalid_attempt()),
     };
+    #[cfg(target_arch = "aarch64")]
+    let managed = if let CliWorkbenchTarget::ManagedCodex { model } = &target {
+        Some(managed_codex::prepare(&scope, &directory, &id, model, true).await?)
+    } else {
+        None
+    };
     let lookup_store = store.clone();
     let lookup_scope = scope.clone();
-    let planned = tokio::task::spawn_blocking(move || {
+    #[cfg(target_arch = "aarch64")]
+    let launch_target = target.clone();
+    let (planned, owner) = tokio::task::spawn_blocking(move || {
         if lookup_store.get(&lookup_scope, &record.session_id).ok().as_ref() != Some(&record) {
             return Err(invalid_attempt());
         }
@@ -221,12 +235,24 @@ pub(in super::super) async fn start_codex_recovery(
             }
             _ => None,
         };
-        gateway_agent_apps::launch::workbench_codex_recovery_command(
+        #[cfg(target_arch = "aarch64")]
+        if let Some(launch) = managed {
+            let planned = managed_codex::recovery_command(
+                &lookup_scope,
+                &launch_target,
+                &record.launch.directory,
+                &launch,
+                reference,
+            )?;
+            return Ok((planned, Some(launch.profile)));
+        }
+        let planned = gateway_agent_apps::launch::workbench_codex_recovery_command(
             &lookup_scope,
             FsPath::new(&record.launch.directory),
             reference,
         )
-        .map_err(codex_launch_error)
+        .map_err(codex_launch_error)?;
+        Ok((planned, None::<llm_runtime::acp::model_source::profile::AcpLaunchProfile>))
     })
     .await
     .map_err(|_| unavailable())??;
@@ -235,7 +261,7 @@ pub(in super::super) async fn start_codex_recovery(
         Some(id) => Some((id, planned.verified_rollout.as_deref().ok_or_else(invalid_attempt)?)),
         None => None,
     };
-    codex_resume::check_recovery(&command, resume).await.map_err(|cause| match cause {
+    codex_resume::check_recovery(&command, resume, owner.is_some()).await.map_err(|cause| match cause {
         codex_resume::PreflightError::ApprovalRequired => error(
             StatusCode::PRECONDITION_FAILED,
             ErrorCode::AwaitingApproval,
@@ -274,10 +300,11 @@ pub(in super::super) async fn start_codex_recovery(
         if current.attempt != Some(attempt) || current.state != RecoveryState::Starting {
             return Err(invalid_attempt());
         }
-        let process = WorkbenchPty::spawn(
+        let process = WorkbenchPty::spawn_with_owner(
             command,
             &agent_paths::paths().state,
             PtySize { rows: 24, cols: 80 },
+            owner,
         )
         .map_err(|_| unavailable())?;
         let identity = process_identity(process.pid()).ok_or_else(unavailable)?;
@@ -295,7 +322,9 @@ pub(in super::super) async fn start_codex_recovery(
         codex_capture: parking_lot::Mutex::new(Some(capture)),
         recovery: Some(tracked.clone()),
     });
-    let result = recovery::publish(&tracked, directory, pty.clone(), Some(child_access), &authority)?;
+    let result = recovery::publish(
+        &tracked, directory, target, pty.clone(), Some(child_access), &authority,
+    )?;
     if let Some(capture) = pty.codex_capture.lock().as_ref() {
         capture.register(identity);
     }

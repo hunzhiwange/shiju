@@ -49,6 +49,7 @@ fn hook_config(hook: &str) -> String {
 pub(super) async fn check_recovery(
     command: &Command,
     resume: Option<(Uuid, &Path)>,
+    ephemeral_auth: bool,
 ) -> Result<(), PreflightError> {
     let hook = hook_command();
     let cwd = command
@@ -60,7 +61,13 @@ pub(super) async fn check_recovery(
         .env_clear()
         .current_dir(cwd)
         .envs(command.get_envs().filter_map(|(k, v)| Some((k, v?))))
-        .args(["-c", &hook_config(&hook), "app-server", "--listen", "stdio://"])
+        .args(["-c", &hook_config(&hook)]);
+    if ephemeral_auth {
+        probe
+            .env_remove("SHIJU_CODEX_RELAY_TOKEN")
+            .args(["-c", "cli_auth_credentials_store='ephemeral'"]);
+    }
+    probe.args(["app-server", "--listen", "stdio://"])
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

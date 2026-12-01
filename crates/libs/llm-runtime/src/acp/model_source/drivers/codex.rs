@@ -53,52 +53,8 @@ fn configure_launch(
         profile.config().args.is_empty(),
         "Codex managed launch requires the ACP entry"
     );
-    let url = reqwest::Url::parse(endpoint)
-        .map_err(|_| anyhow::anyhow!("invalid Codex relay endpoint"))?;
-    anyhow::ensure!(
-        url.scheme() == "http"
-            && url.host_str().is_some_and(|host| {
-                host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
-            })
-            && url.port().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none(),
-        "Codex requires an owned loopback relay"
-    );
-    anyhow::ensure!(!profile.model_alias.is_empty(), "Codex requires a selected model");
-    let native_responses = !super::launch_route("codex", profile)?.conversion_required;
-    anyhow::ensure!(
-        host_mcp.is_none() || native_responses,
-        "Codex host MCP candidate requires native Responses"
-    );
-    use sha2::Digest;
-    // Project config cannot predefine routing headers for this request-owned provider key.
-    let provider = format!(
-        "shiju_session_{}",
-        hex::encode(sha2::Sha256::digest(profile.binding.bearer_token().as_bytes()))
-    );
-    let mut config = serde_json::json!({
-        "model": profile.model_alias,
-        "review_model": profile.model_alias,
-        "model_context_window": profile.model_context_limit,
-        "model_provider": provider,
-        "model_providers": {provider.clone(): {
-            "name": "Session model relay",
-            "base_url": format!("{endpoint}/v1"),
-            "wire_api": "responses",
-            "env_key": "SHIJU_CODEX_RELAY_TOKEN",
-            "requires_openai_auth": false,
-            "request_max_retries": 0,
-            "stream_max_retries": 0
-        }}
-    });
-    if !native_responses || host_mcp.is_some() {
-        // The Chat transport and the host MCP candidate cannot use hosted search.
-        config["web_search"] = "disabled".into();
-    }
+    let config = relay_config(profile, endpoint, host_mcp.is_some())?;
+    let provider = config["model_provider"].as_str().expect("configured provider").to_owned();
     let native = toml::to_string(&config)?;
     let reference = profile
         .config()
@@ -142,6 +98,76 @@ fn configure_launch(
     profile.write_config("config.toml", native.as_bytes())?;
     profile.append_arguments(&["cli".into(), "--shiju-model-source".into()])?;
     Ok(())
+}
+
+/// Apply routing overrides in memory so native Codex can keep a stable history home.
+pub fn native_relay_args(profile: &AcpLaunchProfile, endpoint: &str) -> anyhow::Result<Vec<String>> {
+    let mut config: toml::Table = serde_json::from_value(relay_config(profile, endpoint, false)?)?;
+    // The explicit model takes precedence over the last model recorded in the thread.
+    let mut args = vec!["--model".into(), profile.model_alias.clone()];
+    let providers = config.remove("model_providers").expect("configured provider");
+    for (id, provider) in providers.as_table().expect("provider table") {
+        args.extend(["-c".into(), format!("model_providers.{id}={provider}")]);
+    }
+    for (key, value) in config {
+        args.extend(["-c".into(), format!("{key}={value}")]);
+    }
+    args.extend(["-c".into(), "cli_auth_credentials_store='ephemeral'".into()]);
+    Ok(args)
+}
+
+fn relay_config(
+    profile: &AcpLaunchProfile,
+    endpoint: &str,
+    host_mcp: bool,
+) -> anyhow::Result<serde_json::Value> {
+    let url = reqwest::Url::parse(endpoint)
+        .map_err(|_| anyhow::anyhow!("invalid Codex relay endpoint"))?;
+    anyhow::ensure!(
+        url.scheme() == "http"
+            && url.host_str().is_some_and(|host| {
+                host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+            })
+            && url.port().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "Codex requires an owned loopback relay"
+    );
+    anyhow::ensure!(!profile.model_alias.is_empty(), "Codex requires a selected model");
+    let native_responses = !super::launch_route("codex", profile)?.conversion_required;
+    anyhow::ensure!(
+        !host_mcp || native_responses,
+        "Codex host MCP candidate requires native Responses"
+    );
+    use sha2::Digest;
+    // Project config cannot predefine routing headers for this request-owned provider key.
+    let provider = format!(
+        "shiju_session_{}",
+        hex::encode(sha2::Sha256::digest(profile.binding.bearer_token().as_bytes()))
+    );
+    let mut config = serde_json::json!({
+        "model": profile.model_alias,
+        "review_model": profile.model_alias,
+        "model_context_window": profile.model_context_limit,
+        "model_provider": provider,
+        "model_providers": {provider.clone(): {
+            "name": "Session model relay",
+            "base_url": format!("{endpoint}/v1"),
+            "wire_api": "responses",
+            "env_key": "SHIJU_CODEX_RELAY_TOKEN",
+            "requires_openai_auth": false,
+            "request_max_retries": 0,
+            "stream_max_retries": 0
+        }}
+    });
+    if !native_responses || host_mcp {
+        // The Chat transport and the host MCP candidate cannot use hosted search.
+        config["web_search"] = "disabled".into();
+    }
+    Ok(config)
 }
 
 // Keep resumable state separate from the short-lived routing config and bearer lease.

@@ -350,6 +350,12 @@ async fn snapshot(
     let identity =
         supervisor.identity().ok().map(|identity| (identity.host.clone(), identity.owner.boot_id));
     let records = supervisor.records(scope).await?;
+    #[cfg(target_arch = "aarch64")]
+    let managed_targets = if identity.is_some() && !directories.is_empty() {
+        terminal::managed_recovery_targets(scope, &directories).await
+    } else {
+        Vec::new()
+    };
     let acp_targets = if identity.is_some() {
         recovery_acp::supported_targets(scope, &directories).await
     } else {
@@ -366,6 +372,8 @@ async fn snapshot(
         } else {
             Vec::new()
         };
+        #[cfg(target_arch = "aarch64")]
+        let supported_targets: Vec<_> = supported_targets.into_iter().chain(managed_targets).collect();
         let supported_targets = supported_targets.into_iter().chain(acp_targets).collect();
         let sessions = records
             .into_iter()
@@ -475,8 +483,15 @@ pub(super) async fn start(
     scope: ProjectScope,
     id: String,
     directory: String,
+    target: CliWorkbenchTarget,
     authority: Authority,
 ) -> Result<(StatusCode, Json<CliWorkbenchSession>), WorkbenchError> {
+    let target = match target {
+        CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex" => RecoveryTarget::NativeCodex,
+        #[cfg(target_arch = "aarch64")]
+        CliWorkbenchTarget::ManagedCodex { model } => RecoveryTarget::ManagedCodex { model },
+        _ => return Err(unavailable()),
+    };
     let supervisor = authority.recovery().ok_or_else(unavailable)?;
     tokio::spawn(async move {
         let _gate = supervisor.gate.lock().await;
@@ -489,7 +504,7 @@ pub(super) async fn start(
         let launch = RecoveryLaunch {
             host_id: identity.host.clone(),
             directory,
-            target: RecoveryTarget::NativeCodex,
+            target,
         };
         let (create_store, create_scope, create_id, owner) =
             (store.clone(), scope.clone(), id.clone(), identity.owner);
@@ -654,6 +669,7 @@ impl TrackedAttempt {
 pub(super) fn publish(
     tracked: &TrackedAttempt,
     directory: String,
+    target: CliWorkbenchTarget,
     pty: Arc<Pty>,
     child_access: Option<child_access::ChildAccess>,
     authority: &Authority,
@@ -674,7 +690,7 @@ pub(super) fn publish(
     {
         return Err(unavailable());
     }
-    let info = session_info(&tracked.scope, tracked.id.clone(), directory, codex(), ProcessState::Running);
+    let info = session_info(&tracked.scope, tracked.id.clone(), directory, target, ProcessState::Running);
     workbench
         .deliveries
         .retain(|_, delivery| delivery.updates.borrow().id.target_session_id != tracked.id);
@@ -715,7 +731,7 @@ fn session_info(
 fn supports_recovery(target: &RecoveryTarget) -> bool {
     match target {
         RecoveryTarget::NativeCodex | RecoveryTarget::Acp { .. } => true,
-        RecoveryTarget::ManagedCodex { .. } => false,
+        RecoveryTarget::ManagedCodex { .. } => cfg!(target_arch = "aarch64"),
     }
 }
 

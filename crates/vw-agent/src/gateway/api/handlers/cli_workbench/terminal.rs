@@ -103,10 +103,12 @@ pub(super) fn require_recovery_target(
     authority: &Authority,
     target: &CliWorkbenchTarget,
 ) -> Result<(), WorkbenchError> {
-    if !matches!(target, CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex") {
-        return Err(unavailable());
+    match target {
+        CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex" => authority.require(),
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        CliWorkbenchTarget::ManagedCodex { .. } => authority.require_target(target),
+        _ => Err(unavailable()),
     }
-    authority.require()
 }
 
 #[cfg(target_os = "macos")]
@@ -156,6 +158,8 @@ async fn capability(
 mod native;
 #[cfg(unix)]
 pub(super) use native::{Pty, start, stop};
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(super) use native::managed_recovery_targets;
 #[cfg(target_os = "macos")]
 pub(super) use native::{CodexConfirmation, process_identity, start_codex_recovery, stop_recovery_pty};
 

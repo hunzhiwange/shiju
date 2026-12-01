@@ -34,6 +34,11 @@ impl ProviderTransport {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self { client: crate::upstream::upstream_http_client()?, references: Default::default() })
     }
+    #[cfg(feature = "test-support")]
+    pub fn with_test_client(client: reqwest::Client) -> Self {
+        Self { client, references: Default::default() }
+    }
+
     pub async fn execute(
         &self,
         identity: &RelayIdentity,

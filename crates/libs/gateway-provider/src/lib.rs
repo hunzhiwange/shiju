@@ -84,6 +84,7 @@ pub async fn provider_list<H: ConnectionHost>(
             directory: directory.clone(),
             headers,
             database: database.map(|Extension(db)| db),
+            browser_on_gateway_host: false,
         },
         ConnectionAction::List,
     )

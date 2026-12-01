@@ -4,8 +4,8 @@ use super::{HostFuture, InstanceQuery, ProviderHost};
 use agent_database::GlobalDatabase;
 use axum::{
     Extension, Json, Router,
-    extract::{FromRequestParts, Path, Query, rejection::JsonRejection},
-    http::{HeaderMap, request::Parts},
+    extract::{ConnectInfo, FromRequestParts, Path, Query, rejection::JsonRejection},
+    http::{HeaderMap, header, request::Parts},
     response::IntoResponse,
     routing::{get, post},
 };
@@ -15,7 +15,7 @@ use model_types::{
     ProviderConnectionMethod, ProviderConnectionSummary,
 };
 use serde::Serialize;
-use std::{collections::BTreeMap, marker::PhantomData};
+use std::{collections::BTreeMap, marker::PhantomData, net::SocketAddr};
 use vw_api_transport::id::TenantScope;
 
 pub const API_KEY_METHOD_ID: &str = "api-key";
@@ -26,6 +26,7 @@ pub struct ConnectionContext {
     pub directory: String,
     pub headers: HeaderMap,
     pub database: Option<GlobalDatabase>,
+    pub browser_on_gateway_host: bool,
 }
 
 pub enum ConnectionAction {
@@ -76,6 +77,13 @@ impl<S: Send + Sync, H: ProviderHost> FromRequestParts<S> for ScopedConnectionRe
                 directory,
                 headers: parts.headers.clone(),
                 database: parts.extensions.get::<GlobalDatabase>().cloned(),
+                browser_on_gateway_host: parts
+                    .extensions
+                    .get::<ConnectInfo<SocketAddr>>()
+                    .is_some_and(|peer| peer.0.ip().is_loopback())
+                    && !parts.headers.keys().any(|name| {
+                        name == header::FORWARDED || name.as_str().starts_with("x-forwarded-")
+                    }),
             },
             PhantomData,
         ))

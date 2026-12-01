@@ -4,6 +4,7 @@
 mod codex_device;
 
 pub(crate) mod relay;
+pub(super) mod codex_browser;
 pub(super) mod manual_key;
 pub(super) mod environment_key;
 
@@ -73,6 +74,17 @@ struct Method {
 }
 
 const METHODS: &[Method] = &[
+    Method {
+        id: codex_browser::METHOD_ID,
+        label: "Codex browser (legacy)",
+        kind: ProviderConnectionKind::Browser,
+        trusted_login_hosts: &["auth.openai.com"],
+        fields: &[],
+        capabilities: &[],
+        available: codex_browser::available,
+        connect: codex_browser::connect,
+        flow: Some(codex_browser::flow),
+    },
     #[cfg(unix)]
     Method {
         id: CODEX_DEVICE_METHOD_ID,
@@ -187,7 +199,13 @@ pub(super) fn authorize_catalog_account(
         &config_runtime_paths::home_config_dir(&paths.home),
     )?;
     let context =
-        ConnectionContext { tenant, directory, headers: Default::default(), database: None };
+        ConnectionContext {
+            tenant,
+            directory,
+            headers: Default::default(),
+            database: None,
+            browser_on_gateway_host: false,
+        };
     let registry = Registry { context, database, store, providers: Vec::new() };
     let (summary, credential) = registry.resolve_connection(&registry.owner(), connection_id)?;
     if !summary.selected {
@@ -504,6 +522,9 @@ fn unavailable() -> ApiError {
 #[cfg(test)]
 #[path = "connections/manual_key_tests.rs"]
 mod manual_key_tests;
+
+#[cfg(test)]
+mod codex_browser_tests;
 
 #[cfg(all(test, unix))]
 mod codex_device_tests;

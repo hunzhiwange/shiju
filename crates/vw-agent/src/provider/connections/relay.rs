@@ -2,7 +2,7 @@
 
 use super::{
     API_KEY_METHOD_ID, ApiError, ConnectionContext, ConnectionCredential, ConnectionStore,
-    GlobalDatabase, Registry, StatusCode, environment_key, on_storage_thread, unavailable,
+    GlobalDatabase, Registry, StatusCode, codex_browser, environment_key, on_storage_thread, unavailable,
     unsupported,
 };
 use super::{
@@ -30,6 +30,7 @@ pub(crate) async fn credential(
             directory,
             headers: Default::default(),
             database: None,
+            browser_on_gateway_host: false,
         };
         let registry = Registry { context, database, store, providers: Vec::new() };
         let selected = registry
@@ -63,7 +64,8 @@ pub(crate) async fn credential(
                 if selected.summary.provider_id == "openai"
                     && (is_codex_device_method(&selected.summary.method_id)
                         || (cfg!(target_os = "macos")
-                            && selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID)) =>
+                            && selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID)
+                        || codex_browser::is_method(&selected.summary.method_id)) =>
             {
                 let authorization = registry.authorize_managed(AuthService::CodexOauth)?;
                 if authorization.principal != principal {

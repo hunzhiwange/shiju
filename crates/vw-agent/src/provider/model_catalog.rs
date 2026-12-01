@@ -126,7 +126,8 @@ mod connections {
         let mut key = key(tenant.clone(), directory, selection);
         if key.provider_id == "openai"
             && (key.method_id == super::super::connections::MANAGED_ACCOUNT_METHOD_ID
-                || super::super::connections::is_codex_device_method(&key.method_id))
+                || super::super::connections::is_codex_device_method(&key.method_id)
+                || super::super::connections::codex_browser::is_method(&key.method_id))
             && matches!(selection.credential, ConnectionCredential::Managed { .. })
         {
             return managed_codex_catalog(key, discover, refresh).await;

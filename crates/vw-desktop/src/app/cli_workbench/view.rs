@@ -955,7 +955,7 @@ fn session_content<'a>(
     can_reopen: bool,
 ) -> Element<'a, Message> {
     let reopen = || {
-        let label = match tab.session.target {
+        let label = match &tab.session.target {
             CliWorkbenchTarget::Acp { .. } => "新建会话",
             CliWorkbenchTarget::Ssh { .. } => "重新连接",
             _ => "新建终端",

@@ -1,5 +1,5 @@
-use crate::app::{App, Message, Screen, TerminalState, project_dirs};
 use crate::app::cli_workbench::{Event, Surface};
+use crate::app::{App, Message, Screen, TerminalState, project_dirs};
 use desktop_terminal::workspace::{read_json, workspace_has_tabs, write_json};
 use iced::Task;
 use serde::{Deserialize, Serialize};
@@ -72,7 +72,10 @@ pub(crate) fn flush(app: &mut App) {
     app.app_terminal.checkpoint_layout();
     app.terminal_ssh.checkpoint_layout();
     let endpoint = crate::app::config::gateway_client_endpoint();
-    if let Some(storage) = crate::app::cli_workbench::workspace::storage_dir(&endpoint) {
+    // The default startup screen should not replace a saved surface before the catalog loads.
+    if (app.navigation_tabs.screen != Screen::Home || app.workbench_projects.catalog().is_some())
+        && let Some(storage) = crate::app::cli_workbench::workspace::storage_dir(&endpoint)
+    {
         let surface = match app.navigation_tabs.screen {
             Screen::Project if app.terminal.needs_workspace_checkpoint() && endpoint.is_loopback() => {
                 app.terminal_project_path().map_or(StartupSurface::Home, |path| StartupSurface::Terminal(path.into()))
@@ -90,6 +93,7 @@ pub(crate) fn flush(app: &mut App) {
 pub(crate) fn reopen(app: &mut App) -> Task<Message> {
     if app.shutdown_requested
         || app.navigation_tabs.screen != Screen::Home
+        || app.navigation_panels.show_system_settings
         || app.navigation_tabs.project_path.is_some()
         || app.session_state.active_session_id.is_some()
     {
@@ -110,7 +114,10 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
         _ => None,
     };
     if let Some(surface) = workbench {
-        return Task::done(surface.message(Event::Open { backend: None, native_app: None }));
+        return crate::app::cli_workbench::update(
+            app,
+            surface.event(Event::Open { backend: None, native_app: None }),
+        );
     }
     if !endpoint.is_loopback() || matches!(surface, Some(StartupSurface::Home)) {
         return Task::none();

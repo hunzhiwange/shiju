@@ -986,13 +986,50 @@ fn workbench_sidebar_restores_both_dividers() {
     let Node::Split { id, .. } = state.sidebar_layout.workspace.layout() else { panic!("expected sidebar divider") };
     state.sidebar_layout.resize_width(ResizeEvent { split: *id, ratio: 0.37 });
     let Node::Split { id, .. } = state.sidebar_layout.sections.layout() else { panic!("expected sections divider") };
-    state.sidebar_layout.sections.resize(*id, 0.64);
+    state.sidebar_layout.resize_sections(ResizeEvent { split: *id, ratio: 0.64 });
     state.checkpoint_layout();
 
     let mut sidebar = SidebarLayout::default();
     workspace::Store::load(path).restore_sidebar(&mut sidebar);
     assert!(matches!(sidebar.workspace.layout(), Node::Split { ratio, .. } if *ratio == 0.37));
     assert!(matches!(sidebar.sections.layout(), Node::Split { ratio, .. } if *ratio == 0.64));
+}
+
+#[test]
+fn terminal_ssh_restoration_preserves_legacy_tabs_and_selected_group() {
+    use desktop_terminal::workspace::{read_json, write_json};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("terminal-ssh.json");
+    let ssh = CliWorkbenchSession {
+        target: CliWorkbenchTarget::Ssh { connection_id: "ssh-profile".into() },
+        ssh_surface: Some(SshSessionSurface::Terminal),
+        capabilities: CliWorkbenchCapabilities { available: true, terminal: true, delivery: CliWorkbenchDeliveryCapability::Unavailable },
+        ..session("a", "ssh", Process::Running)
+    };
+    let mut state = Workbench::terminal_ssh();
+    state.workspace = workspace::Store::load(path.clone());
+    let mut original = Project::new("A".into(), "/projects/a".into());
+    state.workspace.merge_sessions("a", &mut original, vec![ssh.clone()]);
+    original.selected_ssh_layouts.insert(1);
+    state.projects.insert("a".into(), original);
+    state.checkpoint_layout();
+
+    let mut disk: serde_json::Value = read_json(&path).unwrap().unwrap();
+    disk["projects"]["a"].as_object_mut().unwrap().remove("tabs");
+    write_json(&path, &disk).unwrap();
+    let store = workspace::Store::load(path);
+    let mut restored = Project::new("A".into(), "/projects/a".into());
+    store.merge_sessions("a", &mut restored, vec![]);
+    let tab = restored.active_tab().unwrap();
+    assert!(tab.missing);
+    let view_id = tab.view_id;
+    assert!(restored.selected_ssh_layouts.contains(&1));
+    store.merge_sessions("a", &mut restored, vec![ssh]);
+    let tab = restored.active_tab().unwrap();
+    assert!(!tab.missing);
+    assert_eq!(tab.view_id, view_id);
+    assert_eq!(tab.session.state, Process::Running);
 }
 
 #[test]

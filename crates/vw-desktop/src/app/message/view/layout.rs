@@ -153,6 +153,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             if app.pet_state.task_pet_dragging {
                 app.finish_task_pet_drag();
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.terminal.is_dragging && !app.shutdown_requested {
+                crate::app::message::terminal::workspace::checkpoint(app);
+            }
             app.terminal.finish_pointer_resize();
             if app.git.git_diff_dragging {
                 return Task::batch([

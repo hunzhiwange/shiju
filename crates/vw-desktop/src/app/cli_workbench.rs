@@ -77,7 +77,7 @@ impl Surface {
         Some((widget_id, message))
     }
 
-    fn event(self, event: Event) -> Event {
+    pub(super) fn event(self, event: Event) -> Event {
         match self {
             Self::Workbench => event,
             Self::AppTerminal => Event::AppTerminal(Box::new(event)),
@@ -186,10 +186,18 @@ impl SidebarLayout {
     }
 
     fn resize_width(&mut self, event: pane_grid::ResizeEvent) {
-        self.workspace.resize(
-            event.split,
-            event.ratio.clamp(self.minimum_width_ratio, Self::MAX_WIDTH_RATIO),
-        );
+        if event.ratio.is_finite() {
+            self.workspace.resize(
+                event.split,
+                event.ratio.clamp(self.minimum_width_ratio, Self::MAX_WIDTH_RATIO),
+            );
+        }
+    }
+
+    fn resize_sections(&mut self, event: pane_grid::ResizeEvent) {
+        if event.ratio.is_finite() {
+            self.sections.resize(event.split, event.ratio.clamp(0.23, 0.77));
+        }
     }
 }
 

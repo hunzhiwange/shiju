@@ -284,7 +284,10 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 .find(|(_, project)| project.directory == directory)
                 .map(|(id, _)| id.clone());
         }
-        state.preferred_directory = if directory.is_none() && state.selected.is_none() && state.workspace.selected().is_none() {
+        state.preferred_directory = if directory.is_none()
+            && state.selected.is_none()
+            && state.workspace.selected().is_none()
+        {
             app.navigation_tabs.project_path.clone()
         } else {
             directory
@@ -940,6 +943,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 if state.surface == Surface::Terminal {
                     let project = state.projects.get_mut(&key.project).expect("located project");
                     project.selected_ssh_layouts.insert(project.active_layout);
+                    state.checkpoint_layout();
                 }
                 state.default_shell_pending = false;
                 if changed {
@@ -1204,7 +1208,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             state.sidebar_layout.resize_width(event);
         }
         Action::ResizeSidebarSections(event) => {
-            state.sidebar_layout.sections.resize(event.split, event.ratio.clamp(0.23, 0.77));
+            state.sidebar_layout.resize_sections(event);
         }
         Action::NewLayout(project) if state.selected.as_ref() == Some(&project) => {
             if let Some(project) = state.projects.get_mut(&project) {
@@ -1689,7 +1693,10 @@ pub(super) fn can_reopen(state: &Workbench, project: &Project, tab: &super::Tab)
 }
 
 fn reopen(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
-    let Some((_, project)) = state.selected_project().filter(|(selected, _)| *selected == key.project) else {
+    if state.dialog.is_some() || state.selected.as_deref() != Some(key.project.as_str()) {
+        return Task::none();
+    }
+    let Some(project) = state.projects.get(&key.project) else {
         return Task::none();
     };
     let Some(tab) = project.tabs.get(&key.session).filter(|tab| can_reopen(state, project, tab)) else {
@@ -1721,15 +1728,20 @@ fn reopen_saved_session(
     acp: Option<CliWorkbenchAcpOptions>,
 ) -> Task<Message> {
     let Some(client) = client(state) else { return Task::none() };
-    let Some((_, project)) = state.selected_project().filter(|(selected, _)| *selected == key.project) else {
+    if state.selected.as_deref() != Some(key.project.as_str()) {
+        return Task::none();
+    }
+    let Some(project) = state.projects.get(&key.project) else {
         return Task::none();
     };
-    let Some(tab) = project.tabs.get(&key.session).filter(|tab| can_reopen(state, project, tab)) else {
+    let Some(tab) = project.tabs.get(&key.session).filter(|tab| {
+        tab.session.target == target && can_reopen(state, project, tab)
+    }) else {
         return Task::none();
     };
     let request = StartCliWorkbenchSession {
         directory: Some(tab.session.directory.clone()),
-        ssh_surface: matches!(target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface()),
+        ssh_surface: matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface()),
         target,
         acp,
     };

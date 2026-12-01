@@ -102,7 +102,7 @@ impl Store {
                 sidebar.resize_width(ResizeEvent { split: *id, ratio: saved.width });
             }
             if let Node::Split { id, .. } = sidebar.sections.layout() {
-                sidebar.sections.resize(*id, saved.sections.clamp(0.23, 0.77));
+                sidebar.resize_sections(ResizeEvent { split: *id, ratio: saved.sections });
             }
         }
     }
@@ -205,7 +205,7 @@ impl ProjectLayout {
                 directory: saved.map_or_else(|| project.directory.clone(), |tab| tab.directory.clone()),
                 capabilities: CliWorkbenchCapabilities {
                     available: saved.is_some(),
-                    terminal: !matches!(target, CliWorkbenchTarget::Acp { .. }),
+                    terminal: !matches!(&target, CliWorkbenchTarget::Acp { .. }),
                     delivery: CliWorkbenchDeliveryCapability::Unavailable,
                 },
                 target,

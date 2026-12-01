@@ -444,8 +444,15 @@ pub fn empty_fullscreen_controls<'a, Message: Clone + 'static>(i18n: desktop_i18
 
 
 /// 固定页头与状态栏，正文由宿主选择会话或轨迹内容。
-pub fn started_view<'a, Message: Clone + 'static>(header: Element<'a, Message>, body: Element<'a, Message>, status: Element<'a, Message>) -> iced::widget::Column<'a, Message> {
-    column![header, body, status].spacing(6).width(Length::Fill).height(Length::Fill)
+pub fn started_view<'a, Message: Clone + 'static>(
+    header: Element<'a, Message>,
+    body: Element<'a, Message>,
+    status: Element<'a, Message>,
+    status_gap: f32,
+) -> iced::widget::Column<'a, Message> {
+    column![header, Space::new().height(6), body, Space::new().height(status_gap), status]
+        .width(Length::Fill)
+        .height(Length::Fill)
 }
 /// 空会话和准备中的会话共享阅读列与全屏控件布局。
 pub fn placeholder_view<'a, Message: Clone + 'static>(content: Element<'a, Message>, controls: Element<'a, Message>, status: Element<'a, Message>) -> Element<'a, Message> {

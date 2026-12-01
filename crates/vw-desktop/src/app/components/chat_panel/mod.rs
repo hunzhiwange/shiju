@@ -133,10 +133,15 @@ pub fn view(app: &App) -> Element<'_, Message> {
         })
         .unwrap_or_default();
     let body = with_panel_background(body, body_background, fit);
+    #[cfg(not(target_arch = "wasm32"))]
+    let status_gap = if app.voice.local_conversation.is_some() { 0.0 } else { 6.0 };
+    #[cfg(target_arch = "wasm32")]
+    let status_gap = 6.0;
     let panel = desktop_chat_view::panel::started_view(
         chat_header_view(app),
         body,
         chat_global_status_reading_column(app),
+        status_gap,
     );
     chat_panel_context_menu_overlay(app, panel)
 }

@@ -41,7 +41,6 @@ fn test_app() -> View<'static, &'static str> {
         shell_options: vec!["sh"],
         font_family: "",
         displayed_font_size: 14.0,
-        preview_auto_save_mode: config_ui::PreviewAutoSaveMode::Off,
         chat_timezone: "Asia/Shanghai",
         launch_at_login: false,
         launch_at_login_busy: false,

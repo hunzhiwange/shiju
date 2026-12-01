@@ -4,7 +4,6 @@ use desktop_ui_controls::system_settings_common::*;
 use crate::headings::{HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help};
 use desktop_ui_controls::system_settings_common::{help::settings_click_help, tabs::settings_tab_button_with_active_help};
 use desktop_i18n::I18n;
-use config_ui::PreviewAutoSaveMode;
 use desktop_theme::{theme_store_from_home, to_iced_theme};
 use iced::{Element, Theme, Length, Alignment};
 use iced::widget::{button, column, row, slider, text};
@@ -13,7 +12,7 @@ use desktop_settings_security::SettingsTabDescriptor as TabDescriptor;
 pub struct View<'a, S> {
  pub desktop_locale: config_ui::DesktopLocale, pub app_theme: &'a Theme,
  pub shell: S, pub shell_options: Vec<S>, pub font_family: &'a str, pub displayed_font_size: f32,
- pub preview_auto_save_mode: PreviewAutoSaveMode, pub chat_timezone: &'a str,
+ pub chat_timezone: &'a str,
  pub launch_at_login: bool, pub launch_at_login_busy: bool, pub close_to_tray: bool,
  pub task_completion_notification: bool, pub notification_supported: bool,
  pub general_settings_tab: GeneralSettingsTab,
@@ -21,7 +20,7 @@ pub struct View<'a, S> {
 #[derive(Debug, Clone)]
 pub enum Action<S> {
  AppThemeSelected(Theme), ShellSelected(S), TerminalSystemTheme, FontSelected(String),
- FontSizePreview(f32), FontSizePreviewCommit, AutoSaveModeChanged(PreviewAutoSaveMode),
+ FontSizePreview(f32), FontSizePreviewCommit,
  LocaleSelected(config_ui::DesktopLocale), TimezoneSelected(String),
  LaunchAtLoginToggled(bool), CloseToTrayToggled(bool), TaskCompletionNotificationToggled(bool),
  TestTaskCompletionNotification, TabSelected(GeneralSettingsTab),
@@ -150,21 +149,6 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
     )
     .width(GENERAL_CONTROL_WIDTH);
 
-    let auto_save_options: Vec<_> =
-        PreviewAutoSaveMode::ALL.into_iter().map(|mode| i18n.__(mode.label())).collect();
-    let auto_save_pick = settings_select(
-        auto_save_options,
-        Some(i18n.__(app.preview_auto_save_mode.label())),
-        move |label| {
-            let mode = PreviewAutoSaveMode::ALL
-                .into_iter()
-                .find(|mode| i18n.__(mode.label()) == label)
-                .expect("selected auto-save option belongs to the supplied list");
-            event(Action::AutoSaveModeChanged(mode))
-        },
-    )
-    .width(GENERAL_CONTROL_WIDTH);
-
     let timezone_pick = settings_select(
         config_ui::timezone_options().into_iter().map(str::to_string).collect::<Vec<_>>(),
         Some(app.chat_timezone.to_string()),
@@ -263,17 +247,6 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
                             move |v| event(Action::AppThemeSelected(v)),
                         )
                         .width(GENERAL_CONTROL_WIDTH),
-                    ),
-                    settings_divider(),
-                    interface_field_row(
-                        app, help,
-                        &general_fields::AUTO_SAVE,
-                        format!(
-                            "{}\n{}",
-                            i18n.__("控制预览编辑器自动保存的时机。"),
-                            i18n.__(app.preview_auto_save_mode.description()),
-                        ),
-                        auto_save_pick,
                     ),
                     settings_divider(),
                     interface_field_row(

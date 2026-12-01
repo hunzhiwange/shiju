@@ -1,6 +1,4 @@
 //! 常规设置的宿主投影、跨页组合和消息映射。
-#[cfg(test)]
-use crate::app::PreviewAutoSaveMode;
 use crate::app::{App, Message, Shell, TerminalTheme, message};
 use desktop_settings_appearance::general as domain;
 pub(super) use domain::GENERAL_TABS;
@@ -15,7 +13,6 @@ fn inputs(app: &App) -> domain::View<'_, Shell> {
         displayed_font_size: app
             .terminal_config_persistence
             .displayed_font_size(app.terminal.font_size),
-        preview_auto_save_mode: app.preview_state.preview_auto_save_mode,
         chat_timezone: &app.general_settings.chat_timezone,
         launch_at_login: app.lifecycle.launch_at_login,
         launch_at_login_busy: app.lifecycle.launch_at_login_busy,
@@ -47,9 +44,6 @@ fn map_message(action: domain::Action<Shell>) -> Message {
         A::FontSizePreview(v) => Message::Terminal(message::TerminalMessage::FontSizePreview(v)),
         A::FontSizePreviewCommit => {
             Message::Terminal(message::TerminalMessage::FontSizePreviewCommit)
-        }
-        A::AutoSaveModeChanged(v) => {
-            Message::Preview(message::PreviewMessage::AutoSaveModeChanged(v))
         }
         A::LocaleSelected(v) => Message::Settings(message::SettingsMessage::General(
             message::GeneralSettingsMessage::LocaleSelected(v),
@@ -103,10 +97,6 @@ mod test_adapters {
 
     pub(super) fn terminal_font_selected(font_family: String) -> Message {
         map_message(domain::Action::FontSelected(font_family))
-    }
-
-    pub(super) fn preview_auto_save_mode_changed(mode: PreviewAutoSaveMode) -> Message {
-        map_message(domain::Action::AutoSaveModeChanged(mode))
     }
 
     pub(super) fn timezone_selected(timezone: String) -> Message {

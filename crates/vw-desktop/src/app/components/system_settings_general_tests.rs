@@ -38,18 +38,6 @@ fn terminal_font_helper_preserves_empty_and_named_families() {
 }
 
 #[test]
-fn auto_save_helper_preserves_every_supported_mode() {
-    for mode in PreviewAutoSaveMode::ALL {
-        match preview_auto_save_mode_changed(mode) {
-            Message::Preview(message::PreviewMessage::AutoSaveModeChanged(selected)) => {
-                assert_eq!(selected, mode);
-            }
-            other => panic!("unexpected auto-save message: {other:?}"),
-        }
-    }
-}
-
-#[test]
 fn timezone_helper_preserves_supported_iana_timezone() {
     match timezone_selected("America/New_York".to_string()) {
         Message::Settings(message::SettingsMessage::General(

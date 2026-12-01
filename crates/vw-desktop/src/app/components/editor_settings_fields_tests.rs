@@ -1,12 +1,27 @@
 // 保留宿主契约：共用设置表面接入 App 编辑消息、指标提交与模态关闭持久化；真实字体加载与绘制夹具归desktop-editor。
+use super::editor_settings_fields::map_message;
+use crate::app::message::PreviewMessage;
 use crate::app::message::editor::{self, EditorMessage};
 use crate::app::{App, Message};
-use config_ui::GatewayClientSystemSettingsConfig;
+use config_ui::{GatewayClientSystemSettingsConfig, PreviewAutoSaveMode};
+use desktop_editor::components::editor_settings_fields::Message as Action;
 use iced::widget::{container, text};
 use iced::{Element, Length, Point, Size, Theme};
 #[path = "../../../../libs/desktop-editor/src/settings_test_support.rs"]
 mod rendering;
 use rendering::{bounds, click, position, renderer, scene};
+
+#[test]
+fn auto_save_action_preserves_every_supported_mode() {
+    for mode in PreviewAutoSaveMode::ALL {
+        match map_message(Action::AutoSaveModeChanged(mode)) {
+            Message::Preview(PreviewMessage::AutoSaveModeChanged(selected)) => {
+                assert_eq!(selected, mode);
+            }
+            other => panic!("unexpected auto-save message: {other:?}"),
+        }
+    }
+}
 
 fn isolated(test: &str) -> bool {
     const CHILD: &str = "SHIJU_ECP03_CHILD";
@@ -77,7 +92,7 @@ async fn ecp03_settings_surfaces_apply_identical_metrics_and_theme() {
             if local { preview(&app) } else { super::system_settings_editor::content(&app) };
         let mut ui = scene(element, &mut renderer, Size::new(640, 1200));
         let controls = bounds(&mut ui, &renderer);
-        assert_eq!(controls.focus.len(), 1, "manual theme disabled; language remains available");
+        assert_eq!(controls.focus.len(), 2, "language and auto-save remain enabled");
         let badge = position(&controls.labels, "26.0px");
         let end = Point::new(badge.x - 35.0, badge.center_y());
         let messages = click(&mut ui, &mut renderer, end);

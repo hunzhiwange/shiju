@@ -494,8 +494,10 @@ async fn ui_refresh_40_layout_and_interaction() {
     assert!(after.body.unwrap().1.y > 0.0);
     assert_eq!(position(&after.labels, i18n.__("编辑器设置")), title);
     assert_eq!(position(&after.labels, i18n.__("完成")), done);
-    let [theme, language] = after.focus.as_slice() else { panic!("two select triggers") };
-    for trigger in [language, theme] {
+    let [theme, language, auto_save] = after.focus.as_slice() else {
+        panic!("three select triggers");
+    };
+    for trigger in [language, theme, auto_save] {
         assert_eq!(trigger.height, 38.0);
         assert!(trigger.x >= body.x + 7.0);
         assert!(trigger.x + trigger.width <= body.x + body.width - 7.0);
@@ -551,7 +553,7 @@ async fn ui_refresh_40_preserves_values_and_disabled_states() {
     let mut renderer = renderer().await;
     let mut ui = scene(preview(&app), &mut renderer, Size::new(640, 1200));
     let controls = bounds(&mut ui, &renderer);
-    assert_eq!(controls.focus.len(), 1, "only UI language is enabled");
+    assert_eq!(controls.focus.len(), 2, "language and auto-save remain enabled");
     position(&controls.labels, "16px");
     let badge = position(&controls.labels, "26.0px");
     let messages = click(&mut ui, &mut renderer, Point::new(badge.x - 35.0, badge.center_y()));

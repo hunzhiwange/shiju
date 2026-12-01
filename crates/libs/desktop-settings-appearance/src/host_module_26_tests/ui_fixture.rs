@@ -116,6 +116,7 @@ pub fn editor_fields(app: &Fixture, width: f32) -> Element<'_, Message> {
             font_size: app.current_font_size,
             line_height: app.current_line_height,
             auto_line_height: app.auto_adjust_line_height,
+            auto_save_mode: app.preview_auto_save_mode,
             language: iced_code_editor::i18n::Language::default(),
             #[cfg(not(target_arch = "wasm32"))]
             lsp_disabled: false,
@@ -187,7 +188,6 @@ pub fn general_view(app: &Fixture) -> Element<'_, Message> {
         shell_options: desktop_terminal::shell::Shell::all().to_vec(),
         font_family: &app.terminal.font_family,
         displayed_font_size: app.terminal.font_size,
-        preview_auto_save_mode: app.preview_auto_save_mode,
         chat_timezone: &app.chat_timezone,
         launch_at_login: false,
         launch_at_login_busy: false,

@@ -1,6 +1,5 @@
 //! 编辑器设置视图的桌面状态投影和跨域消息映射。
 use crate::app::{App, Message, message::editor::{EditorMessage, metrics}};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::app::message::PreviewMessage;
 use desktop_editor::components::editor_settings_fields::{self as fields, Message as Action, SettingsView};
 
@@ -12,6 +11,7 @@ pub(crate) fn view(app: &App, control_width: f32) -> iced::Element<'_, Message> 
         locale: app.general_settings.desktop_locale,
         editor_theme: app.effective_editor_theme(), follow_system_theme: app.appearance.editor_follow_system_theme,
         font_size: metrics.font_size, line_height: metrics.line_height, auto_line_height: metrics.auto_line_height,
+        auto_save_mode: app.preview_state.preview_auto_save_mode,
         language: app.preview_state.current_language,
         #[cfg(not(target_arch = "wasm32"))]
         lsp_disabled: app.preview_state.lsp_disabled,
@@ -37,6 +37,9 @@ pub(crate) fn map_message(action: Action<Message>) -> Message {
         Action::LineHeightPreview(value) => EditorMessage::LineHeightPreview(value),
         Action::ToggleAutoLineHeight(value) => EditorMessage::ToggleAutoLineHeight(value),
         Action::CommitMetrics => EditorMessage::CommitMetrics,
+        Action::AutoSaveModeChanged(mode) => {
+            return Message::Preview(PreviewMessage::AutoSaveModeChanged(mode));
+        }
         Action::LanguageChanged(value) => EditorMessage::LanguageChanged(value),
         #[cfg(not(target_arch = "wasm32"))]
         Action::LspToggleDisabled(value) => return Message::Preview(PreviewMessage::LspToggleDisabled(value)),

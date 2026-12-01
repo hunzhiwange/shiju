@@ -35,12 +35,6 @@ pub const APP_THEME: GeneralSettingField = GeneralSettingField {
     id: "general-settings-app-theme",
     keywords: &[],
 };
-pub const AUTO_SAVE: GeneralSettingField = GeneralSettingField {
-    label: "自动保存",
-    tab: GeneralSettingsTab::Interface,
-    id: "general-settings-auto-save",
-    keywords: &["preview auto save"],
-};
 pub const TASK_NOTIFICATION: GeneralSettingField = GeneralSettingField {
     label: "任务完成通知",
     tab: GeneralSettingsTab::Interface,
@@ -107,6 +101,12 @@ pub const EDITOR_AUTO_LINE_HEIGHT: GeneralSettingField = GeneralSettingField {
     id: editor_fields::EDITOR_AUTO_LINE_HEIGHT.id,
     keywords: &[],
 };
+pub const AUTO_SAVE: GeneralSettingField = GeneralSettingField {
+    label: editor_fields::AUTO_SAVE.label,
+    tab: GeneralSettingsTab::Editor,
+    id: editor_fields::AUTO_SAVE.id,
+    keywords: &["preview auto save", "编辑器失焦时保存", "save when the editor loses focus"],
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub const EDITOR_LSP: GeneralSettingField = GeneralSettingField {
     label: editor_fields::EDITOR_LSP.label,
@@ -120,7 +120,6 @@ pub const ALL: &[&GeneralSettingField] = &[
     &CLOSE_TO_TRAY,
     &LANGUAGE,
     &APP_THEME,
-    &AUTO_SAVE,
     &TASK_NOTIFICATION,
     &CHAT_TIMEZONE,
     &TERMINAL_SHELL,
@@ -132,6 +131,7 @@ pub const ALL: &[&GeneralSettingField] = &[
     &EDITOR_FONT_SIZE,
     &EDITOR_LINE_HEIGHT,
     &EDITOR_AUTO_LINE_HEIGHT,
+    &AUTO_SAVE,
     #[cfg(not(target_arch = "wasm32"))]
     &EDITOR_LSP,
 ];

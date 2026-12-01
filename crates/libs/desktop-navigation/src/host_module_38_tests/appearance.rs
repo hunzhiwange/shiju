@@ -31,7 +31,6 @@ fn general(locale: DesktopLocale, theme: &Theme) -> Element<'_, Message> {
             shell_options: vec!["zsh"],
             font_family: "",
             displayed_font_size: 14.0,
-            preview_auto_save_mode: Default::default(),
             chat_timezone: "Asia/Shanghai",
             launch_at_login: false,
             launch_at_login_busy: false,

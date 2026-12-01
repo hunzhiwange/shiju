@@ -1,6 +1,7 @@
 //! 系统设置与文件编辑器弹窗共用字段及消息。
 use self::fields::{self as general_fields, Field};
 use super::preview_panel::tabs::{DisplayLanguage, all_languages};
+use config_ui::PreviewAutoSaveMode;
 use desktop_i18n::I18n;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_lsp::install::Server;
@@ -23,6 +24,7 @@ pub struct SettingsView {
     pub font_size: f32,
     pub line_height: f32,
     pub auto_line_height: bool,
+    pub auto_save_mode: PreviewAutoSaveMode,
     pub language: iced_code_editor::i18n::Language,
     #[cfg(not(target_arch = "wasm32"))]
     pub lsp_disabled: bool,
@@ -45,6 +47,7 @@ pub enum Message<Help = ()> {
     LineHeightPreview(f32),
     ToggleAutoLineHeight(bool),
     CommitMetrics,
+    AutoSaveModeChanged(PreviewAutoSaveMode),
     LanguageChanged(iced_code_editor::i18n::Language),
     #[cfg(not(target_arch = "wasm32"))]
     LspToggleDisabled(bool),
@@ -70,7 +73,7 @@ pub fn view<Help: Clone + 'static>(
 ) -> Element<'static, Message<Help>> {
     let i18n = I18n::new(state.locale);
     let field_row =
-        |field: &Field, description: &'static str, control: Element<'static, Message<Help>>| {
+        |field: &Field, description: Cow<'static, str>, control: Element<'static, Message<Help>>| {
             settings_row_with_help(
                 i18n.__(field.label),
                 description,
@@ -90,7 +93,7 @@ pub fn view<Help: Clone + 'static>(
 
     let follow_system_theme = field_row(
         &general_fields::EDITOR_FOLLOW_THEME,
-        i18n.__("启用后沿用应用当前主题。"),
+        i18n.__("启用后沿用应用当前主题。").into(),
         checkbox(state.follow_system_theme)
             .label(i18n.__("启用"))
             .on_toggle(|v| Message::ToggleFollowSystemTheme(v))
@@ -100,7 +103,7 @@ pub fn view<Help: Clone + 'static>(
 
     let editor_theme_row = field_row(
         &general_fields::EDITOR_THEME,
-        i18n.__("关闭跟随系统主题时使用的编辑器配色。"),
+        i18n.__("关闭跟随系统主题时使用的编辑器配色。").into(),
         theme_pick.into(),
     );
 
@@ -115,7 +118,7 @@ pub fn view<Help: Clone + 'static>(
 
     let size_row = field_row(
         &general_fields::EDITOR_FONT_SIZE,
-        i18n.__("调整编辑器主文本字号。"),
+        i18n.__("调整编辑器主文本字号。").into(),
         size_slider.into(),
     );
 
@@ -129,13 +132,13 @@ pub fn view<Help: Clone + 'static>(
 
     let line_height_row = field_row(
         &general_fields::EDITOR_LINE_HEIGHT,
-        i18n.__("调整每一行的垂直高度。"),
+        i18n.__("调整每一行的垂直高度。").into(),
         line_height_slider.into(),
     );
 
     let auto_line_height = field_row(
         &general_fields::EDITOR_AUTO_LINE_HEIGHT,
-        i18n.__("根据字体大小自动推导更合适的行高。"),
+        i18n.__("根据字体大小自动推导更合适的行高。").into(),
         checkbox(displayed.auto_line_height)
             .label(i18n.__("根据字体大小自动调整"))
             .on_toggle(|v| Message::ToggleAutoLineHeight(v))
@@ -170,6 +173,24 @@ pub fn view<Help: Clone + 'static>(
     ]
     .spacing(0);
 
+    let auto_save_row = field_row(
+        &general_fields::AUTO_SAVE,
+        format!(
+            "{}\n{}",
+            i18n.__("控制预览编辑器自动保存的时机。"),
+            i18n.__(state.auto_save_mode.description()),
+        )
+        .into(),
+        settings_select(
+            PreviewAutoSaveMode::ALL,
+            Some(state.auto_save_mode),
+            Message::AutoSaveModeChanged,
+        )
+        .format_labels(|mode| i18n.__(mode.label()).to_owned())
+        .width(Length::Fill)
+        .into(),
+    );
+
     let group_label = |title: &'static str, description: Cow<'static, str>| {
         settings_click_help_label(
             text(title).size(17),
@@ -183,6 +204,7 @@ pub fn view<Help: Clone + 'static>(
             i18n.__("统一编辑器主题来源及排版参数。").into(),
         )),
         settings_group_card(display_fields),
+        settings_group_card(auto_save_row),
     ]
     .spacing(16)
     .width(Length::Fill);
@@ -344,6 +366,7 @@ pub mod fields {
         pub label: &'static str,
         pub id: &'static str,
     }
+    pub const AUTO_SAVE: Field = Field { label: "自动保存", id: "general-settings-auto-save" };
     pub const EDITOR_FOLLOW_THEME: Field =
         Field { label: "跟随系统主题", id: "general-settings-editor-follow-theme" };
     pub const EDITOR_THEME: Field =

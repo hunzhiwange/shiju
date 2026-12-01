@@ -73,19 +73,24 @@ fn view_builds_supported_general_setting_combinations() {
         app.chat_timezone = timezone.to_string();
         keep_element(view(&app));
     }
+    app.general_settings_tab = GeneralSettingsTab::Terminal;
     for shell in Shell::all() {
         app.terminal.shell = shell;
-        for (font_family, font_size, auto_save_mode) in [
-            ("JetBrains Mono", 10.0, PreviewAutoSaveMode::Off),
-            ("Fira Code", 13.5, PreviewAutoSaveMode::AfterDelay),
-            ("Menlo", 16.0, PreviewAutoSaveMode::OnFocusChange),
-            ("Monaco", 18.0, PreviewAutoSaveMode::OnWindowChange),
+        for (font_family, font_size) in [
+            ("JetBrains Mono", 10.0),
+            ("Fira Code", 13.5),
+            ("Menlo", 16.0),
+            ("Monaco", 18.0),
         ] {
             app.terminal.font_family = font_family.to_string();
             app.terminal.font_size = font_size;
-            app.preview_auto_save_mode = auto_save_mode;
             keep_element(view(&app));
         }
+    }
+    app.general_settings_tab = GeneralSettingsTab::Editor;
+    for mode in PreviewAutoSaveMode::ALL {
+        app.preview_auto_save_mode = mode;
+        keep_element(view(&app));
     }
 }
 

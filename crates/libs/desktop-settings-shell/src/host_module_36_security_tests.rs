@@ -44,7 +44,6 @@ impl appearance::AppearanceContext<Message> for Fixture {
                 shell_options: vec!["fixture"],
                 font_family: "fixture",
                 displayed_font_size: 14.0,
-                preview_auto_save_mode: Default::default(),
                 chat_timezone: "UTC",
                 launch_at_login: false,
                 launch_at_login_busy: false,

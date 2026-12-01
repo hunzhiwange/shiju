@@ -119,6 +119,24 @@ fn primary_action_button_hover_keeps_the_active_text_readable() {
 }
 
 #[test]
+fn plum_primary_action_uses_white_text_across_enabled_states() {
+    let theme = Theme::custom(
+        "Velvet Plum",
+        iced::theme::Palette {
+            background: Color::from_rgb8(0xf4, 0xf0, 0xf5),
+            text: Color::from_rgb8(0x35, 0x2d, 0x38),
+            primary: Color::from_rgb8(0x8e, 0x6a, 0x9e),
+            ..Theme::Light.palette()
+        },
+    );
+    for status in [button::Status::Active, button::Status::Hovered, button::Status::Pressed] {
+        let style = primary_action_btn_style(&theme, status);
+        assert_eq!(style.text_color, Color::WHITE);
+        assert!(style.text_color.relative_contrast(background_color(style.background)) >= 4.5);
+    }
+}
+
+#[test]
 fn muted_text_style_uses_different_alpha_between_light_and_dark_themes() {
     let dark = settings_muted_text_style(&Theme::Dark).color.expect("dark muted text color");
     let light = settings_muted_text_style(&Theme::Light).color.expect("light muted text color");

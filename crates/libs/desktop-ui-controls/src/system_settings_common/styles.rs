@@ -294,21 +294,39 @@ pub fn danger_action_btn_style(theme: &Theme, status: button::Status) -> button:
 pub fn primary_action_btn_style(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
     let base = palette.primary.base;
+    // A small tint adjustment lets near-threshold accents keep a white label.
+    const MIN_TEXT_CONTRAST: f32 = 4.5;
+    let white_background = if Color::WHITE.relative_contrast(base.color) >= MIN_TEXT_CONTRAST {
+        base.color
+    } else {
+        palette::mix(base.color, Color::BLACK, 0.02)
+    };
+    let use_white = Color::WHITE.relative_contrast(white_background) >= MIN_TEXT_CONTRAST;
+    let (active_background, active_text) = if use_white {
+        (white_background, Color::WHITE)
+    } else {
+        (base.color, base.text)
+    };
     let (background, text_color) = match status {
-        button::Status::Active => (base.color, base.text),
+        button::Status::Active => (active_background, active_text),
         button::Status::Hovered => {
             let strong = palette.primary.strong.color;
-            let background = if base.text.is_readable_on(strong) {
+            let background = if active_text.is_readable_on(strong) {
                 strong
             } else {
-                let shade = if base.text.relative_luminance() > base.color.relative_luminance() {
+                let shade = if active_text.relative_luminance()
+                    > active_background.relative_luminance()
+                {
                     Color::BLACK
                 } else {
                     Color::WHITE
                 };
-                palette::mix(base.color, shade, 0.12)
+                palette::mix(active_background, shade, 0.12)
             };
-            (background, base.text)
+            (background, active_text)
+        }
+        button::Status::Pressed if use_white => {
+            (palette::mix(active_background, Color::BLACK, 0.24), active_text)
         }
         button::Status::Pressed => (palette.primary.weak.color, palette.primary.weak.text),
         button::Status::Disabled => {

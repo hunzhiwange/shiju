@@ -104,7 +104,13 @@ fn avatar_style(
     let palette = theme.extended_palette();
     let highlighted =
         menu_open || matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let colors = if signed_in { palette.primary.base } else { palette.background.weak };
+    let radius = AVATAR_SIZE / 2.0;
+    if signed_in && !highlighted {
+        let mut style = primary_action_btn_style(theme, status);
+        style.border.radius = radius.into();
+        return style;
+    }
+
     let (background, text_color, border_color, border_width) = if highlighted {
         if is_dark_mode(theme) {
             (Color::from_rgb8(55, 72, 105), Color::WHITE, Color::from_rgb8(151, 185, 243), 1.5)
@@ -118,10 +124,10 @@ fn avatar_style(
         }
     } else {
         (
-            colors.color,
-            colors.text,
+            palette.background.weak.color,
+            palette.background.weak.text,
             palette.background.strong.color,
-            if signed_in { 0.0 } else { 1.0 },
+            1.0,
         )
     };
     button::Style {
@@ -130,7 +136,7 @@ fn avatar_style(
         border: Border {
             color: border_color,
             width: border_width,
-            radius: (AVATAR_SIZE / 2.0).into(),
+            radius: radius.into(),
         },
         ..Default::default()
     }

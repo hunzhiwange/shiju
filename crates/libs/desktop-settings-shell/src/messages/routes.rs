@@ -120,6 +120,7 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::ProviderModelsSyncRemote
         | SettingsMessage::ProviderModelsSyncTick
         | SettingsMessage::ProviderModelsSyncDone(_)
+        | SettingsMessage::ProviderConnection(_)
         | SettingsMessage::ProviderConnectOpen(_)
         | SettingsMessage::ProviderConnectClose
         | SettingsMessage::ProviderConnectApiKeyChanged(_)

@@ -46,6 +46,9 @@ struct Method {
     id: &'static str,
     label: &'static str,
     kind: ProviderConnectionKind,
+    trusted_login_hosts: &'static [&'static str],
+    fields: &'static [(&'static str, &'static str, bool)],
+    capabilities: &'static [&'static str],
     available: fn(&Registry) -> Vec<String>,
     connect: Connect,
     flow: Option<Flow>,
@@ -56,6 +59,9 @@ const METHODS: &[Method] = &[
         id: API_KEY_METHOD_ID,
         label: "API key",
         kind: ProviderConnectionKind::ApiKey,
+        trusted_login_hosts: &[],
+        fields: &[],
+        capabilities: &[],
         available: |registry| registry.providers.clone(),
         connect: connect_api_key,
         flow: None,
@@ -64,6 +70,9 @@ const METHODS: &[Method] = &[
         id: MANAGED_ACCOUNT_METHOD_ID,
         label: "Existing managed account",
         kind: ProviderConnectionKind::Account,
+        trusted_login_hosts: &[],
+        fields: &[],
+        capabilities: &[],
         available: |registry| {
             MANAGED_SERVICES
                 .iter()
@@ -96,6 +105,17 @@ impl Method {
             method_id: self.id.to_owned(),
             label: self.label.into(),
             kind: self.kind,
+            trusted_login_hosts: self.trusted_login_hosts.iter().map(|host| (*host).to_owned()).collect(),
+            required_fields: self
+                .fields
+                .iter()
+                .map(|(id, label, secret)| model_types::ProviderConnectionField {
+                    id: (*id).to_owned(),
+                    label: (*label).to_owned(),
+                    secret: *secret,
+                })
+                .collect(),
+            capabilities: self.capabilities.iter().map(|capability| (*capability).to_owned()).collect(),
         }
     }
 }

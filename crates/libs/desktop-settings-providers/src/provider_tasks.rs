@@ -1,29 +1,87 @@
-use desktop_i18n::settings_models::messages::Feedback;
-use crate::provider_state::{CustomProviderDraft, ModelCatalogEntry};
-use crate::provider_models::*;
 use crate::provider_catalog::{build_catalog_from_sources, load_popular_providers_from_config};
-use std::collections::HashSet;
-use provider_resolution as model_provider;
-use provider_model_cache as provider_models;
-use auth_file_store as shared_auth;
-pub async fn load_gateway_providers(endpoint: gateway_endpoint::GatewayEndpoint) -> Result<std::collections::HashMap<String, model_types::Info>, String> {
-    let client = vw_gateway_client::GatewayClient::new(endpoint)?;
-    let response = gateway_model_provider::GatewayModelProviderClient::new(client.transport().clone()).provider_list(None).await?;
+use crate::provider_message::ProvidersLoaded;
+use crate::provider_models::*;
+use crate::provider_state::CustomProviderDraft;
+use desktop_config::ConfigAccess;
+use desktop_i18n::settings_models::messages::Feedback;
+use gateway_endpoint::GatewayEndpoint;
+use model_types::{
+    Info, ProviderConnectRequest, ProviderConnectResult, ProviderConnectionKind,
+    ProviderConnectionMethod, ProviderConnectionSummary,
+};
+use std::collections::{HashMap, HashSet};
+use vw_gateway_client::GatewayClient;
+
+pub async fn load_gateway_providers(
+    endpoint: GatewayEndpoint,
+) -> Result<HashMap<String, Info>, String> {
+    let response = GatewayClient::new(endpoint)?.provider_list(None).await?;
     Ok(response.all.into_iter().map(|provider| (provider.id.clone(), provider)).collect())
 }
-/// 处理 `load_custom_provider_draft` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回 `Err` 时保留原始错误文本，交由上层设置页展示。
+
+pub(crate) async fn load_settings(
+    endpoint: GatewayEndpoint,
+    config: ConfigAccess,
+) -> ProvidersLoaded {
+    let client = GatewayClient::new(endpoint).map_err(Feedback::gateway)?;
+    let connections = client.provider_connections(None).await.map_err(Feedback::gateway)?;
+    let providers = client
+        .provider_list(None)
+        .await
+        .map_err(Feedback::gateway)?
+        .all
+        .into_iter()
+        .map(|provider| (provider.id.clone(), provider))
+        .collect();
+    let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
+    let (patterns, configured) = load_popular_providers_from_config(&cfg);
+    let raw_providers = provider_model_cache::get().await;
+    let catalog = build_catalog_from_sources(&raw_providers, &providers);
+    Ok((providers, patterns, configured, catalog, connections))
+}
+
+pub(crate) async fn load_connection_methods(
+    client: GatewayClient,
+    provider_id: String,
+) -> Result<Vec<ProviderConnectionMethod>, Feedback> {
+    Ok(client
+        .provider_connection_methods(None)
+        .await
+        .map_err(connection_error)?
+        .into_iter()
+        .filter(|method| method.provider_id == provider_id)
+        .collect())
+}
+
+pub(crate) async fn connect_provider(
+    client: GatewayClient,
+    request: ProviderConnectRequest,
+) -> Result<ProviderConnectResult, Feedback> {
+    client.connect_provider(None, &request).await.map_err(connection_error)
+}
+
+// Connection operations may include private authorization material. Use bounded,
+// localized feedback instead of passing transport bodies into the UI.
+pub(crate) fn connection_error(error: String) -> Feedback {
+    let key = if error.starts_with("gateway request failed: ") {
+        "网关拒绝了连接操作"
+    } else {
+        "无法完成网关连接操作，请重试"
+    };
+    Feedback::owned(key, vec![])
+}
+
+/// Load editable configuration and the redacted provider catalog through the gateway.
 pub async fn load_custom_provider_draft(
-    config: desktop_config::ConfigAccess,
+    endpoint: GatewayEndpoint,
+    config: ConfigAccess,
     provider_id: String,
 ) -> Result<CustomProviderDraft, Feedback> {
     let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
     let raw = cfg.providers.get(&provider_id);
-    let settings_providers = model_provider::list_for_settings().await;
+    let settings_providers = load_gateway_providers(endpoint).await.map_err(Feedback::gateway)?;
     let settings = settings_providers.get(&provider_id);
-    let catalog = provider_models::get().await;
+    let catalog = provider_model_cache::get().await;
     let catalog_model_ids = catalog
         .get(&provider_id)
         .map(|provider| provider.models.keys().cloned().collect::<HashSet<_>>())
@@ -43,142 +101,69 @@ pub async fn load_custom_provider_draft(
         (None, Some(settings)) => {
             Ok(draft_from_settings_provider(&provider_id, settings, &catalog_model_ids))
         }
-        (None, None) => Err(Feedback::owned(
-            "提供商 %s 不在系统配置的 providers 中",
-            vec![provider_id.to_string()],
-        )),
+        (None, None) => {
+            Err(Feedback::owned("提供商 %s 不在系统配置的 providers 中", vec![provider_id]))
+        }
     }
 }
 
-/// 处理 `connect_provider` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-pub async fn connect_provider(
-    endpoint: gateway_endpoint::GatewayEndpoint,
-    config: desktop_config::ConfigAccess,
-    provider_id: String,
-    api_key: String,
-) -> Result<
-    (
-        std::collections::HashMap<String, model_provider::Info>,
-        Vec<String>,
-        bool,
-        Vec<ModelCatalogEntry>,
-    ),
-    Feedback,
-> {
-    let path = auth_filepath();
-    shared_auth::set_to(
-        &path,
-        &provider_id,
-        &auth_types::Info::Api(auth_types::ApiInfo { key: api_key }),
-    )
-    .map_err(|e| e.to_string())?;
-    model_provider::invalidate_cache().await;
-    let local_providers = model_provider::list_for_settings().await;
-    if let Some(p) = local_providers.get(&provider_id) {
-        let mut provider_cfg = serde_json::Map::new();
-        if let Some(api) = p.models.values().find_map(|model| {
-            let url = model.api.url.trim();
-            (!url.is_empty()).then(|| url.to_string())
-        }) {
-            provider_cfg.insert("api".to_string(), serde_json::Value::String(api));
-        }
-        if !p.env.is_empty() {
-            provider_cfg.insert(
-                "env".to_string(),
-                serde_json::Value::Array(
-                    p.env.iter().map(|s| serde_json::Value::String(s.clone())).collect(),
-                ),
-            );
-        }
-        if !p.name.trim().is_empty() {
-            provider_cfg.insert("name".to_string(), serde_json::Value::String(p.name.clone()));
-        }
-
-        let mut provider_obj = serde_json::Map::new();
-        provider_obj.insert(provider_id.to_string(), serde_json::Value::Object(provider_cfg));
-        let mut root = serde_json::Map::new();
-        root.insert("providers".to_string(), serde_json::Value::Object(provider_obj));
-        let patch = serde_json::Value::Object(root);
-        config.patch_full_agent_config_async(patch).await.map_err(Feedback::gateway)?;
-    }
-    let providers = load_gateway_providers(endpoint.clone()).await.map_err(Feedback::gateway)?;
-    let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
-    let (patterns, configured) = load_popular_providers_from_config(&cfg);
-    let raw_providers = provider_models::get().await;
-    let catalog = build_catalog_from_sources(&raw_providers, &providers);
-    Ok((providers, patterns, configured, catalog))
-}
-
-/// 处理 `disconnect_provider` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回 `Err` 时保留原始错误文本，交由上层设置页展示。
-pub async fn disconnect_provider(
-    endpoint: gateway_endpoint::GatewayEndpoint,
-    config: desktop_config::ConfigAccess,
-    provider_id: String,
-) -> Result<
-    (
-        std::collections::HashMap<String, model_provider::Info>,
-        Vec<String>,
-        bool,
-        Vec<ModelCatalogEntry>,
-    ),
-    Feedback,
-> {
-    let path = auth_filepath();
-    shared_auth::remove_from(&path, &provider_id).map_err(|e| e.to_string())?;
-    config.remove_global_provider_via_gateway(&provider_id).await.map_err(Feedback::gateway)?;
-    model_provider::invalidate_cache().await;
-    let providers = load_gateway_providers(endpoint.clone()).await.map_err(Feedback::gateway)?;
-    let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
-    let (patterns, configured) = load_popular_providers_from_config(&cfg);
-    let raw_providers = provider_models::get().await;
-    let catalog = build_catalog_from_sources(&raw_providers, &providers);
-    Ok((providers, patterns, configured, catalog))
-}
-
-/// 处理 `save_custom_provider` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回 `Err` 时保留原始错误文本，交由上层设置页展示。
 pub async fn save_custom_provider(
-    endpoint: gateway_endpoint::GatewayEndpoint,
-    config: desktop_config::ConfigAccess,
+    endpoint: GatewayEndpoint,
+    config: ConfigAccess,
     draft: CustomProviderDraft,
-) -> Result<
-    (
-        std::collections::HashMap<String, model_provider::Info>,
-        Vec<String>,
-        bool,
-        Vec<ModelCatalogEntry>,
-    ),
-    Feedback,
-> {
+) -> ProvidersLoaded {
     let provider_id = draft.provider_id.trim().to_string();
     let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
     let existing_provider = cfg.providers.get(&provider_id);
     let (_, patch) = custom_provider_patch_from_draft(&draft, existing_provider)?;
+    let key = draft.api_key.trim();
+    let client = GatewayClient::new(endpoint.clone()).map_err(Feedback::gateway)?;
+    let use_key =
+        !crate::provider_state::is_shiju_official_provider_id(&provider_id) && !key.is_empty();
 
+    // The gateway registers the connection method from the committed provider configuration.
     config.patch_full_agent_config_async(patch).await.map_err(Feedback::gateway)?;
-    if !crate::provider_state::is_shiju_official_provider_id(&provider_id)
-        && !draft.api_key.trim().is_empty()
-    {
-        let path = auth_filepath();
-        shared_auth::set_to(
-            &path,
-            &provider_id,
-            &auth_types::Info::Api(auth_types::ApiInfo { key: draft.api_key.trim().to_string() }),
+    if use_key {
+        let methods = load_connection_methods(client.clone(), provider_id.clone()).await?;
+        let method = methods
+            .iter()
+            .find(|method| {
+                method.kind == ProviderConnectionKind::ApiKey && method.method_id == "api-key"
+            })
+            .ok_or_else(|| Feedback::owned("网关未提供 API 密钥连接方式", vec![]))?;
+        let result = connect_provider(
+            client.clone(),
+            ProviderConnectRequest {
+                provider_id,
+                method_id: method.method_id.clone(),
+                input: serde_json::json!({"key": key}),
+            },
         )
-        .map_err(|e| e.to_string())?;
+        .await?;
+        let ProviderConnectResult::Connected { connection } = result else {
+            return Err(Feedback::owned("网关返回了无效的连接状态", vec![]));
+        };
+        select_first_connection(&client, &connection).await?;
     }
-    model_provider::invalidate_cache().await;
-    let providers = load_gateway_providers(endpoint.clone()).await.map_err(Feedback::gateway)?;
-    let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
-    let (patterns, configured) = load_popular_providers_from_config(&cfg);
-    let raw_providers = provider_models::get().await;
-    let catalog = build_catalog_from_sources(&raw_providers, &providers);
-    Ok((providers, patterns, configured, catalog))
+    load_settings(endpoint, config).await
+}
+
+pub(crate) async fn select_first_connection(
+    client: &GatewayClient,
+    connection: &ProviderConnectionSummary,
+) -> Result<(), Feedback> {
+    if !connection.selected
+        && !client
+            .provider_connections(None)
+            .await
+            .map_err(connection_error)?
+            .iter()
+            .any(|other| other.provider_id == connection.provider_id && other.selected)
+    {
+        client
+            .select_provider_connection(None, &connection.connection_id)
+            .await
+            .map_err(connection_error)?;
+    }
+    Ok(())
 }

@@ -18,6 +18,43 @@ pub struct ProviderConnectionMethod {
     pub method_id: String,
     pub label: String,
     pub kind: ProviderConnectionKind,
+    /// Exact HTTPS hosts approved by the gateway adapter for interactive authorization.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_login_hosts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_fields: Vec<ProviderConnectionField>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderConnectionField {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub secret: bool,
+}
+
+impl ProviderConnectionMethod {
+    pub fn trusted_login_url(&self, value: &str) -> Option<reqwest::Url> {
+        if !matches!(
+            self.kind,
+            ProviderConnectionKind::Browser | ProviderConnectionKind::DeviceCode
+        ) || value.chars().any(char::is_control)
+            || value.trim() != value
+        {
+            return None;
+        }
+        let url = reqwest::Url::parse(value).ok()?;
+        let allowed = url.scheme() == "https"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.host_str().is_some_and(|host| {
+                self.trusted_login_hosts.iter().any(|allowed| allowed.eq_ignore_ascii_case(host))
+            });
+        allowed.then_some(url)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

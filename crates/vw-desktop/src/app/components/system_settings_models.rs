@@ -123,6 +123,7 @@ pub(crate) fn map_view_message(message: domain::Message) -> crate::app::Message 
         domain::SettingsMessage::ProviderCatalogQueryChanged(v0) => SettingsMessage::ProviderCatalogQueryChanged(v0),
         domain::SettingsMessage::ProviderConnectApiKeyChanged(v0) => SettingsMessage::ProviderConnectApiKeyChanged(v0),
         domain::SettingsMessage::ProviderConnectClose => SettingsMessage::ProviderConnectClose,
+        domain::SettingsMessage::ProviderConnection(event) => SettingsMessage::ProviderConnection(event),
         domain::SettingsMessage::ProviderConnectOpen(v0) => SettingsMessage::ProviderConnectOpen(v0),
         domain::SettingsMessage::ProviderConnectSubmit => SettingsMessage::ProviderConnectSubmit,
         domain::SettingsMessage::ProviderDisconnectCanceled => SettingsMessage::ProviderDisconnectCanceled,

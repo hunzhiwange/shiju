@@ -29,6 +29,12 @@ fn fixture() -> App {
         source_label: "Fixture source".into(),
         connected: true,
     }];
+    s.connections = vec![model_types::ProviderConnectionSummary {
+        connection_id: "fixture-key".into(),
+        provider_id: s.providers[0].id.clone(),
+        method_id: "api-key".into(),
+        selected: true,
+    }];
     s.popular_patterns = vec![s.providers[0].id.clone(), "missing-fixture".into()];
     app
 }
@@ -112,6 +118,9 @@ async fn help_rollout_05_renders_contextual_help() {
             provider_id: "fixture".into(),
             provider_name: "Fixture 提供商".into(),
             api_key: "secret-fixture".into(),
+            methods: vec![crate::provider_view_test_support::api_key_method("fixture")],
+            selected_method: Some("api-key".into()),
+            ..Default::default()
         });
         app.provider_settings.connect_error = Some("Fixture credential error".into());
         assert_help(
@@ -331,14 +340,18 @@ async fn ui_refresh_08_layout_and_interaction() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn ui_refresh_08_preserves_values_and_disabled_states() {
+async fn model_connections_desktop_ui_masks_api_key_and_intercepts_background() {
     let mut renderer = renderer().await;
     let mut app = fixture();
+    app.provider_settings.connections.clear();
     let p = &app.provider_settings.providers[0];
     app.provider_settings.connect_modal = Some(ProviderConnectState {
         provider_id: p.id.clone(),
         provider_name: p.name.clone(),
         api_key: "IIIIIIIIII".into(),
+        methods: vec![crate::provider_view_test_support::api_key_method(&p.id)],
+        selected_method: Some("api-key".into()),
+        ..Default::default()
     });
     let first = capture(
         connect::view_overlays(&app, connected::view(&app)),
@@ -364,12 +377,13 @@ async fn ui_refresh_08_preserves_values_and_disabled_states() {
         &mut renderer,
         Size::new(420.0, 440.0),
     );
-    let field = scene.bounds(&modal_path(&[1, 0, 0, 0, 1]));
-    let error = scene.bounds(&modal_path(&[1, 0, 0, 0, 2]));
+    assert!(scene.click(&mut renderer, Point::new(3.0, 3.0)).is_empty());
+    let field = scene.bounds(&modal_path(&[1, 0, 0, 0, 3]));
+    let error = scene.bounds(&modal_path(&[1, 0, 0, 0, 4]));
     assert!(error.y - (field.y + field.height) <= 8.5);
-    let cancel = scene.bounds(&modal_path(&[2, 0, 0]));
-    let save = scene.bounds(&modal_path(&[2, 0, 1]));
-    let save_label = scene.bounds(&modal_path(&[2, 0, 1, 0]));
+    let cancel = scene.bounds(&modal_path(&[2, 0, 0, 0]));
+    let save = scene.bounds(&modal_path(&[2, 0, 0, 1]));
+    let save_label = scene.bounds(&modal_path(&[2, 0, 0, 1, 0]));
     assert!((save.center().y - save_label.center().y).abs() < 0.5);
     assert!(field.width >= 280.0 && error.y < cancel.y && save.y + save.height < 440.0);
     assert!(scene.click(&mut renderer, field.center()).is_empty());
@@ -397,6 +411,7 @@ async fn ui_refresh_08_preserves_values_and_disabled_states() {
         (DesktopLocale::TraditionalChinese, Theme::Dark, "connect-failed-zh-hant"),
     ] {
         app.desktop_locale = locale;
+        app.app_theme = theme.clone();
         capture(
             connect::view_overlays(&app, connected::view(&app)),
             &mut renderer,
@@ -405,9 +420,12 @@ async fn ui_refresh_08_preserves_values_and_disabled_states() {
             name,
         );
     }
+}
 
-    app.provider_settings.connect_modal = None;
-    app.desktop_locale = DesktopLocale::English;
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn ui_refresh_08_preserves_values_and_disabled_states() {
+    let mut renderer = renderer().await;
+    let mut app = fixture();
     app.provider_settings.models_syncing = true;
     app.provider_settings.models_sync_label = "Fixture sync".into();
     app.provider_settings.models_sync_progress = 0.42;
@@ -647,4 +665,66 @@ fn key(key: Named) -> Event {
 
 fn ime(text: &str) -> Event {
     Event::InputMethod(iced::advanced::input_method::Event::Commit(text.into()))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn model_connections_desktop_renders_device_prompt_in_both_themes() {
+    use crate::provider_message::ConnectionEvent;
+    use crate::provider_state::PendingProviderConnection;
+    use model_types::{ProviderConnectionChallenge, ProviderConnectionKind};
+
+    let mut renderer = renderer().await;
+    let mut app = fixture();
+    app.provider_settings.connections.clear();
+    let mut method = crate::provider_view_test_support::api_key_method("fixture");
+    method.method_id = "device".into();
+    method.label = "Device sign-in".into();
+    method.kind = ProviderConnectionKind::DeviceCode;
+    let pending = ProviderConnectState {
+        provider_id: "fixture".into(),
+        provider_name: "Fixture 设备".into(),
+        methods: vec![method],
+        selected_method: Some("device".into()),
+        flow: Some(PendingProviderConnection {
+            id: "fixture-flow".into(),
+            expires_at_ms: u64::MAX,
+            retry_after_seconds: 5,
+            challenge: Some(ProviderConnectionChallenge {
+                verification_url: "https://login.fixture.invalid/device".into(),
+                user_code: Some("ABCD-EFGH".into()),
+            }),
+        }),
+        busy: true,
+        ..Default::default()
+    };
+    for theme in [Theme::Light, Theme::Dark] {
+        app.app_theme = theme.clone();
+        app.provider_settings.connect_error = None;
+        app.provider_settings.connect_modal = Some(pending.clone());
+        let mut scene = Scene::new(
+            connect::view_overlays(&app, background()),
+            &mut renderer,
+            Size::new(560.0, 440.0),
+        );
+        assert!(scene.click(&mut renderer, Point::new(3.0, 3.0)).is_empty());
+        let open = scene.bounds(&modal_path(&[1, 0, 0, 0, 5]));
+        assert!(matches!(
+            scene.click(&mut renderer, open.center()).as_slice(),
+            [Message::Settings(SettingsMessage::ProviderConnection(ConnectionEvent::OpenBrowser))]
+        ));
+        drop(scene);
+        let awaiting = capture(
+            connect::view_overlays(&app, background()), &mut renderer, &theme,
+            Size::new(560, 440), "device-awaiting",
+        );
+        let modal = app.provider_settings.connect_modal.as_mut().unwrap();
+        modal.flow = None;
+        modal.busy = false;
+        app.provider_settings.connect_error = Some("Fixture authorization expired".into());
+        let expired = capture(
+            connect::view_overlays(&app, background()), &mut renderer, &theme,
+            Size::new(560, 440), "device-expired",
+        );
+        assert!(awaiting != expired, "the terminal state replaces the device prompt");
+    }
 }

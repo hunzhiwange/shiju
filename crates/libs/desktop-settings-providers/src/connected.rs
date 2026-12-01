@@ -189,7 +189,7 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
 
     root = root.push(style.group_heading(connection_text(style.locale, "已连接的提供商"), connection_text(
             style.locale,
-            "查看当前可用的 provider，并管理密钥、编辑与断开连接。",
+            "查看当前已连接的提供商并管理账号。",
         )));
 
     let connected = s.providers.iter().filter(|provider| provider.connected).collect::<Vec<_>>();
@@ -234,13 +234,13 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
                 .align_x(Horizontal::Right)
                 .into()
             } else {
-                row![
+                let mut controls = row![
                     source_badge,
                     button(
                         text(if is_shiju_official_provider_id(&p.id) {
                             connection_text(style.locale, "重新授权")
                         } else {
-                            connection_text(style.locale, "修改密钥")
+                            connection_text(style.locale, "管理连接")
                         })
                         .size(SETTINGS_CONTROL_TEXT_SIZE)
                     )
@@ -258,16 +258,19 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
                     ),))
                     .padding([8, 12])
                     .style(rounded_action_btn_style),
-                    button(
-                        text(connection_text(style.locale, "断开连接"))
-                            .size(SETTINGS_CONTROL_TEXT_SIZE)
-                    )
-                    .on_press(Message::Settings(
-                        message::SettingsMessage::ProviderDisconnectRequested(p.id.clone()),
-                    ))
-                    .padding([8, 12])
-                    .style(rounded_action_btn_style),
-                ]
+                ];
+                let has_selection = s.connections.iter().any(|connection| {
+                    connection.provider_id == p.id && connection.selected
+                });
+                if has_selection {
+                    controls = controls.push(
+                        button(text(connection_text(style.locale, "断开连接")).size(SETTINGS_CONTROL_TEXT_SIZE))
+                            .on_press(Message::Settings(message::SettingsMessage::ProviderDisconnectRequested(p.id.clone())))
+                            .padding([8, 12])
+                            .style(rounded_action_btn_style),
+                    );
+                }
+                controls
                 .spacing(8)
                 .align_y(Alignment::Center)
                 .wrap()

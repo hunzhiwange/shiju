@@ -90,3 +90,6 @@ mod host_module_39_provider_model_tests;
 
 #[cfg(test)]
 mod host_module_39_locale_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod model_connections_desktop_tests;

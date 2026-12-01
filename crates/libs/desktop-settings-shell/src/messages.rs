@@ -184,6 +184,7 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     ModelDetailOpen(String, String),
     ModelDetailClose,
     ModelDetailToggleRaw,
+    ProviderConnection(desktop_settings_providers::provider_message::ConnectionEvent),
     ProviderConnectOpen(String),
     ProviderConnectClose,
     ProviderConnectApiKeyChanged(String),

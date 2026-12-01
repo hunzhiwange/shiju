@@ -11,13 +11,36 @@ use iced::Task;
 
 use crate::provider_helpers::{is_valid_provider_id, summarize_providers};
 use crate::provider_models::{
-    current_provider_api_key,
     discover_custom_provider_models, merge_discovered_model_drafts,
     validate_model_drafts,
 };
 use crate::provider_refresh::{
     load_catalog_task, refresh_task, save_popular_providers_task, sync_remote_task,
 };
+
+#[path = "provider_connection_update.rs"]
+mod connection;
+
+fn set_provider_projection(
+    state: &mut ProviderSettingsState,
+    models: &mut ModelSettingsState,
+    providers: std::collections::HashMap<String, model_types::Info>,
+    connections: Vec<model_types::ProviderConnectionSummary>,
+) {
+    models.providers = crate::models::summarize_models(providers.clone());
+    state.providers = summarize_providers(providers);
+    for provider in &mut state.providers {
+        if !is_shiju_official_provider_id(&provider.id) {
+            let mut entries = connections.iter().filter(|connection| connection.provider_id == provider.id).peekable();
+            provider.connected = entries.peek().is_some();
+            if provider.connected {
+                let label = if entries.any(|connection| connection.selected) { "使用中" } else { "已连接" };
+                provider.source_label = Feedback::owned(label, vec![]);
+            }
+        }
+    }
+    state.connections = connections;
+}
 
 fn reset_models_sync_state(state: &mut ProviderSettingsState) {
     state.models_syncing = false;
@@ -80,7 +103,11 @@ fn toggle_modality(
 /// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
 fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsState, endpoint: GatewayEndpoint, config: ConfigAccess, _account_active: bool, effect: &mut Option<Message>, message: SettingsMessage) -> Task<Message> {
     match message {
+        SettingsMessage::ProviderConnection(event) => connection::update(state, endpoint, config, effect, event),
         SettingsMessage::ProvidersRefresh => {
+            if state.loading || state.models_syncing {
+                return Task::none();
+            }
             state.loading = true;
             state.connect_error = None;
             state.save_error = None;
@@ -116,10 +143,8 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             Task::none()
         }
         SettingsMessage::ProviderModelsSyncDone(res) => match res {
-            Ok((providers, patterns, configured, catalog)) => {
-                models.providers =
-                    crate::models::summarize_models(providers.clone());
-                state.providers = summarize_providers(providers);
+            Ok((providers, patterns, configured, catalog, connections)) => {
+                set_provider_projection(state, models, providers, connections);
                 if configured {
                     replace_popular_patterns(state, patterns);
                 }
@@ -138,11 +163,9 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             }
         },
         SettingsMessage::ProvidersRefreshed(res) => match res {
-            Ok((providers, patterns, configured, catalog)) => {
+            Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
-                models.providers =
-                    crate::models::summarize_models(providers.clone());
-                state.providers = summarize_providers(providers);
+                set_provider_projection(state, models, providers, connections);
                 if configured {
                     replace_popular_patterns(state, patterns);
                 }
@@ -160,6 +183,9 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             }
         },
         SettingsMessage::ProviderConnectOpen(provider_id) => {
+            if state.loading || state.connect_modal.as_ref().is_some_and(|modal| modal.flow.is_some() || modal.method().is_some() && modal.busy) {
+                return Task::none();
+            }
             if is_shiju_official_provider_id(&provider_id) {
                 state.connect_modal = None;
                 #[cfg(not(target_arch = "wasm32"))]
@@ -191,55 +217,26 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
                         provider_id.clone()
                     }
                 });
-            let api_key = current_provider_api_key(&provider_id).unwrap_or_default();
-            state.connect_modal =
-                Some(ProviderConnectState { provider_id, provider_name, api_key });
             state.connect_error = None;
             state.catalog_open = false;
             state.custom_model_modal = None;
             state.custom_provider_modal_open = false;
             state.custom_editing_provider_id = None;
             state.disconnect_confirm_provider_id = None;
-            Task::none()
+            connection::open(state, endpoint, provider_id, provider_name)
         }
-        SettingsMessage::ProviderConnectClose => {
-            state.connect_modal = None;
-            state.connect_error = None;
-            Task::none()
-        }
+        SettingsMessage::ProviderConnectClose => connection::close(state, endpoint),
         SettingsMessage::ProviderConnectApiKeyChanged(v) => {
-            if let Some(m) = &mut state.connect_modal {
-                m.api_key = v;
+            if let Some(modal) = state.connect_modal.as_mut().filter(|modal| !modal.busy) {
+                modal.api_key = v;
             }
             Task::none()
         }
-        SettingsMessage::ProviderConnectSubmit => {
-            let Some(m) = state.connect_modal.clone() else {
-                return Task::none();
-            };
-            if is_shiju_official_provider_id(&m.provider_id) {
-                #[cfg(not(target_arch = "wasm32"))]
-                { *effect = Some(Message::SyncAccount); return Task::none(); }
-                #[cfg(target_arch = "wasm32")]
-                { *effect = Some(Message::Warning("请在桌面端登录识矩账户并配置模型".into())); return Task::none(); }
-            }
-            if m.api_key.trim().is_empty() {
-                state.connect_error =
-                    Some(Feedback::owned("请输入 API 密钥", vec![]));
-                return Task::none();
-            }
-            state.loading = true;
-            state.connect_error = None;
-            Task::perform(crate::provider_tasks::connect_provider(endpoint, config, m.provider_id, m.api_key), |res| {
-                Message::Settings(SettingsMessage::ProviderConnectDone(res))
-            })
-        }
+        SettingsMessage::ProviderConnectSubmit => connection::submit(state, endpoint),
         SettingsMessage::ProviderConnectDone(res) => match res {
-            Ok((providers, patterns, configured, catalog)) => {
+            Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
-                models.providers =
-                    crate::models::summarize_models(providers.clone());
-                state.providers = summarize_providers(providers);
+                set_provider_projection(state, models, providers, connections);
                 if configured {
                     replace_popular_patterns(state, patterns);
                 }
@@ -252,7 +249,13 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             }
             Err(e) => {
                 state.loading = false;
-                state.connect_error = Some(e);
+                if let Some(modal) = state.connect_modal.as_mut().filter(|modal| !modal.close_requested) {
+                    modal.busy = false;
+                    state.connect_error = Some(e);
+                } else {
+                    state.connect_modal = None;
+                    state.save_error = Some(e);
+                }
                 Task::none()
             }
         },
@@ -264,28 +267,24 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.disconnect_confirm_provider_id = None;
             Task::none()
         }
-        SettingsMessage::ProviderDisconnectConfirmed(provider_id) => {
+        SettingsMessage::ProviderDisconnectConfirmed(provider_id) | SettingsMessage::ProviderDisconnect(provider_id) => {
             state.disconnect_confirm_provider_id = None;
+            let Some(connection_id) = state.connections.iter()
+                .find(|connection| connection.provider_id == provider_id && connection.selected)
+                .map(|connection| connection.connection_id.clone())
+            else { return Task::none() };
             state.loading = true;
             state.connect_error = None;
-            Task::perform(crate::provider_tasks::disconnect_provider(endpoint, config, provider_id), |res| {
-                Message::Settings(SettingsMessage::ProviderDisconnectDone(res))
-            })
-        }
-        SettingsMessage::ProviderDisconnect(provider_id) => {
-            state.disconnect_confirm_provider_id = None;
-            state.loading = true;
-            state.connect_error = None;
-            Task::perform(crate::provider_tasks::disconnect_provider(endpoint, config, provider_id), |res| {
-                Message::Settings(SettingsMessage::ProviderDisconnectDone(res))
-            })
+            Task::perform(async move {
+                let client = vw_gateway_client::GatewayClient::new(endpoint.clone()).map_err(crate::provider_tasks::connection_error)?;
+                client.disconnect_provider(None, &connection_id).await.map_err(crate::provider_tasks::connection_error)?;
+                crate::provider_tasks::load_settings(endpoint, config).await
+            }, |result| Message::Settings(SettingsMessage::ProviderDisconnectDone(result)))
         }
         SettingsMessage::ProviderDisconnectDone(res) => match res {
-            Ok((providers, patterns, configured, catalog)) => {
+            Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
-                models.providers =
-                    crate::models::summarize_models(providers.clone());
-                state.providers = summarize_providers(providers);
+                set_provider_projection(state, models, providers, connections);
                 if configured {
                     replace_popular_patterns(state, patterns);
                 }
@@ -329,7 +328,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.custom_model_modal = None;
             state.custom_provider_modal_open = false;
             state.custom_editing_provider_id = None;
-            Task::perform(crate::provider_tasks::load_custom_provider_draft(config, provider_id), |res| {
+            Task::perform(crate::provider_tasks::load_custom_provider_draft(endpoint, config, provider_id), |res| {
                 Message::Settings(SettingsMessage::CustomProviderEditLoaded(res))
             })
         }
@@ -351,6 +350,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             }
         },
         SettingsMessage::CustomProviderClose => {
+            state.custom.api_key.clear();
             state.custom_provider_modal_open = false;
             state.custom_editing_provider_id = None;
             state.custom_models_discovering = false;
@@ -635,7 +635,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             Task::none()
         }
         SettingsMessage::CustomProviderSave => {
-            if state.custom_models_discovering {
+            if state.custom_models_discovering || state.loading {
                 return Task::none();
             }
             let draft = state.custom.clone();
@@ -659,17 +659,16 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
 
             state.loading = true;
             state.save_error = None;
+            state.custom.api_key.clear();
             Task::perform(crate::provider_tasks::save_custom_provider(endpoint, config, draft), |res| {
                 Message::Settings(SettingsMessage::CustomProviderSaveDone(res))
             })
         }
         SettingsMessage::CustomProviderSaveDone(res) => match res {
-            Ok((providers, patterns, configured, catalog)) => {
+            Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
                 state.custom_models_discovering = false;
-                models.providers =
-                    crate::models::summarize_models(providers.clone());
-                state.providers = summarize_providers(providers);
+                set_provider_projection(state, models, providers, connections);
                 if configured {
                     replace_popular_patterns(state, patterns);
                 }
@@ -680,10 +679,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
                 state.custom_editing_provider_id = None;
                 state.save_error = None;
                 state.custom_provider_modal_open = false;
-                Task::perform(
-                    async { provider_resolution::invalidate_cache().await },
-                    |_| Message::Settings(SettingsMessage::ProvidersRefresh),
-                )
+                Task::none()
             }
             Err(e) => {
                 state.loading = false;

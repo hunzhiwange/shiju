@@ -27,6 +27,7 @@ fn providers_refreshed_message_preserves_success_payload() {
         vec!["openai".to_string()],
         true,
         Vec::new(),
+        Vec::new(),
     )));
 
     let Message::Settings(SettingsMessage::ProvidersRefreshed(Ok((
@@ -34,6 +35,7 @@ fn providers_refreshed_message_preserves_success_payload() {
         patterns,
         configured,
         catalog,
+        connections,
     )))) = message
     else {
         panic!("expected ProvidersRefreshed success message");
@@ -42,6 +44,7 @@ fn providers_refreshed_message_preserves_success_payload() {
     assert_eq!(patterns, vec!["openai"]);
     assert!(configured);
     assert!(catalog.is_empty());
+    assert!(connections.is_empty());
 }
 
 // 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
@@ -70,6 +73,7 @@ fn provider_models_sync_done_message_preserves_success_payload() {
         vec!["anthropic".to_string()],
         false,
         Vec::new(),
+        Vec::new(),
     )));
 
     let Message::Settings(SettingsMessage::ProviderModelsSyncDone(Ok((
@@ -77,6 +81,7 @@ fn provider_models_sync_done_message_preserves_success_payload() {
         patterns,
         configured,
         catalog,
+        connections,
     )))) = message
     else {
         panic!("expected ProviderModelsSyncDone success message");
@@ -85,6 +90,7 @@ fn provider_models_sync_done_message_preserves_success_payload() {
     assert_eq!(patterns, vec!["anthropic"]);
     assert!(!configured);
     assert!(catalog.is_empty());
+    assert!(connections.is_empty());
 }
 
 #[test]

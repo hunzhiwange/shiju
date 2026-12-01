@@ -1,3 +1,5 @@
+use model_types::{ProviderConnectionChallenge, ProviderConnectionMethod, ProviderConnectionSummary};
+
 pub const SHIJU_OFFICIAL_PROVIDER_ID: &str = "shiju";
 pub const SHIJU_OFFICIAL_PROVIDER_NAME: &str = "识矩";
 
@@ -26,7 +28,7 @@ pub struct ProviderSummary {
 ///
 /// 存储提供者连接对话框的输入状态，
 /// 包括提供者信息和 API 密钥。
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct ProviderConnectState {
     /// 提供者标识符
     pub provider_id: String,
@@ -34,6 +36,40 @@ pub struct ProviderConnectState {
     pub provider_name: String,
     /// API 密钥输入
     pub api_key: String,
+    pub account_id: String,
+    pub fields: std::collections::BTreeMap<String, String>,
+    pub methods: Vec<ProviderConnectionMethod>,
+    pub selected_method: Option<String>,
+    pub busy: bool,
+    pub close_requested: bool,
+    pub flow: Option<PendingProviderConnection>,
+    pub revoke_confirmation: Option<String>,
+    pub poll_task: Option<iced::task::Handle>,
+}
+
+impl std::fmt::Debug for ProviderConnectState {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("ProviderConnectState")
+            .field("provider_id", &self.provider_id)
+            .field("selected_method", &self.selected_method)
+            .field("busy", &self.busy)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ProviderConnectState {
+    pub(crate) fn method(&self) -> Option<&ProviderConnectionMethod> {
+        let id = self.selected_method.as_deref()?;
+        self.methods.iter().find(|method| method.method_id == id)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingProviderConnection {
+    pub id: String,
+    pub expires_at_ms: u64,
+    pub retry_after_seconds: u64,
+    pub challenge: Option<ProviderConnectionChallenge>,
 }
 
 /// 提供者请求头草稿
@@ -205,6 +241,8 @@ pub struct ProviderSettingsState {
     pub models_sync_label: desktop_i18n::settings_models::messages::Feedback,
     /// 提供者摘要列表
     pub providers: Vec<ProviderSummary>,
+    pub connections: Vec<ProviderConnectionSummary>,
+    pub connection_generation: u64,
     /// 热门提供者模式名称列表
     pub popular_patterns: Vec<String>,
     /// 目录是否正在加载
@@ -247,6 +285,8 @@ impl Default for ProviderSettingsState {
             models_sync_progress: 0.0,
             models_sync_label: desktop_i18n::settings_models::messages::Feedback::default(),
             providers: Vec::new(),
+            connections: Vec::new(),
+            connection_generation: 0,
             popular_patterns: vec![
                 "OpenCode Zen".to_string(),
                 "Anthropic".to_string(),

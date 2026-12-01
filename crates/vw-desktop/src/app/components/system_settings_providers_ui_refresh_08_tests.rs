@@ -32,6 +32,17 @@ async fn help_rollout_05_keeps_credentials_and_validation_outside_help() {
         provider_id: "fixture-private-id".into(),
         provider_name: "Fixture Private Provider".into(),
         api_key: "fixture-private-key".into(),
+        methods: vec![model_types::ProviderConnectionMethod {
+            provider_id: "fixture-private-id".into(),
+            method_id: "api-key".into(),
+            label: "API key".into(),
+            kind: model_types::ProviderConnectionKind::ApiKey,
+            trusted_login_hosts: Vec::new(),
+            required_fields: Vec::new(),
+            capabilities: Vec::new(),
+        }],
+        selected_method: Some("api-key".into()),
+        ..Default::default()
     });
 
     let mut scene = Scene::new(
@@ -39,7 +50,7 @@ async fn help_rollout_05_keeps_credentials_and_validation_outside_help() {
         &mut renderer,
         Size::new(700.0, 620.0),
     );
-    let icon = scene.bounds(&modal_path(&[1, 0, 0, 0, 0, 1]));
+    let icon = scene.bounds(&modal_path(&[1, 0, 0, 0, 2, 1]));
     assert!(scene.click(&mut renderer, icon.center()).is_empty());
     let card_text = Point::new(icon.x + icon.width + 4.0 + 18.0, icon.y + 16.0);
     let menu_row_height =
@@ -77,7 +88,7 @@ async fn help_rollout_05_keeps_credentials_and_validation_outside_help() {
         &mut renderer,
         Size::new(420.0, 440.0),
     );
-    let save = scene.bounds(&modal_path(&[2, 0, 1])).center();
+    let save = scene.bounds(&modal_path(&[2, 0, 0, 1])).center();
     let messages = scene.click(&mut renderer, save);
     assert!(matches!(
         messages.as_slice(),

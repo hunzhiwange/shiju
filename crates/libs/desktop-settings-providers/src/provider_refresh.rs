@@ -13,7 +13,7 @@ use iced::Task;
 use crate::provider_message::SettingsMessage;
 use crate::provider_message::ProvidersLoaded;
 use crate::provider_tasks::load_gateway_providers;
-use crate::provider_helpers::{build_catalog_from_sources, load_popular_providers_from_config};
+use crate::provider_helpers::{build_catalog_from_sources};
 
 fn providers_refreshed_message(result: ProvidersLoaded) -> Message {
     Message::Settings(SettingsMessage::ProvidersRefreshed(result))
@@ -48,12 +48,7 @@ pub fn refresh_task(endpoint: GatewayEndpoint, config: ConfigAccess) -> Task<Mes
     Task::perform(
         async move {
             model_provider::invalidate_cache().await;
-            let providers = load_gateway_providers(endpoint).await.map_err(Feedback::gateway)?;
-            let raw_providers = provider_models::get().await;
-            let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
-            let (patterns, configured) = load_popular_providers_from_config(&cfg);
-            let catalog = build_catalog_from_sources(&raw_providers, &providers);
-            Ok((providers, patterns, configured, catalog))
+            crate::provider_tasks::load_settings(endpoint, config).await
         },
         providers_refreshed_message,
     )
@@ -70,12 +65,7 @@ pub fn sync_remote_task(endpoint: GatewayEndpoint, config: ConfigAccess) -> Task
         async move {
             provider_models::refresh().await;
             model_provider::invalidate_cache().await;
-            let providers = load_gateway_providers(endpoint).await.map_err(Feedback::gateway)?;
-            let raw_providers = provider_models::get().await;
-            let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
-            let (patterns, configured) = load_popular_providers_from_config(&cfg);
-            let catalog = build_catalog_from_sources(&raw_providers, &providers);
-            Ok((providers, patterns, configured, catalog))
+            crate::provider_tasks::load_settings(endpoint, config).await
         },
         provider_models_sync_done_message,
     )

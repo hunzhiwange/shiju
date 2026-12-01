@@ -20,6 +20,7 @@ fn shiju_model_key_dialog_remains_hidden_even_with_stale_modal_state() {
         provider_id: "shiju".to_string(),
         provider_name: "识矩".to_string(),
         api_key: "issued-model-secret".to_string(),
+        ..Default::default()
     });
     let base: Element<'_, Message> = container(text("base")).width(Length::Fixed(321.0)).into();
     let element = super::connect::view_overlays(&app, base);
@@ -33,6 +34,9 @@ fn connect_app(provider_name: &str, api_key: &str, error: Option<&str>) -> App {
         provider_id: "provider-id".to_string(),
         provider_name: provider_name.to_string(),
         api_key: api_key.to_string(),
+        methods: vec![crate::provider_view_test_support::api_key_method("provider-id")],
+        selected_method: Some("api-key".into()),
+        ..Default::default()
     });
     app.provider_settings.connect_error = error.map(Into::into);
     app

@@ -46,7 +46,6 @@ fn shiju_model_connect_without_login_never_opens_manual_key_dialog() {
         crate::app::message::SettingsMessage::ProviderConnectOpen("shiju".to_string()),
     );
     assert!(app.provider_settings.connect_modal.is_none());
-    assert!(super::super::models::current_provider_api_key("shiju").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

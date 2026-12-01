@@ -27,21 +27,6 @@ pub fn auth_filepath() -> std::path::PathBuf {
 #[path = "provider_models_tests.rs"]
 mod models_tests;
 
-/// 处理 `current_provider_api_key` 对应的用户输入、异步结果或状态转换。
-///
-/// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
-/// 返回 `None` 表示输入为空或当前状态不需要生成后续值。
-pub fn current_provider_api_key(provider_id: &str) -> Option<String> {
-    if crate::provider_state::is_shiju_official_provider_id(provider_id) {
-        return None;
-    }
-    match shared_auth::get_from(&auth_filepath(), provider_id) {
-        Some(auth_types::Info::Api(info)) => Some(info.key),
-        Some(auth_types::Info::Wellknown(info)) => Some(info.key),
-        _ => None,
-    }
-}
-
 pub fn merge_discovered_model_drafts(
     existing: &mut Vec<crate::provider_state::CustomProviderModelDraft>,
     discovered: Vec<String>,
@@ -79,29 +64,15 @@ pub fn merge_discovered_model_drafts(
 pub async fn discover_custom_provider_models(
     draft: CustomProviderDraft,
 ) -> Result<Vec<String>, Feedback> {
-    use provider_model_discovery::{
-        discover_openai_compatible_models, is_real_bearer, resolve_api_base,
-    };
+    use provider_model_discovery::{discover_openai_compatible_models, is_real_bearer};
 
-    let providers = provider_resolution::list_for_settings().await;
-    let provider = providers.get(draft.provider_id.trim());
-    let bearer = if is_real_bearer(&draft.api_key) {
-        Some(draft.api_key.as_str())
-    } else {
-        provider
-            .and_then(|provider| provider.key.as_deref())
-            .filter(|key| is_real_bearer(key))
-    };
-
-    let configured_api = draft.base_url.trim();
-    let api_base = if configured_api.is_empty() {
-        provider.and_then(|provider| resolve_api_base(provider, None))
-    } else {
-        Some(configured_api.trim_end_matches('/').to_string())
+    let bearer = is_real_bearer(&draft.api_key).then_some(draft.api_key.as_str());
+    let api_base = draft.base_url.trim().trim_end_matches('/');
+    if api_base.is_empty() {
+        return Err(Feedback::owned("基础 URL 不能为空", vec![]));
     }
-    .ok_or_else(|| Feedback::owned("基础 URL 不能为空", vec![]))?;
 
-    let models = discover_openai_compatible_models(&api_base, bearer)
+    let models = discover_openai_compatible_models(api_base, bearer)
         .await
         .map_err(|error| discovery_error_message(error.category()))?;
     if models.is_empty() {
@@ -198,7 +169,7 @@ pub(crate) fn draft_from_settings_provider(
         provider_id: provider_id.to_string(),
         display_name: settings.name.clone(),
         base_url,
-        api_key: current_provider_api_key(provider_id).unwrap_or_default(),
+        api_key: String::new(),
         headers: vec![crate::provider_state::ProviderHeaderDraft::default()],
         models: if models.is_empty() {
             vec![crate::provider_state::CustomProviderModelDraft::default()]
@@ -328,7 +299,7 @@ pub(crate) fn custom_provider_draft_from_value(
         provider_id: provider_id.to_string(),
         display_name: obj.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
         base_url: obj.get("api").and_then(Value::as_str).unwrap_or_default().to_string(),
-        api_key: current_provider_api_key(provider_id).unwrap_or_default(),
+        api_key: String::new(),
         headers,
         models,
     })

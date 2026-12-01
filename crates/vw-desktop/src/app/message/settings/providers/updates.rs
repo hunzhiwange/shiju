@@ -11,6 +11,7 @@ fn map(effect: Effect) -> Message {
             Local::ProviderModelsSyncTick => SettingsMessage::ProviderModelsSyncTick,
             Local::ProviderModelsSyncDone(v0) => SettingsMessage::ProviderModelsSyncDone(v0),
             Local::ProvidersRefreshed(v0) => SettingsMessage::ProvidersRefreshed(v0),
+            Local::ProviderConnection(event) => SettingsMessage::ProviderConnection(event),
             Local::ProviderConnectOpen(v0) => SettingsMessage::ProviderConnectOpen(v0),
             Local::ProviderConnectClose => SettingsMessage::ProviderConnectClose,
             Local::ProviderConnectApiKeyChanged(v0) => SettingsMessage::ProviderConnectApiKeyChanged(v0),
@@ -67,7 +68,7 @@ fn map(effect: Effect) -> Message {
             Local::ProviderCatalogAddToPopular(v0) => SettingsMessage::ProviderCatalogAddToPopular(v0),
         }),
         // These effects are consumed synchronously by update.
-        Effect::Warning(_) | Effect::SyncAccount => unreachable!("synchronous provider effect"),
+        Effect::Warning(_) | Effect::SyncAccount | Effect::OpenBrowser(_) => unreachable!("synchronous provider effect"),
     }
 }
 pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
@@ -77,6 +78,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::ProviderModelsSyncTick => Local::ProviderModelsSyncTick,
         SettingsMessage::ProviderModelsSyncDone(v0) => Local::ProviderModelsSyncDone(v0),
         SettingsMessage::ProvidersRefreshed(v0) => Local::ProvidersRefreshed(v0),
+        SettingsMessage::ProviderConnection(event) => Local::ProviderConnection(event),
         SettingsMessage::ProviderConnectOpen(v0) => Local::ProviderConnectOpen(v0),
         SettingsMessage::ProviderConnectClose => Local::ProviderConnectClose,
         SettingsMessage::ProviderConnectApiKeyChanged(v0) => Local::ProviderConnectApiKeyChanged(v0),
@@ -139,6 +141,16 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.account.active_account().is_some(), message,
     );
     let effect = match effect {
+        Some(Effect::OpenBrowser(url)) => {
+            if super::models::open_provider_authorization(&url) {
+                Task::none()
+            } else {
+                let text = desktop_i18n::settings_models::connection_text::text(
+                    app.general_settings.desktop_locale, "无法打开授权浏览器",
+                );
+                app.show_warning_toast(text.to_string())
+            }
+        }
         Some(Effect::Warning(text)) => app.show_warning_toast(text.display(app.general_settings.desktop_locale)),
         #[cfg(not(target_arch = "wasm32"))]
         Some(Effect::SyncAccount) => super::managed_shiju::sync(app),

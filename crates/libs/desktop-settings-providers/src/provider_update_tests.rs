@@ -29,7 +29,7 @@ fn loaded(
     configured: bool,
     catalog: Vec<ModelCatalogEntry>,
 ) -> ProvidersLoaded {
-    Ok((HashMap::new(), patterns.into_iter().map(str::to_string).collect(), configured, catalog))
+    Ok((HashMap::new(), patterns.into_iter().map(str::to_string).collect(), configured, catalog, Vec::new()))
 }
 
 // 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
@@ -210,18 +210,21 @@ fn connect_submit_validates_key_and_handles_both_results() {
         provider_id: "openai".to_string(),
         provider_name: "OpenAI".to_string(),
         api_key: " ".to_string(),
+        methods: vec![crate::provider_view_test_support::api_key_method("openai")],
+        selected_method: Some("api-key".into()),
+        ..Default::default()
     });
     let _ = update(&mut app, SettingsMessage::ProviderConnectSubmit);
     assert_eq!(app.provider_settings.connect_error.as_deref(), Some("请输入 API 密钥"));
 
     let _ = update(&mut app, SettingsMessage::ProviderConnectApiKeyChanged("secret".to_string()));
     let _ = update(&mut app, SettingsMessage::ProviderConnectSubmit);
-    assert!(app.provider_settings.loading);
+    assert!(app.provider_settings.connect_modal.as_ref().unwrap().busy);
     assert!(app.provider_settings.connect_error.is_none());
 
     let _ =
-        update(&mut app, SettingsMessage::ProviderConnectDone(Err("denied".to_string().into())));
-    assert!(!app.provider_settings.loading);
+        update(&mut app, SettingsMessage::ProviderConnection(crate::provider_message::ConnectionEvent::Started(0, Err("denied".into()))));
+    assert!(!app.provider_settings.connect_modal.as_ref().unwrap().busy);
     assert_eq!(app.provider_settings.connect_error.as_deref(), Some("denied"));
 
     let _ = update(
@@ -246,6 +249,9 @@ fn disconnect_messages_manage_confirmation_and_result_errors() {
     let _ = update(&mut app, SettingsMessage::ProviderDisconnectCanceled);
     assert!(app.provider_settings.disconnect_confirm_provider_id.is_none());
 
+    app.provider_settings.connections = ["openai", "other"].into_iter().map(|id| model_types::ProviderConnectionSummary {
+        connection_id: id.into(), provider_id: id.into(), method_id: "api-key".into(), selected: true,
+    }).collect();
     app.provider_settings.connect_error = Some(("old".to_string()).into());
     let _ = update(&mut app, SettingsMessage::ProviderDisconnectConfirmed("openai".to_string()));
     assert!(app.provider_settings.loading);

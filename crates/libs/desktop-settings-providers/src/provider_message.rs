@@ -1,9 +1,32 @@
 use crate::provider_state::*;
 use crate::state::{CustomProviderModelTab};
 use desktop_i18n::settings_models::messages::Feedback;
-pub type ProvidersLoaded = Result<(std::collections::HashMap<String, model_types::Info>, Vec<String>, bool, Vec<ModelCatalogEntry>), Feedback>;
+pub type ProvidersLoaded = Result<(std::collections::HashMap<String, model_types::Info>, Vec<String>, bool, Vec<ModelCatalogEntry>, Vec<model_types::ProviderConnectionSummary>), Feedback>;
+#[derive(Clone)]
+pub enum ConnectionEvent {
+    ChooseMethod(String),
+    AccountChanged(String),
+    FieldChanged(String, String),
+    OpenBrowser,
+    Use(String),
+    ConfirmRevoke(String),
+    Revoke(String),
+    CancelRevoke,
+    Methods(u64, Result<Vec<model_types::ProviderConnectionMethod>, Feedback>),
+    Started(u64, Result<model_types::ProviderConnectResult, Feedback>),
+    Status(u64, bool, Result<model_types::ProviderConnectionFlow, Feedback>),
+    AccountUpdated(u64, Result<(), Feedback>),
+}
+
+impl std::fmt::Debug for ConnectionEvent {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ConnectionEvent")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum SettingsMessage {
+    ProviderConnection(ConnectionEvent),
     ProvidersRefresh,
     ProviderModelsSyncRemote,
     ProviderModelsSyncTick,
@@ -75,4 +98,19 @@ pub enum SettingsMessage {
     ProviderCatalogAddToPopular(String),
 }
 #[derive(Clone, Debug)]
-pub enum Message { Settings(SettingsMessage), Warning(Feedback), SyncAccount }
+pub enum Message { Settings(SettingsMessage), Warning(Feedback), SyncAccount, OpenBrowser(AuthorizationUrl) }
+
+#[derive(Clone)]
+pub struct AuthorizationUrl(pub(crate) String);
+
+impl AuthorizationUrl {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for AuthorizationUrl {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("AuthorizationUrl([redacted])")
+    }
+}

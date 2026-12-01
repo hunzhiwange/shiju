@@ -3,3 +3,11 @@ use config_ui::DesktopLocale;
 pub fn text(locale: DesktopLocale, source: &str) -> &str {
     crate::I18n::new(locale).__(source)
 }
+
+pub fn method_label(locale: DesktopLocale, label: &str) -> &str {
+    match label {
+        "API key" => text(locale, "API 密钥"),
+        "Existing managed account" => text(locale, "已有托管账号"),
+        _ => label,
+    }
+}

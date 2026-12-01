@@ -98,6 +98,11 @@ pub(in crate::provider) fn target(
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
     let provider = catalog.providers.get(provider_id);
+    if provider_id == super::volcengine_coding::PROVIDER {
+        return provider
+            .and_then(super::volcengine_coding::target)
+            .ok_or_else(|| ApiError::bad_request("invalid Volcengine Coding Plan deployment"));
+    }
     if super::minimax_token::base(provider_id).is_some() {
         return provider
             .and_then(|provider| super::minimax_token::target(provider_id, provider))
@@ -217,6 +222,7 @@ pub(in crate::provider) async fn discover(
     #[cfg(test)]
     let models_url = {
         let mut url = models_url;
+        model_transport::provider_transport::use_loopback_volcengine_coding(&mut url);
         model_transport::provider_transport::use_loopback_minimax_token(&mut url);
         url
     };

@@ -33,6 +33,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             if variables.is_empty() {
                 return None;
             }
+            if id == super::volcengine_coding::PROVIDER {
+                let endpoint = super::volcengine_coding::target(&raw)?;
+                return Some((id, Deployment { variables, endpoint }));
+            }
             let base = raw.api.clone()?;
             let url = reqwest::Url::parse(&base).ok()?;
             if url.scheme() != "https"

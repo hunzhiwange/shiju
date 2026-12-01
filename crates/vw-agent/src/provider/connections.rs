@@ -38,6 +38,11 @@ mod google_ai_plan_tests;
 #[cfg(test)]
 mod supergrok_device_tests;
 
+#[cfg(test)]
+mod volcengine_coding_tests;
+
+pub(super) mod volcengine_coding;
+
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
 use gateway_provider::{

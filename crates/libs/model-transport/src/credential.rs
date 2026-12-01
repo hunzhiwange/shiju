@@ -4,12 +4,15 @@ use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
 
 use crate::quota_gate::Account;
 
+pub const VOLCENGINE_CODING_BASE: &str = "https://ark.cn-beijing.volces.com/api/coding/v3";
+
 /// A credential resolved by the gateway for the already bound connection.
 pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
     KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
+    VolcengineCoding(String),
     MiniMaxToken { key: String, base: &'static str },
     OpenCodeGo { key: String, session: header::HeaderValue },
     ChatGpt(HeaderMap),
@@ -26,6 +29,11 @@ impl BoundCredential {
     pub fn api_key(key: String) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         Ok(Self(BoundAuth::ApiKey(key)))
+    }
+
+    pub fn volcengine_coding(key: String) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        Ok(Self(BoundAuth::VolcengineCoding(key)))
     }
 
     pub fn opencode_go(key: String, session: &str) -> Result<Self, StatusCode> {
@@ -125,6 +133,17 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::VolcengineCoding(key) => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || endpoint.deployment != VOLCENGINE_CODING_BASE
+                    || !matches!(endpoint.authentication, ProtocolAuthentication::Bearer {})
+                    || url.as_str().strip_prefix(VOLCENGINE_CODING_BASE)
+                        != Some("/chat/completions")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::MiniMaxToken { key, base } => {
                 if endpoint.protocol != ModelProtocol::Messages
                     || !matches!(&endpoint.authentication, ProtocolAuthentication::ApiKeyHeader { name } if name == "x-api-key")
@@ -355,3 +374,7 @@ pub fn credential(
         _ => Err(StatusCode::UNAUTHORIZED),
     }
 }
+
+#[cfg(test)]
+#[path = "volcengine_coding_credential_tests.rs"]
+mod volcengine_coding_credential_tests;

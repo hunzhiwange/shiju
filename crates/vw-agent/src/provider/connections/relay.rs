@@ -113,6 +113,9 @@ pub(crate) async fn credential(
     .map_err(|error| error.status)?;
 
     match credential {
+        RelayCredential::Key(key) if provider == super::volcengine_coding::PROVIDER => {
+            BoundCredential::volcengine_coding(key)
+        }
         RelayCredential::Key(key) => match super::minimax_token::base(&provider) {
             Some(base) => BoundCredential::minimax_token(key, base),
             None => BoundCredential::api_key(key),

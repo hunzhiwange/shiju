@@ -7,6 +7,7 @@ mod connections {
     use super::*;
     use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
+    use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
     use crate::provider::connections::kimi_code;
     use agent_provider::provider::ApiInfo;
@@ -61,6 +62,9 @@ mod connections {
             // come from the ambient provider configuration or SDK.
             catalogs
                 .entry(super::super::connections::opencode_go::PROVIDER.into())
+                .or_insert(ConnectionCatalog::Unavailable);
+            catalogs
+                .entry(volcengine_coding::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             for provider in minimax_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
@@ -288,6 +292,7 @@ mod connections {
                     return Ok(api_key_catalog(key));
                 }
                 let model_ids = if key.method_id == gateway_provider::API_KEY_METHOD_ID
+                    || key.provider_id == volcengine_coding::PROVIDER
                     || key.method_id == poe_oauth::METHOD_ID
                 {
                     manual_key::discover(&endpoint, &bearer).await

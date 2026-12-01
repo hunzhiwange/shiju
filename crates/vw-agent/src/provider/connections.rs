@@ -6,6 +6,8 @@ pub(super) mod environment_key;
 
 #[cfg(test)]
 mod environment_key_tests;
+#[cfg(test)]
+mod supergrok_device_tests;
 
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
@@ -206,6 +208,11 @@ pub(crate) async fn dispatch(
     match action {
         ConnectionAction::Connect { request, select } => {
             validate_provider(&request.provider_id)?;
+            if request.provider_id == "xai" && request.method_id == "supergrok-device" {
+                return Err(ApiError::not_implemented(
+                    "SuperGrok device login requires an xAI-authorized ShiJu client",
+                ));
+            }
             let method = Method::resolve(&request.method_id)?;
             (method.connect)(registry, request, select).await.map(ConnectionReply::Connect)
         }

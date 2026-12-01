@@ -58,7 +58,7 @@ pub(crate) async fn managed_codex_backend(
             },
             expected_api: model.api.clone(),
             chatgpt_local: crate::provider::connections::chatgpt::local(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "model-connection-test-support"))]
             upstream_fixture: None,
         };
         backend.current_model().await?;
@@ -107,7 +107,7 @@ pub(crate) async fn start_connection_relay(
         binding: connection,
         expected_api: model.api.clone(),
         chatgpt_local: crate::provider::connections::chatgpt::local(),
-        #[cfg(test)]
+        #[cfg(any(test, feature = "model-connection-test-support"))]
         upstream_fixture: crate::provider::connections::end_to_end_tests::UPSTREAM
             .try_with(|address| *address)
             .ok(),
@@ -196,7 +196,7 @@ struct ConnectionBackend {
     binding: model_transport::ConnectionRelayIdentity,
     expected_api: model_types::ApiInfo,
     chatgpt_local: crate::provider::connections::chatgpt::Local,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     upstream_fixture: Option<std::net::SocketAddr>,
 }
 
@@ -275,7 +275,7 @@ impl RelayBackend for ConnectionBackend {
             let execute = self.transport.execute_bound(
                 &self.binding, &model, &credential, request.path, &request.body, cancel,
             );
-            #[cfg(test)]
+            #[cfg(any(test, feature = "model-connection-test-support"))]
             if let Some(address) = self.upstream_fixture {
                 use crate::provider::connections::end_to_end_tests::{PLAN, PLAN_BASE};
                 use model_transport::provider_transport::{

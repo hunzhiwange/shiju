@@ -69,7 +69,7 @@ mod kimi_native_tests;
 
 #[cfg(test)]
 mod environment_key_tests;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod chatgpt_tests;
 #[cfg(test)]
 mod glm_coding_tests;
@@ -864,5 +864,6 @@ mod gitlab_pat_tests;
 #[cfg(test)]
 mod poe_oauth_tests;
 
-#[cfg(test)]
-pub(crate) mod end_to_end_tests;
+#[cfg(any(test, feature = "model-connection-test-support"))]
+#[doc(hidden)]
+pub mod end_to_end_tests;

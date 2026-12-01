@@ -277,6 +277,10 @@ async fn serve_gateway(
         app
     };
 
+    // The loopback test fixture is captured before axum starts polling request tasks.
+    #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "model-connection-test-support")))]
+    let app = app.layer(axum::Extension(crate::provider::connections::chatgpt::local()));
+
     #[cfg(target_os = "macos")]
     let refresh_service = api::handlers::agent_apps::init_usage_refresh().await;
     #[cfg(target_os = "macos")]

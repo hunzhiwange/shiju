@@ -44,11 +44,11 @@ tokio::task_local! {
 #[derive(Clone, Default)]
 pub(crate) struct Local {
     enabled: bool,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     fixture: Option<Arc<Fixture>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 pub(super) struct Fixture {
     pub(super) root: std::path::PathBuf,
     pub(super) database: GlobalDatabase,
@@ -56,7 +56,7 @@ pub(super) struct Fixture {
     pub(super) api: String,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 pub(super) fn fixture_scope(fixture: Fixture) -> Local {
     Local { enabled: true, fixture: Some(Arc::new(fixture)) }
 }
@@ -97,7 +97,16 @@ pub(crate) async fn local_gateway(request: Request, next: Next) -> Response {
             .headers()
             .keys()
             .any(|name| name.as_str() == "forwarded" || name.as_str().starts_with("x-forwarded-"));
-    with_local(Local { enabled: direct, ..Default::default() }, next.run(request)).await
+    let scope = Local {
+        enabled: direct,
+        #[cfg(any(test, feature = "model-connection-test-support"))]
+        fixture: request
+            .extensions()
+            .get::<Local>()
+            .filter(|_| direct)
+            .and_then(|scope| scope.fixture.clone()),
+    };
+    with_local(scope, next.run(request)).await
 }
 
 pub(super) const METHOD: Method = Method {
@@ -702,7 +711,7 @@ pub(in crate::provider) fn open_registry(
 }
 
 fn private_root() -> std::path::PathBuf {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     if let Some(fixture) = local().fixture {
         return fixture.root.join("chatgpt-accounts");
     }

@@ -732,11 +732,6 @@ impl CredentialSource<'_> {
         })))
     }
 
-    #[cfg(feature = "test-support")]
-    pub(super) fn is_minimax_token(&self) -> bool {
-        matches!(self, Self::Bound(BoundCredential(BoundAuth::MiniMaxToken { .. })))
-    }
-
     pub fn is_kimi_code(&self) -> bool {
         matches!(self, Self::Bound(credential) if credential.is_kimi_code())
     }

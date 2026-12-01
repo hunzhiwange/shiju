@@ -441,6 +441,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", default-features = false, features = ["Window"] }
 
 [features]
+model-connection-test-support = ["model-transport/test-support"]
 employee-acp-test-support = ["acp-client/employee-acp-test-support", "shiju-client/employee-acp-test-support"]
 default = [
   "rag-pdf",
@@ -566,3 +567,8 @@ features = ["test-support"]
 [dev-dependencies.tool-computer]
 path = "../libs/tool-computer"
 features = ["test-support"]
+
+[[test]]
+name = "model_connections_end_to_end"
+path = "tests/model_connections_end_to_end.rs"
+required-features = ["model-connection-test-support"]

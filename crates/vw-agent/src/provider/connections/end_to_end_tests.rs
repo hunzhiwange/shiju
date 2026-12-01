@@ -1,14 +1,13 @@
 use super::*;
 use axum::{
-    Extension, Json, Router,
-    body::{Body, to_bytes},
-    http::{Method as HttpMethod, Request},
+    Json, Router,
+    body::Body,
+    http::Method as HttpMethod,
     routing::{get, post},
 };
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio_util::task::AbortOnDropHandle;
-use tower::ServiceExt;
 use vw_api_transport::TenantScope;
 
 pub(crate) const PLAN: &str = "stepfun-step-plan";
@@ -22,8 +21,8 @@ tokio::task_local! {
     pub(crate) static UPSTREAM: std::net::SocketAddr;
 }
 
-#[test]
-fn model_connections_end_to_end_registry_covers_every_method() {
+#[cfg_attr(test, test)]
+pub fn model_connections_end_to_end_registry_covers_every_method() {
     use ProviderConnectionKind::{Account, ApiKey, Browser, DeviceCode, Local};
     let cases = [
         ("api-key", ApiKey),
@@ -59,20 +58,80 @@ fn model_connections_end_to_end_registry_covers_every_method() {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Gateway {
-    router: Router,
+    address: std::net::SocketAddr,
+    client: reqwest::Client,
     directory: String,
+    tenant: TenantScope,
     user: Option<(&'static str, &'static str)>,
+    forwarded: bool,
+    _server: std::sync::Arc<AbortOnDropHandle<()>>,
 }
 
 impl Gateway {
-    pub(super) fn new(tenant: TenantScope) -> Self {
-        use crate::gateway::api::handlers::{auth, provider};
-        Self {
-            router: provider::router().merge(auth::router()).layer(Extension(tenant)),
-            directory: std::env::current_dir().unwrap().to_str().unwrap().into(),
+    pub(super) async fn start(tenant: TenantScope) -> Self {
+        let root = std::env::current_dir().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let config = crate::Config {
+            workspace_dir: root.clone(),
+            config_path: root.join("gateway.json"),
+            ..Default::default()
+        };
+        let scope = chatgpt::local();
+        let task = tokio::spawn(async move {
+            chatgpt::with_local(
+                scope,
+                crate::gateway::run_gateway("127.0.0.1", address.port(), config),
+            )
+            .await
+            .unwrap();
+        });
+        let gateway = Self {
+            address,
+            tenant,
+            client: reqwest::Client::builder().no_proxy().timeout(TIMEOUT).build().unwrap(),
+            directory: root.to_str().unwrap().into(),
             user: None,
+            forwarded: false,
+            _server: std::sync::Arc::new(AbortOnDropHandle::new(task)),
+        };
+        tokio::time::timeout(TIMEOUT, async {
+            while !gateway
+                .send(HttpMethod::GET, "/health")
+                .send()
+                .await
+                .is_ok_and(|reply| reply.status().is_success())
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("production gateway did not start");
+        gateway
+    }
+
+    pub(super) fn for_tenant(&self, tenant: TenantScope) -> Self {
+        Self { tenant, ..self.clone() }
+    }
+
+    fn send(&self, method: HttpMethod, uri: &str) -> reqwest::RequestBuilder {
+        use vw_api_transport::{COMPANY_ID_HEADER, PLATFORM_ID_HEADER};
+        let mut request = self
+            .client
+            .request(method, format!("http://{}/v1{uri}", self.address))
+            .header(PLATFORM_ID_HEADER, self.tenant.platform_id().as_ref())
+            .header(COMPANY_ID_HEADER, self.tenant.company_id().as_ref())
+            .header("x-directory", &self.directory);
+        if let Some((user, key)) = self.user {
+            request = request.header(vw_api_transport::USER_ID_HEADER, user).bearer_auth(key);
         }
+        if self.forwarded {
+            request = request.header("forwarded", "for=192.0.2.1");
+        }
+        request
     }
 
     pub(super) async fn request(
@@ -81,25 +140,14 @@ impl Gateway {
         uri: &str,
         body: Value,
     ) -> (StatusCode, Value) {
-        let mut request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header("content-type", "application/json")
-            .header("x-directory", &self.directory);
-        if let Some((user, key)) = self.user {
-            request = request
-                .header(vw_api_transport::USER_ID_HEADER, user)
-                .header("authorization", format!("Bearer {key}"));
-        }
-        let response = self
-            .router
-            .clone()
-            .oneshot(request.body(Body::from(body.to_string())).unwrap())
-            .await
-            .unwrap();
+        let response = self.send(method, uri).json(&body).send().await.unwrap();
         let status = response.status();
-        let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        let bytes = response.bytes().await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned())),
+        )
     }
 
     pub(super) async fn connect(
@@ -133,8 +181,8 @@ impl Gateway {
     }
 }
 
-#[tokio::test]
-async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
     if isolate("model_connections_end_to_end_gateway_denies_unavailable_methods", |path| {
         std::fs::write(path, "{}").unwrap();
     })
@@ -142,7 +190,8 @@ async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
     {
         return;
     }
-    let gateway = Gateway::new(TenantScope::default());
+    let mut gateway = Gateway::start(TenantScope::default()).await;
+    gateway.forwarded = true;
     for (provider, method, expected, reason) in [
         ("xai", "supergrok-device", StatusCode::NOT_IMPLEMENTED, "xAI-authorized ShiJu client"),
         ("google-ai-plan", "google-ai-plan", StatusCode::NOT_IMPLEMENTED, "Google approval"),
@@ -189,28 +238,25 @@ async fn isolate(test: &str, write_catalog: impl FnOnce(&std::path::Path)) -> bo
         return false;
     }
     let root = tempfile::tempdir().unwrap();
-    let catalog = root.path().join("models.json");
+    let home = root.path().canonicalize().unwrap();
+    let catalog = home.join("models.json");
     write_catalog(&catalog);
     let output = tokio::time::timeout(
         Duration::from_secs(100),
         tokio::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                &format!("{}::{test}", module_path!().split_once("::").unwrap().1),
-                "--nocapture",
-            ])
+            .args([test, "--nocapture"])
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", root.path())
-            .env("TMPDIR", root.path())
+            .env("HOME", &home)
+            .env("TMPDIR", &home)
             .env("NO_PROXY", "127.0.0.1,localhost")
-            .env("VIBEWINDOW_TEST_ROOT", root.path())
-            .env("VIBEWINDOW_CONFIG_DIR", root.path().join("config"))
+            .env("VIBEWINDOW_TEST_ROOT", &home)
+            .env("VIBEWINDOW_CONFIG_DIR", home.join("config"))
             .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
             .env("VIBEWINDOW_MODELS_PATH", catalog)
             .env("STEPFUN_STEP_PLAN_CN_API_KEY", "fixture-environment-plan")
             .env(CHILD, "1")
-            .current_dir(root.path())
+            .current_dir(&home)
             .kill_on_drop(true)
             .output(),
     )
@@ -226,8 +272,8 @@ async fn isolate(test: &str, write_catalog: impl FnOnce(&std::path::Path)) -> bo
     true
 }
 
-#[tokio::test]
-async fn model_connections_end_to_end_keys_run_in_ordinary_sessions() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connections_end_to_end_keys_run_in_ordinary_sessions() {
     if isolate("model_connections_end_to_end_keys_run_in_ordinary_sessions", |path| {
         let mut providers = provider_model_cache::bundled_models("stepfun_plan");
         providers.retain(|id, _| id == PLAN);
@@ -292,12 +338,12 @@ async fn model_connections_end_to_end_keys_run_in_ordinary_sessions() {
     for scope in [&tenant, &other] {
         crate::config::update_global_for_tenant(scope, json!({"providers": {
             STANDARD: {"api": format!("http://{address}/v1"), "adapter":"openai-compatible", "models": {
-                MODEL: {"name":"Fixture", "tool_call": true}
+                MODEL: {"name":"Fixture", "tool_call": true, "status": "active"}
             }}
         }})).await.unwrap();
     }
-    let gateway = Gateway::new(tenant.clone());
-    let foreign = Gateway::new(other.clone());
+    let gateway = Gateway::start(tenant.clone()).await;
+    let foreign = gateway.for_tenant(other.clone());
     let (status, methods) =
         gateway.request(HttpMethod::GET, "/provider/connection-methods", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
@@ -342,8 +388,7 @@ async fn model_connections_end_to_end_keys_run_in_ordinary_sessions() {
     )
     .await
     .unwrap();
-    let second_account =
-        Gateway { user: Some((second_user, second_skey)), ..Gateway::new(tenant.clone()) };
+    let second_account = Gateway { user: Some((second_user, second_skey)), ..gateway.clone() };
     assert_eq!(second_account.select(&plan.connection_id).await.0, StatusCode::NOT_FOUND);
     assert_eq!(
         second_account.request(HttpMethod::GET, "/provider/connections", Value::Null).await,
@@ -369,7 +414,8 @@ async fn model_connections_end_to_end_keys_run_in_ordinary_sessions() {
         assert_eq!(status, StatusCode::OK, "{catalog}");
         assert!(
             catalog["all"].as_array().unwrap().iter().any(|provider| {
-                provider["id"] == connection.provider_id && provider["models"].get(MODEL).is_some()
+                provider["id"] == connection.provider_id
+                    && provider["models"][MODEL]["status"] == "active"
             }),
             "missing selected model for {}",
             connection.provider_id
@@ -450,7 +496,7 @@ impl Drop for UpstreamStreamGuard {
 use crate::session::llm::{StreamEvent, StreamInput};
 
 fn stream_input(model: model_types::Model) -> StreamInput {
-    let mut input = super::manual_key_tests::stream_input(model);
+    let mut input = base_stream_input(model);
     input.tools.insert(
         "lookup".into(),
         tool_types::ToolSpec::new(
@@ -508,9 +554,13 @@ pub(super) async fn tool_round_trip(model: model_types::Model) {
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].name, "lookup");
     assert_eq!(calls[0].id, "call_fixture");
+    let mut call = json!({"id": calls[0].id, "type":"function",
+        "function":{"name": calls[0].name, "arguments": calls[0].arguments}});
+    if let Some(namespace) = &calls[0].namespace {
+        call["namespace"] = json!(namespace);
+    }
     input.messages.extend([
-        json!({"role":"assistant","content":"","tool_calls":[{"id": calls[0].id, "type":"function",
-             "function":{"name": calls[0].name, "arguments": calls[0].arguments}}]}),
+        json!({"role":"assistant","content":"","tool_calls":[call]}),
         json!({"role":"tool","tool_call_id":calls[0].id,"name":"lookup","content":"fixture value"}),
     ]);
     let events = run_stream(input).await;
@@ -524,8 +574,8 @@ pub(super) async fn tool_round_trip(model: model_types::Model) {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn model_connections_end_to_end_subscription_runs_in_ordinary_session() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connections_end_to_end_subscription_runs_in_ordinary_session() {
     if isolate("model_connections_end_to_end_subscription_runs_in_ordinary_session", |path| {
         std::fs::write(path, "{}").unwrap();
     })
@@ -534,4 +584,41 @@ async fn model_connections_end_to_end_subscription_runs_in_ordinary_session() {
         return;
     }
     super::chatgpt_tests::local::ordinary_session_through_gateway().await;
+}
+
+pub(super) fn base_stream_input(model: model_types::Model) -> llm_runtime::types::StreamInput {
+    use llm_runtime::types::{AgentInfo, StreamInput};
+    use message_types::{ModelRef, UserInfo, UserTime};
+
+    StreamInput {
+        user: UserInfo {
+            id: "msg_fixture".into(),
+            session_id: "ses_fixture".into(),
+            time: UserTime { created: 123 },
+            summary: None,
+            agent: "build".into(),
+            model: ModelRef { provider_id: model.provider_id.clone(), model_id: model.id.clone() },
+            system: None,
+            tools: None,
+            variant: None,
+        },
+        session_id: "ses_fixture".into(),
+        model,
+        agent: AgentInfo {
+            name: "build".into(),
+            mode: "build".into(),
+            prompt: None,
+            temperature: None,
+            top_p: None,
+            options: Default::default(),
+            permission: Default::default(),
+        },
+        system: Vec::new(),
+        abort: None,
+        messages: vec![json!({"role":"user", "content":"hello"})],
+        small: false,
+        tools: Default::default(),
+        retries: 0,
+        retry_in_caller: true,
+    }
 }

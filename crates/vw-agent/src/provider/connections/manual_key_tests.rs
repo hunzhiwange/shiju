@@ -1,3 +1,4 @@
+pub(super) use super::end_to_end_tests::base_stream_input as stream_input;
 use axum::{
     Extension, Json, Router,
     extract::{OriginalUri, Request},
@@ -314,41 +315,4 @@ async fn serve(router: Router) -> (String, tokio_util::task::AbortOnDropHandle<(
     let base = format!("http://{}", listener.local_addr().unwrap());
     let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (base, tokio_util::task::AbortOnDropHandle::new(task))
-}
-
-pub(super) fn stream_input(model: Model) -> llm_runtime::types::StreamInput {
-    use llm_runtime::types::{AgentInfo, StreamInput};
-    use message_types::{ModelRef, UserInfo, UserTime};
-
-    StreamInput {
-        user: UserInfo {
-            id: "msg_fixture".into(),
-            session_id: "ses_fixture".into(),
-            time: UserTime { created: 123 },
-            summary: None,
-            agent: "build".into(),
-            model: ModelRef { provider_id: model.provider_id.clone(), model_id: model.id.clone() },
-            system: None,
-            tools: None,
-            variant: None,
-        },
-        session_id: "ses_fixture".into(),
-        model,
-        agent: AgentInfo {
-            name: "build".into(),
-            mode: "build".into(),
-            prompt: None,
-            temperature: None,
-            top_p: None,
-            options: Default::default(),
-            permission: Default::default(),
-        },
-        system: Vec::new(),
-        abort: None,
-        messages: vec![json!({"role":"user", "content":"hello"})],
-        small: false,
-        tools: Default::default(),
-        retries: 0,
-        retry_in_caller: true,
-    }
 }

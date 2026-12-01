@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(test)]
 #[test]
 fn model_connection_chatgpt_registers_an_independent_browser_flow() {
     let method = Method::resolve("chatgpt-token-sharing").expect("ChatGPT sign-in is registered");
@@ -11,15 +12,17 @@ fn model_connection_chatgpt_registers_an_independent_browser_flow() {
 #[cfg(unix)]
 pub(super) mod local {
     use super::*;
+    #[cfg(test)]
+    use axum::body::to_bytes;
     use axum::{
         Json, Router,
-        body::to_bytes,
         extract::State,
         http::HeaderMap,
         response::IntoResponse,
         routing::{get, post},
     };
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    #[cfg(test)]
     use model_transport::{
         ConnectionRelayIdentity, RelayIdentity,
         provider_transport::{ProviderTransport, with_loopback_chatgpt},
@@ -34,10 +37,12 @@ pub(super) mod local {
         collections::HashMap,
         sync::{Arc, Mutex},
     };
+    #[cfg(test)]
     use tokio_util::sync::CancellationToken;
     use vw_api_transport::TenantScope;
 
     const ID: &str = "oaiapp_shiju_fixture";
+    const SECOND_ID: &str = "oaiapp_shiju_second_fixture";
     const MODEL: &str = "fixture-plan-model";
     const PLAN: &str = "openid offline_access resource.invoke chatgpt.tokens.use.direct";
 
@@ -51,7 +56,9 @@ pub(super) mod local {
 
     async fn token(State(upstream): State<Arc<Upstream>>, body: String) -> Json<Value> {
         let form: HashMap<_, _> = url::form_urlencoded::parse(body.as_bytes()).collect();
-        assert_eq!(form["client_id"], ID);
+        let client_id =
+            if form.get("code").is_some_and(|code| code == "second-plan") { SECOND_ID } else { ID };
+        assert_eq!(form["client_id"], client_id);
         assert_eq!(form["resource"], chatgpt::API_BASE);
         let grant = form["grant_type"].as_ref();
         if grant == "refresh_token" {
@@ -75,9 +82,11 @@ pub(super) mod local {
         let issuer =
             if code == "wrong-issuer" { "https://invalid.example" } else { &upstream.issuer };
         let nonce = if code == "wrong-nonce" { "incorrect" } else { &callback["nonce"] };
-        let audience = if code == "wrong-audience" { "oaiapp_other" } else { ID };
+        let audience = if code == "wrong-audience" { "oaiapp_other" } else { client_id };
+        let subject =
+            if code == "second-plan" { "fixture-second-account" } else { "fixture-account" };
         let claims = URL_SAFE_NO_PAD.encode(
-            json!({"sub":"fixture-account","aud":audience,
+            json!({"sub":subject,"aud":audience,
             "nonce":nonce,"iss":issuer,"iat":now,"exp":now+1800})
             .to_string(),
         );
@@ -93,7 +102,8 @@ pub(super) mod local {
         }
         Json(json!({
             "id_token": format!("{message}.{}", URL_SAFE_NO_PAD.encode(signature)),
-            "refresh_token": "fixture-refresh", "access_token": "fixture-access",
+            "refresh_token": if code == "second-plan" { "fixture-second-refresh" } else { "fixture-refresh" },
+            "access_token": if code == "second-plan" { "fixture-second-access" } else { "fixture-access" },
             "token_type":"Bearer", "expires_in": if code == "plan" { 1 } else { 3600 },
             "scope": if code == "identity-only" { "openid profile" } else { PLAN },
         }))
@@ -150,21 +160,37 @@ pub(super) mod local {
         let item = if returned {
             calls.push("tool output".into());
             json!({"type":"message","id":"msg_fixture","role":"assistant","status":"completed",
-                "content":[{"type":"output_text","text":"fixture complete","annotations":[]}]})
+                "content":[{"type":"output_text","text":"fixture complete","annotations":[],"logprobs":[]}]})
         } else {
             calls.push("tool call".into());
-            assert!(body["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "lookup"));
+            assert!(body["tools"].as_array().unwrap().iter().any(|group| {
+                group["type"] == "namespace"
+                    && group["name"] == "shiju"
+                    && group["tools"].as_array().is_some_and(|tools| {
+                        tools
+                            .iter()
+                            .any(|tool| tool["name"] == "lookup" && tool["type"] == "function")
+                    })
+            }));
             json!({"type":"function_call","id":"fc_fixture","call_id":"call_fixture",
-                "status":"completed","name":"lookup","arguments":"{}"})
+                "status":"completed","namespace":"shiju","name":"lookup","arguments":"{}"})
         };
         let mut events = vec![
             json!({"type":"response.created","response":{"id":"resp_fixture","object":"response",
                 "status":"in_progress","model":MODEL,"output":[]}}),
+            json!({"type":"response.in_progress","response":{"id":"resp_fixture","object":"response",
+                "status":"in_progress","model":MODEL,"output":[]}}),
             json!({"type":"response.output_item.added","output_index":0,"item":item}),
         ];
         if returned {
-            events.push(json!({"type":"response.output_text.delta","item_id":item["id"],
-                "output_index":0,"content_index":0,"delta":"fixture complete"}));
+            events.extend([
+                json!({"type":"response.content_part.added","item_id":item["id"],
+                    "output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}),
+                json!({"type":"response.output_text.delta","item_id":item["id"],
+                    "output_index":0,"content_index":0,"delta":"fixture complete"}),
+                json!({"type":"response.content_part.done","item_id":item["id"],
+                    "output_index":0,"content_index":0,"part":item["content"][0]}),
+            ]);
         } else {
             events
                 .push(json!({"type":"response.function_call_arguments.delta","item_id":item["id"],
@@ -189,6 +215,7 @@ pub(super) mod local {
         ([("content-type", "text/event-stream")], body).into_response()
     }
 
+    #[cfg(test)]
     fn context(
         database: &GlobalDatabase,
         directory: &str,
@@ -202,6 +229,7 @@ pub(super) mod local {
         }
     }
 
+    #[cfg(test)]
     async fn begin(context: ConnectionContext, input: Value) -> (String, HashMap<String, String>) {
         let ConnectionReply::Connect(ProviderConnectResult::Pending {
             flow: ProviderConnectionFlow::Pending { flow_id, .. },
@@ -218,6 +246,7 @@ pub(super) mod local {
         (flow_id, query)
     }
 
+    #[cfg(test)]
     fn start(input: Value) -> ConnectionAction {
         ConnectionAction::Connect {
             request: ProviderConnectRequest {
@@ -229,6 +258,7 @@ pub(super) mod local {
         }
     }
 
+    #[cfg(test)]
     fn status(id: &str) -> ConnectionAction {
         ConnectionAction::FlowStatus { method_id: chatgpt::METHOD_ID.into(), flow_id: id.into() }
     }
@@ -257,6 +287,7 @@ pub(super) mod local {
             .status()
     }
 
+    #[cfg(test)]
     fn bound_model(binding: &ConnectionRelayIdentity) -> model_types::Model {
         let mut capabilities = agent_provider::provider::default_model_capabilities();
         capabilities.catalog_execution = Some(model_types::CatalogExecutionCapabilities {
@@ -333,6 +364,7 @@ pub(super) mod local {
         (upstream, address, issuer, tokio_util::task::AbortOnDropHandle::new(server))
     }
 
+    #[cfg(test)]
     #[tokio::test]
     async fn model_connection_chatgpt_scopes_routing_refresh_and_revocation() {
         let home = tempfile::tempdir().unwrap();
@@ -516,14 +548,20 @@ pub(super) mod local {
             &tenant,
             json!({"providers":{
                 "openai":{"api":format!("{issuer}/paid/v1"),"adapter":"openai-compatible",
-                    "models":{MODEL:{"name":"Fixture plan","tool_call":true}}}
+                    "models":{MODEL:{"name":"Fixture plan","tool_call":true,"status":"active"}}}
             }}),
         )
         .await
         .unwrap();
-        let gateway = Gateway::new(tenant.clone());
-        let other =
-            Gateway::new(TenantScope::new("fixture-other-subscription-tenant", "fixture").unwrap());
+        let scope = chatgpt::fixture_scope(chatgpt::Fixture {
+            root: root.clone(),
+            database,
+            issuer: issuer.clone(),
+            api: format!("{issuer}/v1"),
+        });
+        let gateway = chatgpt::with_local(scope.clone(), Gateway::start(tenant.clone())).await;
+        let other = gateway
+            .for_tenant(TenantScope::new("fixture-other-subscription-tenant", "fixture").unwrap());
         let reauthorize = async |input: Value, code: &str, client_id: Option<&str>| {
             let (status, reply) = gateway
                 .request(
@@ -557,7 +595,7 @@ pub(super) mod local {
                 StatusCode::OK
             );
             let (status, result) = gateway.request(Method::GET, &path, Value::Null).await;
-            assert_eq!(status, StatusCode::OK, "{result}");
+            assert_eq!(status, StatusCode::OK, "{code}: {result}");
             let ProviderConnectionFlow::Connected { connection } =
                 serde_json::from_value(result).unwrap()
             else {
@@ -565,90 +603,86 @@ pub(super) mod local {
             };
             connection
         };
-        chatgpt::with_local(
-            chatgpt::fixture_scope(chatgpt::Fixture {
-                root: root.clone(),
-                database,
-                issuer: issuer.clone(),
-                api: format!("{issuer}/v1"),
-            }),
-            async {
-                let (_, methods) =
-                    gateway.request(Method::GET, "/provider/connection-methods", Value::Null).await;
-                assert!(
-                    methods
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|method| method["provider_id"] == "openai"
-                            && method["method_id"] == chatgpt::METHOD_ID)
-                );
-                let paid = gateway
-                    .connect("openai", API_KEY_METHOD_ID, json!({"key":"fixture-paid-key"}))
-                    .await;
-                assert_eq!(gateway.select(&paid.connection_id).await.0, StatusCode::OK);
-                let first = reauthorize(json!({}), "identity-only", Some(ID)).await;
-                assert_eq!(first.inference_available, Some(false));
-                assert_eq!(gateway.select(&first.connection_id).await.0, StatusCode::CONFLICT);
-                let plan =
-                    reauthorize(json!({"connection_id":first.connection_id}), "plan", None).await;
-                assert_eq!(first.connection_id, plan.connection_id);
-                assert!(!plan.selected);
-                assert_eq!(other.select(&plan.connection_id).await.0, StatusCode::NOT_FOUND);
-                assert_eq!(gateway.select(&plan.connection_id).await.0, StatusCode::OK);
-                let (_, catalog) = gateway.request(Method::GET, "/provider", Value::Null).await;
-                assert!(catalog["all"].as_array().unwrap().iter().any(|provider| {
-                    provider["id"] == "openai" && provider["models"].get(MODEL).is_some()
+        chatgpt::with_local(scope, async {
+            let (_, methods) =
+                gateway.request(Method::GET, "/provider/connection-methods", Value::Null).await;
+            assert!(
+                methods.as_array().unwrap().iter().any(|method| method["provider_id"] == "openai"
+                    && method["method_id"] == chatgpt::METHOD_ID)
+            );
+            let paid = gateway
+                .connect("openai", API_KEY_METHOD_ID, json!({"key":"fixture-paid-key"}))
+                .await;
+            assert_eq!(gateway.select(&paid.connection_id).await.0, StatusCode::OK);
+            let first = reauthorize(json!({}), "identity-only", Some(ID)).await;
+            assert_eq!(first.inference_available, Some(false));
+            assert_eq!(gateway.select(&first.connection_id).await.0, StatusCode::CONFLICT);
+            let plan =
+                reauthorize(json!({"connection_id":first.connection_id}), "plan", None).await;
+            assert_eq!(first.connection_id, plan.connection_id);
+            assert!(!plan.selected);
+            assert_eq!(other.select(&plan.connection_id).await.0, StatusCode::NOT_FOUND);
+            assert_eq!(gateway.select(&plan.connection_id).await.0, StatusCode::OK);
+            let second = reauthorize(json!({}), "second-plan", Some(SECOND_ID)).await;
+            assert_ne!(second.connection_id, plan.connection_id);
+            assert_eq!(second.inference_available, Some(true));
+            assert!(!second.selected);
+            let (_, catalog) = gateway.request(Method::GET, "/provider", Value::Null).await;
+            assert!(catalog["all"].as_array().unwrap().iter().any(|provider| {
+                provider["id"] == "openai" && provider["models"][MODEL]["status"] == "active"
+            }));
+            let id = plan.connection_id;
+            UPSTREAM
+                .scope(
+                    address,
+                    crate::session::ui_store::with_tenant_scope(
+                        tenant.clone(),
+                        agent_project::instance::provide(root, None, {
+                            let id = id.clone();
+                            move || {
+                                Box::pin(async move {
+                                    let model =
+                                        crate::provider::provider::get_model_for_connection(
+                                            "openai", MODEL, &id,
+                                        )
+                                        .await
+                                        .unwrap();
+                                    assert_eq!(model.api.url, chatgpt::API_BASE);
+                                    tool_round_trip(model.clone()).await;
+                                    assert_quota_exhausted(model).await;
+                                })
+                            }
+                        }),
+                    ),
+                )
+                .await
+                .unwrap();
+            let (status, reply) = gateway
+                .request(Method::DELETE, &format!("/provider/connections/{id}"), Value::Null)
+                .await;
+            assert_eq!((status, reply), (StatusCode::OK, json!(true)));
+            let (_, connections) =
+                gateway.request(Method::GET, "/provider/connections", Value::Null).await;
+            let rows = connections.as_array().unwrap();
+            let revoked = rows.iter().find(|connection| connection["connection_id"] == id).unwrap();
+            assert_eq!(revoked["inference_available"], false);
+            assert_eq!(revoked["selected"], true);
+            assert_eq!(gateway.select(&id).await.0, StatusCode::CONFLICT);
+            for standby in [&paid.connection_id, &second.connection_id] {
+                assert!(rows.iter().any(|connection| {
+                    connection["connection_id"] == *standby && connection["selected"] == false
                 }));
-                let id = plan.connection_id;
-                UPSTREAM
-                    .scope(
-                        address,
-                        crate::session::ui_store::with_tenant_scope(
-                            tenant.clone(),
-                            agent_project::instance::provide(root, None, {
-                                let id = id.clone();
-                                move || {
-                                    Box::pin(async move {
-                                        let model =
-                                            crate::provider::provider::get_model_for_connection(
-                                                "openai", MODEL, &id,
-                                            )
-                                            .await
-                                            .unwrap();
-                                        assert_eq!(model.api.url, chatgpt::API_BASE);
-                                        tool_round_trip(model.clone()).await;
-                                        assert_quota_exhausted(model).await;
-                                    })
-                                }
-                            }),
-                        ),
-                    )
-                    .await
-                    .unwrap();
-                let (status, reply) = gateway
-                    .request(Method::DELETE, &format!("/provider/connections/{id}"), Value::Null)
-                    .await;
-                assert_eq!((status, reply), (StatusCode::OK, json!(true)));
-                let (_, connections) =
-                    gateway.request(Method::GET, "/provider/connections", Value::Null).await;
-                assert!(
-                    connections
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .all(|connection| connection["connection_id"] != id)
-                );
-                let calls = upstream.calls.lock().unwrap();
-                for expected in ["refresh", "tool call", "tool output", "quota", "revoke"] {
-                    assert_eq!(
-                        calls.iter().filter(|call| *call == expected).count(),
-                        1,
-                        "{expected}"
-                    );
-                }
-            },
-        )
+            }
+            let (status, catalog) = gateway.request(Method::GET, "/provider", Value::Null).await;
+            assert_eq!(status, StatusCode::OK, "{catalog}");
+            assert!(catalog["all"].as_array().unwrap().iter().all(|provider| {
+                provider["id"] != "openai" || provider["models"][MODEL]["status"] != "active"
+            }));
+            let calls = upstream.calls.lock().unwrap();
+            for expected in ["refresh", "tool call", "tool output", "quota", "revoke"] {
+                assert_eq!(calls.iter().filter(|call| *call == expected).count(), 1, "{expected}");
+            }
+        })
         .await;
     }
 

@@ -22,7 +22,7 @@ pub(super) struct OAuth {
 
 impl OAuth {
     pub(super) fn new() -> Result<Self, ApiError> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "model-connection-test-support"))]
         if let Some(fixture) = local().fixture {
             return Self::with_endpoints(&fixture.issuer, &fixture.api);
         }

@@ -22,6 +22,10 @@ pub mod auth;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod connections;
 
+#[cfg(all(not(target_arch = "wasm32"), feature = "model-connection-test-support"))]
+#[doc(hidden)]
+pub use connections::end_to_end_tests as model_connection_test_support;
+
 pub mod error {
     pub use provider_errors::*;
 }

@@ -84,6 +84,36 @@ pub fn normalize_tool_call_id(id: &str, request_namespace: &str) -> String {
     format!("openai-tool-call-{request_namespace}-{index}")
 }
 
+// The pinned Responses SDK formats unhandled events with its Debug wrapper.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_responses_stream_metadata(request_url: &str, message: &str) -> bool {
+    if !request_url.ends_with("/responses") {
+        return false;
+    }
+    let Some(encoded) = message.strip_prefix("NotSupported(").and_then(|value| value.strip_suffix(')'))
+    else {
+        return false;
+    };
+    let Ok(data) = serde_json::from_str::<String>(encoded) else {
+        return false;
+    };
+    let Ok(event) = serde_json::from_str::<Value>(&data) else {
+        return false;
+    };
+    match event["type"].as_str() {
+        Some("response.created" | "response.in_progress") => {
+            event["response"]["id"].is_string() && event["response"]["status"] == "in_progress"
+        }
+        Some("response.content_part.added" | "response.content_part.done") => {
+            event["item_id"].is_string()
+                && event["output_index"].is_u64()
+                && event["content_index"].is_u64()
+                && event["part"]["type"] == "output_text"
+        }
+        _ => false,
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn alibaba_chat_usage(request_url: &str) -> bool {
     reqwest::Url::parse(request_url).is_ok_and(|url| {
@@ -586,6 +616,9 @@ pub async fn do_stream_request_aisdk_with_model<
                         return Err(Error::Api(assistant_error));
                     }
                     LanguageModelStreamChunkType::NotSupported(msg) => {
+                        if is_responses_stream_metadata(&request_url, &msg) {
+                            continue;
+                        }
                         let assistant_error = aisdk_stream_chunk_error("not_supported", msg);
                         LOGGER.clone_logger().tag("providerID", &provider_id).error(
                             "aisdk.stream.chunk_not_supported",

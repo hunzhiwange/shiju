@@ -44,6 +44,30 @@ pub async fn with_loopback_chatgpt<T>(
     CHATGPT_FIXTURE_ORIGIN.scope(origin, request).await
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static OPENCODE_GO_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_opencode_go<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    OPENCODE_GO_FIXTURE_ORIGIN.scope(origin, test).await
+}
+
+#[cfg(feature = "test-support")]
+pub fn use_loopback_opencode_go(url: &mut reqwest::Url) {
+    if let Ok(mut origin) = OPENCODE_GO_FIXTURE_ORIGIN.try_with(Clone::clone) {
+        origin.set_path(url.path());
+        origin.set_query(url.query());
+        *url = origin;
+    }
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -348,6 +372,22 @@ impl ProviderTransport {
             if !object.contains_key("instructions") {
                 body["instructions"] = "".into();
             }
+        }
+        if credential.is_opencode_go() {
+            let limits = match route.target {
+                P::Chat => [body.get("max_tokens"), body.get("max_completion_tokens")],
+                P::Responses => [body.get("max_output_tokens"), None],
+                P::Messages => [body.get("max_tokens"), None],
+                P::Gemini => [body.pointer("/generationConfig/maxOutputTokens"), None],
+            };
+            for limit in limits.into_iter().flatten() {
+                let count = limit.as_u64().filter(|count| *count > 0).ok_or(StatusCode::BAD_REQUEST)?;
+                if count > model.limit.output {
+                    return Err(StatusCode::UNPROCESSABLE_ENTITY);
+                }
+            }
+            #[cfg(feature = "test-support")]
+            use_loopback_opencode_go(&mut url);
         }
         let no_model_headers = std::collections::HashMap::new();
         let model_headers = match credential {

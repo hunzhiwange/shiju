@@ -83,13 +83,23 @@ pub(crate) async fn credential(
             // Native client grants remain owned by the official ACP/local path.
             _ => return Err(unsupported()),
         };
-        Ok(credential)
+        Ok(match credential {
+            RelayCredential::Key(key) if selected.summary.provider_id == super::opencode_go::PROVIDER => {
+                use sha2::{Digest, Sha256};
+
+                let digest = Sha256::digest(binding.relay.session.as_bytes());
+                let session = format!("ses_{}", hex::encode(digest));
+                RelayCredential::OpenCodeGo { key, session }
+            }
+            credential => credential,
+        })
     })
     .await
     .map_err(|error| error.status)?;
 
     match credential {
         RelayCredential::Key(key) => BoundCredential::api_key(key),
+        RelayCredential::OpenCodeGo { key, session } => BoundCredential::opencode_go(key, &session),
         RelayCredential::ChatGpt(account) => {
             let bearer = account.access_token().await.map_err(|error| error.status)?;
             BoundCredential::chatgpt(&bearer)
@@ -136,6 +146,7 @@ fn uses_credential_revision(method: &str) -> bool {
 
 enum RelayCredential {
     Key(String),
+    OpenCodeGo { key: String, session: String },
     ChatGpt(super::chatgpt::Account),
     #[cfg(unix)]
     Copilot(super::copilot_device::Account),

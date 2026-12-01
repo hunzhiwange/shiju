@@ -9,6 +9,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    OpenCodeGo { key: String, session: header::HeaderValue },
     ChatGpt(HeaderMap),
     Copilot { base: reqwest::Url, headers: HeaderMap },
     Managed {
@@ -21,10 +22,14 @@ enum BoundAuth {
 
 impl BoundCredential {
     pub fn api_key(key: String) -> Result<Self, StatusCode> {
-        if key.trim().is_empty() || key.trim() == auth_types::OAUTH_DUMMY_KEY {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
+        validate_key(&key)?;
         Ok(Self(BoundAuth::ApiKey(key)))
+    }
+
+    pub fn opencode_go(key: String, session: &str) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        let session = header::HeaderValue::from_str(session).map_err(|_| StatusCode::BAD_REQUEST)?;
+        Ok(Self(BoundAuth::OpenCodeGo { key, session }))
     }
 
     pub fn chatgpt(token: &str) -> Result<Self, StatusCode> {
@@ -86,6 +91,17 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::OpenCodeGo { key, session } => {
+                if !opencode_go_target(endpoint, url) {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                // Console documents bearer authentication for each inference API.
+                let mut endpoint = endpoint.clone();
+                endpoint.authentication = ProtocolAuthentication::Bearer {};
+                let mut headers = model_protocol::generation::endpoint_headers(&endpoint, key)?;
+                headers.insert("x-opencode-session", session.clone());
+                Ok(headers)
+            }
             BoundAuth::ChatGpt(headers) => {
                 if url.as_str() == "https://api.openai.com/v1/responses"
                     && endpoint.protocol == ModelProtocol::Responses
@@ -135,13 +151,60 @@ impl BoundCredential {
     pub(super) fn codex_quota(&self) -> Option<&Account> {
         match &self.0 {
             BoundAuth::Managed { codex_quota, .. } => codex_quota.as_ref(),
-            BoundAuth::ApiKey(_) | BoundAuth::ChatGpt(_) | BoundAuth::Copilot { .. } => None,
+            _ => None,
         }
     }
 
     #[cfg(test)]
     pub(super) fn fixture_subscription(url: reqwest::Url, headers: HeaderMap) -> Self {
         Self(BoundAuth::Managed { url, protocol: ModelProtocol::Chat, headers, codex_quota: None })
+    }
+}
+
+fn validate_key(key: &str) -> Result<(), StatusCode> {
+    if key.trim().is_empty() || key.trim() == auth_types::OAUTH_DUMMY_KEY {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(())
+}
+
+fn opencode_go_target(endpoint: &ProtocolEndpoint, url: &reqwest::Url) -> bool {
+    if url.scheme() != "https"
+        || url.host_str() != Some("opencode.ai")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
+    }
+    match (endpoint.protocol, &endpoint.authentication) {
+        (ModelProtocol::Chat, ProtocolAuthentication::Bearer {}) => {
+            url.path() == "/inference/go/openai/v1/chat/completions" && url.query().is_none()
+        }
+        (ModelProtocol::Responses, ProtocolAuthentication::Bearer {}) => {
+            url.path() == "/inference/go/openai/v1/responses" && url.query().is_none()
+        }
+        (ModelProtocol::Messages, ProtocolAuthentication::ApiKeyHeader { name })
+            if name == "x-api-key" =>
+        {
+            url.path() == "/inference/go/anthropic/v1/messages" && url.query().is_none()
+        }
+        (ModelProtocol::Gemini, ProtocolAuthentication::ApiKeyHeader { name })
+            if name == "x-goog-api-key" =>
+        {
+            let Some(operation) = url.path().strip_prefix("/inference/go/google/v1beta/models/") else {
+                return false;
+            };
+            let Some((model, method)) = operation.split_once(':') else {
+                return false;
+            };
+            !model.is_empty()
+                && model.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+                && matches!((method, url.query()),
+                    ("generateContent", None) | ("streamGenerateContent", Some("alt=sse")))
+        }
+        _ => false,
     }
 }
 
@@ -172,6 +235,10 @@ impl CredentialSource<'_> {
 
     pub fn is_copilot(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::Copilot { .. })))
+    }
+
+    pub(super) fn is_opencode_go(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::OpenCodeGo { .. })))
     }
 
     pub fn is_chatgpt_plan(&self) -> bool {

@@ -48,6 +48,11 @@ mod connections {
                 let (id, catalog) = result?;
                 catalogs.insert(id, catalog);
             }
+            // Go requires a bound connection so its key and session header cannot
+            // come from the ambient provider configuration or SDK.
+            catalogs
+                .entry(super::super::connections::opencode_go::PROVIDER.into())
+                .or_insert(ConnectionCatalog::Unavailable);
             if !discover || selections.is_empty() {
                 return Ok(catalogs);
             }
@@ -200,6 +205,16 @@ mod connections {
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
+                use super::super::connections::opencode_go;
+                if key.provider_id == opencode_go::PROVIDER {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = match catalog.providers.get(opencode_go::PROVIDER) {
+                        Some(provider) => opencode_go::discover(provider).await,
+                        None => None,
+                    };
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
                 let bearer = if let Some(bearer) = environment_key {
                     bearer
                 } else if let ConnectionCredential::ApiKey { encrypted, .. } = &selection.credential {
@@ -230,11 +245,15 @@ mod connections {
                 }));
             }
         }
+        Ok(api_key_catalog(key))
+    }
+
+    fn api_key_catalog(key: ConnectionCatalogKey) -> ConnectionCatalog {
         let snapshot = CACHE
             .read(&key)
             .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
             .unwrap_or_default();
-        Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
+        ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None }
     }
 
     #[cfg(unix)]

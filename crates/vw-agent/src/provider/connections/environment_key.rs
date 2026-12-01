@@ -42,6 +42,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             {
                 return None;
             }
+            if id == super::opencode_go::PROVIDER {
+                let endpoint = super::opencode_go::default_target(&raw)?;
+                return Some((id, Deployment { variables, endpoint }));
+            }
             let provider = crate::provider::provider::from_models_dev_provider(raw);
             let mut adapters = provider.models.values().map(|model| &model.api.adapter);
             let adapter = adapters.next()?;

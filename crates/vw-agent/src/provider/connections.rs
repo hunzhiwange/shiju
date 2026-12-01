@@ -11,7 +11,11 @@ pub(crate) mod gitlab_oauth;
 pub(crate) mod relay;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
+pub(super) mod opencode_go;
 pub(super) mod environment_key;
+
+#[cfg(test)]
+mod opencode_go_tests;
 
 #[cfg(test)]
 mod environment_key_tests;

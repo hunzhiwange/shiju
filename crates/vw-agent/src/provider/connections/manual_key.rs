@@ -91,6 +91,10 @@ pub(in crate::provider) fn target(
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
     let provider = catalog.providers.get(provider_id);
+    if provider_id == super::opencode_go::PROVIDER {
+        return provider.and_then(super::opencode_go::default_target)
+            .ok_or_else(super::unsupported);
+    }
     let config = config.providers.get(provider_id).filter(|value| value.is_object());
     if provider.is_none() && config.is_none() {
         return Err(ApiError::not_found("model provider not found"));

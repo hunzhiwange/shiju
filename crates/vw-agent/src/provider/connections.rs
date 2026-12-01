@@ -783,6 +783,9 @@ fn unavailable() -> ApiError {
 #[path = "connections/manual_key_tests.rs"]
 mod manual_key_tests;
 #[cfg(test)]
+mod vertex_express_key_tests;
+pub(super) mod vertex_express_key;
+#[cfg(test)]
 mod azure_key_tests;
 
 #[cfg(test)]

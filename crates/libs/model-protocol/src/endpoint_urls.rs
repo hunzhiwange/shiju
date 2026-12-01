@@ -1,6 +1,9 @@
 //! Validated protocol endpoints for an explicitly selected provider.
 use axum::http::StatusCode;
 
+pub const VERTEX_EXPRESS_GEMINI_BASE: &str =
+    "https://aiplatform.googleapis.com/v1/publishers/google";
+
 pub fn chat_url(api: &model_types::ApiInfo) -> Result<reqwest::Url, StatusCode> {
     if !matches!(api.adapter.as_str(), "openai" | "openai-compatible") {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
@@ -148,7 +151,11 @@ pub fn gemini_url(
     }
     let path = url.path().trim_end_matches('/');
     let base = if let Some((base, _)) = path.split_once("/models/") { base } else { path };
-    if !(base.is_empty() || base.ends_with("/v1beta") || base.ends_with("/v1")) {
+    let vertex_express = url.scheme() == "https"
+        && url.host_str() == Some("aiplatform.googleapis.com")
+        && url.port().is_none()
+        && base == "/v1/publishers/google";
+    if !(vertex_express || base.is_empty() || base.ends_with("/v1beta") || base.ends_with("/v1")) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     let base = if base.is_empty() { "/v1beta" } else { base };

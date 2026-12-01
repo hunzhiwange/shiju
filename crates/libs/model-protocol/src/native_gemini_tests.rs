@@ -30,3 +30,31 @@ fn cc_route_037_native_gemini_expected_behavior() {
         assert!(Request::parse(&uri.parse().unwrap()).is_none(), "{uri}");
     }
 }
+
+#[test]
+fn model_connection_vertex_express_key_uses_google_publisher_path() {
+    use super::endpoint_urls::{VERTEX_EXPRESS_GEMINI_BASE, gemini_url};
+
+    let mut api = model_types::ApiInfo {
+        id: "gemini-2.5-flash".into(),
+        url: VERTEX_EXPRESS_GEMINI_BASE.into(),
+        adapter: "google".into(),
+        protocols: None,
+    };
+    for (streaming, suffix) in [
+        (false, "generateContent"),
+        (true, "streamGenerateContent?alt=sse"),
+    ] {
+        assert_eq!(
+            gemini_url(&api, streaming).unwrap().as_str(),
+            format!("{VERTEX_EXPRESS_GEMINI_BASE}/models/gemini-2.5-flash:{suffix}")
+        );
+    }
+    api.url = "https://example.test/v1/publishers/google".into();
+    assert!(gemini_url(&api, false).is_err());
+    api.url = "https://generativelanguage.googleapis.com/v1beta".into();
+    assert_eq!(
+        gemini_url(&api, false).unwrap().path(),
+        "/v1beta/models/gemini-2.5-flash:generateContent"
+    );
+}

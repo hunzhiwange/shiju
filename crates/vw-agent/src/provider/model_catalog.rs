@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::vertex_express_key;
     use crate::provider::connections::bedrock_profile;
     use crate::provider::connections::azure_key;
     use crate::provider::connections::kuae_coding;
@@ -77,6 +78,9 @@ mod connections {
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs
                 .entry(volcengine_coding::PROVIDER.into())
+                .or_insert(ConnectionCatalog::Unavailable);
+            catalogs
+                .entry(vertex_express_key::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs
                 .entry(azure_key::PROVIDER.into())
@@ -344,6 +348,7 @@ mod connections {
                             endpoint.url == target.url && endpoint.adapter == target.adapter
                         }
                         None => key.provider_id != kuae_coding::PROVIDER
+                            && key.provider_id != vertex_express_key::PROVIDER
                             && key.provider_id != bedrock_key::PROVIDER
                             && xiaomi_token::region(&key.provider_id).is_none()
                             && (key.provider_id != openrouter_key::PROVIDER
@@ -357,6 +362,19 @@ mod connections {
             _ => None,
         };
         if let Some((endpoint, environment_key)) = api_key {
+            if key.provider_id == vertex_express_key::PROVIDER {
+                if vertex_express_key::target(config.providers.get(&key.provider_id)).is_err() {
+                    return Ok(ConnectionCatalog::Unavailable);
+                }
+                return Ok(ConnectionCatalog::Selected {
+                    key,
+                    snapshot: ConnectionCatalogSnapshot::static_models(
+                        vertex_express_key::catalog(endpoint),
+                    ),
+                    public_metadata: None,
+                    profile: None,
+                });
+            }
             // A credential selected for one endpoint must not make a previous endpoint
             // or its model list reusable after a provider configuration change.
             key.endpoint_revision = Some((endpoint.url.clone(), endpoint.adapter.clone()));

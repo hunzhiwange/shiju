@@ -24,6 +24,12 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
     provider_model_cache::bundled_models("environment_key")
         .into_iter()
         .filter_map(|(id, raw)| {
+            if matches!(
+                id.as_str(),
+                super::vertex_express_key::PROVIDER | super::vertex_express_key::ANTHROPIC_PROVIDER
+            ) {
+                return None;
+            }
             if id == super::azure_key::PROVIDER {
                 return None;
             }
@@ -103,6 +109,13 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             };
             Some((id, Deployment { variables, endpoint }))
         })
+        .chain([(
+            super::vertex_express_key::PROVIDER.into(),
+            Deployment {
+                variables: vec![super::vertex_express_key::ENVIRONMENT_KEY.into()],
+                endpoint: super::vertex_express_key::endpoint(),
+            },
+        )])
         .collect()
 });
 

@@ -115,6 +115,12 @@ pub(in crate::provider) fn target(
     catalog: &ModelsSnapshot,
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
+    if provider_id == super::vertex_express_key::PROVIDER {
+        return super::vertex_express_key::target(config.providers.get(provider_id));
+    }
+    if provider_id == super::vertex_express_key::ANTHROPIC_PROVIDER {
+        return Err(ApiError::bad_request("Vertex Express requires the Google publisher"));
+    }
     if provider_id == super::azure_key::PROVIDER {
         return super::azure_key::api_target(config);
     }

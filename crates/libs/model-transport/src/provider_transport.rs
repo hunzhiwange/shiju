@@ -338,6 +338,20 @@ pub async fn with_loopback_tencent_token<T>(
     TENCENT_TOKEN_FIXTURE.scope((base, address), test).await
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static VERTEX_EXPRESS_FIXTURE: std::net::SocketAddr;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_vertex_express<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    VERTEX_EXPRESS_FIXTURE.scope(address, test).await
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -764,6 +778,20 @@ impl ProviderTransport {
         #[cfg(feature = "test-support")]
         if credential.is_bedrock_key() {
             use_loopback_bedrock_key(&mut url);
+        }
+        #[cfg(feature = "test-support")]
+        if let Ok(address) = VERTEX_EXPRESS_FIXTURE.try_with(|address| *address) {
+            assert_eq!(identity.provider, "google-vertex");
+            assert!(
+                url.as_str()
+                    .strip_prefix(model_protocol::endpoint_urls::VERTEX_EXPRESS_GEMINI_BASE)
+                    .is_some_and(|path| path.starts_with("/models/")),
+                "unexpected Vertex Express fixture endpoint"
+            );
+            let mut origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+            origin.set_path(url.path());
+            origin.set_query(url.query());
+            url = origin;
         }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential,

@@ -5,8 +5,8 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
-    use crate::provider::connections::environment_key;
-    use agent_provider::provider::{ApiInfo, from_models_dev_provider, normalize_adapter};
+    use crate::provider::connections::{environment_key, manual_key};
+    use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
     };
@@ -140,10 +140,19 @@ mod connections {
                 key.binding_revision = revision;
                 Some((endpoint, Some(bearer)))
             }
-            ConnectionCredential::ApiKey { .. }
+            ConnectionCredential::ApiKey { target, .. }
                 if key.method_id == gateway_provider::API_KEY_METHOD_ID =>
             {
-                api_key_endpoint(config, &key.provider_id).await.map(|endpoint| (endpoint, None))
+                let catalog = provider_model_cache::snapshot().await;
+                let endpoint = manual_key::target(config, &catalog, &key.provider_id)
+                    .ok()
+                    .filter(|endpoint| target.as_ref().is_none_or(|target| {
+                        endpoint.url == target.url && endpoint.adapter == target.adapter
+                    }));
+                let Some(endpoint) = endpoint else {
+                    return Ok(ConnectionCatalog::Unavailable);
+                };
+                Some((endpoint, None))
             }
             _ => None,
         };
@@ -161,7 +170,7 @@ mod connections {
             {
                 let bearer = if let Some(bearer) = environment_key {
                     bearer
-                } else if let ConnectionCredential::ApiKey { encrypted } = &selection.credential {
+                } else if let ConnectionCredential::ApiKey { encrypted, .. } = &selection.credential {
                     let encrypted = encrypted.clone();
                     crate::global_database::run_isolated(move || {
                         open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
@@ -171,13 +180,19 @@ mod connections {
                 } else {
                     return Err(unavailable());
                 };
-                let result = provider_model_discovery::discover_openai_compatible_models(
-                    &endpoint.url,
-                    Some(&bearer),
-                )
-                .await;
-                ticket.finish(result.ok().map(|ids| AuthorizedModels {
-                    model_ids: ids.into_iter().collect(),
+                let model_ids = if key.method_id == gateway_provider::API_KEY_METHOD_ID {
+                    manual_key::discover(&endpoint, &bearer).await
+                } else {
+                    provider_model_discovery::discover_openai_compatible_models(
+                        &endpoint.url,
+                        Some(&bearer),
+                    )
+                    .await
+                    .ok()
+                    .map(|ids| ids.into_iter().collect())
+                };
+                ticket.finish(model_ids.map(|model_ids| AuthorizedModels {
+                    model_ids,
                     endpoint: Some(endpoint),
                 }));
             }
@@ -232,52 +247,6 @@ mod connections {
             public_metadata: Some(metadata),
             profile: Some(profile),
         })
-    }
-
-    async fn api_key_endpoint(config: &Config, provider_id: &str) -> Option<ApiInfo> {
-        let baseline = provider_model_cache::snapshot().await;
-        let configured = config.providers.get(provider_id).filter(|value| value.is_object());
-        let provider = baseline.providers.get(provider_id).cloned().map(from_models_dev_provider);
-        let configured_api = configured.and_then(|value| value["api"].as_str());
-        let configured_adapter = configured.and_then(|value| value["adapter"].as_str());
-        if configured_api.is_none()
-            && provider.as_ref().is_some_and(|provider| {
-                provider.models.values().any(|model| !is_compatible(&model.api.adapter))
-            })
-        {
-            return None;
-        }
-        let adapter = configured_adapter
-            .map(normalize_adapter)
-            .or_else(|| {
-                let mut adapters =
-                    provider.as_ref()?.models.values().map(|model| model.api.adapter.as_str());
-                let first = adapters.next()?;
-                adapters.all(|adapter| adapter == first).then(|| first.to_owned())
-            })
-            .unwrap_or_else(agent_provider::provider::default_adapter);
-        if !is_compatible(&adapter) {
-            return None;
-        }
-        let base = if let Some(url) = configured_api {
-            url.trim().trim_end_matches('/').to_owned()
-        } else {
-            provider_model_discovery::resolve_api_base(&provider?, None)?
-        };
-        let url = reqwest::Url::parse(&base).ok()?;
-        if !matches!(url.scheme(), "http" | "https")
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            return None;
-        }
-        Some(ApiInfo { id: String::new(), url: base, adapter, protocols: None })
-    }
-
-    fn is_compatible(adapter: &str) -> bool {
-        matches!(adapter, "openai-compatible" | "openai-responses")
     }
 
     fn unavailable() -> Error {

@@ -5,6 +5,9 @@
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, rejection::JsonRejection},
+    http::{HeaderValue, header::CACHE_CONTROL},
+    middleware::map_response,
+    response::Response,
     routing::put,
 };
 use gateway_provider::{
@@ -22,6 +25,10 @@ where
     Router::new()
         .route("/auth/{provider_id}", put(auth_set::<H>).delete(auth_remove::<H>))
         .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(map_response(|mut response: Response| async move {
+            response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }))
 }
 
 #[derive(Deserialize)]

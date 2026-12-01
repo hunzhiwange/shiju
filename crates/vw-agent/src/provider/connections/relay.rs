@@ -54,7 +54,7 @@ pub(crate) async fn credential(
                     &binding.revision,
                 )?)
             }
-            ConnectionCredential::ApiKey { encrypted }
+            ConnectionCredential::ApiKey { encrypted, .. }
                 if selected.summary.method_id == API_KEY_METHOD_ID =>
             {
                 RelayCredential::Key(registry.store.open_api_key(&encrypted)?)

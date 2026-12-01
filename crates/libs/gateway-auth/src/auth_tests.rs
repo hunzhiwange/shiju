@@ -87,8 +87,10 @@ async fn request(method: Method, body: &'static str) -> axum::response::Response
 async fn legacy_api_key_operations_use_scoped_host() {
     let response = request(Method::PUT, r#"{"type":"api","key":"fixture-key"}"#).await;
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
     let response = request(Method::DELETE, "").await;
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
 }
 
 #[tokio::test]

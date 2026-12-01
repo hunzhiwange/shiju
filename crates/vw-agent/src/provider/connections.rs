@@ -1,6 +1,7 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
 pub(crate) mod relay;
+pub(super) mod manual_key;
 pub(super) mod environment_key;
 
 #[cfg(test)]
@@ -66,10 +67,10 @@ const METHODS: &[Method] = &[
         label: "API key",
         kind: ProviderConnectionKind::ApiKey,
         trusted_login_hosts: &[],
-        fields: &[],
+        fields: &[("key", "API key", true)],
         capabilities: &[],
         available: |registry| registry.providers.clone(),
-        connect: connect_api_key,
+        connect: manual_key::connect,
         flow: None,
     },
     Method {
@@ -139,12 +140,6 @@ impl Method {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct KeyInput {
-    key: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct AccountInput {
     account_id: String,
 }
@@ -188,21 +183,11 @@ pub(crate) async fn dispatch(
         context.directory = directory;
     }
 
-    let needs_catalog = matches!(&action, ConnectionAction::Methods)
-        || matches!(&action, ConnectionAction::Connect { request, select: false } if request.method_id == API_KEY_METHOD_ID);
-    let mut providers = if needs_catalog {
-        super::provider::settings_provider_list(false)
-            .await
-            .map_err(|_| ApiError::internal("model provider catalog unavailable"))?
-            .0
-            .into_keys()
-            .filter(|provider_id| valid_id(provider_id))
-            .collect::<Vec<_>>()
+    let providers = if matches!(&action, ConnectionAction::Methods) {
+        manual_key::providers(&context.tenant, &context.directory).await?
     } else {
         Vec::new()
     };
-
-    providers.sort_unstable();
 
     let registry = on_storage_thread(move || {
         let paths = agent_paths::paths();
@@ -250,27 +235,6 @@ async fn flow(
     validate_reference(&flow_id)?;
     let handler = method.flow.ok_or_else(unsupported)?;
     handler(registry, flow_id, operation).await.map(ConnectionReply::Flow)
-}
-
-fn connect_api_key(
-    registry: Registry,
-    request: ProviderConnectRequest,
-    select: bool,
-) -> HostFuture<Result<ProviderConnectResult, ApiError>> {
-    Box::pin(on_storage_thread(move || {
-        if !select && !registry.providers.contains(&request.provider_id) {
-            return Err(ApiError::not_found("model provider not found"));
-        }
-        let input: KeyInput = serde_json::from_value(request.input).map_err(|_| invalid_input())?;
-        let connection = registry.store.save_api_key(
-            &registry.owner(),
-            &request.provider_id,
-            &request.method_id,
-            &input.key,
-            select,
-        )?;
-        Ok(ProviderConnectResult::Connected { connection })
-    }))
 }
 
 fn connect_managed_account(
@@ -506,3 +470,7 @@ fn unsupported() -> ApiError {
 fn unavailable() -> ApiError {
     ApiError::internal("model connection storage unavailable")
 }
+
+#[cfg(test)]
+#[path = "connections/manual_key_tests.rs"]
+mod manual_key_tests;

@@ -30,9 +30,20 @@ pub struct ConnectionOwner<'a> {
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ConnectionCredential {
-    ApiKey { encrypted: String },
+    ApiKey {
+        encrypted: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<ApiKeyTarget>,
+    },
     Managed { principal: String, account_id: String },
     Environment,
+}
+
+/// Where this key was authorized to be used when saved.
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiKeyTarget {
+    pub url: String,
+    pub adapter: String,
 }
 
 /// Internal selection read atomically with its credential and revision.
@@ -177,12 +188,30 @@ impl ConnectionStore {
         key: &str,
         select: bool,
     ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.save_api_key_for_target(owner, provider_id, method_id, key, None, select)
+    }
+
+    pub fn save_api_key_for_target(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        key: &str,
+        target: Option<ApiKeyTarget>,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
         let key = key.trim();
         if key.is_empty() || key.len() > 8192 || key.chars().any(char::is_control) {
             return Err(ApiError::bad_request("invalid API key"));
         }
         let encrypted = self.secrets.encrypt(key).map_err(|_| unavailable())?;
-        self.save(owner, provider_id, method_id, ConnectionCredential::ApiKey { encrypted }, select)
+        self.save(
+            owner,
+            provider_id,
+            method_id,
+            ConnectionCredential::ApiKey { encrypted, target },
+            select,
+        )
     }
 
     pub fn save_environment(

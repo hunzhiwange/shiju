@@ -360,7 +360,7 @@ async fn model_connections_management_selection_is_scoped_and_methods_coexist() 
         .unwrap()
         .with_user_id(UserId::new("alice").unwrap());
     let owner = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/test" };
-    let ConnectionCredential::ApiKey { encrypted } =
+    let ConnectionCredential::ApiKey { encrypted, .. } =
         store.credential(&owner, "openai", key_id).unwrap()
     else {
         panic!("API key did not use encrypted storage");

@@ -22,7 +22,7 @@ pub use connection_routes::{
     ScopedConnectionRequest,
 };
 pub use connection_store::{
-    ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
+    ApiKeyTarget, ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
 };
 pub use provider::provider::CatalogError as SettingsProviderError;
 

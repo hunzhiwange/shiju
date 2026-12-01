@@ -27,6 +27,28 @@ async fn connected_provider_discovers_openai_compatible_models() {
 }
 
 #[tokio::test]
+async fn model_connection_manual_key_gemini_discovers_only_generation_models() {
+    let server = serve_once(
+        "200 OK",
+        &[],
+        r#"{"models":[
+            {"name":"models/chat","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/embedding","supportedGenerationMethods":["embedContent"]}
+        ]}"#,
+        Duration::ZERO,
+    );
+    let url = format!("{}/models", server.api_base).parse().unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("x-goog-api-key", "fixture-key".parse().unwrap());
+
+    let models = crate::discover_gemini_generation_models(&url, &headers).await.unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "chat");
+    let request = server.request.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(request.lines().any(|line| line.eq_ignore_ascii_case("x-goog-api-key: fixture-key")));
+}
+
+#[tokio::test]
 async fn remote_models_discovery_without_key_omits_authorization() {
     let server = serve_once("200 OK", &[], r#"{"data":[{"id":"local-model"}]}"#, Duration::ZERO);
 

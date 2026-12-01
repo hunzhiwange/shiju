@@ -171,9 +171,25 @@ pub async fn discover_catalog_models(
     candidates: &[Url],
     headers: &HeaderMap,
 ) -> Result<Vec<DiscoveredModel>, DiscoveryError> {
+    discover_catalog(candidates, headers, false).await
+}
+
+/// Discover Gemini models eligible for content generation on the selected target.
+pub async fn discover_gemini_generation_models(
+    url: &Url,
+    headers: &HeaderMap,
+) -> Result<Vec<DiscoveredModel>, DiscoveryError> {
+    discover_catalog(std::slice::from_ref(url), headers, true).await
+}
+
+async fn discover_catalog(
+    candidates: &[Url],
+    headers: &HeaderMap,
+    gemini_generation: bool,
+) -> Result<Vec<DiscoveredModel>, DiscoveryError> {
     let limits = DiscoveryLimits { timeout: CATALOG_TIMEOUT, ..DiscoveryLimits::default() };
     let body = fetch_at(candidates, headers, limits, Client::builder().no_proxy()).await?;
-    parse_catalog_models(&body)
+    parse_catalog_models(&body, gemini_generation)
 }
 
 async fn fetch_at(
@@ -228,7 +244,10 @@ fn parse_response(body: &[u8]) -> Result<ModelsResponse, DiscoveryError> {
     serde_json::from_slice(body).map_err(|_| DiscoveryError::new("invalid_response"))
 }
 
-fn parse_catalog_models(body: &[u8]) -> Result<Vec<DiscoveredModel>, DiscoveryError> {
+fn parse_catalog_models(
+    body: &[u8],
+    gemini_generation: bool,
+) -> Result<Vec<DiscoveredModel>, DiscoveryError> {
     let response = parse_response(body)?;
     let mut models: Vec<_> = match (response.data, response.models) {
         (Some(data), _) => data
@@ -244,7 +263,7 @@ fn parse_catalog_models(body: &[u8]) -> Result<Vec<DiscoveredModel>, DiscoveryEr
             })
             .collect(),
         (None, Some(Value::Array(entries))) => {
-            entries.iter().filter_map(catalog_entry).collect()
+            entries.iter().filter_map(|entry| catalog_entry(entry, gemini_generation)).collect()
         }
         _ => return Err(DiscoveryError::new("invalid_response")),
     };
@@ -253,11 +272,22 @@ fn parse_catalog_models(body: &[u8]) -> Result<Vec<DiscoveredModel>, DiscoveryEr
     Ok(models)
 }
 
-fn catalog_entry(entry: &Value) -> Option<DiscoveredModel> {
+fn catalog_entry(entry: &Value, gemini_generation: bool) -> Option<DiscoveredModel> {
     let field = |name| entry.get(name).and_then(Value::as_str);
     let id = model_id(field("slug"))
         .or_else(|| model_id(field("id")))
-        .or_else(|| model_id(field("name")?.strip_prefix("models/")))?;
+        .or_else(|| {
+            let id = field("name")?.strip_prefix("models/")?;
+            if gemini_generation
+                && let Some(methods) = entry.get("supportedGenerationMethods")
+                && !methods.as_array().is_some_and(|methods| {
+                    methods.iter().any(|method| method.as_str() == Some("generateContent"))
+                })
+            {
+                return None;
+            }
+            model_id(Some(id))
+        })?;
     Some(DiscoveredModel { id: id.to_owned(), owned_by: None })
 }
 

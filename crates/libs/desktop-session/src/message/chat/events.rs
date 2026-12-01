@@ -3,7 +3,7 @@ use desktop_chat_tools::tools::detail_input::CopyKind;
 use iced::widget::text_editor;
 use super::fork::ForkSessionAnchor;
 use super::input::clipboard::ClipboardPastePayload;
-use super::input::popovers::ComposerScene;
+use super::input::popovers::{ComposerScene, WorkbenchTaskAgent, WorkbenchTaskSchedulerPage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForkSessionTarget {
@@ -30,6 +30,9 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     InputChanged(String),
     Media(Media),
     MediaShortcutMenuChanged(bool),
+    WorkbenchTaskSchedulerPageChanged(Option<WorkbenchTaskSchedulerPage>),
+    WorkbenchTaskAgentsLoaded(iced::widget::Id, Result<Vec<WorkbenchTaskAgent>, ()>),
+    WorkbenchTaskModelSelected(Option<String>),
     MediaPromptSelected(String),
     SelectVideoEditorSkill,
     SelectAppDevelopmentSkill,

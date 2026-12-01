@@ -19,6 +19,7 @@ mod view;
 pub(in crate::app) mod workspace;
 
 pub(crate) use update::{Action, Event};
+pub(crate) use update::load_agent_profiles;
 pub(crate) use view::{
     terminal_agent_launch, terminal_gateway_tabs, terminal_gateway_view, terminal_overlay, view,
 };

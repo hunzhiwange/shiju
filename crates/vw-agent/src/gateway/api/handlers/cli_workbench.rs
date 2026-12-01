@@ -515,6 +515,11 @@ async fn start(
             let config_agent_profile::AgentRuntime::Acp { backend } = profile.runtime else {
                 return Err(gateway_types::ApiError::bad_request("ACP profile required"));
             };
+            if source == AcpModelSource::CliLocal && profile.force_model_selection {
+                return Err(gateway_types::ApiError::bad_request(
+                    "ACP profile requires its bound gateway model",
+                ));
+            }
             if auto_resume
                 && (backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND
                     || acp_client::AcpClient::ensure_desktop_native_access(&backend, false).is_err())

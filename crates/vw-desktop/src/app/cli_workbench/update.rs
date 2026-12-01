@@ -46,21 +46,24 @@ impl PartialEq for Scope {
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct Agent {
-    pub(super) key: String,
+    pub(crate) key: String,
     label: Option<String>,
     #[serde(default)]
     runtime: config_agent_profile::AgentRuntime,
+    #[serde(default)]
+    force_model_selection: bool,
     #[serde(skip)]
     pub(super) sources: Vec<AcpModelSourceCapability>,
 }
 
 impl Agent {
-    pub(super) fn label(&self) -> &str {
+    pub(crate) fn label(&self) -> &str {
         self.label.as_deref().unwrap_or(&self.key)
     }
 
-    pub(super) fn supports(&self, source: AcpModelSource) -> bool {
-        self.sources.contains(&AcpModelSourceCapability::Supported { source })
+    pub(crate) fn supports(&self, source: AcpModelSource) -> bool {
+        !(source == AcpModelSource::CliLocal && self.force_model_selection)
+            && self.sources.contains(&AcpModelSourceCapability::Supported { source })
     }
 
     pub(super) fn matching_backend(&self, filter: Option<&str>) -> Option<&str> {
@@ -561,45 +564,53 @@ fn load_agents(state: &mut Workbench, id: window::Id) -> Task<Message> {
     Task::perform(
         async move {
             let client = client.ok_or(())?;
-            let config = gateway_config::GatewayConfigClient::new(client.transport().clone());
-            let profiles = config.agent_profiles(Some(&directory), false).await.map_err(|_| ())?;
-            let mut agents: Vec<Agent> = serde_json::from_value(profiles).map_err(|_| ())?;
-            let backends: HashSet<_> = agents
-                .iter()
-                .filter_map(|agent| agent.matching_backend(backend_filter.as_deref()))
-                .map(str::to_owned)
-                .collect();
-            let results = stream::iter(backends)
-                .map(|backend| {
-                    let client = client.clone();
-                    async move {
-                        let capabilities = client.acp_model_source_capabilities(&backend).await?;
-                        Ok::<_, String>((backend, capabilities.model_source_capabilities))
-                    }
-                })
-                .buffer_unordered(6)
-                .collect::<Vec<_>>()
-                .await;
-            agents.retain_mut(|agent| {
-                let Some(backend) = agent.matching_backend(backend_filter.as_deref()) else {
-                    return false;
-                };
-                let Some((_, sources)) = results.iter().filter_map(|entry| entry.as_ref().ok())
-                    .find(|(key, _)| key == backend) else { return false };
-                agent.sources.clone_from(sources);
-                agent.supports(AcpModelSource::CliLocal)
-                    || agent.supports(AcpModelSource::SessionModel)
-            });
-            if agents.is_empty() && results.iter().any(Result::is_err) {
-                return Err(());
-            }
-            agents.sort_by(|left, right| {
-                left.label().cmp(right.label()).then(left.key.cmp(&right.key))
-            });
-            Ok(agents)
+            load_agent_profiles(client, Some(&directory), backend_filter.as_deref()).await
         },
         move |result| response(id, generation, Action::AgentsLoaded(epoch, result)),
     )
+}
+
+pub(crate) async fn load_agent_profiles(
+    client: GatewayClient,
+    directory: Option<&str>,
+    backend_filter: Option<&str>,
+) -> Result<Vec<Agent>, ()> {
+    let config = gateway_config::GatewayConfigClient::new(client.transport().clone());
+    let profiles = config.agent_profiles(directory, false).await.map_err(|_| ())?;
+    let mut agents: Vec<Agent> = serde_json::from_value(profiles).map_err(|_| ())?;
+    let backends: HashSet<_> = agents
+        .iter()
+        .filter_map(|agent| agent.matching_backend(backend_filter))
+        .map(str::to_owned)
+        .collect();
+    let results = stream::iter(backends)
+        .map(|backend| {
+            let client = client.clone();
+            async move {
+                let capabilities = client.acp_model_source_capabilities(&backend).await?;
+                Ok::<_, String>((backend, capabilities.model_source_capabilities))
+            }
+        })
+        .buffer_unordered(6)
+        .collect::<Vec<_>>()
+        .await;
+    agents.retain_mut(|agent| {
+        let Some(backend) = agent.matching_backend(backend_filter) else {
+            return false;
+        };
+        let Some((_, sources)) = results.iter().filter_map(|entry| entry.as_ref().ok())
+            .find(|(key, _)| key == backend) else { return false };
+        agent.sources.clone_from(sources);
+        agent.supports(AcpModelSource::CliLocal)
+            || agent.supports(AcpModelSource::SessionModel)
+    });
+    if agents.is_empty() && results.iter().any(Result::is_err) {
+        return Err(());
+    }
+    agents.sort_by(|left, right| {
+        left.label().cmp(right.label()).then(left.key.cmp(&right.key))
+    });
+    Ok(agents)
 }
 
 fn refresh_sessions(state: &mut Workbench, id: window::Id) -> Task<Message> {

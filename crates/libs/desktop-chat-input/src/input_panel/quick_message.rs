@@ -6,6 +6,10 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  MediaShortcutMenuChanged(bool),
  #[cfg(not(target_arch = "wasm32"))]
+ WorkbenchTaskSchedulerPageChanged(Option<desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage>),
+ #[cfg(not(target_arch = "wasm32"))]
+ WorkbenchTaskModelSelected(Option<String>),
+ #[cfg(not(target_arch = "wasm32"))]
  MediaPromptSelected(String),
  #[cfg(not(target_arch = "wasm32"))]
  OpenMediaModelPicker(vw_api_media::MediaOperation),

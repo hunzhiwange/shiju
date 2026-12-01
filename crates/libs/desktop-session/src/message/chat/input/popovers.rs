@@ -1,10 +1,33 @@
 //! 输入区互斥菜单和新会话推荐场景。
+use vw_api_acp_model::acp_model_source::AcpModelSource;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ComposerScene {
     #[default]
     Office,
     Development,
     Design,
+}
+
+#[derive(Debug, Clone)]
+pub enum WorkbenchTaskSchedulerPage {
+    Modes,
+    Agents { source: AcpModelSource, catalog: WorkbenchTaskAgentCatalog },
+    Managed(WorkbenchTaskAgent),
+    Models { agent: WorkbenchTaskAgent, query: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkbenchTaskAgent {
+    pub key: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum WorkbenchTaskAgentCatalog {
+    Loading(iced::widget::Id),
+    Ready(Vec<WorkbenchTaskAgent>),
+    Failed,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -17,6 +40,7 @@ pub struct InputPopoverState {
     pub employee_commands: bool,
     pub shiju_skill: bool,
     pub media_shortcuts: bool,
+    pub workbench_task_scheduler: Option<WorkbenchTaskSchedulerPage>,
     pub agent_sessions: bool,
 }
 
@@ -33,7 +57,7 @@ impl InputPopoverState {
             self.employee_commands = false;
             self.quick_message_group = None;
             self.shiju_skill = false;
-            self.media_shortcuts = false;
+            self.set_media_shortcuts(false);
         }
     }
 
@@ -44,7 +68,7 @@ impl InputPopoverState {
             self.employee_commands = false;
             self.quick_message_group = None;
             self.shiju_skill = false;
-            self.media_shortcuts = false;
+            self.set_media_shortcuts(false);
         }
     }
 
@@ -53,7 +77,7 @@ impl InputPopoverState {
             self.employee_commands = false;
             self.close_recommendation_menus();
             self.shiju_skill = false;
-            self.media_shortcuts = false;
+            self.set_media_shortcuts(false);
         }
         self.quick_message_group = group;
     }
@@ -64,13 +88,14 @@ impl InputPopoverState {
             self.employee_commands = false;
             self.quick_message_group = None;
             self.close_recommendation_menus();
-            self.media_shortcuts = false;
+            self.set_media_shortcuts(false);
         }
         self.shiju_skill
     }
 
     pub fn set_media_shortcuts(&mut self, open: bool) {
         self.media_shortcuts = open;
+        self.workbench_task_scheduler = None;
         if open {
             self.employee_commands = false;
             self.quick_message_group = None;
@@ -85,7 +110,7 @@ impl InputPopoverState {
             self.quick_message_group = None;
             self.close_recommendation_menus();
             self.shiju_skill = false;
-            self.media_shortcuts = false;
+            self.set_media_shortcuts(false);
         }
     }
 

@@ -32,6 +32,9 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::InputEditorAction(_)
             | ChatMessage::Media(_)
             | ChatMessage::MediaShortcutMenuChanged(_)
+            | ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
+            | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
+            | ChatMessage::WorkbenchTaskModelSelected(_)
             | ChatMessage::MediaPromptSelected(_)
             | ChatMessage::SelectVideoEditorSkill
             | ChatMessage::SelectAppDevelopmentSkill

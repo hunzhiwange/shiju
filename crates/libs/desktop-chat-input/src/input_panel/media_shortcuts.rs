@@ -2,6 +2,7 @@
 
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
+use desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage;
 use desktop_skill_hub::skill_hub::LoadState;
 use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 use iced::widget::{Column, button, column, container, row, svg, text};
@@ -44,9 +45,10 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
         return trigger.into();
     }
 
-    let items = match app.media_models {
-        Some(picker) => model_list(app.i18n, picker, true),
-        None => operations(app),
+    let items = match (app.media_models, app.workbench_task_scheduler) {
+        (Some(picker), _) => model_list(app.i18n, picker, true),
+        (None, Some(scheduler)) => super::workbench_task_shortcut::view(app.i18n, scheduler),
+        (None, None) => operations(app),
     };
     shortcut_menu(trigger, items, Message::MediaShortcutMenuChanged(false))
 }
@@ -68,6 +70,11 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             app.i18n.__("识图"),
             Icon::Eye,
             MediaOperation::ImageUnderstand,
+        ),
+        item(
+            app.i18n.__("工作台任务调度"),
+            Icon::ChevronRight,
+            Some(Message::WorkbenchTaskSchedulerPageChanged(Some(WorkbenchTaskSchedulerPage::Modes))),
         ),
     ];
     items.extend(PROMPTS.into_iter().map(|(label, icon, prompt)| {
@@ -138,16 +145,8 @@ pub fn model_list(i18n: I18n, picker: MediaModelPicker<'_>, show_back: bool) -> 
     let Some(title) = model_label(picker.operation) else {
         return column![].into();
     };
-    let mut header = row![].spacing(7).align_y(Alignment::Center);
-    if show_back {
-        header = header.push(
-            button(super::icons::icon_svg(Icon::ChevronLeft, 13.0))
-                .padding([6, 8])
-                .style(|theme, status| styles::quick_message_button_style(theme, status, false))
-                .on_press(Message::BackFromMediaModelPicker),
-        );
-    }
-    let header = header.push(text(i18n.__(title)).size(13).font(super::styles::selector_label_font()));
+    let header =
+        submenu_header(i18n.__(title), show_back.then_some(Message::BackFromMediaModelPicker));
     let auto = item(
         i18n.__("自动选择"),
         Icon::Sliders,
@@ -211,15 +210,49 @@ pub fn model_list(i18n: I18n, picker: MediaModelPicker<'_>, show_back: bool) -> 
     column![header, auto, list].spacing(5).width(Length::Fill).into()
 }
 
+pub(super) fn submenu_header(title: &str, back: Option<Message>) -> Element<'_, Message> {
+    let mut header = row![].spacing(7).align_y(Alignment::Center);
+    if let Some(back) = back {
+        header = header.push(
+            button(super::icons::icon_svg(Icon::ChevronLeft, 13.0))
+                .padding([6, 8])
+                .style(|theme, status| styles::quick_message_button_style(theme, status, false))
+                .on_press(back),
+        );
+    }
+    header.push(text(title).size(13).font(super::styles::selector_label_font())).into()
+}
+
 fn item(label: &str, icon: Icon, message: Option<Message>) -> Element<'_, Message> {
+    shortcut_item(label, None, icon, message)
+}
+
+pub(super) fn shortcut_item<'a>(
+    label: &'a str,
+    description: Option<String>,
+    icon: Icon,
+    message: Option<Message>,
+) -> Element<'a, Message> {
     let enabled = message.is_some();
     let icon = super::icons::icon_svg(icon, 14.0).style(move |theme: &Theme, _| svg::Style {
         color: Some(theme.palette().text.scale_alpha(if enabled { 0.72 } else { 0.38 })),
     });
-    let content =
-        row![icon, text(label).size(12).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+    let label = text(label).size(12).width(Length::Fill);
+    let content: Element<'_, Message> = match description {
+        Some(description) => column![
+            label,
+            text(description)
+                .size(11)
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .style(settings_muted_text_style),
+        ]
+        .spacing(3)
+        .width(Length::Fill)
+        .into(),
+        None => label.into(),
+    };
 
-    button(content)
+    button(row![icon, content].spacing(8).align_y(Alignment::Center))
         .padding([8, 10])
         .width(Length::Fill)
         .style(move |theme, status| {

@@ -25,6 +25,7 @@ impl Fixture {
             workspace_query: "",
             shiju_skill: false,
             media_shortcuts: None,
+            workbench_task_scheduler: None,
             media_models: None,
             selected_media_model: None,
             installed: &self.hub.installed,

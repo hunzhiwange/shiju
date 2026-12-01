@@ -11,6 +11,8 @@ mod shared;
 mod slash_palette;
 mod task_mode;
 mod tool_detail;
+#[cfg(not(target_arch = "wasm32"))]
+mod workbench_task;
 
 #[cfg(test)]
 mod file_search_tests;
@@ -128,6 +130,9 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
             | ChatMessage::InputEditorAction(_)
             | ChatMessage::Media(_)
             | ChatMessage::MediaShortcutMenuChanged(_)
+            | ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
+            | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
+            | ChatMessage::WorkbenchTaskModelSelected(_)
             | ChatMessage::MediaPromptSelected(_)
             | ChatMessage::EmployeeCommandMenuChanged(_)
             | ChatMessage::EmployeeCommandSelected { needs_argument: true, .. }
@@ -177,6 +182,16 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             }
             Task::none()
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::WorkbenchTaskSchedulerPageChanged(page) => workbench_task::set_page(app, page),
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::WorkbenchTaskAgentsLoaded(id, result) => workbench_task::agents_loaded(app, id, result),
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::WorkbenchTaskModelSelected(model) => workbench_task::select_model(app, model),
+        #[cfg(target_arch = "wasm32")]
+        ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
+        | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
+        | ChatMessage::WorkbenchTaskModelSelected(_) => Task::none(),
         ChatMessage::MediaPromptSelected(prompt) => append_media_prompt(app, prompt, None, None),
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::SelectVideoEditorSkill

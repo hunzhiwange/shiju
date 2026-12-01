@@ -33,6 +33,7 @@ impl Fixture {
  project_path: self.project_path.as_deref(), work_space_picker_open: self.work_space_picker_open, workspace_query: "",
  shiju_skill: self.input_popovers.shiju_skill, installed: &self.expert_hub.installed,
  media_shortcuts: Some(false),
+ workbench_task_scheduler: None,
  media_models: None,
  selected_media_model: None,
  package_status: &self.expert_hub.package_status, tool_selector: Some(&self.runtime.tool_selector),

@@ -25,6 +25,13 @@ fn input(app: &App) -> domain::QuickInput<'_> {
             .is_none_or(|runtime| runtime.acp_agent.is_none() && !runtime.is_employee_chat())
             .then_some(app.session_state.input_popovers.media_shortcuts),
         #[cfg(not(target_arch = "wasm32"))]
+        workbench_task_scheduler: app.session_state.input_popovers.workbench_task_scheduler.as_ref().map(|page| {
+            desktop_chat_input::input_panel::workbench_task_shortcut::Scheduler {
+                page,
+                models: &app.model_settings,
+            }
+        }),
+        #[cfg(not(target_arch = "wasm32"))]
         media_models: crate::app::message::chat::media_jobs::model_picker(
             app,
             crate::app::message::chat::media_jobs::PickerLocation::Shortcuts,
@@ -51,6 +58,14 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
             Message::Chat(message::ChatMessage::EmployeeCommandSelected { input, needs_argument }),
         #[cfg(not(target_arch = "wasm32"))]
         Local::MediaShortcutMenuChanged(open) => Message::Chat(message::ChatMessage::MediaShortcutMenuChanged(open)),
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::WorkbenchTaskSchedulerPageChanged(page) => {
+            Message::Chat(message::ChatMessage::WorkbenchTaskSchedulerPageChanged(page))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::WorkbenchTaskModelSelected(model) => {
+            Message::Chat(message::ChatMessage::WorkbenchTaskModelSelected(model))
+        }
         #[cfg(not(target_arch = "wasm32"))]
         Local::MediaPromptSelected(prompt) => Message::Chat(message::ChatMessage::MediaPromptSelected(prompt)),
         #[cfg(not(target_arch = "wasm32"))]

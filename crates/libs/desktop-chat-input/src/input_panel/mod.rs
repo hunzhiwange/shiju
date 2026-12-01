@@ -40,6 +40,8 @@ pub mod starter;
 mod employee_commands;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod media_shortcuts;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod workbench_task_shortcut;
 pub mod quick_message;
 pub mod quick_styles;
 pub mod reasoning_selector;

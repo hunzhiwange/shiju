@@ -1,7 +1,68 @@
 use super::*;
 use super::super::media_jobs::{self, Event};
+use desktop_session::message::chat::input::popovers::{WorkbenchTaskAgent, WorkbenchTaskSchedulerPage as Page};
 use iced::widget::text_editor;
 use vw_gateway_client::media::MediaOperation;
+
+#[test]
+fn workbench_task_shortcut_uses_the_current_session_model_in_the_draft() {
+    let mut app = App::new().0;
+    app.session_state.active_session_id = Some("workbench-dispatch".into());
+    app.session_state.model = "another-provider/another-model".into();
+    let runtime = app.current_session_runtime_mut();
+    runtime.model = "project-provider/project-model".into();
+    runtime.auto_model = false;
+    runtime.input_editor = text_editor::Content::with_text("已有任务");
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
+        Page::Managed(WorkbenchTaskAgent { key: "acp-claude".into(), label: "Claude Code".into() }),
+    ))));
+
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskModelSelected(None)));
+
+    let draft = app.session_state.input_text.as_str();
+    assert!(draft.starts_with("已有任务"));
+    assert!(draft.contains("start acp 'acp-claude' --model-source session-model --model='project-provider/project-model' --yes"));
+    assert!(!app.session_state.input_popovers.media_shortcuts);
+    assert!(app.session_state.input_popovers.workbench_task_scheduler.is_none());
+    assert!(!app.current_session_runtime().request_lifecycle.is_requesting);
+}
+
+#[test]
+fn workbench_task_shortcut_opens_model_search_for_auto_and_does_not_change_the_chat_model() {
+    let mut app = App::new().0;
+    app.session_state.active_session_id = Some("workbench-dispatch-auto".into());
+    let runtime = app.current_session_runtime_mut();
+    runtime.model = "previous-provider/previous-model".into();
+    runtime.auto_model = true;
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let agent = WorkbenchTaskAgent { key: "acp-gemini".into(), label: "Gemini".into() };
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
+        Page::Managed(agent.clone()),
+    ))));
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskModelSelected(None)));
+
+    assert!(matches!(
+        app.session_state.input_popovers.workbench_task_scheduler,
+        Some(Page::Models { .. })
+    ));
+    assert!(app.session_state.input_text.is_empty());
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
+        Page::Models { agent, query: "custom-model".into() },
+    ))));
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskModelSelected(Some(
+        "custom-provider/custom-model".into(),
+    ))));
+
+    assert!(
+        app.session_state
+            .input_text
+            .contains("start acp 'acp-gemini' --model-source session-model --model='custom-provider/custom-model' --yes")
+    );
+    let runtime = app.current_session_runtime();
+    assert!(runtime.auto_model);
+    assert_eq!(runtime.model, "previous-provider/previous-model");
+}
 
 #[test]
 fn default_media_shortcut_appends_to_draft_without_loading_a_picker_or_sending() {

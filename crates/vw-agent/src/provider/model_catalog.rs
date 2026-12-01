@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::kuae_coding;
     use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
     use crate::provider::connections::{GLM_CODING_PLAN_PROVIDERS, RETIRED_UMANS_CODING_PLAN};
@@ -73,6 +74,7 @@ mod connections {
             catalogs
                 .entry(volcengine_coding::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
+            catalogs.entry(kuae_coding::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
             for provider in minimax_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
@@ -266,7 +268,8 @@ mod connections {
                         Some(target) => {
                             endpoint.url == target.url && endpoint.adapter == target.adapter
                         }
-                        None => xiaomi_token::region(&key.provider_id).is_none()
+                        None => key.provider_id != kuae_coding::PROVIDER
+                            && xiaomi_token::region(&key.provider_id).is_none()
                             && (key.provider_id != openrouter_key::PROVIDER
                                 || endpoint.url == openrouter_key::BASE),
                     });
@@ -296,6 +299,13 @@ mod connections {
                         Some(provider) => opencode_go::discover(provider).await,
                         None => None,
                     };
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
+                if key.provider_id == kuae_coding::PROVIDER {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = catalog.providers.get(kuae_coding::PROVIDER)
+                        .and_then(|provider| kuae_coding::catalog(provider, &endpoint));
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
                 }

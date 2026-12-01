@@ -320,6 +320,71 @@ async fn model_connections_relay_propagates_denial_and_quota_without_a_billing_r
 
 #[cfg(feature = "test-support")]
 #[tokio::test]
+async fn model_connection_kuae_coding_sends_bearer_only_to_plan_chat() {
+    use crate::{credential::KUAE_CODING_BASE, provider_transport::with_loopback_kuae_coding};
+
+    let (address, mut requests, server) = upstream().await;
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.api.id = "GLM-4.7".into();
+    model.api.url = KUAE_CODING_BASE.into();
+    model.api.protocols = None;
+    let binding = subscription_binding();
+    let credential = BoundCredential::kuae_coding("kuae-fixture-key".into()).unwrap();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .proxy(reqwest::Proxy::custom(move |url| {
+            (url.host_str() != Some("127.0.0.1")).then(|| format!("http://{address}"))
+        }))
+        .build()
+        .unwrap();
+    let transport = ProviderTransport::with_test_client(client);
+    for status in [StatusCode::OK, StatusCode::UNAUTHORIZED] {
+        let body = json!({
+            "model": "selected", "messages": [], "stream": true,
+            "fixture_status": (status != StatusCode::OK).then_some(status.as_u16()),
+        });
+        let response = with_loopback_kuae_coding(
+            address,
+            transport.execute_bound(
+                &binding,
+                &model,
+                &credential,
+                "/v1/chat/completions",
+                body.to_string().as_bytes(),
+                CancellationToken::new(),
+            ),
+        )
+        .await;
+        if status == StatusCode::OK {
+            let stream = to_bytes(response.unwrap().into_body(), 8192).await.unwrap();
+            assert_eq!(stream.as_ref(), WIRE.as_bytes());
+        } else {
+            assert_eq!(response.unwrap_err(), status);
+        }
+        let (uri, headers, body) = requests.try_recv().unwrap();
+        assert_eq!(uri.path(), "/v1/chat/completions");
+        assert_eq!(headers["authorization"], "Bearer kuae-fixture-key");
+        assert_eq!(body["model"], "GLM-4.7");
+    }
+
+    model.api.url = "https://example.invalid/v1".into();
+    let response = transport
+        .execute_bound(
+            &binding,
+            &model,
+            &credential,
+            "/v1/chat/completions",
+            br#"{"model":"selected","messages":[],"stream":true}"#,
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(response.unwrap_err(), StatusCode::FORBIDDEN);
+    assert!(requests.try_recv().is_err());
+    server.abort();
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
 async fn model_connection_alibaba_coding_converts_messages_and_keeps_quota_on_the_selected_host() {
     use crate::provider_transport::with_loopback_alibaba_coding;
 

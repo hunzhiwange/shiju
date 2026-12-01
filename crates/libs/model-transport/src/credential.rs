@@ -4,6 +4,8 @@ use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
 
 use crate::quota_gate::Account;
 
+pub const KUAE_CODING_BASE: &str = "https://coding-plan-endpoint.kuaecloud.net/v1";
+
 pub const TENCENT_TOKEN_CHINA_BASE: &str = "https://tokenhub.tencentmaas.com/plan/v3";
 pub const TENCENT_TOKEN_INTL_BASE: &str = "https://tokenhub-intl.tencentcloudmaas.com/plan/v3";
 
@@ -27,6 +29,7 @@ pub struct BoundCredential(BoundAuth);
 enum BoundAuth {
     ApiKey(String),
     TencentToken { key: String, base: &'static str },
+    KuaeCoding(String),
     ScnetToken(String),
     TencentCoding(String),
     AlibabaToken { key: String, base: &'static str },
@@ -50,6 +53,11 @@ impl BoundCredential {
     pub fn api_key(key: String) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         Ok(Self(BoundAuth::ApiKey(key)))
+    }
+
+    pub fn kuae_coding(key: String) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        Ok(Self(BoundAuth::KuaeCoding(key)))
     }
 
     /// Bind an Alibaba Token Plan key to the selected region's Chat operation.
@@ -215,6 +223,16 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::KuaeCoding(key) => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || endpoint.authentication != (ProtocolAuthentication::Bearer {})
+                    || endpoint.deployment != KUAE_CODING_BASE
+                    || url.as_str().strip_prefix(KUAE_CODING_BASE) != Some("/chat/completions")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::ScnetToken(key) => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || endpoint.authentication != (ProtocolAuthentication::Bearer {})

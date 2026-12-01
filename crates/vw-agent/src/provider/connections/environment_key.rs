@@ -47,6 +47,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             if variables.is_empty() {
                 return None;
             }
+            if id == super::kuae_coding::PROVIDER {
+                let endpoint = super::kuae_coding::target(&raw)?;
+                return Some((id, Deployment { variables, endpoint }));
+            }
             if super::alibaba_token::base(&id).is_some() {
                 let endpoint = super::alibaba_token::target(&id, &raw)?;
                 return Some((id, Deployment { variables, endpoint }));

@@ -18,6 +18,21 @@ pub fn apply_openrouter_attribution(headers: &mut reqwest::header::HeaderMap) {
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
+    static KUAE_CODING_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_kuae_coding<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    KUAE_CODING_FIXTURE_ORIGIN.scope(origin, test).await
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
     static CODEX_FIXTURE_ORIGIN: reqwest::Url;
 }
 
@@ -656,6 +671,14 @@ impl ProviderTransport {
             && url.as_str().strip_prefix(base) == Some("/chat/completions")
         {
             url = reqwest::Url::parse(&format!("http://{address}{}", url.path())).unwrap();
+        }
+        #[cfg(feature = "test-support")]
+        if url.as_str().strip_prefix(crate::credential::KUAE_CODING_BASE)
+            == Some("/chat/completions")
+            && let Ok(mut origin) = KUAE_CODING_FIXTURE_ORIGIN.try_with(Clone::clone)
+        {
+            origin.set_path(url.path());
+            url = origin;
         }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential,

@@ -23,6 +23,9 @@ pub(super) mod manual_key;
 pub(super) mod openrouter_key;
 pub(super) mod minimax_token;
 pub(super) mod opencode_go;
+pub(super) mod kuae_coding;
+#[cfg(test)]
+mod kuae_coding_tests;
 pub(super) mod environment_key;
 pub(super) mod scnet_token;
 

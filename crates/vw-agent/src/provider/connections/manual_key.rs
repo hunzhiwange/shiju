@@ -108,6 +108,11 @@ pub(in crate::provider) fn target(
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
     let provider = catalog.providers.get(provider_id);
+    if provider_id == super::kuae_coding::PROVIDER {
+        return provider
+            .and_then(super::kuae_coding::target)
+            .ok_or_else(|| ApiError::bad_request("invalid KUAE Cloud Coding Plan deployment"));
+    }
     if super::tencent_token::base(provider_id).is_some() {
         return provider
             .and_then(|provider| super::tencent_token::target(provider_id, provider))

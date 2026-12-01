@@ -644,6 +644,7 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         layout: project.active_layout,
         pane: project.panes.focused,
         direction: None,
+        replace_session: None,
         epoch: 1,
         use_acp: false,
         source: Source::SessionModel,
@@ -923,6 +924,75 @@ fn workbench_surfaces_restore_docked_sessions_and_split_ratios_from_disk() {
         assert_eq!(grid.get(*bottom).unwrap().tabs, [project.tabs["bottom"].view_id, project.tabs["new"].view_id]);
         assert_eq!(grid.get(*right).unwrap().tabs, [project.tabs["right"].view_id]);
     }
+}
+
+#[test]
+fn workbench_keeps_absent_sessions_in_their_saved_panes() {
+    use iced::widget::pane_grid::{Edge, Node, Target};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("app-terminal.json");
+    let shell = |id| CliWorkbenchSession {
+        target: CliWorkbenchTarget::Shell,
+        capabilities: CliWorkbenchCapabilities { available: true, terminal: true, delivery: CliWorkbenchDeliveryCapability::Unavailable },
+        ..session("a", id, Process::Running)
+    };
+    let mut state = Workbench::app_terminal();
+    state.workspace = workspace::Store::load(path.clone());
+    let mut original = Project::new("A".into(), "/projects/a".into());
+    state.workspace.merge_sessions("a", &mut original, vec![shell("left"), shell("right")]);
+    let pane = original.panes.focused;
+    assert!(original.panes.dock_tab(pane, original.tabs["right"].view_id, Target::Edge(Edge::Right)));
+    let Node::Split { id, .. } = original.panes.grid.layout() else { panic!("expected split") };
+    original.panes.grid.resize(*id, 0.42);
+    original.select("right");
+    original.layout_names.insert(1, "Build".into());
+    state.projects.insert("a".into(), original);
+    state.checkpoint_layout();
+
+    let restore = || Project::new("A".into(), "/projects/a".into());
+    let mut state = Workbench::app_terminal();
+    state.workspace = workspace::Store::load(path.clone());
+    let mut restored = restore();
+    state.workspace.merge_sessions("a", &mut restored, vec![]);
+    assert_eq!(restored.panes.grid.len(), 2);
+    assert_eq!(restored.active_tab().unwrap().session.id, "right");
+    assert_eq!(restored.layout_names[&1], "Build");
+    assert!(restored.tabs.values().all(|tab| tab.session.state == Process::Disconnected));
+    assert!(restored.tabs["right"].session.capabilities.terminal);
+    state.projects.insert("a".into(), restored);
+    state.checkpoint_layout();
+
+    let mut restored = restore();
+    workspace::Store::load(path).merge_sessions("a", &mut restored, vec![shell("left")]);
+    assert_eq!(restored.panes.grid.len(), 2);
+    assert_eq!(restored.tabs["left"].session.state, Process::Running);
+    let old_position = restored.tabs["right"].view_id;
+    assert!(restored.replace_missing_tab("right", shell("replacement")));
+    assert_eq!(restored.active_tab().unwrap().view_id, old_position);
+    assert_eq!(restored.active_tab().unwrap().session.id, "replacement");
+    let Node::Split { ratio, .. } = restored.panes.grid.layout() else { panic!("expected split") };
+    assert_eq!(*ratio, 0.42);
+}
+
+#[test]
+fn workbench_sidebar_restores_both_dividers() {
+    use iced::widget::pane_grid::{Node, ResizeEvent};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("workbench.json");
+    let mut state = Workbench::default();
+    state.workspace = workspace::Store::load(path.clone());
+    let Node::Split { id, .. } = state.sidebar_layout.workspace.layout() else { panic!("expected sidebar divider") };
+    state.sidebar_layout.resize_width(ResizeEvent { split: *id, ratio: 0.37 });
+    let Node::Split { id, .. } = state.sidebar_layout.sections.layout() else { panic!("expected sections divider") };
+    state.sidebar_layout.sections.resize(*id, 0.64);
+    state.checkpoint_layout();
+
+    let mut sidebar = SidebarLayout::default();
+    workspace::Store::load(path).restore_sidebar(&mut sidebar);
+    assert!(matches!(sidebar.workspace.layout(), Node::Split { ratio, .. } if *ratio == 0.37));
+    assert!(matches!(sidebar.sections.layout(), Node::Split { ratio, .. } if *ratio == 0.64));
 }
 
 #[test]

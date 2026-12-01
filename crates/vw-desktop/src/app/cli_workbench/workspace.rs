@@ -3,11 +3,15 @@ use std::path::PathBuf;
 
 use desktop_terminal::workspace::{SavedLayout, read_json, write_json};
 use gateway_endpoint::GatewayEndpoint;
+use iced::widget::pane_grid::{Node, ResizeEvent};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use vw_api_types::cli_workbench::CliWorkbenchSession;
+use vw_api_types::cli_workbench::{
+    CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability, CliWorkbenchProcessState,
+    CliWorkbenchSession, CliWorkbenchTarget,
+};
 
-use super::{Project, Surface, Workbench};
+use super::{Project, SidebarLayout, Surface, Tab, Workbench};
 
 #[derive(Default)]
 pub(super) struct Store {
@@ -19,6 +23,14 @@ pub(super) struct Store {
 struct Workspace {
     selected: Option<String>,
     projects: BTreeMap<String, ProjectLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sidebar: Option<SidebarPreferences>,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct SidebarPreferences {
+    width: f32,
+    sections: f32,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -28,6 +40,31 @@ struct ProjectLayout {
     names: BTreeMap<u64, String>,
     hidden: BTreeSet<String>,
     tab_names: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    tabs: BTreeMap<String, SavedTab>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    selected_ssh_layouts: BTreeSet<u64>,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct SavedTab {
+    target: CliWorkbenchTarget,
+    directory: String,
+}
+
+pub(in crate::app) fn storage_dir(endpoint: &GatewayEndpoint) -> Option<PathBuf> {
+    let dirs = crate::app::project_dirs()?;
+    let tenant = endpoint.tenant_scope();
+    // The key scopes view preferences without including authentication material.
+    let scope = serde_json::json!([
+        endpoint.normalized_host(),
+        endpoint.port,
+        tenant.platform_id(),
+        tenant.company_id(),
+        endpoint.user_id(),
+    ]);
+    let scope = hex::encode(Sha256::digest(scope.to_string().as_bytes()));
+    Some(dirs.data_local_dir().join("workbench-layouts").join(scope))
 }
 
 impl Store {
@@ -35,24 +72,13 @@ impl Store {
         if cfg!(test) {
             return Self::default();
         }
-        let Some(dirs) = crate::app::project_dirs() else { return Self::default() };
-        let tenant = endpoint.tenant_scope();
-        // The key scopes view preferences without including authentication material.
-        let scope = serde_json::json!([
-            endpoint.normalized_host(),
-            endpoint.port,
-            tenant.platform_id(),
-            tenant.company_id(),
-            endpoint.user_id(),
-        ]);
-        let scope = hex::encode(Sha256::digest(scope.to_string().as_bytes()));
+        let Some(storage) = storage_dir(endpoint) else { return Self::default() };
         let file = match surface {
             Surface::Workbench => "workbench.json",
             Surface::AppTerminal => "app-terminal.json",
             Surface::Terminal => "terminal-ssh.json",
         };
-        let path = dirs.data_local_dir().join("workbench-layouts").join(scope).join(file);
-        Self::load(path)
+        Self::load(storage.join(file))
     }
 
     pub(super) fn load(path: PathBuf) -> Self {
@@ -70,6 +96,17 @@ impl Store {
         self.saved.selected.as_deref()
     }
 
+    pub(super) fn restore_sidebar(&self, sidebar: &mut SidebarLayout) {
+        if let Some(saved) = self.saved.sidebar {
+            if let Node::Split { id, .. } = sidebar.workspace.layout() {
+                sidebar.resize_width(ResizeEvent { split: *id, ratio: saved.width });
+            }
+            if let Node::Split { id, .. } = sidebar.sections.layout() {
+                sidebar.sections.resize(*id, saved.sections.clamp(0.23, 0.77));
+            }
+        }
+    }
+
     pub(super) fn merge_sessions(
         &self,
         id: &str,
@@ -79,7 +116,7 @@ impl Store {
         project.merge_sessions(sessions);
         if !project.layout_loaded {
             if let Some(layout) = self.saved.projects.get(id) {
-                layout.restore(project);
+                layout.restore(id, project);
             }
             project.layout_loaded = true;
         }
@@ -90,6 +127,12 @@ impl Workbench {
     pub(in crate::app) fn checkpoint_layout(&mut self) {
         let Some(path) = &self.workspace.path else { return };
         let mut next = self.workspace.saved.clone();
+        if self.surface != Surface::Terminal
+            && let Node::Split { ratio: width, .. } = self.sidebar_layout.workspace.layout()
+            && let Node::Split { ratio: sections, .. } = self.sidebar_layout.sections.layout()
+        {
+            next.sidebar = Some(SidebarPreferences { width: *width, sections: *sections });
+        }
         if let Some(selected) = &self.selected {
             next.selected = Some(selected.clone());
         }
@@ -131,12 +174,48 @@ impl ProjectLayout {
                 .iter()
                 .filter_map(|(id, tab)| Some((id.clone(), tab.name.clone()?)))
                 .collect(),
+            tabs: project.tabs.iter().filter(|(_, tab)| !tab.hidden && tab.session.capabilities.available)
+                .map(|(id, tab)| (id.clone(), SavedTab {
+                    target: tab.session.target.clone(),
+                    directory: tab.session.directory.clone(),
+                }))
+                .collect(),
+            selected_ssh_layouts: project.selected_ssh_layouts.iter().copied().collect(),
         }
     }
 
-    fn restore(&self, project: &mut Project) {
+    fn restore(&self, project_id: &str, project: &mut Project) {
         if !self.groups.contains_key(&self.active) || self.groups.keys().any(|&id| id == u64::MAX) {
             return;
+        }
+        // A saved pane stays in place while its gateway session is unavailable.
+        let mut placed = HashSet::new();
+        for layout in self.groups.values() {
+            layout.collect_tabs(&mut placed);
+        }
+        for id in placed {
+            if self.hidden.contains(&id) || project.tabs.contains_key(&id) {
+                continue;
+            }
+            let saved = self.tabs.get(&id);
+            let target = saved.map_or(CliWorkbenchTarget::Shell, |tab| tab.target.clone());
+            let mut tab = Tab::new(CliWorkbenchSession {
+                id: id.clone(),
+                project_id: project_id.into(),
+                directory: saved.map_or_else(|| project.directory.clone(), |tab| tab.directory.clone()),
+                capabilities: CliWorkbenchCapabilities {
+                    available: saved.is_some(),
+                    terminal: !matches!(target, CliWorkbenchTarget::Acp { .. }),
+                    delivery: CliWorkbenchDeliveryCapability::Unavailable,
+                },
+                target,
+                state: CliWorkbenchProcessState::Disconnected,
+                agent_activity: None,
+                ssh_surface: None,
+                recent_request_ids: Vec::new(),
+            });
+            tab.missing = true;
+            project.tabs.insert(id, tab);
         }
         for (id, tab) in &mut project.tabs {
             tab.hidden = self.hidden.contains(id);
@@ -153,6 +232,8 @@ impl ProjectLayout {
             .map(|(&id, group)| (id, group.restore(resolve, &mut remaining)))
             .collect();
         project.active_layout = self.active;
+        project.selected_ssh_layouts = self.selected_ssh_layouts.iter()
+            .copied().filter(|id| self.groups.contains_key(id)).collect();
         project.next_layout = self.groups.keys().next_back().expect("active group exists") + 1;
         project.layout_names = self
             .names

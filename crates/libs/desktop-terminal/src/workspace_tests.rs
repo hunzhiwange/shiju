@@ -104,6 +104,7 @@ fn project_workspace_restores_active_and_parked_groups() {
     let second_group_tab = original.active_id.unwrap();
     original.rename_group(1, "  Backend  ");
     original.rename_group(2, "Worker");
+    original.set_fullscreen(true);
     original.save_workspace(&snapshot).unwrap();
     drop(original);
 
@@ -113,6 +114,7 @@ fn project_workspace_restores_active_and_parked_groups() {
     assert_eq!(restored.active_id, Some(second_group_tab));
     assert_eq!(restored.group_name(1), Some("Backend"));
     assert_eq!(restored.group_name(2), Some("Worker"));
+    assert!(restored.is_fullscreen);
     assert_eq!(restored.panes.grid.len(), 1);
     assert!(restored.select_group(1));
     assert_eq!(restored.panes.grid.len(), 2);

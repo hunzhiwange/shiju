@@ -774,6 +774,7 @@ fn workspace<'a>(
                     project.disconnected || (tab.session.capabilities.terminal && !state.pty_available(&tab.session.target)),
                     project.content_menu,
                     layout,
+                    super::update::can_reopen(state, project, tab),
                 )
             } else {
                 container(text(ui.label("暂无会话")).size(15)).center(Length::Fill).into()
@@ -951,7 +952,16 @@ fn session_content<'a>(
     disconnected: bool,
     content_menu: Option<(u64, iced::Point)>,
     layout: u64,
+    can_reopen: bool,
 ) -> Element<'a, Message> {
+    let reopen = || {
+        let label = match tab.session.target {
+            CliWorkbenchTarget::Acp { .. } => "新建会话",
+            CliWorkbenchTarget::Ssh { .. } => "重新连接",
+            _ => "新建终端",
+        };
+        control(ui.label(label), Some(ui.msg(Action::Reopen(key.clone()))), false)
+    };
     if tab.session.capabilities.terminal {
         let terminal = if let Some(view) = &tab.terminal.view {
             use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
@@ -982,6 +992,9 @@ fn session_content<'a>(
         if tab.terminal.truncated {
             content = content
                 .push(text(ui.label("终端回放已截断")).size(12).style(settings_muted_text_style));
+        }
+        if can_reopen {
+            content = content.push(reopen());
         }
         if !tab.drafts.is_empty() {
             content = content.push(control(
@@ -1020,6 +1033,9 @@ fn session_content<'a>(
     .spacing(8);
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
+    }
+    if can_reopen {
+        content = content.push(reopen());
     }
     if let Some(approval) = &tab.approval {
         let title = approval
@@ -1332,6 +1348,9 @@ fn draft_dialog<'a>(
 pub(super) fn tab_label(state: &Workbench, tab: &Tab) -> String {
     if let Some(name) = &tab.name {
         return name.clone();
+    }
+    if tab.missing && !tab.session.capabilities.available {
+        return format!("#{}", id_suffix(&tab.session.id));
     }
     let name = match &tab.session.target {
         CliWorkbenchTarget::Acp { agent } => agent,

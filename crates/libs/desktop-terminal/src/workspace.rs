@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 #[derive(PartialEq, Serialize, Deserialize)]
 pub(crate) struct Workspace {
     visible: bool,
+    #[serde(default)]
+    fullscreen: bool,
     height: f32,
     #[serde(flatten)]
     active: SavedLayout<u64>,
@@ -97,10 +99,10 @@ impl<T> Layout<T> {
     }
 }
 
-impl Layout<u64> {
-    fn collect_tabs(&self, ids: &mut HashSet<u64>) {
+impl<T: Clone + Eq + std::hash::Hash> Layout<T> {
+    fn collect_tabs(&self, ids: &mut HashSet<T>) {
         match self {
-            Self::Pane { tabs, .. } => ids.extend(tabs.iter().copied()),
+            Self::Pane { tabs, .. } => ids.extend(tabs.iter().cloned()),
             Self::Split { first, second, .. } => {
                 first.collect_tabs(ids);
                 second.collect_tabs(ids);
@@ -110,6 +112,13 @@ impl Layout<u64> {
 }
 
 impl<T> SavedLayout<T> {
+    pub fn collect_tabs(&self, ids: &mut HashSet<T>)
+    where
+        T: Clone + Eq + std::hash::Hash,
+    {
+        self.layout.collect_tabs(ids);
+    }
+
     pub fn capture(panes: &TerminalPanes, key: impl Fn(u64) -> T) -> Self {
         let grid = &panes.grid;
         Self {
@@ -159,6 +168,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         }
         let workspace = Workspace {
             visible: self.is_visible,
+            fullscreen: self.is_fullscreen,
             height: self.height,
             active: SavedLayout::capture(&self.panes, |id| id),
             tabs: self
@@ -191,10 +201,10 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             return Ok(false);
         };
         let mut placed = HashSet::new();
-        workspace.active.layout.collect_tabs(&mut placed);
+        workspace.active.collect_tabs(&mut placed);
         for (id, group) in &workspace.parked_groups {
             if *id != workspace.active_group {
-                group.layout.collect_tabs(&mut placed);
+                group.collect_tabs(&mut placed);
             }
         }
 
@@ -244,6 +254,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             .map(|(&id, name)| (id, name.clone()))
             .collect();
         self.set_visible(workspace.visible);
+        self.set_fullscreen(workspace.visible && workspace.fullscreen);
         if workspace.height.is_finite() && workspace.height > 0.0 {
             self.height = workspace.height;
         }

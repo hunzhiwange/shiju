@@ -15,7 +15,7 @@ mod ssh;
 mod terminal;
 mod update;
 mod view;
-mod workspace;
+pub(in crate::app) mod workspace;
 
 pub(crate) use update::{Action, Event};
 pub(crate) use view::{terminal_overlay, terminal_ssh_tabs, terminal_ssh_view, view};
@@ -165,6 +165,14 @@ impl SidebarLayout {
     const MIN_WIDTH_RATIO: f32 = 0.10;
     const MAX_WIDTH_RATIO: f32 = 0.65;
 
+    fn for_surface(surface: Surface) -> Self {
+        if surface == Surface::AppTerminal {
+            Self::new(Self::DEFAULT_WIDTH_RATIO / 2.0, 0.07)
+        } else {
+            Self::default()
+        }
+    }
+
     fn collapsed(&self) -> bool {
         self.workspace.maximized() == Some(self.terminal_pane)
     }
@@ -235,6 +243,7 @@ struct Tab {
     session: CliWorkbenchSession,
     name: Option<String>,
     hidden: bool,
+    missing: bool,
     stopping: bool,
     approval: Option<PendingPermissionRequestDto>,
     approving: Option<String>,
@@ -270,6 +279,7 @@ struct AgentLaunch {
     layout: u64,
     pane: pane_grid::Pane,
     direction: Option<pane_grid::Direction>,
+    replace_session: Option<SessionKey>,
     epoch: u64,
     use_acp: bool,
     source: vw_api_acp_model::acp_model_source::AcpModelSource,
@@ -286,6 +296,7 @@ impl Tab {
             session,
             name: None,
             hidden: false,
+            missing: false,
             stopping: false,
             approval: None,
             approving: None,
@@ -439,9 +450,13 @@ impl Project {
         let view_ids: HashSet<_> = closed.grid.iter()
             .flat_map(|(_, pane)| pane.tabs.iter().copied())
             .collect();
-        for tab in self.tabs.values_mut().filter(|tab| view_ids.contains(&tab.view_id)) {
-            tab.hidden = true;
-        }
+        self.tabs.retain(|_, tab| {
+            if view_ids.contains(&tab.view_id) {
+                tab.hidden = true;
+                return !tab.missing;
+            }
+            true
+        });
         true
     }
 
@@ -472,6 +487,7 @@ impl Project {
     fn hide(&mut self, id: &str) {
         let Some(tab) = self.tabs.get_mut(id) else { return };
         tab.hidden = true;
+        let missing = tab.missing;
         if self.tab_menu.is_some_and(|(view_id, ..)| view_id == tab.view_id) {
             self.tab_menu = None;
         }
@@ -482,6 +498,27 @@ impl Project {
         if let Some(layout) = self.layout_with_tab(view_id).and_then(|id| self.layout_mut(id)) {
             layout.remove(view_id);
         }
+        if missing {
+            self.tabs.remove(id);
+        }
+    }
+
+    fn replace_missing_tab(&mut self, id: &str, session: CliWorkbenchSession) -> bool {
+        let Some(old) = self.tabs.get(id).filter(|tab| tab.missing && !tab.hidden) else {
+            return false;
+        };
+        let mut tab = Tab::new(session);
+        tab.view_id = old.view_id;
+        tab.name.clone_from(&old.name);
+        tab.terminal.fresh = tab.session.capabilities.terminal;
+        // Polling may have already added the new session. Remove that extra placement.
+        let session_id = tab.session.id.clone();
+        if session_id != id {
+            self.hide(&session_id);
+        }
+        self.tabs.remove(id);
+        self.tabs.insert(session_id, tab);
+        true
     }
 
     fn place_started(
@@ -531,12 +568,14 @@ impl Project {
             if !confirmed.contains(id) {
                 tab.session.state = Process::Disconnected;
                 tab.approval = None;
+                tab.missing = true;
             }
         }
         for session in sessions {
             let id = session.id.clone();
             if let Some(tab) = self.tabs.get_mut(&id) {
                 tab.session = session;
+                tab.missing = false;
                 tab.discover_turns();
                 if tab.session.state != Process::WaitingForApproval {
                     tab.approval = None;
@@ -663,7 +702,7 @@ impl Workbench {
     pub(crate) fn app_terminal() -> Self {
         Self {
             surface: Surface::AppTerminal,
-            sidebar_layout: SidebarLayout::new(SidebarLayout::DEFAULT_WIDTH_RATIO / 2.0, 0.07),
+            sidebar_layout: SidebarLayout::for_surface(Surface::AppTerminal),
             ..Self::default()
         }
     }
@@ -682,7 +721,7 @@ impl Workbench {
             .is_some_and(|project| {
                 project.panes.grid.iter().any(|(_, pane)| {
                     pane.active_id.and_then(|id| project.tab_for_view(id)).is_some_and(|tab| {
-                        tab.session.capabilities.terminal
+                        !tab.missing && tab.session.capabilities.terminal
                             && self.pty_available(&tab.session.target)
                             && project.panes.is_visible_tab(tab.view_id)
                     })

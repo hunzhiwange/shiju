@@ -131,6 +131,8 @@ pub(crate) enum Action {
     LaunchModel(String),
     LaunchModelsLoaded(u64, Result<Vec<String>, ()>),
     Started(String, u64, CliWorkbenchTarget, pane_grid::Pane, Option<pane_grid::Direction>, Result<CliWorkbenchSession, CliWorkbenchError>),
+    Reopen(SessionKey),
+    Reopened(SessionKey, CliWorkbenchTarget, Result<CliWorkbenchSession, CliWorkbenchError>),
     Hide(SessionKey),
     Stop(SessionKey),
     Stopped(SessionKey, Result<CliWorkbenchSession, CliWorkbenchError>),
@@ -282,7 +284,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 .find(|(_, project)| project.directory == directory)
                 .map(|(id, _)| id.clone());
         }
-        state.preferred_directory = if directory.is_none() && state.selected.is_none() {
+        state.preferred_directory = if directory.is_none() && state.selected.is_none() && state.workspace.selected().is_none() {
             app.navigation_tabs.project_path.clone()
         } else {
             directory
@@ -352,7 +354,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 return reload_projects(state, id);
             }
             if !terminal_visible
-                && matches!(&action, Action::TerminalEvent(..) | Action::Start(..))
+                && matches!(&action, Action::TerminalEvent(..) | Action::Start(..) | Action::Reopen(_))
             {
                 return Task::none();
             }
@@ -420,6 +422,10 @@ fn bind_scope(state: &mut Workbench) -> bool {
     }
     state.checkpoint_layout();
     state.workspace = super::workspace::Store::open(&scope.0, state.surface);
+    let collapsed = state.sidebar_layout.collapsed();
+    state.sidebar_layout = super::SidebarLayout::for_surface(state.surface);
+    state.sidebar_layout.set_collapsed(collapsed);
+    state.workspace.restore_sidebar(&mut state.sidebar_layout);
     state.client = GatewayClient::new(scope.0.clone()).ok();
     state.scope = Some(scope);
     state.terminal_available = false;
@@ -647,6 +653,9 @@ fn refresh_details(state: &mut Workbench, id: window::Id) -> Task<Message> {
         let mut drafts = false;
         let mut requests = Vec::new();
         for (session_id, tab) in &project.tabs {
+            if tab.missing {
+                continue;
+            }
             if tab.session.state == Process::WaitingForApproval {
                 waiting.entry(tab.session.directory.clone()).or_insert_with(HashSet::new)
                     .insert(session_id.clone());
@@ -947,6 +956,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 project.tab_menu = None;
                 project.content_menu = None;
             }
+            state.checkpoint_layout();
         }
         Action::AgentsLoaded(epoch, result) if epoch == state.agents_epoch => {
             state.agents_loading = false;
@@ -1045,6 +1055,36 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 Err(error) => state.error = Some(error_label(error.code)),
             }
             return Task::batch([tick, start_default_shell(state, id, visible)]);
+        }
+        Action::Reopen(key) => return reopen(state, id, key),
+        Action::Reopened(key, target, result) => {
+            state.starting = false;
+            state.epoch += 1;
+            match result {
+                Ok(session) if session.project_id == key.project && session.target == target
+                    && state.surface.includes_session(&session) =>
+                {
+                    if let Some(project) = state.projects.get_mut(&key.project)
+                        && !project.replace_missing_tab(&key.session, session.clone())
+                    {
+                        let id = session.id.clone();
+                        project.tabs.entry(id.clone()).or_insert_with(|| super::Tab::new(session));
+                        project.hide(&id);
+                    }
+                }
+                Ok(_) => {
+                    if let Some(tab) = state.tab_mut(&key) {
+                        tab.action_error = Some("网关返回无效的工作台会话");
+                    }
+                }
+                Err(error) => {
+                    if let Some(tab) = state.tab_mut(&key) {
+                        tab.action_error = Some(error_label(error.code));
+                    }
+                }
+            }
+            state.checkpoint_layout();
+            return start_default_shell(state, id, visible);
         }
         Action::Hide(key) => {
             let mut emptied_layout = false;
@@ -1502,7 +1542,8 @@ fn open_agent_launch(
     let load_models = profile.is_some_and(|profile| profile.supports(AcpModelSource::SessionModel))
         || (acp_agent.is_none() && state.agents_loading);
     state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
-        acp_agent, project, layout, pane, direction, epoch, use_acp, source, models: None, model: None,
+        acp_agent, project, layout, pane, direction, replace_session: None,
+        epoch, use_acp, source, models: None, model: None,
     }));
     if !load_models {
         return Task::none();
@@ -1642,13 +1683,81 @@ fn stop(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message>
     )
 }
 
+pub(super) fn can_reopen(state: &Workbench, project: &Project, tab: &super::Tab) -> bool {
+    tab.missing && !tab.hidden && !project.disconnected && !state.discovering && !state.starting
+        && launch_target_available(state, &tab.session.target)
+}
+
+fn reopen(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
+    let Some((_, project)) = state.selected_project().filter(|(selected, _)| *selected == key.project) else {
+        return Task::none();
+    };
+    let Some(tab) = project.tabs.get(&key.session).filter(|tab| can_reopen(state, project, tab)) else {
+        return Task::none();
+    };
+    let Some(pane) = project.panes.grid.iter().find_map(|(pane, item)| {
+        (item.active_id == Some(tab.view_id)).then_some(*pane)
+    }) else {
+        return Task::none();
+    };
+    let target = tab.session.target.clone();
+    if let CliWorkbenchTarget::Acp { agent } = target {
+        let task = open_agent_launch(
+            state, id, key.project.clone(), project.active_layout, pane, None, Some(agent),
+        );
+        if let Some(Dialog::LaunchAgent(dialog)) = &mut state.dialog {
+            dialog.replace_session = Some(key);
+        }
+        return task;
+    }
+    reopen_saved_session(state, id, key, target, None)
+}
+
+fn reopen_saved_session(
+    state: &mut Workbench,
+    id: window::Id,
+    key: SessionKey,
+    target: CliWorkbenchTarget,
+    acp: Option<CliWorkbenchAcpOptions>,
+) -> Task<Message> {
+    let Some(client) = client(state) else { return Task::none() };
+    let Some((_, project)) = state.selected_project().filter(|(selected, _)| *selected == key.project) else {
+        return Task::none();
+    };
+    let Some(tab) = project.tabs.get(&key.session).filter(|tab| can_reopen(state, project, tab)) else {
+        return Task::none();
+    };
+    let request = StartCliWorkbenchSession {
+        directory: Some(tab.session.directory.clone()),
+        ssh_surface: matches!(target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface()),
+        target,
+        acp,
+    };
+    state.starting = true;
+    let generation = state.scope_generation;
+    if let Some(tab) = state.tab_mut(&key) {
+        tab.action_error = None;
+    }
+    Task::perform(
+        async move {
+            let result = client.cli_workbench_start(&key.project, &request).await;
+            (key, request.target, result)
+        },
+        move |(key, target, result)| response(id, generation, Action::Reopened(key, target, result)),
+    )
+}
+
 fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
     match state.dialog.as_ref() {
         Some(Dialog::LaunchAgent(dialog)) => {
             let Some((target, acp)) = agent_launch_options(state, dialog) else { return Task::none() };
             let pane = dialog.pane;
             let direction = dialog.direction;
+            let replace = dialog.replace_session.clone();
             state.dialog = None;
+            if let Some(key) = replace {
+                return reopen_saved_session(state, id, key, target, acp);
+            }
             return start(state, id, target, pane, direction, acp);
         }
         Some(Dialog::Rename(_, draft)) if !draft.trim().is_empty() => {

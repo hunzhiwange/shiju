@@ -303,7 +303,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     let inventory = crate::app::message::project_worktrees::catalog_changed(app);
                     if first_load && app.startup_state == crate::app::state::NativeStartupState::Ready
                     {
-                        return Task::batch([inventory, crate::app::message::terminal::workspace::reopen_project(app)]);
+                        return Task::batch([inventory, crate::app::message::terminal::workspace::reopen(app)]);
                     }
                     return inventory;
                 }

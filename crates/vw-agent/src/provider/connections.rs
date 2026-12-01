@@ -1,5 +1,8 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
+pub(super) mod digitalocean_oauth;
+#[cfg(test)]
+mod digitalocean_oauth_tests;
 pub(super) mod azure_entra;
 #[cfg(test)]
 mod azure_entra_tests;
@@ -249,6 +252,7 @@ const METHODS: &[Method] = &[
     gitlab_pat::METHOD,
     bedrock_profile::METHOD,
     poe_oauth::METHOD,
+    digitalocean_oauth::METHOD,
     chatgpt::METHOD,
     kimi_code::METHOD,
     opencode_console_key::METHOD,
@@ -429,14 +433,16 @@ pub(crate) async fn dispatch(
             flow(registry, &method_id, flow_id, FlowOperation::Cancel).await
         }
         ConnectionAction::Disconnect(id) => {
-            let (registry, id, chatgpt) = on_storage_thread(move || {
+            let (registry, id, method) = on_storage_thread(move || {
                 let (summary, _) = registry.resolve_connection(&registry.owner(), &id)?;
-                Ok((registry, id, summary.method_id == chatgpt::METHOD_ID))
+                Ok((registry, id, summary.method_id))
             }).await?;
-            if chatgpt {
-                chatgpt::disconnect(registry, id).await
-            } else {
-                on_storage_thread(move || registry.apply(ConnectionAction::Disconnect(id))).await
+            match method.as_str() {
+                chatgpt::METHOD_ID => chatgpt::disconnect(registry, id).await,
+                digitalocean_oauth::METHOD_ID => digitalocean_oauth::disconnect(registry, id).await,
+                _ => {
+                    on_storage_thread(move || registry.apply(ConnectionAction::Disconnect(id))).await
+                }
             }
         }
         ConnectionAction::Select(id) => {

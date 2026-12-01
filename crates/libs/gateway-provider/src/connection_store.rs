@@ -36,6 +36,7 @@ pub enum ConnectionCredential {
         target: Option<ApiKeyTarget>,
     },
     PoeOAuth { encrypted: String, expires_at_ms: Option<u64> },
+    DigitalOceanOAuth { encrypted: String },
     Managed { principal: String, account_id: String },
     GitLabOAuth { instance: String, subject: u64, encrypted: String },
     GitLabPat { instance: String, subject: u64, encrypted: String },
@@ -339,6 +340,45 @@ impl ConnectionStore {
             ConnectionCredential::Managed { principal, account_id },
             select,
         )
+    }
+
+    pub fn save_digitalocean_oauth(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        grant: &str,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        let encrypted = self.secrets.encrypt(grant).map_err(|_| unavailable())?;
+        self.save(
+            owner,
+            "digitalocean",
+            "digitalocean-browser",
+            ConnectionCredential::DigitalOceanOAuth { encrypted },
+            select,
+        )
+    }
+
+    /// Persist the rotated grant without changing the selected account's revision.
+    pub fn rotate_digitalocean_oauth(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        id: &str,
+        previous: &str,
+        grant: &str,
+    ) -> Result<(), ApiError> {
+        let replacement = self.secrets.encrypt(grant).map_err(|_| unavailable())?;
+        self.update(owner, |records| {
+            let record = records.connections.iter_mut().find(|record| record.id == id);
+            match record.map(|record| &mut record.credential) {
+                Some(ConnectionCredential::DigitalOceanOAuth { encrypted })
+                    if encrypted == previous =>
+                {
+                    *encrypted = replacement;
+                    Ok(())
+                }
+                _ => Err(ApiError::conflict("DigitalOcean model connection changed")),
+            }
+        })
     }
 
     pub fn save_gitlab_pat(

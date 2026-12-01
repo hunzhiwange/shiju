@@ -44,6 +44,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    DigitalOceanOAuth { key: String, base: String, operation: reqwest::Url },
     BedrockKey { key: String, base: String },
     AzureKey { target: azure_key::AzureKeyTarget, key: String },
     TencentToken { key: String, base: &'static str },
@@ -79,6 +80,13 @@ enum BoundAuth {
 }
 
 impl BoundCredential {
+    /// Bind the grant to the inference operation selected by the DigitalOcean adapter.
+    pub fn digitalocean_oauth(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        let operation = model_protocol::endpoint_urls::chat_url(api)?;
+        Ok(Self(BoundAuth::DigitalOceanOAuth { key, base: api.url.clone(), operation }))
+    }
+
     pub fn api_key(key: String) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         Ok(Self(BoundAuth::ApiKey(key)))
@@ -341,6 +349,16 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::DigitalOceanOAuth { key, base, operation } => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || endpoint.authentication != (ProtocolAuthentication::Bearer {})
+                    || endpoint.deployment != *base
+                    || url != operation
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::AzureKey { target, key } => {
                 let model_protocols::ProtocolModelScope::Models { ids } = &endpoint.models else {
                     return Err(StatusCode::FORBIDDEN);

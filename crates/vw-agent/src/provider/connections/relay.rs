@@ -64,6 +64,14 @@ pub(crate) async fn credential(
             return super::vertex_adc::Account::selected(&registry.owner(), &selected)
                 .map(RelayCredential::VertexAdc);
         }
+        if selected.summary.method_id == super::digitalocean_oauth::METHOD_ID {
+            return super::digitalocean_oauth::Account::selected(
+                registry.owner().tenant,
+                &directory,
+                &selected,
+            )
+            .map(RelayCredential::DigitalOcean);
+        }
         if selected.summary.method_id == super::azure_entra::METHOD_ID {
             return super::azure_entra::AzureCli::selected(&registry.owner(), &selected)
                 .map(RelayCredential::AzureCli);
@@ -255,6 +263,9 @@ pub(crate) async fn credential(
         RelayCredential::OpenCodeConsole { key, session } => {
             BoundCredential::opencode_console(key, &session, &crate::installation::user_agent())
         }
+        RelayCredential::DigitalOcean(account) => {
+            super::digitalocean_oauth::relay_credential(account).await
+        }
         RelayCredential::AzureCli(cli) => cli.credential(&model).await,
         RelayCredential::BedrockKey { key, base } => BoundCredential::bedrock_key(key, base),
         RelayCredential::KimiCode { key, base } => {
@@ -310,6 +321,7 @@ enum RelayCredential {
     BedrockKey { key: String, base: String },
     AzureKey { target: model_transport::credential::azure_key::AzureKeyTarget, key: String },
     AzureCli(super::azure_entra::AzureCli),
+    DigitalOcean(super::digitalocean_oauth::Account),
     VertexAdc(super::vertex_adc::Account),
     Key(String),
     KimiCode { key: String, base: &'static str },

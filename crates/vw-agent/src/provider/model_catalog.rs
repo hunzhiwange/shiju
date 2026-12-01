@@ -20,7 +20,7 @@ mod connections {
     use crate::provider::connections::minimax_token;
     use crate::provider::connections::openrouter_key;
     use model_transport::xiaomi_token;
-    use crate::provider::connections::kimi_code;
+    use crate::provider::connections::{digitalocean_oauth, kimi_code};
     use crate::provider::connections::opencode_console_key;
     use crate::provider::connections::tencent_coding;
     use agent_provider::provider::ApiInfo;
@@ -142,7 +142,10 @@ mod connections {
     ) -> bool {
         match (current, previous) {
             (Some(Some(current)), Some(previous))
-                if previous.summary.method_id == gitlab_oauth::METHOD_ID =>
+                if matches!(
+                    previous.summary.method_id.as_str(),
+                    gitlab_oauth::METHOD_ID | digitalocean_oauth::METHOD_ID
+                ) =>
             {
                 // Refresh rotates the encrypted grant while keeping the account binding.
 
@@ -258,6 +261,26 @@ mod connections {
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
                 ticket.finish(cli.catalog().await.ok());
+            }
+            return Ok(api_key_catalog(key));
+        }
+        if key.method_id == digitalocean_oauth::METHOD_ID {
+            let account = digitalocean_oauth::Account::selected(tenant, directory, selection);
+            let access = match account {
+                Ok(account) => account.access_token().await,
+                Err(error) => Err(error),
+            };
+            let Ok(access) = access else {
+                CACHE.invalidate(&key);
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            if discover
+                && (refresh
+                    || CACHE.read(&key)
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                ticket.finish(digitalocean_oauth::discover(&access).await.ok());
             }
             return Ok(api_key_catalog(key));
         }

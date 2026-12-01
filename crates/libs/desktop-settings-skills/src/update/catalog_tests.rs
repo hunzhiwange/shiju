@@ -1,6 +1,5 @@
 use super::*;
 use crate::types::{SkillsDirectoryScope, SkillsSettingsTab};
-use config_skills::SkillsPromptInjectionMode;
 use crate::update::test_support::{Harness, input};
 fn app() -> Harness<State> { Harness { state: State::default(), input: input() } }
 
@@ -551,10 +550,6 @@ fn skill_mapping_loading_detail_and_config_paths() {
     let _ = update(&mut app.state, &app.input.directory, Event::SkillsProjectAutoLoadToggled(false));
     assert!(!app.state.auto_load_project_skills);
     assert!(app.state.save_error.is_none());
-    let _ = update(&mut app.state, &app.input.directory,
-        Event::SkillsPromptInjectionModeChanged(SkillsPromptInjectionMode::Full),
-    );
-    assert_eq!(app.state.prompt_injection_mode, SkillsPromptInjectionMode::Full);
     let _ = update(&mut app.state, &app.input.directory, Event::SkillsSave);
     let _ = update(&mut app.state, &app.input.directory, Event::SkillsHelpOpen);
     assert!(app.state.show_help_modal);

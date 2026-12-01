@@ -4,8 +4,6 @@ pub struct State {
     pub sync: crate::sync::State,
     /// 是否让委托代理默认加载项目及父级技能
     pub auto_load_project_skills: bool,
-    /// 提示注入模式
-    pub prompt_injection_mode: config_skills::SkillsPromptInjectionMode,
     /// 当前激活的技能设置页签
     pub active_tab: SkillsSettingsTab,
     /// 技能搜索关键词
@@ -55,7 +53,6 @@ impl Default for State {
         Self {
             sync: Default::default(),
             auto_load_project_skills: true,
-            prompt_injection_mode: config_skills::SkillsPromptInjectionMode::Compact,
             active_tab: SkillsSettingsTab::Skills,
             query: String::new(),
             directory_scope: SkillsDirectoryScope::Project,
@@ -89,7 +86,6 @@ pub fn build_skills_settings(
 ) -> crate::update::state::State {
     crate::update::state::State {
         auto_load_project_skills: config.auto_load_project_skills,
-        prompt_injection_mode: config.prompt_injection_mode,
         ..Default::default()
     }
 }

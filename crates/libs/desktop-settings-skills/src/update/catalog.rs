@@ -52,7 +52,6 @@ SkillsDeleteCompleted {
         result: Result<String, String>,
     },
 SkillsProjectAutoLoadToggled(bool),
-SkillsPromptInjectionModeChanged(config_skills::SkillsPromptInjectionMode),
 SkillsSave,
 SkillsHelpOpen,
 SkillsHelpClose,
@@ -62,7 +61,7 @@ pub enum Effect {
  Refresh(Option<String>), PluginsRefresh, Detail(Option<String>, String),
  SetEnabled(Option<String>, String, bool), Delete(Option<String>, String),
  PluginSetEnabled(String, bool), PluginDelete(String), Create(String), InstallBuiltin(String, String),
- Save(bool, config_skills::SkillsPromptInjectionMode),
+ Save(bool),
 }
 fn refresh_task(p: Option<String>) -> Effect { Effect::Refresh(p) }
 fn plugins_refresh_task() -> Effect { Effect::PluginsRefresh }
@@ -72,7 +71,7 @@ fn delete_task(p: Option<String>, id: String) -> Effect { Effect::Delete(p,id) }
 fn plugin_set_enabled_task(id: String, enabled: bool) -> Effect { Effect::PluginSetEnabled(id,enabled) }
 fn plugin_delete_task(id: String) -> Effect { Effect::PluginDelete(id) }
 fn persist_skills_settings(s: &State) -> Effect {
-    Effect::Save(s.auto_load_project_skills, s.prompt_injection_mode)
+    Effect::Save(s.auto_load_project_skills)
 }
 pub const INSTALL_COMMAND_TEMPLATE: &str = "shiju skills install <source>";
 
@@ -410,11 +409,6 @@ pub fn update(app: &mut State, current_project: &Option<String>, message: Event)
         }
         Event::SkillsProjectAutoLoadToggled(v) => {
             app.auto_load_project_skills = v;
-            app.save_error = None;
-            persist_skills_settings(app)
-        }
-        Event::SkillsPromptInjectionModeChanged(v) => {
-            app.prompt_injection_mode = v;
             app.save_error = None;
             persist_skills_settings(app)
         }

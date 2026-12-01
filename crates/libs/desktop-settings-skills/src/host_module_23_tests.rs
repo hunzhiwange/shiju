@@ -89,7 +89,6 @@ fn config_context(app: &Fixture) -> crate::page::ConfigContext<'_> {
         desktop_locale: app.desktop_locale,
         app_theme: &app.app_theme,
         auto_load_project_skills: s.auto_load_project_skills,
-        prompt_injection_mode: s.prompt_injection_mode,
     }
 }
 fn browser_message(event: crate::Event) -> Message {

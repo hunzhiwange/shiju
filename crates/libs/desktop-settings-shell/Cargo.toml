@@ -14,7 +14,6 @@ desktop-assets = { path = "../desktop-assets" }
 desktop-i18n = { path = "../desktop-i18n" }
 desktop-ui-controls = { path = "../desktop-ui-controls" }
 config-security = { path = "../config-security" }
-config-skills = { path = "../config-skills" }
 desktop-config = { path = "../desktop-config" }
 desktop-provider-apps = { path = "../desktop-provider-apps" }
 desktop-settings-agents = { path = "../desktop-settings-agents" }

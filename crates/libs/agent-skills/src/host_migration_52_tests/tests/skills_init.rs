@@ -97,7 +97,7 @@ fn init_skills_idempotent() {
 /// - 每个技能的 description 字段正确填充
 /// - 每个技能的 prompts 和 tools 字段为空集合
 #[test]
-fn load_skills_with_config_compact_mode_uses_metadata_only() {
+fn catalog_discovery_uses_metadata_even_with_legacy_full_mode() {
     // 创建临时工作区目录
     let dir = tempfile::tempdir().unwrap();
     let skills_dir = dir.path().join("skills");
@@ -135,36 +135,36 @@ prompts = ["Do not preload me"]
     )
     .unwrap();
 
-    // 配置运行时参数，设置为 Compact 模式
+    // 已保存的完整模式仍可反序列化
     let mut config = crate::host_migration_52_tests::Config {
         workspace_dir: dir.path().to_path_buf(),
         ..crate::host_migration_52_tests::Config::default()
     };
     config.skills.prompt_injection_mode =
-        config_skills::SkillsPromptInjectionMode::Compact;
+        config_skills::SkillsPromptInjectionMode::Full;
 
-    // 加载技能（Compact 模式）
+    // 加载目录元数据
     let mut skills = load_skills_with_config(dir.path(), &config);
     // 按名称排序以确保测试断言顺序一致
     skills.sort_by(|a, b| a.name.cmp(&b.name));
 
-    // 本用例只验证工作区内两个技能的 Compact 加载形状。
+    // 本用例只验证工作区内两个技能的目录元数据。
     assert!(skills.iter().any(|skill| skill.name == "md-meta"));
     assert!(skills.iter().any(|skill| skill.name == "toml-meta"));
 
     // 验证 Markdown 技能的元数据
     let md = skills.iter().find(|skill| skill.name == "md-meta").unwrap();
     assert_eq!(md.description, "Metadata summary line");
-    // Compact 模式下不应加载提示词
+    // 目录发现不加载提示词
     assert!(md.prompts.is_empty());
-    // Compact 模式下不应加载工具定义
+    // 目录发现不加载工具定义
     assert!(md.tools.is_empty());
 
     // 验证 TOML 技能的元数据
     let toml = skills.iter().find(|skill| skill.name == "toml-meta").unwrap();
     assert_eq!(toml.description, "Toml metadata description");
-    // Compact 模式下不应加载提示词
+    // 目录发现不加载提示词
     assert!(toml.prompts.is_empty());
-    // Compact 模式下不应加载工具定义（即使工具定义完整）
+    // 目录发现不加载工具定义（即使工具定义完整）
     assert!(toml.tools.is_empty());
 }

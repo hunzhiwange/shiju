@@ -64,14 +64,6 @@ impl InvokedSkillRecord {
 
     /// 重新读取当前文件，而非复用调用时的旧正文。
     pub fn replay(&self) -> Result<InvokedSkillReplay, String> {
-        self.read_context(true)
-    }
-
-    pub(crate) fn preload(&self) -> Result<InvokedSkillReplay, String> {
-        self.read_context(false)
-    }
-
-    fn read_context(&self, invoked: bool) -> Result<InvokedSkillReplay, String> {
         let source = &self.source;
         if !source.is_file() {
             return Err(format!("已调用技能来源不存在：{}", source.display()));
@@ -99,19 +91,12 @@ impl InvokedSkillRecord {
         if !metadata.paths.is_empty() {
             return Err(format!("已调用技能使用了未支持的 paths 条件：{}", self.skill_name));
         }
-        let (status, content) = if invoked {
-            (
-                "is now active",
-                source_text.replace("$ARGUMENTS", self.args.as_deref().unwrap_or_default()),
-            )
-        } else {
-            ("is available if relevant to the current task", source_text)
-        };
+        let content = source_text.replace("$ARGUMENTS", self.args.as_deref().unwrap_or_default());
         let base_dir = format!("file://{}", directory.to_string_lossy());
         Ok(InvokedSkillReplay {
             stable_id: self.stable_id(),
             content: format!(
-                "<system-reminder>\nSkill \"{}\" {status}. Its base directory is {}. Relative paths in the skill resolve from that directory.\n\n{}\n</system-reminder>",
+                "<system-reminder>\nSkill \"{}\" is now active. Its base directory is {}. Relative paths in the skill resolve from that directory.\n\n{}\n</system-reminder>",
                 self.skill_name, base_dir, content
             ),
             allowed_tools: metadata.allowed_tools,

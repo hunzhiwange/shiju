@@ -208,6 +208,7 @@ fn builtin_agent_configs_apply_role_specific_permissions() {
     let main = super::builtin_agent_config("main").expect("main preset");
     assert_eq!(main.mode, "primary");
     assert_eq!(main.permission["file_write"], "allow");
+    assert_eq!(main.permission["skill"], "ask");
 
     let explore = super::builtin_agent_config("explore").expect("explore preset");
     assert_eq!(explore.mode, "subagent");

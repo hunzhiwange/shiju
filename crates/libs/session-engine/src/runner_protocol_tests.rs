@@ -1,8 +1,7 @@
 //! Context preflight uses the library protocol directly.
 
 #[test]
-fn skill_prompt_mode_controls_transient_provider_context() {
-    use agent_config::runtime_schema::SkillsPromptInjectionMode;
+fn skill_catalog_survives_an_unknown_context_window_and_replays_actual_invocation() {
     use serde_json::json;
 
     let root = tempfile::tempdir().unwrap();
@@ -25,10 +24,9 @@ fn skill_prompt_mode_controls_transient_provider_context() {
             ..Default::default()
         },
     ];
-    let mut protocol = super::DesktopSessionProtocol::new(skills, "main", 100_000);
+    let mut protocol = super::DesktopSessionProtocol::new(skills, "main", 0);
     let history = vec![json!({"role": "user", "content": "Review this change"})];
 
-    protocol.prepare_automatic_skills(&["review".into()].into_iter().collect()).unwrap();
     assert!(protocol.skill_state.invoked_records("main").is_empty());
     let compact = protocol.assemble(&history, &[], true).unwrap();
     assert!(compact.messages.iter().any(|message| {
@@ -39,21 +37,19 @@ fn skill_prompt_mode_controls_transient_provider_context() {
         message["content"].as_str().unwrap().contains("REVIEW_INSTRUCTIONS")
     }));
 
-    protocol.skills_prompt_mode = SkillsPromptInjectionMode::Full;
-    let full = protocol.assemble(&history, &[], true).unwrap();
-    assert_eq!(full.messages.len(), 2);
-    assert_eq!(full.messages[0]["role"], "user");
-    assert!(full.messages[0]["content"].as_str().unwrap().contains("REVIEW_INSTRUCTIONS $ARGUMENTS"));
-    assert_eq!(full.messages[1], history[0]);
-    assert!(protocol.skill_state.invoked_records("main").is_empty());
+    assert!(!compact.messages.iter().any(|message| {
+        message["content"].as_str().unwrap().contains("hidden")
+    }));
     assert_eq!(protocol.assemble(&history, &[], false).unwrap().messages, history);
-    assert_eq!(protocol.assemble_after_compaction(&history, &[], true).unwrap().messages, full.messages);
+    assert_eq!(protocol.assemble_after_compaction(&history, &[], true).unwrap().messages, compact.messages);
 
     let record = agent_skills::invoked::InvokedSkillRecord::new("review", &source, Some("diff".into())).unwrap();
     protocol.skill_state.register_invoked("main", record);
     let invoked = protocol.assemble(&history, &[], true).unwrap();
-    assert_eq!(invoked.messages.len(), 2);
-    assert!(invoked.messages[0]["content"].as_str().unwrap().contains("REVIEW_INSTRUCTIONS diff"));
+    assert!(invoked.messages.iter().any(|message| {
+        message["role"] == "user"
+            && message["content"].as_str().unwrap().contains("REVIEW_INSTRUCTIONS diff")
+    }));
 }
 
 #[test]
@@ -102,7 +98,7 @@ fn context_preflight_runs_before_next_llm_step_after_real_input_usage() {
 }
 
 #[test]
-fn codex_skills_defaults_strict_policy_restricts_catalog_and_preloads_once() {
+fn codex_skills_defaults_strict_policy_sends_only_visible_metadata() {
     let workspace = tempfile::tempdir().expect("skill workspace");
     let default_path = workspace.path().join("default/SKILL.md");
     let user_path = workspace.path().join("user/SKILL.md");
@@ -131,40 +127,32 @@ fn codex_skills_defaults_strict_policy_restricts_catalog_and_preloads_once() {
         .expect("delegated policy should resolve");
     assert_eq!(resolution.visible_ids, ["default"].into_iter().map(String::from).collect());
 
+    let skills = skills.into_iter()
+        .filter(|skill| resolution.visible_ids.contains(&skill.invocation_name()))
+        .collect::<Vec<_>>();
+    agent_skills::session_state::validate_default_skills(&skills, &resolution.default_ids)
+        .expect("default must resolve");
     let mut protocol = super::DesktopSessionProtocol::new(skills, "delegate", 20_000);
-    protocol.skills_prompt_mode = agent_config::runtime_schema::SkillsPromptInjectionMode::Full;
-    protocol.prepare_automatic_skills(&resolution.default_injected_ids).expect("preload default");
     let history = vec![serde_json::json!({"role": "user", "content": "work"})];
-    let first = protocol.assemble(&history, &[], true).expect("first protocol");
-    let second = protocol.assemble(&history, &[], true).expect("second protocol");
-    let default_count = |messages: &[serde_json::Value]| {
-        messages
-            .iter()
-            .filter(|message| {
-                message["content"]
-                    .as_str()
-                    .is_some_and(|content| content.contains("DEFAULT_SKILL_BODY"))
-            })
-            .count()
-    };
-    assert_eq!(default_count(&first), 1);
-    assert_eq!(default_count(&second), 1);
-    assert!(!first.iter().any(|message| {
-        message["content"].as_str().is_some_and(|content| content.contains("USER_SKILL_BODY"))
+    let assembled = protocol.assemble(&history, &[], true).expect("assemble catalog");
+    let catalog = assembled.iter().find(|message| message["role"] == "developer").unwrap();
+    let catalog = catalog["content"].as_str().unwrap();
+    assert!(catalog.contains("<name>default</name>"));
+    assert!(!catalog.contains("<name>user</name>"));
+    assert!(!assembled.iter().any(|message| {
+        message["content"].as_str().is_some_and(|content| content.contains("SKILL_BODY"))
     }));
 }
 
 #[test]
 fn codex_skills_defaults_missing_source_is_an_error() {
-    let mut protocol = super::DesktopSessionProtocol::new(Vec::new(), "main", 20_000);
-    let error = protocol
-        .prepare_automatic_skills(&["missing-default".to_string()].into_iter().collect())
+    use agent_skills::session_state::validate_default_skills;
+
+    let error = validate_default_skills(&[], &["missing-default".to_string()].into_iter().collect())
         .expect_err("missing configured default must not silently succeed");
     assert!(error.contains("missing-default"));
     let item = agent_skills::Skill { name: "unlocated-default".into(), ..Default::default() };
-    let mut protocol = super::DesktopSessionProtocol::new(vec![item], "main", 20_000);
-    let error = protocol
-        .prepare_automatic_skills(&["unlocated-default".into()].into_iter().collect())
+    let error = validate_default_skills(&[item], &["unlocated-default".into()].into_iter().collect())
         .expect_err("discovered defaults need a real source");
     assert!(error.contains("unlocated-default"));
 }

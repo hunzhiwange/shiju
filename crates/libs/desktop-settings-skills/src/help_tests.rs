@@ -16,16 +16,15 @@ fn help_text_documents_configuration_fields_and_defaults() {
 
     for expected in [
         "auto_load_project_skills",
-        "prompt_injection_mode",
-        "compact（默认）",
-        "full：注入完整技能文本",
+        "技能名称、描述和路径",
+        "$技能名",
+        "按需调用技能工具",
     ] {
         assert!(text.contains(expected), "help text should contain {expected}");
     }
 
     assert!(text.contains(
-        r#""auto_load_project_skills": true,
-    "prompt_injection_mode": "compact""#
+        r#""auto_load_project_skills": true"#
     ));
 
     assert!(!text.contains("社区仓库"));

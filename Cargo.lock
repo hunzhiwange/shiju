@@ -6628,7 +6628,6 @@ dependencies = [
  "config-aggregate",
  "config-runtime-paths",
  "config-security",
- "config-skills",
  "config-tools",
  "config-ui",
  "desktop-assets",
@@ -7002,7 +7001,6 @@ version = "0.7.10"
 dependencies = [
  "chrono",
  "config-security",
- "config-skills",
  "config-ui",
  "desktop-assets",
  "desktop-config",

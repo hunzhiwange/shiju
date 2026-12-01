@@ -8,13 +8,13 @@ use config_agent::DelegateCapabilityPolicy;
 pub struct CapabilityPolicyResolution {
     /// 模型实际可见的规范能力 ID。
     pub visible_ids: BTreeSet<String>,
-    /// 需要作为协议默认项注入的规范能力 ID。
-    pub default_injected_ids: BTreeSet<String>,
+    /// 经访问策略验证的默认能力 ID。
+    pub default_ids: BTreeSet<String>,
 }
 
 impl CapabilityPolicyResolution {
     #[cfg(test)]
-    pub fn new<V, D, VS, DS>(visible_ids: V, default_injected_ids: D) -> Self
+    pub fn new<V, D, VS, DS>(visible_ids: V, default_ids: D) -> Self
     where
         V: IntoIterator<Item = VS>,
         D: IntoIterator<Item = DS>,
@@ -26,7 +26,7 @@ impl CapabilityPolicyResolution {
                 .into_iter()
                 .filter_map(|id| normalize_capability_id(id.as_ref()))
                 .collect(),
-            default_injected_ids: default_injected_ids
+            default_ids: default_ids
                 .into_iter()
                 .filter_map(|id| normalize_capability_id(id.as_ref()))
                 .collect(),
@@ -67,7 +67,7 @@ where
     resolve_capabilities(aliases, defaults, trusted_user_selection, policy, hard_disabled)
 }
 
-/// Resolve the access boundary independently from the first-turn default injection.
+/// Resolve the access boundary independently from the configured defaults.
 pub fn resolve_skill_defaults(
     available: &[String],
     boundary: &[String],
@@ -81,7 +81,7 @@ pub fn resolve_skill_defaults(
         policy,
         std::iter::empty::<&str>(),
     );
-    resolution.default_injected_ids = defaults
+    resolution.default_ids = defaults
         .iter()
         .filter_map(|id| normalize_capability_id(id))
         .filter(|id| resolution.visible_ids.contains(id))
@@ -112,10 +112,10 @@ where
     };
     visible_ids.retain(|id| !hard_disabled.contains(id));
 
-    let mut default_injected_ids = defaults;
-    default_injected_ids.retain(|id| !hard_disabled.contains(id));
+    let mut default_ids = defaults;
+    default_ids.retain(|id| !hard_disabled.contains(id));
 
-    CapabilityPolicyResolution { visible_ids, default_injected_ids }
+    CapabilityPolicyResolution { visible_ids, default_ids }
 }
 
 fn resolve_selected_ids<I, S>(selection: I, aliases: &BTreeMap<String, String>) -> BTreeSet<String>

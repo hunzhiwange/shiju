@@ -222,11 +222,6 @@ pub fn run<H: RunnerHost>(
         agent_key.as_deref().unwrap_or("main"),
         usize::try_from(selected_model.limit.context).unwrap_or(usize::MAX),
     );
-    session_protocol.skills_prompt_mode = config
-        .agents
-        .get(agent_key.as_deref().unwrap_or("main"))
-        .and_then(|agent| agent.skill_prompt_injection_mode)
-        .unwrap_or(config.skills.prompt_injection_mode);
     session_protocol.persisted_history = persisted_history.unwrap_or_default();
     session_protocol.persisted_history_len = persisted_history_len;
     #[cfg(not(target_arch = "wasm32"))]
@@ -256,22 +251,19 @@ pub fn run<H: RunnerHost>(
         selected_model.step_event_model(),
         req.root.as_deref(),
     );
-    let agents_referenced_skills = tool_services::skill::explicitly_referenced_skill_names(
-        &session_protocol.skills,
-        base_system.instruction_context().iter().map(|instruction| instruction.content.as_str()),
-    );
-    let user_referenced_skills =
-        tool_services::skill::explicitly_referenced_skill_names(&session_protocol.skills, std::iter::once(req.query.as_str()));
-    let mut explicitly_requested_skills = agents_referenced_skills.clone();
-    explicitly_requested_skills.extend(user_referenced_skills.iter().cloned());
-    if tool_services::skill::user_explicitly_requests_skill_use(&req.query) {
-        explicitly_requested_skills.extend(tool_services::skill::user_invocable_skill_names(&session_protocol.skills));
-    }
+    let user_referenced_skills = if ctx.tool_use_context().is_delegated() {
+        Default::default()
+    } else {
+        tool_services::skill::explicitly_referenced_skill_names(
+            &session_protocol.skills,
+            [req.query.as_str()],
+        )
+    };
     let tool_use_context = ctx
         .tool_use_context()
         .as_ref()
         .clone()
-        .with_explicitly_requested_skills(explicitly_requested_skills);
+        .with_explicitly_requested_skills(user_referenced_skills);
     ctx = ctx.with_tool_use_context(tool_use_context);
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -284,20 +276,20 @@ pub fn run<H: RunnerHost>(
     if !employee && H::run_bound_command(&req, &ctx, &mut on_event) {
         return;
     }
+    let explicit_preloads = tool_services::skill::explicit_preload_names(
+        &session_protocol.skills,
+        ctx.tool_use_context().as_ref(),
+    );
     if !employee && let Err(message) = session_protocol.prepare_native_skill_context::<H>(
         &req.session,
         &req.options,
         &checkpoint_source,
         skill_policy_resolution.as_ref(),
-        &agents_referenced_skills,
-        &user_referenced_skills,
+        &explicit_preloads,
     ) {
         on_event(StreamEvent::Error(message));
         return;
     }
-    // AGENTS.md 和用户显式点名的技能必须先进入可信工具上下文，再生成工具目录。
-    // 否则 deny 规则会提前从 skill 工具描述中移除这些技能，模型只能看到一个
-    // 无法执行的协议要求。
     let live_catalog = tool_context::context::current_tool_use_context::<H::CtxHost>()
         .and_then(|context| context.live_tool_catalog());
     let live_catalog = if employee {
@@ -532,16 +524,15 @@ pub fn run<H: RunnerHost>(
         if !team.is_empty() {
             system.push(team);
         }
-        let tool_specs_for_context =
+        let mut tool_specs_for_context =
             if is_last_step { Vec::new() } else { H::exposed_specs(&discovery) };
+        if !is_acp {
+            tool_services::skill::prompt::use_catalog_tool_description(&mut tool_specs_for_context);
+        }
         let exposed_tools =
             tool_specs_for_context.iter().map(|spec| spec.id.clone()).collect::<HashSet<_>>();
         let tools_for_step = &exposed_tools;
-        let skill_context_enabled = !is_acp
-            && (tools_for_step.contains("skill")
-                || (session_protocol.skills_prompt_mode
-                    == agent_config::runtime_schema::SkillsPromptInjectionMode::Full
-                    && allowed_tools.contains("skill")));
+        let skill_context_enabled = !is_acp && tools_for_step.contains("skill");
         if step_index > 0
             && (skill_context_enabled
                 || !session_protocol

@@ -310,7 +310,7 @@ pub fn codex_alignment_same_name_replacement_and_disabled_sources_cannot_replay_
         );
 
         let mut fresh = self::request::<H>(workspace);
-        fresh.query = "Use workflow".into();
+        fresh.query = "Use $workflow".into();
         let fresh_id = fresh.session.clone();
         stream::<H>(&[]);
         H::run(fresh);

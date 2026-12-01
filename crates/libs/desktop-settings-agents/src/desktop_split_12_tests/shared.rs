@@ -34,7 +34,6 @@ fn entry(key: &str, kind: AgentSettingsEntryKind) -> DelegateAgentSettingsEntry 
         agentic: false,
         allowed_tools: Vec::new(),
         skill_policy: config_agent::DelegateCapabilityPolicy::default(),
-        skill_prompt_injection_mode: None,
         allowed_skills: Vec::new(),
         max_iterations: 50_000,
     }

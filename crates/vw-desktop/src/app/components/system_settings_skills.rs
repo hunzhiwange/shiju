@@ -25,9 +25,6 @@ fn page_message(event: desktop_settings_skills::page::Message) -> Message {
         Ui::SkillsProjectAutoLoadToggled(v) => {
             message::SettingsMessage::SkillsProjectAutoLoadToggled(v)
         }
-        Ui::SkillsPromptInjectionModeChanged(v) => {
-            message::SettingsMessage::SkillsPromptInjectionModeChanged(v)
-        }
     })
 }
 fn config_context(app: &App) -> desktop_settings_skills::page::ConfigContext<'_> {
@@ -37,7 +34,6 @@ fn config_context(app: &App) -> desktop_settings_skills::page::ConfigContext<'_>
         desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme,
         auto_load_project_skills: s.auto_load_project_skills,
-        prompt_injection_mode: s.prompt_injection_mode,
     }
 }
 fn system_config_view(app: &App) -> Element<'_, Message> {

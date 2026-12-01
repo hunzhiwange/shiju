@@ -72,7 +72,7 @@ fn session_protocol_initial_step_contains_explicit_workspace_agents() {
 }
 
 #[test]
-fn workspace_skill_preload_is_native_only() {
+fn workspace_skill_reference_does_not_activate_body() {
     let workspace = tempfile::tempdir().expect("skill workspace");
     let skill_path = workspace.path().join("rustcodegraph/SKILL.md");
     std::fs::create_dir_all(skill_path.parent().expect("skill parent")).expect("skill dir");
@@ -89,22 +89,13 @@ fn workspace_skill_preload_is_native_only() {
         sources: Vec::new(),
         diagnostics: Vec::new(),
     }];
-    let referenced = crate::app::agent::tools::skill::explicitly_referenced_skill_names(
-        &skills,
-        instructions.iter().map(|instruction| instruction.content.as_str()),
-    );
-    let mut protocol = super::DesktopSessionProtocol::new(skills.clone(), "main", 20_000);
-    protocol.skills_prompt_mode = agent_config::runtime_schema::SkillsPromptInjectionMode::Full;
-
-    protocol.prepare_automatic_skills(&referenced).expect("preload AGENTS skill");
     let history = vec![serde_json::json!({"role": "user", "content": "inspect callers"})];
+    let mut protocol = super::DesktopSessionProtocol::new(skills.clone(), "main", 20_000);
     let messages = protocol.assemble(&history, &instructions, true).expect("assemble protocol");
-
-    assert!(
-        messages[0]["content"]
-            .as_str()
-            .is_some_and(|content| { content.contains("USE_RUSTCODEGRAPH_FIRST") })
-    );
+    assert!(messages[0]["content"].as_str().unwrap().contains("<name>rustcodegraph</name>"));
+    assert!(!messages.iter().any(|message| {
+        message["content"].as_str().unwrap().contains("USE_RUSTCODEGRAPH_FIRST")
+    }));
     assert_eq!(messages[messages.len() - 2]["role"], "system");
     assert_eq!(messages.last(), history.last());
 
@@ -114,8 +105,9 @@ fn workspace_skill_preload_is_native_only() {
         "delegate_default_allowed_skills": ["rustcodegraph"],
     });
     let mut protocol = super::DesktopSessionProtocol::new(skills, "main", 20_000);
+    let explicit_skill = ["rustcodegraph".to_string()].into_iter().collect();
     protocol
-        .prepare_native_skill_context::<super::AgentRunnerHost>(&req.session, &req.options, &history, None, &referenced, &referenced)
+        .prepare_native_skill_context::<super::AgentRunnerHost>(&req.session, &req.options, &history, None, &explicit_skill)
         .expect("ACP must leave skill loading to the adapter");
     let messages = protocol.assemble(&history, &instructions, false).expect("ACP protocol");
     assert_eq!(messages.len(), 2);
@@ -2440,6 +2432,7 @@ fn codex_skills_defaults_selected_agent_deny_filters_catalog_and_call() {
             }
         }))).unwrap();
         let mut req = discovery_request(workspace.path());
+        req.query = "Use $review".into();
         req.options = serde_json::json!({"agent":"reviewer","allowed_tools":["skill"],"delegate_skill_policy":"unrestricted"});
         let session = req.session.clone();
         discovery_stream(&[("denied-call", "skill", serde_json::json!({"skill":"review"}))]);
@@ -2490,7 +2483,7 @@ fn codex_skills_replay_explicit_discovered_path_activates_body_before_model() {
     with_discovery_processor_test(|workspace, _| {
         let source = defaults_skill_source(workspace.path(), "explicit-fixture", "");
         let mut req = discovery_request(workspace.path());
-        req.query = format!("请使用 [{}]({})", "技能", source.display());
+        req.query = format!("请使用 [$explicit-fixture]({})", source.display());
         req.options = serde_json::json!({"allowed_tools":["skill"],"full_access":true});
         let session = req.session.clone();
         discovery_stream(&[]);
@@ -2521,10 +2514,15 @@ fn replay_body_count(messages: &[serde_json::Value], marker: &str) -> usize {
 
 #[test]
 fn codex_skills_replay_successful_tool_survives_new_request_once_and_rejects_rewind() {
-    with_discovery_processor_test(|workspace, _| {
+    with_discovery_processor_test(|workspace, runtime| {
         defaults_skill_source(workspace.path(), "replay-fixture", "");
+        runtime.block_on(crate::config::update_project(
+            workspace.path(),
+            serde_json::json!({"permission":{"skill":"allow"}}),
+        )).unwrap();
         let mut req = discovery_request(workspace.path());
-        req.options = serde_json::json!({"allowed_tools":["skill"],"full_access":true});
+        req.query = "Check whether replay-fixture applies to this task".into();
+        req.options = serde_json::json!({"allowed_tools":["skill"]});
         let session = req.session.clone();
         let query = req.query.clone();
         discovery_stream(&[(
@@ -2592,7 +2590,7 @@ fn codex_skills_replay_disabled_and_out_of_policy_sources_fail_before_next_model
         defaults_skill_source(workspace.path(), "other-fixture", "");
         let mut req = discovery_request(workspace.path());
         req.options = serde_json::json!({"allowed_tools":["skill"],"full_access":true});
-        req.query = "请使用 selected-fixture".into();
+        req.query = "请使用 $selected-fixture".into();
         let query = req.query.clone();
         let session = req.session.clone();
         discovery_stream(&[]);
@@ -2650,7 +2648,7 @@ fn codex_skills_replay_user_selection_allows_user_only_skill_and_shell_read_does
         assert!(
             requests.iter().all(|r| replay_body_count(&r.messages, "BODY_user-only-fixture") == 0)
         );
-        req.query = "请使用 user-only-fixture".into();
+        req.query = "继续\n\n<session_control_selection>\n技能：user-only-fixture\n</session_control_selection>".into();
         discovery_stream(&[]);
         super::run(req, |_| true);
         let requests = super::llm_runner::take_test_llm_messages(&session);
@@ -3145,7 +3143,7 @@ fn agent_config_cleanup_delegate_default_empty_keeps_allowed_catalog() {
         let options = serde_json::json!({"delegate_skill_policy":"strict", "delegate_allowed_skills":["allowed"], "delegate_default_allowed_skills":selected});
         let result = super::delegated_skill_policy_resolution(&skills, &options).unwrap();
         assert_eq!(result.visible_ids, ["allowed".to_string()].into());
-        assert_eq!(result.default_injected_ids.len(), selected.as_array().unwrap().len());
+        assert_eq!(result.default_ids.len(), selected.as_array().unwrap().len());
     }
 }
 

@@ -45,7 +45,7 @@ fn assert_catalog_and_body(messages: &[ChatMessage]) {
 }
 
 #[tokio::test]
-async fn codex_skills_core_query_engine_replays_defaults_across_turns_without_visible_messages()
+async fn codex_skills_core_query_engine_discovers_inherited_and_fixed_defaults_without_preload()
 {
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
@@ -55,26 +55,38 @@ async fn codex_skills_core_query_engine_replays_defaults_across_turns_without_vi
     .await;
     crate::config::update(serde_json::json!({"providers":{"model-recovery":{"models":{"original":{"limit":{"context":100000,"output":1024}}}}}})).await.unwrap();
     let workspace = tempfile::tempdir().unwrap();
-    let config = fixture_config(workspace.path());
-    let provider = ScriptedProvider::with_steps(vec![
-        ProviderStep::Response(chat_text("first", None)),
-        ProviderStep::Response(chat_text("second", None)),
-    ]);
-    let handle = provider.clone();
-    let session = format!("core-skills-{}", uuid::Uuid::new_v4());
-    let mut engine =
-        QueryEngine::new_with_provider(config, &session, Some(Arc::new(provider))).await.unwrap();
-    engine.submit_message("first task").await.unwrap();
-    engine.submit_message("continue task").await.unwrap();
-    let requests = handle.seen_messages();
-    assert_eq!(requests.len(), 2);
-    for request in &requests {
-        assert_catalog_and_body(request);
+    let mut config = fixture_config(workspace.path());
+    config.skills.prompt_injection_mode =
+        agent_config::runtime_schema::SkillsPromptInjectionMode::Full;
+    for selection in [
+        config_agent_profile::AgentDefault::Inherit,
+        config_agent_profile::AgentDefault::Fixed(vec!["fixture-review".into()]),
+    ] {
+        config.agents.get_mut("main").unwrap().defaults.skills = selection;
+        let provider = ScriptedProvider::with_steps(vec![
+            ProviderStep::Response(chat_text("first", None)),
+            ProviderStep::Response(chat_text("second", None)),
+        ]);
+        let handle = provider.clone();
+        let session = format!("core-skills-{}", uuid::Uuid::new_v4());
+        let mut engine =
+            QueryEngine::new_with_provider(config.clone(), &session, Some(Arc::new(provider)))
+                .await.unwrap();
+        engine.submit_message("first task").await.unwrap();
+        engine.submit_message("continue task").await.unwrap();
+        let requests = handle.seen_messages();
+        assert_eq!(requests.len(), 2);
+        for request in &requests {
+            assert!(request.iter().any(|message| {
+                message.role == "developer" && message.content.contains("fixture-review")
+            }));
+            assert!(request.iter().all(|message| !message.content.contains("BODY_QUERY_REVIEW")));
+        }
+        assert_eq!(engine.history_snapshot().len(), 4);
+        assert!(engine.history_snapshot().iter().all(
+            |message| message.role != "developer" && !message.content.contains("BODY_QUERY_REVIEW")
+        ));
     }
-    assert_eq!(engine.history_snapshot().len(), 4);
-    assert!(engine.history_snapshot().iter().all(
-        |message| message.role != "developer" && !message.content.contains("BODY_QUERY_REVIEW")
-    ));
 }
 
 #[tokio::test]

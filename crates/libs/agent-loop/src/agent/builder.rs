@@ -276,12 +276,11 @@ impl<H: super::AgentHost> AgentBuilder<H> {
             .skill_prompt_injection_mode
             .or(self.skills_prompt_mode)
             .unwrap_or_default();
-        let mut skill_session = crate::core::skills::CoreSkillSession::<H>::new(
+        let skill_session = crate::core::skills::CoreSkillSession::<H>::new(
             workspace_dir.clone(),
             skills.clone(),
             config.clone(),
         );
-        skill_session.skills_prompt_mode = skills_prompt_mode;
 
         Ok(Agent {
             provider: self.provider.ok_or_else(|| anyhow::anyhow!("provider is required"))?,

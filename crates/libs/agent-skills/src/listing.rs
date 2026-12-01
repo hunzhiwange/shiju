@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 pub const MAX_SKILL_DESCRIPTION_CHARS: usize = 250;
 const CONTEXT_WINDOW_BUDGET_DIVISOR: usize = 100;
+const UNKNOWN_CONTEXT_BUDGET_TOKENS: usize = 2_000;
 const CHARS_PER_ESTIMATED_TOKEN: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,7 +57,11 @@ pub fn build_skill_listing(
     sent_entries: &HashMap<String, SkillListingEntry>,
     context_window_tokens: usize,
 ) -> Option<SkillListingReminder> {
-    let budget_tokens = context_window_tokens / CONTEXT_WINDOW_BUDGET_DIVISOR;
+    let budget_tokens = if context_window_tokens == 0 {
+        UNKNOWN_CONTEXT_BUDGET_TOKENS
+    } else {
+        context_window_tokens / CONTEXT_WINDOW_BUDGET_DIVISOR
+    };
     if budget_tokens == 0 {
         return None;
     }
@@ -168,8 +173,7 @@ fn write_xml_text_element(out: &mut String, indent: usize, tag: &str, value: &st
 pub fn format_skill_listing_reminder(entries: &[SkillListingEntry]) -> String {
     let mut reminder = String::from(
         "<skills_instructions>\n\
-         Use the skill tool to load a skill's complete instructions before executing it.\n\
-         If the user explicitly names a skill, you must use it. Select skills when their description matches the task.\n\
+         If a skill applies or the user requests it, use its instructions. If they are not in context yet, call the skill tool with the catalog name.\n\
          Follow the loaded workflow; resolve relative resources from the skill file's directory.\n\
          The catalog contains metadata only, not preloaded instructions.\n\
          <available_skills>\n",

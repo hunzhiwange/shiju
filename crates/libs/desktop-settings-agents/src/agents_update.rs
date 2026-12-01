@@ -447,10 +447,6 @@ pub fn build_agents_settings_patch(
             .clone();
         }
         agent.insert(
-            "skill_prompt_injection_mode".to_string(),
-            serde_json::json!(entry.skill_prompt_injection_mode),
-        );
-        agent.insert(
             "max_history_messages".to_string(),
             serde_json::json!(entry
                 .max_history_messages

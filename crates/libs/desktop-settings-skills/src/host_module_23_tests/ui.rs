@@ -1,7 +1,6 @@
 use super::*;
 use crate::plugin_state::{PluginInstallForm, PluginInstallPhase};
 use crate::types::*;
-use config_skills::SkillsPromptInjectionMode;
 use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 use gateway_desktop_settings::{
     DesktopPluginCapabilitiesDto, DesktopPluginDependencyDto, DesktopPluginPreviewDto,
@@ -546,13 +545,6 @@ async fn ui_refresh_19_layout_and_interaction() {
         press_label(&mut ui, &mut renderer, "默认加载项目技能").as_slice(),
         [Message::Page(crate::page::Message::SkillsProjectAutoLoadToggled(false))]
     ));
-    assert!(press_label(&mut ui, &mut renderer, "注入技能标题和描述").is_empty());
-    assert!(matches!(
-        send(&mut ui, &mut renderer, keyboard, &[key(Named::Home), key(Named::Enter)]).as_slice(),
-        [Message::Page(crate::page::Message::SkillsPromptInjectionModeChanged(
-            SkillsPromptInjectionMode::Full
-        ))]
-    ));
     drop(ui);
     app.skills_settings.active_tab = SkillsSettingsTab::Skills;
     app.skills_settings.selected_skill_id = Some("fixture-skill".into());
@@ -746,12 +738,13 @@ async fn help_rollout_10_renders_contextual_help() {
             click(&mut ui, &mut renderer, help_icon).as_slice(),
             [Message::Page(crate::page::Message::HelpOpen)]
         ));
-        for (title, description) in [
-            ("项目技能", "自动向委托代理提供项目及父级 skills、.agents/skills；无需逐项选择。"),
-            ("提示注入模式", "选择发送给模型的技能内容。"),
-        ] {
-            assert_contextual_help(&mut ui, &mut renderer, context, title, description);
-        }
+        assert_contextual_help(
+            &mut ui,
+            &mut renderer,
+            context,
+            "项目技能",
+            "自动向委托代理提供项目及父级 skills、.agents/skills；无需逐项选择。",
+        );
         assert!(matches!(
             press_label(&mut ui, &mut renderer, tr(locale, "默认加载项目技能")).as_slice(),
             [Message::Page(crate::page::Message::SkillsProjectAutoLoadToggled(_))]

@@ -199,7 +199,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::PluginsInstallClose
         | SettingsMessage::PluginsPreviewDiscarded(_) ) => SettingsRoute::PluginInstallEffect(message),
             message @ (SettingsMessage::SkillsProjectAutoLoadToggled(_)
-        | SettingsMessage::SkillsPromptInjectionModeChanged(_)
         | SettingsMessage::SkillsSave ) => SettingsRoute::SkillsConfigChanged(message),
             message @ (SettingsMessage::SkillsProjectSelected(_)
         | SettingsMessage::SkillsRefresh

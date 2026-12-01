@@ -83,7 +83,7 @@ fn runtime_capability_instructions(available_tool_ids: &[String], recursive_poli
     let skill_available = has_tool(&tool_ids, &["skill"]);
     if skill_available {
         sections.push(
-            "## Skills\n- Available skills are listed by name and description in a temporary `<system-reminder>`. When a skill matches the task or the user names one, invoke the Skill Tool first. After it succeeds, follow the injected skill instructions in full; do not guess paths or preload instructions."
+            "## Skills\n- Use the available skills catalog to identify a matching skill. If its instructions are already in context, follow them. Otherwise call the `skill` tool with the catalog name and follow its instructions after it succeeds."
                 .to_string(),
         );
     }

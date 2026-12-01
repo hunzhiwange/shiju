@@ -49,7 +49,7 @@ pub fn load_project_skills_with_config(
 ) -> Vec<Skill> {
     let mut skills = Vec::new();
     let mut seen = HashSet::new();
-    let load_mode = SkillLoadMode::from_prompt_mode(config.prompt_injection_mode);
+    let load_mode = SkillLoadMode::MetadataOnly;
 
     for source in discover_local_skill_source_dirs(Some(workspace_dir))
         .into_iter()
@@ -88,7 +88,7 @@ pub fn load_skills_with_config(
     let mode = if full {
         SkillLoadMode::Full
     } else {
-        SkillLoadMode::from_prompt_mode(config.prompt_injection_mode)
+        SkillLoadMode::MetadataOnly
     };
     load_catalog(workspace, mode, &config.security, plugin_skills, true)
 }

@@ -1,5 +1,4 @@
 use crate::types::SkillsSettingsTab;
-use config_skills::SkillsPromptInjectionMode;
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use desktop_ui_controls::system_settings_common::*;
 use desktop_ui_controls::system_settings_common::tabs::settings_tab_button_with_active_help;
@@ -13,7 +12,6 @@ pub struct ConfigContext<'a> {
     pub desktop_locale: config_ui::DesktopLocale,
     pub app_theme: &'a iced::Theme,
     pub auto_load_project_skills: bool,
-    pub prompt_injection_mode: SkillsPromptInjectionMode,
 }
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -24,7 +22,6 @@ pub enum Message {
     CopyText(String),
     SkillsTabChanged(SkillsSettingsTab),
     SkillsProjectAutoLoadToggled(bool),
-    SkillsPromptInjectionModeChanged(SkillsPromptInjectionMode),
 }
 pub fn field_row<'a>(
     app: ConfigContext<'_>,
@@ -58,7 +55,7 @@ pub fn skills_tab_button(
             let description = match tab {
                 SkillsSettingsTab::Skills => tr(locale, "浏览、搜索和导入技能，查看发现顺序并调整系统配置。"),
                 SkillsSettingsTab::DiscoveryOrder => tr(locale, "同名技能只展示最先命中的目录，保持项目优先，避免列表重复。"),
-                SkillsSettingsTab::SystemConfig => tr(locale, "这里配置项目技能默认加载与 prompt injection；目录顺序单独展示。"),
+                SkillsSettingsTab::SystemConfig => tr(locale, "这里配置项目技能默认加载。技能正文按需读取。"),
             };
             let i18n = I18n::new(locale);
             let summary = desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
@@ -99,32 +96,8 @@ pub fn system_config_view(app: ConfigContext<'_>) -> Element<'static, Message> {
             .style(settings_checkbox_style),
     );
 
-    let full_label = tr(app.desktop_locale, "注入完整技能");
-    let compact_label = tr(app.desktop_locale, "注入技能标题和描述");
-    let mode_label = match s.prompt_injection_mode {
-        SkillsPromptInjectionMode::Full => full_label,
-        SkillsPromptInjectionMode::Compact => compact_label,
-    };
-    let mode_row = field_row(
-        app,
-        tr(app.desktop_locale, "提示注入模式"),
-        tr(app.desktop_locale, "选择发送给模型的技能内容。"),
-        settings_select(
-            [full_label, compact_label],
-            Some(mode_label),
-            move |label| {
-                Message::SkillsPromptInjectionModeChanged(if label == full_label {
-                    SkillsPromptInjectionMode::Full
-                } else {
-                    SkillsPromptInjectionMode::Compact
-                })
-            },
-        )
-        .width(Length::Fill),
-    );
-
     let config_card = column![
-        settings_group_card(column![project_auto_load_row, mode_row]),
+        settings_group_card(column![project_auto_load_row]),
     ]
     .spacing(16)
     .width(Length::Fill);

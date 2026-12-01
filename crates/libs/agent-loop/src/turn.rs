@@ -13,7 +13,7 @@ pub trait TurnAgent {
     fn turn_history(&mut self) -> &mut Vec<ChatMessage>;
     async fn select_model(&self, message: &str) -> Result<String>;
     fn system_prompt(&self) -> Result<String>;
-    fn begin_skill_turn(&mut self, message: &str, instructions: &str);
+    fn begin_skill_turn(&mut self, message: &str);
     async fn set_skill_model(&mut self, model: &str) -> Result<()>;
     async fn execute_loop(
         &mut self,
@@ -47,7 +47,7 @@ pub async fn turn<A: TurnAgent>(
     let mut request_history = vec![ChatMessage::user(format!(
         "<system-reminder>\n{protocol}\n</system-reminder>"
     ))];
-    agent.begin_skill_turn(user_message, &request_history[0].content);
+    agent.begin_skill_turn(user_message);
     Box::pin(agent.set_skill_model(&effective_model)).await?;
     let transient_len = request_history.len();
     request_history.extend(agent.turn_history().iter().cloned());

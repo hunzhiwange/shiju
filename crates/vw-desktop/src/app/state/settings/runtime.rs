@@ -1,7 +1,7 @@
 
 /// 技能设置面板状态
 ///
-/// 管理技能系统的配置，包括开放技能目录和提示注入模式。
+/// 管理技能目录及项目技能设置。
 pub use desktop_settings_skills::types::SkillsSettingsTab;
 
 

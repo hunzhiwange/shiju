@@ -3,7 +3,6 @@ use crate::{context_governance, llm_messages};
 use crate::helpers::is_acp_request;
 use crate::session_memory::Session;
 use crate::processor_events::StreamEvent;
-use agent_config::runtime_schema::SkillsPromptInjectionMode;
 use session_port::CompactionPhase;
 use serde_json::{Value, json};
 use std::borrow::Cow;
@@ -31,7 +30,6 @@ pub struct DesktopSessionProtocol {
     pub skills: Vec<agent_skills::Skill>,
     pub skill_state: agent_skills::session_state::SkillListingSessionState,
     pub agent_id: String,
-    pub skills_prompt_mode: SkillsPromptInjectionMode,
     context_window_tokens: usize,
     pub hidden_prefetch: std::ops::Range<usize>,
     pub native_call_ids: HashSet<String>,
@@ -55,30 +53,20 @@ impl DesktopSessionProtocol {
         skill_context_enabled: bool,
     ) -> Result<llm_messages::AssembledProtocolMessages, String> {
         self.skill_state.validate_invoked_sources(&self.agent_id, &self.skills)?;
-        let mut skill_context = self.skill_state.restore_invoked(&self.agent_id)?;
-        let full_mode = self.skills_prompt_mode == SkillsPromptInjectionMode::Full;
-        let invoked_count = skill_context.len();
-        if full_mode && skill_context_enabled {
-            skill_context.extend(
-                self.skill_state.full_skill_context(&self.agent_id, &self.skills)?,
-            );
-        }
-        let skill_messages = skill_context
+        let skill_messages = self.skill_state.restore_invoked(&self.agent_id)?
             .into_iter()
-            .enumerate()
-            .map(|(index, replay)| {
+            .map(|replay| {
                 let entries = vec![replay.stable_id];
-                let kind = if index < invoked_count { "invoked_skill" } else { "preloaded_skill" };
                 llm_messages::sourced_protocol_message(
                     json!({ "role": "user", "content": replay.content }),
-                    llm_messages::context_message_source(kind, &entries),
+                    llm_messages::context_message_source("invoked_skill", &entries),
                 )
             })
             .collect::<Vec<_>>();
         if let Some(delta) = self.skill_state.prepare(
             &self.agent_id,
             &self.skills,
-            skill_context_enabled && !full_mode,
+            skill_context_enabled,
             self.context_window_tokens,
         ) {
             tracing::trace!(
@@ -126,7 +114,6 @@ impl DesktopSessionProtocol {
         options: &Value,
         history: &[Value],
         skill_policy: Option<&crate::capability_policy::CapabilityPolicyResolution>,
-        agents_referenced_skills: &BTreeSet<String>,
         user_referenced_skills: &BTreeSet<String>,
     ) -> Result<(), String> {
         // 验证原始默认 ID，不能先与已发现项求交而把丢失/禁用项静默丢弃。
@@ -136,7 +123,7 @@ impl DesktopSessionProtocol {
             .collect::<BTreeSet<_>>();
         if let Some(resolution) = skill_policy
             && let Some(missing) =
-                default_skills.difference(&resolution.default_injected_ids).next()
+                default_skills.difference(&resolution.default_ids).next()
         {
             return Err(format!("默认技能不存在、已禁用或不在当前权限范围内：{missing}"));
         }
@@ -148,22 +135,10 @@ impl DesktopSessionProtocol {
 
         self.restore_checkpoint::<H>(session, history)?;
         let default_skills = skill_policy
-            .map(|resolution| &resolution.default_injected_ids)
+            .map(|resolution| &resolution.default_ids)
             .unwrap_or(&default_skills);
-        self.prepare_automatic_skills(default_skills)?;
-        if self.skills_prompt_mode == SkillsPromptInjectionMode::Full {
-            self.prepare_automatic_skills(agents_referenced_skills)?;
-        }
+        agent_skills::session_state::validate_default_skills(&self.skills, default_skills)?;
         self.skill_state.preload_explicit(&self.agent_id, &self.skills, user_referenced_skills)
-    }
-
-    pub fn prepare_automatic_skills(&mut self, skill_names: &BTreeSet<String>) -> Result<(), String> {
-        self.skill_state.prepare_defaults(
-            &self.agent_id,
-            &self.skills,
-            skill_names,
-            self.skills_prompt_mode == SkillsPromptInjectionMode::Full,
-        )
     }
 
     pub fn consume_tool_output(
@@ -188,9 +163,7 @@ impl DesktopSessionProtocol {
         for record in H::restore_skills(session, &self.agent_id, history)? {
             self.skill_state.register_invoked(&self.agent_id, record);
         }
-        if self.skills_prompt_mode == SkillsPromptInjectionMode::Compact {
-            self.skill_state.discard_automatic_preloads(&self.agent_id);
-        }
+        self.skill_state.discard_automatic_preloads(&self.agent_id);
         self.skill_state.validate_invoked_sources(&self.agent_id, &self.skills)
     }
 

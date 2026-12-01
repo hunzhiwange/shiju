@@ -21,7 +21,6 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use std::fmt;
 use config_agent_profile::AgentDefault;
 use config_agent::DelegateCapabilityPolicy;
-use config_skills::SkillsPromptInjectionMode;
 use config_ui::DesktopLocale;
 
 pub fn capability_policy_label(policy: DelegateCapabilityPolicy) -> &'static str {
@@ -451,26 +450,6 @@ pub fn view<'a>(
     ]
     .spacing(8)
     .wrap();
-    let native = matches!(entry.runtime, config_agent::AgentRuntime::Native);
-    let inherit = tr(input.locale, "继承系统配置");
-    let full = tr(input.locale, "注入完整技能");
-    let compact = tr(input.locale, "注入技能标题和描述");
-    let selected = match entry.skill_prompt_injection_mode {
-        None => inherit,
-        Some(SkillsPromptInjectionMode::Full) => full,
-        Some(SkillsPromptInjectionMode::Compact) => compact,
-    };
-    let injection_mode = settings_select([inherit, full, compact], Some(selected), move |value| {
-        let mode = match value {
-            value if value == full => Some(SkillsPromptInjectionMode::Full),
-            value if value == compact => Some(SkillsPromptInjectionMode::Compact),
-            _ => None,
-        };
-        Message::Agents(AgentsMessage::ProfileSkillPromptInjectionModeChanged(mode))
-    })
-    .width(Length::Fill)
-    .disabled(!native);
-
     column![
         settings_group_heading_with_help(input.help,
             i18n,
@@ -478,7 +457,7 @@ pub fn view<'a>(
             tr(input.locale, "默认技能"),
             tr(
                 input.locale,
-                "继承预览原有允许技能；固定空列表不预选技能。默认选择不会扩大严格访问范围。"
+                "继承沿用原有允许技能，固定使用勾选的名单。技能正文按需读取，默认选择不会扩大严格访问范围。"
             ),
         ),
         settings_group_card(
@@ -491,23 +470,6 @@ pub fn view<'a>(
                     tr(input.locale, "严格限制保留原有允许范围；不限制允许会话临时选择。"),
                     320.0,
                     policy_controls,
-                )
-                .padding([6, 0]),
-                settings_flexible_row_with_help(
-                    input.help,
-                    i18n,
-                    input.theme,
-                    tr(input.locale, "提示注入模式"),
-                    tr(
-                        input.locale,
-                        if native {
-                            "选择发送给模型的技能内容。"
-                        } else {
-                            "此设置适用于原生智能体。"
-                        },
-                    ),
-                    320.0,
-                    injection_mode,
                 )
                 .padding([6, 0]),
                 button(text(tr(input.locale, "前往技能库管理")).size(12))

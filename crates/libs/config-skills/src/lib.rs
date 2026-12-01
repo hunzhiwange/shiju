@@ -72,7 +72,7 @@ pub struct SkillsConfig {
     #[serde(default = "default_auto_load_project_skills")]
     pub auto_load_project_skills: bool,
 
-    /// 技能提示注入模式。
+    /// 兼容旧配置的注入模式字段。原生会话按需读取技能正文。
     #[serde(default)]
     pub prompt_injection_mode: SkillsPromptInjectionMode,
 

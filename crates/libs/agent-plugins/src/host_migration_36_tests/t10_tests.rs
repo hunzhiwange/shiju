@@ -289,13 +289,10 @@ fn codex_plugin_compat_t10_catalog_and_preloads_preserve_qualified_identity() {
     assert!(reminder.skill_names.contains(&"invocation-pack@second:review".into()));
     assert!(!reminder.content.contains("Read resources/input.txt"));
     assert!(
-        state
-            .prepare_defaults(
-                "main",
-                &skills,
-                &["invocation-pack:review".into()].into_iter().collect(),
-                true,
-            )
+        agent_skills::session_state::validate_default_skills(
+            &skills,
+            &["invocation-pack:review".into()].into_iter().collect(),
+        )
             .is_err()
     );
     assert!(state.invoked_records("main").is_empty());

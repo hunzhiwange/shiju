@@ -124,8 +124,8 @@ impl<H: super::AgentHost> crate::turn::TurnAgent for Agent<H> {
         self.classify_model(message).await
     }
     fn system_prompt(&self) -> Result<String> { self.build_system_prompt() }
-    fn begin_skill_turn(&mut self, message: &str, instructions: &str) {
-        self.skill_session.begin_turn(message, instructions, &self.history);
+    fn begin_skill_turn(&mut self, message: &str) {
+        self.skill_session.begin_turn(message, &self.history);
     }
     async fn set_skill_model(&mut self, model: &str) -> Result<()> {
         Box::pin(self.skill_session.set_model_context(model)).await

@@ -70,9 +70,9 @@ async fn full_access_continuation_loads_skills_after_missing_skill_without_resel
         ToolUseContext::new("continuation-skill-test", None)
             .with_full_access_enabled(true)
             .with_messages_view(vec![
-                ChatMessage::user("使用 expert-main 技能"),
+                ChatMessage::user("使用 $expert-main 技能"),
                 ChatMessage::assistant("技能加载失败"),
-                ChatMessage::user("继续"),
+                ChatMessage::user("继续检查 expert-main"),
             ]),
     );
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -137,7 +137,7 @@ async fn expert_package_main_skill_is_explicitly_invocable() {
         .iter()
         .find(|item| skill_file_id(item).as_deref() == Some("expert-main"))
         .expect("installed main skill");
-    let requested = explicitly_referenced_skill_names(&loaded, ["请使用 expert-main 技能"]);
+    let requested = explicitly_referenced_skill_names(&loaded, ["请使用 $expert-main 技能"]);
     assert!(requested.contains(&main.name));
     assert!(requested.contains("expert-main"));
 

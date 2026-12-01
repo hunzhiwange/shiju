@@ -519,7 +519,6 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
         result: Result<String, String>,
     },
     SkillsProjectAutoLoadToggled(bool),
-    SkillsPromptInjectionModeChanged(config_skills::SkillsPromptInjectionMode),
     SkillsSave,
     SkillsHelpOpen,
     SkillsHelpClose,

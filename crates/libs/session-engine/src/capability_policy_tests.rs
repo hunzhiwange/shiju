@@ -66,6 +66,6 @@ fn agent_config_cleanup_fixed_empty_keeps_visible_strict_boundary() {
             DelegateCapabilityPolicy::Strict,
         );
         assert_eq!(result.visible_ids, ["allowed".to_string()].into());
-        assert_eq!(result.default_injected_ids, defaults.into_iter().collect());
+        assert_eq!(result.default_ids, defaults.into_iter().collect());
     }
 }

@@ -327,7 +327,7 @@ impl<H: QueryEngineHost> QueryEngine<H> {
 
         self.history.push(ChatMessage::user(enriched));
         if let Some(skills) = self.skill_session.as_mut() {
-            skills.begin_turn(message, &self.request_system_prompt, &self.history);
+            skills.begin_turn(message, &self.history);
         }
         let context = match self.restore_request_history().await {
             Ok(context) => context,

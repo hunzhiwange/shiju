@@ -1,10 +1,8 @@
 //! The core entry points reuse the processor's trusted catalog and source replay.
 
 use agent_config::runtime::Config;
-use agent_config::runtime_schema::SkillsPromptInjectionMode;
 use model_types::ChatMessage;
 use agent_skills::{types::Skill, session_state::SkillListingSessionState};
-use tool_types::ToolSpec;
 use tool_context::{context::ToolUseContext, host::ContextHost};
 use agent_skills::invoked::InvokedSkillRecord;
 use anyhow::{Result, bail};
@@ -20,14 +18,12 @@ pub struct CoreSkillSession<H: CoreSkillHost> {
     pub(crate) config: Option<Arc<Config>>,
     pub(crate) context_window_tokens: usize,
     pub(crate) session_id: Option<String>,
-    pub(crate) skills_prompt_mode: SkillsPromptInjectionMode,
     workspace_dir: PathBuf,
     skills: Vec<Skill>,
     definition: AgentDefinitionConfig,
     state: SkillListingSessionState,
     source_history: Vec<Value>,
     query: String,
-    instructions: String,
 }
 
 impl<H: CoreSkillHost> CoreSkillSession<H> {
@@ -41,14 +37,12 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
             config: None,
             context_window_tokens: 0,
             session_id: None,
-            skills_prompt_mode: SkillsPromptInjectionMode::default(),
             workspace_dir,
             skills,
             definition,
             state: SkillListingSessionState::default(),
             source_history: Vec::new(),
             query: String::new(),
-            instructions: String::new(),
         }
     }
 
@@ -62,29 +56,17 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
             Vec::new(),
             config_agent::effective_main_agent_config(&config.agents),
         );
-        session.skills_prompt_mode = session
-            .definition
-            .skill_prompt_injection_mode
-            .unwrap_or(config.skills.prompt_injection_mode);
         session.config = Some(config);
         session.session_id = Some(session_id.to_string());
         session.context_window_tokens = context_window_tokens;
         session
     }
 
-    pub fn begin_turn(&mut self, query: &str, instructions: &str, history: &[ChatMessage]) {
+    pub fn begin_turn(&mut self, query: &str, history: &[ChatMessage]) {
         if let Some(config) = &self.config {
             self.skills = H::load_skills_with_config(&self.workspace_dir, config);
         }
         self.query = query.to_string();
-        // Only the workspace instruction source can preload instruction-selected
-        // skills. Tool descriptions, workspace names, and runtime metadata are
-        // not user selections, even when they mention an available skill.
-        self.instructions = if instructions.contains("### AGENTS.md\n") {
-            std::fs::read_to_string(self.workspace_dir.join("AGENTS.md")).unwrap_or_default()
-        } else {
-            String::new()
-        };
         self.source_history = history
             .iter()
             .map(|message| json!({"role":message.role,"content":message.content}))
@@ -149,23 +131,17 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
             &defaults.iter().cloned().collect::<Vec<_>>(),
             self.definition.skill_policy,
         );
-        if let Some(missing) = defaults.difference(&resolution.default_injected_ids).next() {
+        if let Some(missing) = defaults.difference(&resolution.default_ids).next() {
             bail!("默认技能不存在、已禁用或不在当前权限范围内：{missing}");
         }
         self.skills.retain(|skill| {
             resolution.visible_ids.contains(&skill.invocation_name().trim().to_lowercase())
         });
-        let user_references =
-            H::explicitly_referenced_skill_names(&self.skills, &self.query);
-        let instruction_references = H::explicitly_referenced_skill_names(
-            &self.skills,
-            &self.instructions,
-        );
-        let mut explicit = user_references.clone();
-        explicit.extend(instruction_references.iter().cloned());
-        if H::user_explicitly_requests_skill_use(&self.query) {
-            explicit.extend(H::user_invocable_skill_names(&self.skills));
-        }
+        let user_references = if context.is_delegated() {
+            BTreeSet::new()
+        } else {
+            H::explicitly_referenced_skill_names(&self.skills, &self.query)
+        };
         let context = context
             .with_agent_name("main")
             .with_root(Some(self.workspace_dir.to_string_lossy().to_string()))
@@ -173,7 +149,7 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
                 self.definition.skill_policy,
                 self.definition.allowed_skills.clone(),
             )
-            .with_explicitly_requested_skills(explicit);
+            .with_explicitly_requested_skills(user_references);
         #[cfg(not(target_arch = "wasm32"))]
         if !self.skills.is_empty() {
             self.skills = H::accessible_skills(
@@ -193,54 +169,34 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
                 self.state.register_invoked("main", record);
             }
         }
-        let full_mode = self.skills_prompt_mode == SkillsPromptInjectionMode::Full;
-        if !full_mode {
-            self.state.discard_automatic_preloads("main");
-        }
+        self.state.discard_automatic_preloads("main");
         self.state.validate_invoked_sources("main", &self.skills).map_err(anyhow::Error::msg)?;
-        self.state
-            .prepare_defaults("main", &self.skills, &defaults, full_mode)
+        agent_skills::session_state::validate_default_skills(&self.skills, &defaults)
             .map_err(anyhow::Error::msg)?;
-        if full_mode {
-            self.state
-                .prepare_defaults("main", &self.skills, &instruction_references, true)
-                .map_err(anyhow::Error::msg)?;
-        }
         self.state
-            .preload_explicit("main", &self.skills, &user_references)
+            .preload_explicit(
+                "main",
+                &self.skills,
+                &tool_services::skill::explicit_preload_names(&self.skills, &context),
+            )
             .map_err(anyhow::Error::msg)?;
         self.save(&self.source_history).await?;
         Ok(context)
     }
 
-    pub fn refresh_skill_spec(&self, specs: &mut [ToolSpec]) {
-        for spec in specs.iter_mut().filter(|spec| spec.id == "skill") {
-            spec.description = H::description_for_skills(
-                &self.workspace_dir,
-                self.skills.clone(),
-            );
-        }
-    }
-
     pub fn messages(&mut self, skill_tool_enabled: bool) -> Result<Vec<ChatMessage>> {
         self.state.validate_invoked_sources("main", &self.skills).map_err(anyhow::Error::msg)?;
-        let full_mode = self.skills_prompt_mode == SkillsPromptInjectionMode::Full;
         self.state.prepare(
             "main",
             &self.skills,
-            skill_tool_enabled && !full_mode,
+            skill_tool_enabled,
             self.context_window_tokens,
         );
         let mut messages = Vec::new();
         if let Some((content, _)) = self.state.sent_catalog("main") {
             messages.push(ChatMessage { role: "developer".into(), content });
         }
-        let mut skill_context = self.state.restore_invoked("main").map_err(anyhow::Error::msg)?;
-        if full_mode && skill_tool_enabled {
-            skill_context.extend(
-                self.state.full_skill_context("main", &self.skills).map_err(anyhow::Error::msg)?,
-            );
-        }
+        let skill_context = self.state.restore_invoked("main").map_err(anyhow::Error::msg)?;
         messages.extend(skill_context.into_iter().map(|replay| ChatMessage::user(replay.content)));
         Ok(messages)
     }
@@ -293,11 +249,8 @@ pub trait CoreSkillHost: Clone + Send + Sync + 'static {
     fn load_skills_with_config(directory: &std::path::Path, config: &Config) -> Vec<Skill>;
     async fn get_model(provider: &str, model: &str) -> std::result::Result<model_types::Model, agent_provider::provider::CatalogError>;
     fn explicitly_referenced_skill_names(skills: &[Skill], text: &str) -> BTreeSet<String>;
-    fn user_explicitly_requests_skill_use(text: &str) -> bool;
-    fn user_invocable_skill_names(skills: &[Skill]) -> BTreeSet<String>;
     #[cfg(not(target_arch = "wasm32"))]
     fn accessible_skills(skills: Vec<Skill>, context: Option<&ToolUseContext<Self::Context>>) -> Vec<Skill>;
-    fn description_for_skills(directory: &std::path::Path, skills: Vec<Skill>) -> String;
     async fn restore(session: &str, agent: &str, history: &[Value]) -> std::result::Result<Vec<InvokedSkillRecord>, String>;
     async fn save(session: &str, agent: &str, history: &[Value], records: &[InvokedSkillRecord]) -> std::result::Result<(), String>;
 }

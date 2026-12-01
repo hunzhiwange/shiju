@@ -41,37 +41,25 @@ fn skill_listing_keeps_unsent_skills_for_later_budgeted_delta() {
 }
 
 #[test]
-fn default_preload_uses_real_skill_source_once_and_restores_after_replay() {
+fn restored_automatic_preloads_are_removed_and_real_calls_survive() {
     let root = tempfile::tempdir().expect("skill dir");
-    let source = root.path().join("SKILL.md");
-    std::fs::write(&source, "# Default\nFULL_DEFAULT_PROTOCOL").expect("write skill");
-    let skills =
-        vec![Skill { name: "default".to_string(), location: Some(source), ..Skill::default() }];
+    let automatic = sourced_skill(root.path(), "automatic");
+    let invoked = sourced_skill(root.path(), "invoked");
+    let mut legacy_preload = crate::invoked::InvokedSkillRecord::new(
+        "automatic", automatic.location.as_deref().unwrap(), None,
+    ).unwrap();
+    legacy_preload.automatic_preload = true;
+    let call = crate::invoked::InvokedSkillRecord::new(
+        "invoked", invoked.location.as_deref().unwrap(), Some("task arguments".into()),
+    ).unwrap();
     let mut state = SkillListingSessionState::default();
-    let defaults = ["default".to_string()].into_iter().collect();
+    state.register_invoked("delegate", legacy_preload);
+    state.register_invoked("delegate", call.clone());
 
-    state.prepare_defaults("delegate", &skills, &defaults, true).expect("preload defaults");
-    state.prepare_defaults("delegate", &skills, &defaults, true).expect("deduplicate defaults");
-    let replays = state.restore_invoked("delegate").expect("restore defaults");
-
-    assert_eq!(replays.len(), 1);
-    assert!(replays[0].content.contains("FULL_DEFAULT_PROTOCOL"));
-
-    let mut resumed: SkillListingSessionState =
+    let mut restored: SkillListingSessionState =
         serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
-    resumed.discard_automatic_preloads("delegate");
-    assert!(resumed.invoked_records("delegate").is_empty());
-
-    let invocation = crate::invoked::InvokedSkillRecord::new(
-        "default",
-        skills[0].location.as_deref().unwrap(),
-        Some("task arguments".into()),
-    )
-    .unwrap();
-    state.register_invoked("delegate", invocation.clone());
-    state.prepare_defaults("delegate", &skills, &defaults, true).unwrap();
-    state.discard_automatic_preloads("delegate");
-    assert_eq!(state.invoked_records("delegate"), &[invocation]);
+    restored.discard_automatic_preloads("delegate");
+    assert_eq!(restored.invoked_records("delegate"), &[call]);
 }
 
 #[test]

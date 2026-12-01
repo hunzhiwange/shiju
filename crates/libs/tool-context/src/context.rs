@@ -362,6 +362,10 @@ impl<H: ContextHost> ToolUseContext<H> {
         self.delegated_tools.as_ref().is_none_or(|tools| tools.contains(id))
     }
 
+    pub fn is_delegated(&self) -> bool {
+        self.delegated_tools.is_some()
+    }
+
     pub fn with_delegated_skill_rules(
         mut self,
         rules: permission_types::Ruleset,
@@ -516,12 +520,12 @@ impl<H: ContextHost> ToolUseContext<H> {
         self.messages_view.as_deref().map(Vec::as_slice)
     }
 
-    /// 返回当前用户或仓库协议明确指定的技能名称。
+    /// 返回当前用户明确指定的技能名称。
     pub fn explicitly_requested_skills(&self) -> &BTreeSet<String> {
         self.explicitly_requested_skills.as_ref()
     }
 
-    /// 判断技能是否由当前用户或仓库协议明确指定。
+    /// 判断技能是否由当前用户明确指定。
     pub fn is_skill_explicitly_requested(&self, name: &str) -> bool {
         self.explicitly_requested_skills.contains(&name.trim().to_lowercase())
     }
@@ -720,7 +724,7 @@ impl<H: ContextHost> ToolUseContext<H> {
         self
     }
 
-    /// 注入由运行时从可信用户输入和仓库协议中解析出的技能名称。
+    /// 注入由运行时从当前用户输入中解析出的技能名称。
     pub fn with_explicitly_requested_skills<I, S>(mut self, skills: I) -> Self
     where
         I: IntoIterator<Item = S>,

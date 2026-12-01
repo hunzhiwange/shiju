@@ -262,13 +262,22 @@ impl<H: SkillHost> SkillTool<H> {
     /// - 权限规则为 Deny
     /// - 用户选择拒绝
     /// - 配置更新失败
-    async fn ask_skill_permission(&self, skill: &skills::Skill) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn ask_skill_permission(
+        &self,
+        skill: &skills::Skill,
+        explicitly_requested: bool,
+    ) -> Result<(), String> {
         let name = skill.invocation_name();
+        let context = current_tool_use_context::<H>();
+        if context.as_deref().is_some_and(|context| skill_is_denied_by_context(context, skill)) {
+            return Err(format!("Denied: 权限不足：不允许使用权限：skill（目标：{name}）"));
+        }
         // 完全访问由请求上下文授权，不能再被全局代理的交互审批规则覆盖。
-        if current_tool_use_context::<H>().is_some_and(|context| context.full_access_enabled()) {
+        if context.as_deref().is_some_and(ToolUseContext::full_access_enabled) {
             return Ok(());
         }
-        let agent_name = match current_tool_use_context::<H>()
+        let agent_name = match context.as_deref()
             .and_then(|context| context.agent_name().map(ToOwned::to_owned))
         {
             Some(name) => name,
@@ -284,15 +293,13 @@ impl<H: SkillHost> SkillTool<H> {
 
         // 评估权限规则
         let mut rule = skill_permission_rule(skill, &ruleset);
-        if let Some(context) = current_tool_use_context::<H>() {
+        if let Some(context) = context.as_deref() {
             for inherited in context.delegated_skill_rules() {
                 let parent_rule = skill_permission_rule(skill, inherited);
-                match (rule.action, parent_rule.action) {
-                    (_, permission_next::Action::Deny) => rule = parent_rule,
-                    (permission_next::Action::Allow, permission_next::Action::Ask) => {
-                        rule = parent_rule
-                    }
-                    _ => {}
+                if rule.action == permission_next::Action::Allow
+                    && parent_rule.action == permission_next::Action::Ask
+                {
+                    rule = parent_rule;
                 }
             }
         }
@@ -311,6 +318,7 @@ impl<H: SkillHost> SkillTool<H> {
             permission_next::Action::Deny => {
                 Err(format!("Denied: 权限不足：不允许使用权限：skill（目标：{}）", name))
             }
+            permission_next::Action::Ask if explicitly_requested => Ok(()),
             permission_next::Action::Ask => {
                 // 构造用户询问信息
                 let question_text = format!("需要使用权限：skill\n\n目标:\n{}\n\n是否允许？", name);
@@ -433,7 +441,7 @@ impl<H: SkillHost> SkillTool<H> {
             if skill.disable_model_invocation && !explicitly_requested {
                 return failure_result(format!("技能 \"{}\" 禁止模型调用", skill.name));
             }
-            if !explicitly_requested && let Err(error) = self.ask_skill_permission(&skill).await {
+            if let Err(error) = self.ask_skill_permission(&skill, explicitly_requested).await {
                 return failure_result(error);
             }
             match invocation::build_invocation_result(
@@ -488,154 +496,75 @@ fn filter_delegate_skills_for_context<H: SkillHost>(
         .collect()
 }
 
-/// 解析可信用户及仓库协议中的技能引用；精确插件链接只消歧被点名的技能。
+/// Resolve explicit mentions from the current user input against the request catalog.
 pub fn explicitly_referenced_skill_names<'a>(
     skills: &[skills::Skill],
     sources: impl IntoIterator<Item = &'a str>,
 ) -> BTreeSet<String> {
-    let sources =
-        sources.into_iter().map(plugin_install::skill_invocation::reference_text).collect::<Vec<_>>();
+    use plugin_install::skill_invocation::{reference_text, skill_mentions};
+
     let mut alias_counts = BTreeMap::<String, usize>::new();
     for name in skills.iter().flat_map(skills::Skill::invocation_aliases) {
         *alias_counts.entry(name.to_lowercase()).or_default() += 1;
     }
+
     let mut requested = BTreeSet::new();
-    for skill in skills {
-        let names = skill
-            .invocation_aliases()
-            .into_iter()
-            .filter(|name| alias_counts.get(&name.to_lowercase()) == Some(&1))
-            .collect::<Vec<_>>();
-        let plugin_selected = skill
-            .plugin_source
-            .as_ref()
-            .is_some_and(|source| sources.iter().any(|(_, ids)| ids.contains(&source.plugin_id)));
-        let explicitly_named = names
-            .iter()
-            .any(|name| sources.iter().any(|(text, _)| text_contains_skill_reference(text, name)));
-        // A plugin selection disambiguates a named skill; it does not invoke every skill.
-        let selected_skill_named = plugin_selected
-            && sources.iter().any(|(text, _)| {
-                text_contains_skill_reference(text, &skill.name)
-                    || skill
-                        .invocation_aliases()
-                        .iter()
-                        .any(|name| text_contains_skill_reference(text, name))
-            });
-        if !explicitly_named && !selected_skill_named {
-            continue;
+    for source in sources {
+        let (text, plugin_ids) = reference_text(source);
+        let (mut names, paths) = skill_mentions(&text);
+        // The desktop sends explicit picker selections in this user-input block.
+        if let Some((_, selection)) = text.rsplit_once("<session_control_selection>\n")
+            && let Some((selection, _)) = selection.split_once("\n</session_control_selection>")
+        {
+            names.extend(selection.lines()
+                .filter_map(|line| line.strip_prefix("技能："))
+                .flat_map(|ids| ids.split(','))
+                .map(|id| id.trim().to_lowercase()));
         }
-        requested.insert(skill.invocation_name().trim().to_lowercase());
-        requested.extend(names.into_iter().map(|name| name.trim().to_lowercase()));
+        for skill in skills {
+            let aliases = skill.invocation_aliases();
+            let unique_aliases = aliases.iter().map(|name| name.to_lowercase()).filter(|name| {
+                alias_counts.get(name) == Some(&1)
+            });
+            let selected_by_name = unique_aliases.clone().any(|name| names.contains(&name));
+            let selected_by_path = !paths.is_empty() && skill.location.as_ref().is_some_and(|location| {
+                let canonical = location.canonicalize().ok();
+                paths.iter().map(Path::new).any(|path| {
+                    path == location.as_path() || canonical.as_deref() == Some(path)
+                })
+            });
+            let selected_by_plugin = skill.plugin_source.as_ref().is_some_and(|source| {
+                plugin_ids.contains(&source.plugin_id) && names.contains(&skill.name.to_lowercase())
+            });
+            if selected_by_name || selected_by_path || selected_by_plugin {
+                requested.insert(skill.invocation_name().to_lowercase());
+                requested.extend(unique_aliases);
+            }
+        }
     }
     requested
 }
 
-/// 判断真实用户输入是否明确要求本轮使用技能，但没有指定技能名称。
-pub fn user_explicitly_requests_skill_use(text: &str) -> bool {
-    let text = text.trim().to_lowercase();
-    if text.is_empty() {
-        return false;
-    }
-    let denied = [
-        "不要使用技能",
-        "不要加载技能",
-        "不要调用技能",
-        "别使用技能",
-        "别加载技能",
-        "禁止使用技能",
-        "无需使用技能",
-        "不必使用技能",
-        "不使用技能",
-        "不加载技能",
-        "do not use skill",
-        "do not load skill",
-        "don't use skill",
-        "don't load skill",
-        "never use skill",
-        "without using skill",
-    ];
-    if denied.iter().any(|phrase| text.contains(phrase)) {
-        return false;
-    }
-
-    let has_skill_noun = text.contains("技能")
-        || ["skill", "skills"].iter().any(|noun| text_contains_skill_reference(&text, noun));
-    if !has_skill_noun {
-        return false;
-    }
-    let has_action =
-        ["使用", "加载", "调用", "启用", "运行", "执行"].iter().any(|action| text.contains(action))
-            || ["use", "load", "invoke", "enable", "run", "execute"]
-                .iter()
-                .any(|action| text_contains_skill_reference(&text, action));
-    if !has_action {
-        return false;
-    }
-
-    let directive_markers =
-        ["请", "先", "必须", "务必", "直接", "现在", "帮我", "please", "must", "first"];
-    directive_markers.iter().any(|marker| text.contains(marker))
-        || [
-            "使用", "加载", "调用", "启用", "运行", "执行", "use", "load", "invoke", "enable",
-            "run", "execute",
-        ]
-        .iter()
-        .any(|action| text.starts_with(action))
-}
-
-/// 返回本轮可由用户泛化授权显式调用的技能名称及文件 ID。
-pub fn user_invocable_skill_names(skills: &[skills::Skill]) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    for skill in skills.iter().filter(|skill| skill.user_invocable) {
-        names.insert(skill.invocation_name().trim().to_lowercase());
-        if let Some(file_id) = skill_file_id(skill) {
-            names.insert(file_id.trim().to_lowercase());
-        }
-    }
-    names.retain(|name| !name.is_empty());
-    names
-}
-
 pub fn skill_request_is_explicit<H: SkillHost>(name: &str) -> bool {
-    let Some(context) = current_tool_use_context::<H>() else {
-        return false;
-    };
-    if context.is_skill_explicitly_requested(name) {
-        return true;
-    }
-    context
-        .messages_view()
-        .and_then(|messages| {
-            messages.iter().rev().find(|message| {
-                message.role == "user" && !message.content.trim().starts_with("<system-reminder>")
-            })
-        })
-        .is_some_and(|message| {
-            text_contains_skill_reference(
-                &plugin_install::skill_invocation::reference_text(&message.content).0,
-                name,
-            )
-        })
+    current_tool_use_context::<H>()
+        .is_some_and(|context| context.is_skill_explicitly_requested(name))
 }
 
-pub fn text_contains_skill_reference(text: &str, name: &str) -> bool {
-    let text = text.to_lowercase();
-    let name = name.trim().to_lowercase();
-    if name.is_empty() {
-        return false;
-    }
-    text.match_indices(&name).any(|(start, _)| {
-        let end = start + name.len();
-        let before = text[..start].chars().next_back();
-        let after = text[end..].chars().next();
-        before.is_none_or(|ch| !is_skill_name_char(ch))
-            && after.is_none_or(|ch| !is_skill_name_char(ch))
-    })
-}
-
-fn is_skill_name_char(ch: char) -> bool {
-    ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '@')
+/// A fixed agent approval policy still applies to explicitly mentioned skills.
+pub fn explicit_preload_names<H: tool_context::host::ContextHost>(
+    skills: &[skills::Skill],
+    context: &ToolUseContext<H>,
+) -> BTreeSet<String> {
+    skills.iter().filter_map(|skill| {
+        let name = skill.invocation_name();
+        (context.is_skill_explicitly_requested(&name)
+            && context.delegated_tool_is_allowed("skill")
+            && context.native_permission_action("skill", &[], &name)
+                == permission_next::Action::Allow
+            && context.native_permission_action("skill", &[], &skill.name)
+                == permission_next::Action::Allow)
+            .then(|| name.to_lowercase())
+    }).collect()
 }
 
 fn failure_result(error: String) -> ToolCallResult {
@@ -674,34 +603,37 @@ pub fn accessible_skills<H: SkillHost>(
     skills: Vec<skills::Skill>,
     context: Option<&ToolUseContext<H>>,
 ) -> Vec<skills::Skill> {
-    if context.is_some_and(ToolUseContext::full_access_enabled) {
-        return skills;
-    }
-    let agent_name = match context.and_then(ToolUseContext::agent_name) {
-        Some(name) => name.to_string(),
-        None => block_on::<H, _>(H::default_agent()).unwrap_or_else(|_| "main".to_string()),
-    };
-    let ruleset = block_on::<H, _>(H::permission_rules(&agent_name))
-        .or_else(|| block_on::<H, _>(H::permission_rules("main")))
-        .unwrap_or_default();
+    let full_access = context.is_some_and(ToolUseContext::full_access_enabled);
+    let ruleset = (!full_access).then(|| {
+        let agent_name = match context.and_then(ToolUseContext::agent_name) {
+            Some(name) => name.to_string(),
+            None => block_on::<H, _>(H::default_agent()).unwrap_or_else(|_| "main".to_string()),
+        };
+        block_on::<H, _>(H::permission_rules(&agent_name))
+            .or_else(|| block_on::<H, _>(H::permission_rules("main")))
+            .unwrap_or_default()
+    });
 
     skills
         .into_iter()
         .filter(|skill| {
-            if context.is_some_and(|context| {
-                context.delegated_skill_rules().iter().any(|rules| {
-                    skill_permission_rule(skill, rules).action == permission_next::Action::Deny
+            !context.is_some_and(|context| skill_is_denied_by_context(context, skill))
+                && ruleset.as_ref().is_none_or(|rules| {
+                    skill_permission_rule(skill, rules).action != permission_next::Action::Deny
                 })
-            }) {
-                return false;
-            }
-            context.is_some_and(|context| skill_is_explicitly_requested(context, skill))
-                || !matches!(
-                    skill_permission_rule(skill, &ruleset).action,
-                    permission_next::Action::Deny
-                )
         })
         .collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn skill_is_denied_by_context<H: SkillHost>(context: &ToolUseContext<H>, skill: &skills::Skill) -> bool {
+    context.native_permission_action("skill", &[], &skill.invocation_name())
+        == permission_next::Action::Deny
+        || context.native_permission_action("skill", &[], &skill.name)
+            == permission_next::Action::Deny
+        || context.delegated_skill_rules().iter().any(|rules| {
+            skill_permission_rule(skill, rules).action == permission_next::Action::Deny
+        })
 }
 
 // A qualified allow must not bypass a pre-existing denial on the raw skill name.
@@ -728,7 +660,7 @@ pub fn skill_file_id(skill: &skills::Skill) -> Option<String> {
 }
 
 pub fn skill_matches_name(skill: &skills::Skill, requested: &str) -> bool {
-    skill.invocation_aliases().iter().any(|name| name == requested)
+    skill.invocation_aliases().iter().any(|name| name.eq_ignore_ascii_case(requested.trim()))
 }
 
 pub fn skill_location(skill: &skills::Skill, workspace_dir: &Path) -> PathBuf {

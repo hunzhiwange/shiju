@@ -21,7 +21,6 @@ pub enum AgentsMessage {
     ProfileIconPicker(bool),
     ProfileIconChanged(Option<String>),
     ProfileDefaultsChanged(config_agent_profile::AgentDefaults),
-    ProfileSkillPromptInjectionModeChanged(Option<config_skills::SkillsPromptInjectionMode>),
     ProfileModelChanged(
         config_agent_profile::AgentDefault<config_agent_profile::AgentModelReference>,
     ),

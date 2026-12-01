@@ -131,10 +131,10 @@ pub struct AgentDefinitionConfig {
     /// 委托代理技能的访问策略。
     #[serde(default)]
     pub skill_policy: DelegateCapabilityPolicy,
-    /// 未覆盖时继承系统的技能提示注入模式。
+    /// 兼容旧配置的注入模式字段。原生会话按需读取技能正文。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill_prompt_injection_mode: Option<SkillsPromptInjectionMode>,
-    /// 委托代理提示词中注入的默认技能选择。
+    /// 委托代理的技能访问范围及继承默认值。
     #[serde(default, alias = "skills")]
     pub allowed_skills: Vec<String>,
     /// 额外模型选项。
@@ -376,6 +376,7 @@ const CODER_PERMISSION: &str = r#"{
 const MAIN_PERMISSION: &str = r#"{
     "*": "deny",
     "AgentTool": "allow",
+    "skill": "ask",
     "file_read": "allow",
     "file_write": "allow",
     "file_edit": "allow",

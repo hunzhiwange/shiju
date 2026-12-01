@@ -1,7 +1,6 @@
 //! Concrete skill-tool binding; business implementation belongs to tool-services.
 pub type SkillTool = tool_services::skill::SkillTool<super::context::AgentContextHost>;
-pub use tool_services::skill::{description_for_skills, explicitly_referenced_skill_names,
-    user_explicitly_requests_skill_use, user_invocable_skill_names};
+pub use tool_services::skill::explicitly_referenced_skill_names;
 #[cfg(not(target_arch = "wasm32"))]
 pub fn accessible_skills(skills: Vec<crate::skills::Skill>, context: Option<&super::context::ToolUseContext>) -> Vec<crate::skills::Skill> {
     tool_services::skill::accessible_skills::<super::context::AgentContextHost>(skills, context)

@@ -47,10 +47,6 @@ fn skills_enums_and_default_state_are_stable() {
 
     let state = SkillsSettingsState::default();
     assert!(state.auto_load_project_skills);
-    assert_eq!(
-        state.prompt_injection_mode,
-        config_skills::SkillsPromptInjectionMode::Compact
-    );
     assert_eq!(state.active_tab, SkillsSettingsTab::Skills);
     assert_eq!(state.directory_scope, SkillsDirectoryScope::Project);
     assert!(!state.loading);

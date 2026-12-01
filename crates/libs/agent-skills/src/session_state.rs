@@ -2,7 +2,7 @@
 
 use crate::{invoked::{InvokedSkillRecord, InvokedSkillReplay}, types::Skill, listing};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use crate::listing::SkillListingReminder;
 
@@ -133,40 +133,6 @@ impl SkillListingSessionState {
         Ok(())
     }
 
-    /// 验证默认技能的真实来源，完整模式才将其登记为自动预加载。
-    pub fn prepare_defaults(
-        &mut self,
-        agent_id: &str,
-        skills: &[Skill],
-        default_skill_names: &std::collections::BTreeSet<String>,
-        preload: bool,
-    ) -> Result<(), String> {
-        for name in default_skill_names {
-            let mut candidates = skills.iter().filter(|skill| {
-                skill.invocation_aliases().iter().any(|alias| alias.trim().to_lowercase() == *name)
-            });
-            let skill = candidates
-                .next()
-                .ok_or_else(|| format!("默认技能不存在、已禁用或不在当前权限范围内：{name}"))?;
-            if candidates.next().is_some() {
-                return Err(format!("默认技能名称有歧义，请使用完整插件身份限定调用：{name}"));
-            }
-            if skill.disable_model_invocation {
-                return Err(format!("默认技能已禁止模型调用：{}", skill.name));
-            }
-            let Some(source) = skill.location.as_deref() else {
-                return Err(format!("默认技能缺少来源：{}", skill.name));
-            };
-            let mut record = InvokedSkillRecord::new(skill.invocation_name(), source, None)?;
-            record.replay()?;
-            if preload {
-                record.automatic_preload = true;
-                self.register_invoked(agent_id, record);
-            }
-        }
-        Ok(())
-    }
-
     /// 为压缩、resume 或 fork 重新读取并按原调用顺序重放技能上下文。
     pub fn restore_invoked(
         &self,
@@ -178,40 +144,35 @@ impl SkillListingSessionState {
             .unwrap_or_else(|| Ok(Vec::new()))
     }
 
-    /// 完整模式的正文只用于本次请求，不登记为已调用技能。
-    pub fn full_skill_context(
-        &self,
-        agent_id: &str,
-        skills: &[Skill],
-    ) -> Result<Vec<InvokedSkillReplay>, String> {
-        let mut names = HashSet::new();
-        let mut sources = self
-            .invoked_records(agent_id)
-            .iter()
-            .map(|record| record.source.clone())
-            .collect::<HashSet<_>>();
-        let mut preloaded = Vec::new();
-        for skill in skills {
-            let name = skill.invocation_name();
-            if !names.insert(name.clone())
-                || skill.disable_model_invocation
-                || !skill.paths.is_empty()
-            {
-                continue;
-            }
-            let Some(source) = skill.location.as_deref() else {
-                continue;
-            };
-            let record = InvokedSkillRecord::new(name, source, None)?;
-            if sources.insert(record.source.clone()) {
-                preloaded.push(record.preload()?);
-            }
-        }
-        Ok(preloaded)
-    }
-
     /// fork 复制会话状态，使新会话可确定性地重放同一组已调用技能。
     pub fn fork(&self) -> Self {
         self.clone()
     }
+}
+
+/// Validate the configured defaults against the same catalog used for discovery.
+pub fn validate_default_skills(skills: &[Skill], names: &BTreeSet<String>) -> Result<(), String> {
+    for name in names {
+        let mut candidates = skills.iter().filter(|skill| {
+            skill.invocation_aliases().iter().any(|alias| alias.trim().to_lowercase() == *name)
+        });
+        let skill = candidates
+            .next()
+            .ok_or_else(|| format!("默认技能不存在、已禁用或不在当前权限范围内：{name}"))?;
+        if candidates.next().is_some() {
+            return Err(format!("默认技能名称有歧义，请使用完整插件身份限定调用：{name}"));
+        }
+        if skill.disable_model_invocation {
+            return Err(format!("默认技能已禁止模型调用：{}", skill.name));
+        }
+        let source = skill.location.as_deref()
+            .ok_or_else(|| format!("默认技能缺少来源：{}", skill.name))?;
+        if !source.is_file() || source.parent().is_some_and(crate::local::is_local_skill_disabled) {
+            return Err(format!("默认技能来源不存在或已禁用：{name}"));
+        }
+        if !skill.paths.is_empty() {
+            return Err(format!("默认技能使用了未支持的 paths 条件：{name}"));
+        }
+    }
+    Ok(())
 }

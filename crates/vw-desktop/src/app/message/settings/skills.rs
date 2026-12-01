@@ -136,7 +136,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::SkillsDeleteRequested(value) => Event::SkillsDeleteRequested(value),
         SettingsMessage::SkillsDeleteCompleted { skill_id, result } => Event::SkillsDeleteCompleted { skill_id, result },
         SettingsMessage::SkillsProjectAutoLoadToggled(value) => Event::SkillsProjectAutoLoadToggled(value),
-        SettingsMessage::SkillsPromptInjectionModeChanged(value) => Event::SkillsPromptInjectionModeChanged(value),
         SettingsMessage::SkillsSave => Event::SkillsSave,
         SettingsMessage::SkillsHelpOpen => Event::SkillsHelpOpen,
         SettingsMessage::SkillsHelpClose => Event::SkillsHelpClose,
@@ -194,10 +193,9 @@ fn execute(app: &mut App, effect: Effect) -> Task<Message> {
             async move { gateway_skill_install_builtin_async(crate::app::config::gateway_client_endpoint(), &path, &id).await },
             |result| Message::Settings(SettingsMessage::SkillsInstallBuiltInCompleted(result)),
         ),
-        Effect::Save(auto_load_project_skills, prompt_injection_mode) => {
+        Effect::Save(auto_load_project_skills) => {
             crate::app::update_skills_config_async(move |skills| {
                 skills.auto_load_project_skills = auto_load_project_skills;
-                skills.prompt_injection_mode = prompt_injection_mode;
             })
         }
     }

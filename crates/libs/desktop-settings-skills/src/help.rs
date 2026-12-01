@@ -4,7 +4,7 @@ pub fn help_text(locale: config_ui::DesktopLocale) -> &'static str {
     desktop_i18n::I18n::new(locale).__(r#"本地技能配置说明
 
 一、作用
-- skills 用于控制技能系统加载来源与系统提示词注入方式。
+- skills 用于控制技能系统的加载来源。
 - 当前页面上半部分保留配置项，下半部分通过 gateway service 展示技能目录与来源。
 - 该配置影响上下文长度与技能可见性。
 
@@ -19,7 +19,7 @@ pub fn help_text(locale: config_ui::DesktopLocale) -> &'static str {
 - 在独立的插件页管理插件。
 
 3) 系统配置
-- 项目技能默认加载与注入模式配置集中在这里。
+- 在这里配置是否默认提供项目技能。
 - 这些配置不会移除内置技能列表。
 
 三、字段含义
@@ -28,16 +28,14 @@ pub fn help_text(locale: config_ui::DesktopLocale) -> &'static str {
 - true（默认）：委托代理自动加载项目及父级 `skills`、`.agents/skills`。
 - false：委托代理仅加载自身 `allowed_skills` 明确选择的技能。
 
-2) prompt_injection_mode
-- 类型："compact" | "full"
-- compact（默认）：仅注入技能元信息，按需加载，节省上下文。
-- full：注入完整技能文本，兼容旧行为，但会增加上下文占用。
+2) 技能使用方式
+- 模型先看到技能名称、描述和路径。
+- 使用 $技能名 或在输入框中选择技能可显式加载。模型也可以按需调用技能工具。
 
 四、示例
 {
   "skills": {
-    "auto_load_project_skills": true,
-    "prompt_injection_mode": "compact"
+    "auto_load_project_skills": true
   }
 }
 

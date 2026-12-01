@@ -3,8 +3,7 @@
 use super::{
     Args, available_skill_names, base_dir_url, explicitly_referenced_skill_names, file_url,
     skill_file_id, skill_location, skill_matches_name, skill_prompt_content,
-    text_contains_skill_reference, user_explicitly_requests_skill_use,
-    user_invocable_skill_names, xml_escape,
+    xml_escape,
 };
 use agent_skills::Skill;
 use serde_json::json;
@@ -78,53 +77,34 @@ fn skill_matching_accepts_display_name_or_file_id() {
 }
 
 #[test]
-fn explicit_skill_reference_requires_identifier_boundaries() {
-    assert!(text_contains_skill_reference(
-        "优先使用 ./skills/rustcodegraph/SKILL.md skill",
-        "rustcodegraph"
-    ));
-    assert!(text_contains_skill_reference("请使用 $RustCodeGraph", "rustcodegraph"));
-    assert!(!text_contains_skill_reference("rustcodegraph-next", "rustcodegraph"));
-    assert!(!text_contains_skill_reference("do not trustcodegraph output", "rustcodegraph"));
-}
-
-#[test]
-fn repository_protocol_reference_authorizes_display_name_and_file_id() {
+fn explicit_skill_reference_requires_a_mention_or_picker_selection() {
     let item = skill(
         "Rust Code Graph",
         Some(PathBuf::from("/workspace/skills/rustcodegraph/SKILL.md")),
         vec![],
     );
+    let skills = &[item];
+    for text in [
+        "解释 rustcodegraph 为什么加载失败",
+        "优先使用 ./skills/rustcodegraph/SKILL.md",
+        "请先加载其中规定的技能",
+        "$rustcodegraph-next",
+        r"\$rustcodegraph",
+        "[$rustcodegraph](/other/rustcodegraph/SKILL.md)",
+        "<session_control_selection>\n技能：rustcodegraph",
+    ] {
+        assert!(explicitly_referenced_skill_names(skills, [text]).is_empty(), "{text}");
+    }
 
-    let requested = explicitly_referenced_skill_names(
-        &[item],
-        ["优先使用 ./skills/rustcodegraph/SKILL.md skill"],
-    );
-
-    assert!(requested.contains("rust code graph"));
-    assert!(requested.contains("rustcodegraph"));
-}
-
-#[test]
-fn generic_user_skill_directive_is_explicit_but_negation_is_not() {
-    assert!(user_explicitly_requests_skill_use("请先加载其中规定的技能"));
-    assert!(user_explicitly_requests_skill_use("使用技能完成代码导航"));
-    assert!(user_explicitly_requests_skill_use("Please use a skill for this task"));
-    assert!(!user_explicitly_requests_skill_use("不要使用技能"));
-    assert!(!user_explicitly_requests_skill_use("为什么加载技能会失败？"));
-    assert!(!user_explicitly_requests_skill_use("请使用普通工具"));
-}
-
-#[test]
-fn generic_user_skill_directive_only_authorizes_user_invocable_skills() {
-    let allowed = skill("allowed", Some(PathBuf::from("/skills/allowed/SKILL.md")), vec![]);
-    let mut denied = skill("denied", Some(PathBuf::from("/skills/denied/SKILL.md")), vec![]);
-    denied.user_invocable = false;
-
-    let names = user_invocable_skill_names(&[allowed, denied]);
-
-    assert!(names.contains("allowed"));
-    assert!(!names.contains("denied"));
+    for text in [
+        "请使用 $RustCodeGraph",
+        "[$rustcodegraph](file:///workspace/skills/rustcodegraph/SKILL.md)",
+        "继续\n\n<session_control_selection>\n技能：rustcodegraph\n</session_control_selection>",
+    ] {
+        let requested = explicitly_referenced_skill_names(skills, [text]);
+        assert!(requested.contains("rust code graph"), "{text}");
+        assert!(requested.contains("rustcodegraph"), "{text}");
+    }
 }
 
 #[test]

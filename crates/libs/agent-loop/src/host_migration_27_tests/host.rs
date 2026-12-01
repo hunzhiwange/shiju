@@ -72,11 +72,8 @@ fn current_tenant_scope() -> vw_api_transport::id::TenantScope { panic!("domain 
 fn load_skills_with_config(directory: &std::path::Path, config: &Config) -> Vec<Skill> { panic!("domain assertion reached host service") }
 async fn get_model(provider: &str, model: &str) -> std::result::Result<model_types::Model, agent_provider::provider::CatalogError> { panic!("domain assertion reached host service") }
 fn explicitly_referenced_skill_names(skills: &[Skill], text: &str) -> BTreeSet<String> { panic!("domain assertion reached host service") }
-fn user_explicitly_requests_skill_use(text: &str) -> bool { panic!("domain assertion reached host service") }
-fn user_invocable_skill_names(skills: &[Skill]) -> BTreeSet<String> { panic!("domain assertion reached host service") }
 #[cfg(not(target_arch = "wasm32"))]
 fn accessible_skills(skills: Vec<Skill>, context: Option<&ToolUseContext<Self::Context>>) -> Vec<Skill> { panic!("domain assertion reached host service") }
-fn description_for_skills(directory: &std::path::Path, skills: Vec<Skill>) -> String { panic!("domain assertion reached host service") }
 async fn restore(session: &str, agent: &str, history: &[Value]) -> std::result::Result<Vec<InvokedSkillRecord>, String> { panic!("domain assertion reached host service") }
 async fn save(session: &str, agent: &str, history: &[Value], records: &[InvokedSkillRecord]) -> std::result::Result<(), String> { panic!("domain assertion reached host service") }
 }

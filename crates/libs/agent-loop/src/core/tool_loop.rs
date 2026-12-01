@@ -177,7 +177,7 @@ where
         (services.non_cli_approval_context)();
     let max_iterations = if max_iterations == 0 { DEFAULT_MAX_ITERATIONS } else { max_iterations };
     let initial_history_len = history.len();
-    let mut authorized_specs: Vec<ToolSpec> = tools_registry
+    let authorized_specs: Vec<ToolSpec> = tools_registry
         .iter()
         .filter(|tool| {
             let tool_id = tool.spec().id;
@@ -271,7 +271,6 @@ where
     }
     if let Some(skills) = skills.as_deref_mut() {
         tool_use_context = Box::pin(skills.configure(tool_use_context)).await?;
-        skills.refresh_skill_spec(&mut authorized_specs);
     }
     let live_catalog = inherited.as_ref().and_then(|context| context.live_tool_catalog());
     let mut catalog_snapshot = None;
@@ -316,7 +315,10 @@ where
             }
         }
         // Search can change the next request, never another call in this round.
-        let tool_specs = (services.exposed_specs)(&discovery);
+        let mut tool_specs = (services.exposed_specs)(&discovery);
+        if skills.is_some() {
+            tool_services::skill::prompt::use_catalog_tool_description(&mut tool_specs);
+        }
         let use_native_tools = provider.supports_native_tools() && !tool_specs.is_empty();
         let mut request_context = tool_use_context.as_ref().clone().with_tool_discovery(discovery.clone());
         if let Some(snapshot) = &catalog_snapshot {

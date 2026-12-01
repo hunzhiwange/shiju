@@ -25,6 +25,7 @@ enum BoundAuth {
     KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
     VolcengineCoding(String),
     MiniMaxToken { key: String, base: &'static str },
+    XiaomiToken { key: String, base: &'static str },
     OpenCodeGo { key: String, session: header::HeaderValue },
     ChatGpt(HeaderMap),
     Copilot { base: reqwest::Url, headers: HeaderMap },
@@ -122,6 +123,14 @@ impl BoundCredential {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(Self(BoundAuth::MiniMaxToken { key, base }))
+    }
+
+    pub fn xiaomi_token(key: String, provider: &str) -> Result<Self, StatusCode> {
+        let region = crate::xiaomi_token::region(provider).ok_or(StatusCode::FORBIDDEN)?;
+        if !crate::xiaomi_token::accepts_key(provider, &key) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Self(BoundAuth::XiaomiToken { key, base: region.base }))
     }
 
     pub fn is_kimi_code(&self) -> bool {
@@ -226,6 +235,17 @@ impl BoundCredential {
                     return Err(StatusCode::FORBIDDEN);
                 }
                 model_protocol::generation::endpoint_headers(endpoint, key)
+            }
+            BoundAuth::XiaomiToken { key, base } => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || endpoint.deployment != *base
+                    || url.as_str() != format!("{base}/chat/completions")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let mut endpoint = endpoint.clone();
+                endpoint.authentication = ProtocolAuthentication::ApiKeyHeader { name: "api-key".into() };
+                model_protocol::generation::endpoint_headers(&endpoint, key)
             }
             BoundAuth::MiniMaxToken { key, base } => {
                 if endpoint.protocol != ModelProtocol::Messages
@@ -436,6 +456,11 @@ impl CredentialSource<'_> {
     }
 
     #[cfg(feature = "test-support")]
+    pub(super) fn is_xiaomi_token(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::XiaomiToken { .. })))
+    }
+
+    #[cfg(feature = "test-support")]
     pub(super) fn is_minimax_token(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::MiniMaxToken { .. })))
     }
@@ -465,6 +490,7 @@ pub fn credential(
         let key = key.trim();
         !key.is_empty()
             && key != auth_types::OAUTH_DUMMY_KEY
+            && !(info.id == "xiaomi" && model_types::has_xiaomi_token_plan_prefix(key))
             && !(matches!(info.id.as_str(), "alibaba" | "alibaba-cn") && key.starts_with("sk-sp-"))
     };
     if let Some(key) = info.key.as_deref().filter(|v| {

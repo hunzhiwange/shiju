@@ -24,6 +24,11 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
     provider_model_cache::bundled_models("environment_key")
         .into_iter()
         .filter_map(|(id, raw)| {
+            if let Some(region) = model_transport::xiaomi_token::region(&id) {
+                let endpoint = super::xiaomi_token::target(&id, &raw)?;
+                let variables = vec![region.environment_key.into()];
+                return Some((id, Deployment { variables, endpoint }));
+            }
             if let Some(variable) = super::minimax_token::environment_variable(&id) {
                 let endpoint = super::minimax_token::target(&id, &raw)?;
                 return Some((id, Deployment { variables: vec![variable.into()], endpoint }));
@@ -112,6 +117,7 @@ fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> 
         .map(|value| value.trim().to_owned())
         .find(|value| {
             provider_model_discovery::is_real_bearer(value)
+                && model_transport::xiaomi_token::accepts_key(provider, value)
                 && super::scnet_token::accepts_key(provider, value)
                 && super::tencent_coding::accepts_key(provider, value)
                 && super::alibaba_token::accepts_key(provider, value)

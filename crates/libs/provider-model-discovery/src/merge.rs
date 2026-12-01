@@ -120,7 +120,9 @@ pub async fn discover_and_merge_provider(
     configured_models: Option<&Map<String, Value>>,
     bearer: &str,
 ) -> Result<usize, DiscoveryError> {
-    if !is_real_bearer(bearer) {
+    if !is_real_bearer(bearer)
+        || (provider.id == "xiaomi" && model_types::has_xiaomi_token_plan_prefix(bearer))
+    {
         return Ok(0);
     }
     if provider.models.values().any(|model| {

@@ -565,6 +565,10 @@ impl ProviderTransport {
             use_loopback_opencode_go(&mut url);
         }
         #[cfg(feature = "test-support")]
+        if credential.is_xiaomi_token() {
+            crate::xiaomi_token::use_loopback(&mut url);
+        }
+        #[cfg(feature = "test-support")]
         if credential.is_minimax_token() {
             use_loopback_minimax_token(&mut url);
         }

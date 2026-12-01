@@ -48,6 +48,7 @@ pub(super) fn connect(
             || !super::scnet_token::accepts_key(&request.provider_id, &input.key)
             || !super::tencent_coding::accepts_key(&request.provider_id, &input.key)
             || axum::http::HeaderValue::from_str(input.key.trim()).is_err()
+            || !model_transport::xiaomi_token::accepts_key(&request.provider_id, &input.key)
             || !super::alibaba_token::accepts_key(&request.provider_id, &input.key)
             || !super::alibaba_coding::accepts_key(&request.provider_id, &input.key)
         {
@@ -130,6 +131,11 @@ pub(in crate::provider) fn target(
         return provider
             .and_then(super::volcengine_coding::target)
             .ok_or_else(|| ApiError::bad_request("invalid Volcengine Coding Plan deployment"));
+    }
+    if model_transport::xiaomi_token::region(provider_id).is_some() {
+        return provider
+            .and_then(|provider| super::xiaomi_token::target(provider_id, provider))
+            .ok_or_else(|| ApiError::bad_request("invalid Xiaomi Token Plan deployment"));
     }
     if super::minimax_token::base(provider_id).is_some() {
         return provider

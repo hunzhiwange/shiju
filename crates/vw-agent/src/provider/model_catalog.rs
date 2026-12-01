@@ -12,6 +12,7 @@ mod connections {
     use crate::provider::connections::scnet_token;
     use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
+    use model_transport::xiaomi_token;
     use crate::provider::connections::kimi_code;
     use crate::provider::connections::tencent_coding;
     use agent_provider::provider::ApiInfo;
@@ -72,6 +73,9 @@ mod connections {
                 .or_insert(ConnectionCatalog::Unavailable);
             for provider in minimax_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
+            }
+            for region in xiaomi_token::REGIONS {
+                catalogs.entry(region.provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
             for provider in alibaba_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
@@ -253,9 +257,12 @@ mod connections {
                 let catalog = provider_model_cache::snapshot().await;
                 let endpoint = manual_key::target(config, &catalog, &key.provider_id)
                     .ok()
-                    .filter(|endpoint| target.as_ref().is_none_or(|target| {
-                        endpoint.url == target.url && endpoint.adapter == target.adapter
-                    }));
+                    .filter(|endpoint| match target {
+                        Some(target) => {
+                            endpoint.url == target.url && endpoint.adapter == target.adapter
+                        }
+                        None => xiaomi_token::region(&key.provider_id).is_none(),
+                    });
                 let Some(endpoint) = endpoint else {
                     return Ok(ConnectionCatalog::Unavailable);
                 };
@@ -318,6 +325,24 @@ mod connections {
                         .providers
                         .get(tencent_coding::PROVIDER)
                         .and_then(|provider| tencent_coding::catalog(provider, &endpoint));
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
+                if !xiaomi_token::accepts_key(&key.provider_id, &bearer) {
+                    ticket.finish(None);
+                    return Ok(api_key_catalog(key));
+                }
+                if xiaomi_token::region(&key.provider_id).is_some() {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = match catalog.providers.get(&key.provider_id) {
+                        Some(provider) => {
+                            super::super::connections::xiaomi_token::discover(
+                                provider, &endpoint, &bearer,
+                            )
+                            .await
+                        }
+                        None => None,
+                    };
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
                 }

@@ -116,6 +116,12 @@ pub(crate) async fn credential(
     .map_err(|error| error.status)?;
 
     match credential {
+        RelayCredential::Key(key) if !model_transport::xiaomi_token::accepts_key(&provider, &key) => {
+            Err(StatusCode::UNAUTHORIZED)
+        }
+        RelayCredential::Key(key) if model_transport::xiaomi_token::region(&provider).is_some() => {
+            BoundCredential::xiaomi_token(key, &provider)
+        }
         RelayCredential::Key(key) if provider == super::scnet_token::PROVIDER => {
             BoundCredential::scnet_token(key)
         }

@@ -56,6 +56,11 @@ mod volcengine_coding_tests;
 
 pub(super) mod volcengine_coding;
 
+pub(super) mod xiaomi_token;
+
+#[cfg(test)]
+mod xiaomi_token_tests;
+
 pub(super) mod tencent_coding;
 #[cfg(test)]
 mod tencent_coding_tests;

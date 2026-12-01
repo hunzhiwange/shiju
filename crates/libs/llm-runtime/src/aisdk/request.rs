@@ -60,15 +60,19 @@ pub(super) fn deployment_bearer(
     provider_info: &model_types::Info,
     auth_info: Option<&auth::Info>,
 ) -> Option<(String, String)> {
+    let usable = |key: &str| {
+        !key.trim().is_empty()
+            && !(provider_info.id == "xiaomi" && model_types::has_xiaomi_token_plan_prefix(key))
+    };
     provider_info
         .key
         .as_ref()
         .map(|s| s.trim().to_string())
-        .filter(|k| !k.is_empty())
+        .filter(|key| usable(key))
         .map(|key| (key, "provider.key".to_string()))
         .or_else(|| {
             for k in &provider_info.env {
-                if let Some(v) = env::get(k).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+                if let Some(v) = env::get(k).map(|s| s.trim().to_string()).filter(|key| usable(key))
                 {
                     return Some((v, format!("provider.env:{k}")));
                 }
@@ -76,10 +80,10 @@ pub(super) fn deployment_bearer(
             None
         })
         .or_else(|| match auth_info {
-            Some(auth::Info::Api(api)) if !api.key.trim().is_empty() => {
+            Some(auth::Info::Api(api)) if usable(&api.key) => {
                 Some((api.key.trim().to_string(), "auth.api".to_string()))
             }
-            Some(auth::Info::Oauth(o)) if !o.access.trim().is_empty() => {
+            Some(auth::Info::Oauth(o)) if usable(&o.access) => {
                 Some((o.access.trim().to_string(), "auth.oauth".to_string()))
             }
             _ => None,

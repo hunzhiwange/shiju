@@ -21,7 +21,7 @@ use serde::Deserialize;
 use std::{
     future::Future,
     net::SocketAddr,
-    sync::{Arc, OnceLock},
+    sync::{Arc, LazyLock, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::sync::oneshot;
@@ -56,6 +56,12 @@ pub struct Runtime {
     kimi: OnceLock<Result<KimiDeviceAuth, AuthErrorCode>>,
     #[cfg(target_os = "macos")]
     claude: native::ClaudeAttempts,
+}
+
+/// Agent Apps and model-provider device flows share logout and cancellation state.
+pub fn shared_runtime() -> Arc<Runtime> {
+    static RUNTIME: LazyLock<Arc<Runtime>> = LazyLock::new(|| Arc::new(Runtime::default()));
+    RUNTIME.clone()
 }
 
 #[derive(Deserialize)]
@@ -161,29 +167,62 @@ async fn start(
     ) {
         return Err(AuthErrorCode::Unsupported.into());
     }
+    let started = start_flow(
+        runtime,
+        execution,
+        database.map(|Extension(db)| db),
+        input,
+        browser_local,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(started)))
+}
+
+async fn start_flow(
+    runtime: Arc<Runtime>,
+    execution: Execution,
+    database: Option<GlobalDatabase>,
+    input: AuthStartRequest,
+    browser_local: bool,
+) -> Result<AuthStartResponse, FlowError> {
     let execution_service = execution.service;
     let (send, receive) = oneshot::channel();
     tokio::spawn(async move {
         let mut response = Some(send);
-        let result = run(
-            &runtime,
-            &execution,
-            database.map(|Extension(db)| db),
-            input,
-            browser_local,
-            &mut response,
-        )
-        .await;
+        let result = run(&runtime, &execution, database, input, browser_local, &mut response).await;
         if let Some(response) = response {
             let _ =
                 response.send(Err(result.err().unwrap_or(AuthErrorCode::ExecutionHostUnavailable)));
         }
     });
-    let started = receive
+    receive
         .await
         .unwrap_or(Err(AuthErrorCode::ExecutionHostUnavailable))
-        .map_err(|code| FlowError { code, start_service: Some(execution_service) })?;
-    Ok((StatusCode::CREATED, Json(started)))
+        .map_err(|code| FlowError { code, start_service: Some(execution_service) })
+}
+
+/// Start the existing Kimi device worker for an authenticated Gateway model request.
+pub async fn start_kimi_for_model_connection(
+    tenant: TenantScope,
+    headers: HeaderMap,
+    database: GlobalDatabase,
+    input: AuthStartRequest,
+) -> Result<AuthStartResponse, AuthErrorCode> {
+    let service = AuthService::KimiOauth;
+    input.validate_for(service)?;
+    let policy = PolicyFile(std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(Into::into));
+    let target = vw_api_transport::LOCAL_HOST_ID;
+    let execution = authorize(
+        policy,
+        tenant,
+        headers,
+        Ok(Query(ScopeQuery { host_id: target.to_owned(), service })),
+    )
+    .await
+    .map_err(|error| error.code)?;
+    start_flow(shared_runtime(), execution, Some(database), input, false)
+        .await
+        .map_err(|error| error.code)
 }
 
 pub(super) fn direct_loopback_peer(request: &Request) -> bool {

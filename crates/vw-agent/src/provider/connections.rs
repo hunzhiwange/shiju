@@ -17,6 +17,8 @@ pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
 pub(crate) mod kimi_code;
+#[cfg(unix)]
+mod kimi_native;
 pub(super) mod poe_oauth;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
@@ -43,6 +45,9 @@ mod minimax_token_tests;
 
 #[cfg(test)]
 mod kimi_code_tests;
+
+#[cfg(all(test, unix))]
+mod kimi_native_tests;
 
 #[cfg(test)]
 mod environment_key_tests;
@@ -224,6 +229,8 @@ const METHODS: &[Method] = &[
     poe_oauth::METHOD,
     chatgpt::METHOD,
     kimi_code::METHOD,
+    #[cfg(unix)]
+    kimi_native::METHOD,
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
         label: "Existing managed account",
@@ -476,6 +483,10 @@ impl Registry {
                 if selected.method_id == chatgpt::METHOD_ID {
                     selected.inference_available = Some(true);
                 }
+                #[cfg(unix)]
+                if selected.method_id == kimi_native::METHOD_ID {
+                    kimi_native::describe(&mut selected);
+                }
                 Ok(ConnectionReply::Selected(selected))
             }
             ConnectionAction::Disconnect(id) => {
@@ -530,6 +541,10 @@ impl Registry {
                 visible.push(connection);
                 continue;
             }
+            #[cfg(unix)]
+            if connection.method_id == kimi_native::METHOD_ID {
+                kimi_native::describe(&mut connection);
+            }
             let authorized = if connection.method_id == chatgpt::METHOD_ID {
                 chatgpt::describe(self, &mut connection, &credential)
             } else {
@@ -572,6 +587,10 @@ impl Registry {
     ) -> Result<(), ApiError> {
         if require_ready && let Some(reason) = unavailable_coding_plan(&summary.provider_id) {
             return Err(ApiError::not_implemented(reason));
+        }
+        #[cfg(unix)]
+        if summary.method_id == kimi_native::METHOD_ID {
+            return kimi_native::check(self, summary, credential, require_ready);
         }
         if summary.method_id == chatgpt::METHOD_ID {
             return chatgpt::authorize(self, summary, credential, require_ready);

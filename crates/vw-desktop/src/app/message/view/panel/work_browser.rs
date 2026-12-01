@@ -13,11 +13,19 @@ fn map(message: domain::Message) -> Message { Message::View(match message {
     domain::Message::OpenUrlExternal(url) => ViewMessage::OpenUrlExternal(url),
 }) }
 fn placement(app: &App) -> domain::Placement {
+    #[cfg(not(target_arch = "wasm32"))]
+    let obscured = crate::app::webview_runtime::overlay_obscures_webview(
+        app,
+        !app.navigation_workspace.work_resource_fullscreen,
+    );
+    #[cfg(target_arch = "wasm32")]
+    let obscured = false;
     domain::Placement {
         project_screen: app.navigation_tabs.screen == crate::app::Screen::Project,
         work_mode: app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Work,
         browser_resource: app.navigation_workspace.work_resource_mode == crate::app::state::WorkResourceMode::Browser,
-        resources_visible: app.navigation_workspace.work_resources_visible, system_settings_open: app.navigation_panels.show_system_settings,
+        resources_visible: app.navigation_workspace.work_resources_visible && !obscured,
+        system_settings_open: app.navigation_panels.show_system_settings,
         chat_fullscreen: app.navigation_workspace.work_chat_fullscreen, chat_half_fullscreen: app.navigation_workspace.work_chat_half_fullscreen,
         window_position: app.window_position, window_size: app.window_size,
         sidebar_collapsed: app.navigation_sidebar.work_sidebar_collapsed, sidebar_width: app.layout_drag.work_sidebar_width,
@@ -28,6 +36,11 @@ fn placement(app: &App) -> domain::Placement {
         top_bar_height: crate::app::components::top_bar::TOP_BAR_HEIGHT,
         status_bar_height: crate::app::impls::STATUS_BAR_HEIGHT,
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn surface_visible(app: &App) -> bool {
+    placement(app).surface_visible()
 }
 pub(crate) fn view(app: &App) -> Element<'_, Message> { domain::view(&app.work_browser, app.general_settings.desktop_locale).map(map) }
 fn finish(app: &mut App, error: Option<String>) -> Task<Message> {
@@ -52,9 +65,13 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     finish(app, error)
 }
 pub(super) fn sync_lifecycle(app: &mut App) -> Task<Message> {
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Err(error) = app.work_browser_controller.set_locale(app.general_settings.desktop_locale) { return finish(app, Some(error)); }
     let placement = placement(app);
+    #[cfg(not(target_arch = "wasm32"))]
+    if placement.surface_visible()
+        && let Err(error) = app.work_browser_controller.set_locale(app.general_settings.desktop_locale)
+    {
+        return finish(app, Some(error));
+    }
     let error = domain::sync_lifecycle(&mut app.work_browser, #[cfg(not(target_arch = "wasm32"))] &mut app.work_browser_controller, &placement);
     finish(app, error)
 }

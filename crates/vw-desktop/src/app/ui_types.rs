@@ -70,6 +70,8 @@ pub enum Message {
     #[allow(private_interfaces)]
     ShijuAppPreview(crate::app::shiju_apps::preview::Event),
     #[cfg(not(target_arch = "wasm32"))]
+    EmbeddedWebviewMainWindowUnavailable(iced::window::Id),
+    #[cfg(not(target_arch = "wasm32"))]
     #[allow(private_interfaces)]
     SkillHub(message::SkillHubMessage),
     Project(message::ProjectMessage),

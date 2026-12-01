@@ -22349,9 +22349,14 @@ dependencies = [
 name = "webview-browser-runtime"
 version = "0.7.10"
 dependencies = [
+ "block2 0.6.2",
  "config-ui",
  "desktop-i18n",
  "gtk",
+ "libc",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "open",
  "tao",
  "webview-browser-views",

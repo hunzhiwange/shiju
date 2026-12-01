@@ -169,8 +169,9 @@ impl crate::app::webview_runtime::BrowserProcess for WorkBrowserMemoryProcess {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn system_settings_messages_hide_and_restore_running_work_browser() {
-    use crate::app::Screen;
+    use crate::app::{Message, Screen};
     use crate::app::components::system_settings::SystemTab;
+    use crate::app::message::SearchMessage;
     use crate::app::message::view::ViewMessage;
     use crate::app::state::{WorkResourceMode, WorkspaceMode};
     use crate::app::webview_runtime::WebviewBounds;
@@ -179,6 +180,9 @@ fn system_settings_messages_hide_and_restore_running_work_browser() {
     app.navigation_tabs.screen = Screen::Project;
     app.navigation_mode.workspace_mode = WorkspaceMode::Work;
     app.navigation_workspace.work_resource_mode = WorkResourceMode::Browser;
+    app.navigation_workspace.work_resources_visible = true;
+    app.work_browser.closed = false;
+    app.work_browser.address = "https://example.com/".to_owned();
     app.window_size = (1_400.0, 900.0);
     let probe = std::sync::Arc::new(std::sync::Mutex::new(WorkBrowserProtocolProbe {
         running: true,
@@ -219,7 +223,14 @@ fn system_settings_messages_hide_and_restore_running_work_browser() {
         );
     }
 
+    probe.lock().expect("work browser probe lock").protocol.clear();
+    let _ = app.update(Message::Search(SearchMessage::Toggle(true)));
+    assert!(!app.work_browser_controller.is_visible());
+    let _ = app.update(Message::Search(SearchMessage::Toggle(false)));
+    assert!(app.work_browser_controller.is_visible());
+
     let probe = probe.lock().expect("work browser probe lock");
+    assert_eq!(probe.protocol.as_slice(), b"hide\nshow\n");
     assert_eq!(spawn_count, 1);
     assert_eq!(probe.terminations, 0);
     assert!(!String::from_utf8_lossy(&probe.protocol).contains("close\n"));

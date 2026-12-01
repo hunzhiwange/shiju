@@ -10,7 +10,7 @@ use desktop_assets::assets::Icon;
 use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
-use desktop_web_runtime::webview_runtime::WebviewBounds;
+use desktop_web_runtime::webview_runtime::{EmbeddedWebviewFocus, WebviewBounds};
 use desktop_web_runtime::work_browser::{browser_icon, toolbar_style};
 use desktop_workspace::views::project::badge_styles::content_panel_style;
 use gateway_shiju_app::ShijuAppLaunchDto;
@@ -24,8 +24,6 @@ const TOOLBAR_ICON_SIZE: f32 = 14.0;
 const TOOLBAR_BUTTON_PADDING: f32 = 10.0;
 const TOOLBAR_BUTTON_SIZE: f32 = TOOLBAR_ICON_SIZE + TOOLBAR_BUTTON_PADDING * 2.0;
 const TOOLBAR_HEIGHT: f32 = TOOLBAR_BUTTON_SIZE + 8.0;
-// Keep bottom tooltips above the separately positioned native WebView.
-const TOOLBAR_CONTENT_GAP: f32 = 18.0;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -51,11 +49,17 @@ pub(crate) struct Preview {
     bounds: Option<WebviewBounds>,
     visible: bool,
     always_on_top: bool,
+    focus: EmbeddedWebviewFocus,
 }
 
 enum PreviewProcess {
     WaitingForViewport(ShijuAppLaunchDto),
-    Running { child: Child, loading: Option<(Receiver<()>, Instant)> },
+    Running { child: Child, events: Receiver<ProcessEvent>, loading_deadline: Option<Instant> },
+}
+
+enum ProcessEvent {
+    Ready,
+    Focused(bool),
 }
 
 impl Preview {
@@ -78,6 +82,7 @@ impl Preview {
             bounds: None,
             visible: false,
             always_on_top: true,
+            focus: EmbeddedWebviewFocus::default(),
         }
     }
 
@@ -98,16 +103,20 @@ impl Preview {
                 height: bounds.height,
             },
         )?;
-        let (ready_tx, ready_rx) = mpsc::channel();
+        let (events_tx, events) = mpsc::channel();
         let reader =
             child.stdout.take().ok_or(io::ErrorKind::BrokenPipe.into()).and_then(|stdout| {
-                std::thread::Builder::new().name("shiju-webview-ready".into()).spawn(move || {
-                    if BufReader::new(stdout)
-                        .lines()
-                        .map_while(Result::ok)
-                        .any(|line| line == "shiju-app-ready")
-                    {
-                        let _ = ready_tx.send(());
+                std::thread::Builder::new().name("shiju-webview-events".into()).spawn(move || {
+                    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                        let event = match line.as_str() {
+                            "shiju-app-ready" => ProcessEvent::Ready,
+                            "embedded-webview-focus true" => ProcessEvent::Focused(true),
+                            "embedded-webview-focus false" => ProcessEvent::Focused(false),
+                            _ => continue,
+                        };
+                        if events_tx.send(event).is_err() {
+                            break;
+                        }
                     }
                 })
             });
@@ -118,14 +127,15 @@ impl Preview {
         }
         self.process = PreviewProcess::Running {
             child,
-            loading: Some((ready_rx, Instant::now() + Duration::from_secs(35))),
+            events,
+            loading_deadline: Some(Instant::now() + Duration::from_secs(35)),
         };
         self.bounds = Some(bounds);
         Ok(())
     }
 
     fn is_loading(&self) -> bool {
-        !matches!(&self.process, PreviewProcess::Running { loading: None, .. })
+        !matches!(&self.process, PreviewProcess::Running { loading_deadline: None, .. })
     }
 
     fn owns_launch(&self, launch: &ShijuAppLaunchState) -> bool {
@@ -133,22 +143,26 @@ impl Preview {
             if *generation == self.generation && installation_id == &self.installation_id)
     }
 
-    fn poll_ready(&mut self) -> Result<bool, ()> {
-        let PreviewProcess::Running { child, loading } = &mut self.process else {
+    fn poll_process(&mut self) -> Result<bool, ()> {
+        let PreviewProcess::Running { child, events, loading_deadline } = &mut self.process else {
             return Ok(false);
         };
         if !matches!(child.try_wait(), Ok(None)) {
             return Err(());
         }
-        let Some((ready, deadline)) = loading else { return Ok(false) };
-        match ready.try_recv() {
-            Ok(()) => {
-                *loading = None;
-                Ok(true)
+        let mut became_ready = false;
+        loop {
+            match events.try_recv() {
+                Ok(ProcessEvent::Ready) => became_ready |= loading_deadline.take().is_some(),
+                Ok(ProcessEvent::Focused(focused)) => self.focus.set_helper_focused(focused),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return Err(()),
             }
-            Err(TryRecvError::Empty) if Instant::now() < *deadline => Ok(false),
-            Err(_) => Err(()),
         }
+        if loading_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(());
+        }
+        Ok(became_ready)
     }
 
     fn send(&mut self, command: &str) -> io::Result<()> {
@@ -178,6 +192,9 @@ impl Preview {
         if self.visible != visible {
             self.send(if visible { "show" } else { "hide" })?;
             self.visible = visible;
+            if !visible {
+                self.focus = EmbeddedWebviewFocus::default();
+            }
         }
         Ok(())
     }
@@ -265,7 +282,7 @@ pub(crate) fn view(app: &App, preview: &Preview) -> Element<'static, Message> {
             .width(Length::Fill)
             .height(Length::Fill);
 
-    container(column![toolbar, stack![loading, viewport]].spacing(TOOLBAR_CONTENT_GAP))
+    container(column![toolbar, stack![loading, viewport]])
         .width(Length::Fill)
         .height(Length::Fill)
         .style(|theme| container::Style {
@@ -287,7 +304,8 @@ fn action(icon: Icon, label: &'static str, event: Option<Event>) -> Element<'sta
         })
         .on_press_maybe(event.map(Message::ShijuAppPreview));
     let tip = container(text(label).size(11).line_height(iced::Pixels(14.0))).padding([2, 6]);
-    tooltip(control, tip, tooltip::Position::Bottom)
+    // Keep tooltips above the native WebView, which starts at the toolbar's bottom edge.
+    tooltip(control, tip, tooltip::Position::Top)
         .gap(1)
         .padding(0)
         .delay(Duration::from_millis(250))
@@ -338,47 +356,10 @@ impl canvas::Program<Message> for Viewport {
 }
 
 fn bounds(app: &App, preview: &Preview, viewport: Rectangle) -> Option<WebviewBounds> {
-    let install_confirmation = app.update_panel.app_installer_confirmation_request
-        == Some(app.desktop_update.request)
-        && !app.desktop_update.busy
-        && app.desktop_update.ready.is_some();
-    let sidebar_popover = !preview.fullscreen
-        && (app.navigation_sidebar.work_sidebar_more_open
-            || app.navigation_sidebar.work_sidebar_filter_open
-            || app.workspace_state.project_tools_menu_path.is_some()
-            || app.workspace_state.session_menu_id.is_some());
-    // The helper owns a native window, so Iced overlays must hide it explicitly.
     if app.main_window_id.is_none()
         || app.navigation_tabs.screen != Screen::ShijuApps
         || !matches!(app.startup_state, crate::app::state::NativeStartupState::Ready)
-        || crate::app::digital_employees::is_fullscreen(app)
-        || app.navigation_panels.show_system_settings
-        || app.navigation_panels.show_about_modal
-        || app.account.details_open
-        || app.notification_state.notifications_expanded
-        || sidebar_popover
-        || app.update_panel.show_cli_install_modal
-        || install_confirmation
-        || app.web_install.visible
-        || app.input_feedback.error_message.is_some()
-        || app.search.show_search_overlay
-        || app.voice.insertion.onboarding
-        || (app.voice.local_conversation.is_none() && app.voice.conversation.is_some())
-        || app.pet_state.task_pet_size_draft.is_some()
-        || app.skills_settings.plugin_install.is_some()
-        || app.file_tree_interaction.file_tree_pending_delete.is_some()
-        || app.project_editor.project_edit_path.is_some()
-        || app.workspace_state.recent_project_remove_confirm_path.is_some()
-        || app.session_state.session_rename_id.is_some()
-        || app
-            .session_state
-            .chat_reset_menu_idx
-            .is_some_and(|index| index < app.chat_view.chat.len())
-        || app.session_state.chat_fork_dialog.as_ref().is_some_and(|dialog| {
-            crate::app::message::chat::fork_session_anchor_is_current(&dialog.anchor, app)
-        })
-        || app.session_state.question_modal_request.is_some()
-        || app.session_state.permission_modal_request.is_some()
+        || crate::app::webview_runtime::overlay_obscures_webview(app, !preview.fullscreen)
     {
         return None;
     }
@@ -405,10 +386,11 @@ pub(crate) fn sync(app: &mut App) -> Option<Task<Message>> {
 
     let bounds = preview.viewport.and_then(|viewport| bounds(app, preview, viewport));
     let preview = app.shiju_app_preview.as_mut()?;
-    if app.navigation_tabs.screen != Screen::ShijuApps || app.navigation_panels.show_system_settings
-    {
+    let window_focused = app.work_browser.window_focused;
+    if app.navigation_tabs.screen != Screen::ShijuApps {
         preview.viewport = None;
     }
+    let bounds = bounds.filter(|_| preview.focus.can_show(window_focused, preview.visible));
     if let Some(bounds) = bounds
         && let Err(error) = preview.start(bounds, app.general_settings.desktop_locale)
     {
@@ -422,7 +404,9 @@ pub(crate) fn sync(app: &mut App) -> Option<Task<Message>> {
             error,
         ));
     }
-    preview.place(bounds, app.work_browser.window_focused).err().map(|_| disconnected(app))
+    // Keep the native window hidden until the first page is ready and focus is confirmed.
+    let bounds = bounds.filter(|_| !preview.is_loading());
+    preview.place(bounds, window_focused).err().map(|_| disconnected(app))
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -452,8 +436,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 preview.viewport = Some(bounds);
             }
         }
-        Event::CheckProcess => match preview.poll_ready() {
-            Ok(true) if preview.owns_launch(&app.shiju_apps.launch) => {
+        Event::CheckProcess => {
+            let Ok(became_ready) = preview.poll_process() else { return disconnected(app) };
+            if became_ready && preview.owns_launch(&app.shiju_apps.launch) {
                 app.shiju_apps.launch = ShijuAppLaunchState::Idle;
                 if let ShijuAppsLoadState::Loaded(mine) = &mut app.shiju_apps.mine
                     && let Some(item) = mine
@@ -464,9 +449,20 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     item.presentation.last_used_at = Some(chrono::Utc::now().to_rfc3339());
                 }
             }
-            Err(()) => return disconnected(app),
-            Ok(_) => {}
-        },
+        }
+    }
+    Task::none()
+}
+
+pub(crate) fn is_visible(app: &App) -> bool {
+    app.shiju_app_preview.as_ref().is_some_and(|preview| preview.visible)
+}
+
+pub(crate) fn hide(app: &mut App) -> Task<Message> {
+    if let Some(preview) = app.shiju_app_preview.as_mut()
+        && preview.place(None, false).is_err()
+    {
+        return disconnected(app);
     }
     Task::none()
 }

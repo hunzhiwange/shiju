@@ -16,6 +16,10 @@ pub(crate) struct BrowserEvents {
     pub(crate) external: webview_external_protocol::ExternalProtocols,
     pub(crate) proxy: tao::event_loop::EventLoopProxy<UserEvent>,
     pub(crate) embedded_mode: bool,
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) focused_window: Option<tao::window::WindowId>,
+    #[cfg(target_os = "macos")]
+    pub(crate) embedded_visibility: Option<crate::macos_visibility::EmbeddedVisibility>,
     pub(crate) read_only_address: bool,
     pub(crate) current_url: String,
     pub(crate) browser_cleared: bool,
@@ -33,12 +37,33 @@ impl BrowserEvents {
             external,
             proxy,
             embedded_mode,
+            #[cfg(not(target_os = "macos"))]
+            focused_window,
+            #[cfg(target_os = "macos")]
+            embedded_visibility,
             read_only_address,
             current_url,
             browser_cleared,
             dialog_i18n,
             pending_visibility,
         } = self;
+        #[cfg(target_os = "macos")]
+        if matches!(&event, Event::UserEvent(UserEvent::FrontmostApplicationChanged)) {
+            if let Some(visibility) = embedded_visibility {
+                visibility.sync(window);
+            }
+            return;
+        }
+
+        #[allow(unused_mut)] // The macOS path updates the native visibility guard.
+        let mut set_visible = |visible| {
+            #[cfg(target_os = "macos")]
+            if let Some(visibility) = embedded_visibility {
+                visibility.set_requested(window, visible);
+                return;
+            }
+            window.set_visible(visible);
+        };
         match event {
             Event::UserEvent(UserEvent::SetLocale(locale)) => {
                 dialog_i18n.set(desktop_i18n::I18n::new(locale));
@@ -120,7 +145,7 @@ impl BrowserEvents {
             Event::UserEvent(UserEvent::ContentLoaded) => {
                 if let Some(visible) = pending_visibility.take() {
                     if visible {
-                        window.set_visible(true);
+                        set_visible(true);
                     }
                     if *embedded_mode {
                         crate::control_pipe::emit_content_ready();
@@ -150,11 +175,28 @@ impl BrowserEvents {
                 if pending_visibility.is_some() {
                     *pending_visibility = Some(visible);
                 } else {
-                    window.set_visible(visible);
+                    set_visible(visible);
                 }
             }
             Event::UserEvent(UserEvent::Close) => {
                 *control_flow = ControlFlow::Exit;
+            }
+            #[cfg(not(target_os = "macos"))]
+            Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. }
+                if *embedded_mode =>
+            {
+                if focused_window.replace(window_id).is_none() {
+                    crate::control_pipe::emit_focus(true);
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            Event::WindowEvent {
+                window_id,
+                event: WindowEvent::Focused(false) | WindowEvent::Destroyed,
+                ..
+            } if *embedded_mode && *focused_window == Some(window_id) => {
+                *focused_window = None;
+                crate::control_pipe::emit_focus(false);
             }
             Event::UserEvent(UserEvent::ClearBrowser) if !*read_only_address => {
                 *browser_cleared = true;

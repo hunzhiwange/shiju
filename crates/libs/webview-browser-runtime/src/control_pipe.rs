@@ -38,3 +38,12 @@ pub(crate) fn emit_content_ready() {
     let _ = writeln!(output, "shiju-app-ready");
     let _ = output.flush();
 }
+
+pub(crate) fn emit_focus(focused: bool) {
+    use std::io::Write;
+
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    let _ = writeln!(output, "embedded-webview-focus {focused}");
+    let _ = output.flush();
+}

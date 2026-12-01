@@ -269,10 +269,19 @@ pub fn close_requested(app: &mut App, window_id: iced::window::Id) -> Task<Messa
                     vec![error.into()],
                 );
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            let hide_webviews = {
+                app.work_browser.window_focused = false;
+                crate::app::webview_runtime::hide_embedded_webviews(app)
+            };
             #[cfg(target_os = "macos")]
-            return app.release_main_window();
+            let hide_window = app.release_main_window();
             #[cfg(not(target_os = "macos"))]
-            return crate::app::desktop_lifecycle::hide_main_window(window_id);
+            let hide_window = crate::app::desktop_lifecycle::hide_main_window(window_id);
+            #[cfg(not(target_arch = "wasm32"))]
+            return Task::batch([hide_webviews, hide_window]);
+            #[cfg(target_arch = "wasm32")]
+            return hide_window;
         }
         #[cfg(not(target_arch = "wasm32"))]
         return start_shutdown(app, window_id);

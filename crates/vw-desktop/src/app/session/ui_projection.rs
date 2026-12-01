@@ -26,7 +26,7 @@ fn preserves_projection(message: &Message) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         Message::Terminal(crate::app::message::TerminalMessage::PtyEvent(..)) => true,
         #[cfg(not(target_arch = "wasm32"))]
-        Message::ShijuAppPreview(_) => true,
+        Message::ShijuAppPreview(_) | Message::EmbeddedWebviewMainWindowUnavailable(_) => true,
         Message::Terminal(crate::app::message::TerminalMessage::Event(_))
         | Message::View(ViewMessage::WorkBrowserRuntimeTick)
         | Message::GatewayHealthTick => true,

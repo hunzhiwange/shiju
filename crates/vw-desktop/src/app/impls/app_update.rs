@@ -204,6 +204,16 @@ impl App {
         let local_skills_visible = crate::app::components::system_settings_skills::is_visible(self);
         #[cfg(not(target_arch = "wasm32"))]
         let board_was_fullscreen = digital_employees::is_fullscreen(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        let work_browser_surface_was_visible = (!self.work_browser.closed
+            || self.work_browser_controller.is_visible())
+            && message::view::panel::work_browser_surface_visible(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        let check_webview_window = matches!(
+            &message,
+            Message::View(message::ViewMessage::WorkBrowserRuntimeTick)
+                | Message::ShijuAppPreview(crate::app::shiju_apps::preview::Event::CheckProcess)
+        );
         let task = self.dispatch(message);
         #[cfg(not(target_arch = "wasm32"))]
         let task = if board_was_fullscreen && !digital_employees::is_fullscreen(self) {
@@ -215,6 +225,22 @@ impl App {
             crate::app::components::system_settings_skills::invalidate(self);
         }
         crate::app::page_history::record(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = if !self.shutdown_requested
+            && (!self.work_browser.closed || self.work_browser_controller.is_visible())
+            && work_browser_surface_was_visible
+                != message::view::panel::work_browser_surface_visible(self)
+        {
+            Task::batch([task, message::view::panel::sync_work_browser(self)])
+        } else {
+            task
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = if check_webview_window {
+            Task::batch([task, crate::app::webview_runtime::check_main_window(self)])
+        } else {
+            task
+        };
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(preview_task) = crate::app::shiju_apps::preview::sync(self) {
             return Task::batch([task, preview_task]);
@@ -351,6 +377,14 @@ impl App {
             Message::ShijuApps(msg) => message::shiju_apps::update(self, msg),
             #[cfg(not(target_arch = "wasm32"))]
             Message::ShijuAppPreview(event) => crate::app::shiju_apps::preview::update(self, event),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::EmbeddedWebviewMainWindowUnavailable(id) => {
+                if self.main_window_id == Some(id) && !self.work_browser.window_focused {
+                    crate::app::webview_runtime::hide_embedded_webviews(self)
+                } else {
+                    Task::none()
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Message::SkillHub(msg) => message::skill_hub::update(self, msg),
             // 项目管理相关消息，委托给 project 模块处理

@@ -223,3 +223,8 @@ mod tests;
 pub(crate) fn sync_work_browser(app: &mut App) -> Task<Message> {
     work_browser::sync_lifecycle(app)
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn work_browser_surface_visible(app: &App) -> bool {
+    work_browser::surface_visible(app)
+}

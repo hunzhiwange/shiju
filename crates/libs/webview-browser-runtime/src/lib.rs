@@ -2,6 +2,8 @@
 #![cfg(not(any(target_arch = "wasm32", coverage)))]
 
 mod launch;
+#[cfg(target_os = "macos")]
+mod macos_visibility;
 mod control_pipe;
 mod window_events;
 mod runtime;

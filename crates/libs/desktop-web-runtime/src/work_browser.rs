@@ -209,6 +209,10 @@ pub struct Placement {
 }
 #[cfg(not(target_arch = "wasm32"))]
 impl Placement {
+    pub fn surface_visible(&self) -> bool {
+        work_browser_surface_visible(self.surface())
+    }
+
     fn surface(&self) -> WorkBrowserSurface { WorkBrowserSurface {
         project_screen: self.project_screen, work_mode: self.work_mode,
         browser_resource: self.browser_resource,
@@ -333,11 +337,8 @@ fn close_current(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32")
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] controller: &mut crate::webview_runtime::WorkBrowserController, placement: &Placement) -> Result<bool, String> {
-    let visible = work_browser_surface_visible(placement.surface());
-    if !visible {
-        if controller.has_running_child() {
-            controller.set_visible(false)?;
-        }
+    if !placement.surface_visible() || !controller.can_show(state.window_focused) {
+        controller.hide()?;
         return Ok(false);
     }
     if state.closed {
@@ -345,16 +346,14 @@ pub fn sync_lifecycle_result(state: &mut WorkBrowserState, #[cfg(not(target_arch
     }
 
     let Some(bounds) = work_browser_bounds(placement.layout()) else {
-        if controller.has_running_child() {
-            controller.set_visible(false)?;
-        }
+        controller.hide()?;
         return Err("当前窗口尺寸不足以停靠内置浏览器".into());
     };
     let target = normalize_navigation_url(&state.address)?;
     let started = controller.ensure_started(&target, bounds)?;
     controller.sync_bounds(bounds)?;
-    controller.set_visible(true)?;
     controller.set_always_on_top(state.window_focused)?;
+    controller.set_visible(true)?;
     Ok(started)
 }
 

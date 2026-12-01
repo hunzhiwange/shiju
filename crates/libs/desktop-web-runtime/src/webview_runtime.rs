@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::{Duration, Instant};
 
 const WEBVIEW_HELPER_NAME: &str = if cfg!(windows) { "vw-webview.exe" } else { "vw-webview" };
 const NAVIGATION_EVENT_PREFIX: &str = "navigation ";
@@ -55,6 +56,30 @@ pub struct WorkBrowserLaunch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkBrowserEvent {
     NavigationChanged(String),
+    Focused(bool),
+}
+
+#[derive(Debug, Default)]
+pub struct EmbeddedWebviewFocus {
+    helper_focused: bool,
+    unfocused_since: Option<Instant>,
+}
+
+impl EmbeddedWebviewFocus {
+    pub fn set_helper_focused(&mut self, focused: bool) {
+        self.helper_focused = focused;
+    }
+
+    pub fn can_show(&mut self, main_focused: bool, visible: bool) -> bool {
+        if main_focused || self.helper_focused {
+            self.unfocused_since = None;
+            return main_focused || visible;
+        }
+        // Focus events from the main window and helper arrive independently.
+        visible
+            && self.unfocused_since.get_or_insert_with(Instant::now).elapsed()
+                < Duration::from_millis(250)
+    }
 }
 
 pub trait BrowserProcess: Send {
@@ -107,6 +132,7 @@ pub struct WorkBrowserController {
     last_bounds: Option<WebviewBounds>,
     visible: bool,
     always_on_top: bool,
+    focus: EmbeddedWebviewFocus,
     locale: config_ui::DesktopLocale,
 }
 
@@ -161,6 +187,7 @@ impl WorkBrowserController {
         }
         self.process = None;
         self.visible = false;
+        self.focus = EmbeddedWebviewFocus::default();
 
         let target = normalize_navigation_url(target)?;
         let launch = WorkBrowserLaunch { target, bounds };
@@ -204,13 +231,26 @@ impl WorkBrowserController {
 
     pub fn take_latest_navigation_url(&mut self) -> Option<String> {
         let process = self.process.as_mut()?;
-        process
-            .take_events()
-            .into_iter()
-            .filter_map(|event| match event {
-                WorkBrowserEvent::NavigationChanged(url) => normalize_navigation_url(&url).ok(),
-            })
-            .next_back()
+        let mut latest = None;
+        for event in process.take_events() {
+            match event {
+                WorkBrowserEvent::NavigationChanged(url) => {
+                    if let Ok(url) = normalize_navigation_url(&url) {
+                        latest = Some(url);
+                    }
+                }
+                WorkBrowserEvent::Focused(focused) => self.focus.set_helper_focused(focused),
+            }
+        }
+        latest
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    pub fn can_show(&mut self, main_focused: bool) -> bool {
+        self.focus.can_show(main_focused, self.visible)
     }
 
     pub fn sync_bounds(&mut self, bounds: WebviewBounds) -> Result<(), String> {
@@ -229,7 +269,18 @@ impl WorkBrowserController {
         }
         self.send_command(if visible { "show" } else { "hide" })?;
         self.visible = visible;
+        if !visible {
+            self.focus = EmbeddedWebviewFocus::default();
+        }
         Ok(())
+    }
+
+    pub fn hide(&mut self) -> Result<(), String> {
+        let result = self.set_visible(false);
+        if result.is_err() {
+            self.shutdown();
+        }
+        result
     }
 
     pub fn set_always_on_top(&mut self, always_on_top: bool) -> Result<(), String> {
@@ -465,6 +516,9 @@ fn spawn_embedded_webview(
 }
 
 fn parse_webview_event(line: &str) -> Option<WorkBrowserEvent> {
+    if let Some(focused) = line.strip_prefix("embedded-webview-focus ") {
+        return focused.parse().ok().map(WorkBrowserEvent::Focused);
+    }
     let payload = line.strip_prefix(NAVIGATION_EVENT_PREFIX)?;
     let url = serde_json::from_str::<String>(payload).ok()?;
     Some(WorkBrowserEvent::NavigationChanged(url))

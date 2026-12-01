@@ -59,9 +59,10 @@ pub fn run(args: Vec<String>) {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(target_os = "macos")]
     let event_loop = {
-        use tao::platform::macos::EventLoopExtMacOS;
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
         let mut event_loop = event_loop;
-        if embedded_mode && read_only_address {
+        if embedded_mode {
+            event_loop.set_activation_policy(ActivationPolicy::Accessory);
             event_loop.set_activate_ignoring_other_apps(false);
         }
         event_loop
@@ -219,9 +220,16 @@ pub fn run(args: Vec<String>) {
         window.set_visible(true);
     }
 
+    #[cfg(target_os = "macos")]
+    let embedded_visibility =
+        embedded_mode.then(|| crate::macos_visibility::EmbeddedVisibility::new(proxy.clone()));
     let mut events = crate::window_events::BrowserEvents {
         window, webview, toolbar_webview, popups, external, proxy, dialog_i18n,
         embedded_mode, read_only_address, current_url: url, browser_cleared: false,
+        #[cfg(not(target_os = "macos"))]
+        focused_window: None,
+        #[cfg(target_os = "macos")]
+        embedded_visibility,
         pending_visibility: read_only_address.then_some(!embedded_mode),
     };
     let startup_deadline = Instant::now() + Duration::from_secs(30);
@@ -230,6 +238,11 @@ pub fn run(args: Vec<String>) {
         // Keep the weakly referenced WebKit delegate alive for the event loop.
         #[cfg(target_os = "macos")]
         let _attachment_delegate = &attachment_delegate;
+        #[cfg(target_os = "macos")]
+        if matches!(&event, tao::event::Event::Reopen { has_visible_windows: false, .. }) {
+            // A fixed Dock tile can target this helper because it shares the desktop bundle.
+            crate::launch::reopen_bundled_desktop(&log_path);
+        }
         events.handle(event, control_flow);
         if *control_flow != ControlFlow::Exit {
             *control_flow = if events.pending_visibility.is_none() {

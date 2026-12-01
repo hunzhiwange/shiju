@@ -9,6 +9,8 @@ pub enum UserEvent {
     ConfirmExternal,
     NavigationChanged(String),
     ContentLoaded,
+    #[cfg(target_os = "macos")]
+    FrontmostApplicationChanged,
     ToolbarReady,
     SetLocale(config_ui::DesktopLocale),
     ClearBrowser,

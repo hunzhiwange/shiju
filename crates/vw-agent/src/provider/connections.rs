@@ -8,6 +8,7 @@ mod codex_device;
 
 pub(crate) mod chatgpt;
 pub(crate) mod gitlab_oauth;
+pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
@@ -157,6 +158,7 @@ const METHODS: &[Method] = &[
         flow: Some(copilot_device::enterprise_flow),
     },
     gitlab_oauth::METHOD,
+    gitlab_pat::METHOD,
     chatgpt::METHOD,
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
@@ -651,3 +653,6 @@ mod codex_device_tests;
 
 #[cfg(test)]
 mod gitlab_oauth_tests;
+
+#[cfg(test)]
+mod gitlab_pat_tests;

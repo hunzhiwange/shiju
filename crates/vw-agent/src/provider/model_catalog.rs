@@ -147,7 +147,7 @@ mod connections {
         refresh: bool,
     ) -> Result<ConnectionCatalog, Error> {
         let mut key = key(tenant.clone(), directory, selection);
-        if key.method_id == gitlab_oauth::METHOD_ID {
+        if gitlab_oauth::is_duo_method(&key.method_id) {
             return gitlab_catalog(key, discover, refresh).await;
         }
         if key.method_id == chatgpt::METHOD_ID {

@@ -30,10 +30,13 @@ use uuid::Uuid;
 use vw_api_app_auth::AuthErrorCode;
 use vw_api_transport::TenantScope;
 
+use super::gitlab_pat;
+
 mod workflow;
 pub(crate) use workflow::relay;
 
 pub(crate) const METHOD_ID: &str = "gitlab-duo-oauth";
+
 pub(crate) const PROVIDER: &str = "gitlab";
 const CALLBACK_PATH: &str = "/oauth/gitlab/callback";
 const CALLBACK_PORT: u16 = 8174;
@@ -41,6 +44,10 @@ const LIFETIME: Duration = Duration::from_secs(600);
 const RETENTION: Duration = Duration::from_secs(300);
 const WORKFLOW_PATH: &str = "api/v4/ai/duo_workflows/ws";
 const MODEL_PREFIX: &str = "duo-workflow-";
+
+pub(crate) fn is_duo_method(method: &str) -> bool {
+    matches!(method, METHOD_ID | gitlab_pat::METHOD_ID)
+}
 
 pub(super) const METHOD: Method = Method {
     id: METHOD_ID,
@@ -68,12 +75,7 @@ struct Registration {
 
 impl Registration {
     fn url(&self, path: &str) -> Url {
-        let mut url = self.instance.clone();
-        url.path_segments_mut()
-            .expect("validated GitLab URL")
-            .pop_if_empty()
-            .extend(path.split('/'));
-        url
+        instance_endpoint(&self.instance, path)
     }
 
     fn callback_port(&self) -> u16 {
@@ -85,7 +87,13 @@ impl Registration {
     }
 }
 
-fn instance(value: &str) -> Option<Url> {
+pub(super) fn instance_endpoint(instance: &Url, path: &str) -> Url {
+    let mut url = instance.clone();
+    url.path_segments_mut().expect("validated GitLab URL").pop_if_empty().extend(path.split('/'));
+    url
+}
+
+pub(super) fn instance(value: &str) -> Option<Url> {
     let mut url = Url::parse(value).ok()?;
     #[cfg(test)]
     let fixture = url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
@@ -410,14 +418,14 @@ fn now_ms() -> u64 {
     chrono::Utc::now().timestamp_millis().max(0) as u64
 }
 
-fn client() -> Result<Client, ApiError> {
+pub(super) fn client() -> Result<Client, ApiError> {
     upstream::upstream_http_client_builder()
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|_| unavailable())
 }
 
-async fn send<T: DeserializeOwned>(builder: RequestBuilder) -> Result<T, ApiError> {
+pub(super) async fn send<T: DeserializeOwned>(builder: RequestBuilder) -> Result<T, ApiError> {
     let (client, request) = builder.build_split();
     let request = request.map_err(|_| upstream_failure())?;
     let target = request.url().clone();
@@ -512,7 +520,8 @@ pub(crate) struct Account {
     registry: Arc<Registry>,
     connection: String,
     selection_revision: String,
-    issuer: Registration,
+    instance: Url,
+    is_pat: bool,
     project_path: String,
     pub(crate) revision: String,
 }
@@ -529,30 +538,75 @@ impl Account {
 
     fn from_registry(registry: Registry, id: &str) -> Result<Self, ApiError> {
         let selected = current_selection(&registry, id)?;
-        let (issuer, _, _) = load_grant(&registry, &selected.summary, &selected.credential)?;
-        let path =
-            project_path(&registry.context.directory, &issuer.instance).ok_or_else(|| {
-                ApiError::not_found("Project origin does not match the GitLab account instance")
-            })?;
+        let pat = selected.summary.method_id == gitlab_pat::METHOD_ID;
+        let instance = if pat {
+            gitlab_pat::binding(&selected.summary, &selected.credential)?.0
+        } else {
+            load_grant(&registry, &selected.summary, &selected.credential)?.0.instance
+        };
+        let path = project_path(&registry.context.directory, &instance).ok_or_else(|| {
+            ApiError::not_found("Project origin does not match the GitLab account instance")
+        })?;
         let revision = URL_SAFE_NO_PAD.encode(Sha256::digest(
-            serde_json::to_vec(&(&selected.revision, issuer.instance.as_str(), &path))
+            serde_json::to_vec(&(&selected.revision, instance.as_str(), &path))
                 .map_err(|_| unavailable())?,
         ));
         Ok(Self {
             registry: Arc::new(registry),
             connection: id.into(),
             selection_revision: selected.revision,
-            issuer,
+            instance,
+            is_pat: pat,
             project_path: path,
             revision,
         })
     }
 
     pub(crate) fn endpoint(&self) -> String {
-        self.issuer.url(WORKFLOW_PATH).to_string()
+        self.url(WORKFLOW_PATH).to_string()
+    }
+
+    fn url(&self, path: &str) -> Url {
+        instance_endpoint(&self.instance, path)
+    }
+
+    fn auth_header(
+        &self,
+        token: &str,
+    ) -> Result<(&'static str, reqwest::header::HeaderValue), ApiError> {
+        let (name, value) = if self.is_pat {
+            (gitlab_pat::AUTH_HEADER, reqwest::header::HeaderValue::from_str(token))
+        } else {
+            ("authorization", reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")))
+        };
+        let mut value = value.map_err(|_| unavailable())?;
+        value.set_sensitive(true);
+        Ok((name, value))
     }
 
     async fn token(&self, rejected: Option<String>) -> Result<String, ApiError> {
+        if self.is_pat {
+            if rejected.is_some() {
+                return Err(ApiError {
+                    status: StatusCode::UNAUTHORIZED,
+                    message: "GitLab rejected the personal access token".into(),
+                });
+            }
+            let registry = self.registry.clone();
+            let id = self.connection.clone();
+            let revision = self.selection_revision.clone();
+            let instance = self.instance.clone();
+            return on_storage_thread(move || {
+                let selected = current_selection(&registry, &id)?;
+                let (issuer, encrypted) =
+                    gitlab_pat::binding(&selected.summary, &selected.credential)?;
+                if selected.revision != revision || issuer != instance {
+                    return Err(ApiError::conflict("GitLab model connection changed"));
+                }
+                registry.store.open_api_key(encrypted)
+            })
+            .await;
+        }
         type RefreshLocks = HashMap<String, Weak<tokio::sync::Mutex<()>>>;
         static REFRESH: LazyLock<Mutex<RefreshLocks>> = LazyLock::new(Mutex::default);
         let lock = {
@@ -568,7 +622,7 @@ impl Account {
         };
         let registry = self.registry.clone();
         let id = self.connection.clone();
-        let instance = self.issuer.instance.clone();
+        let instance = self.instance.clone();
         let revision = self.selection_revision.clone();
         // Once a rotation starts, persist its replacement even if the caller disconnects.
         tokio::spawn(async move {
@@ -616,25 +670,26 @@ impl Account {
         body: Option<&Value>,
     ) -> Result<T, ApiError> {
         let client = client()?;
-        let request = |bearer: &str| {
-            let request = client.request(method.clone(), url.clone()).bearer_auth(bearer);
-            match body {
+        let request = |token: &str| -> Result<_, ApiError> {
+            let (name, value) = self.auth_header(token)?;
+            let request = client.request(method.clone(), url.clone()).header(name, value);
+            Ok(match body {
                 Some(body) => request.json(body),
                 None => request,
-            }
+            })
         };
         let bearer = self.token(None).await?;
-        match send(request(&bearer)).await {
+        match send(request(&bearer)?).await {
             Err(error) if error.status == StatusCode::UNAUTHORIZED => {
                 let replacement = self.token(Some(bearer)).await?;
-                send(request(&replacement)).await
+                send(request(&replacement)?).await
             }
             result => result,
         }
     }
 
     async fn project(&self) -> Result<Project, ApiError> {
-        let mut url = self.issuer.url("api/v4/projects");
+        let mut url = self.url("api/v4/projects");
         url.path_segments_mut().map_err(|_| upstream_failure())?.push(&self.project_path);
         let project: Project = self.request(HttpMethod::GET, url, None).await?;
         if project.id == 0
@@ -660,7 +715,7 @@ impl Account {
             );
             json!({"query":query, "variables":{"id":id}})
         };
-        let url = self.issuer.url("api/graphql");
+        let url = self.url("api/graphql");
         let mut response: Value = self
             .request(
                 HttpMethod::POST,
@@ -672,15 +727,17 @@ impl Account {
                 )),
             )
             .await?;
-        // Older instances only expose a namespace argument. An authorization failure does
-        // not allow trying a wider scope.
-        if response["errors"].as_array().is_some_and(|errors| {
-            !errors.is_empty()
-                && errors.iter().all(|error| {
-                    error["extensions"]["code"] == "argumentNotAccepted"
-                        && error["extensions"]["argumentName"] == "projectId"
-                })
-        }) {
+        // The legacy OAuth fallback applies only to a server that lacks the project argument.
+        // PAT discovery requires a project-scoped response.
+        if !self.is_pat
+            && response["errors"].as_array().is_some_and(|errors| {
+                !errors.is_empty()
+                    && errors.iter().all(|error| {
+                        error["extensions"]["code"] == "argumentNotAccepted"
+                            && error["extensions"]["argumentName"] == "projectId"
+                    })
+            })
+        {
             response = self
                 .request(
                     HttpMethod::POST,
@@ -733,7 +790,7 @@ impl Account {
         let registry = self.registry.clone();
         let connection = self.connection.clone();
         let revision = self.selection_revision.clone();
-        let issuer = self.issuer.instance.clone();
+        let issuer = self.instance.clone();
         let scope = self.project_path.clone();
         on_storage_thread(move || {
             let selected = current_selection(&registry, &connection)?;
@@ -762,6 +819,7 @@ impl Account {
                         tools: false,
                         vision: false,
                         reasoning: false,
+                        reasoning_options: None,
                         context_limit: Some(200_000),
                         input_limit: None,
                         output_limit: Some(64_000),
@@ -804,7 +862,7 @@ struct Namespace {
     id: u64,
 }
 
-fn project_path(directory: &str, issuer: &Url) -> Option<String> {
+pub(super) fn project_path(directory: &str, issuer: &Url) -> Option<String> {
     let repo = git2::Repository::discover(directory).ok()?;
     let origin = repo.find_remote("origin").ok()?;
     let remote = origin.url().ok()?;

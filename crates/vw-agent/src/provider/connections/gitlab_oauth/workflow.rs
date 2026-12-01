@@ -181,7 +181,7 @@ async fn start(
     let workflow: Workflow = account
         .request(
             HttpMethod::POST,
-            account.issuer.url("api/v4/ai/duo_workflows/workflows"),
+            account.url("api/v4/ai/duo_workflows/workflows"),
             Some(&json!({
                 "goal": goal,
                 "project_id": project.id.to_string(),
@@ -197,7 +197,7 @@ async fn start(
     if workflow.id == 0 {
         return Err(StatusCode::BAD_GATEWAY);
     }
-    let mut url = account.issuer.url(WORKFLOW_PATH);
+    let mut url = account.url(WORKFLOW_PATH);
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme).map_err(|_| StatusCode::BAD_GATEWAY)?;
     url.query_pairs_mut().append_pair("workflow_definition", "chat");
@@ -239,16 +239,15 @@ async fn websocket(
     token: &str,
 ) -> Result<Socket, StatusCode> {
     let mut request = url.as_str().into_client_request().map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let (name, value) = account.auth_header(token).map_err(|error| error.status)?;
+    request.headers_mut().insert(name, value);
     for (name, value) in [
-        ("authorization", format!("Bearer {token}")),
-        ("origin", account.issuer.instance.origin().ascii_serialization()),
+        ("origin", account.instance.origin().ascii_serialization()),
         ("x-gitlab-project-id", project.id.to_string()),
         ("x-gitlab-namespace-id", project.namespace.id.to_string()),
         ("user-agent", "ShiJu".into()),
     ] {
-        let mut value: axum::http::HeaderValue =
-            value.parse().map_err(|_| StatusCode::BAD_GATEWAY)?;
-        value.set_sensitive(name == "authorization");
+        let value: axum::http::HeaderValue = value.parse().map_err(|_| StatusCode::BAD_GATEWAY)?;
         request.headers_mut().insert(name, value);
     }
     let config = WebSocketConfig::default().max_message_size(Some(4 * 1024 * 1024));

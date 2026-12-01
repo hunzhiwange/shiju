@@ -37,6 +37,7 @@ pub enum ConnectionCredential {
     },
     Managed { principal: String, account_id: String },
     GitLabOAuth { instance: String, subject: u64, encrypted: String },
+    GitLabPat { instance: String, subject: u64, encrypted: String },
     Environment,
 }
 
@@ -258,6 +259,24 @@ impl ConnectionStore {
         )
     }
 
+    pub fn save_gitlab_pat(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        instance: String,
+        subject: u64,
+        key: &str,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        let encrypted = self.secrets.encrypt(key).map_err(|_| unavailable())?;
+        self.save(
+            owner,
+            "gitlab",
+            "gitlab-duo-pat",
+            ConnectionCredential::GitLabPat { instance, subject, encrypted },
+            select,
+        )
+    }
+
     pub fn save_gitlab_oauth(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -317,6 +336,12 @@ impl ConnectionStore {
                         (
                             ConnectionCredential::GitLabOAuth { instance, subject, .. },
                             ConnectionCredential::GitLabOAuth {
+                                instance: next_instance, subject: next_subject, ..
+                            },
+                        ) => instance == next_instance && subject == next_subject,
+                        (
+                            ConnectionCredential::GitLabPat { instance, subject, .. },
+                            ConnectionCredential::GitLabPat {
                                 instance: next_instance, subject: next_subject, ..
                             },
                         ) => instance == next_instance && subject == next_subject,

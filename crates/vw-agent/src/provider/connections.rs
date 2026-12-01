@@ -28,6 +28,8 @@ mod environment_key_tests;
 #[cfg(test)]
 mod chatgpt_tests;
 #[cfg(test)]
+mod glm_coding_tests;
+#[cfg(test)]
 mod google_ai_plan_tests;
 #[cfg(test)]
 mod supergrok_device_tests;
@@ -51,6 +53,12 @@ use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use agent_database::GlobalDatabase;
 
 pub(super) const MANAGED_ACCOUNT_METHOD_ID: &str = "managed-account";
+
+pub(super) const GLM_CODING_PLAN_PROVIDERS: [&str; 2] = ["zai-coding-plan", "zhipuai-coding-plan"];
+
+fn glm_coding_plan_unavailable() -> ApiError {
+    ApiError::not_implemented("GLM Coding Plan requires vendor approval for ShiJu")
+}
 
 const CODEX_DEVICE_METHOD_ID: &str = "codex-device-code";
 
@@ -318,6 +326,9 @@ pub(crate) async fn dispatch(
     match action {
         ConnectionAction::Connect { request, select } => {
             validate_provider(&request.provider_id)?;
+            if GLM_CODING_PLAN_PROVIDERS.contains(&request.provider_id.as_str()) {
+                return Err(glm_coding_plan_unavailable());
+            }
             if request.provider_id == "xai" && request.method_id == "supergrok-device" {
                 return Err(ApiError::not_implemented(
                     "SuperGrok device login requires an xAI-authorized ShiJu client",
@@ -454,6 +465,7 @@ impl Registry {
                     description
                 })
             })
+            .filter(|method| !GLM_CODING_PLAN_PROVIDERS.contains(&method.provider_id.as_str()))
             .collect()
     }
 
@@ -463,6 +475,11 @@ impl Registry {
     ) -> Result<Vec<ProviderConnectionSummary>, ApiError> {
         let mut visible = Vec::new();
         for (mut connection, credential) in self.store.list_with_credentials(owner)? {
+            if GLM_CODING_PLAN_PROVIDERS.contains(&connection.provider_id.as_str()) {
+                connection.inference_available = Some(false);
+                visible.push(connection);
+                continue;
+            }
             let authorized = if connection.method_id == chatgpt::METHOD_ID {
                 chatgpt::describe(self, &mut connection, &credential)
             } else {
@@ -503,6 +520,9 @@ impl Registry {
         credential: &ConnectionCredential,
         require_ready: bool,
     ) -> Result<(), ApiError> {
+        if require_ready && GLM_CODING_PLAN_PROVIDERS.contains(&summary.provider_id.as_str()) {
+            return Err(glm_coding_plan_unavailable());
+        }
         if summary.method_id == chatgpt::METHOD_ID {
             return chatgpt::authorize(self, summary, credential, require_ready);
         }

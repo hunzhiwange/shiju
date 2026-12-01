@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
     use crate::provider::connections::minimax_token;
     use agent_provider::provider::ApiInfo;
@@ -27,8 +28,14 @@ mod connections {
         let directory = agent_project::instance::directory();
         let mut selections = read_selections(&tenant, &directory).await?;
         loop {
-            let mut catalogs = BTreeMap::new();
-            let tasks = selections.iter().map(|(id, selection)| {
+            // The vendors restrict subscriptions to approved tools. Suppress
+            // ambient credentials as well as saved selections for these entries.
+            let mut catalogs: ConnectionCatalogs = GLM_CODING_PLAN_PROVIDERS
+                .into_iter()
+                .map(|id| (id.into(), ConnectionCatalog::Unavailable))
+                .collect();
+            let eligible = selections.iter().filter(|(id, _)| !catalogs.contains_key(*id));
+            let tasks = eligible.map(|(id, selection)| {
                 let tenant = &tenant;
                 let directory = &directory;
                 let config = &config;

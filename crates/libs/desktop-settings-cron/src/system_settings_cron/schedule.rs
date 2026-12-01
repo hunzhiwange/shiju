@@ -1,5 +1,4 @@
 //! 新建与编辑共用的七类时间规则、有效期和预览。
-use super::form::editor_group;
 use super::{ViewData, date_time, editor_select, repeat_picker, validity_picker};
 use crate::message::Message;
 use crate::message::SettingsMessage as S;
@@ -9,8 +8,8 @@ use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, icon_svg, primary_action_btn_style,
-    rounded_action_btn_style, settings_divider, settings_error_banner, settings_group_header,
-    settings_muted_text_style, settings_text_input,
+    rounded_action_btn_style, settings_divider, settings_error_banner, settings_group_card,
+    settings_group_header, settings_muted_text_style, settings_text_input,
 };
 use iced::widget::{button, column, container, responsive, row, text};
 use iced::{Alignment, Element, Font, Length};
@@ -357,8 +356,9 @@ pub(super) fn preview<'a>(i18n: I18n, draft: &CronJobDraft, editing: bool) -> El
         }
     })
     .height(Length::Shrink);
-    let mut output =
-        column![editor_group(summary).padding([16, 18])].spacing(14).width(Length::Fill);
+    let mut output = column![settings_group_card(summary).padding([16, 0])]
+        .spacing(14)
+        .width(Length::Fill);
     match &draft.preview {
         Some(Ok(preview)) if preview.candidates.is_empty() => {
             output = output.push(preview_hint(i18n.__("无未来触发，请修改规则或有效期。")));
@@ -372,7 +372,7 @@ pub(super) fn preview<'a>(i18n: I18n, draft: &CronJobDraft, editing: bool) -> El
                 }
                 times = times.push(preview_time(value, &current.timezone));
             }
-            output = output.push(editor_group(times).padding([0, 18]));
+            output = output.push(settings_group_card(times));
         }
         Some(Err(error)) => {
             let detail = desktop_i18n::__!(i18n, "预览失败：%s", i18n.__(error.as_str()))
@@ -397,8 +397,8 @@ fn preview_property<'a>(label: &'a str, value: String) -> Element<'a, Message> {
 }
 
 fn preview_hint(message: &'static str) -> Element<'static, Message> {
-    editor_group(text(message).size(13).style(settings_muted_text_style))
-        .padding([14, 18])
+    settings_group_card(text(message).size(13).style(settings_muted_text_style))
+        .padding([14, 0])
         .into()
 }
 

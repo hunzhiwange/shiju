@@ -58,7 +58,7 @@ fn text_row_with_help<'a>(
 pub(crate) fn responsive_field_with_help<'a, Control>(style: ViewStyle<'a>, label: &'a str, description: impl Into<Cow<'a,str>>, control: impl Fn() -> Control + 'a) -> Element<'a,Message>
 where Control: Into<Element<'a,Message>> {
     responsive_field(description, control, move |description, wide| {
-        let label = style.help_label(label, settings_field_label(label), description);
+        let label = style.field_label(label, description);
         if wide { label.width(Length::Fill).wrap().into() } else { label.wrap().into() }
     })
 }
@@ -271,9 +271,8 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
     );
     let field_help = |label, description| {
         let label = connection_text(style.locale, label);
-        style.help_label(
+        style.field_label(
             label,
-            settings_field_label(label),
             connection_text(style.locale, description),
         )
         .wrap()

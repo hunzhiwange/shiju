@@ -44,12 +44,14 @@ pub fn new_server_panel<'a, Message: Clone + 'static>(event: fn(McpMessage) -> M
         .width(Length::Fill);
     let transport_label = tr(locale, "类型");
     let mut transport_field = column![
-        help(
-            i18n,
-            theme,
-            transport_label,
+        desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
             settings_field_label(transport_label),
-            format!("stdio · {} / {}\nHTTP / SSE · URL", tr(locale, "命令"), tr(locale, "参数")).into(),
+            help(
+                i18n,
+                theme,
+                transport_label,
+                format!("stdio · {} / {}\nHTTP / SSE · URL", tr(locale, "命令"), tr(locale, "参数")).into(),
+            ),
         )
         .wrap(),
         transport,
@@ -128,9 +130,11 @@ pub fn new_server_panel<'a, Message: Clone + 'static>(event: fn(McpMessage) -> M
     }
     body = body.push(settings_section_content(fields));
 
-    let heading =
-        help(i18n, theme, title, text(title).size(20), description.into())
-            .wrap();
+    let heading = desktop_ui_controls::system_settings_common::help::settings_click_help_label(
+        text(title).size(20),
+        help(i18n, theme, title, description.into()),
+    )
+    .wrap();
     let header = settings_modal_header(heading, settings_close_button(server_form_toggle(event)));
     let submit_label =
         if editing { tr(locale, "保存修改") } else { tr(locale, "新增服务器") };

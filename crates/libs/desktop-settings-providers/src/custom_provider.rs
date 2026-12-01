@@ -18,7 +18,7 @@ use super::custom_model_modal::{
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::{
     icon_btn, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
-    settings_control_with_hint, settings_divider, settings_error_banner, settings_field_label,
+    settings_control_with_hint, settings_divider, settings_error_banner,
     settings_group_card, settings_modal_header, settings_modal_layout,
     settings_muted_text_style, settings_tab_button, settings_tab_row, settings_text_input,
     settings_toggle, settings_value_badge,
@@ -97,7 +97,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
         );
 
         let field_label = |label, description| {
-            style.help_label(label, settings_field_label(label), description)
+            style.field_label(label, description)
                 .wrap()
         };
 

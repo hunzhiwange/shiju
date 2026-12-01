@@ -392,7 +392,7 @@ async fn help_rollout_13_renders_contextual_help() {
             &format!("rollout-{locale:?}-hover"),
             mouse::Cursor::Unavailable,
         );
-        assert!(idle == preview, "{title}: hover must keep help closed");
+        assert!(idle != preview, "{title}: hovering opens help");
         assert!(click(&mut ui, &mut renderer, icon).is_empty());
         let open = capture(
             &mut ui,

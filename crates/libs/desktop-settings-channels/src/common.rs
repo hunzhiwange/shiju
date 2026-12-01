@@ -3,7 +3,7 @@
 //! 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
 //! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
-use crate::help::{settings_flexible_row_with_help, settings_hover_help_label};
+use crate::help::{settings_flexible_row_with_help, settings_hover_help_label, settings_selectable_click_help_label};
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, rounded_action_btn_style, settings_checkbox_style,
@@ -573,7 +573,7 @@ pub(super) fn channel_header<'a, M: Clone + 'a>(
         help = Cow::Owned(format!("{help}\n\n{}", tr(locale, "启用后显示该通道的详细配置表单。")));
     }
     let heading = Element::from(
-        settings_hover_help_label(I18n::new(locale), app.app_theme, title, text(title).size(17), help)
+        settings_selectable_click_help_label(I18n::new(locale), app.app_theme, title, text(title).size(17), help)
             .wrap(),
     )
     .map(map);

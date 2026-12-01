@@ -799,6 +799,7 @@ pub fn settings_group_heading_with_help<
         .wrap(),
     )
 }
+/// Show contextual help when the pointer hovers over the field's question mark.
 pub fn settings_flexible_row_with_help<
     'a,
     Message: crate::selectable_text::markdown_selection::SelectionMessage + 'static,
@@ -810,7 +811,7 @@ pub fn settings_flexible_row_with_help<
     max_control_width: f32,
     control: impl Into<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
-    let label = super::help::settings_selectable_click_help_label(
+    let label = super::help::settings_selectable_help_label(
         i18n,
         theme,
         label,

@@ -50,7 +50,7 @@ pub(super) fn view<'a>(form: &'a CatalogForm, i18n: I18n, style: CatalogStyle<'a
     }
     let label = i18n.__("发现模型");
     let mut content = column![
-        style.help_label(label, settings_field_label(label), i18n.__("使用已保存的供应商配置或 CLI。"))
+        style.field_label(label, i18n.__("使用已保存的供应商配置或 CLI。"))
         .wrap(),
         text(i18n.__("勾选结果后可保存到此部署。"))
             .size(13)

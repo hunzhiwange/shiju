@@ -1,4 +1,4 @@
-use desktop_ui_controls::system_settings_common::help::settings_selectable_click_help_label as settings_hover_help_label;
+use desktop_ui_controls::system_settings_common::help::settings_selectable_help_label;
 use desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text;
 use desktop_ui_controls::system_settings_common::{help::settings_click_help, tabs::settings_tab_button_with_active_help};
 use crate::{fields::*, state::*, messages::{MemoryMessage, PageMessage}};
@@ -250,7 +250,7 @@ pub fn view<'a, E: desktop_ui_controls::selectable_text::markdown_selection::Sel
                 settings_divider(),
                 aligned_field_row(
                     column![
-                        settings_hover_help_label(
+                        settings_selectable_help_label(
                             i18n,
                             theme,
                             runtime_text(locale, "嵌入模型"),

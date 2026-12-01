@@ -6,7 +6,7 @@
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{
     HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help,
-    settings_hover_help_label,
+    settings_click_help_label,
 };
 use desktop_ui_controls::system_settings_common::{
     help::settings_help_with_details, tabs::settings_tab_button_with_active_help,
@@ -490,7 +490,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     .into();
 
     let skeys_title = connection_text(app.desktop_locale, "skey 管理");
-    let skeys_label = settings_hover_help_label(
+    let skeys_label = settings_click_help_label(
         app.render_help,
         i18n,
         theme,

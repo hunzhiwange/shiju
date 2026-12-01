@@ -56,7 +56,7 @@ where
     let content = desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text::<
         E,
     >(title, description, theme.map(|t| t.palette().text), i18n);
-    desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, content)
+    desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, content)
 }
 
 fn context(app: &Fixture) -> crate::BrowserContext<'_> {

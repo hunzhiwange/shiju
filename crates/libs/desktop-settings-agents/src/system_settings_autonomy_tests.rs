@@ -162,4 +162,4 @@ fn view_renders_only_selected_autonomy_tab() {
 
 #[derive(Default)] struct Fixture { autonomy_settings: desktop_settings_security::app_init::state::AutonomySettingsState }
 fn inputs(app: &Fixture) -> super::super::autonomy_inputs::View<'_> { super::super::autonomy_inputs::View { autonomy_settings: &app.autonomy_settings, available_tools: &[], desktop_locale: config_ui::DesktopLocale::SimplifiedChinese, app_theme: &iced::Theme::Light, last_copied_code_hash: None, help_text: help } }
-fn help<'a>(_: desktop_i18n::I18n, _: Option<&iced::Theme>, _: &'a str, label: iced::widget::Text<'a>, body: std::borrow::Cow<'a, str>) -> iced::widget::Row<'a, Message> { desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, iced::widget::text(body).into()) }
+fn help<'a>(_: desktop_i18n::I18n, _: Option<&iced::Theme>, _: &'a str, body: std::borrow::Cow<'a, str>) -> iced::Element<'a, Message> { iced::widget::text(body).into() }

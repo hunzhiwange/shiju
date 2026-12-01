@@ -262,7 +262,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     );
 
     let catalog_title = tr(locale, "插件 hook 审核");
-    let catalog_label = settings_hover_help_label(
+    let catalog_label = settings_click_help_label(
         app.render_help,
         i18n,
         theme,
@@ -283,7 +283,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     .align_y(Alignment::Center);
 
     let audit_title = tr(locale, "审计记录");
-    let audit_label = settings_hover_help_label(
+    let audit_label = settings_click_help_label(
         app.render_help,
         i18n,
         theme,

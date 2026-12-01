@@ -580,6 +580,7 @@ fn assert_schedule_help(
     size: Size<u32>,
     entry: &str,
     keys: (&str, &str),
+    opens_on_hover: bool,
 ) {
     let tr = I18n::new(app.desktop_locale);
     let (title, explanation) = (tr.__(keys.0), tr.__(keys.1));
@@ -600,7 +601,7 @@ fn assert_schedule_help(
             .is_empty()
     );
     let hover = capture(ui, renderer, theme, size, &format!("{prefix}-hover"), away);
-    assert!(idle == hover, "{entry}: {title} hover must keep help closed");
+    assert_eq!(idle != hover, opens_on_hover, "{entry}: {title} unexpected hover behavior");
     assert!(click(ui, renderer, icon).is_empty());
     let open = capture(ui, renderer, theme, size, &format!("{prefix}-open"), away);
     assert!(idle != open, "{entry}: {title} pinned help must render");
@@ -671,6 +672,7 @@ async fn help_rollout_15_renders_contextual_help() {
             size,
             "cron-edit",
             ("任务类型", JOB_TYPE_HELP),
+            true,
         );
         for (label, expected) in [
             ("保存", SettingsMessage::CronJobEditSave),
@@ -724,7 +726,7 @@ async fn help_rollout_15_cron_add_config_and_scheduler_render_help() {
             if tab == CronSettingsTab::Scheduler {
                 assert_fits(positions.label("63"), size);
             }
-            assert_schedule_help(&app, &mut ui, &mut renderer, size, entry, help);
+            assert_schedule_help(&app, &mut ui, &mut renderer, size, entry, help, tab != CronSettingsTab::Config);
             if tab == CronSettingsTab::Scheduler {
                 assert!(matches!(
                     click(
@@ -864,7 +866,7 @@ fn assert_gap_10_help(
             .is_empty()
     );
     let hover = capture(ui, renderer, &app.app_theme, size, &format!("{tag}-hover"), mouse::Cursor::Unavailable);
-    assert!(idle == hover, "{title}: hover must keep help closed");
+    assert!(idle != hover, "{title}: hovering opens help");
     assert!(click(ui, renderer, icon).is_empty());
     let pinned = capture(
         ui,

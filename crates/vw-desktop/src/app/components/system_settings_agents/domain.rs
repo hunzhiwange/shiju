@@ -114,10 +114,9 @@ pub(in crate::app::components) fn help<'a>(
     i18n: desktop_i18n::I18n,
     theme: Option<&iced::Theme>,
     title: &'a str,
-    label: iced::widget::Text<'a>,
     description: std::borrow::Cow<'a, str>,
-) -> iced::widget::Row<'a, Event> {
-    let content = crate::app::components::chat_panel::message_view::selectable_titled_text(
+) -> iced::Element<'a, Event> {
+    crate::app::components::chat_panel::message_view::selectable_titled_text(
         title,
         description,
         theme.map(|theme| theme.palette().text),
@@ -133,6 +132,5 @@ pub(in crate::app::components) fn help<'a>(
             Event::AppendText(text)
         }
         _ => unreachable!("plain selectable help emitted an unsupported action"),
-    });
-    desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, content)
+    })
 }

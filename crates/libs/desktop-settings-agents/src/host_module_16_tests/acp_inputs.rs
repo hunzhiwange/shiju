@@ -61,17 +61,13 @@ fn help<'a>(
     i18n: desktop_i18n::I18n,
     theme: &'a iced::Theme,
     title: &'a str,
-    label: iced::widget::Text<'a>,
     body: std::borrow::Cow<'a, str>,
-) -> iced::widget::Row<'a, Message> {
-    desktop_ui_controls::system_settings_common::help::settings_click_help_label(
-        label,
-        desktop_chat_view::message_view::markdown_selection::selectable_titled_text(
-            title,
-            body,
-            Some(theme.palette().text),
-            i18n,
-        ),
+) -> iced::Element<'a, Message> {
+    desktop_chat_view::message_view::markdown_selection::selectable_titled_text(
+        title,
+        body,
+        Some(theme.palette().text),
+        i18n,
     )
 }
 pub(super) mod mcp {

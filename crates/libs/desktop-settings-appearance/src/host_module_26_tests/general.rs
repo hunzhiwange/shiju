@@ -532,6 +532,62 @@ mod tab_appearance {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn interface_startup_help_opens_on_hover() {
+        if !run_isolated("interface_startup_help_opens_on_hover") {
+            return;
+        }
+        let mut app = test_app();
+        app.general_settings_tab = GeneralSettingsTab::Interface;
+        app.desktop_locale = DesktopLocale::English;
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into(), Some("tiny-skia"))
+            .await
+            .expect("tiny-skia renderer");
+        let mut ui = UserInterface::build(
+            view(&app),
+            Size::from((SIZE.width, SIZE.height)),
+            Cache::new(),
+            &mut renderer,
+        );
+        let no_cursor = mouse::Cursor::Unavailable;
+        let idle = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
+        let mut labels = TextBounds::default();
+        ui.operate(&renderer, &mut labels);
+        let title = I18n::new(app.desktop_locale).__(general_fields::LAUNCH_ON_LOGIN.label);
+        let (_, bounds) = labels
+            .0
+            .iter()
+            .find(|(label, _)| label == title)
+            .expect("startup label");
+        let point = Point::new(bounds.x + bounds.width + 15.0, bounds.center_y());
+        assert!(
+            send(
+                &mut ui,
+                &mut renderer,
+                mouse::Cursor::Available(point),
+                Event::Mouse(mouse::Event::CursorMoved { position: point }),
+            )
+            .is_empty()
+        );
+        let hovered = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
+        assert!(
+            hovered != idle,
+            "hovering the startup help icon opens its card"
+        );
+
+        assert!(
+            send(
+                &mut ui,
+                &mut renderer,
+                no_cursor,
+                Event::Mouse(mouse::Event::CursorLeft),
+            )
+            .is_empty()
+        );
+        let closed = capture(&mut ui, &mut renderer, &app.app_theme, no_cursor);
+        assert!(closed == idle, "the hover card closes when the pointer leaves");
+    }
+
     async fn check_contextual_help<'a>(
         app: &Fixture,
         view: impl Fn() -> Element<'a, Message>,
@@ -539,6 +595,7 @@ mod tab_appearance {
         title: &str,
         description: &str,
         visible: &str,
+        opens_on_hover: bool,
     ) {
         {
             let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
@@ -583,7 +640,7 @@ mod tab_appearance {
         let hovered = capture_at_size(
             &mut ui, &mut renderer, &app.app_theme, mouse::Cursor::Unavailable, size,
         );
-        assert!(idle == hovered, "{name}: hover must keep help closed");
+        assert_eq!(idle != hovered, opens_on_hover, "{name}: unexpected hover behavior");
         for event in [
             mouse::Event::ButtonPressed(mouse::Button::Left),
             mouse::Event::ButtonReleased(mouse::Button::Left),
@@ -630,6 +687,7 @@ mod tab_appearance {
                 "字体大小",
                 "在 10pt 到 18pt 之间调整终端字号。",
                 "14 pt",
+                true,
             )
             .await;
         }
@@ -662,6 +720,7 @@ mod tab_appearance {
                 "编辑器设置",
                 "统一调整字号、行高、语言与主题。",
                 "完成",
+                true,
             )
             .await;
         }
@@ -684,6 +743,7 @@ mod tab_appearance {
             "编辑器配置",
             "配置主题、字号与行高等编辑体验参数。",
             "主题与显示",
+            false,
         )
         .await;
 
@@ -697,6 +757,7 @@ mod tab_appearance {
             "主题与显示",
             "统一编辑器主题来源及排版参数。",
             "编辑器主题",
+            false,
         )
         .await;
     }
@@ -728,6 +789,7 @@ mod tab_appearance {
             "主题",
             "浏览内置、预设与自定义主题，应用或管理本地主题包。",
             "Fixture theme",
+            false,
         )
         .await;
 
@@ -793,6 +855,7 @@ mod tab_appearance {
                 title,
                 description,
                 visible,
+                tab != ThemeEditorTab::Preview,
             )
             .await;
         }

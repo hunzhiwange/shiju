@@ -603,7 +603,11 @@ async fn help_rollout_06_renders_claude_family() {
     let help = Help::new(I18n::new(DesktopLocale::English), &theme);
     for (provider, name) in PROVIDERS {
         let form = fixture(provider, Mode::Update);
-        let expected = if provider == AppId::Codex { 3 } else { 2 };
+        let expected: &[bool] = match provider {
+            AppId::Codex => &[true, false, true],
+            AppId::GrokBuild => &[true, false],
+            _ => &[true, true],
+        };
         assert_contextual_help(
             edit::overlay(&form, help, base()),
             &mut renderer,

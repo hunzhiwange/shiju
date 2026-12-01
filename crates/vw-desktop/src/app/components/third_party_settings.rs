@@ -132,7 +132,7 @@ fn agent_workspace(app: &App) -> Element<'_, Message> {
         };
         let select = |target| message(AppsCatalogMessage::AgentWorkspaceTab(target));
         let tabs = || {
-            use desktop_ui_controls::system_settings_common::help::settings_click_help_label;
+            use desktop_ui_controls::system_settings_common::help::settings_hover_help_label;
             let modes: [(Tab, &str, bool); 2] = [
                 (Tab::Direct, i18n.__("直连"), true),
                 (Tab::Routing, i18n.__("路由"), routing::ROUTING_APPS.contains(&id)),
@@ -149,7 +149,7 @@ fn agent_workspace(app: &App) -> Element<'_, Message> {
             )
             .spacing(2);
             let segmented = container(buttons).padding(3).style(settings_content_panel_style);
-            let help = settings_click_help_label(
+            let help = settings_hover_help_label(
                 text("").size(1),
                 column![
                     text(i18n.__("连接模式")).size(14),

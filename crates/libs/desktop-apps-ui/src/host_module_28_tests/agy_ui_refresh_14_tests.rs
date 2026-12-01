@@ -713,7 +713,7 @@ async fn help_rollout_06_renders_declaration_adapters() {
     let help = Help::new(I18n::new(DesktopLocale::SimplifiedChinese), &theme);
     for provider in PROVIDERS {
         let form = fixture(provider, false, "虚构配置");
-        let expected = if provider == "agy" { 2 } else { 3 };
+        let expected: &[bool] = if provider == "agy" { &[true, false] } else { &[true, false, true] };
         let name = provider;
         assert_contextual_help(
             edit::overlay(&form, help, base()),

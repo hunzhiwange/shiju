@@ -71,19 +71,26 @@ pub struct ViewData<'a> {
  pub help_content: for<'b> fn(&'b str, std::borrow::Cow<'b,str>, Option<iced::Color>, I18n) -> Element<'b,Message>,
 }
 
-fn hover_help_label<'a>(app: &ViewData<'_>, title: &'a str, label: iced::widget::Text<'a>, description: impl Into<std::borrow::Cow<'a,str>>) -> iced::widget::Row<'a,Message> {
+fn click_help_label<'a>(app: &ViewData<'_>, title: &'a str, label: iced::widget::Text<'a>, description: impl Into<std::borrow::Cow<'a,str>>) -> iced::widget::Row<'a,Message> {
     desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, (app.help_content)(title, description.into(), Some(app.app_theme.palette().text), I18n::new(app.desktop_locale)))
 }
 fn settings_page_heading_with_help<'a>(app: &ViewData<'_>, title: &'a str, description: impl Into<std::borrow::Cow<'a,str>>) -> Element<'a,Message> {
-    hover_help_label(app, title, text(title).size(SETTINGS_PAGE_TITLE_SIZE), description).wrap().into()
+    click_help_label(app, title, text(title).size(SETTINGS_PAGE_TITLE_SIZE), description).wrap().into()
 }
 fn settings_group_heading_with_help<'a>(app: &ViewData<'_>, title: &'a str, description: impl Into<std::borrow::Cow<'a,str>>) -> Element<'a,Message> {
     desktop_ui_controls::system_settings_common::settings_group_header(
-        hover_help_label(app, title, text(title).size(17), description).wrap(),
+        click_help_label(app, title, text(title).size(17), description).wrap(),
     )
 }
 fn settings_flexible_row_with_help<'a>(app: &ViewData<'_>, title: &'a str, description: impl Into<std::borrow::Cow<'a,str>>, width: f32, control: impl Into<Element<'a,Message>>) -> iced::widget::Container<'a,Message> {
-    let label = hover_help_label(app, title, settings_field_label(title), description).width(Length::Fill).wrap();
+    let i18n = I18n::new(app.desktop_locale);
+    let content = (app.help_content)(title, description.into(), Some(app.app_theme.palette().text), i18n);
+    let label = desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
+        settings_field_label(title),
+        content,
+    )
+    .width(Length::Fill)
+    .wrap();
     desktop_ui_controls::system_settings_common::settings_flexible_row_with_label(label,width,control)
 }
 

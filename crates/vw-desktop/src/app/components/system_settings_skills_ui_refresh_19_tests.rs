@@ -246,7 +246,11 @@ fn assert_contextual_help(
         send(ui, renderer, cursor, &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    assert!(idle == frame(ui, renderer, "hover", mouse::Cursor::Unavailable), "{title}: hover must keep help closed");
+    assert_eq!(
+        idle != frame(ui, renderer, "hover", mouse::Cursor::Unavailable),
+        title != "默认技能",
+        "{title}: unexpected hover behavior"
+    );
     assert!(click(ui, renderer, icon).is_empty());
     assert!(
         idle != frame(ui, renderer, "open", mouse::Cursor::Unavailable),

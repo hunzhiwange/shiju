@@ -2,7 +2,10 @@ use crate::general_fields::{self, GeneralSettingField};
 use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 use desktop_ui_controls::system_settings_common::*;
 use crate::headings::{HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help};
-use desktop_ui_controls::system_settings_common::{help::settings_click_help, tabs::settings_tab_button_with_active_help};
+use desktop_ui_controls::system_settings_common::{
+    help::settings_click_help,
+    tabs::settings_tab_button_with_active_help,
+};
 use desktop_i18n::I18n;
 use desktop_theme::{theme_store_from_home, to_iced_theme};
 use iced::{Element, Theme, Length, Alignment};
@@ -103,7 +106,9 @@ fn interface_field_row<'a, S, Message: Clone + 'static>(
     description: impl Into<Cow<'a, str>>,
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    general_field_with_help(app, help, field, description, control).padding([12, 0]).into()
+    general_field_with_help(app, help, field, description, control)
+        .padding([12, 0])
+        .into()
 }
 
 /// Render the active general tab using explicit borrowed settings and a host subpage.

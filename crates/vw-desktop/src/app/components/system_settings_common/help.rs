@@ -17,7 +17,7 @@ pub(crate) fn settings_hover_help_label<'a, 'theme>(
     label: Text<'a>,
     description: impl Into<Cow<'a, str>>,
 ) -> Row<'a, Message> {
-    shared::settings_selectable_click_help_label(i18n, theme, title, label, description)
+    shared::settings_selectable_help_label(i18n, theme, title, label, description)
 }
 pub fn with_settings_help_modal<'a>(
     app: &App,

@@ -18,13 +18,9 @@ fn help<'a>(
     _: desktop_i18n::I18n,
     _: Option<&Theme>,
     _: &'a str,
-    label: iced::widget::Text<'a>,
     description: std::borrow::Cow<'a, str>,
-) -> iced::widget::Row<'a, Event> {
-    desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
-        label,
-        iced::widget::text(description.into_owned()).into(),
-    )
+) -> Element<'a, Event> {
+    iced::widget::text(description.into_owned()).into()
 }
 
 fn basic_view<'a>(

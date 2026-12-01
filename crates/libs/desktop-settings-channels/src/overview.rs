@@ -1,5 +1,5 @@
 use desktop_ui_controls::system_settings_common::tabs::settings_compact_tab_button;
-use crate::help::{settings_hover_help_label};
+use crate::help::settings_selectable_click_help_label;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_PAGE_TITLE_SIZE,
     SETTINGS_CONTROL_TEXT_SIZE, settings_checkbox_style,
@@ -367,7 +367,7 @@ pub fn view<'a, M: Clone + 'static>(
     let active_tab = app.channels_settings.active_tab;
 
     let section = |title, description| {
-        let heading = settings_hover_help_label(
+        let heading = settings_selectable_click_help_label::<Message>(
             i18n,
             app.app_theme,
             title,
@@ -380,7 +380,7 @@ pub fn view<'a, M: Clone + 'static>(
     let mut content = column![].spacing(16).width(Length::Fill);
     if show_heading {
         let page_title = tr(locale, "通道配置");
-        let heading = settings_hover_help_label(
+        let heading = settings_selectable_click_help_label::<Message>(
             i18n,
             app.app_theme,
             page_title,

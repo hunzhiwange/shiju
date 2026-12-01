@@ -1,4 +1,7 @@
-use desktop_ui_controls::system_settings_common::{*, help::settings_selectable_click_help_label};
+use desktop_ui_controls::system_settings_common::{
+    *,
+    help::{settings_selectable_click_help_label, settings_selectable_help_label},
+};
 type Message = Event;
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -118,7 +121,7 @@ fn policy_field(
     editable: bool,
 ) -> Element<'_, Message> {
     column![
-        settings_selectable_click_help_label(
+        settings_selectable_help_label(
             i18n,
             None,
             i18n.__(LABELS[index]),

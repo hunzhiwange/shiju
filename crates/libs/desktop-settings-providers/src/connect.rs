@@ -3,7 +3,7 @@
 use crate::view_style::ViewStyle;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style, rounded_action_btn_style,
-    settings_close_button, settings_error_banner, settings_field_label, settings_modal_header, settings_modal_layout, settings_text_input,
+    settings_close_button, settings_error_banner, settings_modal_header, settings_modal_layout, settings_text_input,
 };
 use desktop_i18n::settings_models::connection_text::text as connection_text;
 use desktop_i18n::settings_models::messages::render as owned_text;
@@ -32,7 +32,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
 
     let key_label = connection_text(locale, "API 密钥");
     let mut field = column![
-        style.help_label(key_label, settings_field_label(key_label), connection_text(locale, "录入并保存当前 Provider 的 API 密钥。"))
+        style.field_label(key_label, connection_text(locale, "录入并保存当前 Provider 的 API 密钥。"))
         .wrap(),
         settings_text_input(connection_text(locale, "输入 API 密钥"), &modal.api_key)
             .secure(true)

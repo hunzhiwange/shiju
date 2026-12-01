@@ -607,6 +607,7 @@ fn assert_help_card(
     (size, theme, locale): (Size<u32>, &Theme, DesktopLocale),
     title: &'static str,
     description: &'static str,
+    opens_on_hover: bool,
 ) -> iced::Point {
     use iced::keyboard::key::Named;
     let i18n = I18n::new(locale);
@@ -631,7 +632,11 @@ fn assert_help_card(
         send(ui, renderer, cursor, &[Event::Mouse(mouse::Event::CursorMoved { position: icon })])
             .is_empty()
     );
-    assert!(idle == frame(ui, renderer, "hover", mouse::Cursor::Unavailable), "{title}: hover must keep help closed");
+    assert_eq!(
+        idle != frame(ui, renderer, "hover", mouse::Cursor::Unavailable),
+        opens_on_hover,
+        "{title}: unexpected hover behavior"
+    );
     assert!(click(ui, renderer, icon).is_empty());
     let open = frame(ui, renderer, "open", mouse::Cursor::Unavailable);
     assert!(idle != open, "{title}: clicking the question mark must pin the help card");
@@ -666,7 +671,7 @@ async fn help_rollout_09_renders_contextual_help() {
         positions.label(i18n.__("诊断在网关主机执行。"));
         positions.input("/示例路徑/bin/fixture-agent");
         let description = "每项独立保存，保留空格与逗号。";
-        let icon = assert_help_card(&mut form, &mut renderer, context, "参数", description);
+        let icon = assert_help_card(&mut form, &mut renderer, context, "参数", description, false);
         assert!(click(&mut form, &mut renderer, icon).is_empty());
         if locale == DesktopLocale::English {
             // Open the real text menu and check the messages at the OS integration boundary.
@@ -724,7 +729,7 @@ async fn help_rollout_09_renders_contextual_help() {
             ("可用 ACP", "启用后会出现在聊天、任务和设计生成的 ACP 后端选择中。"),
             ("自定义 ACP", acp_description("fixture-agent")),
         ] {
-            assert_help_card(&mut catalog, &mut renderer, context, title, description);
+            assert_help_card(&mut catalog, &mut renderer, context, title, description, false);
         }
         let positions = geometry(&mut catalog, &renderer);
         let detail = i18n.__(setup_hint("fixture-agent"));
@@ -787,6 +792,7 @@ async fn help_rollout_09_mcp_server_and_policy_help() {
             context,
             "类型",
             "stdio · 命令 / 参数\nHTTP / SSE · URL",
+            true,
         );
         let positions = geometry(&mut edit, &renderer);
         positions.input("fixture-bin");
@@ -804,6 +810,7 @@ async fn help_rollout_09_mcp_server_and_policy_help() {
             context,
             "新增 MCP 服务器",
             "按服务器逐项添加；复杂字段可继续在高级 JSON 中编辑。",
+            false,
         );
         assert_help_card(
             &mut add,
@@ -811,6 +818,7 @@ async fn help_rollout_09_mcp_server_and_policy_help() {
             context,
             "类型",
             "stdio · 命令 / 参数\nHTTP / SSE · URL",
+            true,
         );
         drop(add);
 
@@ -837,9 +845,10 @@ async fn help_rollout_09_mcp_server_and_policy_help() {
                     context,
                     "MCP 配置",
                     "配置全局 mcpServers；插件声明的 MCP 会随插件启用状态在运行时合并。",
+                    false,
                 );
             }
-            assert_help_card(&mut page, &mut renderer, context, title, description);
+            assert_help_card(&mut page, &mut renderer, context, title, description, false);
         }
         let mut profile = super::profile_update::ProfileFixture {
             desktop_locale: locale,
@@ -863,6 +872,7 @@ async fn help_rollout_09_mcp_server_and_policy_help() {
             context,
             "默认 MCP",
             "继承当前会话工作区启用的服务；固定空列表不启用默认 MCP。这里只选择服务，不配置连接或凭据。",
+            false,
         );
         let positions = geometry(&mut policy, &renderer);
         let title = positions.label(tr("默认 MCP"));
@@ -904,6 +914,7 @@ async fn settings_help_gap_13_mcp_edit_heading_moves_preservation_rule() {
         (size, &app.app_theme, locale),
         "编辑 MCP 服务器",
         rule,
+        false,
     );
 }
 
@@ -915,7 +926,7 @@ fn assert_gap_13_help(
     source: &'static str,
     expected: &str,
 ) {
-    let icon = assert_help_card(ui, renderer, context, title, source);
+    let icon = assert_help_card(ui, renderer, context, title, source, title == "类型");
     assert!(click(ui, renderer, icon).is_empty());
     let (size, theme, _) = context;
     let idle = mouse::Cursor::Unavailable;

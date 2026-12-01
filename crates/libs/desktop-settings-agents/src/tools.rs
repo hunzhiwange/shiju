@@ -1,4 +1,4 @@
-use crate::help::{settings_hover_help_label, settings_group_heading_with_help};
+use crate::help::{settings_click_help_label, settings_group_heading_with_help};
 // 系统设置中智能体配置页面的界面拼装与交互消息转换。
 //
 // 本模块主要负责把应用状态转换为桌面端可渲染的 Iced 控件，并把用户操作映射回上层消息。
@@ -809,7 +809,7 @@ pub fn view<'a>(
                         desktop_i18n::__!(i18n, "%u 项", cards.len()).expect("valid tool count template");
                     Some(
                         column![
-                            settings_hover_help_label(input.help,
+                            settings_click_help_label(input.help,
                                 i18n,
                                 input.theme,
                                 title,

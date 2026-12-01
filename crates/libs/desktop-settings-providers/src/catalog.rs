@@ -9,7 +9,8 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_PAGE_TITLE_SIZE,
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style,
     provider_logo_svg, rounded_action_btn_style, settings_close_button, settings_control_with_hint,
-    settings_divider, settings_error_banner, settings_group_card, settings_modal_card, settings_modal_header, settings_muted_text_style,
+    settings_divider, settings_error_banner, settings_field_label, settings_group_card,
+    settings_modal_card, settings_modal_header, settings_muted_text_style,
     settings_text_input, settings_text_input_style,
 };
 use desktop_i18n::I18n;
@@ -23,7 +24,7 @@ use iced::widget::{
     text_input,
 };
 use iced::{Alignment, Element, Length, Theme};
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 use config_ui::DesktopLocale;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,7 +204,7 @@ pub fn deployments<'a>(
     style: CatalogStyle<'a>,
 ) -> (Message, Element<'a, Message>) {
     use desktop_ui_controls::system_settings_common::{
-        settings_checkbox_style, settings_field_label, settings_modal_layout, settings_responsive_row, settings_value_badge,
+        settings_checkbox_style, settings_modal_layout, settings_responsive_row, settings_value_badge,
     };
     use crate::catalog_message::{Event, message};
 
@@ -268,7 +269,7 @@ pub fn deployments<'a>(
             .into()
         } else {
             column![
-                style.help_label(alias_label, settings_field_label(alias_label), alias_help)
+                style.field_label(alias_label, alias_help)
                 .wrap(),
                 input,
             ]
@@ -280,7 +281,7 @@ pub fn deployments<'a>(
     .height(Length::Shrink);
     let endpoint_label = i18n.__("目标部署端点");
     let mut fields = column![
-        style.help_label(endpoint_label, settings_field_label(endpoint_label), i18n.__("选择下方预设端点，也可以直接输入。"))
+        style.field_label(endpoint_label, i18n.__("选择下方预设端点，也可以直接输入。"))
         .wrap(),
         settings_control_with_hint(
             row![
@@ -470,7 +471,23 @@ impl CatalogStyle<'_> {
  pub(super) fn help_label<'a>(self, title: &'a str, label: iced::widget::Text<'a>, description: impl Into<std::borrow::Cow<'a, str>>) -> iced::widget::Row<'a, Message> {
   desktop_ui_controls::system_settings_common::help::settings_click_help_label(label, (self.help_text)(title, description.into(), Some(self.theme.palette().text), self.i18n))
  }
+ fn field_label<'a>(
+    self,
+    title: &'a str,
+    description: impl Into<Cow<'a, str>>,
+ ) -> iced::widget::Row<'a, Message> {
+    let content = (self.help_text)(
+        title,
+        description.into(),
+        Some(self.theme.palette().text),
+        self.i18n,
+    );
+    desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
+        settings_field_label(title),
+        content,
+    )
+ }
  fn field<'a>(self, title: &'a str, description: impl Into<std::borrow::Cow<'a,str>>, width: f32, input: impl Into<Element<'a,Message>>) -> iced::widget::Container<'a,Message> {
-  desktop_ui_controls::system_settings_common::settings_flexible_row_with_label(self.help_label(title, desktop_ui_controls::system_settings_common::settings_field_label(title), description).width(Length::Fill).wrap(), width, input)
+  desktop_ui_controls::system_settings_common::settings_flexible_row_with_label(self.field_label(title, description).width(Length::Fill).wrap(), width, input)
  }
 }

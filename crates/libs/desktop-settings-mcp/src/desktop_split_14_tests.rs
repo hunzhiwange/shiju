@@ -11,10 +11,9 @@ fn help<'a>(
     _: desktop_i18n::I18n,
     _: &'a iced::Theme,
     _: &'a str,
-    label: iced::widget::Text<'a>,
-    _: std::borrow::Cow<'a, str>,
-) -> iced::widget::Row<'a, Message> {
-    iced::widget::row![label]
+    description: std::borrow::Cow<'a, str>,
+) -> iced::Element<'a, Message> {
+    iced::widget::text(description).into()
 }
 // MCP fixture 只填充展示与状态匹配所需字段，连接行为不在 UI 单测中模拟。
 fn inspected_server(name: &str, status: McpConnectionStatusDto) -> McpServerInspectDto {

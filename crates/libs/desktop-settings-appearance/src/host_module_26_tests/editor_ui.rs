@@ -592,7 +592,7 @@ impl Scene<'_> {
         );
     }
 
-    fn assert_theme_help(&mut self, theme: &Theme, title: Rectangle, expected: &[&str]) {
+    fn assert_theme_help(&mut self, theme: &Theme, title: Rectangle, expected: &[&str], opens_on_hover: bool) {
         for text in expected {
             self.assert_hidden(text);
         }
@@ -600,8 +600,8 @@ impl Scene<'_> {
         let cursor = mouse::Cursor::Available(point);
         let idle = self.snapshot(theme, cursor, "");
         assert!(self.hover(point).is_empty());
-        assert!(self.overlay_bounds().is_none());
-        assert!(self.snapshot(theme, cursor, "") == idle);
+        assert_eq!(self.overlay_bounds().is_some(), opens_on_hover);
+        assert_eq!(self.snapshot(theme, cursor, "") != idle, opens_on_hover);
 
         assert!(self.click(point).is_empty());
         assert!(
@@ -725,6 +725,7 @@ async fn settings_help_gap_02_gallery_rules_and_card_status() {
                 &theme,
                 title,
                 &[i18n.__(GALLERY_RULE), i18n.__("内置主题的编辑保存为本地覆盖，可恢复默认。")],
+                false,
             );
             let export = scene.bounds(&[3, 0, 0, 2, 1]).center();
             assert!(matches!(
@@ -790,11 +791,12 @@ async fn settings_help_gap_02_gallery_opens_builtin_and_preset_editors() {
                         &theme,
                         title,
                         &[i18n.__("此预设可编辑并随时恢复嵌入默认值。")],
+                        false,
                     );
                 } else {
                     let derivation = i18n.__("内置覆盖层标识由主题名派生。");
                     scene.assert_hidden(derivation);
-                    scene.assert_theme_help(&theme, title, &[i18n.__(rule), derivation]);
+                    scene.assert_theme_help(&theme, title, &[i18n.__(rule), derivation], false);
                 }
                 let restore = scene.text_bounds(i18n.__("恢复默认")).center();
                 let messages = scene.click(restore);
@@ -845,7 +847,7 @@ async fn settings_help_gap_02_creation_help_keeps_validation_and_picker() {
     scene.assert_hidden(i18n.__("名称必填；新建时标识由名称生成。"));
     scene.text_bounds(i18n.__("名称必填。"));
     let id = scene.text_bounds(i18n.__("标识"));
-    scene.assert_theme_help(&Theme::Dark, id, &[i18n.__(ID_RULE)]);
+    scene.assert_theme_help(&Theme::Dark, id, &[i18n.__(ID_RULE)], true);
     let chrome = scene.text_bounds(i18n.__("控件皮肤")).center();
     let messages = scene.click(chrome);
     drop(scene);
@@ -855,7 +857,7 @@ async fn settings_help_gap_02_creation_help_keeps_validation_and_picker() {
     scene.assert_hidden(i18n.__("可选覆盖；非法 hex 会阻止保存。"));
     scene.text_bounds(i18n.__("非法 hex 会阻止保存。"));
     let heading = scene.bounds(&[0, 1, 0, 0, 0, 0, 0]);
-    scene.assert_theme_help(&Theme::Dark, heading, &[i18n.__("可选覆盖。")]);
+    scene.assert_theme_help(&Theme::Dark, heading, &[i18n.__("可选覆盖。")], false);
     let palette = scene.text_bounds(i18n.__("调色板")).center();
     let messages = scene.click(palette);
     drop(scene);

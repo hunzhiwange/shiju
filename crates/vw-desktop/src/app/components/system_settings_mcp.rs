@@ -51,15 +51,13 @@ fn help<'a>(
     i18n: desktop_i18n::I18n,
     theme: &'a iced::Theme,
     title: &'a str,
-    label: iced::widget::Text<'a>,
     description: std::borrow::Cow<'a, str>,
-) -> iced::widget::Row<'a, Message> {
-    crate::app::components::system_settings_common::settings_hover_help_label(
-        i18n,
-        theme,
+) -> Element<'a, Message> {
+    crate::app::components::chat_panel::message_view::selectable_titled_text(
         title,
-        label,
         description,
+        Some(theme.palette().text),
+        i18n,
     )
 }
 pub(super) const MCP_TABS: &[SettingsTabDescriptor<McpSettingsTab>] = &[

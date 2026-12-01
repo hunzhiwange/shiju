@@ -48,17 +48,14 @@ pub(super) fn view(app: &DialogueFixture) -> Element<'_, Message> {
         dialogue_flow_settings_translation: &app.dialogue_flow_settings_translation,
         desktop_locale: app.desktop_locale,
         app_theme: &app.app_theme,
-        help_text: |i18n, theme, title, label, body| {
-            desktop_ui_controls::system_settings_common::help::settings_click_help_label(
-                label,
-                desktop_chat_view::message_view::markdown_selection::selectable_titled_text::<
-                    Message,
-                >(title, body, theme.map(|theme| theme.palette().text), i18n)
-                .map(|event| match event {
-                    Message::CopyCode(text) => Local::CopyCode(text), Message::OpenUrlExternal(value) => Local::OpenUrlExternal(value), Message::AppendText(value) => Local::AppendText(value),
-                    _ => Local::None,
-                }),
-            )
+        help_text: |i18n, theme, title, body| {
+            desktop_chat_view::message_view::markdown_selection::selectable_titled_text::<
+                Message,
+            >(title, body, theme.map(|theme| theme.palette().text), i18n)
+            .map(|event| match event {
+                Message::CopyCode(text) => Local::CopyCode(text), Message::OpenUrlExternal(value) => Local::OpenUrlExternal(value), Message::AppendText(value) => Local::AppendText(value),
+                _ => Local::None,
+            })
         },
     })
     .map(|event| match event {

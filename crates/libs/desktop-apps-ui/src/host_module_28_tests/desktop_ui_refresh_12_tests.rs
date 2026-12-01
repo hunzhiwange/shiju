@@ -527,9 +527,9 @@ async fn help_rollout_06_renders_contextual_help() {
     ] {
         let help = Help::new(I18n::new(locale), &theme);
         for (name, element, expected) in [
-            ("claude", edit::overlay(&claude, help, base()), 2),
-            ("desktop", desktop_view::overlay(&desktop, help, base()), 1),
-            ("agy", edit::overlay(&agy, help, base()), 2),
+            ("claude", edit::overlay(&claude, help, base()), &[true, true][..]),
+            ("desktop", desktop_view::overlay(&desktop, help, base()), &[true][..]),
+            ("agy", edit::overlay(&agy, help, base()), &[true, false][..]),
         ] {
             assert_contextual_help(
                 element,
@@ -590,7 +590,7 @@ async fn help_rollout_06_renders_utility_overlays() {
             &theme,
             Size::new(420, 760),
             name,
-            expected,
+            &[false; 2][..expected],
         );
     }
 }
@@ -679,13 +679,13 @@ pub(super) fn assert_contextual_help(
     theme: &Theme,
     size: Size<u32>,
     name: &str,
-    expected: usize,
+    opens_on_hover: &[bool],
 ) {
     let mut scene = Scene::new(element, renderer, size);
     let mut icons = Vec::new();
     help_icons(Layout::new(&scene.layout), &mut icons);
-    assert_eq!(icons.len(), expected, "{name} contextual help targets");
-    for (index, icon) in icons.into_iter().enumerate() {
+    assert_eq!(icons.len(), opens_on_hover.len(), "{name} contextual help targets");
+    for (index, (icon, &opens_on_hover)) in icons.into_iter().zip(opens_on_hover).enumerate() {
         let name = format!("help-06-{name}-{index}");
         let point = visible_icon(&mut scene, renderer, icon);
         let idle =
@@ -705,7 +705,7 @@ pub(super) fn assert_contextual_help(
             mouse::Cursor::Unavailable,
             &format!("{name}-hover"),
         );
-        assert!(idle == hover, "{name}: hover must keep help closed");
+        assert_eq!(idle != hover, opens_on_hover, "{name}: unexpected hover behavior");
         assert!(scene.click(renderer, point).is_empty());
         assert!(
             scene

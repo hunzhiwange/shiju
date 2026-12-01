@@ -1,4 +1,4 @@
-use crate::help::{settings_group_heading_with_help, settings_hover_help_label};
+use crate::help::{settings_group_heading_with_help, settings_click_help_label};
 use crate::message::{AcpMessage, AgentsMessage, Event};
 // 系统设置中 ACP 配置页面的界面拼装与交互消息转换。
 
@@ -58,7 +58,7 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
     let summary = responsive(move |size| {
         let title = tr(acp_title(&summary_agent));
         let labels = row![
-            settings_hover_help_label(
+            settings_click_help_label(
                 input.help,
                 I18n::new(locale),
                 input.theme,
@@ -238,7 +238,7 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
     }
     let title = tr("官方安装包 / 安装器");
     let mut section = column![
-        settings_hover_help_label(
+        settings_click_help_label(
             input.help,
             I18n::new(input.locale),
             input.theme,
@@ -493,7 +493,7 @@ pub fn new_agent_form(input: Input<'_>) -> Element<'_, Event> {
     let title = tr(if state.editing_agent.is_some() { "编辑 ACP" } else { "新增 ACP" });
     let header = settings_modal_header(
         column![
-            settings_hover_help_label(input.help,
+            settings_click_help_label(input.help,
                 I18n::new(locale),
                 input.theme,
                 title,
@@ -632,7 +632,7 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
         settings_group_card(
             column![
                 settings_group_header(
-                    settings_hover_help_label(
+                    settings_click_help_label(
                         input.help,
                         i18n,
                         input.theme,

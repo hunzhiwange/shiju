@@ -8,7 +8,7 @@ use iced::{Alignment, Element, Length, widget::{Space, button, checkbox, column,
 use vw_api_mcp_inspect::{McpConnectionStatusDto, McpServerInspectDto};
 use std::borrow::Cow;
 // The shell supplies its existing selectable help renderer; no application state crosses this boundary.
-pub type Help<Message> = for<'a> fn(I18n, &'a iced::Theme, &'a str, iced::widget::Text<'a>, Cow<'a, str>) -> iced::widget::Row<'a, Message>;
+pub type Help<Message> = for<'a> fn(I18n, &'a iced::Theme, &'a str, Cow<'a, str>) -> Element<'a, Message>;
 #[derive(Debug, Clone)]
 pub enum McpMessage {
     TabSelected(McpSettingsTab),

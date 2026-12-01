@@ -61,11 +61,12 @@ pub struct ConnectionCatalogSnapshot {
     pub revision: u64,
     pub models: Option<Arc<AuthorizedModels>>,
     checked_at: Option<Instant>,
+    public_models: Option<Arc<provider_model_cache::Provider>>,
 }
 
 impl ConnectionCatalogSnapshot {
     pub fn static_models(models: AuthorizedModels) -> Self {
-        Self { revision: 0, models: Some(Arc::new(models)), checked_at: None }
+        Self { revision: 0, models: Some(Arc::new(models)), ..Self::default() }
     }
 
     pub fn is_pending(&self) -> bool {
@@ -123,13 +124,21 @@ pub struct ConnectionDiscovery<'a> {
 
 impl ConnectionDiscovery<'_> {
     pub fn finish(self, models: Option<AuthorizedModels>) -> bool {
-        self.cache.finish(&self, models)
+        self.cache.finish(&self, models, None)
+    }
+
+    pub fn finish_with_public_models(
+        self,
+        models: AuthorizedModels,
+        metadata: provider_model_cache::Provider,
+    ) -> bool {
+        self.cache.finish(&self, Some(models), Some(Arc::new(metadata)))
     }
 }
 
 impl Drop for ConnectionDiscovery<'_> {
     fn drop(&mut self) {
-        self.cache.finish(self, None);
+        self.cache.finish(self, None, None);
     }
 }
 
@@ -148,7 +157,7 @@ impl ConnectionCatalogCache {
         let revision = state.revision;
         state.entries.insert(
             key.clone(),
-            ConnectionCatalogSnapshot { revision, models: None, checked_at: None },
+            ConnectionCatalogSnapshot { revision, ..ConnectionCatalogSnapshot::default() },
         );
         Some(ConnectionDiscovery { cache: self, key, revision })
     }
@@ -157,6 +166,7 @@ impl ConnectionCatalogCache {
         &self,
         discovery: &ConnectionDiscovery<'_>,
         models: Option<AuthorizedModels>,
+        public_models: Option<Arc<provider_model_cache::Provider>>,
     ) -> bool {
         let mut state = self.state.lock().unwrap();
         if state.entries.get(&discovery.key).map(|entry| entry.revision) != Some(discovery.revision)
@@ -171,6 +181,7 @@ impl ConnectionCatalogCache {
                 revision,
                 models: models.map(Arc::new),
                 checked_at: Some(Instant::now()),
+                public_models,
             },
         );
         true
@@ -237,6 +248,10 @@ pub(crate) fn enrich_connection_baselines(
         };
         #[cfg(target_arch = "wasm32")]
         let metadata: Option<&provider_model_cache::Provider> = None;
+        let metadata = match connection {
+            ConnectionCatalog::Selected { snapshot, .. } => snapshot.public_models.as_deref().or(metadata),
+            ConnectionCatalog::Unavailable => metadata,
+        };
         let provider =
             database.entry(id.clone()).or_insert_with(|| provider_model_cache::Provider {
                 id: id.clone(),
@@ -294,15 +309,25 @@ pub(crate) fn project_connections(
         settings_provider.key = None;
         settings_provider.options.clear();
         settings_provider.source = ProviderSource::Api;
+        let deployment_names = matches!(
+            connection, ConnectionCatalog::Selected { snapshot, .. } if snapshot.public_models.is_some()
+        );
         settings_provider.models.retain(|model_id, model| {
             let configured = configured_models.and_then(|models| models.get(model_id));
-            let authorized = grants.is_some_and(|grants| grants.model_ids.contains(&model.api.id));
+            let lower_id;
+            let deployment_id = if deployment_names {
+                lower_id = model.api.id.to_ascii_lowercase();
+                &lower_id
+            } else {
+                &model.api.id
+            };
+            let authorized = grants.is_some_and(|grants| grants.model_ids.contains(deployment_id));
             if !authorized && configured.is_none() {
                 return false;
             }
 
             let explicitly_disabled = configured.is_some_and(|entry| entry["status"] != "active");
-            let model_override = grants.and_then(|grants| grants.overrides.get(&model.api.id));
+            let model_override = grants.and_then(|grants| grants.overrides.get(deployment_id));
             let endpoint = grants
                 .and_then(|grants| match model_override {
                     Some(entry) => entry.endpoint.as_ref(),
@@ -347,7 +372,11 @@ pub(crate) fn project_connections(
             }
             .to_owned();
             if let Some(endpoint) = endpoint {
-                let upstream_id = model.api.id.clone();
+                let upstream_id = if deployment_names {
+                    endpoint.id.clone()
+                } else {
+                    model.api.id.clone()
+                };
                 model.api = endpoint.clone();
                 model.api.id = upstream_id;
             } else {

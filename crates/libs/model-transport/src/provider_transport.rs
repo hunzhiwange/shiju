@@ -660,6 +660,10 @@ impl ProviderTransport {
         if credential.is_minimax_token() {
             use_loopback_minimax_token(&mut url);
         }
+        #[cfg(feature = "test-support")]
+        if matches!(&credential, CredentialSource::Bound(bound) if bound.is_azure_key()) {
+            crate::credential::azure_key::use_loopback(&mut url);
+        }
         let no_model_headers = std::collections::HashMap::new();
         let model_headers = match credential {
             CredentialSource::Legacy(_) => &model.headers,

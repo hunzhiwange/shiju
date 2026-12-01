@@ -4,6 +4,11 @@ use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
 
 use crate::quota_gate::Account;
 
+pub mod azure_key;
+#[cfg(test)]
+#[path = "credential/azure_key_tests.rs"]
+mod azure_key_tests;
+
 pub const KUAE_CODING_BASE: &str = "https://coding-plan-endpoint.kuaecloud.net/v1";
 
 pub const TENCENT_TOKEN_CHINA_BASE: &str = "https://tokenhub.tencentmaas.com/plan/v3";
@@ -35,6 +40,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    AzureKey { target: azure_key::AzureKeyTarget, key: String },
     TencentToken { key: String, base: &'static str },
     KuaeCoding(String),
     ScnetToken(String),
@@ -70,6 +76,19 @@ impl BoundCredential {
     pub fn api_key(key: String) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         Ok(Self(BoundAuth::ApiKey(key)))
+    }
+
+    pub fn azure_key(
+        target: azure_key::AzureKeyTarget,
+        key: String,
+    ) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        Ok(Self(BoundAuth::AzureKey { target, key }))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_azure_key(&self) -> bool {
+        matches!(&self.0, BoundAuth::AzureKey { .. })
     }
 
     pub fn kuae_coding(key: String) -> Result<Self, StatusCode> {
@@ -296,6 +315,24 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::AzureKey { target, key } => {
+                let model_protocols::ProtocolModelScope::Models { ids } = &endpoint.models else {
+                    return Err(StatusCode::FORBIDDEN);
+                };
+                let [deployment] = ids.as_slice() else {
+                    return Err(StatusCode::FORBIDDEN);
+                };
+                if endpoint.deployment != target.as_str()
+                    || endpoint.authentication
+                        != azure_key::AzureKeyTarget::authentication(endpoint.protocol)
+                    || !target
+                        .operation(endpoint.protocol, deployment)
+                        .is_some_and(|expected| &expected == url)
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::KuaeCoding(key) => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || endpoint.authentication != (ProtocolAuthentication::Bearer {})

@@ -23,6 +23,14 @@ pub(crate) async fn credential(
     if !super::scnet_token::available(&provider, &binding.relay.tenant) {
         return Err(StatusCode::FORBIDDEN);
     }
+    let azure_target = if provider == super::azure_key::PROVIDER {
+        super::manual_key::read_config(&binding.relay.tenant, &directory)
+            .await
+            .ok()
+            .and_then(|config| super::azure_key::target(&config).ok())
+    } else {
+        None
+    };
     let binding = binding.clone();
     let model = binding.relay.model.clone();
     let credential = on_storage_thread(move || {
@@ -54,6 +62,30 @@ pub(crate) async fn credential(
         if selected.summary.method_id == super::azure_entra::METHOD_ID {
             return super::azure_entra::AzureCli::selected(&registry.owner(), &selected)
                 .map(RelayCredential::AzureCli);
+        }
+        if selected.summary.provider_id == super::azure_key::PROVIDER {
+            let target = azure_target.ok_or_else(unsupported)?;
+            let key = match &selected.credential {
+                ConnectionCredential::ApiKey { encrypted, target: Some(saved) }
+                    if selected.summary.method_id == API_KEY_METHOD_ID
+                        && saved.url == target.as_str() =>
+                {
+                    registry.store.open_api_key(encrypted)?
+                }
+                ConnectionCredential::Environment
+                    if selected.summary.method_id == environment_key::METHOD_ID =>
+                {
+                    let (revision, key) = super::azure_key::environment(
+                        &registry.owner(), &selected.revision, &target,
+                    )?;
+                    if revision != binding.revision {
+                        return Err(ApiError::conflict("model connection changed or was removed"));
+                    }
+                    key
+                }
+                _ => return Err(unsupported()),
+            };
+            return Ok(RelayCredential::AzureKey { target, key });
         }
         let credential = match selected.credential {
             ref credential @ ConnectionCredential::PoeOAuth { ref encrypted, .. }
@@ -147,6 +179,7 @@ pub(crate) async fn credential(
     .map_err(|error| error.status)?;
 
     match credential {
+        RelayCredential::AzureKey { target, key } => BoundCredential::azure_key(target, key),
         RelayCredential::Key(key) if provider == super::kuae_coding::PROVIDER => {
             BoundCredential::kuae_coding(key)
         }
@@ -244,6 +277,7 @@ fn uses_credential_revision(method: &str) -> bool {
 }
 
 enum RelayCredential {
+    AzureKey { target: model_transport::credential::azure_key::AzureKeyTarget, key: String },
     AzureCli(super::azure_entra::AzureCli),
     Key(String),
     KimiCode { key: String, base: &'static str },

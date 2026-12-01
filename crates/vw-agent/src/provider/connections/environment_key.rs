@@ -24,6 +24,9 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
     provider_model_cache::bundled_models("environment_key")
         .into_iter()
         .filter_map(|(id, raw)| {
+            if id == super::azure_key::PROVIDER {
+                return None;
+            }
             if let Some(region) = model_transport::xiaomi_token::region(&id) {
                 let endpoint = super::xiaomi_token::target(&id, &raw)?;
                 let variables = vec![region.environment_key.into()];
@@ -113,9 +116,19 @@ fn allowed(owner: &ConnectionOwner<'_>) -> bool {
     owner.host == super::LOCAL_HOST_ID && *owner.tenant == TenantScope::default()
 }
 
-fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> {
+pub(super) fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> {
     if !allowed(owner) {
         return Err(ApiError::not_found("gateway environment connection unavailable"));
+    }
+    if provider == super::azure_key::PROVIDER {
+        return agent_env::get(super::azure_key::ENVIRONMENT_KEY)
+            .map(|value| value.trim().to_owned())
+            .filter(|value| {
+                provider_model_discovery::is_real_bearer(value)
+                    && value.len() <= 8192
+                    && axum::http::HeaderValue::from_str(value).is_ok()
+            })
+            .ok_or_else(|| ApiError::not_found("gateway environment connection unavailable"));
     }
     DEPLOYMENTS
         .get(provider)
@@ -143,6 +156,9 @@ pub(super) fn available(registry: &Registry) -> Vec<String> {
     let owner = registry.owner();
     let mut providers: Vec<_> =
         DEPLOYMENTS.keys().filter(|provider| key(&owner, provider).is_ok()).cloned().collect();
+    if key(&owner, super::azure_key::PROVIDER).is_ok() {
+        providers.push(super::azure_key::PROVIDER.into());
+    }
     providers.sort_unstable();
     providers
 }
@@ -152,17 +168,31 @@ pub(super) fn connect(
     request: ProviderConnectRequest,
     select: bool,
 ) -> HostFuture<Result<ProviderConnectResult, ApiError>> {
-    Box::pin(on_storage_thread(move || {
-        if !request.input.is_null() && !request.input.as_object().is_some_and(|map| map.is_empty())
-        {
-            return Err(invalid_input());
+    Box::pin(async move {
+        if request.provider_id == super::vertex_express_key::PROVIDER {
+            let scope = &registry.context;
+            let config = super::manual_key::read_config(&scope.tenant, &scope.directory).await?;
+            super::vertex_express_key::target(config.providers.get(&request.provider_id))?;
         }
-        let owner = registry.owner();
-        key(&owner, &request.provider_id)?;
-        let connection =
-            registry.store.save_environment(&owner, &request.provider_id, METHOD_ID, select)?;
-        Ok(ProviderConnectResult::Connected { connection })
-    }))
+        if request.provider_id == super::azure_key::PROVIDER {
+            let scope = &registry.context;
+            let config = super::manual_key::read_config(&scope.tenant, &scope.directory).await?;
+            super::azure_key::target(&config)?;
+        }
+        on_storage_thread(move || {
+            if !request.input.is_null()
+                && !request.input.as_object().is_some_and(|map| map.is_empty())
+            {
+                return Err(invalid_input());
+            }
+            let owner = registry.owner();
+            key(&owner, &request.provider_id)?;
+            let connection =
+                registry.store.save_environment(&owner, &request.provider_id, METHOD_ID, select)?;
+            Ok(ProviderConnectResult::Connected { connection })
+        })
+        .await
+    })
 }
 
 pub(super) fn authorize(owner: &ConnectionOwner<'_>, provider: &str) -> Result<(), ApiError> {
@@ -171,13 +201,17 @@ pub(super) fn authorize(owner: &ConnectionOwner<'_>, provider: &str) -> Result<(
 
 /// The store revision covers the selection. A process-private salt also binds
 /// execution to the current key without storing the key or publishing its digest.
-fn revision(selection: &str, key: &str) -> String {
+pub(super) fn revision(selection: &str, key: &str, endpoint: Option<&str>) -> String {
     static SALT: LazyLock<Uuid> = LazyLock::new(Uuid::new_v4);
     let mut hash = Sha256::new();
     hash.update(SALT.as_bytes());
     hash.update(selection.as_bytes());
     hash.update([0]);
     hash.update(key.as_bytes());
+    if let Some(endpoint) = endpoint {
+        hash.update([0]);
+        hash.update(endpoint.as_bytes());
+    }
     hex::encode(hash.finalize())
 }
 
@@ -187,7 +221,7 @@ pub(in crate::provider) fn catalog(
 ) -> Result<(String, ApiInfo, String), ApiError> {
     let provider = &selection.summary.provider_id;
     let key = key(owner, provider)?;
-    Ok((revision(&selection.revision, &key), DEPLOYMENTS[provider].endpoint.clone(), key))
+    Ok((revision(&selection.revision, &key, None), DEPLOYMENTS[provider].endpoint.clone(), key))
 }
 
 pub(super) fn relay_key(
@@ -196,7 +230,7 @@ pub(super) fn relay_key(
     expected_revision: &str,
 ) -> Result<String, ApiError> {
     let key = key(owner, &selection.summary.provider_id)?;
-    if revision(&selection.revision, &key) != expected_revision {
+    if revision(&selection.revision, &key, None) != expected_revision {
         return Err(ApiError::conflict("model connection changed or was removed"));
     }
     Ok(key)

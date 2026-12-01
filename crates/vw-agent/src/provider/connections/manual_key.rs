@@ -90,7 +90,7 @@ pub(super) async fn providers(
         .collect())
 }
 
-async fn read_config(
+pub(super) async fn read_config(
     tenant: &vw_api_transport::TenantScope,
     directory: &str,
 ) -> Result<Config, ApiError> {
@@ -107,6 +107,9 @@ pub(in crate::provider) fn target(
     catalog: &ModelsSnapshot,
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
+    if provider_id == super::azure_key::PROVIDER {
+        return super::azure_key::api_target(config);
+    }
     let provider = catalog.providers.get(provider_id);
     if provider_id == super::kuae_coding::PROVIDER {
         return provider

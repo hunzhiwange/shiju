@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::azure_key;
     use crate::provider::connections::kuae_coding;
     use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
@@ -74,6 +75,9 @@ mod connections {
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs
                 .entry(volcengine_coding::PROVIDER.into())
+                .or_insert(ConnectionCatalog::Unavailable);
+            catalogs
+                .entry(azure_key::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs.entry(kuae_coding::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
             for provider in minimax_token::PROVIDERS {
@@ -288,6 +292,9 @@ mod connections {
             }
             return Ok(api_key_catalog(key));
         }
+        if key.provider_id == azure_key::PROVIDER {
+            return azure_key_catalog(config, key, selection, discover, refresh).await;
+        }
         let api_key = match &selection.credential {
             credential @ ConnectionCredential::PoeOAuth { .. }
                 if key.method_id == poe_oauth::METHOD_ID =>
@@ -471,6 +478,73 @@ mod connections {
                     endpoint: Some(endpoint),
                     overrides: Default::default(),
                 }));
+            }
+        }
+        Ok(api_key_catalog(key))
+    }
+
+    async fn azure_key_catalog(
+        config: &Config,
+        mut key: ConnectionCatalogKey,
+        selection: &SelectedConnection,
+        discover: bool,
+        refresh: bool,
+    ) -> Result<ConnectionCatalog, Error> {
+        let Ok(target) = azure_key::target(config) else {
+            return Ok(ConnectionCatalog::Unavailable);
+        };
+        let (environment, encrypted) = match &selection.credential {
+            ConnectionCredential::ApiKey { encrypted, target: Some(saved) }
+                if key.method_id == gateway_provider::API_KEY_METHOD_ID
+                    && saved.url == target.as_str() =>
+            {
+                (None, Some(encrypted))
+            }
+            ConnectionCredential::Environment if key.method_id == environment_key::METHOD_ID => {
+                let owner = ConnectionOwner {
+                    tenant: &key.scope,
+                    host: LOCAL_HOST_ID,
+                    directory: &key.directory,
+                };
+                let Ok((revision, bearer)) =
+                    azure_key::environment(&owner, &selection.revision, &target)
+                else {
+                    return Ok(ConnectionCatalog::Unavailable);
+                };
+                key.binding_revision = revision;
+                (Some(bearer), None)
+            }
+            _ => return Ok(ConnectionCatalog::Unavailable),
+        };
+        use sha2::{Digest, Sha256};
+        let provider_config = serde_json::to_vec(&config.providers.get(azure_key::PROVIDER))
+            .map_err(|_| unavailable())?;
+        key.endpoint_revision =
+            Some((target.as_str().into(), hex::encode(Sha256::digest(provider_config))));
+        if discover
+            && (refresh
+                || CACHE.read(&key)
+                    .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+            && let Some(ticket) = CACHE.begin(key.clone())
+        {
+            let bearer = if let Some(bearer) = environment {
+                bearer
+            } else if let Some(encrypted) = encrypted.cloned() {
+                crate::global_database::run_isolated(move || {
+                    open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
+                })
+                .await
+                .map_err(|_| unavailable())??
+            } else {
+                return Err(unavailable());
+            };
+            let public = provider_model_cache::snapshot().await;
+            if let Some((models, metadata)) =
+                azure_key::discover(&target, &bearer, config, &public).await
+            {
+                ticket.finish_with_public_models(models, metadata);
+            } else {
+                ticket.finish(None);
             }
         }
         Ok(api_key_catalog(key))

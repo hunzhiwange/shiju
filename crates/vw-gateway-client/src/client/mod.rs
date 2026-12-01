@@ -179,7 +179,6 @@ pub use provider_api::{
     ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
     ProviderOAuthAuthorizationDto, ProviderConnectRequest, ProviderConnectResult,
     ProviderConnectionChallenge, ProviderConnectionFlow, ProviderConnectionKind,
-    KimiNativeDetails,
     ProviderConnectionMethod, ProviderConnectionSummary,
 };
 

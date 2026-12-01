@@ -63,33 +63,6 @@ struct ProviderOAuthCallbackRequest<'a> {
     code: &'a str,
 }
 
-#[derive(Clone, Deserialize)]
-pub struct KimiNativeModel {
-    pub label: String,
-}
-
-#[derive(Clone, Deserialize)]
-pub struct KimiNativeQuotaWindow {
-    #[serde(rename = "usedRatio")]
-    pub used_ratio: f64,
-}
-
-#[derive(Clone, Deserialize)]
-pub struct KimiNativeQuota {
-    pub windows: std::collections::BTreeMap<String, KimiNativeQuotaWindow>,
-}
-
-#[derive(Clone)]
-pub struct KimiNativeDetails {
-    pub models: Vec<KimiNativeModel>,
-    pub quota: KimiNativeQuota,
-}
-
-#[derive(Serialize)]
-struct KimiNativeRead {
-    action: &'static str,
-}
-
 impl GatewayModelProviderClient {
     /// 获取指定目录上下文下可用的 provider 列表。
     pub async fn provider_list(
@@ -157,19 +130,6 @@ impl GatewayModelProviderClient {
                 &(),
             )
             .await
-    }
-
-    pub async fn kimi_native_details(
-        &self,
-        directory: Option<&str>,
-        connection_id: &str,
-    ) -> Result<KimiNativeDetails, String> {
-        let id = encode_path_segment(required_value("connection ID", connection_id)?);
-        let path = format!("/v1/provider/connections/{id}/kimi-native");
-        let query = directory_query(directory);
-        let models = self.transport.post_json(&path, &query, &KimiNativeRead { action: "models" }).await?;
-        let quota = self.transport.post_json(&path, &query, &KimiNativeRead { action: "quota" }).await?;
-        Ok(KimiNativeDetails { models, quota })
     }
 
     pub async fn provider_connection_flow(

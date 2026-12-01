@@ -86,13 +86,7 @@ pub fn router(
     policy: Option<PathBuf>,
     basic_auth: BasicAuth,
 ) -> Router {
-    router_with_runtime(
-        password,
-        username,
-        policy,
-        basic_auth,
-        super::agent_apps_auth_start::shared_runtime(),
-    )
+    router_with_runtime(password, username, policy, basic_auth, Arc::new(Runtime::default()))
 }
 
 pub fn router_with_runtime(

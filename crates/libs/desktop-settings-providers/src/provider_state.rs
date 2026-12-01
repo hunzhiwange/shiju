@@ -44,7 +44,6 @@ pub struct ProviderConnectState {
     pub close_requested: bool,
     pub flow: Option<PendingProviderConnection>,
     pub revoke_confirmation: Option<String>,
-    pub native_details: Option<(String, vw_gateway_client::KimiNativeDetails)>,
     pub poll_task: Option<iced::task::Handle>,
 }
 

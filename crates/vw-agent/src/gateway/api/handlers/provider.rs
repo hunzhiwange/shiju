@@ -47,10 +47,8 @@ impl ConnectionHost for Host {
 }
 
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    let router = gateway_provider::router::<S, Host>();
-    #[cfg(unix)]
-    let router = router.merge(crate::provider::connections::kimi_native::routes::<S, Host>());
-    router.layer(axum::middleware::from_fn(crate::gateway::user_scope::provider_user))
+    gateway_provider::router::<S, Host>()
+        .layer(axum::middleware::from_fn(crate::gateway::user_scope::provider_user))
 }
 
 #[cfg(test)]

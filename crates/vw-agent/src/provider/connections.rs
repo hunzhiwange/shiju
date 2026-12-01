@@ -31,8 +31,6 @@ pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
 pub(crate) mod kimi_code;
-#[cfg(unix)]
-pub(crate) mod kimi_native;
 pub(super) mod poe_oauth;
 pub(super) mod codex_browser;
 pub(super) mod azure_key;
@@ -63,9 +61,6 @@ mod minimax_token_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod kimi_code_tests;
-
-#[cfg(all(test, unix))]
-mod kimi_native_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod environment_key_tests;
@@ -267,8 +262,6 @@ const METHODS: &[Method] = &[
     chatgpt::METHOD,
     kimi_code::METHOD,
     opencode_console_key::METHOD,
-    #[cfg(unix)]
-    kimi_native::METHOD,
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
         label: "Existing managed account",
@@ -389,24 +382,23 @@ pub(super) fn copilot_catalog_account(
     copilot_device::selected_account(&registry, &selection)
 }
 
-fn set_project_directory(context: &mut ConnectionContext) {
+pub(crate) async fn dispatch(
+    mut context: ConnectionContext,
+    action: ConnectionAction,
+) -> Result<ConnectionReply, ApiError> {
+    // The project service supplies the effective directory after instance resolution.
     let directory = agent_project::instance::directory();
     if !directory.is_empty() {
         context.directory = directory;
     }
-}
 
-#[cfg(unix)]
-async fn open_runtime_registry(mut context: ConnectionContext) -> Result<Registry, ApiError> {
-    set_project_directory(&mut context);
-    open_registry(context, Vec::new()).await
-}
+    let providers = if matches!(&action, ConnectionAction::Methods) {
+        manual_key::providers(&context.tenant, &context.directory).await?
+    } else {
+        Vec::new()
+    };
 
-async fn open_registry(
-    context: ConnectionContext,
-    providers: Vec<String>,
-) -> Result<Registry, ApiError> {
-    on_storage_thread(move || {
+    let registry = on_storage_thread(move || {
         let paths = agent_paths::paths();
         let database = match &context.database {
             Some(database) => database.clone(),
@@ -418,20 +410,7 @@ async fn open_registry(
         )?;
         Ok(Registry { context, database, store, providers })
     })
-    .await
-}
-
-pub(crate) async fn dispatch(
-    mut context: ConnectionContext,
-    action: ConnectionAction,
-) -> Result<ConnectionReply, ApiError> {
-    set_project_directory(&mut context);
-    let providers = if matches!(&action, ConnectionAction::Methods) {
-        manual_key::providers(&context.tenant, &context.directory).await?
-    } else {
-        Vec::new()
-    };
-    let registry = open_registry(context, providers).await?;
+    .await?;
 
     match action {
         ConnectionAction::Connect { request, select } => {
@@ -461,15 +440,13 @@ pub(crate) async fn dispatch(
             match method.as_str() {
                 chatgpt::METHOD_ID => chatgpt::disconnect(registry, id).await,
                 digitalocean_oauth::METHOD_ID => digitalocean_oauth::disconnect(registry, id).await,
-                #[cfg(unix)]
-                kimi_native::METHOD_ID => kimi_native::disconnect(registry, id).await,
                 _ => {
                     on_storage_thread(move || registry.apply(ConnectionAction::Disconnect(id))).await
                 }
             }
         }
         ConnectionAction::Select(id) => {
-            let (registry, id, account, vertex, method) = on_storage_thread(move || {
+            let (registry, id, account, vertex) = on_storage_thread(move || {
                 let (summary, credential) = registry.resolve_connection(&registry.owner(), &id)?;
                 let vertex = if summary.method_id == vertex_adc::METHOD_ID {
                     Some(vertex_adc::authorize(&registry.owner(), &summary, &credential)?)
@@ -481,15 +458,9 @@ pub(crate) async fn dispatch(
                 } else {
                     None
                 };
-                Ok((registry, id, account, vertex, summary.method_id))
+                Ok((registry, id, account, vertex))
             })
             .await?;
-            #[cfg(unix)]
-            if method == kimi_native::METHOD_ID {
-                return kimi_native::select(registry, id).await;
-            }
-            #[cfg(not(unix))]
-            let _ = method;
             if let Some(vertex) = vertex {
                 vertex.verify().await?;
             }
@@ -625,10 +596,6 @@ impl Registry {
                 visible.push(connection);
                 continue;
             }
-            #[cfg(unix)]
-            if connection.method_id == kimi_native::METHOD_ID {
-                kimi_native::describe(&mut connection);
-            }
             let authorized = if connection.method_id == chatgpt::METHOD_ID {
                 chatgpt::describe(self, &mut connection, &credential)
             } else {
@@ -671,10 +638,6 @@ impl Registry {
     ) -> Result<(), ApiError> {
         if require_ready && let Some(reason) = unavailable_coding_plan(&summary.provider_id) {
             return Err(ApiError::not_implemented(reason));
-        }
-        #[cfg(unix)]
-        if summary.method_id == kimi_native::METHOD_ID {
-            return kimi_native::check(self, summary, credential, require_ready);
         }
         if summary.method_id == vertex_adc::METHOD_ID {
             if require_ready {

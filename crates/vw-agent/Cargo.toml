@@ -489,10 +489,6 @@ name = "gateway_legacy_handlers"
 path = "tests/gateway_legacy_handlers.rs"
 
 [[test]]
-name = "kimi_native_connection"
-path = "tests/kimi_native_connection.rs"
-
-[[test]]
 name = "media_end_to_end"
 path = "tests/media_end_to_end.rs"
 

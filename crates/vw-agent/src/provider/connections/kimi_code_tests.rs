@@ -144,6 +144,26 @@ pub async fn model_connection_kimi_code_gateway_routes_selected_account() {
         .json()
         .await
         .unwrap();
+    assert!(!methods.iter().any(|method| method.method_id == "kimi-native-device"));
+    let removed_authorization = client
+        .post(format!("{gateway}/provider/connections"))
+        .json(&json!({
+            "provider_id": "kimi-for-coding",
+            "method_id": "kimi-native-device",
+            "input": {"region": "global"},
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed_authorization.status(), StatusCode::NOT_IMPLEMENTED);
+    let removed_runtime = client
+        .post(format!("{gateway}/provider/connections/retired-connection/kimi-native"))
+        .json(&json!({"action": "authorize"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed_runtime.status(), StatusCode::NOT_FOUND);
+
     for (region, base, key, adapter, operation, limit) in [
         (GLOBAL, GLOBAL_BASE, GLOBAL_KEY, "openai-compatible", "/v1/chat/completions", 1048576),
         (CN, CN_BASE, CN_KEY, "anthropic", "/v1/messages", 262144),

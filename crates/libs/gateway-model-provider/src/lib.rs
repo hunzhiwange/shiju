@@ -7,7 +7,6 @@ pub use model_types::{
     ProviderConnectionSummary,
 };
 pub use provider_api::{
-    KimiNativeDetails, KimiNativeModel, KimiNativeQuota, KimiNativeQuotaWindow,
     ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
     ProviderOAuthAuthorizationDto,
 };

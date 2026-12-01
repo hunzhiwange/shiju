@@ -43,8 +43,6 @@ pub fn model_connections_end_to_end_registry_covers_every_method() {
         ("snowflake-pat", ApiKey),
         ("opencode-console-key", ApiKey),
         ("kimi-code-key", ApiKey),
-        #[cfg(unix)]
-        ("kimi-native-device", DeviceCode),
         ("azure-cli", Local),
         ("vertex-adc", Local),
         ("bedrock-aws-profile", Local),

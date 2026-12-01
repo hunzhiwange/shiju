@@ -233,6 +233,7 @@ async fn workbench_recovery_gateway_attaches_then_reopens_same_id_without_replay
     tokio::time::timeout(Duration::from_secs(2), async {
         while !fixture
             .terminal_bytes()
+            .await
             .windows(old_input.len() - 1)
             .any(|bytes| bytes == &old_input[..old_input.len() - 1])
         {

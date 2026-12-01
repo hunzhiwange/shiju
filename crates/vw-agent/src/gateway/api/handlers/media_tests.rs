@@ -251,7 +251,7 @@ impl Fixture {
             .bearer_auth(TOKEN)
             .header("x-platform-id", &platform)
             .header("x-company-id", "owner")
-            .query(&[("project_id", project.id.as_ref())])
+            .query(&[("project_id", project.id.as_str())])
             .send().await.unwrap().error_for_status().unwrap().json::<MediaModels>().await.unwrap();
         assert_eq!(project_models, models);
         let global_models = client
@@ -328,7 +328,9 @@ impl Fixture {
             headers.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
         }
         crate::session::ui_store::with_tenant_scope(tenant.clone(), async {
-            Host::authenticated_tool_context(&tenant, Some(SESSION), &headers).await.0
+            let ((context, _), _) =
+                Host::authenticated_tool_context(&tenant, Some(SESSION), &headers).await;
+            context
         })
         .await
     }

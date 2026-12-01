@@ -22,6 +22,7 @@ fn delegate_config(provider: &str) -> DelegateAgentConfig {
         recommended_prompts: Vec::new(),
         defaults: Default::default(),
         label: None,
+        icon: None,
         description: None,
         builtin: false,
         mode: "all".to_string(),

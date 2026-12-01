@@ -19,17 +19,8 @@ fn root_module_reexports_core_channel_types() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn native_channel_reexports_are_constructible() {
-    let _mattermost = MattermostChannel::new(
-        "https://mattermost.example.com/".to_string(),
-        "token".to_string(),
-        None,
-        vec!["*".to_string()],
-        true,
-        false,
-    );
-    let _nextcloud = NextcloudTalkChannel::new(
-        "https://cloud.example.com/".to_string(),
-        "app-token".to_string(),
-        vec!["alice".to_string()],
-    );
+    fn assert_channel<T: Channel>(_channel: &T) {}
+
+    assert_channel(&DingTalkChannel::new("client-id".into(), "secret".into(), vec![]));
+    assert_channel(&WeComChannel::new("bot-id".into(), "secret".into()));
 }

@@ -58,7 +58,7 @@ async fn classify_health_result_maps_elapsed_to_timeout() {
 
 #[tokio::test]
 async fn doctor_channels_returns_ok_when_no_realtime_channels_are_configured() {
-    doctor_channels(Config::default(), vw_api_transport::TenantScope::default()).await.expect("empty config should be a no-op");
+    doctor_channels(Config::default()).await.expect("empty config should be a no-op");
 }
 
 #[tokio::test]
@@ -85,7 +85,7 @@ async fn doctor_channels_treats_webhook_only_config_as_no_realtime_channels() {
     let mut config = Config::default();
     config.channels_config.webhook = Some(WebhookConfig { port: 8787, secret: None });
 
-    doctor_channels(config, vw_api_transport::TenantScope::default()).await.expect("webhook-only config should be a no-op");
+    doctor_channels(config).await.expect("webhook-only config should be a no-op");
 }
 
 #[tokio::test]

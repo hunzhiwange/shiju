@@ -20,7 +20,7 @@ use crate::workflow::{
 use axum::{
     Json,
     extract::{Extension, Path, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
 };
 use parking_lot::Mutex;
 use rusqlite::params;
@@ -128,7 +128,7 @@ async fn workflow_handlers_cover_list_and_uuid_hydration_short_circuits() {
     .expect("create workflow");
 
     let Json(records) =
-        workflow_applications_list(Extension(tenant.clone()), None).await.expect("list workflows");
+        workflow_applications_list(Extension(tenant.clone())).await.expect("list workflows");
     assert!(records.iter().any(|record| record.uuid == created.uuid));
 
     let mut no_uuid = WorkflowRunRequest::default();
@@ -251,10 +251,10 @@ async fn workflow_handlers_keep_shared_uuid_isolated_by_request_tenant() {
     }
 
     let Json(record_a) =
-        workflow_application_get(Extension(tenant_a.clone()), Path(uuid.clone()), None)
+        workflow_application_get(Extension(tenant_a.clone()), Path(uuid.clone()))
             .await
             .expect("get tenant A workflow");
-    let Json(record_b) = workflow_application_get(Extension(tenant_b.clone()), Path(uuid), None)
+    let Json(record_b) = workflow_application_get(Extension(tenant_b.clone()), Path(uuid))
         .await
         .expect("get tenant B workflow");
     assert_eq!(record_a.workflow_yaml, "tenant: a");
@@ -263,7 +263,6 @@ async fn workflow_handlers_keep_shared_uuid_isolated_by_request_tenant() {
     let Json(updated_a) = workflow_application_update(
         Extension(tenant_a.clone()),
         Path(record_a.uuid.clone()),
-        HeaderMap::new(),
         Json(WorkflowRecordUpsertBody {
             uuid: None,
             name: "Tenant A Updated".to_string(),
@@ -281,11 +280,11 @@ async fn workflow_handlers_keep_shared_uuid_isolated_by_request_tenant() {
             .expect("delete tenant A workflow");
     assert!(deleted_a.deleted);
     let missing_a =
-        workflow_application_get(Extension(tenant_a), Path(record_b.uuid.clone()), None)
+        workflow_application_get(Extension(tenant_a), Path(record_b.uuid.clone()))
             .await
             .expect_err("tenant A workflow should be deleted");
     assert_eq!(missing_a.status, StatusCode::NOT_FOUND);
-    let Json(record_b) = workflow_application_get(Extension(tenant_b), Path(record_b.uuid), None)
+    let Json(record_b) = workflow_application_get(Extension(tenant_b), Path(record_b.uuid))
         .await
         .expect("tenant B workflow survives tenant A delete");
     assert_eq!(record_b.workflow_yaml, "tenant: b");

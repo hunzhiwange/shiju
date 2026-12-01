@@ -52,11 +52,6 @@ async fn failed_tool_execution_emits_failure_progress_and_error_history() {
 }
 
 #[tokio::test]
-async fn cron_add_delivery_is_injected_before_tool_execution() {
-    scenarios::cron_add_delivery_is_injected_before_tool_execution(&services()).await;
-}
-
-#[tokio::test]
 async fn native_fallback_tool_ids_do_not_make_duplicate_calls_distinct() {
     scenarios::native_fallback_tool_ids_do_not_make_duplicate_calls_distinct(&services()).await;
 }

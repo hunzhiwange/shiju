@@ -343,12 +343,10 @@ async fn project_list_filters_sorts_limits_and_cursors() {
     store_project(&alpha);
     store_project(&beta);
 
-    let host = crate::ProjectHost {
-        session_count: |directory| {
-            assert_eq!(FsPath::new(directory).file_name().unwrap(), "beta");
-            7
-        },
-        ..project_host()
+    let mut host = project_host();
+    host.session_count = |directory| {
+        assert_eq!(FsPath::new(directory).file_name().unwrap(), "beta");
+        7
     };
     let Json(page) = project_list_v1(Extension(host),
         default_tenant_scope(),

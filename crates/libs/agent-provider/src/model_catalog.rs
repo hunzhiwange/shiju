@@ -1,16 +1,316 @@
 //! Assemble an explicitly bound native catalog into the agent's resolver views.
 
 use super::provider::{
-    ApiInfo, CapabilityIO, Model, ModelCost, ModelCostCache, ModelLimit, State,
+    ApiInfo, CapabilityIO, Model, ModelCost, ModelCostCache, ModelLimit, ProviderSource, State,
     default_model_capabilities,
-};
-use std::collections::{BTreeMap, HashMap};
-use vw_api_model_catalog::{
-    ModelCapabilityState, ModelCatalogEntry, ModelCatalogReadResponse,
 };
 use model_reasoning::ReasoningOption;
 use model_state::{DEFAULT_MODEL_CONTEXT_LIMIT, DEFAULT_MODEL_OUTPUT_LIMIT};
 use model_types::CatalogExecutionCapabilities;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use vw_api_model_catalog::{ModelCapabilityState, ModelCatalogEntry, ModelCatalogReadResponse};
+use vw_api_transport::TenantScope;
+
+pub use provider_model_cache::SubscriptionProfile;
+
+/// Internal identity supplied by the gateway after resolving the current connection.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct ConnectionCatalogKey {
+    pub scope: TenantScope,
+    pub host: String,
+    pub directory: String,
+    pub provider_id: String,
+    pub connection_id: String,
+    pub method_id: String,
+    /// Opaque gateway revision of the account binding and selection.
+    pub binding_revision: String,
+    /// Local routing changes invalidate grants obtained on the old endpoint.
+    pub endpoint_revision: Option<(String, String)>,
+}
+
+/// Evidence from authorized account discovery or an adapter's verified static plan list.
+#[derive(PartialEq, Eq)]
+pub struct AuthorizedModels {
+    pub model_ids: BTreeSet<String>,
+    pub endpoint: Option<ApiInfo>,
+}
+
+#[derive(Clone, Default)]
+pub struct ConnectionCatalogSnapshot {
+    pub revision: u64,
+    pub models: Option<Arc<AuthorizedModels>>,
+    checked_at: Option<Instant>,
+}
+
+impl ConnectionCatalogSnapshot {
+    pub fn static_models(models: AuthorizedModels) -> Self {
+        Self { revision: 0, models: Some(Arc::new(models)), checked_at: None }
+    }
+
+    pub fn is_pending(&self) -> bool {
+        self.checked_at.is_none()
+    }
+
+    pub fn is_fresh(&self, success_ttl: Duration, failure_ttl: Duration) -> bool {
+        self.checked_at.is_some_and(|checked_at| {
+            checked_at.elapsed() < if self.models.is_some() { success_ttl } else { failure_ttl }
+        })
+    }
+}
+
+/// A selected connection ID is never inferred from a cached grant.
+pub enum ConnectionCatalog {
+    Unavailable,
+    Selected {
+        key: ConnectionCatalogKey,
+        snapshot: ConnectionCatalogSnapshot,
+        #[cfg(not(target_arch = "wasm32"))]
+        public_metadata: Option<Arc<provider_model_cache::ModelsSnapshot>>,
+        profile: Option<SubscriptionProfile>,
+    },
+}
+
+pub type ConnectionCatalogs = BTreeMap<String, ConnectionCatalog>;
+pub(crate) type ConnectionCatalogVersions = BTreeMap<String, Option<ConnectionCatalogVersion>>;
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct ConnectionCatalogVersion {
+    pub(crate) key: ConnectionCatalogKey,
+    revision: u64,
+    models: Option<Arc<AuthorizedModels>>,
+    profile: Option<SubscriptionProfile>,
+    #[cfg(not(target_arch = "wasm32"))]
+    fetched_at: Option<std::time::SystemTime>,
+}
+
+#[derive(Default)]
+pub struct ConnectionCatalogCache {
+    state: Mutex<ConnectionCacheState>,
+}
+
+#[derive(Default)]
+struct ConnectionCacheState {
+    revision: u64,
+    entries: HashMap<ConnectionCatalogKey, ConnectionCatalogSnapshot>,
+}
+
+pub struct ConnectionDiscovery<'a> {
+    cache: &'a ConnectionCatalogCache,
+    key: ConnectionCatalogKey,
+    revision: u64,
+}
+
+impl ConnectionDiscovery<'_> {
+    pub fn finish(self, models: Option<AuthorizedModels>) -> bool {
+        self.cache.finish(&self, models)
+    }
+}
+
+impl Drop for ConnectionDiscovery<'_> {
+    fn drop(&mut self) {
+        self.cache.finish(self, None);
+    }
+}
+
+impl ConnectionCatalogCache {
+    pub fn read(&self, key: &ConnectionCatalogKey) -> Option<ConnectionCatalogSnapshot> {
+        self.state.lock().unwrap().entries.get(key).cloned()
+    }
+
+    /// Readers see an empty grant while account validation is in flight.
+    pub fn begin(&self, key: ConnectionCatalogKey) -> Option<ConnectionDiscovery<'_>> {
+        let mut state = self.state.lock().unwrap();
+        if state.entries.get(&key).is_some_and(|entry| entry.checked_at.is_none()) {
+            return None;
+        }
+        state.revision += 1;
+        let revision = state.revision;
+        state.entries.insert(
+            key.clone(),
+            ConnectionCatalogSnapshot { revision, models: None, checked_at: None },
+        );
+        Some(ConnectionDiscovery { cache: self, key, revision })
+    }
+
+    fn finish(
+        &self,
+        discovery: &ConnectionDiscovery<'_>,
+        models: Option<AuthorizedModels>,
+    ) -> bool {
+        let mut state = self.state.lock().unwrap();
+        if state.entries.get(&discovery.key).map(|entry| entry.revision) != Some(discovery.revision)
+        {
+            return false;
+        }
+        state.revision += 1;
+        let revision = state.revision;
+        state.entries.insert(
+            discovery.key.clone(),
+            ConnectionCatalogSnapshot {
+                revision,
+                models: models.map(Arc::new),
+                checked_at: Some(Instant::now()),
+            },
+        );
+        true
+    }
+
+    pub fn invalidate(&self, key: &ConnectionCatalogKey) {
+        self.state.lock().unwrap().entries.retain(|candidate, _| {
+            !(candidate.scope == key.scope
+                && candidate.host == key.host
+                && candidate.directory == key.directory
+                && candidate.provider_id == key.provider_id
+                && candidate.connection_id == key.connection_id
+                && candidate.method_id == key.method_id
+                && candidate.binding_revision == key.binding_revision
+                && (key.endpoint_revision.is_none()
+                    || candidate.endpoint_revision == key.endpoint_revision))
+        });
+    }
+}
+
+impl ConnectionCatalog {
+    pub(crate) fn version(&self) -> Option<ConnectionCatalogVersion> {
+        let Self::Selected { key, snapshot, profile, .. } = self else {
+            return None;
+        };
+        Some(ConnectionCatalogVersion {
+            key: key.clone(),
+            revision: snapshot.revision,
+            models: snapshot.models.clone(),
+            profile: *profile,
+            #[cfg(not(target_arch = "wasm32"))]
+            fetched_at: match self {
+                Self::Selected { public_metadata: Some(metadata), .. } => metadata.fetched_at,
+                _ => None,
+            },
+        })
+    }
+
+    pub(crate) fn grants(&self) -> Option<&AuthorizedModels> {
+        match self {
+            Self::Selected { snapshot, .. } => snapshot.models.as_deref(),
+            Self::Unavailable => None,
+        }
+    }
+}
+
+/// Install selected public metadata before applying the existing user override rules.
+pub(crate) fn enrich_connection_baselines(
+    database: &mut HashMap<String, provider_model_cache::Provider>,
+    connections: &ConnectionCatalogs,
+) {
+    for (id, connection) in connections {
+        let Some(grants) = connection.grants() else {
+            continue;
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let metadata = match connection {
+            ConnectionCatalog::Selected {
+                public_metadata: Some(metadata),
+                profile: Some(profile),
+                ..
+            } => metadata.providers.get(profile.provider_id()),
+            _ => None,
+        };
+        #[cfg(target_arch = "wasm32")]
+        let metadata: Option<&provider_model_cache::Provider> = None;
+        let provider =
+            database.entry(id.clone()).or_insert_with(|| provider_model_cache::Provider {
+                id: id.clone(),
+                name: metadata.map(|provider| provider.name.clone()).unwrap_or_else(|| id.clone()),
+                protocols: None,
+                npm: None,
+                api: None,
+                env: Vec::new(),
+                adapter: None,
+                models: HashMap::new(),
+            });
+        for model_id in &grants.model_ids {
+            if let Some(model) = metadata.and_then(|provider| provider.models.get(model_id)) {
+                provider.models.insert(model_id.clone(), model.clone());
+            } else {
+                provider.models.entry(model_id.clone()).or_insert_with(|| {
+                    serde_json::from_value(serde_json::json!({
+                        "id": model_id,
+                        "name": model_id,
+                        "modalities": { "input": ["text"], "output": ["text"] },
+                    }))
+                    .expect("valid default model metadata")
+                });
+            }
+        }
+    }
+}
+
+pub(crate) fn project_connections(
+    runtime: &mut State,
+    settings: &mut State,
+    connections: &ConnectionCatalogs,
+    configured: &[(String, serde_json::Value)],
+) {
+    for (id, connection) in connections {
+        let Some(runtime_provider) = runtime.providers.get_mut(id) else {
+            continue;
+        };
+        let settings_provider = settings.providers.get_mut(id).expect("shared provider baseline");
+        let configured_models = configured
+            .iter()
+            .find(|(provider, _)| provider == id)
+            .and_then(|(_, value)| value["models"].as_object());
+        let grants = connection.grants();
+        runtime_provider.key = None;
+        runtime_provider.env.clear();
+        runtime_provider.source = ProviderSource::Api;
+        settings_provider.key = None;
+        settings_provider.options.clear();
+        settings_provider.source = ProviderSource::Api;
+        settings_provider.models.retain(|model_id, model| {
+            let configured = configured_models.and_then(|models| models.get(model_id));
+            let authorized = grants.is_some_and(|grants| grants.model_ids.contains(&model.api.id));
+            if !authorized && configured.is_none() {
+                return false;
+            }
+
+            let explicitly_disabled = configured.is_some_and(|entry| entry["status"] != "active");
+            let endpoint =
+                grants.and_then(|grants| grants.endpoint.as_ref()).filter(|_| authorized);
+            let active = endpoint.is_some() && !explicitly_disabled;
+            model.status = if active {
+                "active"
+            } else if !authorized {
+                "unavailable"
+            } else if endpoint.is_none() {
+                "authorized"
+            } else {
+                "disabled"
+            }
+            .to_owned();
+            if let Some(endpoint) = endpoint {
+                let upstream_id = model.api.id.clone();
+                model.api = endpoint.clone();
+                model.api.id = upstream_id;
+            } else {
+                model.api.url.clear();
+                model.api.protocols = None;
+            }
+            if active && let Some(runtime_model) = runtime_provider.models.get_mut(model_id) {
+                runtime_model.api = model.api.clone();
+                runtime_model.status.clone_from(&model.status);
+                runtime_model.headers.clear();
+            }
+            model.headers.clear();
+            model.options.clear();
+            true
+        });
+        runtime_provider.models.retain(|id, _| {
+            settings_provider.models.get(id).is_some_and(|model| model.status == "active")
+        });
+    }
+}
 
 pub struct DeploymentCatalog {
     pub adapter: String,
@@ -146,7 +446,12 @@ fn modalities(values: &[String]) -> CapabilityIO {
 /// Validate runtime bindings before reading tenant-owned metadata through the host port.
 pub fn read_with(
     config: &agent_config::runtime::Config,
-    mut read: impl FnMut(&vw_api_model_catalog::ModelCatalogIdentity) -> Result<vw_api_model_catalog::ModelCatalogReadResponse, agent_config::runtime::Error>,
+    mut read: impl FnMut(
+        &vw_api_model_catalog::ModelCatalogIdentity,
+    ) -> Result<
+        vw_api_model_catalog::ModelCatalogReadResponse,
+        agent_config::runtime::Error,
+    >,
 ) -> Result<DeploymentCatalogs, agent_config::runtime::Error> {
     use agent_config::runtime::Error;
     use serde_json::Value;
@@ -172,8 +477,11 @@ pub fn read_with(
         bindings.push((provider_id.clone(), adapter.to_string(), deployment));
     }
 
-    bindings.into_iter().map(|(id, adapter, deployment)| {
-        let catalog = read(&deployment)?;
-        Ok((id, DeploymentCatalog { adapter, catalog }))
-    }).collect()
+    bindings
+        .into_iter()
+        .map(|(id, adapter, deployment)| {
+            let catalog = read(&deployment)?;
+            Ok((id, DeploymentCatalog { adapter, catalog }))
+        })
+        .collect()
 }

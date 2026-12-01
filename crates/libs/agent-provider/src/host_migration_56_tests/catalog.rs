@@ -28,11 +28,15 @@ const ISOLATED: &str = "VW_CATALOG_PROJECTION_TEST_CHILD";
 
 // Execute the real config and SQLite boundaries in a process with its own home.
 async fn run_isolated(test: &str) -> bool {
+    run_isolated_in(module_path!(), test).await
+}
+
+pub(super) async fn run_isolated_in(module_path: &str, test: &str) -> bool {
     if std::env::var_os(ISOLATED).is_some() {
         return false;
     }
     let root = tempfile::tempdir().unwrap();
-    let module = module_path!().split_once("::").unwrap().1;
+    let module = module_path.split_once("::").unwrap().1;
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(60),
         tokio::process::Command::new(std::env::current_exe().unwrap())

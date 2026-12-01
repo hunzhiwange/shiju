@@ -1,8 +1,14 @@
-use super::{ModelsRefresh, ModelsRefreshStatus, ModelsSnapshot, Provider};
-use provider_model_catalog::{bundled_models, merge_bundled_protocols, merge_bundled_shiju, parse_models_text};
+use super::{
+    Model, ModelsRefresh, ModelsRefreshStatus, ModelsSnapshot, Provider, SubscriptionProfile,
+};
+use provider_model_catalog::{
+    bundled_models, merge_bundled_protocols, merge_bundled_shiju, parse_models_text,
+};
 use provider_request_identity::installation;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,11 +19,13 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+const SUBSCRIPTION_RETRY_DELAY: Duration = Duration::from_secs(60);
 
 pub(super) struct ModelsCache {
     path: PathBuf,
     custom_path: Option<PathBuf>,
     api_url: String,
+    subscription: Option<SubscriptionProfile>,
     refresh_gate: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<CacheState>,
 }
@@ -32,7 +40,65 @@ struct CacheState {
 
 impl ModelsCache {
     pub(super) fn new(path: PathBuf, custom_path: Option<PathBuf>, api_url: String) -> Self {
-        Self { path, custom_path, api_url, refresh_gate: Arc::default(), state: Mutex::default() }
+        Self {
+            path,
+            custom_path,
+            api_url,
+            subscription: None,
+            refresh_gate: Arc::default(),
+            state: Mutex::default(),
+        }
+    }
+
+    pub(super) fn subscription(
+        cache_dir: &Path,
+        source: &str,
+        profile: SubscriptionProfile,
+    ) -> Self {
+        let api_url = format!(
+            "{}/experimental/v2.0/providers/{}.json",
+            source.trim_end_matches('/'),
+            profile.provider_id()
+        );
+        let mut source_hash = DefaultHasher::new();
+        api_url.hash(&mut source_hash);
+        let path = cache_dir.join(format!(
+            "models-v2-{}-{:016x}.json",
+            profile.provider_id(),
+            source_hash.finish()
+        ));
+        Self { subscription: Some(profile), ..Self::new(path, None, api_url) }
+    }
+
+    pub(super) async fn subscription_snapshot(
+        self: &Arc<Self>,
+        refresh: bool,
+        disabled: bool,
+    ) -> Arc<ModelsSnapshot> {
+        let current = self.snapshot().await;
+        if !disabled && (refresh || current.cache_is_stale() != Some(false)) {
+            // The same gate as v1 coalesces downloads. A failed background retry gets a
+            // short delay so repeated selector reads do not continuously probe a down mirror.
+            let recently_failed = self.state.lock().unwrap().last_refresh.as_ref().is_some_and(
+                |(attempted_at, result)| {
+                    result.status == ModelsRefreshStatus::Failed
+                        && attempted_at.elapsed() < SUBSCRIPTION_RETRY_DELAY
+                },
+            );
+            if refresh || !recently_failed {
+                self.refresh(false).await;
+                return self.snapshot().await;
+            }
+        }
+        current
+    }
+
+    #[cfg(test)]
+    pub(super) fn install_for_subscription_test(
+        &self,
+        body: &[u8],
+    ) -> Result<ModelsSnapshot, String> {
+        install_snapshot(&self.path, body, self.subscription)
     }
 
     pub(super) fn invalidate(&self) {
@@ -53,10 +119,16 @@ impl ModelsCache {
             let cache = Arc::clone(self);
             let snapshot = tokio::task::spawn_blocking(move || {
                 let path = cache.custom_path.as_ref().unwrap_or(&cache.path);
-                read_snapshot(path, cache.custom_path.is_some()).unwrap_or_else(|| ModelsSnapshot {
-                    providers: bundled_models("load_bundled"),
-                    fetched_at: None,
-                })
+                read_snapshot(path, cache.custom_path.is_some(), cache.subscription).unwrap_or_else(
+                    || ModelsSnapshot {
+                        providers: if cache.subscription.is_none() {
+                            bundled_models("load_bundled")
+                        } else {
+                            HashMap::new()
+                        },
+                        fetched_at: None,
+                    },
+                )
             })
             .await
             .expect("model snapshot reader panicked");
@@ -107,7 +179,8 @@ impl ModelsCache {
         tokio::task::spawn_blocking(move || {
             // Once the atomic commit starts, keep the gate even if its caller is cancelled.
             let _gate = gate;
-            let (result, snapshot) = match install_snapshot(&cache.path, &body) {
+            let (result, snapshot) = match install_snapshot(&cache.path, &body, cache.subscription)
+            {
                 Ok(snapshot) => (
                     ModelsRefresh {
                         status: ModelsRefreshStatus::Updated,
@@ -117,8 +190,8 @@ impl ModelsCache {
                     Some(snapshot),
                 ),
                 Err(error) => {
-                    let fetched_at =
-                        read_snapshot(&cache.path, false).and_then(|value| value.fetched_at);
+                    let fetched_at = read_snapshot(&cache.path, false, cache.subscription)
+                        .and_then(|value| value.fetched_at);
                     (failed(fetched_at, error), None)
                 }
             };
@@ -131,7 +204,8 @@ impl ModelsCache {
 
     async fn remote_fetched_at(&self) -> Option<SystemTime> {
         let path = self.path.clone();
-        tokio::task::spawn_blocking(move || read_snapshot(&path, false)?.fetched_at)
+        let subscription = self.subscription;
+        tokio::task::spawn_blocking(move || read_snapshot(&path, false, subscription)?.fetched_at)
             .await
             .expect("model snapshot reader panicked")
     }
@@ -152,11 +226,15 @@ fn failed(fetched_at: Option<SystemTime>, error: String) -> ModelsRefresh {
     ModelsRefresh { status: ModelsRefreshStatus::Failed, fetched_at, last_error: Some(error) }
 }
 
-fn read_snapshot(path: &Path, custom: bool) -> Option<ModelsSnapshot> {
+fn read_snapshot(
+    path: &Path,
+    custom: bool,
+    subscription: Option<SubscriptionProfile>,
+) -> Option<ModelsSnapshot> {
     let mut file = File::open(path).ok()?;
     let mut text = String::new();
     file.read_to_string(&mut text).ok()?;
-    let mut providers = parse_models_text("load_cache", &text)?;
+    let providers = parse_catalog("load_cache", &text, subscription)?;
     if providers.is_empty() || (!custom && !usable_catalog(&providers)) {
         return None;
     }
@@ -166,9 +244,10 @@ fn read_snapshot(path: &Path, custom: bool) -> Option<ModelsSnapshot> {
         // Read metadata from the same inode as the JSON, even if the path was replaced.
         file.metadata().and_then(|metadata| metadata.modified()).ok()
     };
-    merge_bundled_shiju(&mut providers, "load_cache");
-    merge_bundled_protocols(&mut providers);
-    Some(ModelsSnapshot { providers, fetched_at })
+    Some(ModelsSnapshot {
+        providers: merged_catalog(providers, "load_cache", subscription),
+        fetched_at,
+    })
 }
 
 fn usable_catalog(providers: &HashMap<String, Provider>) -> bool {
@@ -183,16 +262,133 @@ fn usable_catalog(providers: &HashMap<String, Provider>) -> bool {
         })
 }
 
-fn install_snapshot(path: &Path, body: &[u8]) -> Result<ModelsSnapshot, String> {
+fn install_snapshot(
+    path: &Path,
+    body: &[u8],
+    subscription: Option<SubscriptionProfile>,
+) -> Result<ModelsSnapshot, String> {
     let text = std::str::from_utf8(body).map_err(|_| "models.dev response is not UTF-8")?;
-    let mut providers = parse_models_text("refresh_cache", text)
+    let providers = parse_catalog("refresh_cache", text, subscription)
         .filter(usable_catalog)
         .ok_or("models.dev response does not contain a usable model catalog")?;
-    merge_bundled_shiju(&mut providers, "refresh_cache");
-    merge_bundled_protocols(&mut providers);
-    let fetched_at = replace_snapshot(path, body)
-        .map_err(|error| format!("Could not replace models.json ({})", error.kind()))?;
-    Ok(ModelsSnapshot { providers, fetched_at: Some(fetched_at) })
+    let fetched_at = replace_snapshot(path, body).map_err(|error| {
+        let cache_name = if subscription.is_some() { "subscription cache" } else { "models.json" };
+        format!("Could not replace {cache_name} ({})", error.kind())
+    })?;
+    Ok(ModelsSnapshot {
+        providers: merged_catalog(providers, "refresh_cache", subscription),
+        fetched_at: Some(fetched_at),
+    })
+}
+
+fn merged_catalog(
+    mut providers: HashMap<String, Provider>,
+    label: &str,
+    subscription: Option<SubscriptionProfile>,
+) -> HashMap<String, Provider> {
+    if subscription.is_none() {
+        merge_bundled_shiju(&mut providers, label);
+        merge_bundled_protocols(&mut providers);
+    }
+    providers
+}
+
+fn parse_catalog(
+    label: &str,
+    text: &str,
+    subscription: Option<SubscriptionProfile>,
+) -> Option<HashMap<String, Provider>> {
+    let Some(profile) = subscription else {
+        return parse_models_text(label, text);
+    };
+    let id = profile.provider_id();
+    let document: Value = serde_json::from_str(text).ok()?;
+    if document["id"].as_str()? != id {
+        return None;
+    }
+    let models = document["models"]
+        .as_object()?
+        .iter()
+        .filter(|(_, model)| model["type"] == "chat")
+        .map(|(key, model)| Some((key.clone(), subscription_model(key, model)?)))
+        .collect::<Option<HashMap<_, _>>>()?;
+    let provider = serde_json::from_value(json!({
+        "id": id,
+        "name": document["name"].as_str().unwrap_or(id),
+        "models": models,
+    }))
+    .ok()?;
+    Some(HashMap::from([(id.to_owned(), provider)]))
+}
+
+fn subscription_model(id: &str, model: &Value) -> Option<Model> {
+    if model["id"].as_str()? != id {
+        return None;
+    }
+    let capabilities = &model["capabilities"];
+    let reasoning = &capabilities["reasoning"];
+    let mut reasoning_options = Vec::new();
+    if let Some(values) = reasoning["effort"].as_array() {
+        reasoning_options.push(json!({ "type": "effort", "values": values }));
+    }
+    if reasoning["toggle"] == true {
+        reasoning_options.push(json!({ "type": "toggle" }));
+    }
+    if let Some(budget) = reasoning["budget"].as_object() {
+        reasoning_options.push(json!({
+            "type": "budget_tokens", "min": budget.get("min"), "max": budget.get("max"),
+        }));
+    }
+    let modalities = |side: &str| {
+        model["modalities"][side].as_array().map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|mime| match mime {
+                    "application/pdf" => "pdf",
+                    _ => mime.split('/').next().unwrap_or(mime),
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let input = modalities("input");
+    let output = modalities("output");
+    let attachments = input.as_ref().is_some_and(|items| items.iter().any(|item| *item != "text"));
+    let mut variants = HashMap::new();
+    if let Some(modes) = model["experimental"]["modes"].as_object() {
+        for (name, mode) in modes {
+            let tier = &mode["service_tier"];
+            if tier.is_string()
+                && let Some(tiers) = capabilities["service_tier"].as_array()
+                && tiers.contains(tier)
+            {
+                // Only the public tier is a variant. Endpoints and arbitrary wire body
+                // fields belong to the trusted gateway connection adapter.
+                variants.insert(name, json!({ "service_tier": tier }));
+            }
+        }
+    }
+    let cost = &model["cost"]["text"];
+    serde_json::from_value(json!({
+        "id": id,
+        "name": model["name"].as_str().unwrap_or(id),
+        "canonical_model_id": model["canonical_id"],
+        "family": model["family"],
+        "release_date": model["release_date"].as_str().unwrap_or_default(),
+        "status": model["status"],
+        "reasoning": reasoning["supported"].as_bool(),
+        "reasoning_options": reasoning_options,
+        "tool_call": capabilities["tools"]["supported"].as_bool(),
+        "temperature": capabilities["temperature"].as_bool().unwrap_or(false),
+        "attachment": attachments,
+        "modalities": input.zip(output).map(|(input, output)| json!({ "input": input, "output": output })),
+        "limit": model.get("limit").cloned().unwrap_or_else(|| json!({})),
+        "cost": {
+            "input": cost["input"]["price"], "output": cost["output"]["price"],
+            "cache_read": cost["input"]["cache"]["read"], "cache_write": cost["input"]["cache"]["write"],
+        },
+        "variants": variants,
+    })).ok()
 }
 
 fn replace_snapshot(path: &Path, body: &[u8]) -> io::Result<SystemTime> {

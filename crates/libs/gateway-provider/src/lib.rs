@@ -103,9 +103,6 @@ pub async fn provider_list<H: ConnectionHost>(
                 .map_err(|_| ApiError::internal("model provider catalog unavailable"))?;
             let mut all = Vec::with_capacity(providers.len());
             for mut provider in providers.into_values() {
-                // The compatibility fields remain present for deserialization by older clients.
-                provider.key = None;
-                provider.options.clear();
                 if !defaults.contains_key(&provider.id) {
                     let models = provider::provider::sort(
                         provider
@@ -126,34 +123,42 @@ pub async fn provider_list<H: ConnectionHost>(
                         defaults.insert(provider.id.clone(), model.id.clone());
                     }
                 }
-                for model in provider.models.values_mut() {
-                    // Arbitrary transport options and custom headers may carry credentials.
-                    model.options.clear();
-                    model.headers.clear();
-                    model.variants.retain(|name, values| {
-                        values.len() == 1
-                            && matches!(
-                                (
-                                    name.as_str(),
-                                    values.get("service_tier").and_then(serde_json::Value::as_str)
-                                ),
-                                ("fast", Some("priority")) | ("ultrafast", Some("ultrafast"))
-                            )
-                    });
-                    redact_url(&mut model.api.url);
-                    if let Some(protocols) = &mut model.api.protocols {
-                        protocols.retain_mut(|protocol| {
-                            redact_url(&mut protocol.url);
-                            !protocol.url.is_empty()
-                        });
-                    }
-                }
+                redact_provider(&mut provider);
                 all.push(provider);
             }
             Ok(Json(ProviderListResponse { all, default: defaults, connected }))
         })
     })
     .await
+}
+
+/// Remove private transport options from provider catalog responses.
+pub fn redact_provider(provider: &mut provider::provider::Info) {
+    // The compatibility fields remain present for deserialization by older clients.
+    provider.key = None;
+    provider.options.clear();
+    for model in provider.models.values_mut() {
+        // Arbitrary transport options and custom headers may carry credentials.
+        model.options.clear();
+        model.headers.clear();
+        model.variants.retain(|name, values| {
+            values.len() == 1
+                && matches!(
+                    (
+                        name.as_str(),
+                        values.get("service_tier").and_then(serde_json::Value::as_str)
+                    ),
+                    ("fast", Some("priority")) | ("ultrafast", Some("ultrafast"))
+                )
+        });
+        redact_url(&mut model.api.url);
+        if let Some(protocols) = &mut model.api.protocols {
+            protocols.retain_mut(|protocol| {
+                redact_url(&mut protocol.url);
+                !protocol.url.is_empty()
+            });
+        }
+    }
 }
 
 fn redact_url(value: &mut String) {

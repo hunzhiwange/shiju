@@ -1,14 +1,17 @@
+use super::super::catalog::run_isolated_in;
 use super::*;
 
 #[tokio::test]
 async fn model_connections_catalog_requires_reselection_for_missing_saved_default() {
-    let _env_lock = global_async_env_lock().lock().await;
+    if run_isolated_in(
+        module_path!(),
+        "model_connections_catalog_requires_reselection_for_missing_saved_default",
+    )
+    .await
+    {
+        return;
+    }
     ensure_host();
-    let home = TempDir::new().unwrap();
-    let config_dir = home.path().join("config");
-    let _home = EnvGuard::set("HOME", home.path().as_os_str());
-    let _config_dir = EnvGuard::set("VIBEWINDOW_CONFIG_DIR", config_dir.as_os_str());
-    let _workspace = EnvGuard::unset("VIBEWINDOW_WORKSPACE");
     config::update(serde_json::json!({
         "default_model": "catalog-missing/removed",
         "providers": {"catalog-missing": {
@@ -20,4 +23,238 @@ async fn model_connections_catalog_requires_reselection_for_missing_saved_defaul
     invalidate_cache().await;
     let error = default_model().await.expect_err("removed model must require reselection");
     assert!(error.contains("重新选择"), "{error}");
+}
+
+use crate::model_catalog::{
+    AuthorizedModels, ConnectionCatalog, ConnectionCatalogCache, ConnectionCatalogKey,
+    ConnectionCatalogs, SubscriptionProfile,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    sync::Notify,
+};
+use vw_api_transport::{TenantScope, UserId};
+
+async fn account_endpoint(
+    model: &'static str,
+    entered: Arc<Notify>,
+    resume: Arc<Notify>,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        stream.read_line(&mut request).await.unwrap();
+        assert_eq!(request, "GET /v1/models HTTP/1.1\r\n");
+        loop {
+            request.clear();
+            assert_ne!(stream.read_line(&mut request).await.unwrap(), 0);
+            if request == "\r\n" {
+                break;
+            }
+        }
+        entered.notify_one();
+        resume.notified().await;
+        let body = serde_json::json!({ "data": [{ "id": "shared" }, { "id": model }] }).to_string();
+        stream
+            .get_mut()
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+    });
+    (endpoint, server)
+}
+
+fn binding(connection_id: &str, method_id: &str) -> ConnectionCatalogKey {
+    ConnectionCatalogKey {
+        scope: TenantScope::default(),
+        host: "fixture-host".into(),
+        directory: "fixture-project".into(),
+        provider_id: "catalog-subscription".into(),
+        connection_id: connection_id.into(),
+        method_id: method_id.into(),
+        binding_revision: "1".into(),
+        endpoint_revision: None,
+    }
+}
+
+fn profile_metadata(profile: SubscriptionProfile) -> Arc<provider_model_cache::ModelsSnapshot> {
+    let id = profile.provider_id();
+    let effort = match profile {
+        SubscriptionProfile::ChatGpt => "low",
+        SubscriptionProfile::Codex => "high",
+    };
+    let provider = serde_json::from_value(serde_json::json!({
+        "id": id,
+        "api": "https://public-metadata-does-not-authorize-routing.invalid",
+        "models": {"shared": {
+            "id": "shared", "name": "Shared model", "reasoning": true,
+            "reasoning_options": [{"type": "effort", "values": [effort]}],
+            "variants": {"fast": {"service_tier": "priority"}}
+        }}
+    }))
+    .unwrap();
+    Arc::new(provider_model_cache::ModelsSnapshot {
+        providers: HashMap::from([(id.to_owned(), provider)]),
+        fetched_at: None,
+    })
+}
+
+#[tokio::test]
+async fn model_connections_catalog_late_discovery_never_republishes_the_previous_account() {
+    if run_isolated_in(
+        module_path!(),
+        "model_connections_catalog_late_discovery_never_republishes_the_previous_account",
+    )
+    .await
+    {
+        return;
+    }
+    ensure_host();
+    config::update(serde_json::json!({
+        "providers": {"catalog-subscription": {
+            "api": "https://legacy-unselected.invalid/v1",
+            "models": {
+                "shared": {
+                    "status": "active",
+                    "name": "User's alias",
+                    "headers": {"Authorization": "private-fixture"},
+                    "options": {"temperature": 0.1}
+                },
+                "saved-but-unavailable": {"status": "active"}
+            }
+        }}
+    }))
+    .await
+    .unwrap();
+    invalidate_cache().await;
+
+    let entered_a = Arc::new(Notify::new());
+    let resume_a = Arc::new(Notify::new());
+    let resume_b = Arc::new(Notify::new());
+    resume_b.notify_one();
+    let (endpoint_a, server_a) =
+        account_endpoint("only-a", entered_a.clone(), resume_a.clone()).await;
+    let (endpoint_b, server_b) =
+        account_endpoint("only-b", Arc::new(Notify::new()), resume_b).await;
+    let selected_b = Arc::new(AtomicBool::new(false));
+    let cache = Arc::new(ConnectionCatalogCache::default());
+    let boundary = {
+        let selected_b = selected_b.clone();
+        let (endpoint_a, endpoint_b) = (endpoint_a.clone(), endpoint_b.clone());
+        Arc::new(move |discover: bool, _: bool| -> agent_project::BoxFuture<_> {
+            let (key, profile, endpoint) = if selected_b.load(Ordering::SeqCst) {
+                (binding("b", "codex-browser"), SubscriptionProfile::Codex, endpoint_b.clone())
+            } else {
+                (binding("a", "chatgpt-oauth"), SubscriptionProfile::ChatGpt, endpoint_a.clone())
+            };
+            let cache = cache.clone();
+            Box::pin(async move {
+                if discover && cache.read(&key).is_none() {
+                    let pending = cache.begin(key.clone()).expect("first account discovery");
+                    let ids = provider_model_discovery::discover_openai_compatible_models(
+                        &endpoint,
+                        Some("fixture"),
+                    )
+                    .await
+                    .unwrap();
+                    pending.finish(Some(AuthorizedModels {
+                        model_ids: ids.into_iter().collect(),
+                        endpoint: Some(ApiInfo {
+                            id: String::new(),
+                            url: endpoint,
+                            adapter: "openai-responses".into(),
+                            protocols: None,
+                        }),
+                    }));
+                }
+                let snapshot = cache.read(&key).unwrap_or_default();
+                Ok(ConnectionCatalogs::from([(
+                    key.provider_id.clone(),
+                    ConnectionCatalog::Selected {
+                        key,
+                        snapshot,
+                        public_metadata: Some(profile_metadata(profile)),
+                        profile: Some(profile),
+                    },
+                )]))
+            })
+        })
+    };
+    let model_id = "catalog-subscription";
+    let verify_b = |provider: &Info| {
+        assert!(!provider.models.contains_key("only-a"));
+        assert_eq!(provider.models["only-b"].api.url, endpoint_b);
+        assert_eq!(provider.models["saved-but-unavailable"].status, "unavailable");
+        let model = &provider.models["shared"];
+        assert_eq!(model.name, "User's alias");
+        assert_eq!(model.api.url, endpoint_b);
+        assert_eq!(
+            model.capabilities.reasoning_options,
+            Some(vec![model_reasoning::ReasoningOption::Effort { values: vec!["high".into()] }])
+        );
+        assert_eq!(model.variants["fast"]["service_tier"], "priority");
+        assert!(!serde_json::to_string(provider).unwrap().contains("private-fixture"));
+    };
+    let read_settings =
+        || async { settings_provider_list(false).await.map(|(providers, _)| providers) };
+    CONNECTION_CATALOG_BOUNDARY
+        .scope(boundary, async {
+            let switch = async {
+                entered_a.notified().await;
+                selected_b.store(true, Ordering::SeqCst);
+                let providers = read_settings().await.unwrap();
+                verify_b(&providers[model_id]);
+                assert!(get_model(model_id, "only-a").await.is_err());
+                assert!(get_model(model_id, "saved-but-unavailable").await.is_err());
+                assert!(get_provider(model_id).await.is_err());
+                assert!(get_model_for_connection(model_id, "only-b", "a").await.is_err());
+                let authorized = get_model_for_connection(model_id, "shared", "b").await.unwrap();
+                assert_eq!(authorized.options["temperature"], 0.1);
+                resume_a.notify_one();
+            };
+            let (late, ()) = tokio::time::timeout(Duration::from_secs(15), async {
+                tokio::join!(read_settings(), switch)
+            })
+            .await
+            .expect("both accounts must complete");
+            verify_b(&late.unwrap()[model_id]);
+        })
+        .await;
+    server_a.await.unwrap();
+    server_b.await.unwrap();
+}
+
+#[test]
+fn model_connections_catalog_cache_keys_include_user_and_binding_revision() {
+    let cache = ConnectionCatalogCache::default();
+    let key = binding("shared", "chatgpt-oauth");
+    let previous = cache.begin(key.clone()).unwrap();
+    let mut other_user = key.clone();
+    other_user.scope = other_user.scope.with_user_id(UserId::new("other-user").unwrap());
+    let mut relinked = key.clone();
+    relinked.binding_revision = "2".into();
+    cache
+        .begin(relinked.clone())
+        .unwrap()
+        .finish(Some(AuthorizedModels { model_ids: ["new".to_owned()].into(), endpoint: None }));
+    cache.invalidate(&key);
+    assert!(!previous.finish(Some(AuthorizedModels {
+        model_ids: ["previous".to_owned()].into(),
+        endpoint: None,
+    })));
+    assert!(cache.read(&other_user).is_none());
+    assert!(cache.read(&key).is_none());
+    assert!(cache.read(&relinked).unwrap().models.unwrap().model_ids.contains("new"));
+    cache.begin(relinked.clone()).unwrap().finish(None);
+    assert!(cache.read(&relinked).unwrap().models.is_none());
 }

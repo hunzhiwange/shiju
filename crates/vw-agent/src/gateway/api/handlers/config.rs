@@ -2,12 +2,11 @@
 use crate::app::agent::gateway::AppState;
 use axum::{
     Json, Router,
-    extract::{Extension, State},
+    extract::{Extension, Query, State},
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
+    routing::get,
 };
-#[cfg(test)]
-use axum::extract::Query;
 use serde_json::Value;
 use vw_api_transport::id::TenantScope;
 
@@ -45,7 +44,13 @@ impl gateway_config::host::ConfigHost for ConfigHost {
         Box::pin(crate::gateway::instance::with_instance(directory, action))
     }
     fn list_providers() -> gateway_config::host::HostFuture<Result<std::collections::HashMap<String, provider::provider::Info>, agent_provider::provider::CatalogError>> {
-        Box::pin(provider::provider::list())
+        Box::pin(async {
+            let mut providers = provider::provider::list().await?;
+            for provider in providers.values_mut() {
+                gateway_provider::redact_provider(provider);
+            }
+            Ok(providers)
+        })
     }
     fn build_hook_candidate(state: &AppState, config: &config::Config) -> Result<Option<Self::HookCandidate>, String> {
         state.hook_runtime.as_ref().map(|runtime| runtime.build_candidate(config))
@@ -62,10 +67,33 @@ impl gateway_config::host::ConfigHost for ConfigHost {
 }
 
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    gateway_config::handlers::router::<S, ConfigHost>()
+    use gateway_config::handlers::{config_get, config_patch};
+    Router::new()
+        .route("/config", get(config_get::<ConfigHost>).patch(config_patch::<ConfigHost>))
+        .merge(config_providers_router())
 }
 pub(crate) fn stateful_router() -> Router<AppState> {
-    gateway_config::handlers::stateful_router::<ConfigHost>()
+    use gateway_config::handlers::{config_get_stateful, config_patch_stateful};
+    Router::new()
+        .route("/config", get(config_get_stateful::<ConfigHost>).patch(config_patch_stateful::<ConfigHost>))
+        .merge(config_providers_router())
+}
+
+fn config_providers_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    Router::new()
+        .route("/config/providers", get(scoped_config_providers))
+        .route_layer(axum::middleware::from_fn(crate::gateway::user_scope::provider_user))
+}
+
+async fn scoped_config_providers(
+    Extension(tenant): Extension<TenantScope>,
+    query: Query<InstanceQuery>,
+    headers: HeaderMap,
+) -> Result<Json<gateway_config::handlers::ConfigProvidersResponse>, ApiError> {
+    crate::session::ui_store::with_tenant_scope(
+        tenant,
+        gateway_config::handlers::config_providers::<ConfigHost>(query, headers),
+    ).await
 }
 
 pub async fn handle_api_config_get(

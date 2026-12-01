@@ -242,7 +242,7 @@ pub async fn handle_task_mode(
 
 /// 查询真实 provider 目录；不把本地预览缓存当作能力凭据。
 pub async fn handle_models(current: &ChannelRouteSelection) -> String {
-    let info = match provider::get_provider(&current.provider).await {
+    let info = match provider::list().await.map(|mut providers| providers.remove(&current.provider)) {
         Ok(Some(info)) => info,
         Ok(None) => {
             return "当前 provider 无可用模型目录。请联系维护者配置；使用 /help 查看命令。".into();

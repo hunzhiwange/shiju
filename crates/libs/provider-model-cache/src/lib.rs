@@ -6,9 +6,9 @@
 //! - 兼容不同 JSON 包装结构
 //! - 在进程内缓存解析结果，避免重复读取与反序列化
 
+use once_cell::sync::Lazy;
 use provider_request_identity::flag;
 use provider_runtime_paths as global;
-use once_cell::sync::Lazy;
 use std::collections::HashMap;
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
@@ -23,12 +23,28 @@ mod native;
 
 pub use model_reasoning::ReasoningOption;
 
+/// Public subscription metadata. The gateway's connection method chooses this profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SubscriptionProfile {
+    ChatGpt,
+    Codex,
+}
+
+impl SubscriptionProfile {
+    pub const fn provider_id(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "openai-chatgpt",
+            Self::Codex => "openai-codex",
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+use provider_model_catalog::bundled_models;
 pub use provider_model_catalog::{
     Model, ModelCost, ModelCostOver200k, ModelInterleaved, ModelLimit, ModelModalities,
     ModelProviderInfo, Provider,
 };
-#[cfg(target_arch = "wasm32")]
-use provider_model_catalog::bundled_models;
 
 #[allow(dead_code)]
 /// 返回 models.dev 的基础地址。
@@ -89,13 +105,54 @@ static CACHE: Lazy<Arc<native::ModelsCache>> = Lazy::new(|| {
     ))
 });
 
+#[cfg(not(target_arch = "wasm32"))]
+static CHATGPT_CACHE: Lazy<Arc<native::ModelsCache>> =
+    Lazy::new(|| subscription_cache(SubscriptionProfile::ChatGpt));
+#[cfg(not(target_arch = "wasm32"))]
+static CODEX_CACHE: Lazy<Arc<native::ModelsCache>> =
+    Lazy::new(|| subscription_cache(SubscriptionProfile::Codex));
+
+#[cfg(not(target_arch = "wasm32"))]
+fn subscription_cache(profile: SubscriptionProfile) -> Arc<native::ModelsCache> {
+    Arc::new(native::ModelsCache::subscription(&global::paths().cache, &url(), profile))
+}
+
+/// Read one public v2 profile on demand. A missing catalog grants no account permissions.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn subscription_snapshot(
+    profile: SubscriptionProfile,
+    refresh: bool,
+) -> Arc<ModelsSnapshot> {
+    subscription_cache_for(profile)
+        .subscription_snapshot(refresh, *flag::VIBEWINDOW_DISABLE_MODELS_FETCH)
+        .await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn cached_subscription_snapshot(profile: SubscriptionProfile) -> Arc<ModelsSnapshot> {
+    subscription_cache_for(profile).snapshot().await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn subscription_cache_for(profile: SubscriptionProfile) -> &'static Arc<native::ModelsCache> {
+    match profile {
+        SubscriptionProfile::ChatGpt => &CHATGPT_CACHE,
+        SubscriptionProfile::Codex => &CODEX_CACHE,
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 static CACHE: Lazy<Mutex<Option<HashMap<String, Provider>>>> = Lazy::new(|| Mutex::new(None));
 
 /// 清空进程内模型元数据缓存，使下一次读取重新加载磁盘目录。
 pub fn invalidate_cache() {
     #[cfg(not(target_arch = "wasm32"))]
-    CACHE.invalidate();
+    {
+        CACHE.invalidate();
+        for cache in [&CHATGPT_CACHE, &CODEX_CACHE].into_iter().filter_map(Lazy::get) {
+            cache.invalidate();
+        }
+    }
     #[cfg(target_arch = "wasm32")]
     if let Ok(mut lock) = CACHE.lock() {
         *lock = None;

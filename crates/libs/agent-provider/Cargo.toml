@@ -47,6 +47,7 @@ uuid = { version = "1.11", features = ["v4", "js"] }
 tokio = { version = "1", features = ["time", "macros"] }
 
 [dev-dependencies]
+agent-config = { path = "../agent-config", features = ["test-support"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

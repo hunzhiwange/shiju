@@ -29,14 +29,14 @@ use super::model_catalog;
 use agent_auth as auth;
 use agent_config::runtime as config;
 use agent_env as env;
-use agent_project::instance;
 use agent_log as log;
+use agent_project::instance;
+#[cfg(not(target_arch = "wasm32"))]
+use provider_model_discovery::{discover_and_merge_provider, is_real_bearer};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
-#[cfg(not(target_arch = "wasm32"))]
-use provider_model_discovery::{discover_and_merge_provider, is_real_bearer};
 
 pub use model_state::{
     State, as_string_map, builtin_model_limit, default_model_capabilities, from_models_dev_model,
@@ -73,6 +73,10 @@ pub enum CatalogError {
     ModelNotFound(#[from] ModelNotFoundError),
     #[error("识矩模型发现失败：{0}")]
     ShijuDiscovery(&'static str),
+    #[error("供应商 {0} 需要通过当前授权连接推理，请重新选择连接")]
+    ConnectionRequired(String),
+    #[error("当前连接无法使用模型 {provider_id}/{model_id}，请重新选择模型")]
+    ConnectionModelUnavailable { provider_id: String, model_id: String },
 }
 
 struct CatalogSnapshot {
@@ -80,17 +84,23 @@ struct CatalogSnapshot {
     filtered: State,
     settings: State,
     defaults: HashMap<String, String>,
+    configured_default: Option<String>,
+    connection_versions: model_catalog::ConnectionCatalogVersions,
+}
+
+impl CatalogSnapshot {
+    fn current_connection(&self, provider_id: &str) -> Option<&str> {
+        Some(self.connection_versions.get(provider_id)?.as_ref()?.key.connection_id.as_str())
+    }
 }
 
 type CatalogCell = tokio::sync::Mutex<Option<Arc<CatalogSnapshot>>>;
 
 // Provider 能力必须来自当前租户及项目；目录相同的不同租户也不能共用缓存。
 fn provider_scope_key() -> String {
-    serde_json::to_string(&(
-        (host().current_tenant_scope)(),
-        instance::directory(),
-    ))
-    .expect("serializable provider scope")
+    let tenant = (host().current_tenant_scope)();
+    serde_json::to_string(&(&tenant, tenant.user_id(), instance::directory()))
+        .expect("serializable provider scope")
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -151,32 +161,92 @@ fn instance_state()
 
 async fn catalog_state_with_discovery(
     refresh: bool,
-    discover_accounts: bool,
+    accounts: AmbientAccounts,
 ) -> Result<Arc<CatalogSnapshot>, CatalogError> {
+    let discover_accounts = !matches!(accounts, AmbientAccounts::Read);
+    let share_runtime_cache = !matches!(accounts, AmbientAccounts::Excluded);
     let cell = instance_state()().await;
     // 同作用域从读取到发布串行执行；旧初始化不能覆盖较新的配置快照。
     let mut cached = cell.lock().await;
-    let config = provider_config().await?;
-    let catalogs = (host().read_catalogs)(config.clone()).await?;
+    let mut config = provider_config().await?;
+    let mut catalogs = (host().read_catalogs)(config.clone()).await?;
+    let mut connections = read_connections(&config, false, false).await?;
+    let mut connection_versions = connection_versions_for(&connections);
+    if discover_accounts && !connections.is_empty() {
+        // Account probes must not keep another request from observing a newer selection.
+        let mut force = refresh;
+        loop {
+            drop(cached);
+            let discovered = read_connections(&config, true, force).await?;
+            cached = cell.lock().await;
+            let latest_config = provider_config().await?;
+            let config_changed = latest_config.providers != config.providers
+                || latest_config.default_model != config.default_model;
+            if config_changed {
+                config = latest_config;
+            }
+            catalogs = (host().read_catalogs)(config.clone()).await?;
+            connections = read_connections(&config, false, false).await?;
+            let latest_versions = connection_versions_for(&connections);
+            let bindings_changed =
+                connection_bindings(&connection_versions).ne(connection_bindings(&latest_versions));
+            connection_versions = latest_versions;
+            if !config_changed
+                && !bindings_changed
+                && connection_versions == connection_versions_for(&discovered)
+            {
+                break;
+            }
+            force = false;
+        }
+    }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    config_fingerprint(&config).hash(&mut hasher);
+    if share_runtime_cache && !connections.contains_key("shiju") {
+        config_fingerprint(&config)
+    } else {
+        config_fingerprint_with_shiju_auth(&config, None)
+    }
+    .hash(&mut hasher);
+    config.default_model.hash(&mut hasher);
     for revision in model_catalog::revisions(&catalogs) {
         revision.hash(&mut hasher);
     }
     let fingerprint = ConfigFingerprint(hasher.finish());
-    if refresh || cached.as_ref().is_none_or(|state| state.fingerprint != fingerprint) {
+    if refresh
+        || !share_runtime_cache
+        || cached.as_ref().is_none_or(|state| {
+            state.fingerprint != fingerprint || state.connection_versions != connection_versions
+        })
+    {
         // 指纹和目录构建共用本次读取，失败不会初始化为空目录。
-        let mut runtime = load_state_from_config(config, false, refresh, discover_accounts).await?;
-        let defaults = model_catalog::project_runtime(&mut runtime, &catalogs);
+        let configured_default = config.default_model.clone();
+        let configured = load_provider_overrides(config.clone());
+        let mut runtime =
+            build_state_from_config(config, false, refresh, accounts, &connections).await?;
+        let mut defaults = model_catalog::project_runtime(&mut runtime, &catalogs);
         let mut settings = State { providers: runtime.providers.clone() };
         model_catalog::project_aliases(&mut settings, &catalogs);
+        model_catalog::project_connections(&mut runtime, &mut settings, &connections, &configured);
         runtime.providers.retain(|_, provider| {
             provider.models.retain(|_, model| model.status == "active");
             !provider.models.is_empty()
         });
-        let snapshot = Arc::new(CatalogSnapshot { fingerprint, filtered: runtime, settings, defaults });
+        defaults.retain(|provider, model| {
+            runtime
+                .providers
+                .get(provider)
+                .is_some_and(|provider| provider.models.contains_key(model))
+        });
+        let snapshot = Arc::new(CatalogSnapshot {
+            fingerprint,
+            filtered: runtime,
+            settings,
+            defaults,
+            configured_default,
+            connection_versions,
+        });
         // A read without discovery must not replace the complete catalog used by chat.
-        if discover_accounts {
+        if matches!(accounts, AmbientAccounts::Discover) {
             *cached = Some(snapshot.clone());
         }
         return Ok(snapshot);
@@ -184,13 +254,53 @@ async fn catalog_state_with_discovery(
     Ok(cached.as_ref().expect("successful catalog initialization").clone())
 }
 
+fn connection_versions_for(
+    connections: &model_catalog::ConnectionCatalogs,
+) -> model_catalog::ConnectionCatalogVersions {
+    connections.iter().map(|(id, catalog)| (id.clone(), catalog.version())).collect()
+}
+
+fn connection_bindings(
+    versions: &model_catalog::ConnectionCatalogVersions,
+) -> impl Iterator<Item = (&str, Option<&model_catalog::ConnectionCatalogKey>)> {
+    versions.iter().map(|(id, version)| (id.as_str(), version.as_ref().map(|version| &version.key)))
+}
+
+type ReadConnections =
+    fn(
+        config::Config,
+        bool,
+        bool,
+    ) -> agent_project::BoxFuture<Result<model_catalog::ConnectionCatalogs, config::Error>>;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static CONNECTION_CATALOG_BOUNDARY: Arc<dyn Fn(bool, bool)
+        -> agent_project::BoxFuture<Result<model_catalog::ConnectionCatalogs, config::Error>> + Send + Sync>;
+}
+
+async fn read_connections(
+    config: &config::Config,
+    discover: bool,
+    refresh: bool,
+) -> Result<model_catalog::ConnectionCatalogs, config::Error> {
+    #[cfg(test)]
+    if let Ok(boundary) = CONNECTION_CATALOG_BOUNDARY.try_with(Arc::clone) {
+        return boundary(discover, refresh).await;
+    }
+    match installed_host().1 {
+        Some(read) => read(config.clone(), discover, refresh).await,
+        None => Ok(model_catalog::ConnectionCatalogs::new()),
+    }
+}
+
 async fn catalog_state(refresh: bool) -> Result<Arc<CatalogSnapshot>, CatalogError> {
-    catalog_state_with_discovery(refresh, true).await
+    catalog_state_with_discovery(refresh, AmbientAccounts::Discover).await
 }
 
 /// Read enabled models from the existing snapshot or saved configuration without probing accounts.
 pub async fn list_without_account_discovery() -> Result<HashMap<String, Info>, CatalogError> {
-    Ok(catalog_state_with_discovery(false, false).await?.filtered.providers.clone())
+    Ok(catalog_state_with_discovery(false, AmbientAccounts::Read).await?.filtered.providers.clone())
 }
 
 /// 获取当前作用域内已启用的提供商；配置读取失败时返回原始配置错误。
@@ -203,9 +313,10 @@ pub async fn list_for_settings() -> Result<HashMap<String, Info>, CatalogError> 
     Ok(catalog_state(false).await?.settings.providers.clone())
 }
 
-pub async fn settings_provider_list(refresh: bool)
--> Result<(HashMap<String, Info>, HashMap<String, String>), CatalogError> {
-    let snapshot = catalog_state(refresh).await?;
+pub async fn settings_provider_list(
+    refresh: bool,
+) -> Result<(HashMap<String, Info>, HashMap<String, String>), CatalogError> {
+    let snapshot = catalog_state_with_discovery(refresh, AmbientAccounts::Excluded).await?;
     Ok((snapshot.settings.providers.clone(), snapshot.defaults.clone()))
 }
 
@@ -240,7 +351,23 @@ pub fn config_fingerprint_with_shiju_auth(
 ///
 /// 配置加载成功时返回 `Ok(Some(Info))` 或 `Ok(None)`；加载失败返回配置错误。
 pub async fn get_provider(provider_id: &str) -> Result<Option<Info>, CatalogError> {
-    Ok(catalog_state(false).await?.filtered.providers.get(provider_id).cloned())
+    let snapshot = catalog_state(false).await?;
+    if snapshot.connection_versions.contains_key(provider_id) {
+        return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+    }
+    Ok(snapshot.filtered.providers.get(provider_id).cloned())
+}
+
+/// Resolve provider execution metadata only for the currently authorized connection.
+pub async fn get_provider_for_connection(
+    provider_id: &str,
+    connection_id: &str,
+) -> Result<Option<Info>, CatalogError> {
+    let snapshot = catalog_state(false).await?;
+    if snapshot.current_connection(provider_id) != Some(connection_id) {
+        return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+    }
+    Ok(snapshot.filtered.providers.get(provider_id).cloned())
 }
 
 /// 获取指定模型信息
@@ -263,8 +390,40 @@ pub async fn get_provider(provider_id: &str) -> Result<Option<Info>, CatalogErro
 /// - 模型不存在时返回错误，并包含相似模型建议
 pub async fn get_model(provider_id: &str, model_id: &str) -> Result<Model, CatalogError> {
     let snapshot = catalog_state(false).await?;
-    let state = &snapshot.filtered;
+    find_model_for_selection(&snapshot, provider_id, model_id)
+}
 
+/// Resolve the same model as ordinary selection, requiring the caller's authorized connection.
+pub async fn get_model_for_connection(
+    provider_id: &str,
+    model_id: &str,
+    connection_id: &str,
+) -> Result<Model, CatalogError> {
+    let snapshot = catalog_state(false).await?;
+    if snapshot.current_connection(provider_id) != Some(connection_id) {
+        return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+    }
+    find_model_for_selection(&snapshot, provider_id, model_id)
+}
+
+fn find_model_for_selection(
+    snapshot: &CatalogSnapshot,
+    provider_id: &str,
+    model_id: &str,
+) -> Result<Model, CatalogError> {
+    find_model(&snapshot.filtered, provider_id, model_id).map_err(|error| {
+        if snapshot.connection_versions.contains_key(provider_id) {
+            CatalogError::ConnectionModelUnavailable {
+                provider_id: provider_id.to_owned(),
+                model_id: model_id.to_owned(),
+            }
+        } else {
+            error
+        }
+    })
+}
+
+fn find_model(state: &State, provider_id: &str, model_id: &str) -> Result<Model, CatalogError> {
     // 首先查找提供商
     let Some(provider) = state.providers.get(provider_id) else {
         let suggestions =
@@ -326,15 +485,17 @@ pub async fn get_model(provider_id: &str, model_id: &str) -> Result<Model, Catal
 /// - 没有可用提供商时返回 "没有可用的 provider"
 /// - 提供商没有模型时返回 "没有可用的模型"
 pub async fn default_model() -> Result<ParsedModelRef, String> {
-    let cfg = provider_config().await.map_err(|error| error.to_string())?;
+    let snapshot = catalog_state(false).await.map_err(|error| error.to_string())?;
 
     // 优先使用配置中的默认模型
-    if let Some(m) = cfg.default_model.as_deref() {
-        return Ok(parse_model(m));
+    if let Some(m) = snapshot.configured_default.as_deref() {
+        let selected = parse_model(m);
+        find_model(&snapshot.filtered, &selected.provider_id, &selected.model_id)
+            .map_err(|error| format!("请重新选择默认模型。{error}"))?;
+        return Ok(selected);
     }
 
     // 回退到第一个可用提供商的第一个模型
-    let snapshot = catalog_state(false).await.map_err(|error| error.to_string())?;
     let mut candidates = snapshot.filtered.providers.values().collect::<Vec<_>>();
     candidates.sort_by(|a, b| a.id.cmp(&b.id));
 
@@ -448,27 +609,37 @@ fn unique_provider_api(models: &HashMap<String, Model>) -> Option<(String, Strin
 
 #[cfg(any(test, feature = "test-support"))]
 pub async fn load_state_impl(apply_enabled_filter: bool) -> State {
-    load_state_from_config(
+    build_state_from_config(
         provider_config().await.expect("test configuration"),
         apply_enabled_filter,
         false,
-        true,
+        AmbientAccounts::Discover,
+        &model_catalog::ConnectionCatalogs::new(),
     )
     .await
     .expect("discovery errors fall back to the bundled catalog")
 }
 
-async fn load_state_from_config(
+#[derive(Clone, Copy)]
+enum AmbientAccounts {
+    Excluded,
+    Read,
+    Discover,
+}
+
+async fn build_state_from_config(
     config: config::Config,
     apply_enabled_filter: bool,
     refresh: bool,
-    discover_accounts: bool,
+    accounts: AmbientAccounts,
+    connections: &model_catalog::ConnectionCatalogs,
 ) -> Result<State, CatalogError> {
     #[cfg(target_arch = "wasm32")]
-    let _ = (refresh, discover_accounts);
+    let _ = refresh;
     // 初始化模型基线数据源
     super::models::init();
-    let models_dev = super::models::get().await;
+    let mut models_dev = super::models::get().await;
+    model_catalog::enrich_connection_baselines(&mut models_dev, connections);
 
     // 将模型基线数据转换为内部格式
     let mut database = models_dev
@@ -660,7 +831,10 @@ async fn load_state_from_config(
                     options: options_model,
                     headers,
                     release_date,
-                    variants: HashMap::new(),
+                    variants: base
+                        .filter(|_| connections.contains_key(provider_id))
+                        .map(|model| model.variants)
+                        .unwrap_or_default(),
                 };
                 models.insert(model_id.to_string(), model);
             }
@@ -687,41 +861,61 @@ async fn load_state_from_config(
         );
     }
 
-    // 检测环境变量中的认证信息
-    let env_vars = env::all();
-    for provider in database.values_mut() {
-        let key =
-            provider.env.iter().filter_map(|k| env_vars.get(k).cloned()).find(|v| !v.is_empty());
-        if let Some(k) = key {
-            provider.source = ProviderSource::Env;
-            // 只有单个环境变量时才存储密钥
-            if provider.env.len() == 1 {
-                provider.key = Some(k);
+    let env_vars = match accounts {
+        AmbientAccounts::Excluded => HashMap::new(),
+        AmbientAccounts::Read | AmbientAccounts::Discover => {
+            let env_vars = env::all();
+            for provider in
+                database.values_mut().filter(|provider| !connections.contains_key(&provider.id))
+            {
+                let key = provider
+                    .env
+                    .iter()
+                    .filter_map(|k| env_vars.get(k).cloned())
+                    .find(|v| !v.is_empty());
+                if let Some(k) = key {
+                    provider.source = ProviderSource::Env;
+                    // 只有单个环境变量时才存储密钥
+                    if provider.env.len() == 1 {
+                        provider.key = Some(k);
+                    }
+                }
             }
-        }
-    }
 
-    // 集成认证系统的提供商信息
-    for (provider_id, info) in auth::all() {
-        let (next_source, next_key) = match info {
-            auth::Info::Api(api) => (ProviderSource::Api, Some(api.key)),
-            auth::Info::Oauth(_) => (ProviderSource::Api, Some(auth::OAUTH_DUMMY_KEY.to_string())),
-            auth::Info::Wellknown(_) => {
-                (ProviderSource::Api, Some(auth::OAUTH_DUMMY_KEY.to_string()))
-            }
-        };
+            // 集成认证系统的提供商信息
+            for (provider_id, info) in auth::all() {
+                if connections.contains_key(&provider_id) {
+                    continue;
+                }
+                let (next_source, next_key) = match info {
+                    auth::Info::Api(api) => (ProviderSource::Api, Some(api.key)),
+                    auth::Info::Oauth(_) => {
+                        (ProviderSource::Api, Some(auth::OAUTH_DUMMY_KEY.to_string()))
+                    }
+                    auth::Info::Wellknown(_) => {
+                        (ProviderSource::Api, Some(auth::OAUTH_DUMMY_KEY.to_string()))
+                    }
+                };
 
-        if let Some(p) = database.get_mut(&provider_id) {
-            p.source = next_source;
-            // 只在当前密钥为空时更新
-            if p.key.as_deref().unwrap_or_default().trim().is_empty() {
-                p.key = next_key;
+                if let Some(p) = database.get_mut(&provider_id) {
+                    p.source = next_source;
+                    // 只在当前密钥为空时更新
+                    if p.key.as_deref().unwrap_or_default().trim().is_empty() {
+                        p.key = next_key;
+                    }
+                }
             }
+
+            env_vars
         }
-    }
+    };
+    #[cfg(target_arch = "wasm32")]
+    let _ = env_vars;
 
     #[cfg(not(target_arch = "wasm32"))]
-    for (provider_id, provider) in database.iter_mut().filter(|_| discover_accounts) {
+    for (provider_id, provider) in database.iter_mut().filter(|(id, _)| {
+        matches!(accounts, AmbientAccounts::Discover) && !connections.contains_key(*id)
+    }) {
         let configured = config_providers
             .iter()
             .find(|(configured_id, _)| configured_id == provider_id)
@@ -734,9 +928,8 @@ async fn load_state_from_config(
             .and_then(|value| value.get("api"))
             .and_then(Value::as_str)
             .map(str::to_string);
-        let configured_models = configured
-            .and_then(|value| value.get("models"))
-            .and_then(Value::as_object);
+        let configured_models =
+            configured.and_then(|value| value.get("models")).and_then(Value::as_object);
         let bearer =
             provider.key.as_deref().filter(|key| is_real_bearer(key)).map(str::to_string).or_else(
                 || {
@@ -823,18 +1016,31 @@ pub fn resolve_native_search_capabilities(
     }
 }
 
-
 /// Host boundaries that still belong to request context and native application storage.
 /// Install before using catalog operations; no tenant fallback is introduced here.
 pub struct Host {
     pub current_tenant_scope: fn() -> vw_api_transport::id::TenantScope,
-    pub read_catalogs: fn(config::Config) -> agent_project::BoxFuture<Result<model_catalog::DeploymentCatalogs, config::Error>>,
+    pub read_catalogs: fn(
+        config::Config,
+    ) -> agent_project::BoxFuture<
+        Result<model_catalog::DeploymentCatalogs, config::Error>,
+    >,
 }
-static HOST: std::sync::OnceLock<Host> = std::sync::OnceLock::new();
+static HOST: std::sync::OnceLock<(Host, Option<ReadConnections>)> = std::sync::OnceLock::new();
+
 pub fn install_host(host: Host) {
-    let _ = HOST.get_or_init(|| host);
+    let _ = HOST.get_or_init(|| (host, None));
 }
+
+pub fn install_host_with_connections(host: Host, read_connections: ReadConnections) {
+    let _ = HOST.get_or_init(|| (host, Some(read_connections)));
+}
+
 fn host() -> &'static Host {
+    &installed_host().0
+}
+
+fn installed_host() -> &'static (Host, Option<ReadConnections>) {
     HOST.get().expect("provider host must be installed before catalog access")
 }
 

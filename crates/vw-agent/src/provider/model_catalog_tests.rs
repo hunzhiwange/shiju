@@ -182,8 +182,8 @@ async fn catalog_resolver_projection_keeps_gateway_picker_in_tenant() {
         let provider = list.all.iter().find(|row| row.id == PROVIDER).unwrap();
         assert_eq!(provider.models[REQUEST_ID].name, alias);
         assert_eq!(list.default[PROVIDER], REQUEST_ID);
-        assert!(list.connected.iter().any(|id| id == PROVIDER));
-        assert_eq!(provider.key.as_deref(), Some(RUNTIME_KEY));
+        assert!(!list.connected.iter().any(|id| id == PROVIDER));
+        assert!(provider.key.is_none());
     }
     server.abort();
     let _ = server.await;
@@ -263,4 +263,96 @@ async fn catalog_execution_gate_rejects_gateway_image_before_ocr() {
         "{events:?}"
     );
     assert!(!events.iter().any(|event| matches!(event, GatewayChatStreamEvent::Delta(_))));
+}
+
+#[tokio::test]
+async fn model_connections_catalog_gateway_applies_selected_account_discovery_and_revocation() {
+    use gateway_provider::{API_KEY_METHOD_ID, ConnectionOwner, ConnectionStore};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use vw_api_transport::LOCAL_HOST_ID;
+
+    if run_isolated(
+        "model_connections_catalog_gateway_applies_selected_account_discovery_and_revocation",
+    )
+    .await
+    {
+        return;
+    }
+
+    const PROVIDER_ID: &str = "scoped-account-fixture";
+    const ACCOUNT_KEY: &str = "scoped-account-fixture-key";
+    let tenant = TenantScope::new("catalog-projection", "connected-owner").unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let revoked = Arc::new(AtomicBool::new(false));
+    let upstream_revoked = revoked.clone();
+    let upstream = tokio::spawn(async move {
+        let app = axum::Router::new().route(
+            "/v1/models",
+            axum::routing::get(move |headers: axum::http::HeaderMap| {
+                let revoked = upstream_revoked.clone();
+                async move {
+                    if revoked.load(Ordering::SeqCst)
+                        || headers.get("authorization").and_then(|value| value.to_str().ok())
+                            != Some("Bearer scoped-account-fixture-key")
+                    {
+                        return Err(axum::http::StatusCode::UNAUTHORIZED);
+                    }
+                    Ok(axum::Json(json!({"data": [{"id": "account-model"}]})))
+                }
+            }),
+        );
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    config::update_global_for_tenant(
+        &tenant,
+        json!({"providers": {PROVIDER_ID: {
+            "api": endpoint,
+            "adapter": "openai-compatible",
+            "models": { "saved-model": { "status": "active" } }
+        }}}),
+    )
+    .await
+    .unwrap();
+    let home = &crate::global::paths().home;
+    let store = ConnectionStore::new(
+        GlobalDatabase::for_home(home).unwrap(),
+        &config_runtime_paths::home_config_dir(home),
+    )
+    .unwrap();
+    let owner = ConnectionOwner { tenant: &tenant, host: LOCAL_HOST_ID, directory: "" };
+    let connection =
+        store.save_api_key(&owner, PROVIDER_ID, API_KEY_METHOD_ID, ACCOUNT_KEY, true).unwrap();
+
+    with_tenant_scope(tenant.clone(), async {
+        let (settings, _) = super::provider::settings_provider_list(false).await.unwrap();
+        assert_eq!(settings[PROVIDER_ID].models["account-model"].api.url, endpoint);
+        assert_eq!(settings[PROVIDER_ID].models["saved-model"].status, "unavailable");
+        assert!(!serde_json::to_string(&settings[PROVIDER_ID]).unwrap().contains(ACCOUNT_KEY));
+        assert!(super::provider::get_model(PROVIDER_ID, "saved-model").await.is_err());
+        assert!(super::provider::get_provider(PROVIDER_ID).await.is_err());
+        assert!(
+            super::provider::get_model_for_connection(
+                PROVIDER_ID,
+                "account-model",
+                &connection.connection_id,
+            )
+            .await
+            .is_ok()
+        );
+
+        revoked.store(true, Ordering::SeqCst);
+        let (settings, _) = super::provider::settings_provider_list(true).await.unwrap();
+        assert!(!settings[PROVIDER_ID].models.contains_key("account-model"));
+        store.disconnect(&owner, &connection.connection_id).unwrap();
+        assert!(super::provider::get_model(PROVIDER_ID, "saved-model").await.is_err());
+    })
+    .await;
+
+    upstream.abort();
+    let _ = upstream.await;
 }

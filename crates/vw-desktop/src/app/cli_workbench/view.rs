@@ -25,6 +25,7 @@ use super::{
     App, AgentLaunch, Dialog, Message, Project, SessionKey, Surface, Tab, Workbench,
     update::{Action, Event, draft_text},
 };
+use crate::app::components::terminal_panel::{group_tab, group_tab_foreground};
 use crate::app::components::workbench_sidebar::{
     matches_project, project_header, project_query, project_row, sidebar_button, sidebar_header,
     sidebar_note, sidebar_section, sidebar_surface, vertical, with_project_menu,
@@ -112,7 +113,7 @@ fn local_terminal_tab(ui: View, selected: bool) -> Element<'static, Message> {
         .padding([5, 8])
         .style(move |theme, status| {
             let mut style = icon_btn_style(theme, status);
-            style.text_color = layout_tab_foreground(theme, selected);
+            style.text_color = group_tab_foreground(theme, selected);
             style
         })
         .into()
@@ -819,7 +820,6 @@ fn layout_tabs<'a>(
     let can_close = !project.parked_layouts.is_empty();
     for id in project.layout_ids() {
         let selected = id == project.active_layout;
-        let label = layout_label(project, id);
         let panes = if selected { Some(&project.panes) } else { project.parked_layouts.get(&id) };
         let mut working_session = None;
         let mut needs_input = false;
@@ -836,50 +836,29 @@ fn layout_tabs<'a>(
                 _ => {}
             }
         }
-        let content = row![
-            icon_svg(Icon::Terminal, 13.0).style(move |theme: &Theme, _| svg::Style {
-                color: Some(layout_tab_foreground(theme, selected)),
-            }),
-            text(label).size(13),
-        ]
-        .extend(working_session.map(|id| running_session_indicator(id, ui.status_animation_frame)))
-        .extend(needs_input.then(agent_attention_dot))
-        .spacing(6)
-        .align_y(Alignment::Center);
-        let tab = button(content)
-            .padding([5, 8])
-            .style(move |theme, status| {
-                let mut style = icon_btn_style(theme, status);
-                style.text_color = layout_tab_foreground(theme, selected);
-                style.border = Border::default().rounded(5);
-                style
-            })
-            .on_press(ui.msg(Action::SelectLayout(project_id.into(), id)));
-        let mut item = row![tab].align_y(Alignment::Center);
-        if selected && can_close {
-            item = item.push(toolbar_icon(
+        let indicators = working_session
+            .map(|id| running_session_indicator(id, ui.status_animation_frame))
+            .into_iter()
+            .chain(needs_input.then(agent_attention_dot));
+        let close = (selected && can_close).then(|| {
+            toolbar_icon(
                 Icon::X,
                 ui.label("关闭分屏组"),
                 button_inset,
                 Some(ui.msg(Action::CloseLayout(project_id.into(), id))),
-            ));
-        }
-        let item = container(item).padding(2).style(move |theme| {
-            let background = theme.extended_palette().background;
-            container::Style {
-                background: selected.then(|| background.weak.color.into()),
-                border: if selected {
-                    Border::default().rounded(7).width(1).color(background.strong.color)
-                } else {
-                    Border::default()
-                },
-                ..Default::default()
-            }
+            )
         });
+        let tab = group_tab(
+            layout_label(project, id),
+            selected,
+            Some(ui.msg(Action::SelectLayout(project_id.into(), id))),
+            close,
+            indicators,
+        );
         let project_key = project_id.to_owned();
         tabs = tabs.push(Element::new(
             RightClickArea::new(
-                item.into(),
+                tab,
                 Box::new(move |point| ui.msg(Action::OpenLayoutMenu(project_key.clone(), id, point))),
             )
             .use_global_position(),
@@ -939,10 +918,6 @@ fn layout_label(project: &Project, id: u64) -> String {
         .filter(|name| !name.trim().is_empty())
         .unwrap_or(&project.name)
         .to_owned()
-}
-
-fn layout_tab_foreground(theme: &Theme, selected: bool) -> iced::Color {
-    theme.palette().text.scale_alpha(if selected { 1.0 } else { 0.72 })
 }
 
 fn session_content<'a>(

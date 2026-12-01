@@ -1,5 +1,7 @@
 use desktop_assets::assets::Icon;
-use desktop_terminal::terminal_panel::{group_context_menu, rename_overlay};
+use desktop_terminal::terminal_panel::{
+    TAB_HEIGHT, TAB_TOOLBAR_BUTTON_WIDTH, group_context_menu, rename_overlay,
+};
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
@@ -10,6 +12,7 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{Space, button, column, container, row, scrollable, svg, text, tooltip};
 use iced::{Alignment, Border, Element, Length, Theme};
 
+use super::group_tab;
 use crate::app::cli_workbench::{self, Event, Surface};
 use crate::app::components::workbench_sidebar::{
     matches_project, project_header, project_query, project_row, sidebar_note, sidebar_section,
@@ -82,26 +85,30 @@ fn group_bar(app: &App) -> Element<'_, Message> {
     let mut groups = row![].spacing(4).align_y(Alignment::Center);
     let can_close = app.terminal.groups().nth(1).is_some();
     for (id, selected) in app.terminal.groups() {
-        let tab = button(text(group_title(app, id)).size(13))
-            .on_press_maybe(
-                (!selected).then_some(Message::Terminal(TerminalMessage::SelectGroup(id))),
-            )
-            .padding([5, 8])
-            .style(move |theme, status| group_style(theme, status, selected));
+        let close = (selected && can_close).then(|| {
+            container(icon_button(
+                Icon::X,
+                i18n.__("关闭分屏组"),
+                Message::Terminal(TerminalMessage::CloseGroup(id)),
+            ))
+            .center_x(TAB_TOOLBAR_BUTTON_WIDTH)
+            .center_y(TAB_HEIGHT)
+            .into()
+        });
+        let tab = group_tab(
+            group_title(app, id),
+            selected,
+            (!selected).then_some(Message::Terminal(TerminalMessage::SelectGroup(id))),
+            close,
+            [],
+        );
         groups = groups.push(Element::new(
             RightClickArea::new(
-                tab.into(),
+                tab,
                 Box::new(move |point| Message::Terminal(TerminalMessage::GroupMenuOpen(id, point))),
             )
             .use_global_position(),
         ));
-        if selected && can_close {
-            groups = groups.push(icon_button(
-                Icon::X,
-                i18n.__("关闭分屏组"),
-                Message::Terminal(TerminalMessage::CloseGroup(id)),
-            ));
-        }
     }
 
     let groups = scrollable(groups)
@@ -155,15 +162,6 @@ fn group_bar(app: &App) -> Element<'_, Message> {
         .capture_keyboard()
         .on_close(Message::Terminal(TerminalMessage::GroupMenuClose))
         .into()
-}
-
-fn group_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
-    let mut style = icon_btn_style(theme, status);
-    if selected {
-        let palette = theme.extended_palette();
-        style.background = Some(palette.background.weak.color.into());
-    }
-    style
 }
 
 fn group_title(app: &App, id: u64) -> &str {

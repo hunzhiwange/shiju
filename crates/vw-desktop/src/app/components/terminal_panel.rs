@@ -2,6 +2,18 @@
 use crate::app::{App, Message};
 use crate::app::message::ViewMessage;
 #[cfg(not(target_arch = "wasm32"))]
+use desktop_assets::assets::Icon;
+#[cfg(not(target_arch = "wasm32"))]
+use desktop_terminal::terminal_panel::TAB_HEIGHT;
+#[cfg(not(target_arch = "wasm32"))]
+use desktop_ui_controls::system_settings_common::{icon_svg, icons::icon_btn_style};
+#[cfg(not(target_arch = "wasm32"))]
+use iced::{
+    Alignment, Border, Color, Element, Theme, padding,
+    widget::{button, container, row, svg, text},
+};
+
+#[cfg(not(target_arch = "wasm32"))]
 mod workspace;
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
@@ -31,6 +43,58 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
     }
     terminal_panel::view(input).map(map_message)
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn group_tab<'a>(
+    label: impl text::IntoFragment<'a>,
+    selected: bool,
+    select: Option<Message>,
+    close: Option<Element<'a, Message>>,
+    indicators: impl IntoIterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
+    // Offset the text baseline to align the visible glyphs with the centered icons.
+    let label = container(text(label).size(13).wrapping(text::Wrapping::None))
+        .center_y(TAB_HEIGHT)
+        .padding(padding::bottom(4));
+    let content = row![
+        icon_svg(Icon::Terminal, 13.0).style(move |theme: &Theme, _| svg::Style {
+            color: Some(group_tab_foreground(theme, selected)),
+        }),
+        label,
+    ]
+    .extend(indicators)
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let tab = button(content)
+        .padding([0, 8])
+        .style(move |theme, status| button::Style {
+            text_color: group_tab_foreground(theme, selected),
+            border: Border::default().rounded(5),
+            ..icon_btn_style(theme, status)
+        })
+        .on_press_maybe(select);
+    container(row![tab].extend(close).align_y(Alignment::Center))
+        .padding(2)
+        .style(move |theme| {
+            let background = theme.extended_palette().background;
+            container::Style {
+                background: selected.then(|| background.weak.color.into()),
+                border: if selected {
+                    Border::default().rounded(7).width(1).color(background.strong.color)
+                } else {
+                    Border::default()
+                },
+                ..Default::default()
+            }
+        })
+        .into()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn group_tab_foreground(theme: &Theme, selected: bool) -> Color {
+    theme.palette().text.scale_alpha(if selected { 1.0 } else { 0.72 })
+}
+
 fn map_message(message: desktop_terminal::message::Message) -> Message {
     use desktop_terminal::message::Message as Local;
     match message {

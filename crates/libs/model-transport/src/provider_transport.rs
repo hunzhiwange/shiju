@@ -505,7 +505,6 @@ impl ProviderTransport {
         if let Some(target) = vertex {
             url = target.url(streaming_requested);
         } else if route.target == P::Gemini && streaming_requested {
-
             let path = url
                 .path()
                 .strip_suffix(":generateContent")
@@ -670,14 +669,6 @@ impl ProviderTransport {
             let body = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
             body.remove("model");
             body.insert("anthropic_version".into(), "vertex-2023-10-16".into());
-        }
-        if credential.is_snowflake_oauth() {
-            let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-            if let Some(limit) = object.remove("max_tokens") {
-                if object.insert("max_completion_tokens".into(), limit).is_some() {
-                    return Err(StatusCode::BAD_REQUEST);
-                }
-            }
         }
         if let Some(effort) = kimi_effort {
             kimi_code::apply(&mut body, route.target, effort)?;

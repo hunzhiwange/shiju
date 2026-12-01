@@ -193,6 +193,21 @@ pub fn use_loopback_alibaba_token(url: &mut reqwest::Url) {
     });
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static TENCENT_CODING_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_tencent_coding<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    TENCENT_CODING_FIXTURE_ORIGIN.scope(origin, test).await
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -566,8 +581,15 @@ impl ProviderTransport {
         if credential.is_alibaba_token() {
             use_loopback_alibaba_token(&mut url);
         }
+        #[cfg(feature = "test-support")]
+        if credential.is_tencent_coding()
+            && let Ok(mut origin) = TENCENT_CODING_FIXTURE_ORIGIN.try_with(Clone::clone)
+        {
+            origin.set_path(url.path());
+            url = origin;
+        }
         let response = crate::execution::send(
-            &self.client, url, headers, &body, model_headers, &cancel, codex_quota,
+            &self.client, url, headers, &body, model_headers, &cancel, credential,
         ).await?;
         let response = if route.conversion_required && route.target != P::Chat {
             model_protocol::protocol_bridge_stream::response(

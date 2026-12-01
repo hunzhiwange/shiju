@@ -52,6 +52,10 @@ mod volcengine_coding_tests;
 
 pub(super) mod volcengine_coding;
 
+pub(super) mod tencent_coding;
+#[cfg(test)]
+mod tencent_coding_tests;
+
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
 use gateway_provider::{

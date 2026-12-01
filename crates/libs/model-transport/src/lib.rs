@@ -22,4 +22,5 @@ pub mod credential;
 pub mod routing_selection;
 
 pub mod execution;
+pub mod tencent_coding;
 pub mod provider_transport;

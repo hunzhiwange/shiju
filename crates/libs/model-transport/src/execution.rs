@@ -1,16 +1,17 @@
 //! Authorized request execution and byte-preserving Chat responses.
 use axum::{http::{StatusCode, header}, response::Response};
 use tokio_util::sync::CancellationToken;
+use crate::credential::CredentialSource;
 use crate::upstream;
 
-pub async fn send(
+pub(super) async fn send(
     client: &reqwest::Client,
     url: reqwest::Url,
     mut headers: header::HeaderMap,
     body: &serde_json::Value,
     model_headers: &std::collections::HashMap<String, String>,
     cancel: &CancellationToken,
-    quota: Option<&crate::quota_gate::Account>,
+    credential: CredentialSource<'_>,
 ) -> Result<reqwest::Response, StatusCode> {
     for (name, value) in model_headers {
         let name = header::HeaderName::from_bytes(name.as_bytes())
@@ -40,17 +41,20 @@ pub async fn send(
         .build()
         .map_err(|_| StatusCode::BAD_GATEWAY)?;
     let response = upstream::execute(client, &url, outgoing, cancel).await?;
-    if let Some(account) = quota {
+    if let Some(account) = credential.codex_quota() {
         crate::quota_gate::observe(account.clone(), response.headers());
     }
     if !response.status().is_success() {
         // Keep authentication, access and request failures distinguishable from
         // transient provider failures without exposing upstream bodies or headers.
-        return Err(if response.status().is_client_error() {
-            response.status()
-        } else {
-            StatusCode::BAD_GATEWAY
-        });
+        let status = response.status();
+        let fallback = if status.is_client_error() { status } else { StatusCode::BAD_GATEWAY };
+        if credential.is_tencent_coding() {
+            return Err(crate::tencent_coding::error_status(response, cancel)
+                .await
+                .unwrap_or(fallback));
+        }
+        return Err(fallback);
     }
     Ok(response)
 }

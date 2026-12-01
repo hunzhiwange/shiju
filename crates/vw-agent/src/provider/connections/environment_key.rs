@@ -28,6 +28,11 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
                 let endpoint = super::minimax_token::target(&id, &raw)?;
                 return Some((id, Deployment { variables: vec![variable.into()], endpoint }));
             }
+            if id == super::tencent_coding::PROVIDER {
+                let endpoint = super::tencent_coding::target(&raw)?;
+                let variables = vec![super::tencent_coding::ENVIRONMENT_KEY.into()];
+                return Some((id, Deployment { variables, endpoint }));
+            }
             let variables =
                 raw.env.iter().filter(|name| is_api_key(name)).cloned().collect::<Vec<_>>();
             if variables.is_empty() {
@@ -103,6 +108,7 @@ fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> 
         .map(|value| value.trim().to_owned())
         .find(|value| {
             provider_model_discovery::is_real_bearer(value)
+                && super::tencent_coding::accepts_key(provider, value)
                 && super::alibaba_token::accepts_key(provider, value)
                 && super::alibaba_coding::accepts_key(provider, value)
                 && (super::minimax_token::base(provider).is_none()

@@ -12,6 +12,10 @@ use model_protocols::{
 };
 use serde_json::{Value, json};
 
+#[cfg(feature = "test-support")]
+#[path = "tencent_coding_tests.rs"]
+mod tencent_coding_tests;
+
 const ENV_KEY: &str = "SHIJU_TEST_MODEL_CONNECTION_BILLING_KEY";
 const WIRE: &str = concat!(
     "data: {\"id\":\"chatcmpl-fixture\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}\n\n",

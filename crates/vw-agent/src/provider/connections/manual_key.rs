@@ -42,6 +42,7 @@ pub(super) fn connect(
             Err(error) => return Err(error),
         };
         if !provider_model_discovery::is_real_bearer(&input.key)
+            || !super::tencent_coding::accepts_key(&request.provider_id, &input.key)
             || axum::http::HeaderValue::from_str(input.key.trim()).is_err()
             || !super::alibaba_token::accepts_key(&request.provider_id, &input.key)
             || !super::alibaba_coding::accepts_key(&request.provider_id, &input.key)
@@ -100,6 +101,11 @@ pub(in crate::provider) fn target(
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
     let provider = catalog.providers.get(provider_id);
+    if provider_id == super::tencent_coding::PROVIDER {
+        return provider
+            .and_then(super::tencent_coding::target)
+            .ok_or_else(|| ApiError::bad_request("invalid Tencent Coding Plan deployment"));
+    }
     if super::alibaba_token::base(provider_id).is_some() {
         return provider
             .and_then(|provider| super::alibaba_token::target(provider_id, provider))

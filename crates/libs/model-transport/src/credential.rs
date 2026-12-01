@@ -11,6 +11,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    TencentCoding(String),
     AlibabaToken { key: String, base: &'static str },
     AlibabaCoding { key: String, base: &'static str },
     KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
@@ -65,6 +66,13 @@ impl BoundCredential {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(Self(BoundAuth::AlibabaCoding { key, base }))
+    }
+
+    pub fn tencent_coding(key: String) -> Result<Self, StatusCode> {
+        if !crate::tencent_coding::valid_key(&key) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Self(BoundAuth::TencentCoding(key)))
     }
 
     pub fn opencode_go(key: String, session: &str) -> Result<Self, StatusCode> {
@@ -199,6 +207,17 @@ impl BoundCredential {
                     || !matches!(&endpoint.authentication, ProtocolAuthentication::ApiKeyHeader { name } if name == "x-api-key")
                     || endpoint.deployment != *base
                     || url.as_str() != format!("{base}/messages")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
+            BoundAuth::TencentCoding(key) => {
+                let base = crate::tencent_coding::BASE;
+                if endpoint.protocol != ModelProtocol::Chat
+                    || !matches!(endpoint.authentication, ProtocolAuthentication::Bearer {})
+                    || endpoint.deployment != base
+                    || url.as_str() != format!("{base}/chat/completions")
                 {
                     return Err(StatusCode::FORBIDDEN);
                 }
@@ -372,6 +391,10 @@ impl CredentialSource<'_> {
 
     pub fn is_copilot(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::Copilot { .. })))
+    }
+
+    pub(super) fn is_tencent_coding(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::TencentCoding(_))))
     }
 
     pub(super) fn is_opencode_go(&self) -> bool {

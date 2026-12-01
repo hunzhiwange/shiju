@@ -12,6 +12,7 @@ mod connections {
     use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
     use crate::provider::connections::kimi_code;
+    use crate::provider::connections::tencent_coding;
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
@@ -77,6 +78,9 @@ mod connections {
             for provider in alibaba_coding::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
+            catalogs
+                .entry(tencent_coding::PROVIDER.into())
+                .or_insert(ConnectionCatalog::Unavailable);
             if !discover || selections.is_empty() {
                 return Ok(catalogs);
             }
@@ -290,6 +294,19 @@ mod connections {
                 } else {
                     return Err(unavailable());
                 };
+                if !tencent_coding::accepts_key(&key.provider_id, &bearer) {
+                    ticket.finish(None);
+                    return Ok(api_key_catalog(key));
+                }
+                if key.provider_id == tencent_coding::PROVIDER {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = catalog
+                        .providers
+                        .get(tencent_coding::PROVIDER)
+                        .and_then(|provider| tencent_coding::catalog(provider, &endpoint));
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
                 if minimax_token::base(&key.provider_id).is_some() {
                     let catalog = provider_model_cache::snapshot().await;
                     let grants = match catalog.providers.get(&key.provider_id) {

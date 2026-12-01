@@ -1,5 +1,6 @@
 //! Per-attempt native observations. UI/session totals are never ledger inputs.
 use app_usage_store::store::{self, StoredUsageRecord, UsageFailure, UsageSourceIdentity};
+use std::time::{Duration, Instant};
 use {
     vw_api_transport::id::ProjectScope,
     vw_api_usage::*,
@@ -23,7 +24,8 @@ pub struct NativeRequest {
     model: Option<String>,
     session: Option<String>,
     started: i64,
-    clock: std::time::Instant,
+    clock: Instant,
+    text_timing: Option<(Duration, Duration)>,
     measured_latency: bool,
     finished: bool,
 }
@@ -42,7 +44,7 @@ impl NativeRequest {
             model: (!model.is_empty()).then(|| model.to_owned()),
             session: session.filter(|s| !s.is_empty()).map(str::to_owned)
                 .or_else(|| SESSION.try_with(Clone::clone).ok()),
-            started: runtime_time::unix_seconds(), clock: std::time::Instant::now(), measured_latency: true, finished: false,
+            started: runtime_time::unix_seconds(), clock: Instant::now(), text_timing: None, measured_latency: true, finished: false,
         }
     }
 
@@ -54,14 +56,23 @@ impl NativeRequest {
     }
 
     pub fn complete(&mut self, tokens: Option<UsageTokens>) {
-        self.save(UsageRequestStatus::Succeeded, tokens);
+        self.complete_stream(tokens, None);
+    }
+
+    pub fn observe_text(&mut self) {
+        let now = self.clock.elapsed();
+        self.text_timing.get_or_insert((now, now)).1 = now;
+    }
+
+    pub fn complete_stream(&mut self, tokens: Option<UsageTokens>, text_tokens: Option<u64>) {
+        self.save(UsageRequestStatus::Succeeded, tokens, text_tokens);
     }
 
     pub fn fail(&mut self) {
-        self.save(UsageRequestStatus::Failed, None);
+        self.save(UsageRequestStatus::Failed, None, None);
     }
 
-    fn save(&mut self, status: UsageRequestStatus, tokens: Option<UsageTokens>) {
+    fn save(&mut self, status: UsageRequestStatus, tokens: Option<UsageTokens>, text_tokens: Option<u64>) {
         if self.finished { return; }
         self.finished = true;
         let source = UsageSourceRef {
@@ -75,11 +86,17 @@ impl NativeRequest {
                 models: UsageModels { request_model: self.model.clone(), response_model: None,
                     pricing_model: None, pricing_multiplier: None, multiplier_basis: None },
                 status, billable: tokens.as_ref().is_some_and(|t| [t.input, t.output, t.cache_read,
-                    t.cache_creation, t.reasoning].into_iter().flatten().any(|n| n > 0)), tokens,
+                    t.cache_creation, t.cache_creation_1h, t.reasoning].into_iter().flatten().any(|n| n > 0)), tokens,
                 cost: UsageCost { source: UsageCostSource::Unknown, amount_usd: None },
-                performance: UsagePerformance { first_token_ms: None,
-                    latency_ms: self.measured_latency.then(|| UsageMeasurement { value: self.clock.elapsed().as_secs_f64() * 1000.0,
-                        kind: UsageMeasurementKind::Measured }), output_tokens_per_second: None },
+                performance: UsagePerformance {
+                    first_token_ms: self.text_timing.map(|(first, _)| measured(first.as_secs_f64() * 1000.0)),
+                    latency_ms: self.measured_latency.then(|| measured(self.clock.elapsed().as_secs_f64() * 1000.0)),
+                    output_tokens_per_second: self.text_timing.zip(text_tokens)
+                        .and_then(|((first, last), count)| {
+                            let seconds = (last - first).as_secs_f64();
+                            (seconds > 0.0 && count > 0).then(|| measured(count as f64 / seconds))
+                        }),
+                },
                 suspected_duplicate_of: None,
             },
             status_code: None,
@@ -104,8 +121,17 @@ impl NativeRequest {
 
 impl Drop for NativeRequest {
     fn drop(&mut self) {
-        if !self.finished { self.save(UsageRequestStatus::Cancelled, None); }
+        if !self.finished { self.save(UsageRequestStatus::Cancelled, None, None); }
     }
+}
+
+fn measured(value: f64) -> UsageMeasurement {
+    UsageMeasurement { value, kind: UsageMeasurementKind::Measured }
+}
+
+pub fn chat_tokens(usage: &serde_json::Value) -> Option<UsageTokens> {
+    use app_usage_core::tokens::{UsageProtocol, parse_usage};
+    parse_usage(UsageProtocol::OpenAi, usage)
 }
 
 pub fn ui_tokens(usage: &session_ui_types::TokenUsage) -> UsageTokens {

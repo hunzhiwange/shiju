@@ -54,6 +54,15 @@ pub fn parse_response(protocol: UsageProtocol, body: &Value) -> Option<ParsedUsa
     };
     let gemini = protocol == UsageProtocol::Gemini;
     let usage = body.get(if gemini { "usageMetadata" } else { "usage" })?;
+    Some(ParsedUsage {
+        tokens: parse_usage(protocol, usage)?,
+        response_model: label(body, if gemini { "modelVersion" } else { "model" }),
+        response_id: label(body, if gemini { "responseId" } else { "id" }),
+    })
+}
+
+/// Decode an already-extracted usage object with the same rules as a full response.
+pub fn parse_usage(protocol: UsageProtocol, usage: &Value) -> Option<UsageTokens> {
     if !usage.is_object() {
         return None;
     }
@@ -102,6 +111,14 @@ pub fn parse_response(protocol: UsageProtocol, body: &Value) -> Option<ParsedUsa
                     "/cache_creation_input_tokens",
                     "/input_tokens_details/cache_write_tokens",
                     "/prompt_tokens_details/cache_write_tokens",
+                    "/prompt_tokens_details/cache_creation_input_tokens",
+                ],
+            );
+            tokens.cache_creation_1h = counter(
+                usage,
+                &[
+                    "/input_tokens_details/cache_write_tokens_details/ttl_1h_tokens",
+                    "/prompt_tokens_details/cache_creation/ephemeral_1h_input_tokens",
                 ],
             );
         }
@@ -131,11 +148,7 @@ pub fn parse_response(protocol: UsageProtocol, body: &Value) -> Option<ParsedUsa
     {
         return None;
     }
-    Some(ParsedUsage {
-        tokens,
-        response_model: label(body, if gemini { "modelVersion" } else { "model" }),
-        response_id: label(body, if gemini { "responseId" } else { "id" }),
-    })
+    Some(tokens)
 }
 
 /// Parse decoded SSE JSON events (or Gemini chunks), retaining correlation fields.

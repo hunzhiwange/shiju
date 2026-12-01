@@ -42,6 +42,8 @@ use crate::{Error, StreamEvent};
 use model_types::ToolCall;
 #[cfg(not(target_arch = "wasm32"))]
 use tool_types as tools;
+#[cfg(not(target_arch = "wasm32"))]
+use vw_api_usage::{UsageInputSemantics, UsageReasoningSemantics, UsageTokens};
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::error::{aisdk_assistant_error_log_fields, assistant_error_from_aisdk};
@@ -80,6 +82,50 @@ pub fn normalize_tool_call_id(id: &str, request_namespace: &str) -> String {
     }
 
     format!("openai-tool-call-{request_namespace}-{index}")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn alibaba_chat_usage(request_url: &str) -> bool {
+    reqwest::Url::parse(request_url).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.path() == "/compatible-mode/v1/chat/completions"
+            && matches!(
+                url.host_str(),
+                Some(
+                    "dashscope.aliyuncs.com"
+                    | "dashscope-intl.aliyuncs.com"
+                    | "token-plan.cn-beijing.maas.aliyuncs.com"
+                    | "token-plan.ap-southeast-1.maas.aliyuncs.com"
+                )
+            )
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn ledger_tokens(usage: &aisdk::core::language_model::Usage, request_url: &str) -> UsageTokens {
+    let anthropic = request_url.ends_with("/messages");
+    let openai = request_url.ends_with("/responses") || request_url.ends_with("/chat/completions");
+    UsageTokens {
+        input: usage.input_tokens.map(|count| count as u64),
+        output: usage.output_tokens.map(|count| count as u64),
+        reasoning: usage.reasoning_tokens.map(|count| count as u64),
+        // Anthropic's SDK counter combines cache hits and writes.
+        cache_read: usage.cached_tokens.filter(|_| !anthropic).map(|count| count as u64),
+        cache_creation: None,
+        cache_creation_1h: None,
+        input_semantics: if anthropic {
+            UsageInputSemantics::Fresh
+        } else if openai {
+            UsageInputSemantics::Total
+        } else {
+            UsageInputSemantics::Unknown
+        },
+        reasoning_semantics: if openai {
+            UsageReasoningSemantics::IncludedInOutput
+        } else {
+            UsageReasoningSemantics::Unknown
+        },
+    }
 }
 
 /// 执行带模型的 aisdk 流式请求
@@ -186,6 +232,7 @@ pub async fn do_stream_request_aisdk_with_model<
     // Each tool round and caller retry owns a distinct ledger identity.
     let model_name = model.name();
     let mut native_usage = host.begin_usage(&provider_id, &model_name);
+    let alibaba_chat = alibaba_chat_usage(&request_url);
     let result = async {
     let guarded =
         host.authorize_model_request(&model_name).await.map_err(|_| {
@@ -279,11 +326,15 @@ pub async fn do_stream_request_aisdk_with_model<
     if let Some(messages) = wire_messages {
         request_body.insert("messages".into(), messages);
     }
-    if provider_id.eq_ignore_ascii_case("token-plan") {
+    if request_url.ends_with("/chat/completions")
+        && let Some(include_usage) = merged_options.pointer("/stream_options/include_usage")
+            .and_then(Value::as_bool)
+            .or_else(|| (alibaba_chat || provider_id.eq_ignore_ascii_case("token-plan")).then_some(true))
+    {
         request_body.insert(
             "stream_options".to_string(),
             serde_json::json!({
-                "include_usage": true
+                "include_usage": include_usage
             }),
         );
     }
@@ -341,7 +392,23 @@ pub async fn do_stream_request_aisdk_with_model<
     let req = builder.build();
 
     // 克隆请求选项（不包含模型实例）
-    let options = std::ops::Deref::deref(&req).clone();
+    let mut options = std::ops::Deref::deref(&req).clone();
+    let raw_chat_tokens = if native_usage.is_some() && request_url.ends_with("/chat/completions") {
+        let latest = std::sync::Arc::new(parking_lot::Mutex::new(None));
+        let observation = latest.clone();
+        options.observe_chat_usage(move |usage| {
+            if let Some(mut tokens) = agent_usage::native::chat_tokens(usage) {
+                if alibaba_chat && tokens.input.is_some() {
+                    // Alibaba omits cache-write usage when explicit caching is unused.
+                    tokens.cache_creation.get_or_insert(0);
+                }
+                *observation.lock() = Some(tokens);
+            }
+        });
+        Some(latest)
+    } else {
+        None
+    };
 
     // 提取模型实例
     let mut model = req.model;
@@ -437,6 +504,9 @@ pub async fn do_stream_request_aisdk_with_model<
                     LanguageModelStreamChunkType::TextDelta(text) => {
                         if !text.is_empty() {
                             saw_text = true;
+                            if let Some(request) = native_usage.as_mut() {
+                                request.observe_text();
+                            }
                             on_event(StreamEvent::Delta(text));
                         }
                     }
@@ -572,6 +642,9 @@ pub async fn do_stream_request_aisdk_with_model<
                         AiContent::Text(text) => {
                             if !saw_text && !text.is_empty() {
                                 saw_text = true;
+                                if let Some(request) = native_usage.as_mut() {
+                                    request.observe_text();
+                                }
                                 on_event(StreamEvent::Delta(text));
                             }
                         }
@@ -607,7 +680,16 @@ pub async fn do_stream_request_aisdk_with_model<
         if has_tool_calls { Some("tool_calls".to_string()) } else { Some("stop".to_string()) };
 
     if let Some(request) = native_usage.as_mut() {
-        request.complete(last_usage.as_ref().map(|_| agent_usage::native::ui_tokens(&usage)));
+        let tokens = raw_chat_tokens.and_then(|latest| latest.lock().take())
+            .or_else(|| last_usage.as_ref().map(|usage| ledger_tokens(usage, &request_url)));
+        let text_tokens = tokens.as_ref().and_then(|tokens| {
+            if has_tool_calls || tokens.reasoning_semantics != UsageReasoningSemantics::IncludedInOutput {
+                return None;
+            }
+            let reasoning = tokens.reasoning.or_else(|| (alibaba_chat && !saw_reasoning).then_some(0))?;
+            tokens.output?.checked_sub(reasoning)
+        });
+        request.complete_stream(tokens, text_tokens);
     }
     // 发送完成事件
     on_event(StreamEvent::Done { finish_reason, usage });

@@ -594,9 +594,9 @@ rusqlite = { version = "0.41.1", features = ["fallible_uint"] }
 # ShiJu renders its own prompts and has no SDK template consumers.
 [workspace.dependencies.aisdk]
 git = "https://github.com/hunzhiwange/aisdk.git"
-rev = "c3cf3ebc3964b91ba4a85251fda8317fb3a41003"
+tag = "v0.7.4"
 package = "vibewindow-aisdk"
-version = ">=0.7.3"
+version = ">=0.7.4"
 default-features = false
 features = [
     "additional-providers",

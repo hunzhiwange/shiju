@@ -105,7 +105,7 @@ pub(super) fn connect(
             let authorization = authorize(&registry)?;
             let root = authorization.host.credential_root.clone().ok_or_else(unavailable)?;
             let accounts = AuthAccountStore::new(registry.database.clone(), &root)
-                .map_err(managed_account_error)?;
+                .map_err(|_| unavailable())?;
             Ok((registry, authorization, root, accounts))
         })
         .await?;

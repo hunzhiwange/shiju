@@ -16,6 +16,9 @@ pub(crate) async fn credential(
     directory: String,
 ) -> Result<model_transport::credential::BoundCredential, StatusCode> {
     use model_transport::credential::BoundCredential;
+    if binding.relay.provider == super::RETIRED_UMANS_CODING_PLAN {
+        return Err(StatusCode::NOT_IMPLEMENTED);
+    }
     let provider = binding.relay.provider.clone();
     if !super::scnet_token::available(&provider, &binding.relay.tenant) {
         return Err(StatusCode::FORBIDDEN);

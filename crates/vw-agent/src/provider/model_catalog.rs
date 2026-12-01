@@ -7,7 +7,7 @@ mod connections {
     use super::*;
     use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
-    use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
+    use crate::provider::connections::{GLM_CODING_PLAN_PROVIDERS, RETIRED_UMANS_CODING_PLAN};
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
     use crate::provider::connections::scnet_token;
     use crate::provider::connections::tencent_token;
@@ -36,10 +36,10 @@ mod connections {
         let directory = agent_project::instance::directory();
         let mut selections = read_selections(&tenant, &directory).await?;
         loop {
-            // The vendors restrict subscriptions to approved tools. Suppress
-            // ambient credentials as well as saved selections for these entries.
+            // Suppress ambient credentials and saved selections for restricted or retired plans.
             let mut catalogs: ConnectionCatalogs = GLM_CODING_PLAN_PROVIDERS
                 .into_iter()
+                .chain([RETIRED_UMANS_CODING_PLAN])
                 .map(|id| (id.into(), ConnectionCatalog::Unavailable))
                 .collect();
             let eligible = selections.iter().filter(|(id, _)| !catalogs.contains_key(*id));

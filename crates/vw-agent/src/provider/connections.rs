@@ -47,6 +47,8 @@ mod chatgpt_tests;
 #[cfg(test)]
 mod glm_coding_tests;
 #[cfg(test)]
+mod umans_coding_tests;
+#[cfg(test)]
 mod google_ai_plan_tests;
 #[cfg(test)]
 mod supergrok_device_tests;
@@ -91,9 +93,16 @@ use agent_database::GlobalDatabase;
 pub(super) const MANAGED_ACCOUNT_METHOD_ID: &str = "managed-account";
 
 pub(super) const GLM_CODING_PLAN_PROVIDERS: [&str; 2] = ["zai-coding-plan", "zhipuai-coding-plan"];
+pub(super) const RETIRED_UMANS_CODING_PLAN: &str = "umans-ai-coding-plan";
 
-fn glm_coding_plan_unavailable() -> ApiError {
-    ApiError::not_implemented("GLM Coding Plan requires vendor approval for ShiJu")
+fn unavailable_coding_plan(provider: &str) -> Option<&'static str> {
+    Some(match provider {
+        RETIRED_UMANS_CODING_PLAN => "Umans AI Coding Plan subscriptions ended on August 1, 2026",
+        provider if GLM_CODING_PLAN_PROVIDERS.contains(&provider) => {
+            "GLM Coding Plan requires vendor approval for ShiJu"
+        }
+        _ => return None,
+    })
 }
 
 const CODEX_DEVICE_METHOD_ID: &str = "codex-device-code";
@@ -363,8 +372,8 @@ pub(crate) async fn dispatch(
     match action {
         ConnectionAction::Connect { request, select } => {
             validate_provider(&request.provider_id)?;
-            if GLM_CODING_PLAN_PROVIDERS.contains(&request.provider_id.as_str()) {
-                return Err(glm_coding_plan_unavailable());
+            if let Some(reason) = unavailable_coding_plan(&request.provider_id) {
+                return Err(ApiError::not_implemented(reason));
             }
             if request.provider_id == "xai" && request.method_id == "supergrok-device" {
                 return Err(ApiError::not_implemented(
@@ -502,7 +511,7 @@ impl Registry {
                     description
                 })
             })
-            .filter(|method| !GLM_CODING_PLAN_PROVIDERS.contains(&method.provider_id.as_str()))
+            .filter(|method| unavailable_coding_plan(&method.provider_id).is_none())
             .collect()
     }
 
@@ -512,7 +521,7 @@ impl Registry {
     ) -> Result<Vec<ProviderConnectionSummary>, ApiError> {
         let mut visible = Vec::new();
         for (mut connection, credential) in self.store.list_with_credentials(owner)? {
-            if GLM_CODING_PLAN_PROVIDERS.contains(&connection.provider_id.as_str()) {
+            if unavailable_coding_plan(&connection.provider_id).is_some() {
                 connection.inference_available = Some(false);
                 visible.push(connection);
                 continue;
@@ -557,8 +566,8 @@ impl Registry {
         credential: &ConnectionCredential,
         require_ready: bool,
     ) -> Result<(), ApiError> {
-        if require_ready && GLM_CODING_PLAN_PROVIDERS.contains(&summary.provider_id.as_str()) {
-            return Err(glm_coding_plan_unavailable());
+        if require_ready && let Some(reason) = unavailable_coding_plan(&summary.provider_id) {
+            return Err(ApiError::not_implemented(reason));
         }
         if summary.method_id == chatgpt::METHOD_ID {
             return chatgpt::authorize(self, summary, credential, require_ready);

@@ -47,8 +47,15 @@ pub struct CodexDeviceAuth {
 pub struct CodexDeviceStart {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
+    deadline: Instant,
     target_account_id: Option<String>,
     grant: Arc<Mutex<Option<DeviceGrant>>>,
+}
+
+impl CodexDeviceStart {
+    pub fn deadline(&self) -> Instant {
+        self.deadline
+    }
 }
 
 #[derive(Clone)]
@@ -80,11 +87,18 @@ pub(super) struct TokenResponse {
 
 #[derive(Deserialize)]
 struct OAuthError {
-    error: String,
+    error: Value,
+}
+
+impl OAuthError {
+    fn code(&self) -> Option<&str> {
+        self.error.as_str().or_else(|| self.error.get("code")?.as_str())
+    }
 }
 
 enum Exchange {
     Pending,
+    SlowDown,
     Expired,
     Authorized(TokenResponse),
 }
@@ -199,7 +213,7 @@ impl CodexDeviceAuth {
             user_code: Some(challenge.user_code),
             can_paste: None,
         };
-        Ok(CodexDeviceStart { response, flow_id, target_account_id, grant })
+        Ok(CodexDeviceStart { response, flow_id, deadline, target_account_id, grant })
     }
 
     /// Commit only within the original flow's scope, after upstream authorization.
@@ -258,6 +272,7 @@ impl CodexDeviceAuth {
                     };
                     match self.exchange(&grant, &mut route).await {
                         Ok(Exchange::Pending) => AuthDevicePoll::Pending,
+                        Ok(Exchange::SlowDown) => AuthDevicePoll::SlowDown,
                         Ok(Exchange::Expired) => AuthDevicePoll::Expired,
                         Ok(Exchange::Authorized(tokens)) => AuthDevicePoll::Complete(
                             complete_account(scope, started.target_account_id.as_deref(), tokens),
@@ -303,13 +318,18 @@ impl CodexDeviceAuth {
             StatusCode::UNAUTHORIZED => return Err(AuthErrorCode::AuthorizationDenied),
             status if status.is_success() => read_json(response).await?,
             status => {
-                if access_denied(response).await {
-                    return Err(AuthErrorCode::AuthorizationDenied);
-                }
-                if matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
-                    return Ok(Exchange::Pending);
-                }
-                return Err(AuthErrorCode::UpstreamFailure);
+                let error = read_json::<OAuthError>(response).await.ok();
+                return match error.as_ref().and_then(OAuthError::code) {
+                    Some("access_denied") => Err(AuthErrorCode::AuthorizationDenied),
+                    Some("expired_token") => Ok(Exchange::Expired),
+                    Some("slow_down") => Ok(Exchange::SlowDown),
+                    _ if status == StatusCode::TOO_MANY_REQUESTS => Ok(Exchange::SlowDown),
+                    Some("authorization_pending") => Ok(Exchange::Pending),
+                    _ if matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) => {
+                        Ok(Exchange::Pending)
+                    }
+                    _ => Err(AuthErrorCode::UpstreamFailure),
+                };
             }
         };
         if !valid_token(&code.authorization_code) || !valid_token(&code.code_verifier) {
@@ -384,7 +404,7 @@ pub(super) async fn exchange_code(
 pub(super) use app_auth_core::response::send;
 
 async fn access_denied(response: Response) -> bool {
-    read_json::<OAuthError>(response).await.is_ok_and(|error| error.error == "access_denied")
+    read_json::<OAuthError>(response).await.is_ok_and(|error| error.code() == Some("access_denied"))
 }
 
 pub(super) use app_auth_codex::identity::{token_subject, workspace_id};

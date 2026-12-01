@@ -1,5 +1,8 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
+#[cfg(unix)]
+mod codex_device;
+
 pub(crate) mod relay;
 pub(super) mod manual_key;
 pub(super) mod environment_key;
@@ -28,6 +31,12 @@ use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use agent_database::GlobalDatabase;
 
 pub(super) const MANAGED_ACCOUNT_METHOD_ID: &str = "managed-account";
+
+const CODEX_DEVICE_METHOD_ID: &str = "codex-device-code";
+
+pub(super) fn is_codex_device_method(method_id: &str) -> bool {
+    cfg!(unix) && method_id == CODEX_DEVICE_METHOD_ID
+}
 
 const MANAGED_SERVICES: &[(&str, AuthService)] = &[
     #[cfg(target_os = "macos")]
@@ -64,6 +73,18 @@ struct Method {
 }
 
 const METHODS: &[Method] = &[
+    #[cfg(unix)]
+    Method {
+        id: CODEX_DEVICE_METHOD_ID,
+        label: "Codex device code (legacy)",
+        kind: ProviderConnectionKind::DeviceCode,
+        trusted_login_hosts: &["auth.openai.com"],
+        fields: &[],
+        capabilities: &[],
+        available: codex_device::available,
+        connect: codex_device::connect,
+        flow: Some(codex_device::flow),
+    },
     Method {
         id: API_KEY_METHOD_ID,
         label: "API key",
@@ -387,13 +408,15 @@ impl Registry {
         {
             return Err(managed_access_error(StatusCode::FORBIDDEN));
         }
+        authorization.principal = self.managed_principal(authorization.principal);
+        Ok(authorization)
+    }
+
+    fn managed_principal(&self, principal: String) -> String {
         let user = self.context.tenant.user_id().as_ref();
         // Agent Apps' original desktop credential owner had no scoped user ID.
         // Only the default gateway user can adopt those existing records.
-        if user != DEFAULT_USER_ID {
-            authorization.principal = format!("gateway-user:{user}");
-        }
-        Ok(authorization)
+        if user == DEFAULT_USER_ID { principal } else { format!("gateway-user:{user}") }
     }
 
     fn check_managed_account(
@@ -481,3 +504,6 @@ fn unavailable() -> ApiError {
 #[cfg(test)]
 #[path = "connections/manual_key_tests.rs"]
 mod manual_key_tests;
+
+#[cfg(all(test, unix))]
+mod codex_device_tests;

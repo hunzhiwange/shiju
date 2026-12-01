@@ -512,6 +512,7 @@ gateway-session = { path = "../libs/gateway-session", features = ["test-support"
 gateway-agent-scheduler = { path = "../libs/gateway-agent-scheduler", features = ["test-support"] }
 session-store = { path = "../libs/session-store", features = ["test-support"] }
 channel-runtime = { path = "../libs/channel-runtime", features = ["test-support"] }
+model-transport = { path = "../libs/model-transport", features = ["test-support"] }
 model-relay-http = { path = "../libs/model-relay-http", features = ["acceptance-diagnostics", "test-support"] }
 tool-git = { path = "../libs/tool-git", features = ["test-support"] }
 tool-assembly = { path = "../libs/tool-assembly", features = ["test-support"] }

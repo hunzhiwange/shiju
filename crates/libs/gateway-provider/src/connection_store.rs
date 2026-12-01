@@ -234,12 +234,24 @@ impl ConnectionStore {
         principal: String,
         account_id: String,
     ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.save_managed_connection(owner, provider_id, method_id, principal, account_id, false)
+    }
+
+    pub fn save_managed_connection(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        principal: String,
+        account_id: String,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
         self.save(
             owner,
             provider_id,
             method_id,
             ConnectionCredential::Managed { principal, account_id },
-            false,
+            select,
         )
     }
 

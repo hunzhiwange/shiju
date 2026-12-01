@@ -7,6 +7,9 @@ license = "MIT"
 [lib]
 doctest = false
 
+[features]
+test-support = []
+
 [dependencies]
 model-http-client = { path = "../model-http-client" }
 agent-provider = { path = "../agent-provider" }

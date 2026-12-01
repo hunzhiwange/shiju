@@ -8,6 +8,7 @@ pub fn method_label(locale: DesktopLocale, label: &str) -> &str {
     match label {
         "API key" => text(locale, "API 密钥"),
         "Existing managed account" => text(locale, "已有托管账号"),
+        "Codex device code (legacy)" => text(locale, "Codex 设备码登录（旧版）"),
         _ => label,
     }
 }

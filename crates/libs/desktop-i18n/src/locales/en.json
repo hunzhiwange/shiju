@@ -666,6 +666,7 @@
   "输入 API 密钥": "Enter API key",
   "管理 %s 的连接": "Manage connections for %s",
   "已有托管账号": "Existing managed account",
+  "Codex 设备码登录（旧版）": "Codex device code (legacy)",
   "选用": "Use",
   "正在加载连接方式…": "Loading connection methods…",
   "网关未提供可用连接方式": "The gateway offers no connection methods",

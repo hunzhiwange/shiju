@@ -8,6 +8,24 @@ use model_relay_state::{ConnectionRelayIdentity, References, RelayIdentity};
 use provider_protocol_routes::RouteCapability as C;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static CODEX_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_codex<T>(
+    address: std::net::SocketAddr,
+    request: impl std::future::Future<Output = Result<T, StatusCode>>,
+) -> Result<T, StatusCode> {
+    if !address.ip().is_loopback() || address.port() == 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let origin = reqwest::Url::parse(&format!("http://{address}"))
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    CODEX_FIXTURE_ORIGIN.scope(origin, request).await
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -302,6 +320,15 @@ impl ProviderTransport {
             // Bound routes already carry their verified auth and outbound headers.
             CredentialSource::Bound(_) => &no_model_headers,
         };
+        // The fixture only replaces execution after the official target and
+        // bound credentials pass the same validation as a production request.
+        #[cfg(feature = "test-support")]
+        if codex_quota.is_some()
+            && let Ok(mut origin) = CODEX_FIXTURE_ORIGIN.try_with(Clone::clone)
+        {
+            origin.set_path(url.path());
+            url = origin;
+        }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, codex_quota,
         ).await?;

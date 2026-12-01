@@ -5,9 +5,9 @@ use super::{
     GlobalDatabase, Registry, StatusCode, environment_key, on_storage_thread, unavailable,
     unsupported,
 };
-#[cfg(target_os = "macos")]
 use super::{
-    AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_METHOD_ID, managed_access_error,
+    AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_METHOD_ID, is_codex_device_method,
+    managed_access_error,
 };
 
 /// Open only the exact selection projected into the model catalog. A switch,
@@ -59,10 +59,11 @@ pub(crate) async fn credential(
             {
                 RelayCredential::Key(registry.store.open_api_key(&encrypted)?)
             }
-            #[cfg(target_os = "macos")]
             ConnectionCredential::Managed { principal, account_id }
-                if selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID
-                    && selected.summary.provider_id == "openai" =>
+                if selected.summary.provider_id == "openai"
+                    && (is_codex_device_method(&selected.summary.method_id)
+                        || (cfg!(target_os = "macos")
+                            && selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID)) =>
             {
                 let authorization = registry.authorize_managed(AuthService::CodexOauth)?;
                 if authorization.principal != principal {
@@ -89,7 +90,6 @@ pub(crate) async fn credential(
 
     match credential {
         RelayCredential::Key(key) => BoundCredential::api_key(key),
-        #[cfg(target_os = "macos")]
         RelayCredential::Codex { accounts, tenant, host, principal, account_id } => {
             use app_routing_services::adapter_selection::{
                 AccountAdapter, ProviderType, managed_target,
@@ -122,7 +122,6 @@ pub(crate) async fn credential(
 
 enum RelayCredential {
     Key(String),
-    #[cfg(target_os = "macos")]
     Codex {
         accounts: AuthAccountStore,
         tenant: vw_api_transport::TenantScope,
@@ -132,7 +131,6 @@ enum RelayCredential {
     },
 }
 
-#[cfg(target_os = "macos")]
 fn relay_account_status(error: AuthErrorCode) -> StatusCode {
     match error {
         AuthErrorCode::Unauthenticated | AuthErrorCode::ReauthRequired => StatusCode::UNAUTHORIZED,

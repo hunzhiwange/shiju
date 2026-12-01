@@ -143,6 +143,36 @@ async fn auth6_codex_device_commits_expected_scoped_result() {
         assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
     }
 
+    let throttled = due + Duration::from_secs(16);
+    let (route, received) =
+        oauth_server("429 Too Many Requests", "", json!({"error":"slow_down"})).await;
+    let outcome = auth
+        .poll_with(
+            &flows,
+            scope,
+            &started,
+            || throttled,
+            |outbound| route_to(outbound, "/api/accounts/deviceauth/token", route.clone()),
+            |_, _, _, _, _| panic!("throttled authorization attempted to persist"),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(outcome, AuthFlow::Pending { retry_after_seconds: 13, .. }));
+    received.await.unwrap();
+
+    let before_retry = auth
+        .poll_with(
+            &flows,
+            scope,
+            &started,
+            || throttled + Duration::from_secs(12),
+            |_| panic!("polled before the backed-off deadline"),
+            |_, _, _, _, _| panic!("pending authorization attempted to persist"),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(before_retry, AuthFlow::Pending { retry_after_seconds: 13, .. }));
+
     let id_token = jwt(json!({"sub":"fixture-user"}));
     let access =
         jwt(json!({"https://api.openai.com/auth":{"chatgpt_account_id":"fixture-workspace"}}));
@@ -160,7 +190,7 @@ async fn auth6_codex_device_commits_expected_scoped_result() {
             &flows,
             scope,
             &started,
-            || due + Duration::from_secs(16),
+            || throttled + Duration::from_secs(13),
             |outbound| {
                 let (path, route) = routes.pop_front().unwrap();
                 route_to(outbound, path, route);

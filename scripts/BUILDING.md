@@ -11,6 +11,8 @@ See [team setup and validation](../docs/dev/Relax开发验证.md#团队一键入
 
 The desktop command exits with the Relax process's failure status. The gateway
 command restarts after three seconds on failure and keeps its build directory.
+If the gateway port is occupied, the command exits. Use `cargo dev-gateway --port 0`
+to run another gateway on an available port.
 Press Ctrl+C in the launching terminal to stop either session.
 
 To use a local Relax build, create the ignored `.cache/relax-dev/local.json`:
@@ -32,6 +34,8 @@ is required, the launcher checks the new sources with the selected runner. On
 success, it stops the old process group and starts the app with the same
 arguments. On failure, it keeps the app running and retries after the next
 workspace source save. This works with the pinned runner and local builds.
+When Relax reports that its runner needs rebuilding, the launcher keeps the
+app running. Rebuild Relax and start a new development session to apply it.
 Set `RELAX_AUTO_RESTART=0` on either command to keep manual relaunches.
 Relaunching can reset in-memory desktop state.
 

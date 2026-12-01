@@ -61,6 +61,16 @@ use cli_command_schema as cli;
 
 use cli::{Cli, Commands, ConfigCommands, DoctorCommands};
 
+fn is_relax_gateway() -> bool {
+    std::env::var_os("SHIJU_RELAX_GATEWAY").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+pub fn is_relax_gateway_port_conflict(error: &anyhow::Error) -> bool {
+    is_relax_gateway()
+        && error.downcast_ref::<gateway::GatewayBindError>()
+            .is_some_and(gateway::GatewayBindError::is_address_in_use)
+}
+
 /// CLI 主入口函数
 ///
 /// 这是 `vibe-agent` 命令行工具的异步主函数，负责：
@@ -231,7 +241,11 @@ pub async fn run() -> Result<()> {
             let port = port.unwrap_or(config.gateway.port);
             // 确定监听主机（使用参数或配置中的值）
             let host = host.unwrap_or_else(|| config.gateway.host.clone());
-            cli_gateway_process::prepare_gateway_port(&host, port).await?;
+            // Development gateways are supervised independently. Let binding arbitrate
+            // the port so concurrent launches cannot try to replace each other.
+            if !is_relax_gateway() {
+                cli_gateway_process::prepare_gateway_port(&host, port).await?;
+            }
             // 显示启动信息
             if port == 0 {
                 info!(" Starting ShiJu Gateway on {host} (random port)");

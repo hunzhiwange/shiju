@@ -166,14 +166,27 @@ class RelaxDevTests(unittest.TestCase):
     def test_restart_log_ignores_applied_patches_and_waits_for_complete_records(self):
         log = io.BytesIO(b'{"event":"edit","rung":"patch"}\n'
                          b'{"event":"restart_off')
-        self.assertFalse(dev.restart_requested(log))
+        self.assertEqual(dev.restart_requests(log), (False, False))
         start = log.tell()
         log.seek(0, 2)
         log.write(b'ered"}\n')
         log.seek(start)
-        self.assertTrue(dev.restart_requested(log))
-        self.assertFalse(dev.restart_requested(log))
-        self.assertTrue(dev.restart_requested(io.BytesIO(b'{"restart_required":true}\n')))
+        self.assertEqual(dev.restart_requests(log), (True, False))
+        self.assertEqual(dev.restart_requests(log), (False, False))
+        self.assertEqual(dev.restart_requests(io.BytesIO(b'{"restart_required":true}\n')),
+                         (True, False))
+
+    def test_restart_log_distinguishes_runner_rebuilds_from_application_edits(self):
+        for event in (
+                {'event': 'restart_offered', 'why': "1 file changed: Relax's own sources changed"},
+                {'event': 'restart_offered', 'why': "1 file changed: makepad run's own sources changed"},
+                {'restart_required': True, 'message': '1 file changed; needs a JIT rebuild: restart through cargo'},
+        ):
+            with self.subTest(event=event):
+                record = json.dumps(event).encode() + b'\n'
+                self.assertEqual(dev.restart_requests(io.BytesIO(record)), (False, True))
+                app_edit = b'{"event":"restart_offered","why":"a type layout changed"}\n'
+                self.assertEqual(dev.restart_requests(io.BytesIO(record + app_edit)), (True, True))
 
     def test_source_restart_waits_for_a_successful_check_of_the_latest_save(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -232,6 +245,18 @@ class RelaxDevTests(unittest.TestCase):
                 self.assertEqual(dev.run_live(['/tool/relax', 'run'], Path('/run'), {}), 128 - status)
             launch.assert_called_once()
             sleep.assert_not_called()
+
+    def test_gateway_port_conflict_exits_without_retrying(self):
+        launch = Mock(return_value=dev.GATEWAY_PORT_CONFLICT)
+        with patch.object(dev, 'run_with_source_restart', launch), \
+                patch.dict('sys.modules', cargo_slot=SimpleNamespace(run_foreground=Mock())), \
+                patch.object(dev.time, 'sleep') as sleep, patch('builtins.print') as output:
+            self.assertEqual(dev.run_live(['/tool/relax', 'run'], Path('/run'),
+                                          {'RELAX_AUTO_RESTART': '1', 'SHIJU_RELAX_GATEWAY': '1'}),
+                             dev.GATEWAY_PORT_CONFLICT)
+        launch.assert_called_once()
+        sleep.assert_not_called()
+        self.assertIn('cargo dev-gateway --port 0', output.call_args.args[0])
 
     def test_desktop_exits_after_a_failed_run(self):
         args, cwd, env = ['/tool/relax', 'run'], Path('/run'), {}

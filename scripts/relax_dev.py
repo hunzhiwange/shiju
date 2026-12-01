@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / '.cache' / 'relax-dev'
 RELAX_REPOSITORY = 'https://github.com/makepad/relax'
 RELAX_COMMIT = '0e2a536309c5ee7c7a47d8806d603a9c12b9a586'
+# EX_UNAVAILABLE from the shiju CLI when the development gateway cannot bind its port.
+GATEWAY_PORT_CONFLICT = 69
 
 
 def run(args, cwd=ROOT, env=None, capture=False):
@@ -259,21 +261,30 @@ def restart_inputs():
     return stamps
 
 
-def restart_requested(log):
-    requested = False
+def restart_requests(log):
+    source_restart = False
+    runner_rebuild = False
     while True:
         start = log.tell()
         line = log.readline()
         if not line.endswith(b'\n'):
             log.seek(start)
-            return requested
+            return source_restart, runner_rebuild
         try:
             event = json.loads(line)
         except ValueError:
             continue
         if isinstance(event, dict) and (
                 event.get('event') == 'restart_offered' or event.get('restart_required') is True):
-            requested = True
+            # The current and pinned runners report this reason in text, while
+            # application changes use the same restart event types.
+            reason = event.get('why', event.get('message'))
+            if isinstance(reason, str) and (
+                    reason.endswith(("Relax's own sources changed", "makepad run's own sources changed"))
+                    or 'needs a JIT rebuild' in reason):
+                runner_rebuild = True
+            else:
+                source_restart = True
 
 
 @contextmanager
@@ -313,8 +324,14 @@ def run_with_source_restart(args, cwd, env, log_key):
     with log_path.open('a+b') as log, live_process(args, cwd, env) as child:
         pending = False
         attempted = None
+        runner_rebuild_reported = False
         while child.poll() is None:
-            pending |= restart_requested(log)
+            source_restart, runner_rebuild = restart_requests(log)
+            if runner_rebuild and not runner_rebuild_reported:
+                print('Relax：运行器需要重编，保留当前应用。重编 Relax 后重新运行开发命令。',
+                      file=sys.stderr, flush=True)
+                runner_rebuild_reported = True
+            pending |= source_restart
             if pending:
                 before = restart_inputs()
                 if before != attempted:
@@ -356,6 +373,11 @@ def supervise_live(args, cwd, env, restart_on_error, log_key=None):
 
     restart_delay = 3
     while True:
+        if 'SHIJU_RELAX_WEBVIEW_HELPER' in env:
+            # The helper runs as a native child and cannot receive Relax patches.
+            print('Relax：更新 WebView 辅助程序', flush=True)
+            run(['cargo', 'build', '--locked', '-p', 'vw-webview', '--bin', 'vw-webview'],
+                cwd=ROOT, env=env)
         if log_key is not None:
             status = run_with_source_restart(args, cwd, env, log_key)
             if status is None:
@@ -369,6 +391,10 @@ def supervise_live(args, cwd, env, restart_on_error, log_key=None):
             return 0
         if status in (-signal.SIGINT, -signal.SIGTERM):
             return 128 - status
+        if env.get('SHIJU_RELAX_GATEWAY') == '1' and status == GATEWAY_PORT_CONFLICT:
+            print('Relax：网关端口已占用。可停止现有监听进程，或使用 cargo dev-gateway --port 0。',
+                  file=sys.stderr, flush=True)
+            return status
         if not restart_on_error:
             return 128 - status if status < 0 else status
         reason = f'信号 {-status}' if status < 0 else f'退出码 {status}'
@@ -408,6 +434,9 @@ def main(argv):
         if argv[0] == 'gateway' or len(argv) > 1:
             args += ['--'] + (['gateway'] if argv[0] == 'gateway' else []) + argv[1:]
     env, prefix = relax_environment(tool)
+    env.pop('SHIJU_RELAX_WEBVIEW_HELPER', None)
+    if argv[0] == 'desktop':
+        env['SHIJU_RELAX_WEBVIEW_HELPER'] = str(target / 'debug' / 'vw-webview')
     if argv[0] in ('desktop', 'gateway'):
         auto_restart = env.setdefault(prefix + 'AUTO_RESTART', '1')
         print(f'Relax：源码重启设置 RELAX_AUTO_RESTART={auto_restart}', flush=True)

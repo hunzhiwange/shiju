@@ -424,6 +424,9 @@ pub fn normalize_navigation_url(input: &str) -> Result<String, String> {
 }
 
 pub fn webview_helper_candidates() -> Vec<PathBuf> {
+    if let Some(helper) = std::env::var_os("SHIJU_RELAX_WEBVIEW_HELPER") {
+        return vec![PathBuf::from(helper)];
+    }
     webview_helper_candidates_from(std::env::current_exe().ok().as_deref())
 }
 

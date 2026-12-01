@@ -22,6 +22,20 @@ use vw_api_transport::id::TenantScope;
 
 use agent_gateway::bootstrap::gateway_provider;
 
+#[derive(Debug, thiserror::Error)]
+#[error("Failed to bind gateway on {address}")]
+pub struct GatewayBindError {
+    address: SocketAddr,
+    #[source]
+    source: std::io::Error,
+}
+
+impl GatewayBindError {
+    pub fn is_address_in_use(&self) -> bool {
+        self.source.kind() == std::io::ErrorKind::AddrInUse
+    }
+}
+
 /// Run the HTTP gateway using axum with proper HTTP/1.1 compliance.
 pub async fn run_gateway(host: &str, port: u16, config: Config) -> Result<()> {
     run_gateway_until(host, port, config, gateway_shutdown()).await
@@ -122,7 +136,7 @@ async fn serve_gateway(
     let addr: SocketAddr = format!("{host}:{port}").parse()?;
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .with_context(|| format!("Failed to bind gateway on {host}:{port}"))?;
+        .map_err(|source| GatewayBindError { address: addr, source })?;
     let actual_port = listener.local_addr()?.port();
     let display_addr = format!("{host}:{actual_port}");
     let cors = agent_gateway::bootstrap::gateway_cors();

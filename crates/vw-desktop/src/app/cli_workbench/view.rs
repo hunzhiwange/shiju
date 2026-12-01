@@ -125,7 +125,11 @@ pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {
     ))
 }
 
-fn tab_indicator(ui: View, project: &Project, tab: &Tab) -> Option<Element<'static, Message>> {
+fn tab_indicator(
+    ui: View,
+    project: &Project,
+    tab: &Tab,
+) -> Option<Element<'static, desktop_terminal::message::Message>> {
     match AgentStatus::for_tab(project, tab) {
         Some(AgentStatus::Working) => Some(running_session_indicator(
             &tab.session.id,

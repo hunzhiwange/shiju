@@ -295,11 +295,13 @@ fn project_directory_menu_searches_and_creates_without_allowing_rename() {
     let _ = super::handle(&mut app, ProjectMessage::FileTreeAction(FileTreeAction::FindInFolder));
     assert_eq!(app.project_find.find_results_tabs.last().unwrap().scope_path, root);
 
+    app.file_tree_interaction.toggle_project_root(root);
     let _ = super::handle(&mut app, right_click());
     let _ = super::handle(
         &mut app,
         ProjectMessage::FileTreeAction(FileTreeAction::Create(FileNodeKind::Directory)),
     );
+    assert!(!app.file_tree_interaction.collapsed_project_roots.contains(root));
     let _ = super::handle(&mut app, ProjectMessage::FileTreeCreateChanged("目录".into()));
     let (path, kind) = app.file_tree_interaction.prepare_create(root).ok().flatten().unwrap();
     assert_eq!(path, format!("{root}/目录"));

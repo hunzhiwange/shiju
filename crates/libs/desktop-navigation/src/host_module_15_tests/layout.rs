@@ -1,4 +1,4 @@
-use crate::view_layout::drag::{self, Message};
+use crate::view_layout::drag::{self, FilePane, Message};
 #[derive(Default)]
 struct Fixture {
     layout_drag: drag::State,
@@ -97,6 +97,53 @@ fn file_manager_drag_anchors_then_clamps_inverse_delta() {
 
     let _task = update(&mut app, Message::PointerMoved(100.0, 20.0));
     assert_eq!(app.layout_drag.file_manager_width, 600.0);
+}
+
+#[test]
+fn work_file_manager_drag_tracks_pointer_within_workspace_bounds() {
+    let mut app = test_app();
+    app.layout_drag.file_manager_width = 300.0;
+    update(
+        &mut app,
+        Message::FilePaneDragStarted {
+            pane: FilePane::WorkResources,
+            cursor_x: 500.0,
+            width: 286.0,
+            min_width: 160.0,
+            max_width: 400.0,
+        },
+    );
+
+    for (x, width) in [(530.0, 316.0), (0.0, 160.0), (900.0, 400.0)] {
+        update(&mut app, Message::PointerMoved(x, 10.0));
+        assert_eq!(app.layout_drag.work_file_manager_width, Some(width));
+    }
+
+    assert_eq!(drag::finish(&mut app.layout_drag, &mut app.navigation_workspace), None);
+    update(&mut app, Message::PointerMoved(500.0, 10.0));
+    assert_eq!(app.layout_drag.work_file_manager_width, Some(400.0));
+    assert_eq!(app.layout_drag.file_manager_width, 300.0);
+}
+
+#[test]
+fn git_workbench_file_pane_widens_to_the_left_and_keeps_its_own_width() {
+    let mut app = test_app();
+    app.layout_drag.work_file_manager_width = Some(286.0);
+    update(
+        &mut app,
+        Message::FilePaneDragStarted {
+            pane: FilePane::GitWorkbench,
+            cursor_x: 500.0,
+            width: 270.0,
+            min_width: 180.0,
+            max_width: 420.0,
+        },
+    );
+    for (x, width) in [(450.0, 320.0), (900.0, 180.0), (0.0, 420.0)] {
+        update(&mut app, Message::PointerMoved(x, 10.0));
+        assert_eq!(app.layout_drag.git_workbench_file_manager_width, Some(width));
+    }
+    assert_eq!(app.layout_drag.work_file_manager_width, Some(286.0));
 }
 
 #[test]

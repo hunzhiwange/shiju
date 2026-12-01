@@ -243,6 +243,12 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         ProjectMessage::FileManagerShowChanges(b) => {
             app.file_manager.select_changes(b);
             app.project_find.active_find_results_tab_id = None;
+            if app.navigation_tabs.screen == Screen::Project
+                && app.navigation_mode.workspace_mode == WorkspaceMode::Code
+            {
+                app.navigation_panels.show_diff = true;
+                app.chat_interaction.chat_panel_half_fullscreen = false;
+            }
             if b {
                 // 当切换到"变更"模式时，清除活动预览选择，
                 // 以便右侧面板可以渲染 Git diff 面板而不是停留在已打开的预览标签页

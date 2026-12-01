@@ -293,9 +293,14 @@ async fn tree_rows_align_siblings_and_indent_children() {
     let mut renderer = super::renderer().await;
     let app = alignment_app();
     for theme in [Theme::Light, Theme::Dark] {
-        for element in [build_file_tree_list(app.inputs()), build_changes_list(app.inputs())] {
+        for changes in [false, true] {
+            let build = if changes { build_changes_list } else { build_file_tree_list };
+            let element = build(app.inputs());
             let scene = RowScene::new(element, &mut renderer, &theme);
             let root = scene.label("root.md");
+            if !changes {
+                assert_eq!(root.x - scene.label("tree-fixture").x, 20.0);
+            }
             for name in ["sp6", "sp7", "closed"] {
                 assert_eq!(scene.label(name).x, root.x, "same-depth name: {name}");
                 assert_eq!(
@@ -317,22 +322,31 @@ async fn tree_rows_align_siblings_and_indent_children() {
 }
 
 #[tokio::test]
-async fn tree_rows_use_distinct_folder_states_without_chevrons() {
+async fn tree_rows_use_distinct_folder_states_and_a_project_chevron() {
+    use desktop_assets::assets::{Icon, get_icon};
     let mut renderer = super::renderer().await;
-    let app = alignment_app();
-    for element in [build_file_tree_list(app.inputs()), build_changes_list(app.inputs())] {
+    let mut app = alignment_app();
+    for changes in [false, true] {
+        let build = if changes { build_changes_list } else { build_file_tree_list };
+        let element = build(app.inputs());
         let scene = RowScene::new(element, &mut renderer, &Theme::Dark);
-        assert_eq!(scene.icons.len(), 7, "exactly one icon per visible row");
+        assert_eq!(scene.icons.len(), if changes { 7 } else { 9 });
         assert_ne!(
             scene.icon("closed").0,
             scene.icon("sp6").0,
             "closed and open folders must differ"
         );
-        assert_eq!(
-            scene.icon("sp6").0,
-            desktop_assets::assets::get_icon(desktop_assets::assets::Icon::FolderOpen)
-        );
+        assert_eq!(scene.icon("sp6").0, get_icon(Icon::FolderOpen));
+        if !changes {
+            assert_eq!(scene.icon("tree-fixture").0, get_icon(Icon::Box));
+            assert!(scene.icons.iter().any(|(icon, _)| *icon == get_icon(Icon::ChevronDown)));
+        }
     }
+    app.collapsed_project_roots.insert("/tree-fixture".into());
+    let scene = RowScene::new(build_file_tree_list(app.inputs()), &mut renderer, &Theme::Dark);
+    assert_eq!(scene.labels.len(), 1);
+    assert_eq!(scene.labels[0].0, "tree-fixture");
+    assert!(scene.icons.iter().any(|(icon, _)| *icon == get_icon(Icon::ChevronRight)));
 }
 
 #[tokio::test]
@@ -398,8 +412,10 @@ async fn tree_gutter_tracks_expansion_in_both_lists() {
         let scene = RowScene::new(build(app.inputs()), &mut renderer, &Theme::Dark);
         assert!(!scene.labels.iter().any(|(name, _)| name == "原始视频.mov"));
         let parent = scene.label("sp6");
+        let parent_icon = scene.icon("sp6").1;
         let next = scene.label("sp7");
         assert!(!scene.quads.iter().any(|(quad, _)| quad.bounds.width == 1.0
+            && (quad.bounds.center_x() - parent_icon.center_x()).abs() < 0.01
             && quad.bounds.y >= parent.y
             && quad.bounds.y < next.y));
     }

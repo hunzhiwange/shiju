@@ -1,5 +1,6 @@
 use crate::app::{App, Message, state::WorkResourceMode, message::ViewMessage};
 use crate::app::components::{file_tree, preview_panel};
+use desktop_navigation::view_layout::drag::FilePane;
 use desktop_workspace::views::project::layout::work_resources as resources;
 pub(super) use resources::ResourceBodyKind;
 pub(super) fn body_kind(app: &App) -> ResourceBodyKind { mode(app.navigation_workspace.work_resource_mode) }
@@ -11,13 +12,20 @@ pub(super) fn overview_model(app: &App) -> resources::OverviewModel {
 fn event(event: resources::ResourceEvent) -> Message { Message::View(match event {
     resources::ResourceEvent::ModeSelected(value) => ViewMessage::WorkResourceModeSelected(match value {ResourceBodyKind::Overview=>WorkResourceMode::Overview,ResourceBodyKind::WorkspaceFiles=>WorkResourceMode::WorkspaceFiles,ResourceBodyKind::Browser=>WorkResourceMode::Browser}),
     resources::ResourceEvent::SplitRatioChanged(ratio)=>ViewMessage::WorkSplitRatioChanged(ratio),
+    resources::ResourceEvent::FileManagerDragStarted { width, min_width, max_width } => {
+        ViewMessage::FilePaneDragStarted { pane: FilePane::WorkResources, width, min_width, max_width }
+    }
     resources::ResourceEvent::HalfFullscreenToggled=>ViewMessage::WorkResourceHalfFullscreenToggled,
     resources::ResourceEvent::FullscreenToggled=>ViewMessage::WorkResourceFullscreenToggled,
 }) }
 pub(super) fn view(app: &App, _radius: f32) -> iced::Element<'_,Message> {
     let body = match body_kind(app) {
         ResourceBodyKind::Overview=>resources::overview(overview_model(app), app.general_settings.desktop_locale),
-        ResourceBodyKind::WorkspaceFiles=>resources::workspace_files(file_tree::view_file_manager(app),preview_panel::view(app)),
+        ResourceBodyKind::WorkspaceFiles => resources::workspace_files(
+            app.layout_drag.work_file_manager_width,
+            move || (file_tree::view_file_manager(app), preview_panel::view(app)),
+            event,
+        ),
         ResourceBodyKind::Browser=>crate::app::message::view::panel::work_browser::view(app),
     };
     resources::view(body_kind(app),app.navigation_workspace.work_resource_fullscreen,app.navigation_workspace.work_resource_half_fullscreen,app.navigation_workspace.work_split_ratio,app.general_settings.desktop_locale,body,event)

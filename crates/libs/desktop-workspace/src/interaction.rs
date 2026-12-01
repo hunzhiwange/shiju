@@ -1,4 +1,5 @@
 //! File tree interaction state, independent of preview, Git and chat runtimes.
+use std::collections::HashSet;
 use std::path::Path;
 
 use desktop_file_tree::inline_rename::CreateDraft;
@@ -17,6 +18,7 @@ pub struct FileTreeClipboard {
 #[derive(Debug, Default)]
 pub struct InteractionState {
     pub file_tree_selection: FileTreeSelection,
+    pub collapsed_project_roots: HashSet<String>,
     pub file_tree_menu_path: Option<String>,
     pub file_tree_menu_anchor: Option<Point>,
     pub file_tree_menu_source: Option<String>,
@@ -150,6 +152,12 @@ impl InteractionState {
 }
 
 impl InteractionState {
+    pub fn toggle_project_root(&mut self, root: &str) {
+        if !self.collapsed_project_roots.remove(root) {
+            self.collapsed_project_roots.insert(root.to_owned());
+        }
+    }
+
     /// Returns whether the selected entry should also open or toggle in its host.
     pub fn select(&mut self, root: &str, path: &str, command: bool, shift: bool, visible: &[String]) -> bool {
         if !visible.iter().any(|item| item == path) { return false; }
@@ -266,6 +274,7 @@ impl InteractionState {
             parent.to_string_lossy().into_owned()
         };
         self.cancel_rename();
+        self.collapsed_project_roots.remove(root);
         self.file_tree_create =
             Some(CreateDraft { root: root.to_owned(), parent, kind, name: String::new() });
         Some(relative.to_string_lossy().replace('\\', "/"))

@@ -1273,6 +1273,7 @@
   "按加载顺序汇总全部技能来源。": "All skill sources in loading order.",
   "%s · 已停用": "%s · Disabled",
   "项目目录": "Project directories",
+  "项目根目录": "Project root folder",
   "父级目录": "Ancestor directories",
   "全局目录": "Global directories",
   "正在刷新技能目录 ...": "Refreshing skill catalog ...",

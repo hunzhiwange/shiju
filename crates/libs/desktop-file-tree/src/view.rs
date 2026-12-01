@@ -3,6 +3,7 @@ use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Scrollable, Space, button, column, container, row, scrollable, text};
 use iced::{Background, Color, Element, Length, Theme};
 
+use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::status_animation::spinner_frame;
 use crate::{FileTreeView, Message, message};
 use desktop_assets::assets::Icon;
@@ -117,6 +118,7 @@ pub fn view_file_manager_with_changes<'a>(
             .into();
     }
 
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let refresh_content = |refreshing: bool| {
         if refreshing {
             container(text(spinner_frame(app.file_manager_refresh_frame)).size(13))
@@ -160,46 +162,41 @@ pub fn view_file_manager_with_changes<'a>(
         .style(button::text)
     };
 
-    // 构建更改按钮的标签文本
-    // 根据更改文件数量和加载状态显示不同的文本
-    let changes_count = changes.len();
-    let changes_label = if changes_count > 0 {
-        desktop_i18n::I18n::new(app.desktop_locale)
-            .format("%u 更改", &[changes_count.into()])
-            .expect("valid changes template")
-    } else {
-        desktop_i18n::I18n::new(app.desktop_locale).__("更改").to_string()
+    let mode_button = |icon, label, hint, changes| {
+        let content = row![icons::themed_icon_svg(icon), SingleLineLabel::new(label, 13.0).shrink()]
+            .spacing(4)
+            .align_y(iced::Alignment::Center);
+        Tooltip::new(
+            button(container(content).center_x(Length::Fill))
+                .on_press(Message::Project(message::ProjectMessage::FileManagerShowChanges(changes)))
+                .style(button::text)
+                .padding([6, 2])
+                .width(Length::Fill),
+            container(text(hint).size(12)).padding([5, 8]),
+            TooltipPosition::Bottom,
+        )
+        .gap(6)
     };
 
-    // 创建"更改"切换按钮
-    // 点击后切换到显示 Git 更改的文件列表
-    let changes_btn = button(
-        container(text(changes_label).size(13))
-            .width(Length::Shrink)
-            .align_x(iced::alignment::Horizontal::Center),
-    )
-    .on_press(Message::Project(message::ProjectMessage::FileManagerShowChanges(true)))
-    .style(button::text)
-    .padding([6, 2])
-    .width(Length::Shrink);
+    let changes_count = changes.len();
+    let changes_label = if changes_count > 0 {
+        i18n.format("%u 更改", &[changes_count.into()]).expect("valid changes template")
+    } else {
+        i18n.__("更改").to_owned()
+    };
+
+    let changes_btn = mode_button(Icon::GitBranch, changes_label, i18n.__("切换到更改"), true);
+    let files_btn = mode_button(
+        Icon::Pencil,
+        i18n.__("全部文件").to_owned(),
+        i18n.__("切换到全部文件"),
+        false,
+    );
 
     let changes_refresh_btn = refresh_button(
         Message::Project(message::ProjectMessage::FileManagerRefreshChanges),
         app.file_manager_changes_refreshing,
     );
-
-    // 创建"全部文件"切换按钮
-    // 点击后切换到显示完整的文件树
-    let files_btn = button(
-        container(text(desktop_i18n::I18n::new(app.desktop_locale).__("全部文件")).size(13))
-            .width(Length::Shrink)
-            .align_x(iced::alignment::Horizontal::Center),
-    )
-    .on_press(Message::Project(message::ProjectMessage::FileManagerShowChanges(false)))
-    .style(button::text)
-    .padding([6, 2])
-    .width(Length::Shrink);
-
     let files_refresh_btn = refresh_button(
         Message::Project(message::ProjectMessage::FileManagerRefreshFileTree),
         app.file_manager_file_tree_refreshing,
@@ -222,34 +219,21 @@ pub fn view_file_manager_with_changes<'a>(
     .style(button::text);
     let search_btn = Tooltip::new(
         search_btn,
-        container(text(desktop_i18n::I18n::new(app.desktop_locale).__("搜索")).size(12))
-            .padding([5, 8]),
+        container(text(i18n.__("搜索")).size(12)).padding([5, 8]),
         TooltipPosition::Bottom,
     )
     .gap(6);
 
     // 组装单层模式栏，避免文件和搜索再形成第二层标签页。
     let header = row![
-        container(
-            row![changes_btn, changes_refresh_btn]
-                .spacing(0)
-                .width(Length::Shrink)
-                .align_y(iced::Alignment::Center)
-        )
-        .width(Length::FillPortion(1))
-        .center_x(Length::Fill)
-        .padding([0, 8])
-        .style(segment_style(app.file_manager_show_changes && !searching)),
-        container(
-            row![files_btn, files_refresh_btn]
-                .spacing(0)
-                .width(Length::Shrink)
-                .align_y(iced::Alignment::Center)
-        )
-        .width(Length::FillPortion(1))
-        .center_x(Length::Fill)
-        .padding([0, 8])
-        .style(segment_style(!app.file_manager_show_changes && !searching)),
+        container(row![changes_btn, changes_refresh_btn].align_y(iced::Alignment::Center))
+            .width(Length::Fill)
+            .padding([0, 4])
+            .style(segment_style(app.file_manager_show_changes && !searching)),
+        container(row![files_btn, files_refresh_btn].align_y(iced::Alignment::Center))
+            .width(Length::Fill)
+            .padding([0, 4])
+            .style(segment_style(!app.file_manager_show_changes && !searching)),
         container(search_btn)
             .width(Length::Fixed(FILE_MANAGER_SEARCH_TAB_WIDTH))
             .height(Length::Fixed(FILE_MANAGER_MODE_BAR_HEIGHT))

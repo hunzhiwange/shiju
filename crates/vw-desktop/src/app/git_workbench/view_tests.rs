@@ -44,7 +44,6 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
         let _ = update(app, Event::Files(epoch, event));
     };
 
-    let _ = update(&mut app, Event::ShowEditor(true));
     let tree = |event| files::Event::Tree(event);
     use desktop_file_tree::ProjectMessage;
     let select_tree_file = || {
@@ -56,6 +55,8 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
         })
     };
     dispatch(&mut app, tree(ProjectMessage::FileManagerShowChanges(false)));
+    assert!(app.git_workbench.show_editor);
+    assert!(app.git_workbench.files.show_all_files);
     dispatch(&mut app, select_tree_file());
     let first = app.git_workbench.files.active_preview().unwrap().id;
     render(&app);
@@ -95,7 +96,8 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     assert_eq!(preview.id, first);
     assert!(preview.editor().unwrap().dirty);
 
-    let _ = update(&mut app, Event::ShowEditor(true));
+    let _ = files::preview_diff_file(&mut app, "/tmp/demo/a.rs".into());
+    assert!(app.git_workbench.show_editor);
     app.git_workbench.git.git_repository.history = true;
     app.git_workbench.git.git_focused_file = None;
     dispatch(&mut app, tree(ProjectMessage::OpenChangedFile("a.rs".into())));
@@ -106,7 +108,6 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     assert!(!app.git_workbench.files.show_all_files);
 
     dispatch(&mut app, tree(ProjectMessage::FileManagerShowChanges(false)));
-    dispatch(&mut app, select_tree_file());
     let preview = app.git_workbench.files.active_preview().unwrap();
     assert_eq!(preview.id, first);
     assert!(preview.editor().unwrap().dirty);

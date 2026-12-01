@@ -1,6 +1,6 @@
 //! 文件树选择独立于编辑器预览；修饰键释放不会清空选择。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use super::model::FileTreeNode;
 
@@ -85,8 +85,19 @@ impl FileTreeSelection {
 }
 
 /// 顺序与列表渲染一致：目录、展开的子节点、文件；折叠节点不参与连选。
-pub fn visible_paths(tree: &FileTreeNode, root: &str, expanded: &std::collections::HashSet<String>) -> Vec<String> {
-    fn visit(tree: &FileTreeNode, root: &str, prefix: &str, expanded: &std::collections::HashSet<String>, paths: &mut Vec<String>) {
+pub fn visible_paths(
+    tree: &FileTreeNode,
+    root: &str,
+    expanded: &HashSet<String>,
+    root_collapsed: bool,
+) -> Vec<String> {
+    fn visit(
+        tree: &FileTreeNode,
+        root: &str,
+        prefix: &str,
+        expanded: &HashSet<String>,
+        paths: &mut Vec<String>,
+    ) {
         for (name, child) in &tree.children {
             let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
             paths.push(std::path::Path::new(root).join(&relative).to_string_lossy().into_owned());
@@ -98,7 +109,9 @@ pub fn visible_paths(tree: &FileTreeNode, root: &str, expanded: &std::collection
     if !root.is_empty() {
         paths.push(root.to_owned());
     }
-    visit(tree, root, "", expanded, &mut paths);
+    if !root_collapsed {
+        visit(tree, root, "", expanded, &mut paths);
+    }
     paths
 }
 

@@ -12,7 +12,16 @@ async fn tree_gutter_draws_ancestor_lines_with_subtree_bounds() {
             let scene = RowScene::new(build(app.inputs()), &mut renderer, &theme);
             let lines =
                 scene.quads.iter().filter(|(quad, _)| quad.bounds.width == 1.0).collect::<Vec<_>>();
-            assert_eq!(lines.len(), 4, "one line per ancestor of each visible row");
+            assert_eq!(lines.len(), if changes { 4 } else { 11 });
+            let project_icon = (!changes).then(|| scene.icon("tree-fixture").1);
+            if let Some(icon) = project_icon {
+                let root_file = scene.label("root.md");
+                assert!(lines.iter().any(|(quad, _)| {
+                    (quad.bounds.center_x() - icon.center_x()).abs() < 0.01
+                        && quad.bounds.y <= root_file.y
+                        && quad.bounds.y + quad.bounds.height >= root_file.y + root_file.height
+                }));
+            }
             let sp6 = scene.icon("sp6").1;
             let video = scene.label("原始视频.mov");
             // The guide is centered below its parent's icon, across the full child row.
@@ -32,6 +41,11 @@ async fn tree_gutter_draws_ancestor_lines_with_subtree_bounds() {
                     Background::Color(theme.extended_palette().background.strong.color)
                 );
                 assert_ne!(*color, Background::Color(theme.palette().background));
+                if project_icon
+                    .is_some_and(|icon| (quad.bounds.center_x() - icon.center_x()).abs() < 0.01)
+                {
+                    continue;
+                }
                 assert!(quad.bounds.y > scene.label("closed").center_y());
                 assert!((quad.bounds.y + quad.bounds.height) < scene.label("root.md").center_y());
             }
@@ -44,7 +58,7 @@ async fn tree_gutter_draws_ancestor_lines_with_subtree_bounds() {
                         && (quad.bounds.y + quad.bounds.height) >= (config.y + config.height)
                 })
                 .collect::<Vec<_>>();
-            assert_eq!(nested_lines.len(), 2);
+            assert_eq!(nested_lines.len(), if changes { 2 } else { 3 });
             assert!(
                 nested_lines
                     .iter()
@@ -154,18 +168,26 @@ async fn tree_gutter_clips_deep_rows_and_skips_empty_subtrees() {
         let child = scene.label("原始视频.mov");
         let lines =
             scene.quads.iter().filter(|(quad, _)| quad.bounds.width == 1.0).collect::<Vec<_>>();
-        assert_eq!(lines.len(), 10); // depths 1 + 2 + 3 + 4; empty root directory has none.
+        assert_eq!(lines.len(), 16); // depths 1 + 2 + 3 + 4 + 5, plus the empty directory's root guide.
         assert_eq!(
             lines
                 .iter()
                 .filter(|(quad, _)| quad.bounds.y <= child.y
                     && (quad.bounds.y + quad.bounds.height) >= (child.y + child.height))
                 .count(),
-            4
+            5
         );
-        assert!(lines.iter().all(
-            |(quad, _)| (quad.bounds.y + quad.bounds.height) < scene.label("empty").center_y()
-        ));
+        let empty = scene.label("empty");
+        let project = scene.icon("tree-fixture").1;
+        let empty_guides = lines
+            .iter()
+            .filter(|(quad, _)| {
+                quad.bounds.y <= empty.center_y()
+                    && quad.bounds.y + quad.bounds.height >= empty.center_y()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(empty_guides.len(), 1);
+        assert!((empty_guides[0].0.bounds.center_x() - project.center_x()).abs() < 0.01);
         drop(scene);
         let clipped = RowScene::new(
             container(scrollable(build_file_tree_list(app.inputs())).height(80)).height(80).into(),

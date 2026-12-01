@@ -148,6 +148,7 @@ impl<T, Message> SettingsSelect<'_, T, Message> {
         self
     }
 
+    /// Set the menu's minimum width independently of the trigger, subject to viewport space.
     pub fn menu_min_width(mut self, width: f32) -> Self {
         self.menu_min_width = Some(width);
         self

@@ -53,12 +53,12 @@ fn visible_paths_follow_tree_order_and_exclude_collapsed_children() {
     ]);
     let mut expanded = std::collections::HashSet::new();
     assert_eq!(
-        visible_paths(&tree, "/project", &expanded),
+        visible_paths(&tree, "/project", &expanded, false),
         ["/project", "/project/src", "/project/README.md"]
     );
     expanded.insert("src".to_string());
     assert_eq!(
-        visible_paths(&tree, "/project", &expanded),
+        visible_paths(&tree, "/project", &expanded, false),
         [
             "/project",
             "/project/src",
@@ -67,6 +67,7 @@ fn visible_paths_follow_tree_order_and_exclude_collapsed_children() {
             "/project/README.md"
         ]
     );
+    assert_eq!(visible_paths(&tree, "/project", &expanded, true), ["/project"]);
 }
 
 #[test]

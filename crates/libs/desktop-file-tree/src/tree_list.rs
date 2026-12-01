@@ -13,16 +13,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use iced::widget::{button, column, container, text, tooltip};
-use iced::{Background, Color, Element, Length, Theme};
+use iced::widget::{button, column, container, row, svg, text, tooltip};
+use iced::{Background, Color, Element, Font, Length, Theme};
+
+use desktop_assets::assets::Icon;
+use desktop_i18n::I18n;
+use desktop_ui_controls::tooltip::project_tooltip;
 
 use super::{row_layout, tree_gutter};
 use crate::icons::{file_icon_for, static_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
 use crate::model::FileTreeNode;
 use crate::widgets::RightClickArea;
-use crate::ProjectMessage;
-use crate::{FileTreeView, Message, message};
+use crate::{FileTreeView, Message, ProjectMessage, message};
 
 /// Git 变更列表使用的目录节点。
 #[derive(Default)]
@@ -441,6 +444,11 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     let Some(root) = app.project_path.as_deref().filter(|root| !root.is_empty()) else {
         return empty().into();
     };
+    let collapsed = app.collapsed_project_roots.contains(root);
+    let mut list = column![project_directory_row(app, root, collapsed)].width(Length::Fill);
+    if collapsed {
+        return list.into();
+    }
     let fallback;
     let tree = match app.file_tree_model.filter(|tree| tree.has_entries()) {
         Some(tree) => tree,
@@ -450,18 +458,24 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         }
     };
 
-    let mut list = column![project_directory_row(app, root)].width(Length::Fill);
     let creating_at_root =
         app.file_tree_create.is_some_and(|draft| draft.root == root && draft.parent == root);
     if tree.has_entries() || creating_at_root {
-        list = list.push(render_dir(app, tree, String::new(), 0, root));
+        list = list.push(render_dir(app, tree, String::new(), 1, root));
     } else {
-        list = list.push(empty());
+        list = list.push(tree_gutter::view(
+            1,
+            container(empty()).padding(iced::Padding::ZERO.left(row_layout::INDENT)).into(),
+        ));
     }
     list.into()
 }
 
-fn project_directory_row<'a>(app: FileTreeView<'a>, root: &'a str) -> Element<'a, Message> {
+fn project_directory_row<'a>(
+    app: FileTreeView<'a>,
+    root: &'a str,
+    collapsed: bool,
+) -> Element<'a, Message> {
     let name = root
         .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
@@ -470,38 +484,52 @@ fn project_directory_row<'a>(app: FileTreeView<'a>, root: &'a str) -> Element<'a
         .unwrap_or(root);
     let selected = app.file_tree_selection.contains(root, root);
     let targeted = app.file_tree_drop_target.as_deref() == Some(root);
-    let header = button(row_layout::content(
+    let accent_icon = |icon| {
+        themed_icon_svg(icon).style(|theme: &Theme, _| svg::Style {
+            color: Some(theme.extended_palette().primary.strong.color),
+        })
+    };
+    let label = row_layout::content(
         0,
-        themed_icon_svg(row_layout::folder_icon(true)),
-        text(name).size(13).shaping(text::Shaping::Advanced).wrapping(text::Wrapping::None),
-    ))
-    .padding(row_layout::ROW_PADDING)
-    .width(Length::Fill)
-    .clip(true)
-    .on_press(Message::None)
-    .style(move |theme, status| {
-        if targeted {
-            file_tree_drop_directory_style(theme, status, true)
-        } else {
-            tree_file_button_style(theme, status, selected)
-        }
-    });
-    let header: Element<'a, Message> = if app.file_tree_menu_path.is_none() && !targeted {
-        tooltip(
+        accent_icon(Icon::Box),
+        text(name)
+            .size(13)
+            .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
+            .shaping(text::Shaping::Advanced)
+            .wrapping(text::Wrapping::None),
+    );
+    let chevron = if collapsed { Icon::ChevronRight } else { Icon::ChevronDown };
+    let content = row![label, accent_icon(chevron)].spacing(4).align_y(iced::Alignment::Center);
+    let header = button(content)
+        .padding(row_layout::ROW_PADDING)
+        .width(Length::Fill)
+        .clip(true)
+        .on_press(Message::None)
+        .style(move |theme, status| {
+            let mut style = if targeted {
+                file_tree_drop_directory_style(theme, status, true)
+            } else {
+                let alpha = match (status, selected) {
+                    (button::Status::Pressed, _) | (button::Status::Hovered, true) => 0.22,
+                    (_, true) => 0.18,
+                    (button::Status::Hovered, false) => 0.14,
+                    _ => 0.07,
+                };
+                button_style(theme, Some(primary_background(theme, alpha)))
+            };
+            let palette = theme.palette();
+            style.text_color = iced::theme::palette::readable(palette.background, palette.primary);
+            style
+        });
+    let header = if app.file_tree_menu_path.is_none() && !targeted {
+        let i18n = I18n::new(app.desktop_locale);
+        let action = i18n.__(if collapsed { "展开" } else { "收起" });
+        project_tooltip(
             header,
-            container(
-                text(root)
-                    .size(12)
-                    .shaping(text::Shaping::Advanced)
-                    .wrapping(text::Wrapping::WordOrGlyph),
-            )
-            .max_width(360),
+            format!("{} · {action}", i18n.__("项目根目录")),
+            root,
             tooltip::Position::Top,
         )
-        .gap(6)
-        .padding(8)
-        .style(desktop_ui_controls::tooltip::tooltip_dark_style)
-        .into()
     } else {
         header.into()
     };

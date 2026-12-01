@@ -320,6 +320,13 @@ pub enum ViewMessage {
     WorkSidebarDragStarted,
     /// 开始拖动工作模式聊天/资源分割条
     WorkSplitDragStarted,
+    /// 开始拖动文件栏与内容区之间的分隔线
+    FilePaneDragStarted {
+        pane: desktop_navigation::view_layout::drag::FilePane,
+        width: f32,
+        min_width: f32,
+        max_width: f32,
+    },
     /// 切换工作模式资源区全屏
     WorkResourceFullscreenToggled,
     /// 切换工作模式资源区半屏
@@ -1320,6 +1327,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::SplitDragStarted
         | ViewMessage::WorkSidebarDragStarted
         | ViewMessage::WorkSplitDragStarted
+        | ViewMessage::FilePaneDragStarted { .. }
         | ViewMessage::PointerMoved(_, _)
         | ViewMessage::DroppedFilePath(_)
         | ViewMessage::HoveredFilePath(_)

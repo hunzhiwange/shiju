@@ -65,15 +65,31 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WindowUnfocused(window_id) => {
             if app.main_window_id == Some(window_id) {
                 app.work_browser.window_focused = false;
+                app.layout_drag.file_pane_drag = None;
             }
             Task::none()
         }
-        message @ (ViewMessage::SplitDragStarted | ViewMessage::WorkSidebarDragStarted | ViewMessage::WorkSplitDragStarted | ViewMessage::SettingsDragStarted | ViewMessage::FileManagerDragStarted | ViewMessage::PointerMoved(_, _)) => {
+        message @ (ViewMessage::SplitDragStarted
+        | ViewMessage::WorkSidebarDragStarted
+        | ViewMessage::WorkSplitDragStarted
+        | ViewMessage::FilePaneDragStarted { .. }
+        | ViewMessage::SettingsDragStarted
+        | ViewMessage::FileManagerDragStarted
+        | ViewMessage::PointerMoved(_, _)) => {
             use desktop_navigation::view_layout::drag as domain;
             let local = match message {
                 ViewMessage::SplitDragStarted => domain::Message::SplitDragStarted,
                 ViewMessage::WorkSidebarDragStarted => domain::Message::WorkSidebarDragStarted,
                 ViewMessage::WorkSplitDragStarted => domain::Message::WorkSplitDragStarted,
+                ViewMessage::FilePaneDragStarted { pane, width, min_width, max_width } => {
+                    domain::Message::FilePaneDragStarted {
+                        pane,
+                        cursor_x: app.cursor_position.x,
+                        width,
+                        min_width,
+                        max_width,
+                    }
+                }
                 ViewMessage::SettingsDragStarted => domain::Message::SettingsDragStarted,
                 ViewMessage::FileManagerDragStarted => domain::Message::FileManagerDragStarted,
                 ViewMessage::PointerMoved(x, y) => { app.cursor_position = iced::Point::new(x, y); domain::Message::PointerMoved(x, y) },
@@ -185,6 +201,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             save
         }
         ViewMessage::GlobalCursorLeft => {
+            app.layout_drag.file_pane_drag = None;
             if app.file_tree_interaction.file_tree_drag_source.is_some() {
                 let _ = crate::app::message::project::update(
                     app,

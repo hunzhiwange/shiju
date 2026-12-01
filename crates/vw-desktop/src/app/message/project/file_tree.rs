@@ -112,6 +112,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 return Some(iced::Task::none());
             }
             if path == project_path {
+                app.file_tree_interaction.toggle_project_root(&project_path);
                 return Some(iced::Task::none());
             }
             if directory {

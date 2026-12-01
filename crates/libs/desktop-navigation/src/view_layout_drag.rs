@@ -7,6 +7,13 @@ pub enum Message {
     SplitDragStarted,
     WorkSidebarDragStarted,
     WorkSplitDragStarted,
+    FilePaneDragStarted {
+        pane: FilePane,
+        cursor_x: f32,
+        width: f32,
+        min_width: f32,
+        max_width: f32,
+    },
     SettingsDragStarted,
     FileManagerDragStarted,
     PointerMoved(f32, f32),
@@ -30,7 +37,25 @@ pub struct State {
     pub work_sidebar_drag_start_width: f32,
     pub work_sidebar_width: f32,
     pub work_split_drag_start_ratio: f32,
+    pub work_file_manager_width: Option<f32>,
+    pub git_workbench_file_manager_width: Option<f32>,
+    pub file_pane_drag: Option<FilePaneDrag>,
 }
+
+#[derive(Debug, Clone, Copy)]
+pub enum FilePane {
+    WorkResources,
+    GitWorkbench,
+}
+
+pub struct FilePaneDrag {
+    pane: FilePane,
+    cursor_x: f32,
+    width: f32,
+    min_width: f32,
+    max_width: f32,
+}
+
 pub fn update(
     app: &mut State,
     workspace: &mut crate::panel::work_workspace::State,
@@ -55,6 +80,10 @@ pub fn update(
             workspace.dragging_work_split = true;
             workspace.work_split_drag_anchor_x = None;
             app.work_split_drag_start_ratio = workspace.work_split_ratio;
+            false
+        }
+        Message::FilePaneDragStarted { pane, cursor_x, width, min_width, max_width } => {
+            app.file_pane_drag = Some(FilePaneDrag { pane, cursor_x, width, min_width, max_width });
             false
         }
         Message::SettingsDragStarted => {
@@ -142,12 +171,24 @@ pub fn update(
                 };
                 workspace.work_split_ratio = value;
             }
+            if let Some(drag) = &app.file_pane_drag {
+                let delta = x - drag.cursor_x;
+                let (width, target) = match drag.pane {
+                    FilePane::WorkResources => {
+                        (drag.width + delta, &mut app.work_file_manager_width)
+                    }
+                    FilePane::GitWorkbench => {
+                        (drag.width - delta, &mut app.git_workbench_file_manager_width)
+                    }
+                };
+                *target = Some(width.clamp(drag.min_width, drag.max_width));
+            }
             true
         }
     }
 }
 
-/// Finish local drags and return the file-pane preference only when it was dragged.
+/// Finish local drags and return the code-mode file pane preference when it was dragged.
 pub fn finish(app: &mut State, workspace: &mut crate::panel::work_workspace::State) -> Option<f32> {
     if app.dragging_settings {
         app.dragging_settings = false;
@@ -161,6 +202,7 @@ pub fn finish(app: &mut State, workspace: &mut crate::panel::work_workspace::Sta
         None
     };
     app.dragging_split = false;
+    app.file_pane_drag = None;
     if app.dragging_work_sidebar {
         app.dragging_work_sidebar = false;
         app.work_sidebar_drag_anchor_x = None;

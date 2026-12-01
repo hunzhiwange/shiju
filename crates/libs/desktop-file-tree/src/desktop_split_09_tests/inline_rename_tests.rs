@@ -87,7 +87,8 @@ async fn inline_editor_preserves_tree_row_alignment() {
                 assert_eq!(rename_icon.0, icon.0);
                 assert_eq!(rename_icon.1.x, icon.1.x);
                 assert_eq!(input.x, label.x, "input frame occupies the name slot");
-                assert_eq!(input.x, 25.0 + path.matches('/').count() as f32 * 20.0);
+                let depth = path.matches('/').count() + usize::from(!changes);
+                assert_eq!(input.x, 25.0 + depth as f32 * 20.0);
             }
         }
     }
@@ -155,7 +156,7 @@ async fn tree_gutter_remains_continuous_through_inline_rename() {
                             && (quad.bounds.y + quad.bounds.height) >= (input.y + input.height)
                     })
                     .collect::<Vec<_>>();
-                assert_eq!(lines.len(), path.matches('/').count());
+                assert_eq!(lines.len(), path.matches('/').count() + usize::from(!changes));
                 for (quad, _) in lines {
                     assert!(quad.bounds.y < input.y);
                     assert!((quad.bounds.y + quad.bounds.height) > (input.y + input.height));

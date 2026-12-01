@@ -4,7 +4,7 @@ use crate::app::components::workbench_sidebar::{
     matches_project, project_header, project_query, project_row, sidebar_note, sidebar_section,
     with_project_menu,
 };
-use crate::app::message::git::GitMessage;
+use crate::app::message::{ViewMessage, git::GitMessage};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
@@ -12,6 +12,7 @@ use desktop_editor::components::preview_panel::view::{editor_popovers, header_ta
 use desktop_git_ui::git_panel::types::GitWorktreeOption;
 use desktop_git_ui::page;
 use desktop_i18n::I18n;
+use desktop_navigation::view_layout::drag::FilePane;
 use desktop_ui_controls::icons::icon_svg;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
@@ -24,9 +25,14 @@ use desktop_ui_controls::system_settings_common::{
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    button, column, container, pane_grid, responsive, row, scrollable, text, tooltip,
+    Space, button, column, container, mouse_area, pane_grid, responsive, row, scrollable, text,
+    tooltip,
 };
 use iced::{Alignment, Element, Length, Theme};
+
+const WORKSPACE_PADDING: u16 = 10;
+const FILE_DIVIDER_HIT_WIDTH: f32 = 13.0;
+const DEFAULT_FILE_MANAGER_WIDTH: f32 = 270.0;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = &app.git_workbench;
@@ -118,11 +124,6 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
     };
     responsive(move |size| {
         let narrow = size.width < 590.0;
-        let modes = row![
-            tab(Icon::GitBranch, "Git", !state.show_editor, Event::ShowEditor(false)),
-            tab(Icon::Pencil, i18n.__("编辑器"), state.show_editor, Event::ShowEditor(true)),
-        ]
-        .spacing(4);
         let identity = row![
             icon_svg(Icon::FolderClosed, 16.0),
             SingleLineLabel::new(project.name.clone(), 17.0),
@@ -132,7 +133,6 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
                 i18n.__("刷新"),
                 (!state.busy() && !state.repo_loading).then_some(Event::RefreshCheckout),
             ),
-            modes,
         ]
         .spacing(5)
         .align_y(Alignment::Center);
@@ -159,19 +159,35 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
             .height(Length::Fill)
             .into()
         } else {
+            let available_width =
+                size.width - 2.0 * f32::from(WORKSPACE_PADDING) - FILE_DIVIDER_HIT_WIDTH;
+            let min_width = 180.0;
+            let max_width = (available_width - 240.0).min(600.0);
+            let width = app
+                .layout_drag
+                .git_workbench_file_manager_width
+                .unwrap_or(DEFAULT_FILE_MANAGER_WIDTH)
+                .clamp(min_width, max_width);
+            let line =
+                container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
+            let divider =
+                mouse_area(container(line).center_x(Length::Fixed(FILE_DIVIDER_HIT_WIDTH)))
+                    .interaction(iced::mouse::Interaction::ResizingHorizontally)
+                    .on_press(Message::View(ViewMessage::FilePaneDragStarted {
+                        pane: FilePane::GitWorkbench,
+                        width,
+                        min_width,
+                        max_width,
+                    }));
             row![
-                container(workspace).width(Length::Fill),
-                container(iced::widget::Space::new())
-                    .width(1)
-                    .height(Length::Fill)
-                    .style(settings_divider_style),
-                container(files).width(270),
+                container(workspace).width(Length::Fill).clip(true),
+                divider,
+                container(files).width(Length::Fixed(width)).clip(true),
             ]
-            .spacing(6)
             .height(Length::Fill)
             .into()
         };
-        panel(column![identity, workspace].spacing(10), 10)
+        panel(column![identity, workspace].spacing(10), WORKSPACE_PADDING)
     })
     .into()
 }
@@ -254,6 +270,7 @@ fn file_manager(app: &App) -> Element<'_, Message> {
         file_tree_drop_target: &None,
         file_tree_operation_in_progress: interaction.file_tree_operation_in_progress,
         file_tree_selection: &interaction.file_tree_selection,
+        collapsed_project_roots: &interaction.collapsed_project_roots,
         file_tree_expanded_set: &files.expanded,
         git_changed_files: &state.git.git_changed_files,
         git_changed_files_loading: state.git.git_changed_files_loading,
@@ -485,6 +502,8 @@ pub(crate) fn inline_project_picker(app: &App) -> Option<Element<'static, page::
             .disabled(git_busy(&app.git))
             .width(115)
             .height(26.0)
+            .menu_min_width(420.0)
+            .option_tooltips()
             .into(),
     )
 }
@@ -527,23 +546,6 @@ fn action<'a>(icon: Icon, label: &'static str, event: Option<Event>) -> Element<
         tooltip::Position::Bottom,
     )
     .into()
-}
-
-fn tab<'a>(icon: Icon, label: &'a str, selected: bool, event: Event) -> Element<'a, Message> {
-    button(row![icon_svg(icon, 14.0), text(label).size(13)].spacing(5).align_y(Alignment::Center))
-        .padding([6, 9])
-        .style(move |theme, status| selected_style(theme, status, selected))
-        .on_press(message(event))
-        .into()
-}
-
-fn selected_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
-    let mut style = rounded_action_btn_style(theme, status);
-    if selected && matches!(status, button::Status::Active | button::Status::Disabled) {
-        style.background =
-            Some(theme.extended_palette().primary.base.color.scale_alpha(0.14).into());
-    }
-    style
 }
 
 #[cfg(test)]

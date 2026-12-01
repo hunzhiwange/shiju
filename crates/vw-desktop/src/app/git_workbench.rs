@@ -22,7 +22,6 @@ pub(crate) enum Event {
     SelectProject(String),
     SelectInlineProject(String),
     Resize(pane_grid::ResizeEvent),
-    ShowEditor(bool),
     RefreshCheckout,
     RepositoryReady(u64, Option<String>),
     SwitchBranch(String),
@@ -221,12 +220,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::SelectInlineProject(path) => select_inline_project(app, path),
         Event::Resize(event) => {
             app.git_workbench.layout.resize(event.split, event.ratio.clamp(0.08, 0.44));
-            Task::none()
-        }
-        Event::ShowEditor(show) => {
-            app.git_workbench.show_editor = show;
-            app.git_workbench.files.editor_popover = None;
-            app.git_workbench.files.preview_menu = None;
             Task::none()
         }
         Event::RefreshCheckout => {

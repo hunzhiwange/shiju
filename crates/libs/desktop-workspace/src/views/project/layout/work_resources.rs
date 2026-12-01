@@ -4,7 +4,7 @@ use std::path::Path;
 
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
-use iced::widget::{Space, button, column, container, row, text};
+use iced::widget::{Space, button, column, container, mouse_area, responsive, row, text};
 use iced::{Background, Border, Element, Length, Theme};
 
 use desktop_assets::assets::{self, Icon};
@@ -13,7 +13,8 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 use super::super::badge_styles::content_panel_style;
 use super::styles::work_surface_style;
 
-const FILE_TREE_WIDTH: f32 = 286.0;
+const DEFAULT_FILE_TREE_WIDTH: f32 = 286.0;
+const FILE_DIVIDER_HIT_WIDTH: f32 = 9.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceBodyKind {
@@ -45,7 +46,13 @@ pub fn overview_model(project_path: Option<&str>, session_title: String, cached_
     OverviewModel { project_name, project_path:path.into(),session_title,session_count,changed_files,is_git_repo,branch:branch.unwrap_or(i18n.__("未获取")).into() }
 }
 #[derive(Clone, Copy)]
-pub enum ResourceEvent { ModeSelected(ResourceBodyKind), SplitRatioChanged(f32), HalfFullscreenToggled, FullscreenToggled }
+pub enum ResourceEvent {
+    ModeSelected(ResourceBodyKind),
+    SplitRatioChanged(f32),
+    FileManagerDragStarted { width: f32, min_width: f32, max_width: f32 },
+    HalfFullscreenToggled,
+    FullscreenToggled,
+}
 fn panel_style(theme: &Theme) -> container::Style {
     container::Style {
         border: content_panel_style(theme).border,
@@ -199,23 +206,40 @@ pub fn overview<Message: 'static>(model: OverviewModel, locale: config_ui::Deskt
     content.into()
 }
 
-pub fn workspace_files<'a, Message: 'a>(files: Element<'a, Message>, preview: Element<'a, Message>) -> Element<'a, Message> {
-    let file_manager = container(files)
-        .width(Length::Fixed(FILE_TREE_WIDTH))
-        .height(Length::Fill)
-        .padding([4, 6]);
-    let divider = container(Space::new()).width(Length::Fixed(1.0)).height(Length::Fill).style(
-        |theme: &Theme| container::Style {
-            background: Some(Background::Color(
-                theme.extended_palette().background.strong.color.scale_alpha(0.58),
-            )),
-            ..Default::default()
-        },
-    );
-    let preview =
-        container(preview).width(Length::Fill).height(Length::Fill).padding(4);
+pub fn workspace_files<'a, Message: Clone + 'a>(
+    file_manager_width: Option<f32>,
+    panes: impl Fn() -> (Element<'a, Message>, Element<'a, Message>) + 'a,
+    event: fn(ResourceEvent) -> Message,
+) -> Element<'a, Message> {
+    responsive(move |size| {
+        let available = (size.width - FILE_DIVIDER_HIT_WIDTH).max(0.0);
+        let min_width = 160.0_f32.min(available / 3.0);
+        let max_width = 600.0_f32.min(available - min_width);
+        let width = file_manager_width.unwrap_or(DEFAULT_FILE_TREE_WIDTH).clamp(min_width, max_width);
 
-    row![file_manager, divider, preview].spacing(4).width(Length::Fill).height(Length::Fill).into()
+        let (files, preview) = panes();
+        let file_manager = container(files)
+            .width(Length::Fixed(width))
+            .height(Length::Fill)
+            .padding([4, 6])
+            .clip(true);
+        let line = container(Space::new()).width(1).height(Length::Fill).style(|theme: &Theme| {
+            container::Style {
+                background: Some(Background::Color(
+                    theme.extended_palette().background.strong.color.scale_alpha(0.58),
+                )),
+                ..Default::default()
+            }
+        });
+        let divider = mouse_area(container(line).center_x(Length::Fixed(FILE_DIVIDER_HIT_WIDTH)))
+            .interaction(iced::mouse::Interaction::ResizingHorizontally)
+            .on_press(event(ResourceEvent::FileManagerDragStarted { width, min_width, max_width }));
+        let preview =
+            container(preview).width(Length::Fill).height(Length::Fill).padding(4).clip(true);
+
+        row![file_manager, divider, preview].width(Length::Fill).height(Length::Fill).into()
+    })
+    .into()
 }
 
 pub fn view<'a, Message: Clone + 'static>(resource_mode: ResourceBodyKind, fullscreen: bool, half_fullscreen: bool, split_ratio: f32, locale: config_ui::DesktopLocale, body: Element<'a, Message>, event: fn(ResourceEvent)->Message) -> Element<'a, Message> {

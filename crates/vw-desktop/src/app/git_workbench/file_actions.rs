@@ -49,8 +49,7 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
     else {
         return Task::none();
     };
-    let visible =
-        desktop_file_tree::selection::visible_paths(&state.files.tree, root, &state.files.expanded);
+    let visible = state.files.visible_paths(root);
     let paths = state.files.interaction.menu_paths(Some(root), &visible);
     state.files.interaction.close_menu();
 

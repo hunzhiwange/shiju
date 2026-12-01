@@ -132,6 +132,15 @@ impl Preview {
 pub(super) const PREVIEW_SCROLL_ID: &str = "git-workbench-preview";
 
 impl State {
+    pub(super) fn visible_paths(&self, root: &str) -> Vec<String> {
+        desktop_file_tree::selection::visible_paths(
+            &self.tree,
+            root,
+            &self.expanded,
+            self.interaction.collapsed_project_roots.contains(root),
+        )
+    }
+
     pub(super) fn active_preview(&self) -> Option<&Preview> {
         self.previews.iter().find(|tab| Some(tab.id) == self.active_preview_id)
     }
@@ -405,8 +414,10 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
     }
     match event {
         ProjectMessage::FileManagerShowChanges(changes) => {
-            if changes && state.repo.is_some() {
+            if changes {
                 show_git_changes(state);
+            } else {
+                set_editor_visible(state, true);
             }
             select_tree_mode(state, !changes)
         }
@@ -442,16 +453,14 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             toggle_directory(state, path)
         }
         ProjectMessage::FileTreeSelected { project_path, path, directory, modifiers } => {
-            if root != project_path {
+            if root != project_path
+                || (path != root && state.files.interaction.collapsed_project_roots.contains(&root))
+            {
                 return Task::none();
             }
             let command = modifiers.command();
             let shift = modifiers.shift();
-            let visible = desktop_file_tree::selection::visible_paths(
-                &state.files.tree,
-                &root,
-                &state.files.expanded,
-            );
+            let visible = state.files.visible_paths(&root);
             state.files.interaction.cancel_inline_edit();
             state.files.interaction.file_tree_selection.select(
                 &root,
@@ -460,7 +469,11 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
                 shift,
                 &visible,
             );
-            if command || shift || path == root {
+            if command || shift {
+                return Task::none();
+            }
+            if path == root {
+                state.files.interaction.toggle_project_root(&root);
                 return Task::none();
             }
             let Some(relative) = relative_path(&root, &path) else {
@@ -480,11 +493,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             if relative_path(&root, &path)
                 .is_some_and(|path| !path.is_empty() || source == "tree-root")
             {
-                let visible = desktop_file_tree::selection::visible_paths(
-                    &state.files.tree,
-                    &root,
-                    &state.files.expanded,
-                );
+                let visible = state.files.visible_paths(&root);
                 state.files.interaction.cancel_rename();
                 state.files.interaction.right_click(
                     Some(&root),
@@ -526,10 +535,14 @@ fn open_changed(app: &mut App, path: String) -> Task<Message> {
 }
 
 fn show_git_changes(state: &mut Workbench) {
-    state.show_editor = false;
+    set_editor_visible(state, false);
+    state.git.git_repository.history = false;
+}
+
+fn set_editor_visible(state: &mut Workbench, visible: bool) {
+    state.show_editor = visible;
     state.files.editor_popover = None;
     state.files.preview_menu = None;
-    state.git.git_repository.history = false;
 }
 
 fn select_tree_mode(state: &mut Workbench, show_all_files: bool) -> Task<Message> {
@@ -690,9 +703,7 @@ pub(super) fn open_file(
     {
         return Task::none();
     }
-    state.show_editor = true;
-    state.files.editor_popover = None;
-    state.files.preview_menu = None;
+    set_editor_visible(state, true);
     state.git.git_focused_file = Some(path.clone());
     if let Some(root) = state.files.root.as_deref() {
         state.files.interaction.file_tree_selection.select(

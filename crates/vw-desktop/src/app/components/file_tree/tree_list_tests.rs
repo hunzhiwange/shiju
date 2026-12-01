@@ -226,6 +226,23 @@ async fn tree_rows_preserve_selection_open_and_toggle_messages() {
     let mut renderer = crate::app::components::apps_usage_details_tests::renderer().await;
     let mut app = alignment_app();
     for theme in [Theme::Light, Theme::Dark] {
+        for collapsed in [true, false] {
+            let mut scene = RowScene::new(build_file_tree_list(&app), &mut renderer, &theme);
+            let messages = scene.click(&mut renderer, "tree-fixture", Modifiers::NONE);
+            drop(scene);
+            let [Message::Project(event)] = messages.as_slice() else {
+                panic!("project row must emit one event");
+            };
+            assert!(matches!(
+                event,
+                ProjectMessage::FileTreeSelected { project_path, path, directory: true, .. }
+                    if project_path == "/tree-fixture" && path == project_path
+            ));
+            let _ = crate::app::message::project::update(&mut app, event.clone());
+            let scene = RowScene::new(build_file_tree_list(&app), &mut renderer, &theme);
+            assert_eq!(scene.labels.iter().any(|(name, _)| name == "原始视频.mov"), !collapsed);
+            assert!(app.is_file_tree_dir_expanded("sp6"));
+        }
         for modifiers in [Modifiers::NONE, Modifiers::CTRL, Modifiers::SHIFT, Modifiers::LOGO] {
             let mut scene = RowScene::new(build_file_tree_list(&app), &mut renderer, &theme);
             let messages = scene.click(&mut renderer, "原始视频.mov", modifiers);

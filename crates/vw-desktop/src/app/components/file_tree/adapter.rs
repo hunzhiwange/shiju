@@ -6,6 +6,7 @@ pub(super) fn inputs(app: &App) -> desktop_file_tree::FileTreeView<'_> {
         file_tree_drop_target: &app.file_tree_interaction.file_tree_drop_target,
         file_tree_operation_in_progress: app.file_tree_interaction.file_tree_operation_in_progress,
         file_tree_selection: &app.file_tree_interaction.file_tree_selection,
+        collapsed_project_roots: &app.file_tree_interaction.collapsed_project_roots,
         file_tree_expanded_set: &app.workspace_state.file_tree_expanded_set,
         git_changed_files: &app.git.git_changed_files,
         git_changed_files_loading: app.git.git_changed_files_loading,

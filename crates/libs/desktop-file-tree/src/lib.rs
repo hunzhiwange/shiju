@@ -18,6 +18,7 @@ pub struct FileTreeView<'a> {
     pub file_tree_drop_target: &'a Option<String>,
     pub file_tree_operation_in_progress: bool,
     pub file_tree_selection: &'a selection::FileTreeSelection,
+    pub collapsed_project_roots: &'a std::collections::HashSet<String>,
     pub file_tree_expanded_set: &'a std::collections::HashSet<String>,
     pub git_changed_files: &'a [String],
     pub git_changed_files_loading: bool,
@@ -81,6 +82,11 @@ impl FileTreeView<'_> {
                 &fallback
             }
         };
-        selection::visible_paths(tree, root, self.file_tree_expanded_set)
+        selection::visible_paths(
+            tree,
+            root,
+            self.file_tree_expanded_set,
+            self.collapsed_project_roots.contains(root),
+        )
     }
 }

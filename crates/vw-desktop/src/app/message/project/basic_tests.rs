@@ -261,6 +261,9 @@ fn toggle_tree_dir_toggles_expanded_state() {
 #[test]
 fn file_manager_show_changes_true_clears_active_preview_and_expands_changed_dirs() {
     let mut app = app();
+    app.navigation_tabs.screen = crate::app::Screen::Project;
+    app.navigation_mode.workspace_mode = crate::app::state::WorkspaceMode::Code;
+    app.navigation_panels.show_diff = false;
     app.navigation_tabs.active_preview_path = Some("/tmp/project/src/main.rs".to_string());
     app.file_manager.show_file_manager = false;
     app.git.git_changed_files =
@@ -272,6 +275,7 @@ fn file_manager_show_changes_true_clears_active_preview_and_expands_changed_dirs
     );
 
     assert!(app.file_manager.file_manager_show_changes);
+    assert!(app.navigation_panels.show_diff);
     assert!(app.navigation_tabs.active_preview_path.is_none());
     assert!(app.file_manager.show_file_manager);
     assert!(app.workspace_state.file_tree_expanded.contains(&"chg:src".to_string()));
@@ -312,6 +316,10 @@ async fn file_manager_show_changes_true_in_work_mode_reveals_workspace_files() {
 #[test]
 fn file_manager_show_changes_false_preserves_preview_and_resets_find_selection() {
     let mut app = app();
+    app.navigation_tabs.screen = crate::app::Screen::Project;
+    app.navigation_mode.workspace_mode = crate::app::state::WorkspaceMode::Code;
+    app.navigation_panels.show_diff = false;
+    app.chat_interaction.chat_panel_half_fullscreen = true;
     app.navigation_tabs.active_preview_path = Some("/tmp/project/src/main.rs".to_string());
     app.project_find.active_find_results_tab_id = Some("find-results".to_string());
     app.file_manager.show_file_manager = false;
@@ -323,6 +331,8 @@ fn file_manager_show_changes_false_preserves_preview_and_resets_find_selection()
 
     assert!(task.is_some());
     assert!(!app.file_manager.file_manager_show_changes);
+    assert!(app.navigation_panels.show_diff);
+    assert!(!app.chat_interaction.chat_panel_half_fullscreen);
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/tmp/project/src/main.rs"));
     assert!(app.project_find.active_find_results_tab_id.is_none());
     assert!(app.file_manager.show_file_manager);

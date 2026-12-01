@@ -56,6 +56,9 @@ pub fn layout_drag(cfg: &serde_json::Value) -> crate::view_layout::drag::State {
         work_sidebar_drag_start_width: 292.0,
         work_sidebar_width: 292.0,
         work_split_drag_start_ratio: 0.6,
+        work_file_manager_width: None,
+        git_workbench_file_manager_width: None,
+        file_pane_drag: None,
     }
 }
 

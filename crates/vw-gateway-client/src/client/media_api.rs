@@ -75,6 +75,26 @@ impl GatewayClient {
         media_json(response).await
     }
 
+    pub async fn image_understanding_models(
+        &self,
+        session_id: Option<&str>,
+        project_id: Option<&str>,
+    ) -> Result<MediaModels, MediaApiError> {
+        let scope = match (session_id, project_id) {
+            (Some(session), None) => ("session_id", session),
+            (None, Some(project)) => ("project_id", project),
+            (None, None) => ("global", "true"),
+            (Some(_), Some(_)) => return Err(MediaApiError::Service(Code::InvalidRequest)),
+        };
+        let response = self
+            .media_request(Method::GET, MEDIA_MODELS_PATH)
+            .query(&[scope, ("operation", "image_understand")])
+            .send()
+            .await
+            .map_err(|_| MediaApiError::Transport)?;
+        media_json(response).await
+    }
+
     /// Submit once. Even a malformed success response may mean the job exists.
     pub async fn media_submit(&self, request: &MediaSubmit) -> Result<MediaJob, MediaApiError> {
         request.validate().map_err(MediaApiError::Service)?;

@@ -200,6 +200,7 @@ fn query_session(
 struct CatalogQuery {
     session_id: Option<String>,
     project_id: Option<String>,
+    operation: Option<MediaOperation>,
     #[serde(default)]
     global: bool,
 }
@@ -211,7 +212,7 @@ fn is_unpaired_local_catalog(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: &HeaderMap,
 ) -> bool {
-    matches!(query, Ok(Query(CatalogQuery { global: true, session_id: None, project_id: None })))
+    matches!(query, Ok(Query(CatalogQuery { global: true, session_id: None, project_id: None, .. })))
         && tenant == &TenantScope::default()
         && local.is_some()
         && peer.is_some_and(|Extension(ConnectInfo(peer))| peer.ip().is_loopback())
@@ -245,27 +246,37 @@ async fn models(
             };
             let _slot = REQUESTS.try_acquire().map_err(|_| Code::Backpressure)?;
             let Query(query) = query.map_err(|_| Code::InvalidRequest)?;
-            let routes = match (query.global, query.session_id, query.project_id) {
-                (true, None, None) => deployments::global_routes(tenant).await?,
+            let directory = match (query.global, query.session_id, query.project_id) {
+                (true, None, None) => None,
                 (false, Some(session_id), None) => {
-                    let identity = identity.ok_or(Code::Unauthorized)?;
+                    let identity = identity.as_ref().ok_or(Code::Unauthorized)?;
                     let context = identity.session(MediaSessionQuery { session_id }).await?;
-                    deployments::routes(identity.tenant, context.directory, None).await?
+                    Some(context.directory)
                 }
                 (false, None, Some(project_id)) => {
-                    let identity = identity.ok_or(Code::Unauthorized)?;
+                    let identity = identity.as_ref().ok_or(Code::Unauthorized)?;
                     let scope =
                         ProjectScope::new(identity.tenant.clone(), ProjectId::from(project_id))
                             .map_err(|_| Code::InvalidRequest)?;
                     let directory = crate::project::get(&scope).await.map_err(|_| Code::Unavailable)?
                         .ok_or(Code::NotFound)?.worktree;
-                    deployments::routes(identity.tenant, directory, None).await?
+                    Some(directory)
                 }
                 _ => return Err(Code::InvalidRequest),
+            };
+            if query.operation == Some(MediaOperation::ImageUnderstand) {
+                return catalog_response(image_turn::models(tenant, directory).await?);
+            }
+            let routes = match directory {
+                Some(directory) => deployments::routes(tenant, directory, None).await?,
+                None => deployments::global_routes(tenant).await?,
             };
             let mut models = BTreeMap::<_, MediaModel>::new();
             let can_extract = deployments::frame_extractor().is_some();
             for Route { model, capability, .. } in routes {
+                if query.operation.is_some_and(|operation| !model.operations.contains(&operation)) {
+                    continue;
+                }
                 if capability
                     == app_models::media_capabilities::MediaCapability::VideoUnderstandingFrames
                     && !can_extract
@@ -284,15 +295,18 @@ async fn models(
                     })
                     .or_insert(model);
             }
-            let models = MediaModels { models: models.into_values().collect() };
-            let body = serde_json::to_vec(&models).map_err(|_| Code::Unavailable)?;
-            if body.len() > agent_gateway::api::media::MAX_MEDIA_JSON_BYTES {
-                return Err(Code::Unavailable);
-            }
-            Ok(([(header::CONTENT_TYPE, "application/json")], body))
+            catalog_response(models.into_values().collect())
         }
         .await,
     )
+}
+
+fn catalog_response(models: Vec<MediaModel>) -> Result<impl IntoResponse, Code> {
+    let body = serde_json::to_vec(&MediaModels { models }).map_err(|_| Code::Unavailable)?;
+    if body.len() > agent_gateway::api::media::MAX_MEDIA_JSON_BYTES {
+        return Err(Code::Unavailable);
+    }
+    Ok(([(header::CONTENT_TYPE, "application/json")], body))
 }
 
 async fn submit(Extension(identity): Extension<Identity>, request: Request) -> Response {

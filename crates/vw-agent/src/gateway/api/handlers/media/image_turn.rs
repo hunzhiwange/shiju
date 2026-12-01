@@ -4,14 +4,78 @@ use agent_gateway::api::media::{
     MAX_MEDIA_TEXT_BYTES, MEDIA_MODEL_SELECTION_OPTION, MediaModelSelection, MediaSessionQuery,
 };
 use agent_multimodal::{MultimodalError, materialize_image_reference, parse_image_markers};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use session_engine::{processor_clock::now_ms, processor_events::StreamEvent};
 use session_port::llm_raw::LlmRawArtifact;
-use tokio_util::sync::CancellationToken;
 
 use super::{
-    Code, Identity, MediaFile, MediaOperation, WORKERS, deployments, failure_code, validate_inputs,
+    Code, Identity, MediaFile, MediaModel, MediaOperation, WORKERS, deployments, validate_inputs,
 };
+use vw_api_transport::TenantScope;
+
+pub(super) async fn models(
+    tenant: TenantScope,
+    directory: Option<String>,
+) -> Result<Vec<MediaModel>, Code> {
+    crate::session::ui_store::with_tenant_scope(tenant, async move {
+        match directory {
+            Some(directory) => crate::gateway::instance::with_instance(directory, || {
+                Box::pin(async { Ok(configured_models().await) })
+            })
+            .await
+            .map_err(|_| Code::Unavailable)?,
+            None => configured_models().await,
+        }
+    })
+    .await
+}
+
+async fn configured_models() -> Result<Vec<MediaModel>, Code> {
+    use crate::provider::provider;
+    provider::ensure_host();
+    let providers =
+        provider::list_without_account_discovery().await.map_err(|_| Code::Unavailable)?;
+    let mut models = Vec::new();
+    for (provider_id, provider) in providers {
+        let connected = provider.key.as_deref().is_some_and(|key| !key.trim().is_empty())
+            || provider
+                .env
+                .iter()
+                .any(|name| agent_env::get(name).is_some_and(|key| !key.trim().is_empty()));
+        if !connected {
+            continue;
+        }
+        for (model_id, model) in provider.models {
+            if let Some(deployment_id) = vision_deployment_id(&provider_id, &model) {
+                models.push(MediaModel {
+                    deployment_id,
+                    model_id,
+                    display_name: model.name,
+                    operations: vec![MediaOperation::ImageUnderstand],
+                });
+            }
+        }
+    }
+    models.sort_by(|a, b| (&a.deployment_id, &a.model_id).cmp(&(&b.deployment_id, &b.model_id)));
+    Ok(models)
+}
+
+fn vision_deployment_id(provider: &str, model: &model_types::Model) -> Option<String> {
+    if !model.capabilities.input.image
+        || model.provider_id != provider
+        || !matches!(
+            model.api.adapter.as_str(),
+            "openai" | "openai-compatible" | "openai-responses"
+        )
+        || model.api.protocols.as_ref().is_some_and(Vec::is_empty)
+        || model.headers.keys().any(|key| !key.eq_ignore_ascii_case("user-agent"))
+    {
+        return None;
+    }
+    let base = llm_runtime::aisdk::media::deployment_url(&model.api.url)?;
+    Some(deployments::deployment_id(provider, &base))
+}
 
 pub(in crate::gateway::api::handlers) fn selection(
     options: &Value,
@@ -70,7 +134,7 @@ fn execute_turn(
             tokio::select! {
                 biased;
                 () = cancel.cancelled() => Err(Code::Conflict),
-                result = understand(identity, &request.session, selection, &prompt, &sources, &cancel) => result,
+                result = understand(identity, &request.session, selection, &prompt, &sources) => result,
             }
         })
         .map_err(|code| code.message())?;
@@ -113,7 +177,6 @@ async fn understand(
     selection: MediaModelSelection,
     prompt: &str,
     sources: &[String],
-    cancel: &CancellationToken,
 ) -> Result<(String, String), Code> {
     let _worker = WORKERS.try_acquire().map_err(|_| Code::Backpressure)?;
     let context = identity.session(MediaSessionQuery { session_id: session.into() }).await?;
@@ -126,19 +189,6 @@ async fn understand(
         return Err(Code::PayloadTooLarge);
     }
 
-    let routes = deployments::routes(
-        identity.tenant,
-        context.directory,
-        Some((selection.deployment_id.clone(), selection.model_id.clone())),
-    )
-    .await?;
-    let (route, _) = deployments::select(
-        routes,
-        selection.operation,
-        true,
-        Some(&selection.deployment_id),
-        Some(&selection.model_id),
-    )?;
     let mut files = Vec::with_capacity(sources.len());
     for source in sources {
         let image = materialize_image_reference(source, &config.multimodal, sources.len())
@@ -151,9 +201,83 @@ async fn understand(
             })?;
         files.push(MediaFile { mime: image.model_input_mime, bytes: image.model_input_bytes });
     }
-    let text = (!prompt.is_empty()).then(|| prompt.to_owned());
-    validate_inputs(selection.operation, text.as_deref(), &files)?;
-    let output = route.endpoint.execute(text, files, cancel, |_| {}).await.map_err(failure_code)?;
-    let output = output.text.ok_or(Code::UpstreamFailed)?;
-    Ok((format!("{}/{}", route.provider_id, route.model.model_id), output))
+    validate_inputs(selection.operation, (!prompt.is_empty()).then_some(prompt), &files)?;
+    let mut content = prompt.to_owned();
+    for file in files {
+        use std::fmt::Write;
+        write!(content, "\n[IMAGE:data:{};base64,{}]", file.mime, STANDARD.encode(file.bytes))
+            .map_err(|_| Code::Unavailable)?;
+    }
+    let session = session.to_owned();
+    let response = crate::session::ui_store::with_tenant_scope(
+        identity.tenant,
+        crate::gateway::instance::with_instance(context.directory, move || {
+            Box::pin(async move { Ok(run_vision(session, selection, content).await) })
+        }),
+    )
+    .await
+    .map_err(|_| Code::Unavailable)?;
+    response
+}
+
+async fn run_vision(
+    session: String,
+    selection: MediaModelSelection,
+    content: String,
+) -> Result<(String, String), Code> {
+    use crate::session::llm::{self, AgentInfo, StreamEvent, StreamInput};
+    use std::sync::Arc;
+
+    let (provider, _) = selection.deployment_id.rsplit_once(':').ok_or(Code::InvalidRequest)?;
+    let model = crate::provider::provider::get_model(provider, &selection.model_id)
+        .await
+        .map_err(|_| Code::Forbidden)?;
+    if vision_deployment_id(provider, &model).as_deref() != Some(selection.deployment_id.as_str()) {
+        return Err(Code::Forbidden);
+    }
+    let model_ref = format!("{provider}/{}", selection.model_id);
+    let input = StreamInput {
+        user: llm_runtime::prompt::dummy_user(&session, &model),
+        session_id: session,
+        model,
+        agent: AgentInfo {
+            name: "main".into(),
+            mode: "main".into(),
+            prompt: Some(String::new()),
+            temperature: None,
+            top_p: None,
+            options: Default::default(),
+            permission: Default::default(),
+        },
+        system: Vec::new(),
+        abort: None,
+        messages: vec![json!({ "role": "user", "content": content })],
+        small: false,
+        tools: Default::default(),
+        retries: 0,
+        retry_in_caller: true,
+    };
+    let output = Arc::new(parking_lot::Mutex::new((String::new(), false)));
+    let collected = Arc::clone(&output);
+    llm::stream(input, move |event| {
+        let mut result = collected.lock();
+        match event {
+            StreamEvent::Delta(delta) if !result.1 => {
+                if delta.len() > MAX_MEDIA_TEXT_BYTES - result.0.len() {
+                    result.1 = true;
+                } else {
+                    result.0.push_str(&delta);
+                }
+            }
+            StreamEvent::Error(_) | StreamEvent::ToolCalls(_) => result.1 = true,
+            _ => {}
+        }
+    })
+    .await
+    .map_err(|_| Code::UpstreamFailed)?;
+    let (output, failed) = std::mem::take(&mut *output.lock());
+    if failed || output.trim().is_empty() {
+        return Err(Code::UpstreamFailed);
+    }
+    Ok((model_ref, output))
 }

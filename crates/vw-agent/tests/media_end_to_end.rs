@@ -52,6 +52,7 @@ const VIDEO: &str = "fixture-video";
 const SPEECH: &str = "fixture-speech";
 const ASR: &str = "fixture-asr";
 const VISION: &str = "fixture-vision";
+const CUSTOM_VISION: &str = "fixture-custom-vision";
 const VISION_WIRE: &str = "qwen3-vl-plus";
 const CLIP: &[u8] = b"fixture-video-bytes";
 const VOICE: &[u8] = b"ID3fixture-audio";
@@ -198,7 +199,13 @@ async fn vision(
     authorize(&headers, DIRECT_KEY);
     assert_eq!(body["model"], VISION_WIRE);
     assert_eq!(body["stream"], true);
-    let content = body["messages"][0]["content"].as_array().unwrap();
+    let user = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["role"] == "user")
+        .unwrap();
+    let content = user["content"].as_array().unwrap();
     let answer = match content[1]["type"].as_str() {
         Some("image_url") => {
             assert_eq!(content[1]["image_url"]["url"], image_url(&wire.png));
@@ -302,6 +309,9 @@ async fn configure(root: &Path, origin: &str) {
                         (VISION): {"id": VISION_WIRE, "status": "active",
                             "modalities": {"input": ["text", "image", "video"], "output": ["text"]},
                             "options": {"media_endpoint_types": ["chat-completions"]}
+                        },
+                        (CUSTOM_VISION): {"id": VISION_WIRE, "status": "active",
+                            "modalities": {"input": ["text", "image"], "output": ["text"]}
                         }
                     }
                 }
@@ -429,7 +439,7 @@ async fn assert_selected_vision_turn(owner: &GatewayClient, root: &Path, wire: &
         acp_allowed_tools: None,
         options: Some(json!({(MEDIA_MODEL_SELECTION_OPTION): selection})),
     };
-    let expected_model = format!("alibaba-cn/{VISION}");
+    let expected_model = format!("alibaba-cn/{}", vision.model_id);
     let mut text = String::new();
     let mut reported_model = false;
     let mut persisted = false;
@@ -511,6 +521,9 @@ async fn media_end_to_end_routes_providers_and_recovers_session_jobs() {
     .expect("full chat gateway did not start");
     let owner = client(port, Some(TOKEN));
     let session = scope(SESSION);
+    let vision_models = owner.image_understanding_models(Some(SESSION), None).await.unwrap().models;
+    let custom_vision = model(&vision_models, "alibaba-cn", CUSTOM_VISION, Op::ImageUnderstand);
+    assert!(!vision_models.iter().any(|model| model.model_id == IMAGE));
     let models = owner.media_models(&session).await.unwrap().models;
     let managed_image = model(&models, "shiju", IMAGE, Op::ImageGenerate);
     let direct_image = model(&models, "alibaba-cn", IMAGE, Op::ImageGenerate);
@@ -518,13 +531,7 @@ async fn media_end_to_end_routes_providers_and_recovers_session_jobs() {
     assert!(managed_image.operations.contains(&Op::ImageEdit));
     assert!(!direct_image.operations.contains(&Op::ImageEdit));
     assert!(!models.iter().any(|model| model.model_id == "ungranted-image"));
-    assert_selected_vision_turn(
-        &owner,
-        root,
-        &wire,
-        model(&models, "alibaba-cn", VISION, Op::ImageUnderstand),
-    )
-    .await;
+    assert_selected_vision_turn(&owner, root, &wire, custom_vision).await;
 
     let draw = request(managed_image, Op::ImageGenerate, "draw");
     let mut ungranted = draw.clone();

@@ -149,7 +149,10 @@ fn instance_state()
     )
 }
 
-async fn catalog_state(refresh: bool) -> Result<Arc<CatalogSnapshot>, CatalogError> {
+async fn catalog_state_with_discovery(
+    refresh: bool,
+    discover_accounts: bool,
+) -> Result<Arc<CatalogSnapshot>, CatalogError> {
     let cell = instance_state()().await;
     // 同作用域从读取到发布串行执行；旧初始化不能覆盖较新的配置快照。
     let mut cached = cell.lock().await;
@@ -163,7 +166,7 @@ async fn catalog_state(refresh: bool) -> Result<Arc<CatalogSnapshot>, CatalogErr
     let fingerprint = ConfigFingerprint(hasher.finish());
     if refresh || cached.as_ref().is_none_or(|state| state.fingerprint != fingerprint) {
         // 指纹和目录构建共用本次读取，失败不会初始化为空目录。
-        let mut runtime = load_state_from_config(config, false, refresh).await?;
+        let mut runtime = load_state_from_config(config, false, refresh, discover_accounts).await?;
         let defaults = model_catalog::project_runtime(&mut runtime, &catalogs);
         let mut settings = State { providers: runtime.providers.clone() };
         model_catalog::project_aliases(&mut settings, &catalogs);
@@ -171,10 +174,23 @@ async fn catalog_state(refresh: bool) -> Result<Arc<CatalogSnapshot>, CatalogErr
             provider.models.retain(|_, model| model.status == "active");
             !provider.models.is_empty()
         });
-        *cached =
-            Some(Arc::new(CatalogSnapshot { fingerprint, filtered: runtime, settings, defaults }));
+        let snapshot = Arc::new(CatalogSnapshot { fingerprint, filtered: runtime, settings, defaults });
+        // A read without discovery must not replace the complete catalog used by chat.
+        if discover_accounts {
+            *cached = Some(snapshot.clone());
+        }
+        return Ok(snapshot);
     }
     Ok(cached.as_ref().expect("successful catalog initialization").clone())
+}
+
+async fn catalog_state(refresh: bool) -> Result<Arc<CatalogSnapshot>, CatalogError> {
+    catalog_state_with_discovery(refresh, true).await
+}
+
+/// Read enabled models from the existing snapshot or saved configuration without probing accounts.
+pub async fn list_without_account_discovery() -> Result<HashMap<String, Info>, CatalogError> {
+    Ok(catalog_state_with_discovery(false, false).await?.filtered.providers.clone())
 }
 
 /// 获取当前作用域内已启用的提供商；配置读取失败时返回原始配置错误。
@@ -436,6 +452,7 @@ pub async fn load_state_impl(apply_enabled_filter: bool) -> State {
         provider_config().await.expect("test configuration"),
         apply_enabled_filter,
         false,
+        true,
     )
     .await
     .expect("discovery errors fall back to the bundled catalog")
@@ -445,9 +462,10 @@ async fn load_state_from_config(
     config: config::Config,
     apply_enabled_filter: bool,
     refresh: bool,
+    discover_accounts: bool,
 ) -> Result<State, CatalogError> {
     #[cfg(target_arch = "wasm32")]
-    let _ = refresh;
+    let _ = (refresh, discover_accounts);
     // 初始化模型基线数据源
     super::models::init();
     let models_dev = super::models::get().await;
@@ -703,7 +721,7 @@ async fn load_state_from_config(
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    for (provider_id, provider) in database.iter_mut() {
+    for (provider_id, provider) in database.iter_mut().filter(|_| discover_accounts) {
         let configured = config_providers
             .iter()
             .find(|(configured_id, _)| configured_id == provider_id)

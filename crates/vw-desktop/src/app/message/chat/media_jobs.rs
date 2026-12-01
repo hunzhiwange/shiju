@@ -300,12 +300,18 @@ fn open_model_picker(app: &mut App, operation: MediaOperation, location: PickerL
         async move {
             let client = gateway_client(endpoint)?;
             if let Some(session_id) = request_key.session_id {
+                if operation == MediaOperation::ImageUnderstand {
+                    return client.image_understanding_models(Some(&session_id), None).await;
+                }
                 return client.media_models(&MediaSessionQuery { session_id }).await;
             }
             let project_id = match project_id {
                 Some(project_id) => project_id,
                 None => {
                     let Some(path) = request_key.project_path else {
+                        if operation == MediaOperation::ImageUnderstand {
+                            return client.image_understanding_models(None, None).await;
+                        }
                         return client.global_media_models().await;
                     };
                     crate::app::message::project::helpers::resolve_gateway_project(&path)
@@ -315,6 +321,9 @@ fn open_model_picker(app: &mut App, operation: MediaOperation, location: PickerL
                         .0
                 }
             };
+            if operation == MediaOperation::ImageUnderstand {
+                return client.image_understanding_models(None, Some(&project_id)).await;
+            }
             client.media_models_for_project(&project_id).await
         },
         move |result| message(Event::ModelPickerLoaded(key.clone(), result)),

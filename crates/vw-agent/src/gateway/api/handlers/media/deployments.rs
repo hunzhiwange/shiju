@@ -215,7 +215,7 @@ fn direct_chat_evidence(model: &model_types::Model, base: &reqwest::Url) -> Opti
         .then_some("chat-completions")
 }
 
-fn deployment_id(provider: &str, base: &reqwest::Url) -> String {
+pub(super) fn deployment_id(provider: &str, base: &reqwest::Url) -> String {
     let digest = Sha256::digest(base.as_str().trim_end_matches('/').as_bytes());
     format!("{provider}:{}", hex::encode(&digest[..8]))
 }

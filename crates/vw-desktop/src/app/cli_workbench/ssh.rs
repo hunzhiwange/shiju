@@ -249,6 +249,7 @@ pub(super) fn update(state: &mut Workbench, id: window::Id, action: Action) -> T
                 pane,
                 None,
                 None,
+                false,
             );
         }
         action => {

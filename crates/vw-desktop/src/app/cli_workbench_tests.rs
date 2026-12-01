@@ -1,6 +1,9 @@
 use super::*;
 use vw_api_types::cli_workbench::{
-    CliWorkbenchCapabilities, CliWorkbenchMessageId, CliWorkbenchMessageState, CliWorkbenchTarget,
+    CliWorkbenchCapabilities, CliWorkbenchMessageId, CliWorkbenchMessageState, CliWorkbenchRecovery,
+    CliWorkbenchRecoveryAction as RecoveryAction, CliWorkbenchRecoveryReason as Reason,
+    CliWorkbenchRecoverySession as Record, CliWorkbenchRecoveryStatus as RecoveryStatus,
+    CliWorkbenchTarget,
 };
 
 fn session(project: &str, id: &str, state: Process) -> CliWorkbenchSession {
@@ -375,7 +378,7 @@ fn app_terminal_keeps_its_own_project_groups() {
     let _ = app.update(Surface::AppTerminal.message(Event::Response(
         main,
         generation,
-        update::Action::Started("a".into(), new_layout, CliWorkbenchTarget::Shell, pane, None, Ok(shell)),
+        update::Action::Started("a".into(), new_layout, CliWorkbenchTarget::Shell, pane, None, false, Ok(shell)),
     )));
     let project = &app.app_terminal.projects["a"];
     assert_eq!(project.layout_with_tab(project.tabs["new-shell"].view_id), Some(new_layout));
@@ -470,6 +473,7 @@ fn ordinary_terminal_ssh_stays_with_the_group_that_started_it() {
             session.target.clone(),
             project.panes.focused,
             None,
+            false,
             Ok(session),
         ),
     );
@@ -553,7 +557,7 @@ fn empty_layouts_start_a_shell_on_open_and_after_hiding_the_last_tab() {
         let project = &state.projects["a"];
         let (layout, pane) = (project.active_layout, project.panes.focused);
         let _ = app.update(respond(update::Action::Started(
-            "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, Ok(shell.clone()),
+            "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false, Ok(shell.clone()),
         )));
         let _ = app.update(select("a"));
         assert!(!surface.state(&app).starting);
@@ -562,7 +566,7 @@ fn empty_layouts_start_a_shell_on_open_and_after_hiding_the_last_tab() {
         let _ = app.update(surface.message(Event::Window(main, hide)));
         assert!(surface.state(&app).starting);
         let _ = app.update(respond(update::Action::Started(
-            "a".into(), layout, CliWorkbenchTarget::Shell, pane, None,
+            "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false,
             Err(vw_api_types::cli_workbench::CliWorkbenchError {
                 code: vw_api_types::cli_workbench::CliWorkbenchErrorCode::GatewayFailure,
                 message: "launch failed".into(),
@@ -647,6 +651,8 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         replace_session: None,
         epoch: 1,
         use_acp: false,
+        auto_resume_supported: false,
+        auto_resume: false,
         source: Source::SessionModel,
         models: Some(Ok(vec![model.clone()])),
         model: None,
@@ -1107,4 +1113,365 @@ fn cli_workbench_legacy_poll_prioritizes_current_project_and_bounds_each_batch()
     assert_eq!(first, ["p05", "p00", "p01", "p02", "p03", "p04"]);
     assert_eq!(second, ["p05", "p06", "p07", "p08", "p09", "p10"]);
     assert_eq!(update::legacy_poll_targets(&mut workbench), first);
+}
+
+
+fn recovery_record(status: RecoveryStatus) -> Record {
+    Record {
+        id: "native".into(),
+        project_id: "a".into(),
+        directory: "/projects/a".into(),
+        target: update::native_codex_target(),
+        auto_resume: true,
+        status,
+        previous_turn_interrupted: status == RecoveryStatus::Reopened,
+        reason: None,
+    }
+}
+
+fn native_recovery_session() -> CliWorkbenchSession {
+    let mut tab = session("a", "native", Process::Running);
+    tab.target = update::native_codex_target();
+    tab.capabilities.terminal = true;
+    tab
+}
+
+fn recovery_snapshot(record: Record, live: Vec<CliWorkbenchSession>) -> recovery::Snapshot {
+    recovery::Snapshot {
+        recovery: Some(CliWorkbenchRecovery {
+            supported_targets: vec![update::native_codex_target()],
+            sessions: vec![record],
+        }),
+        live,
+        error: None,
+        retry_discovery: None,
+    }
+}
+
+#[test]
+fn workbench_recovery_desktop_reopened_native_tabs_are_live_on_both_surfaces() {
+    use iced::widget::pane_grid::{Edge, Node, Target};
+
+    let live = native_recovery_session();
+    let temp = tempfile::tempdir().unwrap();
+    for (index, mut state) in
+        [Workbench::default(), Workbench::app_terminal()].into_iter().enumerate()
+    {
+        let path = temp.path().join(format!("{index}.json"));
+        state.workspace = workspace::Store::load(path.clone());
+        let mut saved = Project::new("A".into(), "/projects/a".into());
+        let mut shell = live.clone();
+        shell.id = "shell".into();
+        shell.target = CliWorkbenchTarget::Shell;
+        state.workspace.merge_sessions("a", &mut saved, vec![shell, live.clone()]);
+        saved.tabs.get_mut("native").unwrap().name = Some("Build".into());
+        let pane = saved.panes.focused;
+        assert!(saved.panes.dock_tab(
+            pane,
+            saved.tabs["native"].view_id,
+            Target::Edge(Edge::Right)
+        ));
+        let Node::Split { id, .. } = saved.panes.grid.layout() else { panic!("expected split") };
+        saved.panes.grid.resize(*id, 0.42);
+        saved.select("native");
+        state.projects.insert("a".into(), saved);
+        state.checkpoint_layout();
+
+        state.workspace = workspace::Store::load(path);
+        let mut restored = Project::new("A".into(), "/projects/a".into());
+        state.workspace.merge_sessions("a", &mut restored, vec![]);
+        // Reopening with only the initial live list leaves both surfaces at a disconnected placeholder.
+        let tab = restored.active_tab().unwrap();
+        assert_eq!(tab.name.as_deref(), Some("Build"));
+        assert_eq!(tab.session.state, Process::Disconnected);
+        let view_id = tab.view_id;
+        let focused = restored.panes.focused;
+        state.projects.insert("a".into(), restored);
+        recovery::apply_snapshot(
+            &mut state,
+            "a",
+            &recovery_snapshot(recovery_record(RecoveryStatus::Reopened), vec![live.clone()]),
+        );
+
+        let restored = &state.projects["a"];
+        let tab = restored.active_tab().unwrap();
+        assert_eq!(tab.session, live);
+        assert!(!tab.missing);
+        assert_eq!(tab.view_id, view_id);
+        assert_eq!(tab.name.as_deref(), Some("Build"));
+        assert_eq!(restored.tabs.len(), 2);
+        assert_eq!(restored.panes.focused, focused);
+        assert!(
+            matches!(restored.panes.grid.layout(), Node::Split { ratio, .. } if *ratio == 0.42)
+        );
+        assert!(tab.terminal.suppress_initial_focus);
+        assert!(tab.recovery.as_ref().unwrap().previous_turn_interrupted);
+    }
+}
+
+#[test]
+fn workbench_recovery_desktop_failure_keeps_label_and_supports_retry_disable_and_hide() {
+    let mut state = Workbench::app_terminal();
+    let mut project = project("a", vec![native_recovery_session()]);
+    project.merge_sessions(vec![]);
+    project.tabs.get_mut("native").unwrap().name = Some("Build".into());
+    let view_id = project.tabs["native"].view_id;
+    state.projects.insert("a".into(), project);
+
+    let mut record = recovery_record(RecoveryStatus::Unavailable);
+    record.reason = Some(Reason::DirectoryUnavailable);
+    recovery::apply_snapshot(&mut state, "a", &recovery_snapshot(record.clone(), vec![]));
+    let project = state.projects.get_mut("a").unwrap();
+    let tab = &project.tabs["native"];
+    assert_eq!(tab.view_id, view_id);
+    assert_eq!(tab.name.as_deref(), Some("Build"));
+    assert_eq!(tab.recovery.as_ref().unwrap().reason, Some(Reason::DirectoryUnavailable));
+    assert!(update::can_change_recovery(project, tab, true));
+    assert!(update::can_change_recovery(project, tab, false));
+    project.hide("native");
+    record.auto_resume = false;
+    recovery::apply_snapshot(&mut state, "a", &recovery_snapshot(record, vec![]));
+    let project = &state.projects["a"];
+    assert!(project.tabs["native"].hidden);
+    assert!(project.active_tab().is_none());
+    assert!(update::can_change_recovery(project, &project.tabs["native"], true));
+    assert!(!update::can_change_recovery(project, &project.tabs["native"], false));
+}
+
+#[test]
+fn workbench_recovery_desktop_pending_round_leaves_default_shell_pending() {
+    let mut state = Workbench::app_terminal();
+    let mut project = project("a", vec![]);
+    project.layout_loaded = true;
+    project.recovery_pending = true;
+    state.default_shell_pending = true;
+    state.selected = Some("a".into());
+    state.projects.insert("a".into(), project);
+    assert_eq!(update::start_default_shell(&mut state, window::Id::unique(), true).units(), 0);
+    assert!(state.default_shell_pending);
+    recovery::apply_snapshot(
+        &mut state,
+        "a",
+        &recovery_snapshot(recovery_record(RecoveryStatus::Starting), vec![]),
+    );
+    assert_eq!(update::start_default_shell(&mut state, window::Id::unique(), true).units(), 0);
+    assert!(!state.default_shell_pending);
+    assert_eq!(state.projects["a"].active_tab().unwrap().session.id, "native");
+}
+
+#[test]
+fn workbench_recovery_desktop_catalog_claim_is_background_once_and_fences_account_switches() {
+    use gateway_endpoint::GatewayEndpoint;
+
+    let current = update::Scope(GatewayEndpoint::new("localhost", 42617));
+    let other = update::Scope(
+        GatewayEndpoint::new("localhost", 42617)
+            .with_user_id(vw_api_transport::id::UserId::new("another-user").unwrap()),
+    );
+    let mut app = App::new().0;
+    let round = &mut app.cli_workbench.recovery_round;
+    round.bind(current.clone());
+    assert!(!round.begin_catalog());
+    round.account_ready = true;
+    assert!(round.begin_catalog());
+    let original = round.generation;
+    assert!(!round.begin_catalog());
+    assert!(!round.accepts(&other, original));
+    round.bind(other.clone());
+    assert!(round.begin_catalog());
+    assert!(!round.accepts(&current, original));
+    round.bind(current.clone());
+    assert!(round.begin_catalog());
+    assert!(!round.accepts(&current, original));
+    assert!(Surface::from_screen(app.navigation_tabs.screen).is_none());
+}
+
+fn workbench_recovery_desktop_gateway(
+    responses: Vec<(&'static str, serde_json::Value)>,
+) -> (vw_gateway_client::GatewayClient, std::thread::JoinHandle<Vec<(String, String)>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        responses.into_iter().map(|(status, response)| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(connection) => break connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < limit, "expected workbench request");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let response = response.to_string();
+            write!(stream,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                response.len()).unwrap();
+            (request, String::from_utf8(body).unwrap())
+        }).collect()
+    });
+    let client = vw_gateway_client::GatewayClient::new(gateway_endpoint::GatewayEndpoint::new(
+        "127.0.0.1",
+        port,
+    ))
+    .unwrap();
+    (client, handle)
+}
+
+#[tokio::test]
+async fn workbench_recovery_desktop_old_gateway_keeps_manual_reopen() {
+    let (client, server) =
+        workbench_recovery_desktop_gateway(vec![("404 Not Found", serde_json::Value::Null)]);
+    let snapshot = recovery::load(&client, "a", Some(RecoveryAction::Automatic)).await;
+    assert!(snapshot.recovery.is_none());
+    assert_eq!(snapshot.retry_discovery, Some(false));
+    assert_eq!(
+        server.join().unwrap()[0].0,
+        "GET /v1/cli-workbench/recovery?project=a HTTP/1.1\r\n"
+    );
+
+    let mut state = Workbench::default();
+    state.terminal_available = true;
+    let mut project = project("a", vec![native_recovery_session()]);
+    project.merge_sessions(vec![]);
+    state.projects.insert("a".into(), project);
+    recovery::apply_snapshot(&mut state, "a", &snapshot);
+    let project = &state.projects["a"];
+    assert!(update::can_reopen(&state, project, &project.tabs["native"]));
+}
+
+#[tokio::test]
+async fn workbench_recovery_desktop_automatic_uses_one_post_then_attaches_live_id() {
+    use serde_json::json;
+    let target = update::native_codex_target();
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        (
+            "200 OK",
+            json!({"supported_targets": [target], "sessions": [recovery_record(RecoveryStatus::Ready)]}),
+        ),
+        (
+            "200 OK",
+            json!({"supported_targets": [target], "sessions": [recovery_record(RecoveryStatus::Attached)]}),
+        ),
+        ("200 OK", json!([native_recovery_session()])),
+    ]);
+    let snapshot = recovery::load(&client, "a", Some(RecoveryAction::Automatic)).await;
+    assert_eq!(snapshot.live, vec![native_recovery_session()]);
+    let requests = server.join().unwrap();
+    assert_eq!(requests.iter().filter(|(request, _)| request.starts_with("POST ")).count(), 1);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[1].1).unwrap(),
+        json!({"action": "automatic"})
+    );
+    assert_eq!(requests[2].0, "GET /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
+}
+
+#[test]
+fn workbench_recovery_desktop_background_response_updates_both_without_navigation() {
+    use vw_api_types::cli_workbench::CliWorkbenchProject;
+
+    let mut app = App::new().0;
+    let scope = update::Scope(crate::app::config::gateway_client_endpoint());
+    let round = &mut app.cli_workbench.recovery_round;
+    round.bind(scope.clone());
+    round.account_ready = true;
+    assert!(round.begin_catalog());
+    let generation = round.generation;
+    let screen = app.navigation_tabs.screen;
+    let active_tab = app.navigation_tabs.active_tab_id.clone();
+    let _ = recovery::update(
+        &mut app,
+        recovery::Event::Catalog(
+            generation,
+            Ok(vec![CliWorkbenchProject {
+                id: "a".into(),
+                name: "A".into(),
+                directory: "/projects/a".into(),
+                sessions: vec![],
+            }]),
+        ),
+    );
+    let snapshot = recovery_snapshot(
+        recovery_record(RecoveryStatus::Attached),
+        vec![native_recovery_session()],
+    );
+    let _ = recovery::update(
+        &mut app,
+        recovery::Event::Snapshot(generation.wrapping_sub(1), "a".into(), snapshot.clone()),
+    );
+    assert!(app.cli_workbench.projects["a"].tabs.is_empty());
+    assert!(app.app_terminal.projects["a"].tabs.is_empty());
+    app.shutdown_requested = true;
+    let _ = recovery::update(
+        &mut app,
+        recovery::Event::Snapshot(generation, "a".into(), snapshot.clone()),
+    );
+    assert!(app.cli_workbench.projects["a"].tabs.is_empty());
+    app.shutdown_requested = false;
+
+    let _ = recovery::update(&mut app, recovery::Event::Snapshot(generation, "a".into(), snapshot));
+    for surface in [Surface::AppTerminal, Surface::Workbench] {
+        let state = surface.state(&app);
+        assert_eq!(state.projects["a"].tabs["native"].session, native_recovery_session());
+        assert!(state.selected.is_none());
+    }
+    let _ = terminal::output(
+        &mut app.app_terminal,
+        window::Id::unique(),
+        key("a", "native"),
+        iced::widget::Id::unique(),
+        0,
+        Err(CliWorkbenchError {
+            code: vw_api_types::cli_workbench::CliWorkbenchErrorCode::NotFound,
+            message: "old terminal attachment".into(),
+        }),
+        false,
+    );
+    assert_eq!(app.app_terminal.projects["a"].tabs["native"].session.state, Process::Running);
+    assert!(screen == app.navigation_tabs.screen);
+    assert_eq!(active_tab, app.navigation_tabs.active_tab_id);
+}
+
+#[test]
+fn workbench_recovery_desktop_late_live_snapshot_does_not_undo_stop() {
+    let live = native_recovery_session();
+    let mut state = Workbench::default();
+    state.projects.insert("a".into(), project("a", vec![live.clone()]));
+    let attached = recovery_snapshot(recovery_record(RecoveryStatus::Attached), vec![live.clone()]);
+    recovery::apply_snapshot(&mut state, "a", &attached);
+    let tab = state.projects.get_mut("a").unwrap().tabs.get_mut("native").unwrap();
+    assert!(tab.begin_stop());
+    tab.finish_stop(Ok(CliWorkbenchSession { state: Process::Exited, ..live }));
+    recovery::apply_snapshot(&mut state, "a", &attached);
+    let project = state.projects.get_mut("a").unwrap();
+    project.merge_sessions(vec![]);
+    let tab = &project.tabs["native"];
+    assert_eq!(tab.session.state, Process::Exited);
+    assert_eq!(tab.recovery.as_ref().unwrap().status, RecoveryStatus::Stopped);
+    assert!(!tab.hidden);
+    assert!(!update::can_change_recovery(project, tab, true));
+    assert!(!update::can_change_recovery(project, tab, false));
 }

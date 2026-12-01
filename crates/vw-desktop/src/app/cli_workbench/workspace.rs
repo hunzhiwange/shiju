@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vw_api_types::cli_workbench::{
     CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability, CliWorkbenchProcessState,
-    CliWorkbenchSession, CliWorkbenchTarget,
+    CliWorkbenchRecoverySession, CliWorkbenchRecoveryStatus as Status, CliWorkbenchSession, CliWorkbenchTarget,
 };
 
 use super::{Project, SidebarLayout, Surface, Tab, Workbench};
@@ -96,6 +96,10 @@ impl Store {
         self.saved.selected.as_deref()
     }
 
+    pub(super) fn is_hidden(&self, project: &str, session: &str) -> bool {
+        self.saved.projects.get(project).is_some_and(|layout| layout.hidden.contains(session))
+    }
+
     pub(super) fn restore_sidebar(&self, sidebar: &mut SidebarLayout) {
         if let Some(saved) = self.saved.sidebar {
             if let Node::Split { id, .. } = sidebar.workspace.layout() {
@@ -114,6 +118,10 @@ impl Store {
         sessions: Vec<CliWorkbenchSession>,
     ) {
         project.merge_sessions(sessions);
+        self.restore_project(id, project);
+    }
+
+    pub(super) fn restore_project(&self, id: &str, project: &mut Project) {
         if !project.layout_loaded {
             if let Some(layout) = self.saved.projects.get(id) {
                 layout.restore(id, project);
@@ -249,6 +257,68 @@ impl ProjectLayout {
             .collect();
         for tab in unplaced {
             project.add_discovered_tab(tab);
+        }
+    }
+}
+
+impl Project {
+    pub(super) fn merge_recovery(
+        &mut self,
+        record: &CliWorkbenchRecoverySession,
+        live: Option<&CliWorkbenchSession>,
+        hidden: bool,
+    ) {
+        let mut discovered = None;
+        let tab = self.tabs.entry(record.id.clone()).or_insert_with(|| {
+            let mut tab = Tab::new(CliWorkbenchSession {
+                id: record.id.clone(),
+                project_id: record.project_id.clone(),
+                directory: record.directory.clone(),
+                target: record.target.clone(),
+                capabilities: CliWorkbenchCapabilities {
+                    available: true,
+                    terminal: true,
+                    delivery: CliWorkbenchDeliveryCapability::Unavailable,
+                },
+                state: CliWorkbenchProcessState::Disconnected,
+                agent_activity: None,
+                ssh_surface: None,
+                recent_request_ids: Vec::new(),
+            });
+            tab.missing = true;
+            tab.hidden = hidden;
+            if !hidden {
+                discovered = Some(tab.view_id);
+            }
+            tab
+        });
+        if tab.stopping || (record.status != Status::Stopped
+            && tab.recovery.as_ref().is_some_and(|record| record.status == Status::Stopped))
+        {
+            return;
+        }
+        // An old layout may have only a stable ID and a generic Shell placeholder.
+        if tab.missing {
+            tab.session.target.clone_from(&record.target);
+            tab.session.directory.clone_from(&record.directory);
+            tab.session.capabilities.available = true;
+            tab.session.capabilities.terminal = true;
+        }
+        if let Some(live) = live
+            && (tab.missing || matches!(tab.session.state,
+                CliWorkbenchProcessState::Exited | CliWorkbenchProcessState::Disconnected))
+        {
+            tab.session = live.clone();
+            tab.missing = false;
+            tab.terminal = super::terminal::Attachment::recovered();
+            tab.discover_turns();
+        }
+        if record.status == Status::Stopped {
+            tab.session.state = CliWorkbenchProcessState::Exited;
+        }
+        tab.recovery = Some(record.clone());
+        if let Some(view_id) = discovered {
+            self.add_discovered_tab(view_id);
         }
     }
 }

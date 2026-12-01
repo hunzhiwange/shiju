@@ -1,6 +1,6 @@
 //! Workbench terminal views are ephemeral attachments to gateway sessions.
 use desktop_terminal::attached::AttachedTerminal;
-use iced::{Task, Theme, window};
+use iced::{Task, Theme, widget, window};
 use vw_api_types::cli_workbench::{
     CliWorkbenchError, CliWorkbenchErrorCode as Code, CliWorkbenchProcessState as Process,
     CliWorkbenchTarget, CliWorkbenchTerminalInput, CliWorkbenchTerminalOutput, CliWorkbenchTerminalSize,
@@ -17,6 +17,7 @@ pub(super) struct Attachment {
     pub(super) error: Option<&'static str>,
     pub(super) truncated: bool,
     pub(super) fresh: bool,
+    pub(super) suppress_initial_focus: bool,
     pending_paste: Option<(String, bool)>,
     reading: bool,
     writing: bool,
@@ -28,6 +29,10 @@ pub(super) struct Attachment {
 }
 
 impl Attachment {
+    pub(super) fn recovered() -> Self {
+        Self { suppress_initial_focus: true, ..Self::default() }
+    }
+
     fn disconnect(&mut self) {
         self.connected = false;
         self.pending_paste = None;
@@ -122,12 +127,13 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task
         } else {
             native_available
         };
-        if !available || !tab.session.capabilities.terminal || tab.session.state == Process::Disconnected {
+        if !available || tab.missing || !tab.session.capabilities.terminal || tab.session.state == Process::Disconnected {
             continue;
         }
         let terminal = &mut tab.terminal;
         let focus_new =
-            terminal.view.is_none() && *pane == current.panes.focused && state.dialog.is_none();
+            terminal.view.is_none() && !terminal.suppress_initial_focus
+                && *pane == current.panes.focused && state.dialog.is_none();
         let fresh = terminal.fresh;
         let view = terminal.view.get_or_insert_with(|| {
             let view = AttachedTerminal::new(tab.session.directory.as_str().into(), theme, fresh);
@@ -148,6 +154,7 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task
         }
         terminal.reading = true;
         let cursor = view.cursor();
+        let widget = view.widget_id();
         let gateway = gateway.clone();
         let key = SessionKey { project: project.clone(), session: session.clone() };
         tasks.push(Task::perform(
@@ -157,7 +164,7 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task
                 (key, result)
             },
             move |(key, result)| {
-                response(id, generation, Action::TerminalOutput(key, cursor, result))
+                response(id, generation, Action::TerminalOutput(key, widget.clone(), cursor, result))
             },
         ));
     }
@@ -168,6 +175,7 @@ pub(super) fn output(
     state: &mut Workbench,
     id: window::Id,
     key: SessionKey,
+    widget: widget::Id,
     cursor: u64,
     result: Result<CliWorkbenchTerminalOutput, CliWorkbenchError>,
     surface_visible: bool,
@@ -175,6 +183,9 @@ pub(super) fn output(
     let reply = surface_visible && writable(state, &key);
     let Some(tab) = state.tab_mut(&key) else { return Task::none() };
     let terminal = &mut tab.terminal;
+    if terminal.view.as_ref().is_none_or(|view| view.widget_id() != widget) {
+        return Task::none();
+    }
     terminal.reading = false;
     let running = tab.session.state == Process::Running;
     match result {
@@ -232,7 +243,7 @@ pub(super) fn event(
     if !visible(state, &key) {
         return Task::none();
     }
-    let Event::BackendCall(_, ref command) = event;
+    let Event::BackendCall(event_id, ref command) = event;
     let resize = matches!(command, Command::Resize(..));
     let scrollbar = matches!(command, Command::ScrollTo(..));
     let scroll = scrollbar || matches!(command, Command::WheelScroll { .. });
@@ -251,6 +262,11 @@ pub(super) fn event(
         );
 
     let Some(project) = state.projects.get_mut(&key.project) else { return Task::none() };
+    if project.tabs.get(&key.session).and_then(|tab| tab.terminal.view.as_ref())
+        .is_none_or(|view| view.terminal().id != event_id)
+    {
+        return Task::none();
+    }
     if clicked {
         project.select(&key.session);
     }
@@ -278,10 +294,14 @@ pub(super) fn written(
     state: &mut Workbench,
     id: window::Id,
     key: SessionKey,
+    widget: widget::Id,
     result: Result<(), CliWorkbenchError>,
     surface_visible: bool,
 ) -> Task<Message> {
     let Some(tab) = state.tab_mut(&key) else { return Task::none() };
+    if tab.terminal.view.as_ref().is_none_or(|view| view.widget_id() != widget) {
+        return Task::none();
+    }
     tab.terminal.writing = false;
     if let Err(error) = result {
         tab.terminal.disconnect();
@@ -354,6 +374,7 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
     if bytes.is_empty() && size.is_none() {
         return Task::none();
     }
+    let widget = view.widget_id();
     if !current_scope(state) {
         return Task::none();
     }
@@ -370,6 +391,6 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
                 gateway.cli_workbench_terminal_write(&key.project, &key.session, &input).await;
             (key, result)
         },
-        move |(key, result)| response(id, generation, Action::TerminalWritten(key, result)),
+        move |(key, result)| response(id, generation, Action::TerminalWritten(key, widget.clone(), result)),
     )
 }

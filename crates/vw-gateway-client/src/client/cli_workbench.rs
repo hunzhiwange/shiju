@@ -81,6 +81,23 @@ impl GatewayClient {
         Ok(snapshot.preferred_project)
     }
 
+    pub async fn cli_workbench_recovery(
+        &self,
+        project_id: &str,
+    ) -> Result<CliWorkbenchRecovery, CliWorkbenchError> {
+        let path = recovery_path(project_id);
+        self.cli_workbench_request(reqwest::Method::GET, &path, None::<&()>).await
+    }
+
+    pub async fn cli_workbench_apply_recovery(
+        &self,
+        project_id: &str,
+        action: &CliWorkbenchRecoveryAction,
+    ) -> Result<CliWorkbenchRecovery, CliWorkbenchError> {
+        let path = recovery_path(project_id);
+        self.cli_workbench_request(reqwest::Method::POST, &path, Some(action)).await
+    }
+
     pub async fn cli_workbench_list(
         &self,
         project_id: &str,
@@ -252,6 +269,11 @@ impl GatewayClient {
 
 fn client_error(code: CliWorkbenchErrorCode, message: &str) -> CliWorkbenchError {
     CliWorkbenchError { code, message: message.into() }
+}
+
+fn recovery_path(project_id: &str) -> String {
+    let project = gateway_project::encode_path_segment(project_id);
+    format!("/v1/cli-workbench/recovery?project={project}")
 }
 
 fn workbench_path(project_id: &str) -> String {

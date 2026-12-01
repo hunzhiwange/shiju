@@ -10,7 +10,7 @@ use gateway_interaction::PendingPermissionReplyDto;
 use iced::{
     Alignment, Border, Element, Length, Theme,
     widget::{
-        Column, Space, button, column, container, pane_grid, responsive, row, scrollable, svg, text,
+        Column, Space, button, checkbox, column, container, pane_grid, responsive, row, scrollable, svg, text,
         text::Wrapping, text_input, tooltip,
     },
     window,
@@ -18,7 +18,8 @@ use iced::{
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_types::cli_workbench::{
     CliWorkbenchAgentActivity, CliWorkbenchDraftAction, CliWorkbenchMessageState as Delivery,
-    CliWorkbenchProcessState as Process, CliWorkbenchTarget,
+    CliWorkbenchProcessState as Process, CliWorkbenchRecoveryReason as RecoveryReason,
+    CliWorkbenchRecoveryStatus as RecoveryStatus, CliWorkbenchTarget,
 };
 
 use super::{
@@ -777,6 +778,8 @@ fn workspace<'a>(
                     project.content_menu,
                     layout,
                     super::update::can_reopen(state, project, tab),
+                    super::update::can_change_recovery(project, tab, true),
+                    super::update::can_change_recovery(project, tab, false),
                 )
             } else {
                 container(text(ui.label("暂无会话")).size(15)).center(Length::Fill).into()
@@ -929,6 +932,8 @@ fn session_content<'a>(
     content_menu: Option<(u64, iced::Point)>,
     layout: u64,
     can_reopen: bool,
+    can_retry: bool,
+    can_disable: bool,
 ) -> Element<'a, Message> {
     let reopen = || {
         let label = match &tab.session.target {
@@ -957,7 +962,9 @@ fn session_content<'a>(
             container(text(ui.label(label)).size(13)).center(Length::Fill).into()
         };
         let mut content = column![].spacing(4);
-        if disconnected || tab.session.state == Process::Disconnected {
+        if (disconnected || tab.session.state == Process::Disconnected)
+            && !(tab.missing && tab.recovery.is_some())
+        {
             content = content.push(settings_error_banner(ui.label("终端连接已断开").to_owned()));
         }
         if let Some(error) = tab.action_error.or(tab.terminal.error) {
@@ -968,6 +975,34 @@ fn session_content<'a>(
         if tab.terminal.truncated {
             content = content
                 .push(text(ui.label("终端回放已截断")).size(12).style(settings_muted_text_style));
+        }
+        if let Some(recovery) = &tab.recovery {
+            if let Some(reason) = recovery.reason {
+                content = content.push(settings_error_banner(ui.label(recovery_reason_label(reason)).to_owned()));
+            } else if let Some(label) = recovery_status_label(recovery.status) {
+                content = content.push(text(ui.label(label)).size(12).style(settings_muted_text_style));
+            }
+            if recovery.previous_turn_interrupted {
+                content = content.push(text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style));
+            }
+            if can_retry || can_disable {
+                let mut actions = row![].spacing(6);
+                if can_retry {
+                    actions = actions.push(control(
+                        ui.label("重试恢复终端会话"),
+                        Some(ui.msg(Action::ChangeRecovery(key.clone(), true))),
+                        false,
+                    ));
+                }
+                if can_disable {
+                    actions = actions.push(control(
+                        ui.label("关闭自动恢复"),
+                        Some(ui.msg(Action::ChangeRecovery(key.clone(), false))),
+                        false,
+                    ));
+                }
+                content = content.push(actions);
+            }
         }
         if can_reopen {
             content = content.push(reopen());
@@ -1207,7 +1242,9 @@ fn agent_launch_dialog<'a>(
                 (true, false) => "ACP 对话",
             }).into())
             .width(Length::Fill);
-        fields = fields.push(settings_field_label(ui.label("运行方式"))).push(mode);
+        if state.surface == Surface::Workbench {
+            fields = fields.push(settings_field_label(ui.label("运行方式"))).push(mode);
+        }
         ui.label("新建 Codex").to_owned()
     } else {
         agent.map_or_else(
@@ -1244,6 +1281,13 @@ fn agent_launch_dialog<'a>(
             };
             fields = fields.push(model);
         }
+    }
+    if !dialog.use_acp && dialog.auto_resume_supported {
+        fields = fields.push(checkbox(dialog.auto_resume)
+            .label(ui.label("重开应用时恢复此会话"))
+            .text_size(13)
+            .style(settings_checkbox_style)
+            .on_toggle(move |enabled| ui.msg(Action::LaunchAutoResume(enabled))));
     }
     let close = ui.msg(Action::Dismiss);
     let enabled = super::update::agent_launch_options(state, dialog).is_some();
@@ -1342,6 +1386,37 @@ pub(super) fn tab_label(state: &Workbench, tab: &Tab) -> String {
 
 fn id_suffix(id: &str) -> &str {
     id.char_indices().rev().nth(5).map_or(id, |(start, _)| &id[start..])
+}
+
+fn recovery_status_label(status: RecoveryStatus) -> Option<&'static str> {
+    match status {
+        RecoveryStatus::Attached => None,
+        RecoveryStatus::Ready => Some("终端会话可以恢复"),
+        RecoveryStatus::WaitingForProcess => Some("正在等待原终端进程退出"),
+        RecoveryStatus::Starting => Some("正在恢复终端会话…"),
+        RecoveryStatus::Reopened => Some("终端会话已恢复"),
+        RecoveryStatus::Unavailable => Some("终端会话暂时无法恢复"),
+        RecoveryStatus::Stopped => Some("终端会话已停止"),
+    }
+}
+
+fn recovery_reason_label(reason: RecoveryReason) -> &'static str {
+    match reason {
+        RecoveryReason::DifferentHost => "会话属于另一台主机",
+        RecoveryReason::UnsupportedTarget => "此智能体暂不支持恢复",
+        RecoveryReason::MissingReference => "未记录可恢复的原生会话",
+        RecoveryReason::DirectoryUnavailable => "会话目录不可用",
+        RecoveryReason::AuthorizationRequired => "恢复会话需要当前授权",
+        RecoveryReason::MissingHistory => "找不到原生会话历史",
+        RecoveryReason::HistoryUnavailable => "原生会话历史不可访问",
+        RecoveryReason::HistoryMismatch => "原生会话历史与记录不一致",
+        RecoveryReason::InstallationUnavailable => "原生智能体安装不可用",
+        RecoveryReason::HookUnavailable => "原生会话恢复钩子不可用",
+        RecoveryReason::ConfirmationUnavailable => "无法确认原生会话已恢复",
+        RecoveryReason::Capacity => "终端会话已达上限",
+        RecoveryReason::ReferenceInUse => "原生会话已在使用",
+        RecoveryReason::LaunchFailed => "原生会话启动失败",
+    }
 }
 
 fn process_label(tab: &Tab, disconnected: bool) -> &'static str {

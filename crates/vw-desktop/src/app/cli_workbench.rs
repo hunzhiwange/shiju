@@ -11,6 +11,7 @@ use vw_api_types::cli_workbench::{
 
 use super::{App, Message};
 
+pub(in crate::app) mod recovery;
 mod ssh;
 mod terminal;
 mod update;
@@ -87,6 +88,7 @@ impl Surface {
 
     fn route_message(self, message: Message) -> Message {
         match message {
+            Message::CliWorkbench(Event::Recovery(event)) => Message::CliWorkbench(Event::Recovery(event)),
             Message::CliWorkbench(event) => self.message(event),
             message => message,
         }
@@ -121,6 +123,8 @@ pub(crate) fn terminal_panel_visible(app: &App) -> bool {
 pub(crate) struct Workbench {
     surface: Surface,
     scope: Option<update::Scope>,
+    recovery_round: recovery::State,
+    recovery_discovering: bool,
     client: Option<vw_gateway_client::GatewayClient>,
     selected: Option<String>,
     preferred_directory: Option<String>,
@@ -239,6 +243,7 @@ struct Project {
     next_layout: u64,
     layout_names: BTreeMap<u64, String>,
     layout_loaded: bool,
+    recovery_pending: bool,
     layout_menu: Option<(u64, iced::Point)>,
     tab_menu: Option<(u64, f32, f32)>,
     content_menu: Option<(u64, iced::Point)>,
@@ -253,6 +258,7 @@ struct Tab {
     hidden: bool,
     missing: bool,
     stopping: bool,
+    recovery: Option<vw_api_types::cli_workbench::CliWorkbenchRecoverySession>,
     approval: Option<PendingPermissionRequestDto>,
     approving: Option<String>,
     turns: Vec<Turn>,
@@ -290,6 +296,8 @@ struct AgentLaunch {
     replace_session: Option<SessionKey>,
     epoch: u64,
     use_acp: bool,
+    auto_resume_supported: bool,
+    auto_resume: bool,
     source: vw_api_acp_model::acp_model_source::AcpModelSource,
     models: Option<Result<Vec<String>, ()>>,
     model: Option<String>,
@@ -306,6 +314,7 @@ impl Tab {
             hidden: false,
             missing: false,
             stopping: false,
+            recovery: None,
             approval: None,
             approving: None,
             turns: Vec::new(),
@@ -340,6 +349,11 @@ impl Tab {
             CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. }
                 | CliWorkbenchTarget::ManagedCodex { .. }
         )
+    }
+
+    fn discard_when_hidden(&self, recovery_pending: bool) -> bool {
+        self.missing && self.recovery.is_none() && !recovery_pending
+            && !matches!(&self.session.target, CliWorkbenchTarget::NativeCli { app_id } if app_id == CODEX_APP_ID)
     }
 
     fn can_send(&self) -> bool {
@@ -380,6 +394,12 @@ impl Tab {
             {
                 self.session = session;
                 self.approval = None;
+                if let Some(recovery) = &mut self.recovery {
+                    recovery.status = vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped;
+                    recovery.auto_resume = false;
+                    recovery.reason = None;
+                    recovery.previous_turn_interrupted = false;
+                }
             }
             Ok(_) => self.action_error = Some("网关返回无效的工作台会话"),
             Err(error) => self.action_error = Some(update::error_label(error.code)),
@@ -400,6 +420,7 @@ impl Project {
             next_layout: 2,
             layout_names: BTreeMap::new(),
             layout_loaded: false,
+            recovery_pending: false,
             layout_menu: None,
             tab_menu: None,
             content_menu: None,
@@ -458,10 +479,11 @@ impl Project {
         let view_ids: HashSet<_> = closed.grid.iter()
             .flat_map(|(_, pane)| pane.tabs.iter().copied())
             .collect();
+        let recovery_pending = self.recovery_pending;
         self.tabs.retain(|_, tab| {
             if view_ids.contains(&tab.view_id) {
                 tab.hidden = true;
-                return !tab.missing;
+                return !tab.discard_when_hidden(recovery_pending);
             }
             true
         });
@@ -483,6 +505,7 @@ impl Project {
     fn select(&mut self, id: &str) {
         let Some(tab) = self.tabs.get_mut(id) else { return };
         tab.hidden = false;
+        tab.terminal.suppress_initial_focus = false;
         let view_id = tab.view_id;
         if let Some(layout) = self.layout_with_tab(view_id) {
             self.select_layout(layout);
@@ -495,7 +518,7 @@ impl Project {
     fn hide(&mut self, id: &str) {
         let Some(tab) = self.tabs.get_mut(id) else { return };
         tab.hidden = true;
-        let missing = tab.missing;
+        let discard = tab.discard_when_hidden(self.recovery_pending);
         if self.tab_menu.is_some_and(|(view_id, ..)| view_id == tab.view_id) {
             self.tab_menu = None;
         }
@@ -506,7 +529,7 @@ impl Project {
         if let Some(layout) = self.layout_with_tab(view_id).and_then(|id| self.layout_mut(id)) {
             layout.remove(view_id);
         }
-        if missing {
+        if discard {
             self.tabs.remove(id);
         }
     }
@@ -552,6 +575,7 @@ impl Project {
         let terminal = tab.session.capabilities.terminal;
         if terminal && tab.terminal.view.is_none() {
             tab.terminal.fresh = true;
+            tab.terminal.suppress_initial_focus = false;
         }
         tab.hidden = false;
         let visible = self.active_layout == layout;
@@ -574,14 +598,31 @@ impl Project {
         let confirmed: HashSet<_> = sessions.iter().map(|session| session.id.clone()).collect();
         for (id, tab) in &mut self.tabs {
             if !confirmed.contains(id) {
-                tab.session.state = Process::Disconnected;
+                tab.session.state = if tab.recovery.as_ref().is_some_and(|record| {
+                    record.status == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
+                }) {
+                    Process::Exited
+                } else {
+                    Process::Disconnected
+                };
                 tab.approval = None;
                 tab.missing = true;
             }
         }
         for session in sessions {
             let id = session.id.clone();
+            let native = matches!(&session.target, CliWorkbenchTarget::NativeCli { app_id } if app_id == CODEX_APP_ID);
             if let Some(tab) = self.tabs.get_mut(&id) {
+                if tab.recovery.as_ref().is_some_and(|record| {
+                    record.status == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
+                }) && !matches!(session.state, Process::Exited | Process::Stopping) {
+                    continue;
+                }
+                if native && session.state == Process::Running
+                    && (tab.missing || matches!(tab.session.state, Process::Exited | Process::Disconnected))
+                {
+                    tab.terminal = terminal::Attachment::recovered();
+                }
                 tab.session = session;
                 tab.missing = false;
                 tab.discover_turns();
@@ -589,7 +630,8 @@ impl Project {
                     tab.approval = None;
                 }
             } else if session.capabilities.available {
-                let tab = Tab::new(session);
+                let mut tab = Tab::new(session);
+                tab.terminal.suppress_initial_focus = native;
                 let view_id = tab.view_id;
                 self.tabs.insert(id, tab);
                 self.add_discovered_tab(view_id);

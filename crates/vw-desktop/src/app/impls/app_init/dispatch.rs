@@ -46,6 +46,7 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                     ));
                 }
             }
+            crate::app::cli_workbench::recovery::prepare_startup(app);
             let mut tasks = vec![
                 crate::app::message::account::load_repository(),
                 app.startup_configuration.load(crate::app::config::gateway_client_endpoint()).map(
@@ -193,6 +194,7 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                             Message::StartupGatewaySnapshotLoaded(generation, snapshot)
                         }),
                     app.load_startup_sessions(),
+                    crate::app::cli_workbench::recovery::gateway_ready(app),
                 ]));
             }
             #[cfg(target_arch = "wasm32")]

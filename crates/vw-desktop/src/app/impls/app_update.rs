@@ -370,7 +370,34 @@ impl App {
                     super::app_init::dispatch::Update::Return(task) => return task,
                 }
             }
-            Message::Account(msg) => message::account::update(self, msg),
+            Message::Account(msg) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                let repository_loaded = match &msg {
+                    message::account::AccountMessage::RepositoryLoaded(result) => Some(result.is_ok()),
+                    _ => None,
+                };
+                #[cfg(not(target_arch = "wasm32"))]
+                let previous_account = matches!(
+                    &msg,
+                    message::account::AccountMessage::RepositoryLoaded(_)
+                        | message::account::AccountMessage::RepositoryPersisted { .. }
+                ).then(|| self.account.repository().active_account_id().map(str::to_owned));
+                let account = message::account::update(self, msg);
+                #[cfg(not(target_arch = "wasm32"))]
+                let account = {
+                    let identity_changed = previous_account.is_some_and(|previous| {
+                        previous.as_deref() != self.account.repository().active_account_id()
+                    });
+                    if repository_loaded.is_some() || identity_changed {
+                        Task::batch([account, crate::app::cli_workbench::recovery::account_updated(
+                            self, repository_loaded, identity_changed,
+                        )])
+                    } else {
+                        account
+                    }
+                };
+                account
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Message::DigitalEmployees(event) => crate::app::digital_employees::update(self, event),
             #[cfg(not(target_arch = "wasm32"))]

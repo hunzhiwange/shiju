@@ -15,6 +15,7 @@ pub(super) mod integration {
     use std::{net::SocketAddr, os::unix::fs::PermissionsExt, time::Duration};
 
     use axum::{Json, Router, extract::OriginalUri, http::HeaderMap, routing::post};
+    use axum::response::IntoResponse;
     use model_transport::{
         ConnectionRelayIdentity, RelayIdentity,
         provider_transport::{ProviderTransport, with_loopback_azure_entra},
@@ -167,7 +168,15 @@ pub(super) mod integration {
             let capture = capture.clone();
             async move {
                 let path = uri.path();
+                let stream = body["stream"] == true;
                 capture.send((path.to_owned(), headers, body)).unwrap();
+                if path == "/openai/v1/chat/completions" && stream {
+                    return ([("content-type", "text/event-stream")], concat!(
+                        "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"primary-blue\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Entra fixture delta\"},\"finish_reason\":null}]}\n\n",
+                        "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"primary-blue\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                        "data: [DONE]\n\n",
+                    )).into_response();
+                }
                 Json(match path {
                     "/anthropic/v1/messages" => {
                         json!({"id":"fixture","type":"message","content":[]})
@@ -176,7 +185,7 @@ pub(super) mod integration {
                         json!({"id":"fixture","object":"response","status":"completed","output":[]})
                     }
                     _ => json!({"id":"fixture","choices":[]}),
-                })
+                }).into_response()
             }
         };
         let (address, _upstream) = serve(
@@ -267,15 +276,23 @@ pub(super) mod integration {
                         };
                         let credential = super::super::relay::credential(&binding, agent_project::instance::directory()).await.unwrap();
                         let transport = ProviderTransport::new().unwrap();
+                        let stream = name == "primary-blue";
                         let payload = if operation == "/v1/responses" {
                             json!({"model":name,"input":"hello","max_output_tokens":32,"stream":false,"store":false})
                         } else {
-                            json!({"model":name,"messages":[{"role":"user","content":"hello"}],"max_tokens":32,"stream":false})
+                            json!({"model":name,"messages":[{"role":"user","content":"hello"}],"max_tokens":32,"stream":stream})
                         }.to_string();
                         let result = with_loopback_azure_entra(address, transport.execute_bound(
                             &binding, &model, &credential, operation, payload.as_bytes(), CancellationToken::new()
                         )).await.unwrap();
                         assert_eq!(result.status(), StatusCode::OK);
+                        if stream {
+                            assert_eq!(result.headers()["content-type"], "text/event-stream");
+                            let output = axum::body::to_bytes(result.into_body(), 4096).await.unwrap();
+                            let output = std::str::from_utf8(&output).unwrap();
+                            assert!(output.contains("Entra fixture delta"));
+                            assert!(output.contains("data: [DONE]"));
+                        }
                         if index == 0 { Some(binding) } else { None }
                     })
                 }),
@@ -287,6 +304,7 @@ pub(super) mod integration {
                 format!("Bearer fixture-token-{token}")
             );
             assert_eq!(body["model"], name);
+            assert_eq!(body["stream"], name == "primary-blue");
             if token == "claude" {
                 assert_eq!(headers["anthropic-version"], "2023-06-01");
             }

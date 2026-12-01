@@ -17,3 +17,6 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 rusqlite = { workspace = true, features = ["bundled", "hooks", "limits"] }
 uuid = { version = "1.11", features = ["v4", "js"] }
 zstd = "0.13"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

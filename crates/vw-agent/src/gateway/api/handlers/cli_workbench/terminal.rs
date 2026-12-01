@@ -114,6 +114,8 @@ async fn capability(
 mod native;
 #[cfg(unix)]
 pub(super) use native::{Pty, start, stop};
+#[cfg(target_os = "macos")]
+pub(super) use native::{CodexConfirmation, process_identity, start_codex_recovery};
 
 #[cfg(not(unix))]
 pub(super) async fn start(

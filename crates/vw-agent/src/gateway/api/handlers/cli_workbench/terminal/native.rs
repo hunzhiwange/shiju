@@ -12,14 +12,31 @@ use super::*;
 #[path = "managed_codex.rs"]
 mod managed_codex;
 
+#[cfg(target_os = "macos")]
+#[path = "codex_resume.rs"]
+mod codex_resume;
+#[cfg(target_os = "macos")]
+pub(in super::super) use codex_resume::{Confirmation as CodexConfirmation, process_identity};
+
 pub(in super::super) struct Pty {
     process: WorkbenchPty,
     input: tokio::sync::Mutex<()>,
+    #[cfg(target_os = "macos")]
+    codex_capture: parking_lot::Mutex<Option<codex_resume::Capture>>,
 }
 
 impl Pty {
     pub(in super::super) fn exit_status(&self) -> io::Result<Option<std::process::ExitStatus>> {
         self.process.exit_status()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(in super::super) fn codex_confirmation(&self) -> Option<CodexConfirmation> {
+        let status = self.codex_capture.lock().as_ref()?.status();
+        match (status, self.process.exit_status()) {
+            (CodexConfirmation::Starting, Ok(Some(_)) | Err(_)) => Some(CodexConfirmation::Unavailable),
+            _ => Some(status),
+        }
     }
 
     pub(in super::super) fn agent_activity(&self, app_id: &str) -> Option<CliWorkbenchAgentActivity> {
@@ -82,15 +99,7 @@ pub(in super::super) async fn start(
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let command = terminal_command(&launch_scope, &launch_target, &cwd)?;
         let mut command = command;
-        if let Some(context) = context {
-            command.env(vw_api_types::cli_workbench::CHILD_CONTEXT_ENV, context);
-            let path = command.get_envs().find_map(|(key, value)| {
-                (key == "PATH").then_some(value).flatten()
-            });
-            if let Some(path) = child_access::cli_search_path(path) {
-                command.env("PATH", path);
-            }
-        }
+        set_child_context(&mut command, context);
         let size = PtySize { rows: 24, cols: 80 };
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         let process = WorkbenchPty::spawn_with_owner(command, &agent_paths::paths().state, size, owner);
@@ -117,11 +126,211 @@ pub(in super::super) async fn start(
             info,
             acp: None,
             turn: None,
-            terminal: Some(Arc::new(Pty { process, input: Default::default() })),
+            terminal: Some(Arc::new(Pty {
+                process,
+                input: Default::default(),
+                #[cfg(target_os = "macos")]
+                codex_capture: Default::default(),
+            })),
             child_access,
         },
         Some(&authority),
     )
+}
+
+fn set_child_context(command: &mut std::process::Command, context: Option<String>) {
+    if let Some(context) = context {
+        command.env(vw_api_types::cli_workbench::CHILD_CONTEXT_ENV, context);
+        let path =
+            command.get_envs().find_map(|(key, value)| (key == "PATH").then_some(value).flatten());
+        if let Some(path) = child_access::cli_search_path(path) {
+            command.env("PATH", path);
+        }
+    }
+}
+
+/// Starts an explicitly opted-in initial attempt or reopens an already claimed
+/// record. The recovery supervisor supplies the currently authorized project.
+#[cfg(target_os = "macos")]
+pub(in super::super) async fn start_codex_recovery(
+    scope: ProjectScope,
+    store: Arc<super::super::recovery_store::RecoveryStore>,
+    record: super::super::recovery_store::RecoveryRecord,
+    current_host_id: &str,
+    authority: Authority,
+) -> Result<(StatusCode, Json<CliWorkbenchSession>), WorkbenchError> {
+    use super::super::recovery_store::{NativeSessionRef, RecoveryState, RecoveryTarget};
+
+    let target = CliWorkbenchTarget::NativeCli { app_id: "codex".into() };
+    authority.require_target(&target)?;
+    let invalid_attempt = || {
+        error(
+            StatusCode::CONFLICT,
+            ErrorCode::RequestConflict,
+            "Codex recovery attempt is no longer current",
+        )
+    };
+    let attempt =
+        record.attempt.filter(|attempt| attempt.child.is_none()).ok_or_else(invalid_attempt)?;
+    if record.launch.host_id != current_host_id
+        || record.launch.target != RecoveryTarget::NativeCodex
+        || record.state != RecoveryState::Starting
+    {
+        return Err(invalid_attempt());
+    }
+    let id = record.session_id.clone();
+    let directory = record.launch.directory.clone();
+    let project = gateway_project::load_project(&scope).await.map_err(|_| not_found())?;
+    let mut registered = false;
+    for root in std::iter::once(&project.worktree).chain(&project.sandboxes) {
+        if tokio::fs::canonicalize(root).await.is_ok_and(|path| path == FsPath::new(&directory)) {
+            registered = true;
+            break;
+        }
+    }
+    if !registered {
+        return Err(not_found());
+    }
+    let expected = match &record.reference {
+        Some(NativeSessionRef::Codex { id, .. }) => Some(*id),
+        None if record.auto_resume => None,
+        _ => return Err(invalid_attempt()),
+    };
+    let lookup_store = store.clone();
+    let lookup_scope = scope.clone();
+    let planned = tokio::task::spawn_blocking(move || {
+        if lookup_store.get(&lookup_scope, &record.session_id).ok().as_ref() != Some(&record) {
+            return Err(invalid_attempt());
+        }
+        let reference = match &record.reference {
+            Some(NativeSessionRef::Codex { id, installation_id }) => {
+                Some((*id, installation_id.as_str()))
+            }
+            _ => None,
+        };
+        gateway_agent_apps::launch::workbench_codex_recovery_command(
+            &lookup_scope,
+            FsPath::new(&record.launch.directory),
+            reference,
+        )
+        .map_err(codex_launch_error)
+    })
+    .await
+    .map_err(|_| unavailable())??;
+    let mut command = planned.command;
+    let resume = match expected {
+        Some(id) => Some((id, planned.verified_rollout.as_deref().ok_or_else(invalid_attempt)?)),
+        None => None,
+    };
+    codex_resume::check_recovery(&command, resume).await.map_err(|cause| match cause {
+        codex_resume::PreflightError::ApprovalRequired => error(
+            StatusCode::PRECONDITION_FAILED,
+            ErrorCode::AwaitingApproval,
+            "Codex requires approval for the workbench SessionStart hook",
+        ),
+        codex_resume::PreflightError::Unavailable => {
+            codex_launch_error(StatusCode::NOT_IMPLEMENTED)
+        }
+        codex_resume::PreflightError::HistoryMismatch => {
+            codex_launch_error(StatusCode::UNPROCESSABLE_ENTITY)
+        }
+    })?;
+    let child_access =
+        child_access::ChildAccess::start(&scope, &id).await.map_err(|_| unavailable())?;
+    set_child_context(&mut command, Some(child_access.context().to_owned()));
+    let capture = codex_resume::Capture::bind(
+        &mut command,
+        codex_resume::Binding {
+            scope: scope.clone(),
+            session_id: id.clone(),
+            generation: attempt.generation,
+            store: store.clone(),
+            directory: directory.clone().into(),
+            history_root: planned.history_root,
+            installation_id: planned.installation_id,
+            expected,
+        },
+    )
+    .map_err(|_| codex_launch_error(StatusCode::NOT_IMPLEMENTED))?;
+    let launch_scope = scope.clone();
+    let launch_id = id.clone();
+    let (process, identity, authority) = tokio::task::spawn_blocking(move || {
+        authority.require()?;
+        let current = store.get(&launch_scope, &launch_id).map_err(|_| invalid_attempt())?;
+        if current.attempt != Some(attempt) || current.state != RecoveryState::Starting {
+            return Err(invalid_attempt());
+        }
+        let process = WorkbenchPty::spawn(
+            command,
+            &agent_paths::paths().state,
+            PtySize { rows: 24, cols: 80 },
+        )
+        .map_err(|_| unavailable())?;
+        let identity = process_identity(process.pid()).ok_or_else(unavailable)?;
+        store
+            .record_process(&launch_scope, &launch_id, attempt.generation, identity)
+            .map_err(|_| invalid_attempt())?;
+        Ok((process, identity, authority))
+    })
+    .await
+    .map_err(|_| unavailable())??;
+    let pty = Arc::new(Pty {
+        process,
+        input: Default::default(),
+        codex_capture: parking_lot::Mutex::new(Some(capture)),
+    });
+    let result = insert_session(
+        Session {
+            info: CliWorkbenchSession {
+                id,
+                project_id: scope.project_id().as_ref().to_owned(),
+                directory,
+                capabilities: capabilities(&target),
+                agent_activity: None,
+                ssh_surface: None,
+                recent_request_ids: Vec::new(),
+                target,
+                // The terminal is live. Recovery remains Starting until the hook confirms its ID.
+                state: ProcessState::Running,
+            },
+            scope,
+            acp: None,
+            turn: None,
+            terminal: Some(pty.clone()),
+            child_access: Some(child_access),
+        },
+        Some(&authority),
+    )?;
+    if let Some(capture) = pty.codex_capture.lock().as_ref() {
+        capture.register(identity);
+    }
+    Ok(result)
+}
+
+#[cfg(target_os = "macos")]
+fn codex_launch_error(status: StatusCode) -> WorkbenchError {
+    match status {
+        StatusCode::NOT_FOUND => {
+            error(status, ErrorCode::NotFound, "Codex session history is missing")
+        }
+        StatusCode::NOT_IMPLEMENTED => {
+            error(status, ErrorCode::Unavailable, "Codex SessionStart recovery is unavailable")
+        }
+        StatusCode::PRECONDITION_FAILED => error(
+            status,
+            ErrorCode::Unavailable,
+            "Codex history directory is unavailable for recovery",
+        ),
+        StatusCode::FAILED_DEPENDENCY => {
+            error(status, ErrorCode::Unavailable, "the selected Codex installation is unavailable")
+        }
+        StatusCode::UNPROCESSABLE_ENTITY => error(
+            status,
+            ErrorCode::InvalidRequest,
+            "Codex recovery directory or history does not match",
+        ),
+        _ => launch_error(status),
+    }
 }
 
 fn terminal_command(
@@ -158,6 +367,8 @@ pub(in super::super) fn stop(session: &mut Session) -> CliWorkbenchSession {
     {
         session.info.state = ProcessState::Stopping;
         session.revoke_child_access();
+        #[cfg(target_os = "macos")]
+        pty.codex_capture.lock().take();
         tokio::task::spawn_blocking(move || {
             let _ = pty.process.stop();
         });
@@ -187,6 +398,8 @@ pub(super) async fn shutdown() {
     if !terminals.is_empty() {
         let _ = tokio::task::spawn_blocking(move || {
             for pty in terminals {
+                #[cfg(target_os = "macos")]
+                pty.codex_capture.lock().take();
                 let _ = pty.process.stop();
             }
         })

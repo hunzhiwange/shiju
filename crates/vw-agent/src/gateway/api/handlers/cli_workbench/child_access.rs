@@ -113,3 +113,61 @@ async fn authorize(
 #[cfg(test)]
 #[path = "child_access_tests.rs"]
 mod tests;
+
+/// An ephemeral, owner-only Unix socket. Recovery reports have no route on the
+/// HTTP gateway or on the child's collaboration listener.
+#[cfg(target_os = "macos")]
+pub(super) mod codex_reports {
+    use std::{
+        fs::Permissions,
+        io,
+        os::{fd::AsRawFd, unix::fs::PermissionsExt},
+    };
+    use tokio::net::{UnixListener, UnixStream};
+
+    pub(in super::super) struct Listener {
+        listener: UnixListener,
+        directory: tempfile::TempDir,
+    }
+
+    impl Listener {
+        pub(in super::super) fn bind() -> io::Result<Self> {
+            let directory = tempfile::Builder::new()
+                .prefix("shiju-codex-")
+                .permissions(Permissions::from_mode(0o700))
+                .tempdir_in("/tmp")?;
+            let listener = UnixListener::bind(directory.path().join("report"))?;
+            Ok(Self { listener, directory })
+        }
+
+        pub(in super::super) fn address(&self) -> std::path::PathBuf {
+            self.directory.path().join("report")
+        }
+
+        pub(in super::super) async fn accept(&self) -> io::Result<(UnixStream, u32)> {
+            loop {
+                let (socket, _) = self.listener.accept().await?;
+                if let Some(pid) = peer_pid(&socket) {
+                    return Ok((socket, pid));
+                }
+            }
+        }
+    }
+
+    fn peer_pid(socket: &UnixStream) -> Option<u32> {
+        let mut pid: libc::pid_t = 0;
+        let mut length = std::mem::size_of_val(&pid) as libc::socklen_t;
+        // The kernel resolves the connector's PID. Report contents never determine it.
+        let result = unsafe {
+            libc::getsockopt(
+                socket.as_raw_fd(),
+                libc::SOL_LOCAL,
+                libc::LOCAL_PEERPID,
+                (&mut pid as *mut libc::pid_t).cast(),
+                &mut length,
+            )
+        };
+        (result == 0 && length as usize == std::mem::size_of_val(&pid) && pid > 0)
+            .then_some(pid as u32)
+    }
+}

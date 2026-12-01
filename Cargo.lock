@@ -2637,6 +2637,7 @@ version = "0.7.10"
 dependencies = [
  "app-session-core",
  "chrono",
+ "libc",
  "regex",
  "rusqlite",
  "serde",
@@ -8550,6 +8551,7 @@ dependencies = [
  "vw-api-app-provider-base",
  "vw-api-app-provider-profiles",
  "vw-api-apps-usage",
+ "vw-api-external-session",
  "vw-api-mcp-management",
  "vw-api-task",
  "vw-api-tools",

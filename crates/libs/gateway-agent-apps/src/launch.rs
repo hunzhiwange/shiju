@@ -418,3 +418,188 @@ pub(super) fn workbench_native_args(app_id: vw_api_app_identity::AppId) -> &'sta
         _ => &[],
     }
 }
+
+/// Credentials, command arguments and history are resolved from the current local
+/// authorization. The persisted reference supplies only the installation and UUID.
+#[cfg(target_os = "macos")]
+pub struct WorkbenchCodexLaunch {
+    pub command: std::process::Command,
+    pub installation_id: String,
+    pub history_root: PathBuf,
+    pub verified_rollout: Option<PathBuf>,
+}
+
+#[cfg(target_os = "macos")]
+pub fn workbench_codex_recovery_command(
+    scope: &vw_api_transport::ProjectScope,
+    directory: &Path,
+    reference: Option<(uuid::Uuid, &str)>,
+) -> Result<WorkbenchCodexLaunch, StatusCode> {
+    use vw_agent_apps::sessions::{
+        providers::codex::native_reference,
+        resume::{ResumeContext, build_resume_plan},
+        source::SourceRegistry,
+    };
+    use vw_api_app_identity::{AppId, AppInstallationRuntimeStatus};
+    use vw_api_external_session::{
+        ExternalSessionId, ExternalSessionIdentity, SessionCapabilities, SessionMeta,
+        SessionProvider, SessionSource,
+    };
+
+    let authorization = workbench_authorization(scope.tenant_scope())?;
+    authorize_native_login(&authorization, AppId::Codex)?;
+    let host = &authorization.host;
+    let cwd = directory.to_str().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    if directory.canonicalize().ok().as_deref() != Some(directory)
+        || !directory.is_dir()
+        || !directory.starts_with(&host.home)
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    let default_history = host.home.join(".codex");
+    match std::fs::symlink_metadata(&default_history) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && reference.is_some() => {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        _ => return Err(StatusCode::PRECONDITION_FAILED),
+    }
+    let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(PathBuf::from);
+    let mut identity = ExternalSessionIdentity {
+        scope: scope.clone(),
+        target_host: host.id.clone(),
+        instance_id: "default".into(),
+        provider: SessionProvider::Codex,
+        session_id: ExternalSessionId(reference.map(|(id, _)| id.to_string()).unwrap_or_default()),
+        source: SessionSource::File { relative_path: String::new() },
+    };
+    let (_, instance, _, _) = super::access::authorize_external_history_resume(
+        policy.as_deref(),
+        &HeaderMap::new(),
+        &identity,
+        false,
+    )?;
+    let settings = instance.resume;
+    let history_root = instance.root;
+    if history_root.canonicalize().ok().as_ref() != Some(&history_root)
+        || history_root != default_history
+    {
+        return Err(StatusCode::PRECONDITION_FAILED);
+    }
+
+    let observed = discover_installations(
+        AppId::Codex,
+        &host.id,
+        &host.home,
+        &host.search_paths,
+        host.applications.clone(),
+    )?;
+    let installation = match reference {
+        Some((_, expected)) => observed.installations.iter().find(|candidate| {
+            candidate.id.0 == expected
+                && candidate.runtime_status == AppInstallationRuntimeStatus::Runnable
+        }),
+        None => workbench_installation(&observed),
+    }
+    .ok_or(StatusCode::FAILED_DEPENDENCY)?;
+    if settings.as_ref().is_some_and(|value| value.installation_id != installation.id) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if !installation.version.as_deref().is_some_and(codex_supports_no_daemon) {
+        return Err(StatusCode::NOT_IMPLEMENTED);
+    }
+
+    let verified_rollout = reference
+        .map(|(id, _)| {
+            native_reference::find(&history_root, id, directory).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                }
+            })
+        })
+        .transpose()?;
+    let mut command = if let Some(path) = &verified_rollout {
+        let relative_path = path
+            .strip_prefix(&history_root)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+        identity.source = SessionSource::File { relative_path: relative_path.to_owned() };
+        let mut registry = SourceRegistry::new(
+            scope.clone(),
+            host.id.clone(),
+            instance.instance_id,
+            SessionProvider::Codex,
+            vec![history_root.clone()],
+        )
+        .map_err(|_| StatusCode::FORBIDDEN)?;
+        let session = SessionMeta {
+            identity: identity.clone(),
+            capabilities: SessionCapabilities {
+                read: true,
+                delete: false,
+                resume: true,
+                export_markdown: false,
+            },
+            title: None,
+            summary: None,
+            project_dir: Some(cwd.to_owned()),
+            created_at: None,
+            last_active_at: None,
+            source_path: None,
+        };
+        registry
+            .register(&session, path.to_owned())
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        build_resume_plan(
+            &registry,
+            &identity,
+            installation,
+            &ResumeContext {
+                execution_home: &host.home,
+                search_paths: &host.search_paths,
+                data_dir: &history_root,
+                authorized_project_roots: settings.as_ref().map_or_else(
+                    || std::slice::from_ref(&host.home),
+                    |value| value.project_roots.as_slice(),
+                ),
+                omp: None,
+                pi_config_dir: None,
+                xdg_state_home: None,
+                xdg_cache_home: None,
+            },
+        )
+        .and_then(|plan| {
+            plan.command_with_credentials(|_, _| Err("unexpected credential handler".into()))
+        })
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
+    } else {
+        let request = LaunchRequest {
+            app_id: AppId::Codex,
+            installation_id: installation.id.clone(),
+            cwd: cwd.to_owned(),
+            args: Vec::new(),
+            skip_permissions: false,
+        };
+        let material = validate_launch_request(
+            &request,
+            &host.id,
+            &observed.installations,
+            std::slice::from_ref(&host.home),
+            false,
+        )
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        vw_agent_apps::apps::launch::host::command(material, &host.home, &host.search_paths)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
+    };
+    command.args(["--no-alt-screen", "--no-daemon"]).env("CODEX_HOME", &history_root);
+    Ok(WorkbenchCodexLaunch {
+        command,
+        installation_id: installation.id.0.clone(),
+        history_root,
+        verified_rollout,
+    })
+}

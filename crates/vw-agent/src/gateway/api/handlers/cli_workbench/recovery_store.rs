@@ -346,6 +346,35 @@ impl RecoveryStore {
         })
     }
 
+    /// A verified native start attaches its reference and changes state in one write.
+    pub fn confirm_native_start(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        child: ProcessIdentity,
+        reference: NativeSessionRef,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            if record.state != RecoveryState::Starting
+                || record.attempt.and_then(|attempt| attempt.child) != Some(child)
+            {
+                return Err(Error::StaleAttempt);
+            }
+            if !reference.matches_target(&record.launch.target) {
+                return Err(Error::InvalidRecord);
+            }
+            if record.reference.as_ref().is_some_and(|current| current != &reference) {
+                return Err(Error::Conflict);
+            }
+            record.reference = Some(reference);
+            record.state = RecoveryState::Running;
+            record.activity = None;
+            Ok(())
+        })
+    }
+
     pub fn record_process(
         &self,
         scope: &ProjectScope,

@@ -28,6 +28,7 @@ app-provider-services = { path = "../app-provider-services" }
 app-settings-store = { path = "../app-settings-store" }
 vw-agent-apps = { path = "../../vw-agent-apps" }
 vw-api-app-identity = { path = "../api-app-identity" }
+vw-api-external-session = { path = "../api-external-session" }
 vw-api-app-auth = { path = "../api-app-auth" }
 vw-api-transport = { path = "../api-transport" }
 vw-api-types = { path = "../../vw-api-types" }

@@ -170,8 +170,9 @@ fn gateway_route_summary_lists_tenant_policy_and_client_api_entries() {
 #[test]
 fn gateway_route_summary_lists_all_documented_routes() {
     let routes = documented_gateway_routes();
-    assert_eq!(routes.len(), 240);
+    assert_eq!(routes.len(), 241);
     for (method, path) in [
+        ("POST", "/v1/files/create"),
         ("POST", "/v1/session/{session_id}/dynamic-tools/hosts"),
         ("PUT", "/v1/session/{session_id}/dynamic-tools"),
         ("GET", "/v1/session/{session_id}/dynamic-tools/calls"),

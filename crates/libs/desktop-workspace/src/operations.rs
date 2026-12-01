@@ -1,6 +1,9 @@
 //! Ordered file effects; the desktop injects its existing gateway executor.
+use vw_api_file::file::FileNodeKind;
+
 #[derive(Clone)]
 pub enum Operation {
+    Create { root: String, path: String, kind: FileNodeKind },
     Duplicate { root: String, path: String },
     Copy { root: String, source: String, target: String },
     Move { root: String, source: String, target: String },
@@ -9,7 +12,9 @@ pub enum Operation {
 impl Operation {
     fn source(&self) -> &str {
         match self {
-            Self::Duplicate { path, .. } | Self::Delete { path, .. } => path,
+            Self::Create { path, .. }
+            | Self::Duplicate { path, .. }
+            | Self::Delete { path, .. } => path,
             Self::Copy { source, .. } | Self::Move { source, .. } => source,
         }
     }

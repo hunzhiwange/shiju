@@ -85,6 +85,44 @@ fn find_file_query_defaults_are_optional() {
 }
 
 #[test]
+fn create_workspace_entry_preserves_existing_files_and_creates_empty_directories() {
+    let temp = tempfile::tempdir().expect("workspace");
+    let root = temp.path();
+    create_workspace_entry(root, Path::new("目录"), FileNodeKind::Directory).unwrap();
+    assert_eq!(std::fs::read_dir(root.join("目录")).unwrap().count(), 0);
+
+    let relative = Path::new("目录/新建.txt");
+    create_workspace_entry(root, relative, FileNodeKind::File).unwrap();
+    assert_eq!(std::fs::metadata(root.join(relative)).unwrap().len(), 0);
+    std::fs::write(root.join(relative), "keep").unwrap();
+    assert!(create_workspace_entry(root, relative, FileNodeKind::File).is_err());
+    assert!(create_workspace_entry(root, relative, FileNodeKind::Directory).is_err());
+    assert_eq!(std::fs::read_to_string(root.join(relative)).unwrap(), "keep");
+}
+
+#[test]
+fn create_workspace_entry_rejects_missing_parents_and_traversal() {
+    let temp = tempfile::tempdir().expect("workspace");
+    let root = temp.path();
+    assert!(create_workspace_entry(root, Path::new("missing/a.txt"), FileNodeKind::File).is_err());
+    assert!(create_workspace_entry(root, Path::new("../a.txt"), FileNodeKind::File).is_err());
+    assert_eq!(std::fs::read_dir(root).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn create_workspace_entry_rejects_links_outside_the_workspace() {
+    let root = tempfile::tempdir().expect("workspace");
+    let outside = tempfile::tempdir().expect("outside");
+    std::os::unix::fs::symlink(outside.path(), root.path().join("outside")).unwrap();
+    assert!(
+        create_workspace_entry(root.path(), Path::new("outside/a.txt"), FileNodeKind::File)
+            .is_err()
+    );
+    assert!(!outside.path().join("a.txt").exists());
+}
+
+#[test]
 fn contains_path_handles_existing_and_future_children() {
     let temp = tempfile::tempdir().expect("temp dir");
     let child = temp.path().join("child.txt");

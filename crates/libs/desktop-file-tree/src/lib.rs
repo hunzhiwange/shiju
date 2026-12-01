@@ -37,6 +37,7 @@ pub struct FileTreeView<'a> {
     pub find_results_tab_menu_pos: Option<iced::Point>,
     pub file_tree_rename_value: &'a str,
     pub file_tree_rename_path: &'a Option<String>,
+    pub file_tree_create: Option<&'a inline_rename::CreateDraft>,
     pub file_tree_menu_path: &'a Option<String>,
     pub file_tree_menu_source: &'a Option<String>,
     pub file_tree_menu_anchor: Option<iced::Point>,

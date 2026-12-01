@@ -136,7 +136,7 @@ impl Workbench {
     }
 
     pub(crate) fn cancel_file_rename(&mut self) {
-        self.files.interaction.cancel_rename();
+        self.files.interaction.cancel_inline_edit();
     }
 
     pub(crate) fn commit_form_visible(&self) -> bool {

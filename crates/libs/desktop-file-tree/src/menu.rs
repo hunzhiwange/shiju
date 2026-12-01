@@ -21,6 +21,7 @@
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Background, Color, Element, Length, Point, Theme, Vector};
+use vw_api_file::file::FileNodeKind;
 
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use crate::{FileTreeAction, ProjectMessage};
@@ -50,6 +51,13 @@ impl MenuShortcut {
 }
 
 const MENU_SHORTCUTS: &[MenuShortcut] = &[
+    MenuShortcut::command(FileTreeAction::Create(FileNodeKind::File), "n", "⌘N", "Ctrl+N"),
+    MenuShortcut {
+        action: FileTreeAction::Create(FileNodeKind::Directory),
+        key: Key::Character("n"),
+        modifiers: Modifiers::COMMAND.union(Modifiers::ALT),
+        label: if cfg!(target_os = "macos") { "⌥⌘N" } else { "Ctrl+Alt+N" },
+    },
     if cfg!(target_os = "macos") {
         MenuShortcut {
             action: FileTreeAction::Open,
@@ -102,10 +110,20 @@ pub fn file_tree_menu_overlay<'a>(
         .anchor(app.file_tree_menu_anchor.unwrap_or(Point::ORIGIN))
         .on_close(Message::Project(ProjectMessage::FileTreeMenuClose))
         .on_key_press(move |key, modifiers| {
-            file_tree_menu_shortcut(key, modifiers, app.can_paste)
+            file_tree_menu_shortcut(key, modifiers, app.can_paste).filter(|message| match message {
+                Message::Project(ProjectMessage::FileTreeAction(action)) => {
+                    menu_action_available(app, action)
+                }
+                _ => true,
+            })
         })
         .capture_keyboard()
         .into()
+}
+
+fn menu_action_available(app: FileTreeView<'_>, action: &FileTreeAction) -> bool {
+    action.available_in(app.file_tree_menu_source.as_deref().unwrap_or_default())
+        && !(app.file_tree_operation_in_progress && matches!(action, FileTreeAction::Create(_)))
 }
 
 pub fn file_tree_menu_shortcut(
@@ -225,43 +243,57 @@ pub fn build_file_tree_menu<'a>(
             .into()
     };
 
-    // 构建菜单内容
-    // 基础菜单项：打开、在 Finder 中显示、在终端中打开、添加到对话
-    let content = column![
-        menu_btn("打开", FileTreeAction::Open),
-        separator(),
-        menu_btn("在 Finder 中显示", FileTreeAction::RevealInFinder),
-    ];
+    let source = app.file_tree_menu_source.as_deref().unwrap_or_default();
+    let root = source == "tree-root";
+    let mut content = column![];
+    if menu_action_available(app, &FileTreeAction::Create(FileNodeKind::File)) {
+        content = content
+            .push(menu_btn("新建文件", FileTreeAction::Create(FileNodeKind::File)))
+            .push(menu_btn("新建文件夹", FileTreeAction::Create(FileNodeKind::Directory)))
+            .push(separator());
+    }
+    if !root {
+        content = content.push(menu_btn("打开", FileTreeAction::Open)).push(separator());
+    }
+    let content = content.push(menu_btn("在 Finder 中显示", FileTreeAction::RevealInFinder));
     #[cfg(not(target_arch = "wasm32"))]
     let content = content.push(menu_btn("在集成终端中打开", FileTreeAction::OpenInTerminal));
-    let mut content =
-        content.push(separator()).push(menu_btn("添加到对话", FileTreeAction::AddToChat));
+    let mut content = content.push(separator());
+    if !root {
+        content = content.push(menu_btn("添加到对话", FileTreeAction::AddToChat));
+    }
 
     // 条件添加：在文件夹中查找（仅当参数为 true 时显示）
     if include_find_in_folder {
         content = content.push(menu_btn("在文件夹中查找", FileTreeAction::FindInFolder));
     }
 
-    // 添加剪切、复制与原地复制
-    content = content
-        .push(separator())
-        .push(menu_btn("剪切", FileTreeAction::Cut))
-        .push(menu_btn("复制", FileTreeAction::Copy))
-        .push(menu_btn("原地复制", FileTreeAction::Duplicate));
+    if !root {
+        content = content
+            .push(separator())
+            .push(menu_btn("剪切", FileTreeAction::Cut))
+            .push(menu_btn("复制", FileTreeAction::Copy))
+            .push(menu_btn("原地复制", FileTreeAction::Duplicate));
+    } else if app.can_paste {
+        content = content.push(separator());
+    }
 
     // 条件添加：粘贴（仅当剪贴板有内容时显示）
     if app.can_paste {
         content = content.push(menu_btn("粘贴", FileTreeAction::Paste));
     }
 
-    // 完成菜单构建：路径操作、重命名、删除
-    let content = content
+    content = content
         .push(separator())
         .push(menu_btn("复制路径", FileTreeAction::CopyPath))
-        .push(menu_btn("复制相对路径", FileTreeAction::CopyRelativePath))
-        .push(separator())
-        .push(menu_btn("重命名", FileTreeAction::Rename))
-        .push(menu_btn("删除", FileTreeAction::Delete))
+        .push(menu_btn("复制相对路径", FileTreeAction::CopyRelativePath));
+    if !root {
+        content = content
+            .push(separator())
+            .push(menu_btn("重命名", FileTreeAction::Rename))
+            .push(menu_btn("删除", FileTreeAction::Delete));
+    }
+    let content = content
         .width(Length::Fixed(180.0)) // 固定菜单宽度
         .padding(2) // 内边距
         .spacing(1); // 项间距

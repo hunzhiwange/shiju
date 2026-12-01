@@ -1,7 +1,7 @@
 //! File menu actions operate on the selected checkout and use the project file APIs.
 use std::path::Path;
 
-use desktop_file_tree::FileTreeAction;
+use desktop_file_tree::{FileTreeAction, inline_rename::CREATE_INPUT_ID};
 use desktop_workspace::file_tree::{
     outcome, paste_targets, replace_path_prefix, top_level_paths, unique_name_for_target,
 };
@@ -11,11 +11,12 @@ use desktop_workspace::project_message::gateway::{
     GatewayFileContext, resolve_checkout_file_context,
 };
 use iced::Task;
+use vw_api_file::file::FileNodeKind;
 use vw_gateway_client::GatewayClient;
 
 use super::{
-    Event, PreviewSource, Workbench, folder_mut, open_changed, open_file, relative_path,
-    toggle_directory,
+    Event, PreviewSource, Workbench, expand_directory, folder_mut, open_changed, open_file,
+    relative_path, toggle_directory,
 };
 use crate::app::message::{ViewMessage, project};
 use crate::app::state::ToastKind;
@@ -23,6 +24,7 @@ use crate::app::{App, Message};
 
 #[derive(Clone)]
 pub(crate) enum Mutation {
+    Create { path: String, kind: FileNodeKind },
     Duplicate(Vec<String>),
     Paste(FileTreeClipboard, String),
     Rename { source: String, target: String },
@@ -52,16 +54,31 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
     let paths = state.files.interaction.menu_paths(Some(root), &visible);
     state.files.interaction.close_menu();
 
-    let Some(relative) = relative_path(root, &path).filter(|path| !path.is_empty()) else {
+    let Some(relative) = relative_path(root, &path) else {
         return Task::none();
     };
+    if !action.available_in(&source) || (relative.is_empty() && !action.available_in("tree-root")) {
+        return Task::none();
+    }
     if matches!(action, FileTreeAction::AddToChat | FileTreeAction::OpenInTerminal)
         && state.client().is_err()
     {
         return app.show_localized_toast(ToastKind::Error, "网关已切换，请刷新项目列表", vec![]);
     }
-    let directory = matches!(source.as_str(), "tree-dir" | "changes-dir");
+    let directory = matches!(source.as_str(), "tree-root" | "tree-dir" | "changes-dir");
     match action {
+        FileTreeAction::Create(kind) => {
+            if state.busy() {
+                return Task::none();
+            }
+            let Some(parent) = state.files.interaction.begin_create(root, &path, &source, kind)
+            else {
+                return Task::none();
+            };
+            let expand =
+                if parent.is_empty() { Task::none() } else { expand_directory(state, parent) };
+            Task::batch([expand, iced::widget::operation::focus(CREATE_INPUT_ID)])
+        }
         FileTreeAction::Open if source == "changes-file" => open_changed(app, relative),
         FileTreeAction::Open if source == "changes-dir" => {
             toggle_directory(state, format!("chg:{relative}"))
@@ -128,6 +145,7 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
             paths
                 .iter()
                 .filter_map(|path| relative_path(root, path))
+                .map(|path| if path.is_empty() { ".".to_string() } else { path })
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
@@ -215,6 +233,18 @@ fn add_to_chat(app: &mut App, root: &str, paths: Vec<String>) -> Task<Message> {
     Task::batch([switch, draft, project::file_tree::append_file_references(app, references)])
 }
 
+pub(super) fn create(app: &mut App, root: &str) -> Task<Message> {
+    let state = &app.git_workbench;
+    if state.busy() {
+        return Task::none();
+    }
+    match state.files.interaction.prepare_create(root) {
+        Ok(Some((path, kind))) => start(app, root, Mutation::Create { path, kind }),
+        Ok(None) => Task::none(),
+        Err(_) => app.show_localized_toast(ToastKind::Error, "文件名不合法", vec![]),
+    }
+}
+
 pub(super) fn rename(app: &mut App, root: &str) -> Task<Message> {
     let state = &mut app.git_workbench;
     if state.busy() {
@@ -271,6 +301,11 @@ fn has_unsaved(state: &Workbench, root: &str, paths: &[String]) -> bool {
 impl Mutation {
     async fn plan(&self, client: &GatewayClient, root: &str) -> Result<Vec<Operation>, String> {
         Ok(match self {
+            Self::Create { path, kind } => vec![Operation::Create {
+                root: root.to_owned(),
+                path: path.clone(),
+                kind: kind.clone(),
+            }],
             Self::Duplicate(paths) => paths
                 .iter()
                 .map(|path| Operation::Duplicate { root: root.to_owned(), path: path.clone() })
@@ -392,6 +427,7 @@ async fn execute(
     operation: Operation,
 ) -> Result<(), String> {
     match operation {
+        Operation::Create { path, kind, .. } => context.create_path(client, &path, kind).await,
         Operation::Duplicate { path, .. } => context.duplicate_path(client, &path).await,
         Operation::Copy { source, target, .. } => context.copy_path(client, &source, &target).await,
         Operation::Move { source, target, .. } => context.move_path(client, &source, &target).await,
@@ -410,8 +446,25 @@ pub(super) fn complete(app: &mut App, mutation: Mutation, result: MutationResult
     for (source, target) in &result.moves {
         relocate(state, &root, source, target);
     }
+    let created_file = matches!(&mutation, Mutation::Create { kind: FileNodeKind::File, .. });
     let mut tasks = Vec::new();
     let (success, failure, arguments) = match mutation {
+        Mutation::Create { path, .. } => {
+            if let Err(error) = result.result {
+                let focus = if state.files.interaction.file_tree_create.is_some() {
+                    iced::widget::operation::focus(CREATE_INPUT_ID)
+                } else {
+                    Task::none()
+                };
+                return Task::batch([
+                    focus,
+                    app.show_localized_toast(ToastKind::Error, "新建失败: %s", vec![error.into()]),
+                ]);
+            }
+            state.files.interaction.file_tree_create = None;
+            let name = desktop_workspace::file_tree::path_display_name(&path);
+            ("已新建 %s", "新建失败: %s", vec![name.into()])
+        }
         Mutation::Duplicate(_) => ("已创建副本", "创建副本失败: %s", vec![]),
         Mutation::Paste(clipboard, _) => {
             state.files.interaction.complete_paste(clipboard, &result.completed);
@@ -452,10 +505,15 @@ pub(super) fn complete(app: &mut App, mutation: Mutation, result: MutationResult
         tasks.push(super::refresh_tree(state));
     }
     tasks.push(super::refresh_changes_after_edit(state));
-    tasks.push(match result.result {
-        Ok(()) => app.show_localized_toast(ToastKind::Success, success, arguments),
-        Err(error) => app.show_localized_toast(ToastKind::Error, failure, vec![error.into()]),
-    });
+    match result.result {
+        Ok(()) if !created_file => {
+            tasks.push(app.show_localized_toast(ToastKind::Success, success, arguments));
+        }
+        Err(error) => {
+            tasks.push(app.show_localized_toast(ToastKind::Error, failure, vec![error.into()]));
+        }
+        Ok(()) => {}
+    }
     Task::batch(tasks)
 }
 

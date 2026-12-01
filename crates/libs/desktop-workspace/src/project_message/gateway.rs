@@ -1,5 +1,8 @@
 use vw_api_transport::id::{ProjectId, WorktreeId};
-use vw_api_file::file::{CopyFileRequest, DeleteFileRequest, DuplicateFileRequest, MoveFileRequest};
+use vw_api_file::file::{
+    CopyFileRequest, CreateFileRequest, DeleteFileRequest, DuplicateFileRequest, FileNodeKind,
+    MoveFileRequest,
+};
 use vw_api_project::{ProjectDto, ResolveProjectRequest};
 use vw_api_worktree::{CreateWorktreeRequest, DeleteWorktreeRequest, ResetMode, ResetWorktreeRequest, WorktreeDto};
 use super::paths::relative_to_project;
@@ -286,6 +289,29 @@ pub async fn gateway_delete_path(client: &vw_gateway_client::GatewayClient, tena
 }
 
 impl GatewayFileContext {
+    pub async fn create_path(
+        &self,
+        client: &vw_gateway_client::GatewayClient,
+        path: &str,
+        kind: FileNodeKind,
+    ) -> Result<(), String> {
+        let path = relative_to_project(&self.base_directory, path)
+            .ok_or_else(|| "无法定位目标路径".to_string())?;
+        let result = gateway_files::GatewayFilesClient::new(client.transport().clone())
+            .file_create(&CreateFileRequest {
+                project_id: self.project_id.clone(),
+                worktree_id: self.worktree_id.clone(),
+                path,
+                kind,
+            })
+            .await?;
+        if result.ok {
+            Ok(())
+        } else {
+            Err(result.message.unwrap_or_else(|| "新建失败".to_string()))
+        }
+    }
+
     pub async fn move_path(
         &self,
         client: &vw_gateway_client::GatewayClient,

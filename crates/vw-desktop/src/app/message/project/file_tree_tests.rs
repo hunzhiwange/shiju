@@ -276,6 +276,87 @@ fn copy_and_cut_actions_update_file_tree_clipboard() {
 // 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
 // 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
+fn project_directory_menu_searches_and_creates_without_allowing_rename() {
+    use super::{FileTreeAction, ProjectMessage};
+    use vw_api_file::file::FileNodeKind;
+
+    let mut app = app();
+    let root = "/tmp/project";
+    app.navigation_tabs.project_path = Some(root.to_owned());
+    let right_click =
+        || ProjectMessage::FileTreeRightClicked(root.to_owned(), "tree-root".into(), 4.0, 8.0);
+
+    let _ = super::handle(&mut app, right_click());
+    assert!(app.file_tree_interaction.file_tree_selection.contains(root, root));
+    let _ = super::handle(&mut app, ProjectMessage::FileTreeAction(FileTreeAction::Rename));
+    assert!(app.file_tree_interaction.file_tree_rename_path.is_none());
+
+    let _ = super::handle(&mut app, right_click());
+    let _ = super::handle(&mut app, ProjectMessage::FileTreeAction(FileTreeAction::FindInFolder));
+    assert_eq!(app.project_find.find_results_tabs.last().unwrap().scope_path, root);
+
+    let _ = super::handle(&mut app, right_click());
+    let _ = super::handle(
+        &mut app,
+        ProjectMessage::FileTreeAction(FileTreeAction::Create(FileNodeKind::Directory)),
+    );
+    let _ = super::handle(&mut app, ProjectMessage::FileTreeCreateChanged("目录".into()));
+    let (path, kind) = app.file_tree_interaction.prepare_create(root).ok().flatten().unwrap();
+    assert_eq!(path, format!("{root}/目录"));
+    assert_eq!(kind, FileNodeKind::Directory);
+    assert!(app.file_tree_interaction.prepare_create("/tmp/other").ok().flatten().is_none());
+}
+
+#[test]
+fn create_actions_use_the_clicked_files_parent_or_the_clicked_directory() {
+    use super::{FileTreeAction, ProjectMessage};
+    use iced::keyboard::Modifiers;
+    use vw_api_file::file::FileNodeKind;
+
+    let mut app = app();
+    let root = "/project";
+    app.navigation_tabs.project_path = Some(root.to_owned());
+    let files = ["/project/a/first.txt", "/project/b/clicked.txt", "/project/c/child.txt"];
+    app.set_file_index(root, files.map(str::to_owned).to_vec());
+    for path in ["a", "b"] {
+        app.ensure_file_tree_dir_expanded(path.to_owned());
+    }
+    for path in &files[..2] {
+        let _ = super::handle(
+            &mut app,
+            ProjectMessage::FileTreeSelected {
+                project_path: root.to_owned(),
+                path: (*path).to_owned(),
+                directory: false,
+                modifiers: Modifiers::COMMAND,
+            },
+        );
+    }
+
+    for (clicked, source, parent) in [
+        (files[1], "tree-file", "b"),
+        ("/project/c", "tree-dir", "c"),
+    ] {
+        for kind in [FileNodeKind::File, FileNodeKind::Directory] {
+            let _ = super::handle(
+                &mut app,
+                ProjectMessage::FileTreeRightClicked(clicked.to_owned(), source.into(), 4.0, 8.0),
+            );
+            let _ = super::handle(
+                &mut app,
+                ProjectMessage::FileTreeAction(FileTreeAction::Create(kind.clone())),
+            );
+            let _ = super::handle(&mut app, ProjectMessage::FileTreeCreateChanged("new".into()));
+            let (path, prepared_kind) =
+                app.file_tree_interaction.prepare_create(root).ok().flatten().unwrap();
+            assert_eq!(path, format!("{root}/{parent}/new"));
+            assert_eq!(prepared_kind, kind);
+            assert!(app.is_file_tree_dir_expanded(parent));
+        }
+    }
+}
+
+#[test]
 fn find_in_folder_action_creates_active_find_tab_and_open_tab() {
     let mut app = app();
     app.navigation_tabs.project_path = Some("/tmp/project".to_string());

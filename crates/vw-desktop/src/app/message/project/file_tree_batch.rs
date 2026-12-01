@@ -5,6 +5,9 @@ use desktop_workspace::operations::Operation;
 
 pub(super) async fn execute(operation: Operation) -> Result<(), String> {
     match operation {
+        Operation::Create { root, path, kind } => {
+            super::super::helpers::gateway_create_path(&root, &path, kind).await
+        }
         Operation::Duplicate { root, path } => gateway_duplicate_path(&root, &path).await,
         Operation::Copy { root, source, target } => {
             gateway_copy_path(&root, &source, &target).await

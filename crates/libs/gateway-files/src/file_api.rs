@@ -13,10 +13,10 @@ use std::pin::Pin;
 use serde::{Deserialize, Serialize};
 use vw_api_transport::common::OperationAck;
 use vw_api_file::file::{
-    CopyFileRequest, DeleteFileRequest, DuplicateFileRequest, FileNodeDto, FileNodeKind,
-    ListFilesRequest, ListFilesResponse, LocalImportRequest, LocalImportResponse, MoveFileRequest,
-    ReadFileRequest, ReadFileResponse, SearchFilesRequest, SearchFilesResponse, StatFileRequest,
-    StatFileResponse, WriteFileRequest, WriteFileResponse,
+    CopyFileRequest, CreateFileRequest, DeleteFileRequest, DuplicateFileRequest, FileNodeDto,
+    FileNodeKind, ListFilesRequest, ListFilesResponse, LocalImportRequest, LocalImportResponse,
+    MoveFileRequest, ReadFileRequest, ReadFileResponse, SearchFilesRequest, SearchFilesResponse,
+    StatFileRequest, StatFileResponse, WriteFileRequest, WriteFileResponse,
 };
 
 use crate::GatewayFilesClient;
@@ -216,6 +216,10 @@ impl GatewayFilesClient {
         request: &WriteFileRequest,
     ) -> Result<WriteFileResponse, String> {
         self.transport.post_json("/v1/files/write", &[], request).await
+    }
+
+    pub async fn file_create(&self, request: &CreateFileRequest) -> Result<OperationAck, String> {
+        self.transport.post_json("/v1/files/create", &[], request).await
     }
 
     /// 移动文件或目录。

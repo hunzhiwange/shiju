@@ -1,9 +1,11 @@
 use iced::widget::text_editor;
+use vw_api_file::file::FileNodeKind;
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// FileTreeAction 表示该流程中可枚举的状态或用户动作。
 ///
 /// 变体与界面事件或后台任务结果保持对应，便于在消息分发时显式匹配。
 pub enum FileTreeAction {
+    Create(FileNodeKind),
     Open,
     RevealInFinder,
     OpenInTerminal,
@@ -17,6 +19,24 @@ pub enum FileTreeAction {
     CopyRelativePath,
     Rename,
     Delete,
+}
+
+impl FileTreeAction {
+    pub fn available_in(&self, source: &str) -> bool {
+        match self {
+            Self::Create(_) => matches!(source, "tree-root" | "tree-dir" | "tree-file"),
+            _ if source == "tree-root" => matches!(
+                self,
+                Self::RevealInFinder
+                    | Self::OpenInTerminal
+                    | Self::FindInFolder
+                    | Self::Paste
+                    | Self::CopyPath
+                    | Self::CopyRelativePath
+            ),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +56,8 @@ FileManagerRefreshFileTree,
 FileTreeRightClicked(String, String, f32, f32),
 FileTreeMenuClose,
 FileTreeAction(FileTreeAction),
+FileTreeCreateChanged(String),
+FileTreeCreateSave,
 FileTreeRenameChanged(String),
 FileTreeRenameSave,
 FileTreeFindScopeChanged(String, String),

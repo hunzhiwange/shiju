@@ -14,6 +14,7 @@ use iced::advanced::{Layout, layout, mouse, widget::Tree};
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::button;
 use iced::{Background, Color, Element, Font, Pixels, Rectangle, Size, Theme, Vector};
+use vw_api_file::file::FileNodeKind;
 
 fn app_with_clipboard() -> ViewState {
 
@@ -45,16 +46,22 @@ fn file_tree_menu_shortcuts_require_the_bound_key_and_modifiers() {
             (Named::Delete, none, FileTreeAction::Delete),
         ]
     };
-    let clipboard_keys = [
+    let command_keys = [
+        ("n", FileTreeAction::Create(FileNodeKind::File)),
         ("x", FileTreeAction::Cut),
         ("C", FileTreeAction::Copy),
         ("d", FileTreeAction::Duplicate),
         ("v", FileTreeAction::Paste),
     ];
 
-    let bindings = clipboard_keys
+    let bindings = command_keys
         .into_iter()
         .map(|(key, action)| (Key::Character(key.into()), command, action))
+        .chain(std::iter::once((
+            Key::Character("N".into()),
+            command | Modifiers::ALT,
+            FileTreeAction::Create(FileNodeKind::Directory),
+        )))
         .chain(
             platform_keys
                 .into_iter()
@@ -67,6 +74,7 @@ fn file_tree_menu_shortcuts_require_the_bound_key_and_modifiers() {
         ));
         assert!(file_tree_menu_shortcut(&key, modifiers | Modifiers::SHIFT, true).is_none());
     }
+    assert!(file_tree_menu_shortcut(&Key::Character("n".into()), Modifiers::ALT, true).is_none());
     assert!(file_tree_menu_shortcut(&Key::Character("d".into()), none, true).is_none());
     assert!(file_tree_menu_shortcut(&Key::Character("v".into()), command, false).is_none());
 }
@@ -77,7 +85,8 @@ async fn file_tree_menu_renders_shortcuts_in_light_and_dark_themes() {
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("tiny-skia headless renderer should be available");
-    let app = app_with_clipboard();
+    let mut app = app_with_clipboard();
+    app.file_tree_menu_source = Some("tree-dir".to_owned());
     let mut menu = build_file_tree_menu(app.inputs(), true);
     let size = Size::new(220.0, 600.0);
     let mut tree = Tree::new(menu.as_widget());
@@ -91,7 +100,7 @@ async fn file_tree_menu_renders_shortcuts_in_light_and_dark_themes() {
         .map(|shortcut| shortcut.bounds())
         .collect();
 
-    assert_eq!(shortcut_bounds.len(), 7);
+    assert_eq!(shortcut_bounds.len(), 9);
     let right_edge = shortcut_bounds[0].x + shortcut_bounds[0].width;
     assert!(
         shortcut_bounds.iter().all(|bounds| (bounds.x + bounds.width - right_edge).abs() < 0.01)

@@ -124,6 +124,21 @@ pub struct WriteFileResponse {
     pub bytes_written: u64,
 }
 
+/// 在已有的工作区目录下创建空文件或目录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateFileRequest {
+    pub project_id: ProjectId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<WorktreeId>,
+    /// 包含新条目名称的工作区相对路径。
+    pub path: String,
+    pub kind: FileNodeKind,
+}
+
+pub fn valid_file_entry_name(name: &str) -> bool {
+    !name.trim().is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0'])
+}
+
 /// 移动文件请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MoveFileRequest {

@@ -1,6 +1,10 @@
 //! File tree interaction state, independent of preview, Git and chat runtimes.
-use iced::Point;
+use std::path::Path;
+
+use desktop_file_tree::inline_rename::CreateDraft;
 use desktop_file_tree::selection::FileTreeSelection;
+use iced::Point;
+use vw_api_file::file::{FileNodeKind, valid_file_entry_name};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileTreeClipboardMode { Copy, Cut }
@@ -27,6 +31,7 @@ pub struct InteractionState {
     pub input_drop_hovered: bool,
     pub file_tree_rename_path: Option<String>,
     pub file_tree_rename_value: String,
+    pub file_tree_create: Option<CreateDraft>,
     pub file_tree_pending_delete: Option<(String, Vec<String>)>,
 }
 impl InteractionState {
@@ -84,6 +89,10 @@ impl InteractionState {
     pub fn cancel_rename(&mut self) {
         self.file_tree_rename_path = None;
         self.file_tree_rename_value.clear();
+    }
+    pub fn cancel_inline_edit(&mut self) {
+        self.cancel_rename();
+        self.file_tree_create = None;
     }
     pub fn start_drag(&mut self, path: String, position: Option<(usize, usize)>) {
         self.file_tree_drag_source = None;
@@ -144,12 +153,12 @@ impl InteractionState {
     /// Returns whether the selected entry should also open or toggle in its host.
     pub fn select(&mut self, root: &str, path: &str, command: bool, shift: bool, visible: &[String]) -> bool {
         if !visible.iter().any(|item| item == path) { return false; }
-        self.cancel_rename();
+        self.cancel_inline_edit();
         self.file_tree_selection.select(root, path.to_string(), command, shift, visible);
         !command && !shift
     }
     pub fn right_click(&mut self, root: Option<&str>, path: String, source: String, anchor: Point, visible: &[String]) {
-        if matches!(source.as_str(), "tree-file" | "tree-dir")
+        if matches!(source.as_str(), "tree-file" | "tree-dir" | "tree-root")
             && let Some(root) = root
             && !self.file_tree_selection.contains(root, &path)
         {
@@ -197,6 +206,10 @@ pub struct InvalidName;
 impl InteractionState {
     pub fn prepare_rename(&mut self, root: Option<&str>, files: &[String]) -> Result<Option<Rename>, InvalidName> {
         let Some(source) = self.file_tree_rename_path.clone() else { return Ok(None); };
+        if root.is_some_and(|root| Path::new(root) == Path::new(&source)) {
+            self.cancel_rename();
+            return Ok(None);
+        }
         let name = self.file_tree_rename_value.trim();
         if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') { return Err(InvalidName); }
         let old = std::path::Path::new(&source);
@@ -230,9 +243,58 @@ impl InteractionState {
         self.file_tree_clipboard = Some(FileTreeClipboard { mode, src_paths: crate::file_tree::top_level_paths(paths) });
     }
     pub fn begin_rename(&mut self, path: String) {
+        self.file_tree_create = None;
         self.file_tree_rename_value = std::path::Path::new(&path).file_name().and_then(|name| name.to_str()).unwrap_or("").to_string();
         self.file_tree_rename_path = Some(path);
     }
+    pub fn begin_create(
+        &mut self,
+        root: &str,
+        clicked: &str,
+        source: &str,
+        kind: FileNodeKind,
+    ) -> Option<String> {
+        let clicked = Path::new(clicked);
+        let parent = if source == "tree-file" { clicked.parent()? } else { clicked };
+        let relative = parent.strip_prefix(root).ok()?;
+        if !relative.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+            return None;
+        }
+        let parent = if relative.as_os_str().is_empty() {
+            root.to_owned()
+        } else {
+            parent.to_string_lossy().into_owned()
+        };
+        self.cancel_rename();
+        self.file_tree_create =
+            Some(CreateDraft { root: root.to_owned(), parent, kind, name: String::new() });
+        Some(relative.to_string_lossy().replace('\\', "/"))
+    }
+
+    pub fn change_create_name(&mut self, name: &str) {
+        if !self.file_tree_operation_in_progress
+            && let Some(draft) = &mut self.file_tree_create
+        {
+            draft.name.clear();
+            draft.name.push_str(name);
+        }
+    }
+
+    pub fn prepare_create(
+        &self,
+        root: &str,
+    ) -> Result<Option<(String, FileNodeKind)>, InvalidName> {
+        let Some(draft) = self.file_tree_create.as_ref().filter(|draft| draft.root == root) else {
+            return Ok(None);
+        };
+        let name = draft.name.trim();
+        if !valid_file_entry_name(name) {
+            return Err(InvalidName);
+        }
+        let path = Path::new(&draft.parent).join(name).to_string_lossy().into_owned();
+        Ok(Some((path, draft.kind.clone())))
+    }
+
     pub fn set_drop_target(&mut self, current_root: Option<&str>, target: Option<String>) {
         self.file_tree_drop_target = if self.file_tree_drag_source.as_ref().is_some_and(|(root, _)| current_root == Some(root.as_str())) && !self.file_tree_operation_in_progress { target } else { None };
     }
@@ -244,7 +306,8 @@ pub fn handle_local<P, H, U>(state: &mut InteractionState, message: &crate::proj
     match message {
         M::FileTreeMenuClose => state.close_menu(),
         M::FileTreeRenameChanged(value) => state.file_tree_rename_value = value.clone(),
-        M::FileTreeRenameCancel => state.cancel_rename(),
+        M::FileTreeRenameCancel => state.cancel_inline_edit(),
+        M::FileTreeCreateChanged(value) => state.change_create_name(value),
         M::FileTreeDragStart(path, position) => state.start_drag(path.clone(), *position),
         M::FileTreeDragEnd if state.file_tree_drag_source.is_none() || state.file_tree_drop_target.is_none() => state.end_chat_drag(),
         M::FileTreeDeleteCanceled => state.file_tree_pending_delete = None,

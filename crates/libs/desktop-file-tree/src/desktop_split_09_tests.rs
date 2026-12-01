@@ -54,6 +54,7 @@ impl ViewState {
             find_results_tab_menu_pos: self.find_results_tab_menu_pos,
             file_tree_rename_value: &self.file_tree_rename_value,
             file_tree_rename_path: &self.file_tree_rename_path,
+            file_tree_create: None,
             file_tree_menu_path: &self.file_tree_menu_path,
             file_tree_menu_source: &self.file_tree_menu_source,
             file_tree_menu_anchor: self.file_tree_menu_anchor,

@@ -273,6 +273,7 @@ fn file_manager(app: &App) -> Element<'_, Message> {
         find_results_tab_menu_pos: files.find.find_results_tab_menu_pos,
         file_tree_rename_value: &interaction.file_tree_rename_value,
         file_tree_rename_path: &interaction.file_tree_rename_path,
+        file_tree_create: interaction.file_tree_create.as_ref(),
         file_tree_menu_path: &interaction.file_tree_menu_path,
         file_tree_menu_source: &interaction.file_tree_menu_source,
         file_tree_menu_anchor: interaction.file_tree_menu_anchor,

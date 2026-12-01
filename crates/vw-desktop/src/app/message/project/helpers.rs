@@ -310,6 +310,23 @@ pub(crate) async fn gateway_import_local_paths(
     .await
 }
 
+pub(super) async fn gateway_create_path(
+    root: &str,
+    path: &str,
+    kind: vw_api_file::file::FileNodeKind,
+) -> Result<(), String> {
+    use desktop_workspace::project_message::gateway::{
+        resolve_checkout_file_context, resolve_gateway_project,
+    };
+
+    let client = gateway_client()?;
+    let project = resolve_gateway_project(&client, client.endpoint().tenant_scope(), root).await?;
+    resolve_checkout_file_context(&client, project.id, &project.directory, root)
+        .await?
+        .create_path(&client, path, kind)
+        .await
+}
+
 /// gateway_move_path 处理当前模块对应的消息或状态转换。
 ///
 /// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。

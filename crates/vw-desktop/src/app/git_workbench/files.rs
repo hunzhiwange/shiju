@@ -438,7 +438,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             Task::none()
         }
         ProjectMessage::ToggleTreeDir(path) => {
-            state.files.interaction.cancel_rename();
+            state.files.interaction.cancel_inline_edit();
             toggle_directory(state, path)
         }
         ProjectMessage::FileTreeSelected { project_path, path, directory, modifiers } => {
@@ -452,7 +452,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
                 &root,
                 &state.files.expanded,
             );
-            state.files.interaction.cancel_rename();
+            state.files.interaction.cancel_inline_edit();
             state.files.interaction.file_tree_selection.select(
                 &root,
                 path.clone(),
@@ -460,7 +460,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
                 shift,
                 &visible,
             );
-            if command || shift {
+            if command || shift || path == root {
                 return Task::none();
             }
             let Some(relative) = relative_path(&root, &path) else {
@@ -473,11 +473,13 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             }
         }
         ProjectMessage::OpenChangedFile(path) => {
-            state.files.interaction.cancel_rename();
+            state.files.interaction.cancel_inline_edit();
             open_changed(app, path)
         }
         ProjectMessage::FileTreeRightClicked(path, source, x, y) => {
-            if relative_path(&root, &path).is_some_and(|path| !path.is_empty()) {
+            if relative_path(&root, &path)
+                .is_some_and(|path| !path.is_empty() || source == "tree-root")
+            {
                 let visible = desktop_file_tree::selection::visible_paths(
                     &state.files.tree,
                     &root,
@@ -499,6 +501,11 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             Task::none()
         }
         ProjectMessage::FileTreeAction(action) => actions::run(app, &root, action),
+        ProjectMessage::FileTreeCreateChanged(value) => {
+            state.files.interaction.change_create_name(&value);
+            Task::none()
+        }
+        ProjectMessage::FileTreeCreateSave => actions::create(app, &root),
         ProjectMessage::FileTreeRenameChanged(value) => {
             state.files.interaction.file_tree_rename_value = value;
             Task::none()
@@ -529,7 +536,7 @@ fn select_tree_mode(state: &mut Workbench, show_all_files: bool) -> Task<Message
     state.files.show_all_files = show_all_files;
     state.files.find.active_find_results_tab_id = None;
     state.files.interaction.close_menu();
-    state.files.interaction.cancel_rename();
+    state.files.interaction.cancel_inline_edit();
     if show_all_files && !state.files.loaded.contains("") {
         list_folder(state, String::new())
     } else {
@@ -610,6 +617,10 @@ fn toggle_directory(state: &mut Workbench, path: String) -> Task<Message> {
     if state.files.expanded.remove(&path) {
         return Task::none();
     }
+    expand_directory(state, path)
+}
+
+fn expand_directory(state: &mut Workbench, path: String) -> Task<Message> {
     state.files.expanded.insert(path.clone());
     if path.starts_with("chg:") || state.files.loaded.contains(&path) {
         Task::none()

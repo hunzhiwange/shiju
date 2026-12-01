@@ -50,7 +50,14 @@ impl FileTreeSelection {
         if self.project.as_deref() != Some(project) {
             *self = Self { project: Some(project.to_string()), ..Self::default() };
         }
-        self.paths.retain(|path| visible.contains(path));
+        // 根节点可以独立选中，但不能随普通节点一起参与批量操作。
+        self.paths.retain(|path| path != project && visible.contains(path));
+        if path == project {
+            self.paths.clear();
+            self.paths.insert(path.clone());
+            self.anchor = Some(path);
+            return;
+        }
         if range
             && let Some(start) =
                 self.anchor.as_ref().and_then(|p| visible.iter().position(|v| v == p))
@@ -59,7 +66,12 @@ impl FileTreeSelection {
             if !additive {
                 self.paths.clear();
             }
-            self.paths.extend(visible[start.min(end)..=start.max(end)].iter().cloned());
+            self.paths.extend(
+                visible[start.min(end)..=start.max(end)]
+                    .iter()
+                    .filter(|path| *path != project)
+                    .cloned(),
+            );
             return;
         }
         if !additive {
@@ -83,6 +95,9 @@ pub fn visible_paths(tree: &FileTreeNode, root: &str, expanded: &std::collection
         paths.extend(tree.files.iter().map(|path| std::path::Path::new(root).join(path).to_string_lossy().into_owned()));
     }
     let mut paths = Vec::new();
+    if !root.is_empty() {
+        paths.push(root.to_owned());
+    }
     visit(tree, root, "", expanded, &mut paths);
     paths
 }

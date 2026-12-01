@@ -52,12 +52,32 @@ fn visible_paths_follow_tree_order_and_exclude_collapsed_children() {
         "/project/src/nested/a.rs".into(), "/project/src/b.rs".into(), "/project/README.md".into()
     ]);
     let mut expanded = std::collections::HashSet::new();
-    assert_eq!(visible_paths(&tree, "/project", &expanded), ["/project/src", "/project/README.md"]);
+    assert_eq!(
+        visible_paths(&tree, "/project", &expanded),
+        ["/project", "/project/src", "/project/README.md"]
+    );
     expanded.insert("src".to_string());
     assert_eq!(
         visible_paths(&tree, "/project", &expanded),
-        ["/project/src", "/project/src/nested", "/project/src/b.rs", "/project/README.md",]
+        [
+            "/project",
+            "/project/src",
+            "/project/src/nested",
+            "/project/src/b.rs",
+            "/project/README.md"
+        ]
     );
+}
+
+#[test]
+fn project_directory_stays_out_of_multi_selection() {
+    let mut selection = FileTreeSelection::default();
+    let paths = ["/project", "/project/src", "/project/README.md"].map(str::to_owned);
+    selection.select("/project", paths[1].clone(), false, false, &paths);
+    selection.select("/project", paths[0].clone(), true, false, &paths);
+    assert_eq!(selection.paths, BTreeSet::from([paths[0].clone()]));
+    selection.select("/project", paths[2].clone(), false, true, &paths);
+    assert_eq!(selection.paths, BTreeSet::from([paths[1].clone(), paths[2].clone()]));
 }
 
 #[test]

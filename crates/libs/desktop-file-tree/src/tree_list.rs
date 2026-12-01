@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use iced::widget::{button, column, container, text};
+use iced::widget::{button, column, container, text, tooltip};
 use iced::{Background, Color, Element, Length, Theme};
 
 use super::{row_layout, tree_gutter};
@@ -237,6 +237,16 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         project_root: &'a str,
     ) -> Element<'a, Message> {
         let mut col = column![].spacing(0).width(Length::Fill);
+        if let Some(draft) = app.file_tree_create.filter(|draft| draft.root == project_root) {
+            let parent = if prefix.is_empty() {
+                std::path::PathBuf::from(project_root)
+            } else {
+                std::path::Path::new(project_root).join(&prefix)
+            };
+            if std::path::Path::new(&draft.parent) == parent {
+                col = col.push(super::inline_rename::create_view(app, draft, depth));
+            }
+        }
 
         // 遍历并渲染所有子目录
         for (name, child_node) in &node.children {
@@ -418,24 +428,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         col.into()
     }
 
-    let root = app.project_path.as_deref().unwrap_or("");
-    let tree = app
-        .file_tree_model
-        .filter(|tree| tree.has_entries())
-        .cloned()
-        .or_else(|| {
-            (!root.is_empty() && !app.file_index.is_empty()).then(|| {
-                crate::model::build_file_tree_model(
-                    root,
-                    app.file_index,
-                )
-            })
-        })
-        .filter(|tree| tree.has_entries());
-
-    let contents = if let Some(tree) = tree {
-        render_dir(app, &tree, String::new(), 0, root)
-    } else {
+    let empty = || {
         column![
             text(desktop_i18n::I18n::new(app.desktop_locale).__("暂无文件"))
                 .size(13)
@@ -444,15 +437,106 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         .spacing(10)
         .padding(10)
         .align_x(iced::Alignment::Center)
-        .into()
     };
-    // Explicit root strip: it cannot overlap file rows, nested targets or the scrollbar.
+    let Some(root) = app.project_path.as_deref().filter(|root| !root.is_empty()) else {
+        return empty().into();
+    };
+    let fallback;
+    let tree = match app.file_tree_model.filter(|tree| tree.has_entries()) {
+        Some(tree) => tree,
+        None => {
+            fallback = crate::model::build_file_tree_model(root, app.file_index);
+            &fallback
+        }
+    };
+
+    let mut list = column![project_directory_row(app, root)].width(Length::Fill);
+    let creating_at_root =
+        app.file_tree_create.is_some_and(|draft| draft.root == root && draft.parent == root);
+    if tree.has_entries() || creating_at_root {
+        list = list.push(render_dir(app, tree, String::new(), 0, root));
+    } else {
+        list = list.push(empty());
+    }
+    list.into()
+}
+
+fn project_directory_row<'a>(app: FileTreeView<'a>, root: &'a str) -> Element<'a, Message> {
+    let name = root
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(root);
+    let selected = app.file_tree_selection.contains(root, root);
     let targeted = app.file_tree_drop_target.as_deref() == Some(root);
-    let root_row = button(text(root.to_string()).size(13))
-        .width(Length::Fill)
-        .style(move |theme, status| file_tree_drop_directory_style(theme, status, targeted));
-    let root_target = directory_drop_area(app, root_row.into(), root.to_string());
-    column![root_target, contents].width(Length::Fill).into()
+    let header = button(row_layout::content(
+        0,
+        themed_icon_svg(row_layout::folder_icon(true)),
+        text(name).size(13).shaping(text::Shaping::Advanced).wrapping(text::Wrapping::None),
+    ))
+    .padding(row_layout::ROW_PADDING)
+    .width(Length::Fill)
+    .clip(true)
+    .on_press(Message::None)
+    .style(move |theme, status| {
+        if targeted {
+            file_tree_drop_directory_style(theme, status, true)
+        } else {
+            tree_file_button_style(theme, status, selected)
+        }
+    });
+    let header: Element<'a, Message> = if app.file_tree_menu_path.is_none() && !targeted {
+        tooltip(
+            header,
+            container(
+                text(root)
+                    .size(12)
+                    .shaping(text::Shaping::Advanced)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            )
+            .max_width(360),
+            tooltip::Position::Top,
+        )
+        .gap(6)
+        .padding(8)
+        .style(desktop_ui_controls::tooltip::tooltip_dark_style)
+        .into()
+    } else {
+        header.into()
+    };
+    let row = Element::new(
+        RightClickArea::new(
+            header,
+            Box::new(move |pos| {
+                Message::Project(ProjectMessage::FileTreeRightClicked(
+                    root.to_owned(),
+                    "tree-root".into(),
+                    pos.x,
+                    pos.y,
+                ))
+            }),
+            None,
+            None,
+        )
+        .on_select(move |modifiers| {
+            Message::Project(ProjectMessage::FileTreeSelected {
+                project_path: root.to_owned(),
+                path: root.to_owned(),
+                directory: true,
+                modifiers,
+            })
+        })
+        .for_row("tree-root", root.to_owned()),
+    );
+    let row = directory_drop_area(app, row, root.to_owned());
+    if app.file_tree_menu_path.as_deref() == Some(root)
+        && app.file_tree_menu_source.as_deref() == Some("tree-root")
+    {
+        file_tree_menu_overlay(app, row, true)
+    } else {
+        row
+    }
 }
 
 /// 构建 Git 变更文件列表

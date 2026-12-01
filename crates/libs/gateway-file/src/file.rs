@@ -32,7 +32,10 @@ use base64::Engine;
 use serde::Deserialize;
 use serde::Serialize;
 use vw_api_transport::common::OperationAck;
-use vw_api_file::file::{CopyFileRequest, DeleteFileRequest, MoveFileRequest, WriteFileResponse};
+use vw_api_file::file::{
+    CopyFileRequest, CreateFileRequest, DeleteFileRequest, FileNodeKind, MoveFileRequest,
+    WriteFileResponse, valid_file_entry_name,
+};
 use {
     vw_api_transport::id::ProjectScope,
     vw_api_transport::id::TenantScope,
@@ -73,6 +76,7 @@ where
         .route("/file/content", get(file_read::<H>))
         .route("/file/write", post(file_write_v1::<H>).patch(file_replace_v1::<H>))
         .route("/file/status", get(file_status::<H>))
+        .route("/files/create", post(file_create_v1::<H>))
         .route("/files/move", post(file_move_v1::<H>))
         .route("/files/copy", post(file_copy_v1::<H>))
         .route("/files/duplicate", post(file_duplicate::duplicate::<H>))
@@ -701,6 +705,56 @@ async fn file_status<H: crate::Host>(
     .await?;
 
     Ok(Json(result))
+}
+
+async fn file_create_v1<H: crate::Host>(
+    Extension(tenant): Extension<TenantScope>,
+    Json(body): Json<CreateFileRequest>,
+) -> Result<Json<OperationAck>, ApiError> {
+    let root = resolve_file_root::<H>(
+        &tenant,
+        &body.project_id.0,
+        body.worktree_id.as_ref().map(|id| id.0.as_str()),
+    )
+    .await?;
+    tokio::task::spawn_blocking(move || {
+        create_workspace_entry(Path::new(&root), Path::new(&body.path), body.kind)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("file create task failed: {err}")))??;
+    Ok(Json(OperationAck { ok: true, message: None }))
+}
+
+fn create_workspace_entry(root: &Path, path: &Path, kind: FileNodeKind) -> Result<(), ApiError> {
+    let invalid_path = || ApiError::bad_request("invalid workspace entry path");
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or_else(invalid_path)?;
+    if !valid_file_entry_name(name)
+        || !path.components().all(|part| matches!(part, std::path::Component::Normal(_)))
+        || (cfg!(windows) && name.contains(':'))
+    {
+        return Err(invalid_path());
+    }
+    let io_error = |err: std::io::Error| ApiError::bad_request(err.to_string());
+    let root = root.canonicalize().map_err(io_error)?;
+    let parent =
+        root.join(path.parent().ok_or_else(invalid_path)?).canonicalize().map_err(io_error)?;
+    if !parent.starts_with(&root) || !parent.is_dir() {
+        return Err(ApiError::bad_request("invalid workspace parent directory"));
+    }
+    let target = parent.join(name);
+    let result = match kind {
+        FileNodeKind::File => {
+            std::fs::OpenOptions::new().write(true).create_new(true).open(target).map(drop)
+        }
+        FileNodeKind::Directory => std::fs::create_dir(target),
+    };
+    result.map_err(|err| {
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            ApiError::conflict("path already exists")
+        } else {
+            io_error(err)
+        }
+    })
 }
 
 async fn file_move_v1<H: crate::Host>(

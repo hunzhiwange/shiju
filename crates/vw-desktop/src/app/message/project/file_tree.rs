@@ -26,10 +26,15 @@
 
 use crate::app::message::project::helpers::{
     gateway_copy_path, gateway_delete_path, gateway_duplicate_path, gateway_move_path, now_ms,
-    refresh_file_index, relative_to_project,
+    refresh_file_index, refresh_file_index_with_fallback, relative_to_project,
 };
 use crate::app::message::project::{FileTreeAction, ProjectMessage};
-use crate::app::{App, AppTab, Message, Screen, state::FileTreeClipboardMode};
+use crate::app::{
+    App, AppTab, Message, Screen,
+    state::{FileTreeClipboardMode, ToastKind},
+};
+use desktop_file_tree::inline_rename::CREATE_INPUT_ID;
+use desktop_workspace::operations::Operation;
 #[path = "file_tree_batch.rs"]
 mod batch;
 #[path = "file_tree_external_drop.rs"]
@@ -39,6 +44,7 @@ mod move_drop;
 
 use desktop_workspace::file_tree::{is_directory_path, path_display_name, replace_path_prefix};
 use iced::Point;
+use vw_api_file::file::FileNodeKind;
 
 #[cfg(test)]
 #[path = "file_tree_tests.rs"]
@@ -105,6 +111,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             ) {
                 return Some(iced::Task::none());
             }
+            if path == project_path {
+                return Some(iced::Task::none());
+            }
             if directory {
                 let Some(relative) = relative_to_project(&project_path, &path) else {
                     return Some(iced::Task::none());
@@ -118,6 +127,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         }
         // 处理右键点击事件：记录点击位置、源和坐标，用于显示上下文菜单
         ProjectMessage::FileTreeRightClicked(path, source, x, y) => {
+            if source == "tree-root" && app.navigation_tabs.project_path.as_deref() != Some(&path) {
+                return Some(iced::Task::none());
+            }
             let visible = app
                 .navigation_tabs
                 .project_path
@@ -193,6 +205,85 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             }
             app.file_tree_interaction.end_chat_drag();
             Some(iced::Task::none())
+        }
+        ProjectMessage::FileTreeCreateSave => {
+            let Some(root) = app.navigation_tabs.project_path.clone() else {
+                return Some(iced::Task::none());
+            };
+            if app.file_tree_interaction.file_tree_operation_in_progress {
+                return Some(iced::Task::none());
+            }
+            let (path, kind) = match app.file_tree_interaction.prepare_create(&root) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => return Some(iced::Task::none()),
+                Err(_) => {
+                    return Some(app.show_localized_toast(ToastKind::Error, "文件名不合法", vec![]));
+                }
+            };
+            app.file_tree_interaction.file_tree_operation_in_progress = true;
+            let operation =
+                Operation::Create { root: root.clone(), path: path.clone(), kind: kind.clone() };
+            let refresh_root = root.clone();
+            Some(iced::Task::perform(
+                async move {
+                    batch::execute(operation).await?;
+                    Ok(refresh_file_index_with_fallback(&refresh_root).await)
+                },
+                move |result| {
+                    Message::Project(ProjectMessage::FileTreeCreateCompleted {
+                        project_path: root.clone(),
+                        path: path.clone(),
+                        kind: kind.clone(),
+                        result,
+                    })
+                },
+            ))
+        }
+        ProjectMessage::FileTreeCreateCompleted { project_path, path, kind, result } => {
+            let interaction = &mut app.file_tree_interaction;
+            interaction.file_tree_operation_in_progress = false;
+            let has_draft = interaction
+                .file_tree_create
+                .as_ref()
+                .is_some_and(|draft| draft.root == project_path);
+            let current = app.navigation_tabs.project_path.as_deref() == Some(&project_path);
+            if has_draft && (result.is_ok() || !current) {
+                interaction.file_tree_create = None;
+            }
+            match result {
+                Ok(snapshot) => {
+                    let refresh = super::basic::handle(
+                        app,
+                        ProjectMessage::FileTreeSnapshotReady { project_path, snapshot },
+                    )
+                    .unwrap_or_else(iced::Task::none);
+                    if !current || kind == FileNodeKind::File {
+                        return Some(refresh);
+                    }
+                    Some(iced::Task::batch([
+                        refresh,
+                        app.show_localized_toast(
+                            ToastKind::Success,
+                            "已新建 %s",
+                            vec![path_display_name(&path).into()],
+                        ),
+                    ]))
+                }
+                Err(error) if current => {
+                    let toast = app.show_localized_toast(
+                        ToastKind::Error,
+                        "新建失败: %s",
+                        vec![error.into()],
+                    );
+                    let focus = if has_draft {
+                        iced::widget::operation::focus(CREATE_INPUT_ID)
+                    } else {
+                        iced::Task::none()
+                    };
+                    Some(iced::Task::batch([toast, focus]))
+                }
+                Err(_) => Some(iced::Task::none()),
+            }
         }
         // 保存重命名结果：执行文件/文件夹重命名操作
         ProjectMessage::FileTreeRenameSave => {
@@ -270,9 +361,23 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             if app.file_tree_interaction.file_tree_operation_in_progress
                 && matches!(
                     action,
-                    FileTreeAction::Delete | FileTreeAction::Paste | FileTreeAction::Duplicate
+                    FileTreeAction::Create(_)
+                        | FileTreeAction::Delete
+                        | FileTreeAction::Paste
+                        | FileTreeAction::Duplicate
                 )
             {
+                return Some(iced::Task::none());
+            }
+            let interaction = &app.file_tree_interaction;
+            let source = interaction.file_tree_menu_source.clone().unwrap_or_default();
+            let clicked = interaction.file_tree_menu_path.clone();
+            let root = app.navigation_tabs.project_path.clone();
+            let on_root = root.as_deref().zip(clicked.as_deref()).is_some_and(|(root, path)| {
+                std::path::Path::new(root) == std::path::Path::new(path)
+            });
+            if !action.available_in(&source) || (on_root && !action.available_in("tree-root")) {
+                app.file_tree_interaction.close_menu();
                 return Some(iced::Task::none());
             }
             let paths = batch::menu_paths(app);
@@ -284,6 +389,20 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             app.file_tree_interaction.close_menu();
 
             match action {
+                FileTreeAction::Create(kind) => {
+                    let Some((root, clicked)) = root.zip(clicked) else {
+                        return Some(iced::Task::none());
+                    };
+                    let Some(parent) =
+                        app.file_tree_interaction.begin_create(&root, &clicked, &source, kind)
+                    else {
+                        return Some(iced::Task::none());
+                    };
+                    if !parent.is_empty() {
+                        app.ensure_file_tree_dir_expanded(parent);
+                    }
+                    return Some(iced::widget::operation::focus(CREATE_INPUT_ID));
+                }
                 // 打开文件：发送预览消息打开文件
                 FileTreeAction::Open => {
                     return Some(iced::Task::done(Message::Preview(
@@ -303,7 +422,8 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     {
                         let target = std::path::Path::new(&path);
                         // 确定要打开终端的目录（如果是文件则使用其父目录）
-                        let dir = if target.is_dir() { Some(target) } else { target.parent() };
+                        let dir =
+                            if on_root || target.is_dir() { Some(target) } else { target.parent() };
                         if let Some(dir) = dir {
                             if let Some(project) = app.navigation_tabs.project_path.clone() {
                                 app.select_terminal_project(project);

@@ -122,6 +122,14 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     FileTreeRightClicked(String, String, f32, f32),
     FileTreeMenuClose,
     FileTreeAction(FileTreeAction),
+    FileTreeCreateChanged(String),
+    FileTreeCreateSave,
+    FileTreeCreateCompleted {
+        project_path: String,
+        path: String,
+        kind: vw_api_file::file::FileNodeKind,
+        result: Result<super::data::FileTreeIndexSnapshot, String>,
+    },
     FileTreeRenameChanged(String),
     FileTreeRenameSave,
     FileTreeRenameCompleted {

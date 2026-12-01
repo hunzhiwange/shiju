@@ -2,7 +2,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::{icon_svg, rounded_action_btn_style};
+use desktop_ui_controls::system_settings_common::{
+    icon_svg, rounded_action_btn_style, white_label_button_background,
+};
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{
     Space, Stack, button, canvas, container, mouse_area, opaque, pin, stack, text, tooltip,
@@ -175,7 +177,7 @@ fn switcher(app: &App) -> Element<'static, Message> {
             screen == target.screen() && (screen != Screen::Project || app.terminal.is_fullscreen);
         let icon = icon_svg(icon, 17.0).style(move |theme: &Theme, _| iced::widget::svg::Style {
             color: Some(if active {
-                theme.extended_palette().primary.strong.text
+                iced::Color::WHITE
             } else {
                 theme.palette().text
             }),
@@ -200,7 +202,7 @@ fn target_style(theme: &Theme, status: button::Status, active: bool) -> button::
     let mut style = rounded_action_btn_style(theme, status);
     style.background = Some(
         if active {
-            palette.primary.strong.color
+            white_label_button_background(palette.primary.strong.color)
         } else if hovered {
             palette.background.strong.color
         } else {

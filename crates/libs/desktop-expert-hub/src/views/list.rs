@@ -14,7 +14,7 @@ use desktop_skill_hub::skill_hub::{
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_checkbox_style,
-    settings_select, settings_text_input,
+    settings_select, settings_text_input, white_label_button_background,
 };
 use gateway_shiju_skill::ShijuSkillSource;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -961,7 +961,7 @@ fn marketplace(app: &ViewInput<'_>, width: f32, columns: usize) -> Element<'stat
                 button::Status::Pressed => Color::from_rgb8(170, 68, 34),
                 _ => Color::from_rgb8(198, 84, 46),
             };
-            style.background = Some(color.into());
+            style.background = Some(white_label_button_background(color).into());
             style.text_color = Color::WHITE;
         }
         style

@@ -1,4 +1,5 @@
 //! Git 文件回滚确认弹窗。
+use desktop_ui_controls::system_settings_common::danger_action_btn_style;
 use iced::{Element, Color, Background, Border, Length};
 use iced::widget::{button, text, container, column, row, Space};
 #[derive(Debug, Clone)]
@@ -37,22 +38,9 @@ pub fn discard_file_modal(locale: config_ui::DesktopLocale, file: Option<&str>) 
             .on_press(PanelMessage::DiscardFile(file.clone()))
             .padding([6, 12])
             .style(|theme: &iced::Theme, status| {
-                let ext = theme.extended_palette();
-                let bg = match status {
-                    iced::widget::button::Status::Hovered => {
-                        ext.danger.base.color.scale_alpha(0.92)
-                    }
-                    iced::widget::button::Status::Pressed => {
-                        ext.danger.base.color.scale_alpha(0.82)
-                    }
-                    _ => ext.danger.base.color,
-                };
-                iced::widget::button::Style {
-                    background: Some(Background::Color(bg)),
-                    border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 10.0.into() },
-                    text_color: Color::WHITE,
-                    ..Default::default()
-                }
+                let mut style = danger_action_btn_style(theme, status);
+                style.border.radius = 10.0.into();
+                style
             });
 
     let modal_actions =

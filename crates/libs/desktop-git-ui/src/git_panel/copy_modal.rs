@@ -1,7 +1,9 @@
 //! Git 复制与编辑弹窗。彩色编辑器由宿主注入。
 use iced::{Element, Background, Border, Color, Length};
 use iced::widget::{Space, container, column, button, text, text_editor, stack};
-use desktop_ui_controls::system_settings_common::settings_text_editor_style;
+use desktop_ui_controls::system_settings_common::{
+    primary_action_btn_style, settings_text_editor_style,
+};
 #[derive(Debug, Clone)]
 pub enum CopyMessage<E> { External(E), ToggleCopyModalColored(bool), InsertCopyModalToChatCurrent, CopyModalCopyCurrent, CloseCopyModal, CopyModalEditorAction(text_editor::Action) }
 pub fn copy_overlay<'a, E: Clone + 'static>(locale: config_ui::DesktopLocale, use_color: bool, editor_content: &'a text_editor::Content, colored_editor: Option<Element<'a, CopyMessage<E>>>, base: Element<'a, CopyMessage<E>>) -> Element<'a, CopyMessage<E>> {
@@ -25,12 +27,15 @@ pub fn copy_overlay<'a, E: Clone + 'static>(locale: config_ui::DesktopLocale, us
         colored_toggle,
         Space::new().width(Length::Fill),
         button(text(desktop_i18n::I18n::new(locale).__("插入到Chat")))
+            .style(primary_action_btn_style)
             .on_press(CopyMessage::InsertCopyModalToChatCurrent)
             .padding([6, 10]),
         button(text(desktop_i18n::I18n::new(locale).__("复制")))
+            .style(primary_action_btn_style)
             .on_press(CopyMessage::CopyModalCopyCurrent)
             .padding([6, 10]),
         button(text(desktop_i18n::I18n::new(locale).__("关闭")))
+            .style(primary_action_btn_style)
             .on_press(CopyMessage::CloseCopyModal)
             .padding([6, 10]),
     ]

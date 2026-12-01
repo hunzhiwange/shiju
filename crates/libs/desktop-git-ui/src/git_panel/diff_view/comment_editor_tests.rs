@@ -106,17 +106,24 @@ fn cancel_button_style_covers_idle_hovered_pressed_and_disabled_statuses() {
 #[test]
 fn submit_button_style_covers_idle_hovered_pressed_and_disabled_statuses() {
     for theme in [Theme::Light, Theme::Dark] {
-        let primary = theme.palette().primary;
         let active = diff_comment_submit_button_style(&theme, button::Status::Active);
         let hovered = diff_comment_submit_button_style(&theme, button::Status::Hovered);
         let pressed = diff_comment_submit_button_style(&theme, button::Status::Pressed);
         let disabled = diff_comment_submit_button_style(&theme, button::Status::Disabled);
 
-        assert_eq!(background_color(active.background), primary);
-        assert_eq!(background_color(hovered.background), primary.scale_alpha(0.92));
-        assert_eq!(background_color(pressed.background), primary.scale_alpha(0.86));
-        assert_eq!(background_color(disabled.background), primary);
-        assert_eq!(active.text_color, Color::WHITE);
+        for style in [active, hovered, pressed] {
+            assert_eq!(style.text_color, Color::WHITE);
+            let fill = background_color(style.background);
+            assert_eq!(fill.a, 1.0);
+            assert!(style.text_color.relative_contrast(fill) >= 4.5);
+        }
+        assert_ne!(active.background, hovered.background);
+        assert_ne!(active.background, pressed.background);
+        assert_eq!(
+            background_color(disabled.background),
+            theme.extended_palette().background.weak.color
+        );
+        assert_eq!(disabled.text_color, theme.palette().text.scale_alpha(0.55));
         assert_eq!(active.border.width, 0.0);
         assert_eq!(active.border.color, Color::TRANSPARENT);
         assert_eq!(active.border.radius, 10.0.into());

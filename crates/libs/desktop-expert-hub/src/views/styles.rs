@@ -1,6 +1,8 @@
 //! 提供专家中心卡片、按钮与输入控件的主题样式。
 
-use desktop_ui_controls::system_settings_common::primary_action_btn_style;
+use desktop_ui_controls::system_settings_common::{
+    primary_action_btn_style, white_label_button_background,
+};
 use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
@@ -144,8 +146,9 @@ pub fn selected_tab_style(
             _ => palette.background.weak,
         }
     };
+    let background = if selected { white_label_button_background(pair.color) } else { pair.color };
     button::Style {
-        background: Some(pair.color.into()),
+        background: Some(background.into()),
         text_color: if selected { Color::WHITE } else { pair.text },
         border: Border {
             color: if selected {

@@ -4,6 +4,7 @@
 //! 注释聚焦调用边界、返回值和错误传播方式，便于后续维护设置页与工具栏行为时快速定位职责。
 
 use desktop_assets::assets::{self, Icon};
+use desktop_ui_controls::system_settings_common::white_label_button_background;
 use super::Message;
 use iced::widget::svg::{self, Svg};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
@@ -284,11 +285,10 @@ pub fn menu_item_button_style(
     status: iced::widget::button::Status,
     enabled: bool,
 ) -> iced::widget::button::Style {
-    let palette = theme.extended_palette();
     let background = if !enabled {
         None
     } else if status == iced::widget::button::Status::Hovered {
-        Some(palette.primary.base.color)
+        Some(white_label_button_background(theme.palette().primary))
     } else {
         None
     };

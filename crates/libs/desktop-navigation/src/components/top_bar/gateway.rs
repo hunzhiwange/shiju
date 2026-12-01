@@ -5,6 +5,7 @@ use super::widgets::{color_with_alpha, icon_svg, menu_item_btn};
 use super::{Menu as MenuType, Message};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::overlays::BelowOverlay;
+use desktop_ui_controls::system_settings_common::white_label_button_background;
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, row, text};
@@ -220,9 +221,8 @@ fn gateway_row_with_menu_behavior<'a>(
 
     let base = button(content)
         .style(move |theme: &Theme, status| {
-            let palette = theme.extended_palette();
             let bg = if interactive && status == iced::widget::button::Status::Hovered {
-                Some(palette.primary.base.color)
+                Some(white_label_button_background(theme.palette().primary))
             } else {
                 None
             };
@@ -258,9 +258,8 @@ fn gateway_menu_item_btn_keep_open<'a>(
 
     let base = button(content)
         .style(move |theme: &Theme, status| {
-            let palette = theme.extended_palette();
             let bg = if enabled && status == iced::widget::button::Status::Hovered {
-                Some(palette.primary.base.color)
+                Some(white_label_button_background(theme.palette().primary))
             } else {
                 None
             };

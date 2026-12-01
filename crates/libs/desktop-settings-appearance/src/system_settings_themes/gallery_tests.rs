@@ -4,9 +4,37 @@ use super::gallery::{
 };
 use desktop_theme::{
     SHIJU_THEME_ID, ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, ThemeStore,
-    ensure_bundled_presets, list_bundled_preset_ids, set_test_themes_root,
+    ensure_bundled_presets, list_bundled_preset_ids, set_test_themes_root, to_iced_theme,
 };
-use iced::Theme;
+use desktop_ui_controls::system_settings_common::primary_action_btn_style;
+use iced::widget::button;
+use iced::{Background, Color, Theme};
+
+#[test]
+fn primary_button_labels_stay_white_and_readable_in_every_gallery_theme() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let store = ThemeStore::new(temp.path());
+    ensure_bundled_presets(temp.path()).expect("seed bundled presets");
+    let mut themes = Theme::ALL.to_vec();
+    for id in list_bundled_preset_ids() {
+        let definition = store.load(&id).expect("load bundled preset");
+        themes.push(to_iced_theme(&definition).expect("convert bundled preset"));
+    }
+
+    for theme in themes {
+        for status in [button::Status::Active, button::Status::Hovered, button::Status::Pressed] {
+            let style = primary_action_btn_style(&theme, status);
+            assert_eq!(style.text_color, Color::WHITE, "{theme} in {status:?}");
+            let Some(Background::Color(fill)) = style.background else {
+                panic!("missing button fill for {theme} in {status:?}");
+            };
+            let [r, g, b, a] = fill.into_rgba8();
+            assert_eq!(a, 255, "{theme} in {status:?}");
+            let contrast = style.text_color.relative_contrast(Color::from_rgb8(r, g, b));
+            assert!(contrast >= 4.5, "{theme} in {status:?} has {contrast:.2}:1 contrast");
+        }
+    }
+}
 
 fn sample_custom_theme() -> ThemeDefinition {
     ThemeDefinition {

@@ -8,7 +8,10 @@ pub use super::panel_layout::*;
 pub use super::discard_modal::{discard_file_modal, PanelMessage};
 use iced::widget::{scrollable, text_editor, text_input};
 use iced::widget::scrollable::{Direction, Scrollbar};
-use desktop_ui_controls::system_settings_common::{settings_close_button, settings_text_editor_style, settings_text_input_style};
+use desktop_ui_controls::system_settings_common::{
+    primary_action_btn_style, settings_close_button, settings_text_editor_style,
+    settings_text_input_style,
+};
 #[derive(Debug, Clone)]
 pub enum ViewMessage<E> {
     External(E),
@@ -213,12 +216,14 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
                         .line_height(iced::widget::text::LineHeight::Relative(1.0))
                 )
                 .on_press(ViewMessage::CustomDiffSwap)
+                .style(primary_action_btn_style)
                 .padding([6, 10]),
                 button(
                     text(desktop_i18n::I18n::new(app.desktop_locale).__("关闭"))
                         .line_height(iced::widget::text::LineHeight::Relative(1.0))
                 )
                 .on_press(ViewMessage::CloseCustomDiffModal)
+                .style(primary_action_btn_style)
                 .padding([6, 10]),
             ]
             .align_y(iced::Alignment::Center)

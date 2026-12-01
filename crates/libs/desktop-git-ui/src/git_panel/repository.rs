@@ -2,14 +2,18 @@
 use desktop_i18n::I18n;
 use desktop_assets::assets::Icon;
 use super::repository_ops::{RemoteAction, remote_action_label};
+use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_muted_text_style,
 };
 use super::messages::UiMessage as Message;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Space, button, column, container, responsive, row, scrollable, text, tooltip};
-use iced::{Alignment, Border, Color, Element, Length};
+use iced::{Alignment, Border, Color, Element, Font, Length, font};
 use unicode_width::UnicodeWidthChar;
+
+const HISTORY_TITLE_FONT: Font =
+    Font { weight: font::Weight::Bold, ..Font::with_name("Noto Sans CJK SC") };
 
 pub fn ellipsize(value: &str, cells: usize) -> String {
     let length: usize = value.chars().map(|c| c.width().unwrap_or(0)).sum();
@@ -209,15 +213,23 @@ fn scroll<'a, External: Clone + 'static>(content: impl Into<Element<'a, Message<
 
 fn selected_style(selected: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |theme, status| {
-        let palette = theme.extended_palette();
-        let mut style = rounded_action_btn_style(theme, status);
+        let mut style = if selected {
+            // Rows are enabled, but Iced uses Disabled before the first redraw event.
+            let status = match status {
+                button::Status::Disabled => button::Status::Active,
+                status => status,
+            };
+            primary_action_btn_style(theme, status)
+        } else {
+            rounded_action_btn_style(theme, status)
+        };
         style.border.radius = 7.0.into();
-        if selected {
-            style.background = Some(palette.primary.weak.color.into());
-            style.text_color = palette.primary.weak.text;
-        }
         style
     }
+}
+
+fn secondary_text_style(theme: &iced::Theme) -> text::Style {
+    text::Style { color: Some(theme.palette().text.scale_alpha(0.82)) }
 }
 
 pub fn view<'a, External: Clone + 'static>(app: Input<'a, External>) -> Element<'a, Message<External>> {
@@ -239,8 +251,7 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
     let log_width = (width * 0.23).clamp(140.0, 240.0);
     let state = app.git_repository;
     let cells = ((log_width - 34.0) / 7.0).max(10.0) as usize;
-    let mut commits =
-        column![text(copy.title).size(12).style(settings_muted_text_style)].spacing(6);
+    let mut commits = column![text(copy.title).size(12).font(HISTORY_TITLE_FONT)].spacing(6);
     for commit in &state.snapshot.commits {
         let selected = state.selected.as_deref() == Some(&commit.sha);
         let time = chrono::DateTime::from_timestamp(commit.time, 0)
@@ -251,8 +262,17 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
         commits = commits.push(hint(
             button(
                 column![
-                    text(ellipsize(&commit.summary, cells)).size(13).wrapping(text::Wrapping::None),
-                    text(ellipsize(&caption, cells)).size(11).wrapping(text::Wrapping::None),
+                    SingleLineLabel::new(commit.summary.clone(), 13.0).font(HISTORY_TITLE_FONT),
+                    text(ellipsize(&caption, cells))
+                        .size(11)
+                        .wrapping(text::Wrapping::None)
+                        .style(move |theme| {
+                            if selected {
+                                text::Style::default()
+                            } else {
+                                secondary_text_style(theme)
+                            }
+                        }),
                 ]
                 .spacing(5),
             )
@@ -279,8 +299,12 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
     let details: Element<'_, Message<External>> = if state.detail_loading {
         container(text(i18n.__("正在加载提交详情…"))).into()
     } else if let Some(detail) = &state.detail {
+        let (subject, body) = detail.message.split_once('\n').unwrap_or((&detail.message, ""));
         let mut files = column![
-            text(&detail.message).size(13),
+            column![
+                text(subject.trim_end_matches('\r')).size(13).font(HISTORY_TITLE_FONT),
+                (!body.is_empty()).then(|| text(body).size(13).style(secondary_text_style)),
+            ],
             text(copy.changed_files.clone().unwrap_or_default())
                 .size(11)
                 .style(settings_muted_text_style)

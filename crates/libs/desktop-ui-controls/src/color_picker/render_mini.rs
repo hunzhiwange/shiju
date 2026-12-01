@@ -8,6 +8,7 @@ use iced::{Border, Color, ContentFit, Element, Length, Theme};
 use super::conversion;
 use super::{ColorFormat, Hsv, images, pickers, prop_text_input_style};
 use crate::color_picker::Message;
+use crate::system_settings_common::{primary_action_btn_style, white_label_button_background};
 use desktop_assets::assets::{self, Icon};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,9 +199,9 @@ where
         .style(move |theme: &Theme, _status| {
             let palette = theme.extended_palette();
             let (bg, txt) = if active {
-                (palette.primary.base.color, Color::WHITE)
+                (white_label_button_background(palette.primary.base.color), Color::WHITE)
             } else {
-                (palette.background.weak.color, palette.background.strong.text)
+                (palette.background.weak.color, palette.background.weak.text)
             };
             button::Style {
                 background: Some(bg.into()),
@@ -429,8 +430,18 @@ where
             ..Default::default()
         });
 
-    let eyedropper = button(svg(assets::get_icon(Icon::Pen)).width(10).height(10))
-        .style(if picking { button::primary } else { button::secondary })
+    let eyedropper_icon = svg(assets::get_icon(Icon::Pen))
+        .width(10)
+        .height(10)
+        .style(move |theme: &Theme, _| svg::Style {
+            color: Some(if picking {
+                Color::WHITE
+            } else {
+                theme.extended_palette().secondary.base.text
+            }),
+        });
+    let eyedropper = button(eyedropper_icon)
+        .style(if picking { primary_action_btn_style } else { button::secondary })
         .padding(4)
         .on_press((on_eyedropper)());
 

@@ -205,10 +205,11 @@ fn menu_item_button_style_covers_disabled_hovered_and_idle_states() {
     assert_eq!(disabled.text_color, theme.palette().text.scale_alpha(0.35));
 
     let hovered = menu_item_button_style(&theme, button::Status::Hovered, true);
-    assert_eq!(
-        hovered.background,
-        Some(Background::Color(theme.extended_palette().primary.base.color))
-    );
+    let Some(Background::Color(fill)) = hovered.background else {
+        panic!("hovered menu item must have a solid background");
+    };
+    assert_eq!(fill.a, 1.0);
+    assert!(hovered.text_color.relative_contrast(fill) >= 4.5);
     assert_eq!(hovered.text_color, Color::WHITE);
 
     let idle = menu_item_button_style(&theme, button::Status::Active, true);

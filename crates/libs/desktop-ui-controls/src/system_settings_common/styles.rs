@@ -291,50 +291,36 @@ pub fn danger_action_btn_style(theme: &Theme, status: button::Status) -> button:
     }
 }
 
+/// Produces an opaque button fill with at least 4.5:1 contrast against a white label.
+pub fn white_label_button_background(color: Color) -> Color {
+    // Leave room for rounding when the color reaches the renderer.
+    const TARGET_CONTRAST: f32 = 4.6;
+    let color = Color { a: 1.0, ..color };
+    if Color::WHITE.relative_contrast(color) >= TARGET_CONTRAST {
+        return color;
+    }
+    let max_luminance = 1.05 / TARGET_CONTRAST - 0.05;
+    let black_mix = 1.0 - max_luminance / color.relative_luminance();
+    palette::mix(color, Color::BLACK, black_mix)
+}
+
 pub fn primary_action_btn_style(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
-    let base = palette.primary.base;
-    const MIN_TEXT_CONTRAST: f32 = 4.5;
-    // Leave room for rounding when the darkened accent reaches the renderer.
-    const DARK_THEME_TARGET_CONTRAST: f32 = 4.6;
-    let white_background = if Color::WHITE.relative_contrast(base.color) >= MIN_TEXT_CONTRAST {
-        base.color
-    } else if palette.is_dark {
-        let max_luminance = 1.05 / DARK_THEME_TARGET_CONTRAST - 0.05;
-        let black_mix = 1.0 - max_luminance / base.color.relative_luminance();
-        palette::mix(base.color, Color::BLACK, black_mix)
-    } else {
-        // A small adjustment preserves the accent on light themes near the threshold.
-        palette::mix(base.color, Color::BLACK, 0.02)
-    };
-    let use_white = Color::WHITE.relative_contrast(white_background) >= MIN_TEXT_CONTRAST;
-    let (active_background, active_text) = if use_white {
-        (white_background, Color::WHITE)
-    } else {
-        (base.color, base.text)
-    };
+    let active_background = white_label_button_background(palette.primary.base.color);
     let (background, text_color) = match status {
-        button::Status::Active => (active_background, active_text),
+        button::Status::Active => (active_background, Color::WHITE),
         button::Status::Hovered => {
             let strong = palette.primary.strong.color;
-            let background = if active_text.is_readable_on(strong) {
-                strong
+            let background = if Color::WHITE.is_readable_on(strong) {
+                Color { a: 1.0, ..strong }
             } else {
-                let shade = if active_text.relative_luminance()
-                    > active_background.relative_luminance()
-                {
-                    Color::BLACK
-                } else {
-                    Color::WHITE
-                };
-                palette::mix(active_background, shade, 0.12)
+                palette::mix(active_background, Color::BLACK, 0.12)
             };
-            (background, active_text)
+            (background, Color::WHITE)
         }
-        button::Status::Pressed if use_white => {
-            (palette::mix(active_background, Color::BLACK, 0.24), active_text)
+        button::Status::Pressed => {
+            (palette::mix(active_background, Color::BLACK, 0.24), Color::WHITE)
         }
-        button::Status::Pressed => (palette.primary.weak.color, palette.primary.weak.text),
         button::Status::Disabled => {
             (palette.background.weak.color, theme.palette().text.scale_alpha(0.55))
         }

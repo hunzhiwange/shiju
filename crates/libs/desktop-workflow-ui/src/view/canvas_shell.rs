@@ -323,7 +323,7 @@ pub(crate) fn toolbar_icon_button(
             let palette = theme.extended_palette();
             iced::widget::svg::Style {
                 color: Some(if icon_color_active {
-                    palette.primary.strong.text
+                    iced::Color::WHITE
                 } else {
                     palette.background.base.text
                 }),

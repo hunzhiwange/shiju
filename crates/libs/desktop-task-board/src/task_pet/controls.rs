@@ -151,8 +151,19 @@ fn composer<'a>(i18n: I18n, app: PetView<'a>) -> Element<'a, Message> {
             style.border = Border::default();
             style
         });
-    let send = button(centered(glyph(Icon::ArrowUp, 14.0)))
-        .on_press_maybe((!draft.trim().is_empty()).then_some(Message::TaskPetComposerSubmit))
+    let can_send = !draft.trim().is_empty();
+    let send_icon = svg::Svg::new(assets::get_icon(Icon::ArrowUp))
+        .width(14)
+        .height(14)
+        .style(move |theme: &Theme, _| svg::Style {
+            color: Some(if can_send {
+                Color::WHITE
+            } else {
+                theme.palette().text.scale_alpha(0.55)
+            }),
+        });
+    let send = button(centered(send_icon.into()))
+        .on_press_maybe(can_send.then_some(Message::TaskPetComposerSubmit))
         .width(28)
         .height(28)
         .padding(0)

@@ -2,6 +2,7 @@
 //!
 //! 本模块负责 diff 行、行号、选区、上下文菜单和配色的局部组合。
 
+use desktop_ui_controls::system_settings_common::primary_action_btn_style;
 use iced::widget::{Space, button, column, container, row, text};
 /// 重新导出 use iced::{Background, Border, Color, Element, Length}，让上层模块通过稳定路径访问。
 use iced::{Background, Border, Color, Element, Length};
@@ -57,18 +58,9 @@ pub fn diff_comment_submit_button_style(
     theme: &iced::Theme,
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
-    let palette = theme.palette();
-    let background = match status {
-        iced::widget::button::Status::Hovered => palette.primary.scale_alpha(0.92),
-        iced::widget::button::Status::Pressed => palette.primary.scale_alpha(0.86),
-        _ => palette.primary,
-    };
-    iced::widget::button::Style {
-        background: Some(Background::Color(background)),
-        text_color: Color::WHITE,
-        border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 10.0.into() },
-        ..Default::default()
-    }
+    let mut style = primary_action_btn_style(theme, status);
+    style.border.radius = 10.0.into();
+    style
 }
 
 pub fn diff_comment_editor_card_style(

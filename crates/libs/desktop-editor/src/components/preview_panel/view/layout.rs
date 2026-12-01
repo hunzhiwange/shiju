@@ -97,7 +97,11 @@ pub fn view<'a, External: Clone + 'static>(
         } else {
             trace_row
         };
-        container(trace_row).padding([0, 4]).width(Length::Fill).into()
+        let bottom_padding = if input.active_path.is_some() { 4.0 } else { 0.0 };
+        container(trace_row)
+            .padding(Padding::ZERO.horizontal(4.0).bottom(bottom_padding))
+            .width(Length::Fill)
+            .into()
     };
 
     let content_container =
@@ -116,7 +120,13 @@ pub fn view<'a, External: Clone + 'static>(
             container(header_tabs).padding([0, 4]).width(Length::Fill).into()
         };
 
-        layout = column![header_row, header_trace_nav, layout].spacing(0);
+        // Keep the theme's foreground legible over custom wallpapers.
+        let header = container(column![header_row, header_trace_nav])
+            .width(Length::Fill)
+            .style(|theme: &Theme| {
+                container::background(theme.extended_palette().background.base.color)
+            });
+        layout = column![header, layout];
     }
 
     let menu_overlay_show = input.show_context_menu;

@@ -229,6 +229,27 @@ impl App {
                 .into()
         };
 
+        // Keep bright wallpapers out of the dark desktop tools' gutters and chrome.
+        let solid_background = wallpaper.is_some()
+            && !mobile_shell
+            && (desktop_tab_active
+                || self.navigation_panels.show_system_settings
+                || matches!(
+                    self.navigation_tabs.screen,
+                    Screen::Preview | Screen::Apps | Screen::Usage
+                ));
+        let main_view = iced::widget::container(main_view)
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill)
+            .style(move |theme: &iced::Theme| {
+                if solid_background && theme.extended_palette().is_dark {
+                    iced::widget::container::background(theme.palette().background)
+                } else {
+                    iced::widget::container::Style::default()
+                }
+            })
+            .into();
+
         #[cfg(not(target_arch = "wasm32"))]
         let main_view = if mobile_shell {
             main_view

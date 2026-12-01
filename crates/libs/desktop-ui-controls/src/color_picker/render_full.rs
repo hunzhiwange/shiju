@@ -8,6 +8,7 @@ use iced::{Border, Color, ContentFit, Element, Length, Theme};
 use super::conversion;
 use super::{ColorFormat, Hsv, images, pickers, prop_text_input_style};
 use crate::color_picker::Message;
+use crate::system_settings_common::white_label_button_background;
 use desktop_assets::assets::{self, Icon};
 
 fn rounded_track_style(_theme: &Theme) -> container::Style {
@@ -24,7 +25,7 @@ fn rounded_track_style(_theme: &Theme) -> container::Style {
 fn format_button_style(active: bool, theme: &Theme) -> button::Style {
     let palette = theme.extended_palette();
     let (bg, txt) = if active {
-        (palette.primary.base.color, Color::WHITE)
+        (white_label_button_background(palette.primary.base.color), Color::WHITE)
     } else {
         (palette.background.weak.color, palette.background.weak.text)
     };
@@ -50,8 +51,9 @@ fn preview_style(color: Color) -> container::Style {
 
 fn eyedropper_button_style(picking: bool, hovered: bool) -> button::Style {
     if picking {
+        let background = white_label_button_background(Color::from_rgb8(117, 94, 255));
         button::Style {
-            background: Some(Color::from_rgba8(117, 94, 255, 0.95).into()),
+            background: Some(background.into()),
             text_color: Color::WHITE,
             border: Border {
                 radius: 10.0.into(),
@@ -407,7 +409,11 @@ where
     let preview =
         container(Space::new().width(32).height(32)).style(move |_: &Theme| preview_style(color));
 
-    let eyedropper = button(svg(assets::get_icon(Icon::Pen)).width(14).height(14))
+    let eyedropper_icon = svg(assets::get_icon(Icon::Pen))
+        .width(14)
+        .height(14)
+        .style(|_, _| svg::Style { color: Some(Color::WHITE) });
+    let eyedropper = button(eyedropper_icon)
         .style(move |_theme: &Theme, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             eyedropper_button_style(picking, hovered)

@@ -5,6 +5,7 @@ use super::state::ThemeEditorDraft;
 use desktop_theme::{
     ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, to_iced_theme,
 };
+use desktop_ui_controls::system_settings_common::primary_action_btn_style;
 use iced::widget::{button, column, container, row, text};
 use iced::{Background, Border, Color, Element, Length, Theme};
 
@@ -83,21 +84,21 @@ pub fn theme_preview_panel<Message: Clone + 'static>(
     draft: &ThemeEditorDraft,
 ) -> Element<'static, Message> {
     let definition = definition_from_draft(draft);
-    let preview_theme = to_iced_theme(&definition).ok();
-    let palette = preview_theme.as_ref().map(|theme| theme.palette()).unwrap_or_else(|| {
-        iced::theme::Palette {
+    let preview_theme = to_iced_theme(&definition).unwrap_or_else(|_| {
+        let palette = iced::theme::Palette {
             background: parse_hex_or(&draft.background, Color::from_rgb8(15, 23, 42)),
             text: parse_hex_or(&draft.text, Color::from_rgb8(226, 232, 240)),
             primary: parse_hex_or(&draft.primary, Color::from_rgb8(56, 189, 248)),
             success: parse_hex_or(&draft.success, Color::from_rgb8(34, 197, 94)),
             warning: parse_hex_or(&draft.warning, Color::from_rgb8(245, 158, 11)),
             danger: parse_hex_or(&draft.danger, Color::from_rgb8(239, 68, 68)),
-        }
+        };
+        Theme::custom(definition.name, palette)
     });
+    let palette = preview_theme.palette();
 
     let bg = palette.background;
     let fg = palette.text;
-    let primary = palette.primary;
     let success = palette.success;
     let warning = palette.warning;
     let danger = palette.danger;
@@ -113,20 +114,10 @@ pub fn theme_preview_panel<Message: Clone + 'static>(
         text(desktop_i18n::I18n::new(locale).__("这是一段预览文本，用于检查背景与文字对比。"))
             .size(12)
             .color(fg),
-        button(text(desktop_i18n::I18n::new(locale).__("主色按钮")).size(12).color(bg))
+        button(text(desktop_i18n::I18n::new(locale).__("主色按钮")).size(12))
             .padding([8, 14])
-            .style(move |_theme: &Theme, status: iced::widget::button::Status| {
-                let alpha = match status {
-                    iced::widget::button::Status::Hovered => 0.92,
-                    iced::widget::button::Status::Pressed => 0.84,
-                    _ => 1.0,
-                };
-                iced::widget::button::Style {
-                    background: Some(Background::Color(Color { a: alpha, ..primary })),
-                    text_color: bg,
-                    border: Border { radius: 8.0.into(), width: 0.0, color: Color::TRANSPARENT },
-                    ..Default::default()
-                }
+            .style(move |_, _| {
+                primary_action_btn_style(&preview_theme, button::Status::Active)
             }),
         row![
             status_chip(desktop_i18n::I18n::new(locale).__("成功"), success, bg),

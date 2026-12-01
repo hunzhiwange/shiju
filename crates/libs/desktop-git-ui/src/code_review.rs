@@ -1,4 +1,5 @@
 //! 按文件组合代码审查差异。
+use desktop_ui_controls::system_settings_common::primary_action_btn_style;
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Background, Color, Element, Length};
 #[derive(Debug, Clone)]
@@ -10,6 +11,7 @@ pub fn build_code_review_view_from_diff(
     patches: std::collections::HashMap<String, String>,
 ) -> Element<'static, ReviewMessage> {
     let refresh = button(text(desktop_i18n::I18n::new(locale).__("刷新")))
+        .style(primary_action_btn_style)
         .on_press(ReviewMessage::Refresh);
 
     let header = row![text("Git Diff"), refresh].spacing(10);
@@ -25,6 +27,7 @@ pub fn build_code_review_view_from_diff(
         let arrow = if expanded { "▼" } else { "▶" };
         let file_header = button(row![text(arrow), text(file.clone())].spacing(8))
             .padding([2, 6])
+            .style(primary_action_btn_style)
             .on_press(ReviewMessage::ToggleExpandFile(file.clone()))
             .width(Length::Fill);
 

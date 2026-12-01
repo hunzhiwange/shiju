@@ -1,4 +1,5 @@
 use super::*;
+use desktop_ui_controls::system_settings_common::white_label_button_background;
 use iced::widget::column;
 
 pub(super) fn chrome_style(theme: &Theme) -> iced::widget::container::Style {
@@ -212,7 +213,7 @@ pub(super) fn segment_style(
     let is_dark = is_dark_palette(theme);
     let hovered = matches!(status, iced::widget::button::Status::Hovered);
     let background = if active {
-        theme.palette().primary.scale_alpha(0.88)
+        white_label_button_background(theme.palette().primary)
     } else if hovered {
         if is_dark {
             palette.background.strong.color.scale_alpha(0.88)

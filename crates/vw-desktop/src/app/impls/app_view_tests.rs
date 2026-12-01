@@ -65,6 +65,89 @@ fn view_builds_preview_screen() {
     std::hint::black_box(app.view());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn dark_desktop_tools_keep_bright_wallpaper_out_of_gutters_and_status_bar() {
+    use desktop_theme::theme_catalog::{
+        ThemeStore, resolve_active_theme_skin, restore_bundled_preset, to_iced_theme,
+    };
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::{Font, Pixels, Size, mouse};
+    use iced_runtime::UserInterface;
+
+    let directory = tempfile::tempdir().expect("temporary theme directory");
+    let preset = "mirror-lake-ribbon";
+    restore_bundled_preset(directory.path(), preset).expect("bundled theme files");
+    let store = ThemeStore::new(directory.path());
+    let theme = to_iced_theme(&store.load(preset).expect("bundled theme")).expect("Iced theme");
+    let skin = resolve_active_theme_skin(&store, preset).expect("bundled theme wallpaper");
+    assert!(theme.extended_palette().is_dark);
+
+    let mut renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .expect("headless renderer");
+    let mut app = test_app();
+    app.main_window_id = Some(iced::window::Id::unique());
+    app.appearance.app_theme = theme.clone();
+
+    for width in [600, 1000] {
+        let size = Size::new(width, 600);
+        let mut render = |content: Element<'_, Message>| {
+            let mut ui = UserInterface::build(
+                content,
+                Size::new(size.width as f32, size.height as f32),
+                Default::default(),
+                &mut renderer,
+            );
+            ui.draw(
+                &mut renderer,
+                &theme,
+                &Style { text_color: theme.palette().text },
+                mouse::Cursor::Unavailable,
+            );
+            renderer.screenshot(size, 1.0, theme.palette().background)
+        };
+        let gutter = (240 * width as usize + 4) * 4;
+        let status = ((size.height as usize - 4) * width as usize + width as usize - 4) * 4;
+        let wallpaper = desktop_navigation::view_layout::with_wallpaper(
+            iced::widget::Space::new().width(iced::Length::Fill).height(iced::Length::Fill).into(),
+            skin.background_path.as_ref(),
+        );
+        assert!(render(wallpaper)[gutter] > 200, "the bright wallpaper must render");
+
+        for screen in [
+            Screen::CliWorkbench,
+            Screen::AppTerminal,
+            Screen::GitWorkbench,
+            Screen::Preview,
+            Screen::Apps,
+            Screen::Usage,
+        ] {
+            app.navigation_tabs.screen = screen;
+            app.appearance.active_theme_skin = Some(skin.clone());
+            let with_wallpaper = render(app.view());
+            app.appearance.active_theme_skin.as_mut().unwrap().background_path = None;
+            let without_wallpaper = render(app.view());
+            assert_eq!(
+                &with_wallpaper[status..status + 4],
+                &without_wallpaper[status..status + 4],
+                "{screen:?} status bar at width {width}"
+            );
+            if matches!(
+                screen,
+                Screen::CliWorkbench | Screen::AppTerminal | Screen::Apps | Screen::Usage
+            ) {
+                assert_eq!(
+                    &with_wallpaper[gutter..gutter + 4],
+                    &without_wallpaper[gutter..gutter + 4],
+                    "{screen:?} gutter at width {width}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn view_builds_workflow_tool_screen() {
     let mut app = test_app();

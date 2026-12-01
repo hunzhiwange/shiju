@@ -2,6 +2,7 @@
 
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, theme::is_dark_theme,
+    white_label_button_background,
 };
 use iced::widget::{button, container, rule, svg, text};
 use iced::{Background, Border, Color, Theme};
@@ -78,9 +79,8 @@ pub fn primary_button_style(theme: &Theme, status: button::Status) -> button::St
     let mut style = primary_action_btn_style(theme, status);
     style.border.radius = 8.0.into();
     if !is_dark_theme(theme) && status != button::Status::Disabled {
-        style.background = Some(
-            if status == button::Status::Active { ACCENT } else { iced::color!(0xb94c2a) }.into(),
-        );
+        let accent = if status == button::Status::Active { ACCENT } else { iced::color!(0xb94c2a) };
+        style.background = Some(white_label_button_background(accent).into());
         style.text_color = Color::WHITE;
     }
     style

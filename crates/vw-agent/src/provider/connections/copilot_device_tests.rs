@@ -165,6 +165,14 @@ pub async fn model_connection_copilot_device_gateway_routes_enterprise_models_an
             let wire = String::from_utf8(bytes.to_vec()).unwrap();
             assert!(wire.contains("call_fixture") && wire.contains("tool_calls") && wire.contains("[DONE]"), "{wire}");
 
+            let responses = get_model_for_connection(PROVIDER, "fixture-responses", &first_connection.connection_id)
+                .await.unwrap();
+            assert_native_stream(
+                &transport, &binding, &responses, "/v1/responses",
+                json!({"model":"fixture-responses","input":"find a record","stream":true}),
+                "response.completed",
+            ).await;
+
             let next = approved(&gateway, poll(&gateway, &second).await.unwrap()).await;
             assert_ne!(next.connection_id, first_connection.connection_id);
             assert!(matches!(relay::credential(&binding, agent_project::instance::directory()).await, Err(StatusCode::CONFLICT)));
@@ -207,10 +215,46 @@ pub async fn model_connection_copilot_device_gateway_routes_enterprise_models_an
                 .await.unwrap();
             assert_eq!(reqwest::Url::parse(&selected.api.url).unwrap().host_str(), Some(PUBLIC_MODEL_HOST));
             assert!(matches!(relay::credential(&new_binding, agent_project::instance::directory()).await, Err(StatusCode::CONFLICT)));
+            assert_native_stream(
+                &transport, &new_binding, &selected, "/v1/chat/completions",
+                json!({"model":"fixture-public","messages":[{"role":"user","content":"find a record"}],"stream":true}),
+                "[DONE]",
+            ).await;
             })),
         ).await.unwrap();
     }).await;
     server.abort();
+}
+
+async fn assert_native_stream(
+    transport: &ProviderTransport,
+    previous: &ConnectionRelayIdentity,
+    model: &model_types::Model,
+    path: &str,
+    body: Value,
+    terminal: &str,
+) {
+    let connection = model.connection().unwrap();
+    let mut binding = previous.clone();
+    binding.relay.model.clone_from(&model.id);
+    binding.connection_id.clone_from(&connection.id);
+    binding.revision.clone_from(&connection.revision);
+    let credential =
+        relay::credential(&binding, agent_project::instance::directory()).await.unwrap();
+    let response = transport
+        .execute_bound(
+            &binding,
+            model,
+            &credential,
+            path,
+            body.to_string().as_bytes(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+    let wire = String::from_utf8_lossy(&bytes);
+    assert!(wire.contains("verified") && wire.contains(terminal), "{wire}");
 }
 
 async fn start(gateway: &super::end_to_end_tests::Gateway, instance: &str) -> (&'static str, String) {
@@ -412,6 +456,46 @@ async fn upstream_response(request: hyper::Request<hyper::body::Incoming>) -> Re
                 ]);
             }
             json!({"data":rows})
+        }
+        "/responses" => {
+            assert_eq!(host, format!("copilot-api.{INSTANCE_ONE}"));
+            assert_eq!(request.headers()["authorization"], format!("Bearer {token}"));
+            let bytes = to_bytes(Body::new(request.into_body()), 64 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["model"], "fixture-responses");
+            let item = json!({"id":"msg_fixture","type":"message","role":"assistant","status":"completed",
+                "content":[{"type":"output_text","text":"verified","annotations":[]}]});
+            let wire = [
+                json!({"type":"response.created","response":{"id":"resp_fixture","object":"response","model":"fixture-responses","status":"in_progress","output":[]}}),
+                json!({"type":"response.output_item.added","output_index":0,
+                    "item":{"id":"msg_fixture","type":"message","role":"assistant","status":"in_progress","content":[]}}),
+                json!({"type":"response.content_part.added","item_id":"msg_fixture","output_index":0,
+                    "content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}),
+                json!({"type":"response.output_text.delta","item_id":"msg_fixture","output_index":0,
+                    "content_index":0,"delta":"verified"}),
+                json!({"type":"response.content_part.done","item_id":"msg_fixture","output_index":0,
+                    "content_index":0,"part":item["content"][0]}),
+                json!({"type":"response.output_item.done","output_index":0,"item":item}),
+                json!({"type":"response.completed","response":{"id":"resp_fixture","object":"response",
+                    "model":"fixture-responses","status":"completed","output":[item]}}),
+            ].into_iter().enumerate().map(|(index, mut event)| {
+                event["sequence_number"] = json!(index);
+                format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())
+            }).collect::<String>();
+            return ([("content-type", "text/event-stream")], wire).into_response();
+        }
+        "/chat/completions" => {
+            assert_eq!(host, PUBLIC_MODEL_HOST);
+            assert_eq!(request.headers()["authorization"], format!("Bearer {PUBLIC_SESSION}"));
+            let bytes = to_bytes(Body::new(request.into_body()), 64 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["model"], "fixture-public");
+            let wire = concat!(
+                "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"fixture-public\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"verified\"},\"finish_reason\":null}]}\n\n",
+                "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"fixture-public\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: [DONE]\n\n",
+            );
+            return ([("content-type", "text/event-stream")], wire).into_response();
         }
         "/v1/messages" => {
             assert!(host.starts_with("copilot-api."));

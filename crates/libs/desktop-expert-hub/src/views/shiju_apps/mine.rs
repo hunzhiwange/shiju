@@ -4,6 +4,9 @@ use desktop_app_launch::{
 };
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
+use desktop_ui_controls::system_settings_common::{
+    SETTINGS_CONTROL_HEIGHT, SETTINGS_CONTROL_TEXT_SIZE,
+};
 use gateway_shiju_app::ShijuInstalledAppDto;
 use iced::widget::{Space, button, column, container, row, rule, text, tooltip};
 use iced::{Alignment, Element, Length};
@@ -185,7 +188,14 @@ pub fn view(i18n: I18n, state: &ShijuAppsState, width: f32) -> Element<'static, 
                     i18n.__("发现并使用适合业务场景的应用，提升企业效能。")
                 ),
                 Space::new().width(Length::Fill),
-                action(i18n.__("应用管理"), Some(Event::SelectTab(ShijuAppsTab::Created))),
+                button(
+                    container(title(i18n.__("应用管理"), SETTINGS_CONTROL_TEXT_SIZE as u32))
+                        .center_y(Length::Fill)
+                )
+                .height(SETTINGS_CONTROL_HEIGHT)
+                .padding([8, 16])
+                .style(styles::quiet_button_style)
+                .on_press(Event::SelectTab(ShijuAppsTab::Created).into()),
             ]
             .spacing(12),
             super::store::featured(i18n, state, width),

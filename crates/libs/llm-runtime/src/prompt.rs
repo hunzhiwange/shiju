@@ -295,6 +295,14 @@ pub fn acp_route_model(options: &Value) -> provider::Model {
     }
 }
 
+tokio::task_local! {
+    /// The session runner shares this scope with each worker in the same turn.
+    /// It contains only models whose connection was pinned on first use.
+    pub static TURN_CONNECTION_MODELS: std::sync::Arc<
+        std::sync::Mutex<HashMap<Option<String>, provider::Model>>
+    >;
+}
+
 pub async fn resolve_model_for_options(
     model: Option<String>,
     options: &Value,
@@ -306,13 +314,27 @@ pub async fn resolve_model_for_options(
         return Ok(acp_route_model(options));
     }
 
-    if is_auto_model_request(model.as_deref()) {
-        return resolve_auto_model("", options, true).await;
+    if let Ok(Some(pinned)) = TURN_CONNECTION_MODELS.try_with(|models| {
+        models.lock().expect("turn model lock").get(&model).cloned()
+    }) {
+        return Ok(pinned);
     }
 
-    let resolved = resolve_model(model).await?;
-    if request_options_enable_acp(options) && is_acp_model(&resolved) {
-        return Err("ACP session_model requires a real non-ACP Provider/model".to_string());
+    let resolved = if is_auto_model_request(model.as_deref()) {
+        resolve_auto_model("", options, true).await?
+    } else {
+        let resolved = resolve_model(model.clone()).await?;
+        if request_options_enable_acp(options) && is_acp_model(&resolved) {
+            return Err("ACP session_model requires a real non-ACP Provider/model".to_string());
+        }
+        resolved
+    };
+    if resolved.connection().is_some()
+        && let Ok(pinned) = TURN_CONNECTION_MODELS.try_with(|models| {
+            models.lock().expect("turn model lock").entry(model).or_insert_with(|| resolved.clone()).clone()
+        })
+    {
+        return Ok(pinned);
     }
     Ok(resolved)
 }

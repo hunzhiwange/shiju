@@ -41,3 +41,162 @@ impl RelayBackend for ProviderRelayBackend {
         self.0.execute(identity, request.path, &request.body, cancel).await
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn start_connection_relay(
+    model: &model_types::Model,
+    session: &str,
+) -> Result<llm_runtime::aisdk::host::SessionRelay, llm_runtime::Error> {
+    use model_protocols::ModelProtocol;
+    use model_transport::{ConnectionRelayIdentity, routing_selection::client_protocol};
+    use std::{sync::Arc, time::Duration};
+
+    let error = |status| connection_error(&model.provider_id, status);
+    let connection = model.connection().ok_or_else(|| error(StatusCode::FORBIDDEN))?;
+    let project =
+        crate::project::instance::project().ok_or_else(|| error(StatusCode::FORBIDDEN))?;
+    let context = crate::project::instance::Context {
+        directory: crate::project::instance::directory(),
+        worktree: crate::project::instance::worktree(),
+        project,
+    };
+    let identity = RelayIdentity {
+        tenant: crate::session::ui_store::current_tenant_scope(),
+        project: context.project.id.clone(),
+        session: format!("{session}:ordinary"),
+        provider: model.provider_id.clone(),
+        model: model.id.clone(),
+        generation: 0,
+    };
+    let connection = ConnectionRelayIdentity {
+        relay: identity.clone(),
+        connection_id: connection.id.clone(),
+        revision: connection.revision.clone(),
+    };
+    let binding = super::RelayBinding::new(identity, Duration::from_secs(900))
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?;
+    let backend = ConnectionBackend {
+        transport: model_transport::provider_transport::ProviderTransport::new()
+            .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?,
+        binding: connection,
+        expected_api: model.api.clone(),
+    };
+    let model = backend.current_model().await.map_err(error)?;
+    let protocol = client_protocol(&model.api).map_err(error)?;
+    let (adapter, path) = match protocol {
+        ModelProtocol::Responses => ("openai-responses", "/v1/responses"),
+        // Chat is the SDK's input wire format. The relay still checks the
+        // upstream protocol's capabilities and selects its authorized URL.
+        _ => ("openai-compatible", "/v1/chat/completions"),
+    };
+    let listener = super::RelayServer::start_ordinary(binding.clone(), Arc::new(backend), context)
+        .await
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?;
+    let endpoint = format!("http://{}{}", listener.address(), path);
+    let uri = endpoint.parse().map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?;
+    // The SDK uses system proxy rules. The local capability and prompt must stay on loopback.
+    if hyper_util::client::proxy::matcher::Matcher::from_system().intercept(&uri).is_some() {
+        return Err(llm_runtime::Error::Api(message_types::AssistantError::ProviderAuthError {
+            provider_id: model.provider_id.clone(),
+            message: "The model connection relay requires direct access to 127.0.0.1".into(),
+        }));
+    }
+    let mut sdk_model = model;
+    sdk_model.api = model_types::ApiInfo {
+        id: sdk_model.id.clone(),
+        url: endpoint,
+        adapter: adapter.into(),
+        protocols: None,
+    };
+    sdk_model.headers.clear();
+    Ok(llm_runtime::aisdk::host::SessionRelay::new(
+        binding.bearer_token().to_owned(),
+        sdk_model,
+        listener,
+    ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn connection_error(provider: &str, status: StatusCode) -> llm_runtime::Error {
+    use message_types::AssistantError;
+    llm_runtime::Error::Api(AssistantError::APIError {
+        message: format!(
+            "Model connection failed: {}",
+            status.canonical_reason().unwrap_or("unknown error")
+        ),
+        status_code: Some(status.as_u16().into()),
+        is_retryable: false,
+        response_headers: None,
+        response_body: None,
+        metadata: Some(Box::new(std::collections::HashMap::from([(
+            "provider".into(),
+            provider.into(),
+        )]))),
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct ConnectionBackend {
+    transport: model_transport::provider_transport::ProviderTransport,
+    binding: model_transport::ConnectionRelayIdentity,
+    expected_api: model_types::ApiInfo,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ConnectionBackend {
+    async fn current_model(&self) -> Result<model_types::Model, StatusCode> {
+        let identity = &self.binding.relay;
+        if crate::session::ui_store::current_tenant_scope() != identity.tenant
+            || crate::project::instance::project()
+                .is_none_or(|project| project.id != identity.project)
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let provider = crate::provider::provider::get_provider_for_connection(
+            &identity.provider,
+            &self.binding.connection_id,
+        )
+        .await
+        .map_err(|error| match error {
+            crate::provider::provider::CatalogError::ConnectionRequired(_) => StatusCode::CONFLICT,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        })?
+        .ok_or(StatusCode::FORBIDDEN)?;
+        let model = provider.models.get(&identity.model).ok_or(StatusCode::FORBIDDEN)?;
+        if model.api != self.expected_api
+            || !model.connection().is_some_and(|connection| {
+                connection.id == self.binding.connection_id
+                    && connection.revision == self.binding.revision
+            })
+        {
+            return Err(StatusCode::CONFLICT);
+        }
+        Ok(model.clone())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait::async_trait]
+impl RelayBackend for ConnectionBackend {
+    async fn execute(
+        &self,
+        identity: &RelayIdentity,
+        request: RelayRequest,
+        cancel: CancellationToken,
+    ) -> Result<Response, StatusCode> {
+        if identity != &self.binding.relay {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let credential = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
+            credential = crate::provider::connections::relay::credential(
+                &self.binding, crate::project::instance::directory(),
+            ) => credential?,
+        };
+        let model = self.current_model().await?;
+        self.transport
+            .execute_bound(&self.binding, &model, &credential, request.path, &request.body, cancel)
+            .await
+    }
+}

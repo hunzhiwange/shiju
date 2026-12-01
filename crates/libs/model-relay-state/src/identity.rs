@@ -11,3 +11,11 @@ pub struct RelayIdentity {
     pub model: String,
     pub generation: u64,
 }
+
+/// Owner-scoped connection revision bound to one ordinary relay session.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ConnectionRelayIdentity {
+    pub relay: RelayIdentity,
+    pub connection_id: String,
+    pub revision: String,
+}

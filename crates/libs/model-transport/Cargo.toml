@@ -40,4 +40,5 @@ serde_json = "1"
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
+axum = { version = "0.8.8", features = ["original-uri", "tokio", "http1"], default-features = false }
 tokio = { version = "1", features = ["macros", "time", "rt"] }

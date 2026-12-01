@@ -46,6 +46,14 @@ pub enum InterleavedCapability {
 pub struct CatalogExecutionCapabilities {
     pub input: Option<CapabilityIO>,
     pub tool_calls_unsupported: bool,
+    pub connection: Option<ModelConnectionRef>,
+}
+
+/// The gateway projection attaches this reference to the runtime model only.
+#[derive(Debug, Clone)]
+pub struct ModelConnectionRef {
+    pub id: String,
+    pub revision: String,
 }
 
 /// 模型能力声明。
@@ -123,6 +131,12 @@ pub struct Model {
     pub release_date: String,
     #[serde(default)]
     pub variants: HashMap<String, HashMap<String, Value>>,
+}
+
+impl Model {
+    pub fn connection(&self) -> Option<&ModelConnectionRef> {
+        self.capabilities.catalog_execution.as_ref()?.connection.as_ref()
+    }
 }
 
 /// provider 来源类型。

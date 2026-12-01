@@ -6,7 +6,7 @@ use super::provider::{
 };
 use model_reasoning::ReasoningOption;
 use model_state::{DEFAULT_MODEL_CONTEXT_LIMIT, DEFAULT_MODEL_OUTPUT_LIMIT};
-use model_types::CatalogExecutionCapabilities;
+use model_types::{CatalogExecutionCapabilities, ModelConnectionRef};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -262,6 +262,13 @@ pub(crate) fn project_connections(
             .find(|(provider, _)| provider == id)
             .and_then(|(_, value)| value["models"].as_object());
         let grants = connection.grants();
+        let binding = match connection {
+            ConnectionCatalog::Selected { key, .. } => Some(ModelConnectionRef {
+                id: key.connection_id.clone(),
+                revision: key.binding_revision.clone(),
+            }),
+            ConnectionCatalog::Unavailable => None,
+        };
         runtime_provider.key = None;
         runtime_provider.env.clear();
         runtime_provider.source = ProviderSource::Api;
@@ -301,6 +308,12 @@ pub(crate) fn project_connections(
                 runtime_model.api = model.api.clone();
                 runtime_model.status.clone_from(&model.status);
                 runtime_model.headers.clear();
+                let capabilities = &mut runtime_model.capabilities;
+                capabilities.catalog_execution.get_or_insert_with(|| CatalogExecutionCapabilities {
+                    input: Some(capabilities.input.clone()),
+                    tool_calls_unsupported: !capabilities.toolcall,
+                    connection: None,
+                }).connection = binding.clone();
             }
             model.headers.clear();
             model.options.clear();
@@ -391,6 +404,7 @@ pub fn project_model(provider_id: &str, adapter: &str, row: &ModelCatalogEntry) 
     capabilities.catalog_execution = Some(CatalogExecutionCapabilities {
         input: metadata.input_modalities.as_ref().map(|_| capabilities.input.clone()),
         tool_calls_unsupported: declared.tool_calls == ModelCapabilityState::Unsupported,
+        connection: None,
     });
     let cost = metadata.cost.as_ref();
     let context = metadata.context_window.unwrap_or_else(|| {

@@ -1,12 +1,12 @@
 //! Provider request orchestration after the host validates its current relay scope.
+use crate::credential::{BoundCredential, CredentialSource};
 use agent_provider::provider;
-use agent_auth as auth;
 use axum::{body::Body, http::StatusCode, response::Response};
-use tokio_util::sync::CancellationToken;
-use model_relay_state::{RelayIdentity, References};
+use model_protocol::endpoint_urls::{official_alibaba_messages_url, official_deepseek_messages_url};
 use model_protocols::ModelProtocol as P;
+use model_relay_state::{ConnectionRelayIdentity, References, RelayIdentity};
 use provider_protocol_routes::RouteCapability as C;
-use model_protocol::endpoint_urls::{official_deepseek_messages_url, official_alibaba_messages_url};
+use tokio_util::sync::CancellationToken;
 
 pub struct ProviderTransport {
     client: reqwest::Client,
@@ -16,27 +16,68 @@ impl ProviderTransport {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self { client: crate::upstream::upstream_http_client()?, references: Default::default() })
     }
-    pub async fn execute(&self, identity: &RelayIdentity, path: &str, body: &[u8], cancel: CancellationToken) -> Result<Response, StatusCode> {
-        if !matches!(
-            path,
-            "/v1/chat/completions"
-                | "/v1/messages"
-                | "/v1/responses"
-                | "/v1beta/generateContent"
-                | "/v1beta/streamGenerateContent"
-                | "/v1beta/models"
-                | "/v1beta/model"
-        ) {
-            return Err(StatusCode::UNPROCESSABLE_ENTITY);
-        }
+    pub async fn execute(
+        &self,
+        identity: &RelayIdentity,
+        path: &str,
+        body: &[u8],
+        cancel: CancellationToken,
+    ) -> Result<Response, StatusCode> {
+        validate_path(path)?;
         let info = provider::get_provider(&identity.provider)
             .await
             .map_err(|_| StatusCode::FORBIDDEN)?
             .ok_or(StatusCode::FORBIDDEN)?;
-        // Exact catalog key required: API-id alias lookup must not authorize another model.
+        // The legacy path still requires an exact catalog key.
         let model = info.models.get(&identity.model).ok_or(StatusCode::FORBIDDEN)?;
         if info.id != identity.provider || model.provider_id != identity.provider {
             return Err(StatusCode::FORBIDDEN);
+        }
+        self.execute_model(identity, model, CredentialSource::Legacy(&info), path, body, cancel)
+            .await
+    }
+
+    pub async fn execute_bound(
+        &self,
+        identity: &ConnectionRelayIdentity,
+        model: &model_types::Model,
+        credential: &BoundCredential,
+        path: &str,
+        body: &[u8],
+        cancel: CancellationToken,
+    ) -> Result<Response, StatusCode> {
+        if model.provider_id != identity.relay.provider
+            || model.id != identity.relay.model
+            || model.status != "active"
+            || !model.connection().is_some_and(|connection| {
+                connection.id == identity.connection_id && connection.revision == identity.revision
+            })
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        validate_path(path)?;
+        self.execute_model(
+            &identity.relay,
+            model,
+            CredentialSource::Bound(credential),
+            path,
+            body,
+            cancel,
+        )
+        .await
+    }
+
+    async fn execute_model(
+        &self,
+        identity: &RelayIdentity,
+        model: &model_types::Model,
+        credential: CredentialSource<'_>,
+        path: &str,
+        body: &[u8],
+        cancel: CancellationToken,
+    ) -> Result<Response, StatusCode> {
+        if cancel.is_cancelled() {
+            return Err(StatusCode::REQUEST_TIMEOUT);
         }
         let gemini_request = path.starts_with("/v1beta/");
         let gemini_streaming = path == "/v1beta/streamGenerateContent";
@@ -51,12 +92,9 @@ impl ProviderTransport {
                 &conversions,
                 crate::routing_selection::Execution::Relay,
             )?;
-            if !matches!(
-                route.endpoint.authentication,
-                model_protocols::ProtocolAuthentication::None {}
-            ) {
-                bearer(&info)?;
-            }
+            let url = reqwest::Url::parse(&route.endpoint.url)
+                .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+            credential.headers(&route.endpoint, &url)?;
             let metadata = serde_json::json!({"name":format!("models/{}",identity.model),"baseModelId":identity.model,"version":"relay","displayName":identity.model,"inputTokenLimit":model.limit.input.unwrap_or(model.limit.context),"outputTokenLimit":model.limit.output,"supportedGenerationMethods":["generateContent","streamGenerateContent"]});
             let output = if path == "/v1beta/models" {
                 serde_json::json!({"models":[metadata]})
@@ -95,22 +133,38 @@ impl ProviderTransport {
         let native_gemini = source == P::Gemini && !route.conversion_required;
         let native_responses = source == P::Responses && !route.conversion_required;
         let native = source == P::Messages && !route.conversion_required;
-        let key = if matches!(
-            route.endpoint.authentication,
-            model_protocols::ProtocolAuthentication::None {}
-        ) {
-            String::new()
-        } else {
-            bearer(&info)?
-        };
+        let mut url = reqwest::Url::parse(&route.endpoint.url)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        if route.target == P::Gemini && streaming_requested {
+            let path = url
+                .path()
+                .strip_suffix(":generateContent")
+                .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+            let path = format!("{path}:streamGenerateContent");
+            url.set_path(&path);
+            url.query_pairs_mut().append_pair("alt", "sse");
+        }
+        let headers = credential.headers(&route.endpoint, &url)?;
+        let codex_quota = credential.codex_quota();
+        if let Some(quota) = codex_quota {
+            crate::quota_gate::admit(quota)?;
+            if !native_responses || !streaming_requested {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+        }
         let thinking = (messages_request
             && !native
             && route.target == P::Chat
             && model.capabilities.reasoning)
             .then(|| {
                 // Bind receipts to the actual deployment and current credential without retaining it.
-                let credential =
-                    hex::encode(ring::digest::digest(&ring::digest::SHA256, key.as_bytes()));
+                let mut auth = ring::digest::Context::new(&ring::digest::SHA256);
+                for name in ["authorization", "api-key", "x-api-key", "x-goog-api-key"] {
+                    if let Some(value) = headers.get(name) {
+                        auth.update(value.as_bytes());
+                    }
+                }
+                let credential = hex::encode(auth.finish());
                 let deployment = serde_json::json!([
                     model.api.id,
                     model.api.url,
@@ -199,17 +253,6 @@ impl ProviderTransport {
             model_protocol::chat::prepare(model, &identity.model, body)?
         };
         let streaming = streaming_requested;
-        let mut url = reqwest::Url::parse(&route.endpoint.url)
-            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-        if route.target == P::Gemini && streaming {
-            let path = url
-                .path()
-                .strip_suffix(":generateContent")
-                .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-            let path = format!("{path}:streamGenerateContent");
-            url.set_path(&path);
-            url.query_pairs_mut().append_pair("alt", "sse");
-        }
         if messages_request && !native && route.target == P::Chat {
             model_protocol::messages_thinking::configure(&mut body, &input, model)?;
         }
@@ -242,9 +285,25 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
-        let headers = model_protocol::generation::endpoint_headers(&route.endpoint, &key)?;
+        if codex_quota.is_some() {
+            body["store"] = false.into();
+            // The official subscription Responses endpoint owns sampling and output limits.
+            let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+            for unsupported in ["max_output_tokens", "temperature", "top_p"] {
+                object.remove(unsupported);
+            }
+            if !object.contains_key("instructions") {
+                body["instructions"] = "".into();
+            }
+        }
+        let no_model_headers = std::collections::HashMap::new();
+        let model_headers = match credential {
+            CredentialSource::Legacy(_) => &model.headers,
+            // Bound routes already carry their verified auth and outbound headers.
+            CredentialSource::Bound(_) => &no_model_headers,
+        };
         let response = crate::execution::send(
-            &self.client, url, headers, &body, &model.headers, &cancel,
+            &self.client, url, headers, &body, model_headers, &cancel, codex_quota,
         ).await?;
         let response = if route.conversion_required && route.target != P::Chat {
             model_protocol::protocol_bridge_stream::response(
@@ -308,6 +367,19 @@ impl ProviderTransport {
     }
 }
 
-fn bearer(info: &provider::Info) -> Result<String, StatusCode> {
-    crate::credential::credential(info, auth::get(&info.id))
+fn validate_path(path: &str) -> Result<(), StatusCode> {
+    match path {
+        "/v1/chat/completions"
+        | "/v1/messages"
+        | "/v1/responses"
+        | "/v1beta/generateContent"
+        | "/v1beta/streamGenerateContent"
+        | "/v1beta/models"
+        | "/v1beta/model" => Ok(()),
+        _ => Err(StatusCode::UNPROCESSABLE_ENTITY),
+    }
 }
+
+#[cfg(test)]
+#[path = "model_connections_relay_tests.rs"]
+mod model_connections_relay_tests;

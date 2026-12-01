@@ -194,14 +194,22 @@ pub async fn do_stream_request_aisdk(
     // 1. 提供商配置中的 key 字段
     // 2. 提供商环境变量列表中第一个非空值
     // 3. auth_info 中的认证信息
-    let bearer_and_source = deployment_bearer(provider_info, auth_info);
+    let bearer_and_source = if model.connection().is_some() {
+        host.relay_token().map(|token| (token.to_owned(), "connection.relay".to_string()))
+    } else {
+        deployment_bearer(provider_info, auth_info)
+    };
 
     // 如果无法获取有效的 Bearer Token，返回认证错误
     let Some((bearer, bearer_source)) = bearer_and_source else {
         return Err(Error::Api(
             message_types::AssistantError::ProviderAuthError {
                 provider_id: provider_info.id.clone(),
-                message: auth_error_message.unwrap_or("API key 为空").to_string(),
+                message: if model.connection().is_some() {
+                    "Model connection relay is unavailable".into()
+                } else {
+                    auth_error_message.unwrap_or("API key 为空").to_string()
+                },
             },
         ));
     };
@@ -233,9 +241,11 @@ pub async fn do_stream_request_aisdk(
             m.insert("adapter".to_string(), Value::String(model.api.adapter.clone()));
             m.insert("apiURL".to_string(), Value::String(model.api.url.clone()));
             m.insert("authSource".to_string(), Value::String(bearer_source.clone()));
-            m.insert("authKeyPreview".to_string(), Value::String(redact_bearer_for_log(&bearer)));
-            m.insert("authKeyLen".to_string(), Value::from(bearer.chars().count() as u64));
-            m.insert("authKeyFingerprint".to_string(), Value::String(bearer_fingerprint(&bearer)));
+            if model.connection().is_none() {
+                m.insert("authKeyPreview".to_string(), Value::String(redact_bearer_for_log(&bearer)));
+                m.insert("authKeyLen".to_string(), Value::from(bearer.chars().count() as u64));
+                m.insert("authKeyFingerprint".to_string(), Value::String(bearer_fingerprint(&bearer)));
+            }
             // 仅当 base_url 非空时才记录
             if !request_info.base_url.is_empty() {
                 m.insert("baseURL".to_string(), Value::String(request_info.base_url.clone()));

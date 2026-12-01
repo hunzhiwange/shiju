@@ -270,16 +270,20 @@ async fn stream_inner<H: Host>(
         && super::prompt::acp_model_source(&input_options)
             .map_err(|error| Error::Api(message::AssistantError::Unknown { message: error }))?
             == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
+    let connection = if cli_local { None } else { input.model.connection() };
     let (cfg, provider_info, auth_info) = tokio::join!(
         async { config::get().await },
         async {
             if cli_local {
                 Ok(Some(acp_route_provider_info()))
+            } else if let Some(connection) = connection {
+                provider::get_provider_for_connection(&input.model.provider_id, &connection.id)
+                    .await
             } else {
                 provider::get_provider(&input.model.provider_id).await
             }
         },
-        async { if cli_local { None } else { auth::get(&input.model.provider_id) } },
+        async { if cli_local || connection.is_some() { None } else { auth::get(&input.model.provider_id) } },
     );
     #[cfg(not(target_arch = "wasm32"))]
     let multimodal_config = cfg.multimodal.clone();
@@ -505,7 +509,8 @@ async fn stream_inner<H: Host>(
             | "agent-client-protocol"
             | "agent_client_protocol"
     ) || is_acp_adapter;
-    if !is_openai_compatible_adapter
+    if connection.is_none()
+        && !is_openai_compatible_adapter
         && input.model.provider_id != "zai-coding-plan"
         && input.model.provider_id != "zhipuai-coding-plan"
     {
@@ -533,6 +538,26 @@ async fn stream_inner<H: Host>(
 
     #[cfg(not(target_arch = "wasm32"))]
     {
+        let relay = match connection {
+            Some(_) if is_acp_adapter => {
+                let error = message::AssistantError::ProviderAuthError {
+                    provider_id: input.model.provider_id.clone(),
+                    message: "Use the official client's local model source for this connection".into(),
+                };
+                on_event(StreamEvent::Error(error.clone()));
+                return Err(Error::Api(error));
+            }
+            Some(_) => match H::start_connection_relay(&input.model, &input.session_id).await {
+                Ok(relay) => Some(relay),
+                Err(error) => {
+                    if let Error::Api(assistant_error) = &error {
+                        on_event(StreamEvent::Error(assistant_error.clone()));
+                    }
+                    return Err(error);
+                }
+            },
+            None => None,
+        };
         if !is_acp_adapter
             && let Err(error) =
                 validate_catalog_request(&input.model, &input.messages, &tools, &merged_options)
@@ -630,13 +655,25 @@ async fn stream_inner<H: Host>(
                 )
                 .await
             } else {
+                let sdk_host = H::sdk_host();
+                let relay_host;
+                let (request_host, model, headers) = if let Some(relay) = &relay {
+                    relay_host = super::aisdk::host::RelayHost {
+                        host: &sdk_host,
+                        upstream_model: &input.model.api.id,
+                        token: &relay.token,
+                    };
+                    (&relay_host as &dyn super::aisdk::host::Host, &relay.model, &relay.model.headers)
+                } else {
+                    (&sdk_host as &dyn super::aisdk::host::Host, &input.model, &headers)
+                };
                 do_stream_request_aisdk(
-                    &H::sdk_host(),
+                    request_host,
                     &provider_info,
                     auth_info.as_ref(),
-                    &headers,
+                    headers,
                     &aisdk_options,
-                    &input.model,
+                    model,
                     &chat_messages,
                     &tools,
                     temperature,
@@ -853,6 +890,18 @@ pub trait Host: Send + Sync + 'static {
     type Sdk: crate::aisdk::host::Host + Send;
     #[cfg(not(target_arch = "wasm32"))]
     fn sdk_host() -> Self::Sdk;
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_connection_relay<'a>(
+        model: &'a provider::Model,
+        _session: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<crate::aisdk::host::SessionRelay, Error>> + Send + 'a>> {
+        Box::pin(async {
+            Err(Error::Api(message::AssistantError::ProviderAuthError {
+                provider_id: model.provider_id.clone(),
+                message: "Model connection relay is unavailable".into(),
+            }))
+        })
+    }
     fn project_id() -> Option<String>;
     fn client_id() -> String;
     fn emit_model(status: Option<&'static str>, usage: Value)

@@ -26,8 +26,21 @@ impl RelayServer {
         catalog: Vec<String>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(context.project.id == binding.identity().project && !context.directory.is_empty(), "relay project mismatch");
-        let host = Arc::new(RelayContext { context, backend });
+        let host = Arc::new(RelayContext { context, backend, ordinary: false });
         model_relay_http::RelayServer::start_with_routes_and_vtcode_catalog(binding, host.clone(), host, routes, catalog).await.map(Self)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn start_ordinary(
+        binding: Arc<RelayBinding>,
+        backend: Arc<dyn RelayBackend>,
+        context: crate::project::instance::Context,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            context.project.id == binding.identity().project && !context.directory.is_empty(),
+            "relay project mismatch"
+        );
+        let host = Arc::new(RelayContext { context, backend, ordinary: true });
+        model_relay_http::RelayServer::start(binding, host.clone(), host).await.map(Self)
     }
     #[cfg(unix)]
     pub(crate) async fn start_vtcode_unix(
@@ -38,7 +51,7 @@ impl RelayServer {
         catalog: Vec<String>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(context.project.id == binding.identity().project && !context.directory.is_empty(), "relay project mismatch");
-        let host = Arc::new(RelayContext { context, backend });
+        let host = Arc::new(RelayContext { context, backend, ordinary: false });
         model_relay_http::RelayServer::start_vtcode_unix(binding, host.clone(), host, routes, catalog).await.map(Self)
     }
     pub fn address(&self) -> std::net::SocketAddr { self.0.address() }
@@ -47,14 +60,20 @@ impl RelayServer {
 struct RelayContext {
     context: crate::project::instance::Context,
     backend: Arc<dyn RelayBackend>,
+    ordinary: bool,
 }
 #[async_trait::async_trait]
 impl model_relay_http::RelayHost for RelayContext {
     fn usage(&self, identity: &RelayIdentity, protocol: GenerationProtocol) -> anyhow::Result<agent_usage::relay::RequestUsage> {
         let scope = agent_usage::context::local_scope(identity.tenant.clone());
+        let session = if self.ordinary {
+            identity.session.strip_suffix(":ordinary").unwrap_or(&identity.session)
+        } else {
+            &identity.session
+        };
         agent_usage::relay::RequestUsage::new(crate::usage_bridge::context::database()?, scope,
             crate::usage_bridge::context::local_host()?, "shiju-relay".into(), Some(identity.provider.clone()),
-            Some(identity.model.clone()), Some(identity.session.clone()), protocol,
+            Some(identity.model.clone()), Some(session.to_owned()), protocol,
             Box::new(RelayUsageObserver(super::stream_observer::StreamObserver::new(protocol))))
     }
     fn error(&self, protocol: GenerationProtocol, status: StatusCode) -> Response {
@@ -66,6 +85,9 @@ impl model_relay_http::RelayHost for RelayContext {
         }
     }
     async fn control(&self, identity: &RelayIdentity, kiro_target: &str, json: &serde_json::Value) -> Result<Response, StatusCode> {
+        if self.ordinary {
+            return Err(StatusCode::NOT_IMPLEMENTED);
+        }
         crate::session::ui_store::with_tenant_scope(
             identity.tenant.clone(),
             crate::project::instance::provide_context(self.context.clone(), async {
@@ -92,12 +114,11 @@ impl RelayBackend for RelayContext {
         crate::session::ui_store::with_tenant_scope(
             identity.tenant.clone(),
             crate::project::instance::provide_context(self.context.clone(), async {
-                crate::provider::provider::get_model(
-                    &identity.provider,
-                    &identity.model,
-                )
-                .await
-                .map_err(|_| StatusCode::FORBIDDEN)?;
+                if !self.ordinary {
+                    crate::provider::provider::get_model(&identity.provider, &identity.model)
+                        .await
+                        .map_err(|_| StatusCode::FORBIDDEN)?;
+                }
                 self.backend.execute(identity, RelayRequest { path, body }, cancel).await
             }),
         ).await

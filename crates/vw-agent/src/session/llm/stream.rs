@@ -8,6 +8,13 @@ impl llm_runtime::stream::Host for StreamHost {
     type Sdk = super::aisdk::host::NativeHost;
     #[cfg(not(target_arch = "wasm32"))]
     fn sdk_host() -> Self::Sdk { super::aisdk::host::NativeHost }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_connection_relay<'a>(
+        model: &'a model_types::Model,
+        session: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<llm_runtime::aisdk::host::SessionRelay, Error>> + Send + 'a>> {
+        Box::pin(crate::model_relay::start_connection_relay(model, session))
+    }
     fn project_id() -> Option<String> { crate::project::instance::project().map(|p| p.id) }
     fn client_id() -> String { crate::flag::vibewindow_client() }
     fn emit_model(status: Option<&'static str>, usage: serde_json::Value)

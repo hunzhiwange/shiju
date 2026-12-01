@@ -1,5 +1,7 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
+pub(crate) mod relay;
+
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
 use gateway_provider::{

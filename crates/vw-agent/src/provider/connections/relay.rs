@@ -1,0 +1,138 @@
+//! Resolve ordinary model relay credentials on the gateway execution host.
+
+use super::{
+    API_KEY_METHOD_ID, ApiError, ConnectionContext, ConnectionCredential, ConnectionStore,
+    GlobalDatabase, Registry, StatusCode, on_storage_thread, unavailable, unsupported,
+};
+#[cfg(target_os = "macos")]
+use super::{
+    AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_METHOD_ID, managed_access_error,
+};
+
+/// Open only the exact selection projected into the model catalog. A switch,
+/// logout, or credential rotation invalidates an already running tool loop.
+pub(crate) async fn credential(
+    binding: &model_transport::ConnectionRelayIdentity,
+    directory: String,
+) -> Result<model_transport::credential::BoundCredential, StatusCode> {
+    use model_transport::credential::BoundCredential;
+    let binding = binding.clone();
+    let credential = on_storage_thread(move || {
+        let paths = agent_paths::paths();
+        let database = GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?;
+        let store = ConnectionStore::new(
+            database.clone(),
+            &config_runtime_paths::home_config_dir(&paths.home),
+        )?;
+        let context = ConnectionContext {
+            tenant: binding.relay.tenant,
+            directory,
+            headers: Default::default(),
+            database: None,
+        };
+        let registry = Registry { context, database, store, providers: Vec::new() };
+        let selected = registry
+            .store
+            .catalog_connections(&registry.owner())?
+            .remove(&binding.relay.provider)
+            .flatten()
+            .filter(|selected| {
+                selected.summary.connection_id == binding.connection_id
+                    && selected.revision == binding.revision
+            })
+            .ok_or_else(|| ApiError::conflict("model connection changed or was removed"))?;
+
+        let credential = match selected.credential {
+            ConnectionCredential::ApiKey { encrypted }
+                if selected.summary.method_id == API_KEY_METHOD_ID =>
+            {
+                RelayCredential::Key(registry.store.open_api_key(&encrypted)?)
+            }
+            #[cfg(target_os = "macos")]
+            ConnectionCredential::Managed { principal, account_id }
+                if selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID
+                    && selected.summary.provider_id == "openai" =>
+            {
+                let authorization = registry.authorize_managed(AuthService::CodexOauth)?;
+                if authorization.principal != principal {
+                    return Err(managed_access_error(StatusCode::FORBIDDEN));
+                }
+                let root = authorization.host.credential_root.as_deref().ok_or_else(unavailable)?;
+                let accounts = AuthAccountStore::new(registry.database.clone(), root)
+                    .map_err(|_| unavailable())?;
+                RelayCredential::Codex {
+                    accounts,
+                    tenant: registry.context.tenant,
+                    host: authorization.host.id,
+                    principal,
+                    account_id,
+                }
+            }
+            // Native client grants remain owned by the official ACP/local path.
+            _ => return Err(unsupported()),
+        };
+        Ok(credential)
+    })
+    .await
+    .map_err(|error| error.status)?;
+
+    match credential {
+        RelayCredential::Key(key) => BoundCredential::api_key(key),
+        #[cfg(target_os = "macos")]
+        RelayCredential::Codex { accounts, tenant, host, principal, account_id } => {
+            use app_routing_services::adapter_selection::{
+                AccountAdapter, ProviderType, managed_target,
+            };
+            use model_transport::quota_gate::{Account, admit};
+            use vw_agent_apps::auth::gemini_refresh::GeminiScope;
+
+            let quota =
+                Account(tenant.clone(), principal.clone(), host.clone(), account_id.clone());
+            admit(&quota)?;
+            static ADAPTER: tokio::sync::OnceCell<AccountAdapter> =
+                tokio::sync::OnceCell::const_new();
+            let adapter = ADAPTER
+                .get_or_try_init(|| async { AccountAdapter::new(ProviderType::CodexOAuth) })
+                .await
+                .map_err(relay_account_status)?;
+            let target = managed_target(
+                &accounts,
+                adapter,
+                GeminiScope { tenant: &tenant, principal: &principal, host: &host },
+                &account_id,
+                "/responses",
+            )
+            .await
+            .map_err(relay_account_status)?;
+            BoundCredential::codex(target.url, target.headers, quota)
+        }
+    }
+}
+
+enum RelayCredential {
+    Key(String),
+    #[cfg(target_os = "macos")]
+    Codex {
+        accounts: AuthAccountStore,
+        tenant: vw_api_transport::TenantScope,
+        host: String,
+        principal: String,
+        account_id: String,
+    },
+}
+
+#[cfg(target_os = "macos")]
+fn relay_account_status(error: AuthErrorCode) -> StatusCode {
+    match error {
+        AuthErrorCode::Unauthenticated | AuthErrorCode::ReauthRequired => StatusCode::UNAUTHORIZED,
+        AuthErrorCode::Forbidden
+        | AuthErrorCode::IdentityMismatch
+        | AuthErrorCode::AuthorizationDenied => StatusCode::FORBIDDEN,
+        AuthErrorCode::NotFound => StatusCode::GONE,
+        AuthErrorCode::Unsupported | AuthErrorCode::ExecutionChannelUnavailable => {
+            StatusCode::NOT_IMPLEMENTED
+        }
+        AuthErrorCode::UpstreamFailure => StatusCode::BAD_GATEWAY,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}

@@ -363,7 +363,7 @@ pub async fn get_provider_for_connection(
     provider_id: &str,
     connection_id: &str,
 ) -> Result<Option<Info>, CatalogError> {
-    let snapshot = catalog_state(false).await?;
+    let snapshot = catalog_state_with_discovery(false, AmbientAccounts::Read).await?;
     if snapshot.current_connection(provider_id) != Some(connection_id) {
         return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
     }

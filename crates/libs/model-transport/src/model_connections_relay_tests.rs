@@ -1,0 +1,263 @@
+use super::*;
+use axum::{
+    Router,
+    body::{Bytes, to_bytes},
+    extract::OriginalUri,
+    http::{HeaderMap, Uri},
+    routing::post,
+};
+use model_protocols::{
+    ModelProtocol, ProtocolAuthentication, ProtocolEndpoint, ProtocolEvidence,
+    ProtocolEvidenceKind, ProtocolModelScope,
+};
+use serde_json::{Value, json};
+
+const ENV_KEY: &str = "SHIJU_TEST_MODEL_CONNECTION_BILLING_KEY";
+const WIRE: &str = concat!(
+    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}\n\n",
+    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+    "data: [DONE]\n\n"
+);
+
+fn identity() -> RelayIdentity {
+    RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "session".into(),
+        provider: "fixture".into(),
+        model: "selected".into(),
+        generation: 1,
+    }
+}
+
+fn provider(address: std::net::SocketAddr) -> provider::Info {
+    let url = format!("http://{address}/subscription/chat/completions");
+    let model = provider::Model {
+        id: "selected".into(),
+        provider_id: "fixture".into(),
+        api: provider::ApiInfo {
+            id: "subscription-model".into(),
+            url: url.clone(),
+            adapter: "openai-compatible".into(),
+            protocols: Some(vec![ProtocolEndpoint {
+                protocol: ModelProtocol::Chat,
+                url,
+                deployment: "subscription".into(),
+                authentication: ProtocolAuthentication::OAuthBearer {},
+                models: ProtocolModelScope::Models { ids: vec!["subscription-model".into()] },
+                evidence: vec![ProtocolEvidence {
+                    kind: ProtocolEvidenceKind::Configuration,
+                    source: "fixture account grant".into(),
+                    reference: "localhost".into(),
+                    checked_at: "2026-12-01".into(),
+                }],
+            }]),
+        },
+        name: "Selected".into(),
+        family: None,
+        capabilities: {
+            let mut capabilities = provider::default_model_capabilities();
+            capabilities.catalog_execution = Some(model_types::CatalogExecutionCapabilities {
+                input: Some(capabilities.input.clone()),
+                tool_calls_unsupported: false,
+                connection: Some(model_types::ModelConnectionRef {
+                    id: "subscription".into(),
+                    revision: "selection-a".into(),
+                }),
+            });
+            capabilities
+        },
+        cost: serde_json::from_value(json!({"input":0,"output":0,"cache":{"read":0,"write":0}}))
+            .unwrap(),
+        limit: provider::ModelLimit { context: 2048, input: None, output: 1024 },
+        status: "active".into(),
+        options: Default::default(),
+        headers: Default::default(),
+        release_date: String::new(),
+        variants: Default::default(),
+    };
+    provider::Info {
+        id: "fixture".into(),
+        name: "Fixture".into(),
+        source: provider::ProviderSource::Api,
+        key: None,
+        env: vec![ENV_KEY.into()],
+        options: Default::default(),
+        models: [(model.id.clone(), model)].into(),
+    }
+}
+
+async fn upstream() -> (
+    std::net::SocketAddr,
+    tokio::sync::mpsc::UnboundedReceiver<(Uri, HeaderMap, Value)>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (capture, requests) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new().fallback(post(
+        move |OriginalUri(uri): OriginalUri, headers: HeaderMap, body: Bytes| {
+            let capture = capture.clone();
+            async move {
+                use axum::response::IntoResponse;
+                let value: Value = serde_json::from_slice(&body).unwrap();
+                let status = value["fixture_status"].as_u64();
+                capture.send((uri, headers, value)).unwrap();
+                if let Some(status) = status {
+                    return (
+                        StatusCode::from_u16(status.try_into().unwrap()).unwrap(),
+                        "private upstream error",
+                    )
+                        .into_response();
+                }
+                ([("content-type", "text/event-stream")], WIRE).into_response()
+            }
+        },
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (address, requests, server)
+}
+
+#[tokio::test]
+async fn model_connections_relay_streams_tool_round_trip_under_bound_credential() {
+    agent_env::set(ENV_KEY, "billing-key");
+    let (address, mut requests, server) = upstream().await;
+    let info = provider(address);
+    let transport = ProviderTransport::new().unwrap();
+    let binding = subscription_binding();
+    let model = &info.models["selected"];
+    let credential = subscription(&model.api.url);
+    let body = json!({
+        "model": "selected", "stream": true,
+        "messages": [
+            {"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]},
+            {"role":"tool","tool_call_id":"call_1","content":"result"}
+        ],
+        "tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]
+    });
+    let response = transport
+        .execute_bound(
+            &binding,
+            model,
+            &credential,
+            "/v1/chat/completions",
+            body.to_string().as_bytes(),
+            CancellationToken::new(),
+        )
+        .await;
+    let response = response.unwrap();
+    assert_eq!(to_bytes(response.into_body(), 8192).await.unwrap(), WIRE);
+    let (uri, headers, request) = requests.try_recv().unwrap();
+    assert_eq!(uri.path(), "/subscription/chat/completions");
+    assert_eq!(headers["authorization"], "Bearer subscription-key");
+    assert_eq!(headers["x-fixture-account"], "selected-account");
+    assert_eq!(request["model"], "subscription-model");
+    assert_eq!(request["messages"], body["messages"]);
+    assert_eq!(request["tools"], body["tools"]);
+
+    // The same provider still has a billing credential in the legacy path.
+    let mut legacy = info.clone();
+    let legacy_api = &mut legacy.models.get_mut("selected").unwrap().api;
+    legacy_api.url = format!("http://{address}/billing/chat/completions");
+    legacy_api.protocols = None;
+    let legacy_model = &legacy.models["selected"];
+    let response = transport
+        .execute_model(
+            &binding.relay,
+            legacy_model,
+            CredentialSource::Legacy(&legacy),
+            "/v1/chat/completions",
+            body.to_string().as_bytes(),
+            CancellationToken::new(),
+        )
+        .await;
+    agent_env::remove(ENV_KEY);
+    assert!(response.is_ok());
+    let (uri, headers, _) = requests.try_recv().unwrap();
+    assert_eq!(uri.path(), "/billing/chat/completions");
+    assert_eq!(headers["authorization"], "Bearer billing-key");
+    assert!(!headers.contains_key("x-fixture-account"));
+    server.abort();
+}
+
+fn subscription_binding() -> ConnectionRelayIdentity {
+    ConnectionRelayIdentity {
+        relay: identity(),
+        connection_id: "subscription".into(),
+        revision: "selection-a".into(),
+    }
+}
+
+fn subscription(url: &str) -> BoundCredential {
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "Bearer subscription-key".parse().unwrap());
+    headers.insert("x-fixture-account", "selected-account".parse().unwrap());
+    BoundCredential::fixture_subscription(url.parse().unwrap(), headers)
+}
+
+#[tokio::test]
+async fn model_connections_relay_rejects_switch_wrong_target_and_cancellation_before_http() {
+    let (address, mut requests, server) = upstream().await;
+    let info = provider(address);
+    let model = &info.models["selected"];
+    let transport = ProviderTransport::new().unwrap();
+    let binding = subscription_binding();
+    let credential = subscription(&model.api.url);
+    let other_target = subscription(&format!("http://{address}/billing/chat/completions"));
+    let missing =
+        BoundCredential::fixture_subscription(model.api.url.parse().unwrap(), HeaderMap::new());
+    let api_key = BoundCredential::api_key("billing-key".into()).unwrap();
+    let changed = ConnectionRelayIdentity { revision: "selection-b".into(), ..binding.clone() };
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    for (binding, credential, token, expected) in [
+        (&changed, &credential, CancellationToken::new(), StatusCode::FORBIDDEN),
+        (&binding, &other_target, CancellationToken::new(), StatusCode::FORBIDDEN),
+        (&binding, &missing, CancellationToken::new(), StatusCode::UNAUTHORIZED),
+        (&binding, &api_key, CancellationToken::new(), StatusCode::UNPROCESSABLE_ENTITY),
+        (&binding, &credential, cancelled, StatusCode::REQUEST_TIMEOUT),
+    ] {
+        let result = transport
+            .execute_bound(
+                binding,
+                model,
+                credential,
+                "/v1/chat/completions",
+                br#"{"model":"selected","messages":[],"stream":true}"#,
+                token,
+            )
+            .await;
+        assert_eq!(result.unwrap_err(), expected);
+        assert!(requests.try_recv().is_err());
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn model_connections_relay_propagates_denial_and_quota_without_a_billing_retry() {
+    let (address, mut requests, server) = upstream().await;
+    let info = provider(address);
+    let model = &info.models["selected"];
+    let transport = ProviderTransport::new().unwrap();
+    let credential = subscription(&model.api.url);
+
+    for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN, StatusCode::TOO_MANY_REQUESTS] {
+        let body = json!({"model":"selected","messages":[],"stream":true,"fixture_status":status.as_u16()});
+        let response = transport
+            .execute_bound(
+                &subscription_binding(),
+                model,
+                &credential,
+                "/v1/chat/completions",
+                body.to_string().as_bytes(),
+                CancellationToken::new(),
+            )
+            .await;
+        assert_eq!(response.unwrap_err(), status);
+        let (uri, headers, _) = requests.try_recv().unwrap();
+        assert_eq!(uri.path(), "/subscription/chat/completions");
+        assert_eq!(headers["authorization"], "Bearer subscription-key");
+        assert!(requests.try_recv().is_err());
+    }
+    server.abort();
+}

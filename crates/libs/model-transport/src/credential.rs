@@ -1,5 +1,122 @@
 //! Credential precedence for an explicitly selected provider and current auth snapshot.
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
+use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
+
+use crate::quota_gate::Account;
+
+/// A credential resolved by the gateway for the already bound connection.
+pub struct BoundCredential(BoundAuth);
+
+enum BoundAuth {
+    ApiKey(String),
+    Managed {
+        url: reqwest::Url,
+        protocol: ModelProtocol,
+        headers: HeaderMap,
+        codex_quota: Option<Account>,
+    },
+}
+
+impl BoundCredential {
+    pub fn api_key(key: String) -> Result<Self, StatusCode> {
+        if key.trim().is_empty() || key.trim() == auth_types::OAUTH_DUMMY_KEY {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Self(BoundAuth::ApiKey(key)))
+    }
+
+    pub fn codex(
+        url: reqwest::Url,
+        headers: HeaderMap,
+        quota: Account,
+    ) -> Result<Self, StatusCode> {
+        crate::codex_oauth_transport::validate_url(&url)?;
+        Ok(Self(BoundAuth::Managed {
+            url,
+            protocol: ModelProtocol::Responses,
+            headers,
+            codex_quota: Some(quota),
+        }))
+    }
+
+    pub(super) fn headers(
+        &self,
+        endpoint: &ProtocolEndpoint,
+        url: &reqwest::Url,
+    ) -> Result<HeaderMap, StatusCode> {
+        match &self.0 {
+            BoundAuth::ApiKey(key)
+                if matches!(
+                    endpoint.authentication,
+                    ProtocolAuthentication::Bearer {} | ProtocolAuthentication::ApiKeyHeader { .. }
+                ) =>
+            {
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
+            BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::Managed { url: target, protocol, headers, .. } => {
+                if target != url
+                    || *protocol != endpoint.protocol
+                    || !matches!(
+                        endpoint.authentication,
+                        ProtocolAuthentication::Bearer {} | ProtocolAuthentication::OAuthBearer {}
+                    )
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                if !headers.contains_key(header::AUTHORIZATION) {
+                    return Err(StatusCode::UNAUTHORIZED);
+                }
+                Ok(headers.clone())
+            }
+        }
+    }
+
+    pub(super) fn codex_quota(&self) -> Option<&Account> {
+        match &self.0 {
+            BoundAuth::Managed { codex_quota, .. } => codex_quota.as_ref(),
+            BoundAuth::ApiKey(_) => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture_subscription(url: reqwest::Url, headers: HeaderMap) -> Self {
+        Self(BoundAuth::Managed { url, protocol: ModelProtocol::Chat, headers, codex_quota: None })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CredentialSource<'a> {
+    Legacy(&'a model_types::Info),
+    Bound(&'a BoundCredential),
+}
+
+impl CredentialSource<'_> {
+    pub fn headers(
+        &self,
+        endpoint: &ProtocolEndpoint,
+        url: &reqwest::Url,
+    ) -> Result<HeaderMap, StatusCode> {
+        match self {
+            Self::Legacy(info) => {
+                let key = if matches!(endpoint.authentication, ProtocolAuthentication::None {}) {
+                    String::new()
+                } else {
+                    credential(info, agent_auth::get(&info.id))?
+                };
+                model_protocol::generation::endpoint_headers(endpoint, &key)
+            }
+            Self::Bound(credential) => credential.headers(endpoint, url),
+        }
+    }
+
+    pub fn codex_quota(&self) -> Option<&Account> {
+        match self {
+            Self::Legacy(_) => None,
+            Self::Bound(credential) => credential.codex_quota(),
+        }
+    }
+}
 
 pub fn credential(
     info: &model_types::Info,

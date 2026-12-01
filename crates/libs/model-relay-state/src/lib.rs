@@ -3,5 +3,5 @@
 mod identity;
 pub mod reference_scope;
 
-pub use identity::RelayIdentity;
+pub use identity::{ConnectionRelayIdentity, RelayIdentity};
 pub use reference_scope::{ApplicationReferenceScope, ReferenceScope, References};

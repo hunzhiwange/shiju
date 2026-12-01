@@ -56,6 +56,7 @@ fn spawn_real_llm_stream_thread(
     abort_rx: tokio::sync::watch::Receiver<bool>,
     tx: std::sync::mpsc::Sender<llm::StreamEvent>,
 ) -> std::thread::JoinHandle<()> {
+    let turn_models = llm_runtime::prompt::TURN_CONNECTION_MODELS.try_with(Clone::clone).ok();
     let tool_context = crate::tools::current_tool_use_context();
     let tenant = crate::session::ui_store::current_tenant_scope();
     #[cfg(not(target_arch = "wasm32"))]
@@ -111,7 +112,11 @@ fn spawn_real_llm_stream_thread(
         });
         #[cfg(not(target_arch = "wasm32"))]
         let request = llm::employee_context::with_worker_launch(employee, request);
-        runtime.block_on(request);
+        if let Some(models) = turn_models {
+            runtime.block_on(llm_runtime::prompt::TURN_CONNECTION_MODELS.scope(models, request));
+        } else {
+            runtime.block_on(request);
+        }
     })
 }
 

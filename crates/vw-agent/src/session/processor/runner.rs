@@ -69,7 +69,9 @@ fn run_in_project(
     persisted_history: Option<Vec<Value>>,
     on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
-    session_engine::runner::run::<AgentRunnerHost>(req, persisted_history, on_event)
+    llm_runtime::prompt::TURN_CONNECTION_MODELS.sync_scope(Default::default(), || {
+        session_engine::runner::run::<AgentRunnerHost>(req, persisted_history, on_event)
+    });
 }
 
 #[cfg(test)]

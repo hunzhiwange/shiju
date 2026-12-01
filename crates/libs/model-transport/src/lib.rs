@@ -7,6 +7,7 @@ pub mod xai_oauth_transport;
 #[cfg(target_os = "macos")]
 pub mod copilot_transport;
 pub use binding::{RelayBinding, RelayIdentity};
+pub use model_relay_state::ConnectionRelayIdentity;
 pub use upstream::upstream_http_client;
 #[cfg(test)]
 mod binding_tests;

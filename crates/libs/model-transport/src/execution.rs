@@ -10,6 +10,7 @@ pub async fn send(
     body: &serde_json::Value,
     model_headers: &std::collections::HashMap<String, String>,
     cancel: &CancellationToken,
+    quota: Option<&crate::quota_gate::Account>,
 ) -> Result<reqwest::Response, StatusCode> {
     for (name, value) in model_headers {
         let name = header::HeaderName::from_bytes(name.as_bytes())
@@ -39,6 +40,9 @@ pub async fn send(
         .build()
         .map_err(|_| StatusCode::BAD_GATEWAY)?;
     let response = upstream::execute(client, &url, outgoing, cancel).await?;
+    if let Some(account) = quota {
+        crate::quota_gate::observe(account.clone(), response.headers());
+    }
     if !response.status().is_success() {
         // Keep authentication, access and request failures distinguishable from
         // transient provider failures without exposing upstream bodies or headers.

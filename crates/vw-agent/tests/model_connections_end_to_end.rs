@@ -55,7 +55,6 @@ vendor_gateway_cases!(
     model_connection_stepfun_plan_relays_each_selected_deployment,
     model_connection_opencode_go_gateway_routing,
     model_connection_opencode_console_key_gateway_workspace_and_stream,
-    model_connection_opencode_console_oauth_gateway_reports_unavailable,
     model_connection_manual_key_remote_gateway_lifecycle,
     model_connection_environment_key_gateway_keeps_host_key_off_custom_endpoint,
     model_connection_kimi_code_gateway_routes_selected_account,

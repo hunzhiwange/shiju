@@ -521,7 +521,7 @@ pub(super) async fn run_fixture(
     std::process::Output { status, stdout, stderr }
 }
 
-pub(super) async fn isolate(test: &str, write_catalog: impl FnOnce(&std::path::Path)) -> bool {
+async fn isolate(test: &str, write_catalog: impl FnOnce(&std::path::Path)) -> bool {
     if std::env::var_os(CHILD).is_some() {
         return false;
     }
@@ -916,7 +916,6 @@ pub use super::alibaba_token_tests::model_connection_alibaba_token_gateway;
 pub use super::kuae_coding_tests::model_connection_kuae_coding_gateway;
 pub use super::minimax_token_tests::model_connection_minimax_token_gateway;
 pub use super::opencode_console_key_tests::model_connection_opencode_console_key_gateway_workspace_and_stream;
-pub use super::opencode_console_oauth_tests::model_connection_opencode_console_oauth_gateway_reports_unavailable;
 pub use super::opencode_go_tests::model_connection_opencode_go_gateway_routing;
 pub use super::scnet_token_tests::model_connection_scnet_token_gateway;
 pub use super::stepfun_plan_tests::model_connection_stepfun_plan_relays_each_selected_deployment;

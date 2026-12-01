@@ -57,8 +57,6 @@ mod alibaba_coding_tests;
 mod opencode_go_tests;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod opencode_console_key_tests;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod opencode_console_oauth_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod minimax_token_tests;
@@ -451,11 +449,6 @@ pub(crate) async fn dispatch(
             if request.provider_id == "google-ai-plan" && request.method_id == "google-ai-plan" {
                 return Err(ApiError::not_implemented(
                     "Google AI plan login requires Google approval for ShiJu's OAuth client and personal quota access",
-                ));
-            }
-            if request.provider_id == "opencode" && request.method_id == "opencode-console-oauth" {
-                return Err(ApiError::not_implemented(
-                    "OpenCode Console device login is unavailable in ShiJu. Use a workspace API key.",
                 ));
             }
             let method = Method::resolve(&request.method_id)?;

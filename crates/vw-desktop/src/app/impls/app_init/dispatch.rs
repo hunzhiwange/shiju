@@ -57,6 +57,8 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                 Task::done(Message::Settings(message::SettingsMessage::ModelsRefresh)),
                 crate::app::workbench_projects::ensure_project_catalog(app),
             ];
+            // The catalog can arrive before the gateway bootstrap completes.
+            tasks.push(crate::app::message::terminal::workspace::reopen(app));
             tasks.push(app.load_startup_sessions());
             Task::batch(tasks)
         }),

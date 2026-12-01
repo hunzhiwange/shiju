@@ -1,6 +1,6 @@
 use crate::app::cli_workbench::{Event, Surface};
 use crate::app::{App, Message, Screen, TerminalState, project_dirs};
-use desktop_terminal::workspace::{read_json, workspace_has_tabs, write_json};
+use desktop_terminal::workspace::{read_json, write_json};
 use iced::Task;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -42,18 +42,23 @@ pub(crate) fn restore(project: &str, terminal: &mut TerminalState) -> bool {
     }
 }
 
-pub(crate) fn remember_project(project: Option<&str>) {
-    let Some(storage) = storage_dir() else { return };
-    let path = storage.join("active-project.json");
-    let result = match project {
-        Some(project) => write_json(&path, &project),
-        None => match std::fs::remove_file(path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            result => result,
-        },
+pub(crate) fn remember_project(project: &str) {
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let Some(storage) = crate::app::cli_workbench::workspace::storage_dir(&endpoint) else {
+        return;
     };
-    if let Err(error) = result {
-        tracing::warn!(kind = ?error.kind(), "failed to save active terminal project");
+    if let Err(error) = write_json(&storage.join("active-project.json"), &project) {
+        tracing::warn!(kind = ?error.kind(), "failed to save last selected project");
+    }
+}
+
+fn read_project(storage: &Path) -> Option<String> {
+    match read_json(&storage.join("active-project.json")) {
+        Ok(project) => project,
+        Err(error) => {
+            tracing::warn!(kind = ?error.kind(), "failed to read last selected project");
+            None
+        }
     }
 }
 
@@ -99,55 +104,56 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
     {
         return Task::none();
     }
+    let Some(catalog) = app.workbench_projects.catalog() else {
+        return Task::none();
+    };
     let endpoint = crate::app::config::gateway_client_endpoint();
-    let surface = crate::app::cli_workbench::workspace::storage_dir(&endpoint)
-        .and_then(|storage| match read_json::<StartupSurface>(&storage.join("active-terminal.json")) {
+    let storage = crate::app::cli_workbench::workspace::storage_dir(&endpoint);
+    let available = |project: &str| {
+        catalog.contains_key(project)
+            && (!endpoint.is_loopback() || {
+                let directory = Path::new(project);
+                directory.is_absolute() && directory.is_dir()
+            })
+    };
+    let remembered = storage.as_deref().and_then(read_project);
+    if let Some(project) = remembered.as_ref().filter(|project| available(project)) {
+        return app.open_project_and_index(project.clone());
+    }
+
+    let surface = storage.as_deref().and_then(|storage| {
+        match read_json::<StartupSurface>(&storage.join("active-terminal.json")) {
             Ok(surface) => surface,
             Err(error) => {
                 tracing::warn!(kind = ?error.kind(), "failed to read active terminal surface");
                 None
             }
-        });
+        }
+    });
     let workbench = match &surface {
         Some(StartupSurface::Workbench) => Some(Surface::Workbench),
         Some(StartupSurface::AppTerminal) => Some(Surface::AppTerminal),
         _ => None,
     };
-    if let Some(surface) = workbench {
+    if remembered.is_none() && let Some(surface) = workbench {
         return crate::app::cli_workbench::update(
             app,
             surface.event(Event::Open { backend: None, native_app: None }),
         );
     }
-    if !endpoint.is_loopback() || matches!(surface, Some(StartupSurface::Home)) {
-        return Task::none();
-    }
-    let Some(storage) = storage_dir() else { return Task::none() };
-    let project = if let Some(StartupSurface::Terminal(project)) = surface {
-        project
-    } else {
-        match read_json::<String>(&storage.join("active-project.json")) {
-            Ok(Some(project)) => project,
-            Ok(None) => return Task::none(),
-            Err(error) => {
-                tracing::warn!(kind = ?error.kind(), "failed to read active terminal project");
-                return Task::none();
-            }
-        }
-    };
-    if !app.workbench_projects.catalog().is_some_and(|projects| projects.contains_key(&project)) {
-        return Task::none();
-    }
-    let directory = Path::new(&project);
-    if !directory.is_absolute() || !directory.is_dir() {
-        return Task::none();
-    }
-    match workspace_has_tabs(&project_file(&storage, &project)) {
-        Ok(true) => app.open_project_and_index(project),
-        Ok(false) => Task::none(),
-        Err(error) => {
-            tracing::warn!(kind = ?error.kind(), "failed to read local terminal workspace");
-            Task::none()
+    // Older clients stored the active project with the local terminal workspace.
+    if remembered.is_none() && endpoint.is_loopback() {
+        let legacy = match surface {
+            Some(StartupSurface::Terminal(project)) => Some(project),
+            _ => storage_dir().as_deref().and_then(read_project),
+        };
+        if let Some(project) = legacy.filter(|project| available(project)) {
+            return app.open_project_and_index(project);
         }
     }
+
+    if let Some(project) = app.workspace_state.recent_projects.iter().find(|path| available(path)) {
+        return app.open_project_and_index(project.clone());
+    }
+    Task::none()
 }

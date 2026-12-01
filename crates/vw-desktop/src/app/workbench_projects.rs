@@ -571,3 +571,7 @@ fn update_recent_labels(app: &mut App) {
         &workspace.recent_projects_meta,
     );
 }
+
+#[cfg(test)]
+#[path = "workbench_projects_tests.rs"]
+mod tests;

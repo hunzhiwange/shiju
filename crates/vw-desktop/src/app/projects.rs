@@ -67,7 +67,6 @@ impl App {
         let new_terminal = self.replace_project_terminal(previous, Some(path.clone()));
         self.terminal_project_override = (self.navigation_tabs.project_path.as_ref() != Some(&path))
             .then_some(path.clone());
-        crate::app::message::terminal::workspace::remember_project(Some(&path));
         self.terminal.set_visible(visible);
         if new_terminal {
             self.terminal.set_fullscreen(fullscreen);
@@ -111,7 +110,9 @@ impl App {
 
         #[cfg(not(target_arch = "wasm32"))]
         let previous_project_path = {
-            crate::app::message::terminal::workspace::remember_project(new_project_path.as_deref());
+            if let Some(path) = new_project_path.as_deref() {
+                crate::app::message::terminal::workspace::remember_project(path);
+            }
             self.terminal_project_override.take().or(previous_project_path)
         };
         self.replace_project_terminal(previous_project_path, new_project_path)

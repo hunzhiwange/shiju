@@ -174,7 +174,7 @@ pub async fn model_connection_azure_key_gateway() {
                 "model":"production-gpt", "messages":[{"role":"user","content":"hello"}], "stream":true
             });
             let reply = ProviderTransport::new().unwrap().execute_bound(
-                &identity, &model, &credential, "/chat/completions", &serde_json::to_vec(&body).unwrap(),
+                &identity, &model, &credential, "/v1/chat/completions", &serde_json::to_vec(&body).unwrap(),
                 CancellationToken::new(),
             ).await.unwrap();
             assert_eq!(reply.status(), StatusCode::OK);

@@ -25,7 +25,7 @@ fn cron_job_opens_resolved_session_without_an_active_project() {
     app.navigation_panels.show_system_settings = false;
 
     let event = SettingsMessage::CronList(ListMessage::OpenTask("report".into()));
-    assert!(!update(&mut app, event.clone()).is_none());
+    assert!(iced_runtime::task::into_stream(update(&mut app, event.clone())).is_some());
     let gateway_user_generation = app.session_state.gateway_user_generation;
     let navigation_generation = app.session_state.session_view_cache.navigation_generation;
     let resolve = |navigation_generation, destination| {
@@ -120,7 +120,7 @@ fn cron_create_from_conversation_uses_workspace_and_appends_to_draft() {
     app.session_state.files = vec!["example.txt".into()];
 
     let resolve = update(&mut app, SettingsMessage::CronAddFromConversation);
-    assert!(!resolve.is_none());
+    assert!(iced_runtime::task::into_stream(resolve).is_some());
     assert_eq!(app.navigation_tabs.screen, Screen::Cron);
 
     let path = "/gateway/workspace/project";

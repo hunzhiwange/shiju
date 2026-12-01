@@ -1,4 +1,4 @@
-use super::{GitMessage, repository};
+use super::{GitMessage, Source, repository};
 use crate::app::components::git_panel::repository_ops::HistoryDetail;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -20,7 +20,7 @@ async fn history_preview_uses_committed_snapshot_including_deleted_files() {
     app.git.git_repository.file_menu = Some(0);
     use iced_runtime::futures::futures::StreamExt;
     app.git.git_repository.selected = Some("a".repeat(40));
-    let task = repository::update(&mut app, GitMessage::PreviewHistoryFile(0));
+    let task = repository::update(&mut app, Source::Inline, GitMessage::PreviewHistoryFile(0));
     let mut stream = iced_runtime::task::into_stream(task).unwrap();
     while let Some(action) = stream.next().await {
         if let iced_runtime::Action::Output(crate::app::Message::Preview(message)) = action {
@@ -56,7 +56,7 @@ async fn history_preview_uses_committed_snapshot_including_deleted_files() {
     assert!(iced_runtime::task::into_stream(task).is_none());
     assert_eq!(app.git.git_repository.file_menu, None);
     app.git.show_git_copy_modal = false;
-    let _ = repository::update(&mut app, GitMessage::PreviewHistoryFile(99));
+    let _ = repository::update(&mut app, Source::Inline, GitMessage::PreviewHistoryFile(99));
     assert!(!app.git.show_git_copy_modal);
 }
 

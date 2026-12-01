@@ -609,8 +609,16 @@ mod connections {
                         Some(provider) => alibaba_token::discover(provider, &endpoint, &bearer).await,
                         None => None,
                     }
+                } else if key.provider_id == volcengine_coding::PROVIDER {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let public = catalog.providers.get(volcengine_coding::PROVIDER);
+                    manual_key::discover(&endpoint, &bearer).await.zip(public).map(
+                        |(mut model_ids, public)| {
+                            model_ids.retain(|id| public.models.contains_key(id));
+                            model_ids
+                        },
+                    )
                 } else if key.method_id == gateway_provider::API_KEY_METHOD_ID
-                    || key.provider_id == volcengine_coding::PROVIDER
                     || key.method_id == poe_oauth::METHOD_ID
                 {
                     manual_key::discover(&endpoint, &bearer).await

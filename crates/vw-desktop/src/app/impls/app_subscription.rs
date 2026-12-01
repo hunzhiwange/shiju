@@ -573,6 +573,14 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             web_install_progress_tick,
             work_browser_runtime_tick,
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.shiju_app_preview.is_some() {
+                iced::time::every(std::time::Duration::from_millis(250)).map(|_| {
+                    Message::ShijuAppPreview(crate::app::shiju_apps::preview::Event::CheckProcess)
+                })
+            } else {
+                Subscription::none()
+            },
             workflow_run,
             gateway_health_tick,
             if self.account.active_account().is_some() {

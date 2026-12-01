@@ -215,6 +215,10 @@ impl App {
             crate::app::components::system_settings_skills::invalidate(self);
         }
         crate::app::page_history::record(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(preview_task) = crate::app::shiju_apps::preview::sync(self) {
+            return Task::batch([task, preview_task]);
+        }
         task
     }
 
@@ -345,6 +349,8 @@ impl App {
             Message::DigitalEmployees(event) => crate::app::digital_employees::update(self, event),
             #[cfg(not(target_arch = "wasm32"))]
             Message::ShijuApps(msg) => message::shiju_apps::update(self, msg),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::ShijuAppPreview(event) => crate::app::shiju_apps::preview::update(self, event),
             #[cfg(not(target_arch = "wasm32"))]
             Message::SkillHub(msg) => message::skill_hub::update(self, msg),
             // 项目管理相关消息，委托给 project 模块处理

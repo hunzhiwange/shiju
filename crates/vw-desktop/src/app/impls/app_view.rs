@@ -168,7 +168,10 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Screen::DigitalEmployees => crate::app::digital_employees::view(self),
             #[cfg(not(target_arch = "wasm32"))]
-            Screen::ShijuApps => views::expert_hub::shiju_apps::view(self),
+            Screen::ShijuApps => self.shiju_app_preview.as_ref().map_or_else(
+                || views::expert_hub::shiju_apps::view(self),
+                |preview| crate::app::shiju_apps::preview::view(self, preview),
+            ),
             #[cfg(not(target_arch = "wasm32"))]
             Screen::ShijuSkills => views::expert_hub::shiju_skills_view(self),
             #[cfg(not(target_arch = "wasm32"))]
@@ -190,6 +193,9 @@ impl App {
             || (self.navigation_tabs.screen == Screen::Project && self.terminal.is_fullscreen);
         #[cfg(target_arch = "wasm32")]
         let workbench_active = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        let workbench_active = workbench_active
+            || (self.navigation_tabs.screen == Screen::ShijuApps && self.shiju_app_preview.is_some());
         let desktop_tab_active = workbench_active || self.navigation_tabs.screen == Screen::TaskBoard;
         let mobile_shell = !desktop_tab_active
             && self.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;

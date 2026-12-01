@@ -102,6 +102,7 @@ pub(super) fn launch_with<P: LaunchProcess>(
                 config_ui::DesktopLocale::English => "en",
             }
         ),
+        "--mode=embedded".to_string(),
     ];
     let mut failures = Vec::new();
     for candidate in candidates {
@@ -127,8 +128,8 @@ pub(super) fn launch_with<P: LaunchProcess>(
     }
 }
 
-/// 使用系统进程实现启动识矩应用 WebView。
-pub fn launch_shiju_app(
+/// 使用系统进程启动由桌面控制的识矩应用 WebView。
+pub fn launch_embedded_shiju_app(
     candidates: &[PathBuf],
     target: &ShijuAppLaunchDto,
     expected_installation_id: &str,

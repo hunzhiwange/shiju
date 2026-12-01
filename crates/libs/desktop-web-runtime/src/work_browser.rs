@@ -27,7 +27,7 @@ pub const BROWSER_CONTENT_TOP_INSET: f32 =
 const BROWSER_HORIZONTAL_INSET: f32 = 12.0;
 pub const BROWSER_BOTTOM_GAP: f32 = 10.0;
 
-fn toolbar_style(theme: &Theme) -> container::Style {
+pub fn toolbar_style(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
     container::Style {
         background: Some(Background::Color(palette.background.weak.color.scale_alpha(0.46))),
@@ -73,7 +73,7 @@ fn address_style(theme: &Theme, status: text_input::Status) -> text_input::Style
     }
 }
 
-fn browser_icon(icon: Icon) -> svg::Svg<'static> {
+pub fn browser_icon(icon: Icon) -> svg::Svg<'static> {
     svg::Svg::new(assets::get_icon(icon))
         .width(Length::Fixed(16.0))
         .height(Length::Fixed(16.0))

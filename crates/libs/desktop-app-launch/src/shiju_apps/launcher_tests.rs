@@ -73,6 +73,7 @@ fn launcher_passes_set_cookie_only_over_stdin() {
             "--title=会议纪要助手",
             "--shiju-app-set-cookie-stdin",
             "--locale=en",
+            "--mode=embedded",
         ]
     );
     assert!(!process.argv.join(" ").contains("fixture-runtime-session-secret"));

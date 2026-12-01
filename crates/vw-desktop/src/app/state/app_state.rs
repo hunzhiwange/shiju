@@ -261,6 +261,8 @@ pub struct App {
     pub(crate) digital_employees: crate::app::digital_employees::State,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) shiju_apps: crate::app::shiju_apps::ShijuAppsState,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) shiju_app_preview: Option<crate::app::shiju_apps::preview::Preview>,
     pub(in crate::app) task_property_settings: crate::app::components::system_settings::task_settings::properties::State,
     pub(in crate::app) task_label_settings: crate::app::components::system_settings::task_settings::labels::State,
     pub(in crate::app) task_settings_project: Option<String>,

@@ -1,5 +1,5 @@
 //! Desktop tab, notification and native launch effects.
-use crate::app::shiju_apps::ShijuAppLaunchState;
+use crate::app::shiju_apps::{ShijuAppLaunchState, preview};
 use crate::app::{App, AppTab, Message, Screen};
 pub use desktop_apps_ui::shiju_apps::{SHIJU_APPS_TAB_ID, SHIJU_APPS_TITLE, ShijuAppsMessage};
 use iced::Task;
@@ -18,9 +18,10 @@ pub(crate) fn update(app: &mut App, message: ShijuAppsMessage) -> Task<Message> 
         use desktop_apps_ui::shiju_apps::Effect;
         tasks.push(match effect {
             Effect::Open => {
+                preview::close(app);
                 app.expert_hub.install_guide.close();
                 open_shiju_apps_tab(app);
-                Task::none()
+                super::view::panel::sync_work_browser(app)
             }
             Effect::Toast(text, args) => {
                 app.show_localized_toast(crate::app::state::ToastKind::Error, &text, args)
@@ -57,22 +58,36 @@ fn launch(
     installation_id: &str,
 ) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
-    match crate::app::shiju_apps::launch_shiju_app(&target, installation_id, app.general_settings.desktop_locale) {
+    match crate::app::shiju_apps::launch_embedded_shiju_app(
+        &target,
+        installation_id,
+        app.general_settings.desktop_locale,
+    ) {
         Ok(child) => {
-            app.web_navigation.independent_webview_children.push(child);
+            use desktop_app_launch::{ShijuAppsLoadState, ShijuDetailMetadata};
+
+            let mut version = match &app.shiju_apps.detail_metadata {
+                ShijuAppsLoadState::Loaded(ShijuDetailMetadata::Installation(item))
+                    if item.installation_id == installation_id && !item.version.trim().is_empty() =>
+                {
+                    Some(item.version.clone())
+                }
+                _ => None,
+            };
             app.shiju_apps.launch = ShijuAppLaunchState::Idle;
-            if let desktop_app_launch::ShijuAppsLoadState::Loaded(mine) = &mut app.shiju_apps.mine {
+            if let ShijuAppsLoadState::Loaded(mine) = &mut app.shiju_apps.mine {
                 if let Some(item) =
                     mine.apps.iter_mut().find(|item| item.installation_id == installation_id)
                 {
                     item.presentation.last_used_at = Some(chrono::Utc::now().to_rfc3339());
+                    version.get_or_insert_with(|| item.version.clone());
                 }
             }
-            app.show_localized_toast(
-                crate::app::state::ToastKind::Success,
-                "识矩应用已安全打开",
-                vec![],
-            )
+            let version = version.filter(|version| !version.trim().is_empty());
+            preview::close(app);
+            app.shiju_app_preview = Some(preview::Preview::new(child, target.name, version));
+            open_shiju_apps_tab(app);
+            super::view::panel::sync_work_browser(app)
         }
         Err(error) => {
             let original = error.to_string();

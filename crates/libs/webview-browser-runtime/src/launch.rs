@@ -9,6 +9,9 @@ pub(crate) fn window_builder(options: &LaunchOptions, embedded_mode: bool) -> Wi
     let mut wb = WindowBuilder::new().with_title(options.window_title.clone());
     if embedded_mode {
         wb = wb.with_decorations(false).with_always_on_top(true);
+        if options.shiju_app_set_cookie_stdin {
+            wb = wb.with_visible(false);
+        }
         #[cfg(target_os = "macos")]
         {
             wb = wb.with_has_shadow(false);

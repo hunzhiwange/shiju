@@ -20,6 +20,7 @@ pub fn run(args: Vec<String>) {
     #[cfg(all(unix, not(target_os = "macos")))]
     use gtk::prelude::*;
     use std::io;
+    use std::time::{Duration, Instant};
     use tao::event_loop::{ControlFlow, EventLoopBuilder};
     #[cfg(all(unix, not(target_os = "macos")))]
     use tao::platform::unix::WindowExtUnix;
@@ -53,9 +54,20 @@ pub fn run(args: Vec<String>) {
         }
     };
 
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    let proxy = event_loop.create_proxy();
     let embedded_mode = options.mode == "embedded";
+    let read_only_address = options.shiju_app_set_cookie_stdin;
+    let embedded_app = embedded_mode && read_only_address;
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    let event_loop = {
+        use tao::platform::macos::EventLoopExtMacOS;
+        let mut event_loop = event_loop;
+        if embedded_app {
+            event_loop.set_activate_ignoring_other_apps(false);
+        }
+        event_loop
+    };
+    let proxy = event_loop.create_proxy();
     #[cfg(target_os = "macos")]
     webview_native_menu::install_edit_menu(proxy.clone(), &url, locale);
     crate::control_pipe::spawn(&proxy, embedded_mode);
@@ -101,14 +113,14 @@ pub fn run(args: Vec<String>) {
         }
     };
 
-    let independent_mode = !embedded_mode;
+    let uses_child_views = !embedded_mode || read_only_address;
     let logical_size = window.inner_size().to_logical::<u32>(window.scale_factor());
-    let (toolbar_region, content_region) =
-        window_regions(logical_size.width, logical_size.height, independent_mode);
+    let (_, content_region) = window_regions(logical_size.width, logical_size.height, !embedded_mode);
+    let (toolbar_region, _) = window_regions(logical_size.width, logical_size.height, uses_child_views);
 
     let toolbar_webview = if let Some(region) = toolbar_region {
         let toolbar_result =
-            build_toolbar_view(&window, region, options.shiju_app_set_cookie_stdin, &proxy, locale);
+            build_toolbar_view(&window, region, read_only_address, !embedded_mode, &proxy, locale);
 
         let toolbar = match toolbar_result {
             Ok(toolbar) => toolbar,
@@ -126,7 +138,7 @@ pub fn run(args: Vec<String>) {
 
     let mut web_context = WebContext::new(Some(data_path.clone()));
 
-    let initial_url = shiju_app_set_cookie.as_ref().map_or(url.as_str(), |_| DEFAULT_TARGET);
+    let initial_url = shiju_app_set_cookie.is_none().then_some(url.as_str());
 
     let external = ExternalProtocols::default();
     let popups = webview_popup::PopupWindows::new(dialog_i18n.clone(),
@@ -149,7 +161,7 @@ pub fn run(args: Vec<String>) {
         #[cfg(unix)]
         &log_path,
         local_root.clone(),
-        independent_mode,
+        uses_child_views,
         content_region,
         &proxy,
         &popups,
@@ -209,17 +221,31 @@ pub fn run(args: Vec<String>) {
 
     let mut events = crate::window_events::BrowserEvents {
         window, webview, toolbar_webview, popups, external, proxy, dialog_i18n,
-        embedded_mode, independent_mode, current_url: url, browser_cleared: false,
+        embedded_mode, read_only_address, current_url: url, browser_cleared: false,
+        pending_presentation: embedded_app.then_some(crate::window_events::Presentation::Hidden),
     };
+    let startup_deadline = Instant::now() + Duration::from_secs(30);
     event_loop.run(move |event, _, control_flow| {
         let _web_context = &web_context;
         // Keep the weakly referenced WebKit delegate alive for the event loop.
         #[cfg(target_os = "macos")]
         let _attachment_delegate = &attachment_delegate;
-        if *control_flow != ControlFlow::Exit {
-            *control_flow = ControlFlow::Wait;
-        }
-
         events.handle(event, control_flow);
+        if *control_flow != ControlFlow::Exit {
+            *control_flow = if events.pending_presentation.is_none() {
+                ControlFlow::Wait
+            } else if Instant::now() < startup_deadline {
+                ControlFlow::WaitUntil(startup_deadline)
+            } else {
+                append_log(&log_path, "Embedded app initial page load timed out");
+                if matches!(
+                    events.pending_presentation,
+                    Some(crate::window_events::Presentation::Fullscreen)
+                ) {
+                    show_error_dialog("VibeWindow WebView", i18n.__("应用预览已停止，请重新打开应用"));
+                }
+                ControlFlow::Exit
+            };
+        }
     });
 }

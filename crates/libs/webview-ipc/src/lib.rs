@@ -41,6 +41,7 @@ pub fn parse_stdin_event(line: &str) -> Option<UserEvent> {
         ["back"] => Some(UserEvent::Back),
         ["forward"] => Some(UserEvent::Forward),
         ["reload"] => Some(UserEvent::Reload),
+        ["open-independent-fullscreen"] => Some(UserEvent::OpenIndependentFullscreen),
         ["raise"] => Some(UserEvent::SetAlwaysOnTop(true)),
         ["lower"] => Some(UserEvent::SetAlwaysOnTop(false)),
         ["show"] => Some(UserEvent::Show),

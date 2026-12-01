@@ -8,7 +8,9 @@ pub enum UserEvent {
     #[cfg(not(coverage))]
     ConfirmExternal,
     NavigationChanged(String),
+    ContentLoaded,
     ToolbarReady,
+    OpenIndependentFullscreen,
     SetLocale(config_ui::DesktopLocale),
     ClearBrowser,
     Back,

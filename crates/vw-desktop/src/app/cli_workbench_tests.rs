@@ -397,7 +397,7 @@ fn ssh_session(id: &str, surface: Option<SshSessionSurface>) -> CliWorkbenchSess
 }
 
 #[test]
-fn ssh_sessions_from_project_snapshots_only_open_on_their_own_surface() {
+fn workbench_recovery_project_terminal_preserves_ssh_surface_routing() {
     use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
 
     let snapshot = CliWorkbenchProjects {
@@ -428,7 +428,7 @@ fn ssh_sessions_from_project_snapshots_only_open_on_their_own_surface() {
 }
 
 #[test]
-fn ordinary_terminal_ssh_stays_with_the_group_that_started_it() {
+fn workbench_recovery_project_terminal_ssh_stays_with_its_group() {
     use crate::app::Screen;
     use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
 
@@ -503,10 +503,10 @@ fn ordinary_terminal_ssh_stays_with_the_group_that_started_it() {
         ),
     ));
     let _ = app.update(Surface::Terminal.message(Event::Window(main, Action::ShowLocalTerminal)));
-    assert!(terminal_ssh_view(&app).is_none());
-    assert!(terminal_ssh_tabs(&app).is_some());
+    assert!(terminal_gateway_view(&app).is_none());
+    assert!(terminal_gateway_tabs(&app).is_some());
     let _ = app.update(select_session);
-    assert!(terminal_ssh_view(&app).is_some());
+    assert!(terminal_gateway_view(&app).is_some());
     assert_eq!(app.terminal_ssh.projects["a"].panes.grid.len(), 1);
 
     app.navigation_tabs.project_path = Some("/projects/b".into());
@@ -1002,7 +1002,7 @@ fn workbench_sidebar_restores_both_dividers() {
 }
 
 #[test]
-fn terminal_ssh_restoration_preserves_legacy_tabs_and_selected_group() {
+fn workbench_recovery_project_terminal_restores_legacy_ssh_layout() {
     use desktop_terminal::workspace::{read_json, write_json};
 
     let temp = tempfile::tempdir().unwrap();
@@ -1017,7 +1017,7 @@ fn terminal_ssh_restoration_preserves_legacy_tabs_and_selected_group() {
     state.workspace = workspace::Store::load(path.clone());
     let mut original = Project::new("A".into(), "/projects/a".into());
     state.workspace.merge_sessions("a", &mut original, vec![ssh.clone()]);
-    original.selected_ssh_layouts.insert(1);
+    original.selected_gateway_layouts.insert(1);
     state.projects.insert("a".into(), original);
     state.checkpoint_layout();
 
@@ -1030,7 +1030,7 @@ fn terminal_ssh_restoration_preserves_legacy_tabs_and_selected_group() {
     let tab = restored.active_tab().unwrap();
     assert!(tab.missing);
     let view_id = tab.view_id;
-    assert!(restored.selected_ssh_layouts.contains(&1));
+    assert!(restored.selected_gateway_layouts.contains(&1));
     store.merge_sessions("a", &mut restored, vec![ssh]);
     let tab = restored.active_tab().unwrap();
     assert!(!tab.missing);
@@ -1474,4 +1474,169 @@ fn workbench_recovery_desktop_late_live_snapshot_does_not_undo_stop() {
     assert!(!tab.hidden);
     assert!(!update::can_change_recovery(project, tab, true));
     assert!(!update::can_change_recovery(project, tab, false));
+}
+
+#[tokio::test]
+async fn workbench_recovery_project_terminal_launches_from_local_shell() {
+    use iced::futures::StreamExt;
+    use serde_json::json;
+
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!({"supported_targets": [update::native_codex_target()], "sessions": []})),
+        ("200 OK", json!(native_recovery_session())),
+    ]);
+
+    let mut app = App::new().0;
+    let main = window::Id::unique();
+    app.register_window_ids(main, None);
+    app.navigation_tabs.screen = crate::app::Screen::Project;
+    app.navigation_tabs.project_path = Some("/projects/a".into());
+    app.terminal.set_visible(true);
+    let state = &mut app.terminal_ssh;
+    update::bind_scope(state);
+    state.client = Some(client);
+    state.terminal_directory = Some("/projects/a".into());
+    state.selected = Some("a".into());
+    state.terminal_available = true;
+    let mut project = Project::new("A".into(), "/projects/a".into());
+    project.layout_loaded = true;
+    state.projects.insert("a".into(), project);
+    assert!(app.terminal.new_group());
+    let group = app.terminal.active_group();
+    app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
+    assert!(!app.terminal_ssh.terminal_ssh_visible(Some("/projects/a"), group));
+    assert!(terminal_agent_launch(&app).is_none());
+
+    app.terminal_ssh.native_apps.push(vw_api_types::cli_workbench::CliWorkbenchNativeApp {
+        id: CODEX_APP_ID.into(),
+        name: "Codex".into(),
+    });
+    let launch = app.update(terminal_agent_launch(&app).expect("project toolbar can launch Codex"));
+    let mut capability =
+        iced_runtime::task::into_stream(launch).expect("recovery capability request");
+    while let Some(action) = capability.next().await {
+        if let iced_runtime::Action::Output(message) = action {
+            let _ = app.update(message);
+        }
+    }
+    assert!(matches!(
+        &app.terminal_ssh.dialog,
+        Some(Dialog::LaunchAgent(dialog))
+            if dialog.project == "a" && dialog.layout == group && dialog.auto_resume_supported
+    ));
+    let event = |action| Surface::Terminal.message(Event::Window(main, action));
+    let _ = app.update(event(Action::LaunchAutoResume(true)));
+    let start = app.update(event(Action::Confirm));
+
+    assert!(app.terminal.select_group(1));
+    app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
+    let mut start = iced_runtime::task::into_stream(start).expect("authorized start request");
+    while let Some(action) = start.next().await {
+        if let iced_runtime::Action::Output(message) = action {
+            let _ = app.update(message);
+        }
+    }
+    let requests = server.join().unwrap();
+    assert_eq!(requests[0].0, "GET /v1/cli-workbench/recovery?project=a HTTP/1.1\r\n");
+    assert_eq!(requests[1].0, "POST /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
+    let request: serde_json::Value = serde_json::from_str(&requests[1].1).unwrap();
+    assert_eq!(request["target"], json!(update::native_codex_target()));
+    assert_eq!(request["auto_resume"], true);
+    assert!(terminal_gateway_view(&app).is_none());
+
+    assert!(app.terminal.select_group(group));
+    app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
+    assert_eq!(app.terminal_ssh.projects["a"].active_tab().unwrap().session.id, "native");
+    assert!(terminal_gateway_view(&app).is_some());
+    let _ = app.update(Surface::Terminal.message(Event::Window(main, Action::ShowLocalTerminal)));
+    assert!(terminal_gateway_view(&app).is_none());
+    assert!(terminal_gateway_tabs(&app).is_some());
+
+    assert!(app.terminal.close_group(group));
+    app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, Some(group));
+    let detached = &app.terminal_ssh.projects["a"].tabs["native"];
+    assert!(detached.hidden);
+    assert_eq!(detached.session.state, Process::Running);
+}
+
+#[test]
+fn workbench_recovery_project_terminal_preserves_stable_id_and_project_layout() {
+    use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("terminal-ssh.json");
+    let mut state = Workbench::terminal_ssh();
+    state.workspace = workspace::Store::load(path.clone());
+    let live = native_recovery_session();
+    let mut saved = Project::new("A".into(), "/projects/a".into());
+    state.workspace.restore_project("a", &mut saved);
+    saved.new_layout();
+    let group = saved.active_layout;
+    let pane = saved.panes.focused;
+    assert!(saved.place_started(live.clone(), group, pane, None));
+    saved.tabs.get_mut("native").unwrap().name = Some("Build".into());
+    saved.selected_gateway_layouts.insert(group);
+    state.projects.insert("a".into(), saved);
+    state.checkpoint_layout();
+
+    state = Workbench::terminal_ssh();
+    state.workspace = workspace::Store::load(path);
+    let mut other_agent = live.clone();
+    other_agent.id = "elsewhere".into();
+    let snapshot = |selected: &str, a_sessions: Vec<CliWorkbenchSession>| CliWorkbenchProjects {
+        preferred_project: Some(selected.into()),
+        terminal_available: true,
+        projects: vec![
+            CliWorkbenchProject {
+                id: "a".into(),
+                name: "A".into(),
+                directory: "/projects/a".into(),
+                sessions: a_sessions,
+            },
+            CliWorkbenchProject {
+                id: "b".into(),
+                name: "B".into(),
+                directory: "/projects/b".into(),
+                sessions: vec![CliWorkbenchSession {
+                    project_id: "b".into(),
+                    directory: "/projects/b".into(),
+                    ..ssh_session("ssh", Some(SshSessionSurface::Terminal))
+                }],
+            },
+        ],
+    };
+    update::apply_projects(&mut state, snapshot("b", vec![other_agent.clone()]), true);
+    assert_eq!(state.selected.as_deref(), Some("b"));
+    assert!(state.projects["b"].tabs.contains_key("ssh"));
+    let placeholder = state.projects["a"].active_tab().unwrap();
+    let view_id = placeholder.view_id;
+    assert!(placeholder.missing);
+    assert_eq!(placeholder.session.id, "native");
+    assert!(!state.projects["a"].tabs.contains_key("elsewhere"));
+
+    let mut failure = recovery_record(RecoveryStatus::Unavailable);
+    failure.reason = Some(Reason::MissingReference);
+    recovery::apply_snapshot(&mut state, "a", &recovery_snapshot(failure, vec![]));
+    let tab = state.projects["a"].active_tab().unwrap();
+    assert_eq!(tab.view_id, view_id);
+    assert_eq!(tab.recovery.as_ref().unwrap().reason, Some(Reason::MissingReference));
+    assert_eq!(state.selected.as_deref(), Some("b"));
+
+    recovery::apply_snapshot(
+        &mut state,
+        "a",
+        &recovery_snapshot(recovery_record(RecoveryStatus::Reopened), vec![live.clone()]),
+    );
+    update::apply_projects(&mut state, snapshot("a", vec![live, other_agent]), true);
+    let project = &state.projects["a"];
+    assert_eq!(state.selected.as_deref(), Some("a"));
+    assert_eq!(project.active_layout, group);
+    assert!(project.selected_gateway_layouts.contains(&group));
+    let tab = project.active_tab().unwrap();
+    assert_eq!(tab.view_id, view_id);
+    assert_eq!(tab.session.id, "native");
+    assert_eq!(tab.session.state, Process::Running);
+    assert_eq!(tab.name.as_deref(), Some("Build"));
+    assert!(!tab.missing);
+    assert_eq!(project.tabs.len(), 1);
 }

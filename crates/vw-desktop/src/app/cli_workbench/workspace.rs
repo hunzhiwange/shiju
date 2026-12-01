@@ -42,8 +42,8 @@ struct ProjectLayout {
     tab_names: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tabs: BTreeMap<String, SavedTab>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    selected_ssh_layouts: BTreeSet<u64>,
+    #[serde(default, rename = "selected_ssh_layouts", skip_serializing_if = "BTreeSet::is_empty")]
+    selected_gateway_layouts: BTreeSet<u64>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -98,6 +98,12 @@ impl Store {
 
     pub(super) fn is_hidden(&self, project: &str, session: &str) -> bool {
         self.saved.projects.get(project).is_some_and(|layout| layout.hidden.contains(session))
+    }
+
+    // A native session belongs to a project terminal layout only after it has a local tab.
+    pub(super) fn tracks_session(&self, project_id: &str, project: &Project, session: &str) -> bool {
+        project.tabs.contains_key(session)
+            || self.saved.projects.get(project_id).is_some_and(|layout| layout.tabs.contains_key(session))
     }
 
     pub(super) fn restore_sidebar(&self, sidebar: &mut SidebarLayout) {
@@ -188,7 +194,7 @@ impl ProjectLayout {
                     directory: tab.session.directory.clone(),
                 }))
                 .collect(),
-            selected_ssh_layouts: project.selected_ssh_layouts.iter().copied().collect(),
+            selected_gateway_layouts: project.selected_gateway_layouts.iter().copied().collect(),
         }
     }
 
@@ -240,7 +246,7 @@ impl ProjectLayout {
             .map(|(&id, group)| (id, group.restore(resolve, &mut remaining)))
             .collect();
         project.active_layout = self.active;
-        project.selected_ssh_layouts = self.selected_ssh_layouts.iter()
+        project.selected_gateway_layouts = self.selected_gateway_layouts.iter()
             .copied().filter(|id| self.groups.contains_key(id)).collect();
         project.next_layout = self.groups.keys().next_back().expect("active group exists") + 1;
         project.layout_names = self

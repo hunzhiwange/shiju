@@ -100,7 +100,8 @@ pub(in crate::app) fn account_updated(
     let round = &mut app.cli_workbench.recovery_round;
     if identity_changed {
         round.invalidate_account();
-        for state in [&mut app.cli_workbench, &mut app.app_terminal] {
+        refresh_terminal_scope(app);
+        for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
             for project in state.projects.values_mut() {
                 project.recovery_pending = false;
             }
@@ -132,6 +133,13 @@ pub(in crate::app) fn prepare_startup(app: &mut App) {
 pub(in crate::app) fn endpoint_changed(app: &mut App) {
     let endpoint = crate::app::config::gateway_client_endpoint();
     app.cli_workbench.recovery_round.bind(Scope(endpoint));
+    refresh_terminal_scope(app);
+}
+
+fn refresh_terminal_scope(app: &mut App) {
+    if super::update::bind_scope(&mut app.terminal_ssh) {
+        app.terminal_ssh.terminal_directory = None;
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -193,7 +201,7 @@ fn reserve_project(app: &mut App, project: &str) -> bool {
     if !app.cli_workbench.recovery_round.pending.insert(project.to_owned()) {
         return false;
     }
-    for state in [&mut app.cli_workbench, &mut app.app_terminal] {
+    for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
         if let Some(project) = state.projects.get_mut(project) {
             project.recovery_pending = true;
         }
@@ -321,9 +329,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                         .is_none_or(|paths| !paths.contains(&project.directory))
                 })
                 .collect::<Vec<_>>();
-            for entry in &projects {
-                for state in [&mut app.cli_workbench, &mut app.app_terminal] {
-                    super::update::bind_scope(state);
+            for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
+                super::update::bind_scope(state);
+                for entry in &projects {
                     state.projects.entry(entry.id.clone()).or_insert_with(|| {
                         Project::new(entry.name.clone(), entry.directory.clone())
                     });
@@ -370,7 +378,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
             let mut starting = false;
-            for state in [&mut app.cli_workbench, &mut app.app_terminal] {
+            for state in [&mut app.cli_workbench, &mut app.app_terminal, &mut app.terminal_ssh] {
                 if state.scope.as_ref() == Some(&scope) {
                     starting |= apply_snapshot(state, &project, &snapshot);
                 }
@@ -460,12 +468,28 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
     if recovery.sessions.is_empty() {
         return false;
     }
+    if state.surface == Surface::Terminal
+        && !recovery.sessions.iter().any(|record| {
+            record.target == super::update::native_codex_target()
+                && state.workspace.tracks_session(project_id, project, &record.id)
+        })
+    {
+        return false;
+    }
     state.workspace.restore_project(project_id, project);
-    if !snapshot.live.is_empty() {
+    if state.surface != Surface::Terminal && !snapshot.live.is_empty() {
         project.disconnected = false;
     }
     let mut starting = false;
     for record in recovery.sessions.iter().filter(|record| record.project_id == project_id) {
+        if !matches!(record.target, vw_api_types::cli_workbench::CliWorkbenchTarget::NativeCli { .. })
+            || (record.status == Status::Stopped && !project.tabs.contains_key(&record.id))
+            || (state.surface == Surface::Terminal
+                && (record.target != super::update::native_codex_target()
+                    || !state.workspace.tracks_session(project_id, project, &record.id)))
+        {
+            continue;
+        }
         let live = snapshot.live.iter().find(|session| {
             session.id == record.id
                 && session.project_id == record.project_id
@@ -476,12 +500,8 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
                     Process::Disconnected | Process::Exited | Process::Stopping
                 )
         });
-        if !matches!(
-            record.target,
-            vw_api_types::cli_workbench::CliWorkbenchTarget::NativeCli { .. }
-        ) || (record.status == Status::Stopped && !project.tabs.contains_key(&record.id))
-        {
-            continue;
+        if live.is_some() {
+            project.disconnected = false;
         }
         starting |= record.status == Status::Starting;
         let hidden = state.workspace.is_hidden(project_id, &record.id);

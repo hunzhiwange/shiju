@@ -25,10 +25,10 @@ use crate::app::{App, Message, Screen};
 
 pub(super) fn view<'a>(app: &'a App, panes: Element<'a, Message>) -> Element<'a, Message> {
     let mut terminal = column![group_bar(app), settings_divider()].height(Length::Fill);
-    if let Some(ssh) = cli_workbench::terminal_ssh_view(app) {
-        terminal = terminal.push(ssh);
+    if let Some(gateway) = cli_workbench::terminal_gateway_view(app) {
+        terminal = terminal.push(gateway);
     } else {
-        if let Some(tabs) = cli_workbench::terminal_ssh_tabs(app) {
+        if let Some(tabs) = cli_workbench::terminal_gateway_tabs(app) {
             terminal = terminal.push(tabs).push(settings_divider());
         }
         terminal = terminal.push(
@@ -114,28 +114,28 @@ fn group_bar(app: &App) -> Element<'_, Message> {
     let groups = scrollable(groups)
         .direction(scrollable::Direction::Horizontal(scrollbar()))
         .width(Length::Fill);
+    let mut controls = row![
+        icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects)),
+        icon_button(Icon::Terminal, i18n.__("应用终端"), open_app_terminal),
+        icon_button(
+            Icon::Globe,
+            i18n.__("SSH 连接"),
+            Surface::Terminal.message(Event::OpenSsh),
+        ),
+    ];
+    if let Some(message) = cli_workbench::terminal_agent_launch(app) {
+        controls = controls.push(icon_button(Icon::AppCodex, i18n.__("新建 Codex"), message));
+    }
     let strip = container(
-        row![
-            icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects)),
-            icon_button(
-                Icon::Terminal,
-                i18n.__("应用终端"),
-                open_app_terminal,
-            ),
-            icon_button(
-                Icon::Globe,
-                i18n.__("SSH 连接"),
-                Surface::Terminal.message(Event::OpenSsh),
-            ),
-            groups,
-            icon_button(
+        controls
+            .push(groups)
+            .push(icon_button(
                 Icon::Plus,
                 i18n.__("新建分屏组"),
                 Message::Terminal(TerminalMessage::NewGroup),
-            ),
-        ]
-        .align_y(Alignment::Center)
-        .spacing(4),
+            ))
+            .align_y(Alignment::Center)
+            .spacing(4),
     )
     .width(Length::Fill)
     .padding([2, 7])

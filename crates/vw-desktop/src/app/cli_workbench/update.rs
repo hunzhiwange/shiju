@@ -363,7 +363,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 return reload_projects(state, id);
             }
             if !terminal_visible
-                && matches!(&action, Action::TerminalEvent(..) | Action::Start(..) | Action::Reopen(_))
+                && matches!(&action, Action::TerminalEvent(..) | Action::Reopen(_))
             {
                 return Task::none();
             }
@@ -372,7 +372,10 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 _ => visible && (!embedded || state.terminal_directory.as_deref() == terminal_directory),
             };
             if embedded
-                && matches!(&action, Action::Panel(..) | Action::ShowLocalTerminal | Action::NewLocalShell)
+                && matches!(
+                    &action,
+                    Action::Start(..) | Action::Panel(..) | Action::ShowLocalTerminal | Action::NewLocalShell
+                )
                 && (!visible || state.terminal_ssh_project(terminal_directory, terminal_group).is_none())
             {
                 return Task::none();
@@ -480,9 +483,7 @@ pub(super) fn reload_projects(state: &mut Workbench, id: window::Id) -> Task<Mes
     let generation = state.scope_generation;
     state.error = None;
     let client = client(state);
-    let catalog_client = client.clone().filter(|client| {
-        state.surface != Surface::Terminal && client.endpoint().is_loopback()
-    });
+    let catalog_client = client.clone().filter(|client| client.endpoint().is_loopback());
     let catalog = catalog_client.map_or_else(Task::none, |client| {
         Task::perform(
             async move { client.cli_workbench_terminal_catalog().await.unwrap_or_default() },
@@ -758,13 +759,17 @@ pub(super) fn apply_projects(
         entry.directory = project.directory;
         if apply_sessions {
             let sessions = project.sessions.into_iter()
-                .filter(|session| state.surface.includes_session(session))
+                .filter(|session| {
+                    projected_session(state.surface, &state.workspace, &project.id, entry, session)
+                })
                 .collect();
             state.workspace.merge_sessions(&project.id, entry, sessions);
             entry.disconnected = false;
             if !entry.tabs.values().any(|tab| tab.session.state == Process::WaitingForApproval) {
                 entry.approval_error = false;
             }
+        } else if state.surface == Surface::Terminal {
+            state.workspace.restore_project(&project.id, entry);
         }
     }
     state.selected = snapshot.preferred_project.filter(|id| state.projects.contains_key(id))
@@ -778,6 +783,20 @@ pub(super) fn apply_projects(
                 .map(str::to_owned)
         });
     state.terminal_available = snapshot.terminal_available;
+}
+
+fn projected_session(
+    surface: Surface,
+    workspace: &super::workspace::Store,
+    project_id: &str,
+    project: &Project,
+    session: &CliWorkbenchSession,
+) -> bool {
+    surface.includes_session(session)
+        && (surface != Surface::Terminal
+            || (session.project_id == project_id
+                && (matches!(session.target, CliWorkbenchTarget::Ssh { .. })
+                    || workspace.tracks_session(project_id, project, &session.id))))
 }
 
 fn apply_projects_updates(state: &mut Workbench, batch: Vec<ProjectUpdate>) {
@@ -879,7 +898,9 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     match result {
                         Ok(sessions) => {
                             let sessions = sessions.into_iter()
-                                .filter(|session| state.surface.includes_session(session))
+                                .filter(|session| {
+                                    projected_session(state.surface, &state.workspace, &id, project, session)
+                                })
                                 .collect();
                             state.workspace.merge_sessions(&id, project, sessions);
                             project.disconnected = false;
@@ -949,7 +970,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 }
                 if state.surface == Surface::Terminal {
                     let project = state.projects.get_mut(&key.project).expect("located project");
-                    project.selected_ssh_layouts.insert(project.active_layout);
+                    project.selected_gateway_layouts.insert(project.active_layout);
                     state.checkpoint_layout();
                 }
                 state.default_shell_pending = false;
@@ -962,7 +983,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::ShowLocalTerminal if state.surface == Surface::Terminal => {
             if let Some(project) = state.selected.as_ref().and_then(|id| state.projects.get_mut(id)) {
-                project.selected_ssh_layouts.remove(&project.active_layout);
+                project.selected_gateway_layouts.remove(&project.active_layout);
                 project.panes.split_menu = None;
                 project.tab_menu = None;
                 project.content_menu = None;
@@ -982,6 +1003,9 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             if state.selected.as_ref() == Some(&project)
                 && state.projects.get(&project).is_some_and(|project| project.active_layout == layout) =>
         {
+            if state.surface == Surface::Terminal && !launch_target_available(state, &target) {
+                return Task::none();
+            }
             match &target {
                 CliWorkbenchTarget::NativeCli { app_id } if app_id == super::CODEX_APP_ID => {
                     return open_agent_launch(state, id, project, layout, pane, None, None);
@@ -1088,7 +1112,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                         if state.surface == Surface::Terminal
                             && project.layout_with_tab(project.tabs[&session_id].view_id) == Some(layout)
                         {
-                            project.selected_ssh_layouts.insert(layout);
+                            project.selected_gateway_layouts.insert(layout);
                         }
                         if terminal && state.selected.as_ref() == Some(&project_id) {
                             tick = Task::done(Message::CliWorkbench(Event::TerminalTick));
@@ -1097,6 +1121,9 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 }
                 Ok(_) => state.error = Some("网关返回无效的工作台会话"),
                 Err(error) => state.error = Some(error_label(error.code)),
+            }
+            if state.surface == Surface::Terminal {
+                state.checkpoint_layout();
             }
             return Task::batch([tick, track, start_default_shell(state, id, visible)]);
         }
@@ -1136,9 +1163,12 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 let was_empty = project.panes.is_empty();
                 project.hide(&key.session);
                 if project.panes.is_empty() {
-                    project.selected_ssh_layouts.remove(&project.active_layout);
+                    project.selected_gateway_layouts.remove(&project.active_layout);
                     emptied_layout = !was_empty && state.selected.as_ref() == Some(&key.project);
                 }
+            }
+            if state.surface == Surface::Terminal {
+                state.checkpoint_layout();
             }
             if emptied_layout {
                 return fill_empty_layout(state, id, visible);
@@ -1334,7 +1364,7 @@ fn panel(
     };
     let Some(project) = state.projects.get_mut(project_id) else { return Task::none() };
     if state.surface == Surface::Terminal
-        && !project.selected_ssh_layouts.contains(&layout)
+        && !project.selected_gateway_layouts.contains(&layout)
         && !matches!(
             &event,
             Term::Select(_) | Term::Close(_) | Term::RenameStart(_)
@@ -1502,7 +1532,8 @@ pub(super) fn launch_target_available(state: &Workbench, target: &CliWorkbenchTa
         CliWorkbenchTarget::NativeCli { app_id } => {
             // Keep the workbench's older gateway fallback. The gateway authorizes the launch.
             let legacy_codex = state.surface == Surface::Workbench && app_id == super::CODEX_APP_ID;
-            state.surface != Surface::Terminal && state.terminal_available
+            (state.surface != Surface::Terminal || app_id == super::CODEX_APP_ID)
+                && state.terminal_available
                 && (legacy_codex || state.native_apps.iter().any(|app| &app.id == app_id))
         }
         CliWorkbenchTarget::Acp { agent } => {

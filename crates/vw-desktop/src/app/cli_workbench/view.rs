@@ -71,7 +71,21 @@ impl View {
     }
 }
 
-pub(crate) fn terminal_ssh_view(app: &App) -> Option<Element<'_, Message>> {
+pub(crate) fn terminal_agent_launch(app: &App) -> Option<Message> {
+    let state = &app.terminal_ssh;
+    let group = app.terminal.active_group();
+    let (id, project) = state.terminal_ssh_project(app.terminal_project_path(), group)?;
+    let target = super::update::native_codex_target();
+    (!project.disconnected
+        && !state.starting
+        && super::update::launch_target_available(state, &target))
+        .then_some(Surface::Terminal.message(Event::Window(
+            app.main_window_id?,
+            Action::Start(id.into(), group, target, project.panes.focused),
+        )))
+}
+
+pub(crate) fn terminal_gateway_view(app: &App) -> Option<Element<'_, Message>> {
     let state = &app.terminal_ssh;
     if !state.terminal_ssh_visible(app.terminal_project_path(), app.terminal.active_group()) {
         return None;
@@ -81,20 +95,23 @@ pub(crate) fn terminal_ssh_view(app: &App) -> Option<Element<'_, Message>> {
     Some(workspace(ui, state, id, project, None, app.terminal.is_fullscreen))
 }
 
-pub(crate) fn terminal_ssh_tabs(app: &App) -> Option<Element<'_, Message>> {
+pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {
     use desktop_terminal::terminal_panel::pane_header;
 
     let state = &app.terminal_ssh;
     let layout = app.terminal.active_group();
     let (project_id, project) = state.terminal_ssh_project(app.terminal_project_path(), layout)?;
+    let ui = View::new(app, app.main_window_id?, Surface::Terminal);
     let tabs: Vec<_> = project.panes.grid.iter()
         .flat_map(|(_, pane)| pane.tabs.iter().copied())
-        .filter_map(|id| Some((id, tab_label(state, project.tab_for_view(id)?), None)))
+        .filter_map(|id| {
+            let tab = project.tab_for_view(id)?;
+            Some((id, tab_label(state, tab), tab_indicator(ui, project, tab)))
+        })
         .collect();
     if tabs.is_empty() {
         return None;
     }
-    let ui = View::new(app, app.main_window_id?, Surface::Terminal);
     Some(pane_header(
         tabs,
         Some(0), // Workbench session view IDs start at 1. The local terminal is selected.
@@ -106,6 +123,17 @@ pub(crate) fn terminal_ssh_tabs(app: &App) -> Option<Element<'_, Message>> {
         Some(ui.msg(Action::NewLocalShell)),
         move |message| ui.msg(Action::Panel(project_id.into(), layout, message)),
     ))
+}
+
+fn tab_indicator(ui: View, project: &Project, tab: &Tab) -> Option<Element<'static, Message>> {
+    match AgentStatus::for_tab(project, tab) {
+        Some(AgentStatus::Working) => Some(running_session_indicator(
+            &tab.session.id,
+            ui.status_animation_frame,
+        )),
+        Some(AgentStatus::NeedsInput) => Some(agent_attention_dot()),
+        _ => None,
+    }
 }
 
 fn local_terminal_tab(ui: View, selected: bool) -> Element<'static, Message> {
@@ -751,15 +779,7 @@ fn workspace<'a>(
             let header = terminal_panel::pane_header(
                 pane_state.tabs.iter().filter_map(|&id| {
                     let tab = project.tab_for_view(id)?;
-                    let indicator = match AgentStatus::for_tab(project, tab) {
-                        Some(AgentStatus::Working) => Some(running_session_indicator(
-                            &tab.session.id,
-                            ui.status_animation_frame,
-                        )),
-                        Some(AgentStatus::NeedsInput) => Some(agent_attention_dot()),
-                        _ => None,
-                    };
-                    Some((id, tab_label(state, tab), indicator))
+                    Some((id, tab_label(state, tab), tab_indicator(ui, project, tab)))
                 }),
                 pane_state.active_id,
                 true,

@@ -19,7 +19,9 @@ mod view;
 pub(in crate::app) mod workspace;
 
 pub(crate) use update::{Action, Event};
-pub(crate) use view::{terminal_overlay, terminal_ssh_tabs, terminal_ssh_view, view};
+pub(crate) use view::{
+    terminal_agent_launch, terminal_gateway_tabs, terminal_gateway_view, terminal_overlay, view,
+};
 
 const CODEX_APP_ID: &str = "codex";
 const APP_TERMINAL_SIDEBAR_COLLAPSED: &str = "app_terminal_sidebar_collapsed";
@@ -108,7 +110,8 @@ impl Surface {
                 self.ssh_surface() == session.ssh_surface.unwrap_or(SshSessionSurface::AppTerminal)
             }
             CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::ManagedCodex { .. } => self == Self::Workbench,
-            _ => self != Self::Terminal,
+            CliWorkbenchTarget::NativeCli { app_id } => self != Self::Terminal || app_id == CODEX_APP_ID,
+            CliWorkbenchTarget::Shell => self != Self::Terminal,
         }
     }
 }
@@ -238,7 +241,7 @@ struct Project {
     tabs: BTreeMap<String, Tab>,
     panes: TerminalPanes,
     parked_layouts: BTreeMap<u64, TerminalPanes>,
-    selected_ssh_layouts: HashSet<u64>,
+    selected_gateway_layouts: HashSet<u64>,
     active_layout: u64,
     next_layout: u64,
     layout_names: BTreeMap<u64, String>,
@@ -415,7 +418,7 @@ impl Project {
             tabs: BTreeMap::new(),
             panes: Default::default(),
             parked_layouts: BTreeMap::new(),
-            selected_ssh_layouts: HashSet::new(),
+            selected_gateway_layouts: HashSet::new(),
             active_layout: 1,
             next_layout: 2,
             layout_names: BTreeMap::new(),
@@ -474,7 +477,7 @@ impl Project {
             self.select_layout(next);
         }
         let Some(closed) = self.parked_layouts.remove(&id) else { return false };
-        self.selected_ssh_layouts.remove(&id);
+        self.selected_gateway_layouts.remove(&id);
         self.layout_names.remove(&id);
         let view_ids: HashSet<_> = closed.grid.iter()
             .flat_map(|(_, pane)| pane.tabs.iter().copied())
@@ -669,7 +672,7 @@ impl Workbench {
 
     pub(crate) fn terminal_ssh_visible(&self, directory: Option<&str>, group: u64) -> bool {
         self.terminal_ssh_project(directory, group).is_some_and(|(_, project)| {
-            project.selected_ssh_layouts.contains(&group) && project.active_tab().is_some()
+            project.selected_gateway_layouts.contains(&group) && project.active_tab().is_some()
         })
     }
 
@@ -689,6 +692,10 @@ impl Workbench {
     pub(crate) fn terminal_needs_refresh(&self, directory: Option<&str>) -> bool {
         directory.is_some()
             && (self.terminal_directory.as_deref() != directory
+                || matches!(
+                    self.error,
+                    Some("无法读取工作台项目" | "工作台与网关断开连接"),
+                )
                 || self.dialog.is_some()
                 || self.selected_project().is_some_and(|(_, project)| {
                     project.tabs.values().any(|tab| !tab.hidden)
@@ -720,8 +727,8 @@ impl Workbench {
                 && terminal.groups().all(|(id, _)| id != 1)
             {
                 // Legacy SSH sessions were all saved under layout 1.
-                if project.selected_ssh_layouts.remove(&1) {
-                    project.selected_ssh_layouts.insert(group);
+                if project.selected_gateway_layouts.remove(&1) {
+                    project.selected_gateway_layouts.insert(group);
                 }
                 project.active_layout = group;
             } else {

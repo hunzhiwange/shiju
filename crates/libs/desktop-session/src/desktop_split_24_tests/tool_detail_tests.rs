@@ -5,6 +5,7 @@ fn tool_detail_from_raw(i18n: desktop_i18n::I18n, raw: &str) -> Option<(String, 
         desktop_chat_tools::tools::mcp_view::is_mcp_tool_raw(raw),
         desktop_chat_tools::tools::workflow_view::workflow_node_detail_body,
     )
+    .map(|detail| (detail.title, detail.content))
 }
 mod tool_detail_tests {
     #[test]

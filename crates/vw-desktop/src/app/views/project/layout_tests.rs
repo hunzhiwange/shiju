@@ -150,6 +150,7 @@ fn base_layout_builds_with_tool_detail_overlay() {
         tool_idx: 2,
         title: "Tool output".to_string(),
         content: "line 1\nline 2".to_string(),
+        command: Some("pwd".to_string()),
         editor: text_editor::Content::with_text("line 1\nline 2"),
         editor_id: Id::unique(),
         copy: desktop_session::message::chat::input::tool_detail::ToolDetailCopy::Idle,

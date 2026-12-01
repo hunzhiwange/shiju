@@ -23,23 +23,40 @@ fn close_tool_detail_context_menu_clears_open_state_and_position() {
 #[test]
 fn handle_open_tool_detail_sets_dialog_for_valid_raw_and_ignores_invalid_raw() {
     let (mut app, _task) = (test_state(), ());
+    let command = "printf '%s' hello\nprintf '%s' world";
+    let payload = serde_json::json!({
+        "status": "success",
+        "input": serde_json::json!({ "command": command }).to_string(),
+        "output": "hello",
+    });
 
-    open_tool_detail(
-        &mut app,
-        4,
-        5,
-        "tool shell\n{\"status\":\"success\",\"output\":\"hello\"}".to_string(),
-    );
+    open_tool_detail(&mut app, 4, 5, format!("tool shell\n{payload}"));
 
     let dialog = app.tool_detail_dialog.as_ref().expect("dialog opens");
     assert_eq!(dialog.msg_idx, 4);
     assert_eq!(dialog.tool_idx, 5);
+    assert_eq!(dialog.command.as_deref(), Some(command));
     assert_eq!(dialog.content, "hello");
     assert_eq!(dialog.editor.text(), "hello");
 
     open_tool_detail(&mut app, 1, 1, "not a tool".to_string());
 
     assert_eq!(app.tool_detail_dialog.as_ref().expect("dialog remains").msg_idx, 4);
+}
+
+#[test]
+fn tool_detail_copy_command_uses_the_recorded_shell_input() {
+    let mut app = test_state();
+    for (raw, expected) in [
+        ("tool bash\n{\"input\":\"  pwd  \"}", Some("  pwd  ")),
+        (concat!("tool execute\n", r#"{"rawInput":{"cmd":"pwd"}}"#), Some("pwd")),
+        (concat!("tool read\n", r#"{"input":"/tmp/file","output":"pwd"}"#), None),
+        (concat!("tool shell\n", r#"{"input":"{\"command\":"}"#), None),
+    ] {
+        open_tool_detail(&mut app, 0, 0, raw.to_owned());
+        let dialog = app.tool_detail_dialog.as_ref().expect("dialog opens");
+        assert_eq!(dialog.command.as_deref(), expected);
+    }
 }
 
 #[test]

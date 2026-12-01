@@ -3,6 +3,7 @@
 
 
 
+use desktop_chat_tools::tools::detail_input::CopyKind;
 use desktop_ui_controls::text_editor_context_menu::{
     focus_editor_task, paste_action, paste_task, selection_copy_task, selection_cut_task,
     selection_delete_task,
@@ -19,17 +20,16 @@ pub fn handle_open_tool_detail(
     app: &mut ToolDetailState,
     msg_idx: usize,
     tool_idx: usize,
-    detail: Option<(String, String)>,
+    detail: Option<ToolDetail>,
 ) -> Task<ToolDetailMessage> {
-    if let Some((title, content)) =
-        detail
-    {
+    if let Some(ToolDetail { title, content, command }) = detail {
         let editor = text_editor::Content::with_text(&content);
         app.tool_detail_dialog = Some(ToolDetailDialog {
             msg_idx,
             tool_idx,
             title,
             content,
+            command,
             editor,
             editor_id: iced::widget::Id::unique(),
             copy: ToolDetailCopy::Idle,
@@ -289,6 +289,7 @@ pub struct ToolDetailDialog {
     pub tool_idx: usize,
     pub title: String,
     pub content: String,
+    pub command: Option<String>,
     pub editor: text_editor::Content,
     pub editor_id: Id,
     pub copy: ToolDetailCopy,
@@ -304,8 +305,8 @@ pub struct ToolDetailDialog {
 #[derive(Debug, Clone)]
 pub enum ToolDetailCopy {
     Idle,
-    Pending(Id),
-    Copied(Id),
+    Pending(Id, CopyKind),
+    Copied(Id, CopyKind),
 }
 
 #[derive(Debug)]
@@ -316,8 +317,22 @@ pub struct ToolDetailState {
 }
 
 use desktop_chat_tools::tools::tool_meta::tool_header_label;
-use desktop_chat_tools::tools::tool_parse::{tool_error_text, tool_output_text, tool_status};
-pub fn tool_detail_from_raw(i18n: desktop_i18n::I18n, raw: &str, is_mcp: bool, workflow_detail: impl FnOnce(desktop_i18n::I18n, &serde_json::Value) -> String) -> Option<(String, String)> {
+use desktop_chat_tools::tools::tool_parse::{
+    tool_command_text, tool_error_text, tool_output_text, tool_status,
+};
+
+pub struct ToolDetail {
+    pub title: String,
+    pub content: String,
+    pub command: Option<String>,
+}
+
+pub fn tool_detail_from_raw(
+    i18n: desktop_i18n::I18n,
+    raw: &str,
+    is_mcp: bool,
+    workflow_detail: impl FnOnce(desktop_i18n::I18n, &serde_json::Value) -> String,
+) -> Option<ToolDetail> {
     let (first, rest) = raw.split_once('\n')?;
     let raw_tool_name = first.trim().strip_prefix("tool ")?.trim();
     let tool_name = if is_mcp {
@@ -399,7 +414,8 @@ pub fn tool_detail_from_raw(i18n: desktop_i18n::I18n, raw: &str, is_mcp: bool, w
             content
         }
     };
-    Some((title, content))
+    let command = value.as_ref().and_then(|value| tool_command_text(tool_name, value));
+    Some(ToolDetail { title, content, command })
 }
 
 #[cfg(test)]

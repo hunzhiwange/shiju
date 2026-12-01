@@ -660,7 +660,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::OpenToolDetail(msg_idx, tool_idx, raw) => {
             tool_detail::handle_open_tool_detail(app, msg_idx, tool_idx, raw)
         }
-        ChatMessage::CopyToolDetail => tool_detail::handle_copy_tool_detail(app),
+        ChatMessage::CopyToolDetail(kind) => tool_detail::handle_copy_tool_detail(app, kind),
         ChatMessage::ToolDetailCopyFinished(request, succeeded) => {
             tool_detail::handle_tool_detail_copy_finished(app, request, succeeded)
         }

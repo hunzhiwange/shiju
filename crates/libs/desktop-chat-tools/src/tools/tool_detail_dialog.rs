@@ -10,7 +10,7 @@ use desktop_ui_controls::system_settings_common::{
 use desktop_ui_controls::text_editor_context_menu::{
     TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
 };
-use super::detail_input::{DetailInput, Message};
+use super::detail_input::{CopyKind, DetailInput, Message};
 /// 重新导出 use iced::advanced::layout，让上层模块通过稳定路径访问。
 use iced::advanced::layout;
 /// 重新导出 use iced::advanced::overlay，让上层模块通过稳定路径访问。
@@ -53,17 +53,22 @@ pub fn tool_detail_dialog_view<'a>(app: DetailInput<'a>) -> Option<Element<'a, M
         // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         color: Some(theme.extended_palette().background.base.text.scale_alpha(0.95)),
     });
-    let copy_label = app.i18n.__(if dialog.copied { "已复制" } else { "复制" });
-    let copy = button(text(copy_label).size(12))
-        .padding([3, 8])
-        .style(rounded_action_btn_style)
-        .on_press(Message::CopyToolDetail);
+    let copy_button = |kind, label, available| {
+        let label = if dialog.copied == Some(kind) { app.i18n.__("已复制") } else { label };
+        let on_press = (available && !dialog.copy_pending).then_some(Message::CopyToolDetail(kind));
+        button(text(label).size(12))
+            .padding([3, 8])
+            .style(rounded_action_btn_style)
+            .on_press_maybe(on_press)
+    };
+    let copy_command = copy_button(CopyKind::Command, app.i18n.__("复制命令"), dialog.has_command);
+    let copy_result = copy_button(CopyKind::Result, app.i18n.__("复制结果"), true);
 
     let panel = settings_modal_card(
         column![
             row![
                 column![
-                    row![title, copy]
+                    row![title, copy_command, copy_result]
                         .align_y(iced::Alignment::Center)
                         .spacing(10)
                         .wrap()

@@ -4,23 +4,32 @@ use crate::app::components::chat_panel::tools::{
 };
 use crate::app::{App, Message};
 use super::ChatMessage;
+use desktop_chat_tools::tools::detail_input::CopyKind;
 use desktop_session::message::chat::input::tool_detail::{self as domain, ToolDetailCopy};
 use iced::{
     Task, mouse,
     widget::{Id, text_editor},
 };
 
-pub(super) fn handle_copy_tool_detail(app: &mut App) -> Task<Message> {
+pub(super) fn handle_copy_tool_detail(app: &mut App, kind: CopyKind) -> Task<Message> {
     let Some(dialog) = app.chat_interaction.tool_detail_dialog.as_mut() else {
         return Task::none();
     };
-    if matches!(dialog.copy, ToolDetailCopy::Pending(_)) {
+    if matches!(dialog.copy, ToolDetailCopy::Pending(..)) {
         return Task::none();
     }
 
+    let text = match kind {
+        CopyKind::Command => {
+            let Some(command) = &dialog.command else {
+                return Task::none();
+            };
+            command.clone()
+        }
+        CopyKind::Result => dialog.editor.text(),
+    };
     let request = Id::unique();
-    dialog.copy = ToolDetailCopy::Pending(request.clone());
-    let text = dialog.editor.text();
+    dialog.copy = ToolDetailCopy::Pending(request.clone(), kind);
 
     #[cfg(not(target_arch = "wasm32"))]
     let write = crate::app::message::write_native_clipboard(text).map(|result| result.is_ok());
@@ -40,12 +49,15 @@ pub(super) fn handle_tool_detail_copy_finished(
     let Some(dialog) = app.chat_interaction.tool_detail_dialog.as_mut() else {
         return Task::none();
     };
-    if !matches!(&dialog.copy, ToolDetailCopy::Pending(pending) if pending == &request) {
+    let ToolDetailCopy::Pending(pending, kind) = &dialog.copy else {
+        return Task::none();
+    };
+    if pending != &request {
         return Task::none();
     }
 
     if succeeded {
-        dialog.copy = ToolDetailCopy::Copied(request.clone());
+        dialog.copy = ToolDetailCopy::Copied(request.clone(), *kind);
         crate::app::message::after(
             std::time::Duration::from_secs(2),
             Message::Chat(ChatMessage::ToolDetailCopyExpired(request)),
@@ -62,7 +74,7 @@ pub(super) fn handle_tool_detail_copy_finished(
 
 pub(super) fn handle_tool_detail_copy_expired(app: &mut App, request: Id) -> Task<Message> {
     if let Some(dialog) = app.chat_interaction.tool_detail_dialog.as_mut()
-        && matches!(&dialog.copy, ToolDetailCopy::Copied(copied) if copied == &request)
+        && matches!(&dialog.copy, ToolDetailCopy::Copied(copied, _) if copied == &request)
     {
         dialog.copy = ToolDetailCopy::Idle;
     }
@@ -163,6 +175,6 @@ pub(super) fn handle_close_tool_detail(app: &mut App) -> Task<Message> {
  app.chat_interaction.tool_detail_dialog = state.tool_detail_dialog;
  task.map(|message| match message { domain::ToolDetailMessage::EditorAction(action) => Message::Chat(ChatMessage::ToolDetailEditorAction(action)) })
 }
-fn tool_detail_from_raw(i18n: crate::app::i18n::I18n, raw: &str) -> Option<(String, String)> {
+fn tool_detail_from_raw(i18n: crate::app::i18n::I18n, raw: &str) -> Option<domain::ToolDetail> {
  domain::tool_detail_from_raw(i18n, raw, is_mcp_tool_raw(raw), workflow_node_detail_body)
 }

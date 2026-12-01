@@ -557,6 +557,21 @@ pub fn tool_input(value: &Value) -> &str {
     value.get("input").or_else(|| value.get("rawInput")).and_then(Value::as_str).unwrap_or("")
 }
 
+pub fn tool_command_text(tool_name: &str, value: &Value) -> Option<String> {
+    let arguments = value.get("input").or_else(|| value.get("rawInput"));
+    let command = if let Some(arguments) = embedded_json_object(arguments) {
+        arguments
+            .get("command")
+            .and_then(Value::as_str)
+            .or_else(|| arguments.get("cmd").and_then(Value::as_str).filter(|_| tool_name == "bash"))
+            .map(str::to_owned)
+    } else {
+        let input = tool_input(value);
+        (tool_name == "bash" && !input.trim_start().starts_with('{')).then(|| input.to_owned())
+    };
+    command.filter(|command| !command.trim().is_empty())
+}
+
 pub fn tool_output_text(value: &Value) -> Option<String> {
     value
         .get("output")

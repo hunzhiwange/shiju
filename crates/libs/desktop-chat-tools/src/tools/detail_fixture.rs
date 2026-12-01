@@ -22,7 +22,17 @@ impl TestApp {
  pub fn input(&self) -> super::detail_input::DetailInput<'_> {
   super::detail_input::DetailInput {
    i18n: desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese), line_height: self.current_line_height,
-   dialog: self.tool_detail_dialog.as_ref().map(|d| super::detail_input::DialogInput {title: &d.title, copied: false, editor: &d.editor, editor_id: &d.editor_id, scroll_top_line: d.scroll_top_line, context_menu_open: d.context_menu_open, context_menu_pos: d.context_menu_pos})
+   dialog: self.tool_detail_dialog.as_ref().map(|d| super::detail_input::DialogInput {
+       title: &d.title,
+       has_command: false,
+       copy_pending: false,
+       copied: None,
+       editor: &d.editor,
+       editor_id: &d.editor_id,
+       scroll_top_line: d.scroll_top_line,
+       context_menu_open: d.context_menu_open,
+       context_menu_pos: d.context_menu_pos,
+   }),
   }
  }
 }

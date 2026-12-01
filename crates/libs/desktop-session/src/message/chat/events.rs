@@ -1,4 +1,5 @@
 //! 聊天局部消息；视图与跨域操作载荷由装配壳指定。
+use desktop_chat_tools::tools::detail_input::CopyKind;
 use iced::widget::text_editor;
 use super::fork::ForkSessionAnchor;
 use super::input::clipboard::ClipboardPastePayload;
@@ -678,7 +679,7 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     ToolHoverLeave,
     ToggleExploreSummary(usize, usize),
     OpenToolDetail(usize, usize, String),
-    CopyToolDetail,
+    CopyToolDetail(CopyKind),
     ToolDetailCopyFinished(iced::widget::Id, bool),
     ToolDetailCopyExpired(iced::widget::Id),
     ToolDetailEditorAction(text_editor::Action),

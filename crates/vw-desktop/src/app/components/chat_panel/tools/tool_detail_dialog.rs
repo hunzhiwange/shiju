@@ -9,7 +9,12 @@ use desktop_session::message::chat::input::tool_detail::ToolDetailCopy;
 fn input(app: &App) -> DetailInput<'_> {
     let dialog = app.chat_interaction.tool_detail_dialog.as_ref().map(|dialog| DialogInput {
         title: &dialog.title,
-        copied: matches!(dialog.copy, ToolDetailCopy::Copied(_)),
+        has_command: dialog.command.is_some(),
+        copy_pending: matches!(dialog.copy, ToolDetailCopy::Pending(..)),
+        copied: match &dialog.copy {
+            ToolDetailCopy::Copied(_, kind) => Some(*kind),
+            _ => None,
+        },
         editor: &dialog.editor,
         editor_id: &dialog.editor_id,
         scroll_top_line: dialog.scroll_top_line,
@@ -25,7 +30,7 @@ fn input(app: &App) -> DetailInput<'_> {
 fn map(message: Local) -> Message {
  Message::Chat(match message {
  Local::CloseToolDetail => ChatMessage::CloseToolDetail,
- Local::CopyToolDetail => ChatMessage::CopyToolDetail,
+ Local::CopyToolDetail(kind) => ChatMessage::CopyToolDetail(kind),
  Local::ToolDetailEditorAction(action) => ChatMessage::ToolDetailEditorAction(action),
  Local::ToolDetailEditorWheelScrolled {delta, viewport_height} => ChatMessage::ToolDetailEditorWheelScrolled {delta, viewport_height},
  Local::ToolDetailScrollbarChanged {top_line, viewport_height} => ChatMessage::ToolDetailScrollbarChanged {top_line, viewport_height},

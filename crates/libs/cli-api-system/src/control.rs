@@ -17,11 +17,58 @@ pub enum ProviderCommands {
     List,
     /// 列出 provider 支持的认证方式。
     Auth,
+    /// 列出稳定方法 ID 和可用方式。
+    ConnectionMethods,
+    /// 列出当前用户的模型连接。
+    Connections,
+    /// 按稳定方法 ID 建立模型连接。
+    Connect {
+        #[arg(value_parser = parse_required_value)]
+        provider_id: String,
+        #[arg(long, value_parser = parse_required_value)]
+        method: String,
+        /// 方法专属 JSON，来源为文件、`-` stdin 或 `env:NAME`。
+        #[arg(long, value_parser = parse_required_value)]
+        input: Option<String>,
+    },
+    /// 为当前目录选用连接。
+    Select {
+        #[arg(value_parser = parse_required_value)]
+        connection_id: String,
+    },
+    /// 断开模型连接。
+    Disconnect {
+        #[arg(value_parser = parse_required_value)]
+        connection_id: String,
+    },
+    /// 查看或取消授权流程。
+    ConnectionFlow {
+        #[command(subcommand)]
+        command: ProviderConnectionFlowCommands,
+    },
     /// 执行 provider OAuth 流程。
     Oauth {
         /// OAuth 操作。
         #[command(subcommand)]
         command: ProviderOauthCommands,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ProviderConnectionFlowCommands {
+    /// 查询授权进度。
+    Status {
+        #[arg(value_parser = parse_required_value)]
+        method_id: String,
+        #[arg(value_parser = parse_required_value)]
+        flow_id: String,
+    },
+    /// 取消授权。
+    Cancel {
+        #[arg(value_parser = parse_required_value)]
+        method_id: String,
+        #[arg(value_parser = parse_required_value)]
+        flow_id: String,
     },
 }
 
@@ -181,37 +228,126 @@ pub async fn run_provider<R: Read, W: Write>(
     let client = gateway_model_provider::GatewayModelProviderClient::new(
         context.client().transport().clone(),
     );
-    match command {
-        ProviderCommands::List => {
-            let response =
-                client.provider_list(context.directory()).await.map_err(anyhow::Error::msg)?;
-            output::write_json(writer, &response, context.output_format())
-        }
-        ProviderCommands::Auth => {
-            let response = client.provider_auth_methods().await.map_err(anyhow::Error::msg)?;
-            output::write_json(writer, &response, context.output_format())
-        }
-        ProviderCommands::Oauth {
-            command: ProviderOauthCommands::Authorize { provider_id, method },
-        } => {
-            let response = client
-                .provider_oauth_authorize(&provider_id, method)
+    let directory = context.directory();
+    let response = match command {
+        ProviderCommands::List => json!(
+            client
+                .provider_list(directory)
                 .await
-                .map_err(anyhow::Error::msg)?;
-            output::write_json(writer, &response, context.output_format())
+                .map_err(anyhow::Error::msg)?
+        ),
+        ProviderCommands::Auth => json!(
+            client
+                .provider_auth_methods_for(directory)
+                .await
+                .map_err(anyhow::Error::msg)?
+        ),
+        ProviderCommands::ConnectionMethods => {
+            json!(
+                client
+                    .provider_connection_methods(directory)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
+        }
+        ProviderCommands::Connections => {
+            json!(
+                client
+                    .provider_connections(directory)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
+        }
+        ProviderCommands::Connect {
+            provider_id,
+            method,
+            input,
+        } => {
+            let input = input
+                .map(|source| read_json_input(&source, stdin))
+                .transpose()?
+                .unwrap_or_default();
+            let request = gateway_model_provider::ProviderConnectRequest {
+                provider_id,
+                method_id: method,
+                input,
+            };
+            json!(
+                client
+                    .connect_provider(directory, &request)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
+        }
+        ProviderCommands::Select { connection_id } => {
+            json!(
+                client
+                    .select_provider_connection(directory, &connection_id)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
+        }
+        ProviderCommands::Disconnect { connection_id } => {
+            json!(
+                client
+                    .disconnect_provider(directory, &connection_id)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
+        }
+        ProviderCommands::ConnectionFlow {
+            command: ProviderConnectionFlowCommands::Status { method_id, flow_id },
+        } => {
+            json!(
+                client
+                    .provider_connection_flow(directory, &method_id, &flow_id)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
+        }
+        ProviderCommands::ConnectionFlow {
+            command: ProviderConnectionFlowCommands::Cancel { method_id, flow_id },
+        } => {
+            json!(
+                client
+                    .cancel_provider_connection_flow(directory, &method_id, &flow_id)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
         }
         ProviderCommands::Oauth {
-            command: ProviderOauthCommands::Callback { provider_id, method, input },
+            command:
+                ProviderOauthCommands::Authorize {
+                    provider_id,
+                    method,
+                },
+        } => {
+            json!(
+                client
+                    .provider_oauth_authorize(&provider_id, method)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
+        }
+        ProviderCommands::Oauth {
+            command:
+                ProviderOauthCommands::Callback {
+                    provider_id,
+                    method,
+                    input,
+                },
         } => {
             let input = read_json_input(&input, stdin)?;
             let code = required_json_string(&input, "code")?;
-            let response = client
-                .provider_oauth_callback(&provider_id, method, code)
-                .await
-                .map_err(anyhow::Error::msg)?;
-            output::write_json(writer, &response, context.output_format())
+            json!(
+                client
+                    .provider_oauth_callback(&provider_id, method, code)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            )
         }
-    }
+    };
+    output::write_json(writer, &response, context.output_format())
 }
 
 pub async fn run<R: Read, W: Write>(
@@ -224,10 +360,10 @@ pub async fn run<R: Read, W: Write>(
     let response = match command {
         ControlCommands::Auth { command: AuthCommands::Set { provider_id, input } } => {
             let info = read_json_input(&input, stdin)?;
-            json!(gateway_interaction::GatewayInteractionClient::new(client.transport().clone()).auth_set(&provider_id, &info).await.map_err(anyhow::Error::msg)?)
+            json!(gateway_model_provider::GatewayModelProviderClient::new(client.transport().clone()).set_provider_auth(context.directory(), &provider_id, &info).await.map_err(anyhow::Error::msg)?)
         }
         ControlCommands::Auth { command: AuthCommands::Remove { provider_id } } => {
-            json!(gateway_interaction::GatewayInteractionClient::new(client.transport().clone()).auth_remove(&provider_id).await.map_err(anyhow::Error::msg)?)
+            json!(gateway_model_provider::GatewayModelProviderClient::new(client.transport().clone()).remove_provider_auth(context.directory(), &provider_id).await.map_err(anyhow::Error::msg)?)
         }
         ControlCommands::Hooks { command: HookCommands::List } => {
             json!(client.hooks_get().await.map_err(anyhow::Error::msg)?)

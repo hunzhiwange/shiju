@@ -177,7 +177,9 @@ pub use self::workflow_api::{
 use crate::endpoint::GatewayEndpoint;
 pub use provider_api::{
     ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
-    ProviderOAuthAuthorizationDto,
+    ProviderOAuthAuthorizationDto, ProviderConnectRequest, ProviderConnectResult,
+    ProviderConnectionChallenge, ProviderConnectionFlow, ProviderConnectionKind,
+    ProviderConnectionMethod, ProviderConnectionSummary,
 };
 
 /// 网关客户端，封装统一的 reqwest 实例与端点配置。

@@ -1,16 +1,18 @@
 //! Provider routes with the existing tenant/project context adapter.
 use axum::{Router, http::HeaderMap};
-use gateway_provider::{HostFuture, InstanceQuery, ProviderHost, SettingsProviderList};
+use gateway_provider::{
+    ConnectionAction, ConnectionContext, ConnectionHost, ConnectionReply, HostFuture,
+    InstanceQuery, ProviderHost, SettingsProviderList,
+};
 use gateway_types::ApiError;
 use vw_api_transport::id::TenantScope;
 
-struct Host;
+pub(super) struct Host;
 
 impl ProviderHost for Host {
-    fn settings_provider_list(refresh: bool) -> HostFuture<Result<
-        SettingsProviderList,
-        agent_provider::provider::CatalogError,
-    >> {
+    fn settings_provider_list(
+        refresh: bool,
+    ) -> HostFuture<Result<SettingsProviderList, agent_provider::provider::CatalogError>> {
         Box::pin(crate::provider::provider::settings_provider_list(refresh))
     }
 
@@ -33,27 +35,37 @@ impl ProviderHost for Host {
     }
 }
 
+impl ConnectionHost for Host {
+    fn connection_request(
+        context: ConnectionContext,
+        action: ConnectionAction,
+    ) -> HostFuture<Result<ConnectionReply, ApiError>> {
+        Self::with_context(context.tenant.clone(), context.directory.clone(), move || {
+            Box::pin(crate::provider::connections::dispatch(context, action))
+        })
+    }
+}
+
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     gateway_provider::router::<S, Host>()
+        .layer(axum::middleware::from_fn(crate::gateway::user_scope::provider_user))
 }
 
 #[cfg(test)]
-use gateway_provider::{
-    ProviderListResponse,
-};
-#[cfg(test)]
 use agent_provider as provider;
 #[cfg(test)]
-use std::collections::HashMap;
-#[cfg(test)]
 use axum::{Extension, Json, extract::Query};
+#[cfg(test)]
+use gateway_provider::ProviderListResponse;
+#[cfg(test)]
+use std::collections::HashMap;
 #[cfg(test)]
 async fn provider_list(
     tenant: Extension<TenantScope>,
     query: Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<ProviderListResponse>, ApiError> {
-    gateway_provider::provider_list::<Host>(tenant, query, headers).await
+    gateway_provider::provider_list::<Host>(tenant, query, headers, None).await
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 use super::*;
 use axum::body::{Body, to_bytes};
-use axum::extract::{Path, Query};
+use axum::extract::Query;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use tower::ServiceExt;
 
@@ -43,13 +43,8 @@ async fn provider_list_returns_defaults_and_sorted_connections() {
     .await
     .expect("providers should list");
 
-    let mut expected_connected = response
-        .all
-        .iter()
-        .filter(|provider| provider.key.as_deref().is_some_and(|key| !key.trim().is_empty()))
-        .map(|provider| provider.id.clone())
-        .collect::<Vec<_>>();
-    expected_connected.sort();
+    assert!(response.all.iter().all(|provider| provider.key.is_none()));
+    assert!(response.connected.is_sorted());
 
     let expected_defaults = response
         .all
@@ -62,29 +57,13 @@ async fn provider_list_returns_defaults_and_sorted_connections() {
         })
         .collect::<HashMap<_, _>>();
 
-    assert_eq!(response.connected, expected_connected);
     assert_eq!(response.default, expected_defaults);
 }
 
 #[tokio::test]
-async fn router_auth_methods_returns_empty_json_object() {
+async fn router_oauth_authorize_reports_unsupported() {
     let response = router::<()>()
-        .oneshot(
-            Request::builder()
-                .uri("/provider/auth")
-                .body(Body::empty())
-                .expect("request should build"),
-        )
-        .await
-        .expect("route should respond");
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response_json(response).await, serde_json::json!({}));
-}
-
-#[tokio::test]
-async fn router_oauth_authorize_returns_null_authorization() {
-    let response = router::<()>()
+        .layer(Extension(TenantScope::default()))
         .oneshot(json_request(
             Method::POST,
             "/provider/custom/oauth/authorize",
@@ -93,13 +72,14 @@ async fn router_oauth_authorize_returns_null_authorization() {
         .await
         .expect("route should respond");
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response_json(response).await, serde_json::Value::Null);
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+    assert!(response_json(response).await["error"].as_str().unwrap().contains("unsupported"));
 }
 
 #[tokio::test]
-async fn router_oauth_callback_accepts_absent_code_and_maps_provider_error() {
+async fn router_oauth_callback_accepts_absent_code_and_reports_unsupported() {
     let response = router::<()>()
+        .layer(Extension(TenantScope::default()))
         .oneshot(json_request(
             Method::POST,
             "/provider/custom/oauth/callback",
@@ -108,12 +88,12 @@ async fn router_oauth_callback_accepts_absent_code_and_maps_provider_error() {
         .await
         .expect("route should respond");
 
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
 }
 
 #[tokio::test]
 async fn router_oauth_routes_reject_invalid_json_shapes() {
-    let app = router::<()>();
+    let app = router::<()>().layer(Extension(TenantScope::default()));
     let missing_method = app
         .clone()
         .oneshot(json_request(
@@ -138,7 +118,7 @@ async fn router_oauth_routes_reject_invalid_json_shapes() {
 
 #[tokio::test]
 async fn router_rejects_wrong_method_and_unknown_oauth_action() {
-    let app = router::<()>();
+    let app = router::<()>().layer(Extension(TenantScope::default()));
     let wrong_method = app
         .clone()
         .oneshot(

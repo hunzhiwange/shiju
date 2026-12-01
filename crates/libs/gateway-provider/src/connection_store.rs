@@ -1,0 +1,367 @@
+//! A scoped store for connection references and project selections.
+
+use std::{collections::BTreeMap, path::Path};
+
+use agent_database::GlobalDatabase;
+use app_settings_store::settings_store::GatewaySettingsStore;
+use gateway_types::ApiError;
+use model_types::ProviderConnectionSummary;
+use secret_store::secrets::SecretStore;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use vw_api_transport::id::TenantScope;
+
+const NAMESPACE: &str = "model_provider.connections";
+
+pub struct ConnectionStore {
+    settings: GatewaySettingsStore,
+    secrets: SecretStore,
+}
+
+/// The gateway resolves every member before opening the store.
+pub struct ConnectionOwner<'a> {
+    pub tenant: &'a TenantScope,
+    pub host: &'a str,
+    pub directory: &'a str,
+}
+
+/// Internal reference held by the gateway. Managed credentials remain with their
+/// existing account service. The API key is encrypted before entering the database.
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConnectionCredential {
+    ApiKey { encrypted: String },
+    Managed { principal: String, account_id: String },
+}
+
+/// Internal selection read atomically with its credential and revision.
+#[derive(PartialEq, Eq)]
+pub struct SelectedConnection {
+    pub summary: ProviderConnectionSummary,
+    pub revision: String,
+    pub credential: ConnectionCredential,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    id: String,
+    provider_id: String,
+    method_id: String,
+    credential: ConnectionCredential,
+    #[serde(default)]
+    revision: String,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Records {
+    connections: Vec<Record>,
+    selections: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    selection_revisions: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl Records {
+    fn summary(&self, record: &Record, directory: &str) -> ProviderConnectionSummary {
+        ProviderConnectionSummary {
+            connection_id: record.id.clone(),
+            provider_id: record.provider_id.clone(),
+            method_id: record.method_id.clone(),
+            selected: self
+                .selections
+                .get(directory)
+                .and_then(|providers| providers.get(&record.provider_id))
+                == Some(&record.id),
+        }
+    }
+
+    fn remove(&mut self, position: usize) {
+        let record = self.connections.remove(position);
+        for providers in self.selections.values_mut() {
+            if let Some(id) = providers.get_mut(&record.provider_id)
+                && *id == record.id
+            {
+                // Keep an explicit revoked selection so a legacy credential cannot take over.
+                id.clear();
+            }
+        }
+    }
+
+    fn select(&mut self, directory: &str, provider_id: &str, id: &str) {
+        self.selections
+            .entry(directory.to_owned())
+            .or_default()
+            .insert(provider_id.to_owned(), id.to_owned());
+        self.selection_revisions
+            .entry(directory.to_owned())
+            .or_default()
+            .insert(provider_id.to_owned(), Uuid::new_v4().to_string());
+    }
+}
+
+impl ConnectionStore {
+    pub fn new(database: GlobalDatabase, private_root: &Path) -> Result<Self, ApiError> {
+        Ok(Self {
+            settings: GatewaySettingsStore::new(database).map_err(|_| unavailable())?,
+            secrets: SecretStore::new(private_root, true),
+        })
+    }
+
+    pub fn list(
+        &self,
+        owner: &ConnectionOwner<'_>,
+    ) -> Result<Vec<ProviderConnectionSummary>, ApiError> {
+        let records = self.read(owner)?;
+        Ok(records
+            .connections
+            .iter()
+            .map(|record| records.summary(record, owner.directory))
+            .collect())
+    }
+
+    pub fn catalog_connections(
+        &self,
+        owner: &ConnectionOwner<'_>,
+    ) -> Result<BTreeMap<String, Option<SelectedConnection>>, ApiError> {
+        let records = self.read(owner)?;
+        let Some(selections) = records.selections.get(owner.directory) else {
+            return Ok(BTreeMap::new());
+        };
+        let revisions = records.selection_revisions.get(owner.directory);
+        let mut selected =
+            selections.keys().map(|id| (id.clone(), None)).collect::<BTreeMap<_, _>>();
+        for record in records.connections {
+            if selections.get(&record.provider_id) == Some(&record.id) {
+                let selection_revision = revisions
+                    .and_then(|revisions| revisions.get(&record.provider_id))
+                    .map(String::as_str)
+                    .unwrap_or_default();
+                selected.insert(
+                    record.provider_id.clone(),
+                    Some(SelectedConnection {
+                        revision: format!("{selection_revision}:{}", record.revision),
+                        summary: ProviderConnectionSummary {
+                            connection_id: record.id,
+                            provider_id: record.provider_id,
+                            method_id: record.method_id,
+                            selected: true,
+                        },
+                        credential: record.credential,
+                    }),
+                );
+            }
+        }
+        Ok(selected)
+    }
+
+    pub fn list_with_credentials(
+        &self,
+        owner: &ConnectionOwner<'_>,
+    ) -> Result<Vec<(ProviderConnectionSummary, ConnectionCredential)>, ApiError> {
+        let mut records = self.read(owner)?;
+        let connections = std::mem::take(&mut records.connections);
+        Ok(connections
+            .into_iter()
+            .map(|record| {
+                let summary = records.summary(&record, owner.directory);
+                (summary, record.credential)
+            })
+            .collect())
+    }
+
+    pub fn save_api_key(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        key: &str,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        let key = key.trim();
+        if key.is_empty() || key.len() > 8192 || key.chars().any(char::is_control) {
+            return Err(ApiError::bad_request("invalid API key"));
+        }
+        let encrypted = self.secrets.encrypt(key).map_err(|_| unavailable())?;
+        self.save(owner, provider_id, method_id, ConnectionCredential::ApiKey { encrypted }, select)
+    }
+
+    /// The adapter must verify the reference in the existing credential owner's
+    /// account store before calling this method.
+    pub fn save_managed(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        principal: String,
+        account_id: String,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.save(
+            owner,
+            provider_id,
+            method_id,
+            ConnectionCredential::Managed { principal, account_id },
+            false,
+        )
+    }
+
+    fn save(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        credential: ConnectionCredential,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.update(owner, |records| {
+            let found = records.connections.iter().position(|record| {
+                record.provider_id == provider_id
+                    && record.method_id == method_id
+                    && match (&record.credential, &credential) {
+                        (
+                            ConnectionCredential::ApiKey { .. },
+                            ConnectionCredential::ApiKey { .. },
+                        ) => true,
+                        (current, incoming) => current == incoming,
+                    }
+            });
+            let position = if let Some(position) = found {
+                let record = &mut records.connections[position];
+                record.credential = credential;
+                record.revision = Uuid::new_v4().to_string();
+                position
+            } else {
+                records.connections.push(Record {
+                    id: Uuid::new_v4().to_string(),
+                    provider_id: provider_id.to_owned(),
+                    method_id: method_id.to_owned(),
+                    credential,
+                    revision: Uuid::new_v4().to_string(),
+                });
+                records.connections.len() - 1
+            };
+            if select {
+                let id = records.connections[position].id.clone();
+                records.select(owner.directory, provider_id, &id);
+            }
+            Ok(records.summary(&records.connections[position], owner.directory))
+        })
+    }
+
+    pub fn select(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        id: &str,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.update(owner, |records| {
+            let position = records
+                .connections
+                .iter()
+                .position(|record| record.id == id)
+                .ok_or_else(missing)?;
+            let provider_id = records.connections[position].provider_id.clone();
+            records.select(owner.directory, &provider_id, id);
+            Ok(records.summary(&records.connections[position], owner.directory))
+        })
+    }
+
+    pub fn disconnect(&self, owner: &ConnectionOwner<'_>, id: &str) -> Result<bool, ApiError> {
+        self.update(owner, |records| {
+            let position = records
+                .connections
+                .iter()
+                .position(|record| record.id == id)
+                .ok_or_else(missing)?;
+            records.remove(position);
+            Ok(true)
+        })
+    }
+
+    /// The legacy deletion route addresses the API-key slot by provider.
+    pub fn remove_api_key(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+    ) -> Result<bool, ApiError> {
+        self.update(owner, |records| {
+            if let Some(position) = records.connections.iter().position(|record| {
+                record.provider_id == provider_id
+                    && record.method_id == method_id
+                    && matches!(record.credential, ConnectionCredential::ApiKey { .. })
+            }) {
+                records.remove(position);
+            }
+            Ok(true)
+        })
+    }
+
+    /// Resolve a connection only through its exact gateway owner and provider.
+    pub fn credential(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        id: &str,
+    ) -> Result<ConnectionCredential, ApiError> {
+        let (summary, credential) = self.connection(owner, id)?;
+        if summary.provider_id != provider_id {
+            return Err(missing());
+        }
+        Ok(credential)
+    }
+
+    pub fn connection(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        id: &str,
+    ) -> Result<(ProviderConnectionSummary, ConnectionCredential), ApiError> {
+        let mut records = self.read(owner)?;
+        let position =
+            records.connections.iter().position(|record| record.id == id).ok_or_else(missing)?;
+        let summary = records.summary(&records.connections[position], owner.directory);
+        Ok((summary, records.connections.swap_remove(position).credential))
+    }
+
+    pub fn open_api_key(&self, encrypted: &str) -> Result<String, ApiError> {
+        if !encrypted.starts_with("enc2:") {
+            return Err(unavailable());
+        }
+        self.secrets.decrypt(encrypted).map_err(|_| unavailable())
+    }
+
+    fn read(&self, owner: &ConnectionOwner<'_>) -> Result<Records, ApiError> {
+        let key = owner_key(owner)?;
+        match self.settings.get(owner.tenant, NAMESPACE, &key).map_err(|_| unavailable())? {
+            Some(value) => serde_json::from_str(&value).map_err(|_| unavailable()),
+            None => Ok(Records::default()),
+        }
+    }
+
+    fn update<T>(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        update: impl FnOnce(&mut Records) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let key = owner_key(owner)?;
+        self.settings
+            .update_with_preimages(owner.tenant, NAMESPACE, &key, &[], |current| {
+                let mut records: Records =
+                    current.map(serde_json::from_str).transpose()?.unwrap_or_default();
+                match update(&mut records) {
+                    Ok(result) => Ok((Ok(result), Some(serde_json::to_string(&records)?))),
+                    Err(error) => Ok((Err(error), None)),
+                }
+            })
+            .map_err(|_| unavailable())?
+    }
+}
+
+fn owner_key(owner: &ConnectionOwner<'_>) -> Result<String, ApiError> {
+    serde_json::to_string(&(owner.tenant.user_id().as_ref(), owner.host)).map_err(|_| unavailable())
+}
+
+fn unavailable() -> ApiError {
+    ApiError::internal("model connection storage unavailable")
+}
+
+fn missing() -> ApiError {
+    ApiError::not_found("model connection not found")
+}

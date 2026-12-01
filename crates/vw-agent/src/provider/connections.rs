@@ -1,0 +1,468 @@
+//! Gateway model connection registry. Provider adapters enter through this dispatcher.
+
+use axum::http::StatusCode;
+use gateway_agent_apps::access::{self, Authorization};
+use gateway_provider::{
+    API_KEY_METHOD_ID, ConnectionAction, ConnectionContext, ConnectionCredential, ConnectionOwner,
+    ConnectionReply, ConnectionStore, HostFuture,
+};
+use gateway_types::ApiError;
+use model_types::{
+    ProviderConnectRequest, ProviderConnectResult, ProviderConnectionFlow, ProviderConnectionKind,
+    ProviderConnectionMethod, ProviderConnectionSummary,
+};
+use serde::Deserialize;
+use vw_api_app_auth::{AuthCredentialState, AuthErrorCode, AuthService};
+use vw_api_transport::{DEFAULT_USER_ID, LOCAL_HOST_ID};
+
+use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
+use agent_database::GlobalDatabase;
+
+pub(super) const MANAGED_ACCOUNT_METHOD_ID: &str = "managed-account";
+
+const MANAGED_SERVICES: &[(&str, AuthService)] = &[
+    #[cfg(target_os = "macos")]
+    ("anthropic", AuthService::ClaudeOfficial),
+    ("github-copilot", AuthService::GithubCopilot),
+    ("kimi-for-coding", AuthService::KimiOauth),
+    ("openai", AuthService::CodexOauth),
+    ("xai", AuthService::XaiOauth),
+];
+
+type Connect = fn(
+    Registry,
+    ProviderConnectRequest,
+    bool,
+) -> HostFuture<Result<ProviderConnectResult, ApiError>>;
+type Flow =
+    fn(Registry, String, FlowOperation) -> HostFuture<Result<ProviderConnectionFlow, ApiError>>;
+
+enum FlowOperation {
+    Status,
+    Cancel,
+}
+
+struct Method {
+    id: &'static str,
+    label: &'static str,
+    kind: ProviderConnectionKind,
+    available: fn(&Registry) -> Vec<String>,
+    connect: Connect,
+    flow: Option<Flow>,
+}
+
+const METHODS: &[Method] = &[
+    Method {
+        id: API_KEY_METHOD_ID,
+        label: "API key",
+        kind: ProviderConnectionKind::ApiKey,
+        available: |registry| registry.providers.clone(),
+        connect: connect_api_key,
+        flow: None,
+    },
+    Method {
+        id: MANAGED_ACCOUNT_METHOD_ID,
+        label: "Existing managed account",
+        kind: ProviderConnectionKind::Account,
+        available: |registry| {
+            MANAGED_SERVICES
+                .iter()
+                .filter_map(|(provider, service)| {
+                    registry.authorize_managed(*service).ok().map(|_| (*provider).to_owned())
+                })
+                .collect()
+        },
+        connect: connect_managed_account,
+        flow: None,
+    },
+];
+
+impl Method {
+    fn resolve(id: &str) -> Result<&'static Self, ApiError> {
+        if !valid_id(id) {
+            return Err(ApiError::bad_request("invalid model connection method ID"));
+        }
+        let mut matches = METHODS.iter().filter(|method| method.id == id);
+        let method = matches.next().ok_or_else(unsupported)?;
+        if matches.next().is_some() {
+            return Err(ApiError::internal("duplicate model connection method registration"));
+        }
+        Ok(method)
+    }
+
+    fn describe(&self, provider_id: String) -> ProviderConnectionMethod {
+        ProviderConnectionMethod {
+            provider_id,
+            method_id: self.id.to_owned(),
+            label: self.label.into(),
+            kind: self.kind,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyInput {
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccountInput {
+    account_id: String,
+}
+
+struct Registry {
+    context: ConnectionContext,
+    database: GlobalDatabase,
+    store: ConnectionStore,
+    providers: Vec<String>,
+}
+
+/// Revalidate an already selected account in the same registry used to select it.
+pub(super) fn authorize_catalog_account(
+    tenant: vw_api_transport::TenantScope,
+    directory: String,
+    connection_id: &str,
+) -> Result<(), ApiError> {
+    let paths = agent_paths::paths();
+    let database = GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?;
+    let store = ConnectionStore::new(
+        database.clone(),
+        &config_runtime_paths::home_config_dir(&paths.home),
+    )?;
+    let context =
+        ConnectionContext { tenant, directory, headers: Default::default(), database: None };
+    let registry = Registry { context, database, store, providers: Vec::new() };
+    let (summary, credential) = registry.resolve_connection(&registry.owner(), connection_id)?;
+    if !summary.selected {
+        return Err(ApiError::not_found("selected model connection not found"));
+    }
+    registry.authorize_connection(&summary, &credential, true)
+}
+
+pub(crate) async fn dispatch(
+    mut context: ConnectionContext,
+    action: ConnectionAction,
+) -> Result<ConnectionReply, ApiError> {
+    // The project service supplies the effective directory after instance resolution.
+    let directory = agent_project::instance::directory();
+    if !directory.is_empty() {
+        context.directory = directory;
+    }
+
+    let needs_catalog = matches!(&action, ConnectionAction::Methods)
+        || matches!(&action, ConnectionAction::Connect { request, select: false } if request.method_id == API_KEY_METHOD_ID);
+    let mut providers = if needs_catalog {
+        super::provider::settings_provider_list(false)
+            .await
+            .map_err(|_| ApiError::internal("model provider catalog unavailable"))?
+            .0
+            .into_keys()
+            .filter(|provider_id| valid_id(provider_id))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+
+    providers.sort_unstable();
+
+    let registry = on_storage_thread(move || {
+        let paths = agent_paths::paths();
+        let database = match &context.database {
+            Some(database) => database.clone(),
+            None => GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?,
+        };
+        let store = ConnectionStore::new(
+            database.clone(),
+            &config_runtime_paths::home_config_dir(&paths.home),
+        )?;
+        Ok(Registry { context, database, store, providers })
+    })
+    .await?;
+
+    match action {
+        ConnectionAction::Connect { request, select } => {
+            validate_provider(&request.provider_id)?;
+            let method = Method::resolve(&request.method_id)?;
+            (method.connect)(registry, request, select).await.map(ConnectionReply::Connect)
+        }
+        ConnectionAction::FlowStatus { method_id, flow_id } => {
+            flow(registry, &method_id, flow_id, FlowOperation::Status).await
+        }
+        ConnectionAction::CancelFlow { method_id, flow_id } => {
+            flow(registry, &method_id, flow_id, FlowOperation::Cancel).await
+        }
+        action => on_storage_thread(move || registry.apply(action)).await,
+    }
+}
+
+async fn on_storage_thread<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(action).await.map_err(|_| unavailable())?
+}
+
+async fn flow(
+    registry: Registry,
+    method_id: &str,
+    flow_id: String,
+    operation: FlowOperation,
+) -> Result<ConnectionReply, ApiError> {
+    let method = Method::resolve(method_id)?;
+    validate_reference(&flow_id)?;
+    let handler = method.flow.ok_or_else(unsupported)?;
+    handler(registry, flow_id, operation).await.map(ConnectionReply::Flow)
+}
+
+fn connect_api_key(
+    registry: Registry,
+    request: ProviderConnectRequest,
+    select: bool,
+) -> HostFuture<Result<ProviderConnectResult, ApiError>> {
+    Box::pin(on_storage_thread(move || {
+        if !select && !registry.providers.contains(&request.provider_id) {
+            return Err(ApiError::not_found("model provider not found"));
+        }
+        let input: KeyInput = serde_json::from_value(request.input).map_err(|_| invalid_input())?;
+        let connection = registry.store.save_api_key(
+            &registry.owner(),
+            &request.provider_id,
+            &request.method_id,
+            &input.key,
+            select,
+        )?;
+        Ok(ProviderConnectResult::Connected { connection })
+    }))
+}
+
+fn connect_managed_account(
+    registry: Registry,
+    request: ProviderConnectRequest,
+    _select: bool,
+) -> HostFuture<Result<ProviderConnectResult, ApiError>> {
+    Box::pin(on_storage_thread(move || {
+        let input: AccountInput =
+            serde_json::from_value(request.input).map_err(|_| invalid_input())?;
+        let service = managed_service(&request.provider_id)?;
+        let authorization = registry.authorize_managed(service)?;
+        registry.check_managed_account(&authorization, service, &input.account_id)?;
+        let connection = registry.store.save_managed(
+            &registry.owner(),
+            &request.provider_id,
+            &request.method_id,
+            authorization.principal,
+            input.account_id,
+        )?;
+        Ok(ProviderConnectResult::Connected { connection })
+    }))
+}
+
+impl Registry {
+    fn owner(&self) -> ConnectionOwner<'_> {
+        ConnectionOwner {
+            tenant: &self.context.tenant,
+            host: LOCAL_HOST_ID,
+            directory: &self.context.directory,
+        }
+    }
+
+    fn apply(&self, action: ConnectionAction) -> Result<ConnectionReply, ApiError> {
+        let owner = self.owner();
+        match action {
+            ConnectionAction::Methods => Ok(ConnectionReply::Methods(self.methods())),
+            ConnectionAction::List => Ok(ConnectionReply::List(self.list(&owner)?)),
+            ConnectionAction::Select(id) => {
+                let (summary, credential) = self.resolve_connection(&owner, &id)?;
+                self.authorize_connection(&summary, &credential, true)?;
+                self.store.select(&owner, &id).map(ConnectionReply::Selected)
+            }
+            ConnectionAction::Disconnect(id) => {
+                let (summary, credential) = self.resolve_connection(&owner, &id)?;
+                self.authorize_connection(&summary, &credential, false)?;
+                self.store.disconnect(&owner, &id).map(ConnectionReply::Removed)
+            }
+            ConnectionAction::RemoveApiKey(provider_id) => {
+                validate_provider(&provider_id)?;
+                self.store
+                    .remove_api_key(&owner, &provider_id, API_KEY_METHOD_ID)
+                    .map(ConnectionReply::Removed)
+            }
+            _ => Err(ApiError::internal("invalid model connection storage operation")),
+        }
+    }
+
+    fn methods(&self) -> Vec<ProviderConnectionMethod> {
+        METHODS
+            .iter()
+            .flat_map(|method| {
+                (method.available)(self).into_iter().map(|provider| method.describe(provider))
+            })
+            .collect()
+    }
+
+    fn list(
+        &self,
+        owner: &ConnectionOwner<'_>,
+    ) -> Result<Vec<ProviderConnectionSummary>, ApiError> {
+        let mut visible = Vec::new();
+        for (connection, credential) in self.store.list_with_credentials(owner)? {
+            match self.authorize_connection(&connection, &credential, true) {
+                Ok(()) => visible.push(connection),
+                Err(error)
+                    if matches!(
+                        error.status,
+                        StatusCode::NOT_FOUND
+                            | StatusCode::FORBIDDEN
+                            | StatusCode::UNAUTHORIZED
+                            | StatusCode::CONFLICT
+                    ) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(visible)
+    }
+
+    fn resolve_connection(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        id: &str,
+    ) -> Result<(ProviderConnectionSummary, ConnectionCredential), ApiError> {
+        validate_reference(id)?;
+        self.store.connection(owner, id)
+    }
+
+    fn authorize_connection(
+        &self,
+        summary: &ProviderConnectionSummary,
+        credential: &ConnectionCredential,
+        require_ready: bool,
+    ) -> Result<(), ApiError> {
+        if let ConnectionCredential::Managed { principal, account_id } = credential {
+            let service = managed_service(&summary.provider_id)?;
+            let authorization = self.authorize_managed(service)?;
+            if authorization.principal != *principal {
+                return Err(ApiError::not_found("model connection not found"));
+            }
+            if require_ready {
+                self.check_managed_account(&authorization, service, account_id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn authorize_managed(&self, service: AuthService) -> Result<Authorization, ApiError> {
+        let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(std::path::PathBuf::from);
+        let mut authorization = access::authorize_auth_account_read(
+            policy.as_deref(),
+            &self.context.headers,
+            &self.context.tenant,
+            LOCAL_HOST_ID,
+            service,
+            false,
+        )
+        .map_err(managed_access_error)?;
+        let writer = access::authorize_auth_binding(
+            policy.as_deref(),
+            &self.context.headers,
+            &self.context.tenant,
+            LOCAL_HOST_ID,
+            service,
+        )
+        .map_err(managed_access_error)?;
+        if authorization.principal != writer.principal
+            || authorization.host.id != LOCAL_HOST_ID
+            || authorization.host.id != writer.host.id
+        {
+            return Err(managed_access_error(StatusCode::FORBIDDEN));
+        }
+        let user = self.context.tenant.user_id().as_ref();
+        // Agent Apps' original desktop credential owner had no scoped user ID.
+        // Only the default gateway user can adopt those existing records.
+        if user != DEFAULT_USER_ID {
+            authorization.principal = format!("gateway-user:{user}");
+        }
+        Ok(authorization)
+    }
+
+    fn check_managed_account(
+        &self,
+        authorization: &Authorization,
+        service: AuthService,
+        account_id: &str,
+    ) -> Result<(), ApiError> {
+        validate_reference(account_id)?;
+        let root = authorization.host.credential_root.as_deref().ok_or_else(unavailable)?;
+        let accounts =
+            AuthAccountStore::new(self.database.clone(), root).map_err(|_| unavailable())?;
+        let scope = AuthAccountScope {
+            tenant: &self.context.tenant,
+            host: &authorization.host.id,
+            principal: &authorization.principal,
+            service,
+        };
+        let account = accounts
+            .read_managed_accounts(scope, &authorization.host.home)
+            .map_err(managed_account_error)?
+            .into_iter()
+            .find(|account| account.account_id == account_id)
+            .ok_or_else(|| ApiError::not_found("managed account not found"))?;
+        if account.credential_state != AuthCredentialState::Ready {
+            return Err(ApiError::conflict("managed account requires authorization"));
+        }
+        Ok(())
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_' | b'.')
+        })
+}
+
+fn validate_provider(id: &str) -> Result<(), ApiError> {
+    if valid_id(id) { Ok(()) } else { Err(ApiError::bad_request("invalid model provider ID")) }
+}
+
+fn validate_reference(id: &str) -> Result<(), ApiError> {
+    if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
+        return Err(ApiError::bad_request("invalid model connection reference"));
+    }
+    Ok(())
+}
+
+fn managed_service(provider_id: &str) -> Result<AuthService, ApiError> {
+    MANAGED_SERVICES
+        .iter()
+        .find_map(|(id, service)| (*id == provider_id).then_some(*service))
+        .ok_or_else(unsupported)
+}
+
+fn managed_access_error(status: StatusCode) -> ApiError {
+    ApiError { status, message: "managed model account access denied".into() }
+}
+
+fn managed_account_error(error: AuthErrorCode) -> ApiError {
+    match error {
+        AuthErrorCode::NotFound => ApiError::not_found("managed account not found"),
+        AuthErrorCode::ReauthRequired => {
+            ApiError::conflict("managed account requires authorization")
+        }
+        AuthErrorCode::Unsupported => unsupported(),
+        _ => unavailable(),
+    }
+}
+
+fn invalid_input() -> ApiError {
+    ApiError::bad_request("invalid model connection input")
+}
+
+fn unsupported() -> ApiError {
+    ApiError::not_implemented("unsupported model connection method")
+}
+
+fn unavailable() -> ApiError {
+    ApiError::internal("model connection storage unavailable")
+}

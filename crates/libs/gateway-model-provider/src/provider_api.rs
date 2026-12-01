@@ -1,6 +1,9 @@
+use model_types::{
+    Info, ProviderConnectRequest, ProviderConnectResult, ProviderConnectionFlow,
+    ProviderConnectionMethod, ProviderConnectionSummary,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use model_types::Info;
 
 use super::GatewayModelProviderClient;
 use gateway_http::directory_query;
@@ -73,9 +76,113 @@ impl GatewayModelProviderClient {
         self.transport.get_json("/v1/provider", &[("refresh".into(), "true".into())]).await
     }
 
+    pub async fn provider_connection_methods(
+        &self,
+        directory: Option<&str>,
+    ) -> Result<Vec<ProviderConnectionMethod>, String> {
+        self.transport
+            .get_json("/v1/provider/connection-methods", &directory_query(directory))
+            .await
+    }
+
+    pub async fn provider_connections(
+        &self,
+        directory: Option<&str>,
+    ) -> Result<Vec<ProviderConnectionSummary>, String> {
+        self.transport.get_json("/v1/provider/connections", &directory_query(directory)).await
+    }
+
+    pub async fn connect_provider(
+        &self,
+        directory: Option<&str>,
+        request: &ProviderConnectRequest,
+    ) -> Result<ProviderConnectResult, String> {
+        self.transport
+            .post_json("/v1/provider/connections", &directory_query(directory), request)
+            .await
+    }
+
+    pub async fn select_provider_connection(
+        &self,
+        directory: Option<&str>,
+        connection_id: &str,
+    ) -> Result<ProviderConnectionSummary, String> {
+        let id = encode_path_segment(required_value("connection ID", connection_id)?);
+        self.transport
+            .post_json(
+                &format!("/v1/provider/connections/{id}/select"),
+                &directory_query(directory),
+                &(),
+            )
+            .await
+    }
+
+    pub async fn disconnect_provider(
+        &self,
+        directory: Option<&str>,
+        connection_id: &str,
+    ) -> Result<bool, String> {
+        let id = encode_path_segment(required_value("connection ID", connection_id)?);
+        self.transport
+            .delete_json(
+                &format!("/v1/provider/connections/{id}"),
+                &directory_query(directory),
+                &(),
+            )
+            .await
+    }
+
+    pub async fn provider_connection_flow(
+        &self,
+        directory: Option<&str>,
+        method_id: &str,
+        flow_id: &str,
+    ) -> Result<ProviderConnectionFlow, String> {
+        self.transport.get_json(&flow_path(method_id, flow_id)?, &directory_query(directory)).await
+    }
+
+    pub async fn cancel_provider_connection_flow(
+        &self,
+        directory: Option<&str>,
+        method_id: &str,
+        flow_id: &str,
+    ) -> Result<ProviderConnectionFlow, String> {
+        self.transport
+            .delete_json(&flow_path(method_id, flow_id)?, &directory_query(directory), &())
+            .await
+    }
+
+    pub async fn set_provider_auth<B: Serialize>(
+        &self,
+        directory: Option<&str>,
+        provider_id: &str,
+        info: &B,
+    ) -> Result<bool, String> {
+        let id = encode_path_segment(required_value("provider ID", provider_id)?);
+        self.transport.put_json(&format!("/v1/auth/{id}"), &directory_query(directory), info).await
+    }
+
+    pub async fn remove_provider_auth(
+        &self,
+        directory: Option<&str>,
+        provider_id: &str,
+    ) -> Result<bool, String> {
+        let id = encode_path_segment(required_value("provider ID", provider_id)?);
+        self.transport
+            .delete_json(&format!("/v1/auth/{id}"), &directory_query(directory), &())
+            .await
+    }
+
     /// 获取全部 provider 的可用认证方式。
     pub async fn provider_auth_methods(&self) -> Result<ProviderAuthMethodsResponse, String> {
-        self.transport.get_json("/v1/provider/auth", &[]).await
+        self.provider_auth_methods_for(None).await
+    }
+
+    pub async fn provider_auth_methods_for(
+        &self,
+        directory: Option<&str>,
+    ) -> Result<ProviderAuthMethodsResponse, String> {
+        self.transport.get_json("/v1/provider/auth", &directory_query(directory)).await
     }
 
     /// 启动指定 provider 的 OAuth 授权流程。
@@ -85,12 +192,13 @@ impl GatewayModelProviderClient {
         method: usize,
     ) -> Result<Option<ProviderOAuthAuthorizationDto>, String> {
         let provider_id = required_value("provider id", provider_id)?;
-        self.transport.post_json(
-            &format!("/v1/provider/{}/oauth/authorize", encode_path_segment(provider_id)),
-            &[],
-            &ProviderOAuthAuthorizeRequest { method },
-        )
-        .await
+        self.transport
+            .post_json(
+                &format!("/v1/provider/{}/oauth/authorize", encode_path_segment(provider_id)),
+                &[],
+                &ProviderOAuthAuthorizeRequest { method },
+            )
+            .await
     }
 
     /// 完成指定 provider 的 OAuth 回调。
@@ -102,13 +210,20 @@ impl GatewayModelProviderClient {
     ) -> Result<bool, String> {
         let provider_id = required_value("provider id", provider_id)?;
         let code = required_value("OAuth callback code", code)?;
-        self.transport.post_json(
-            &format!("/v1/provider/{}/oauth/callback", encode_path_segment(provider_id)),
-            &[],
-            &ProviderOAuthCallbackRequest { method, code },
-        )
-        .await
+        self.transport
+            .post_json(
+                &format!("/v1/provider/{}/oauth/callback", encode_path_segment(provider_id)),
+                &[],
+                &ProviderOAuthCallbackRequest { method, code },
+            )
+            .await
     }
+}
+
+fn flow_path(method_id: &str, flow_id: &str) -> Result<String, String> {
+    let method = encode_path_segment(required_value("method ID", method_id)?);
+    let flow = encode_path_segment(required_value("flow ID", flow_id)?);
+    Ok(format!("/v1/provider/connections/flows/{method}/{flow}"))
 }
 
 fn required_value<'a>(name: &str, value: &'a str) -> Result<&'a str, String> {

@@ -19,6 +19,9 @@
 
 pub mod auth;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod connections;
+
 pub mod error {
     pub use provider_errors::*;
 }

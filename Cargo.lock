@@ -8933,15 +8933,15 @@ dependencies = [
 name = "gateway-auth"
 version = "0.7.10"
 dependencies = [
- "agent-auth",
- "agent-paths",
- "auth-file-store",
  "axum",
- "config-runtime-paths",
+ "gateway-provider",
  "gateway-types",
+ "model-types",
+ "serde",
  "serde_json",
  "tokio",
  "tower",
+ "vw-api-transport",
 ]
 
 [[package]]
@@ -9715,13 +9715,22 @@ dependencies = [
 name = "gateway-provider"
 version = "0.7.10"
 dependencies = [
+ "agent-database",
  "agent-provider",
+ "app-auth-core",
+ "app-settings-store",
  "axum",
  "gateway-types",
+ "model-types",
+ "secret-store",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tower",
+ "url",
+ "uuid",
+ "vw-api-app-auth",
  "vw-api-transport",
 ]
 

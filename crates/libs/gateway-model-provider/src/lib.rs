@@ -1,6 +1,11 @@
 //! 模型提供商列表与 OAuth 认证访问。
 
 mod provider_api;
+pub use model_types::{
+    ProviderConnectRequest, ProviderConnectResult, ProviderConnectionChallenge,
+    ProviderConnectionFlow, ProviderConnectionKind, ProviderConnectionMethod,
+    ProviderConnectionSummary,
+};
 pub use provider_api::{
     ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
     ProviderOAuthAuthorizationDto,
@@ -20,3 +25,6 @@ impl GatewayModelProviderClient {
 
 #[cfg(test)]
 mod test_support;
+
+#[cfg(test)]
+mod model_connections_client_tests;

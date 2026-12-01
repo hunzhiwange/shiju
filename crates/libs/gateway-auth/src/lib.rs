@@ -1,43 +1,74 @@
-//! 认证凭据管理 API。
-//!
-//! 该模块提供 provider 级认证信息的写入和删除接口，网关层只负责路由、
-//! 反序列化和错误映射，实际凭据持久化由 `auth` 模块处理。
+//! Compatibility routes for existing gateway API-key clients.
 
 #![cfg(not(target_arch = "wasm32"))]
 
-use axum::Json;
-use axum::Router;
-use axum::extract::Path;
-use axum::routing::put;
-
-use agent_auth as auth;
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, rejection::JsonRejection},
+    routing::put,
+};
+use gateway_provider::{
+    API_KEY_METHOD_ID, ConnectionAction, ConnectionHost, ConnectionReply, ScopedConnectionRequest,
+};
 use gateway_types::ApiError;
+use model_types::{ProviderConnectRequest, ProviderConnectResult};
+use serde::Deserialize;
 
-/// 构建认证管理路由。
-///
-/// # 返回值
-///
-/// 返回包含 `PUT /auth/{provider_id}` 和 `DELETE /auth/{provider_id}` 的 Axum 路由。
-pub fn router<S>() -> Router<S>
+pub fn router<S, H>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
+    H: ConnectionHost,
 {
-    Router::new().route("/auth/{provider_id}", put(auth_set).delete(auth_remove))
+    Router::new()
+        .route("/auth/{provider_id}", put(auth_set::<H>).delete(auth_remove::<H>))
+        .layer(DefaultBodyLimit::max(16 * 1024))
 }
 
-async fn auth_set(
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+enum LegacyApiKey {
+    Api { key: String },
+}
+
+async fn auth_set<H: ConnectionHost>(
+    scope: ScopedConnectionRequest<H>,
     Path(provider_id): Path<String>,
-    Json(info): Json<auth::Info>,
+    body: Result<Json<serde_json::Value>, JsonRejection>,
 ) -> Result<Json<bool>, ApiError> {
-    auth::set(&provider_id, &info).map_err(|e| ApiError::bad_request(e.to_string()))?;
-    Ok(Json(true))
+    let Json(info) = body.map_err(|error| ApiError {
+        status: error.status(),
+        message: "invalid provider credentials".into(),
+    })?;
+    if matches!(info.get("type").and_then(serde_json::Value::as_str), Some("oauth" | "wellknown")) {
+        return Err(ApiError::not_implemented("unsupported legacy provider credential type"));
+    }
+    let LegacyApiKey::Api { key } = serde_json::from_value(info).map_err(|_| ApiError {
+        status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+        message: "invalid provider credentials".into(),
+    })?;
+    let action = ConnectionAction::Connect {
+        request: ProviderConnectRequest {
+            provider_id,
+            method_id: API_KEY_METHOD_ID.into(),
+            input: serde_json::json!({ "key": key }),
+        },
+        select: true,
+    };
+    match H::connection_request(scope.0, action).await? {
+        ConnectionReply::Connect(ProviderConnectResult::Connected { .. }) => Ok(Json(true)),
+        _ => Err(ApiError::internal("invalid connection response")),
+    }
 }
 
-async fn auth_remove(Path(provider_id): Path<String>) -> Result<Json<bool>, ApiError> {
-    auth::remove(&provider_id).map_err(|e| ApiError::bad_request(e.to_string()))?;
-    Ok(Json(true))
+async fn auth_remove<H: ConnectionHost>(
+    scope: ScopedConnectionRequest<H>,
+    Path(provider_id): Path<String>,
+) -> Result<Json<bool>, ApiError> {
+    match H::connection_request(scope.0, ConnectionAction::RemoveApiKey(provider_id)).await? {
+        ConnectionReply::Removed(removed) => Ok(Json(removed)),
+        _ => Err(ApiError::internal("invalid disconnect response")),
+    }
 }
 
 #[cfg(test)]
-#[path = "auth_tests.rs"]
 mod auth_tests;

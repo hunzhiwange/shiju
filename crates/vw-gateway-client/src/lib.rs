@@ -86,7 +86,9 @@ pub use client::{
 /// 包含全部 provider、默认路由与已连接 provider 三部分信息。
 pub use client::{
     ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
-    ProviderOAuthAuthorizationDto,
+    ProviderOAuthAuthorizationDto, ProviderConnectRequest, ProviderConnectResult,
+    ProviderConnectionChallenge, ProviderConnectionFlow, ProviderConnectionKind,
+    ProviderConnectionMethod, ProviderConnectionSummary,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::{PtyConnection, PtyWebSocketEvent};

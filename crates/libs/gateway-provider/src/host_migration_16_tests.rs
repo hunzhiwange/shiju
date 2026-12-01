@@ -1,6 +1,4 @@
 use super::*;
-use axum::Json;
-use axum::extract::Path;
 #[test]
 fn oauth_request_bodies_deserialize() {
     let authorize: OAuthAuthorizeRequest =
@@ -59,48 +57,4 @@ fn provider_list_response_serializes_public_contract() {
             "connected": ["openai"]
         })
     );
-}
-
-#[tokio::test]
-async fn provider_auth_methods_delegates_to_auth_module() {
-    let Json(methods) = provider_auth_methods().await;
-
-    assert!(methods.is_empty());
-}
-
-#[tokio::test]
-async fn oauth_authorize_maps_empty_authorization() {
-    let Json(result) = provider_oauth_authorize(
-        Path("openai".to_string()),
-        Json(OAuthAuthorizeRequest { method: 0 }),
-    )
-    .await
-    .expect("authorize should succeed");
-
-    assert!(result.is_none());
-}
-
-#[tokio::test]
-async fn oauth_authorize_accepts_maximum_method_index_as_empty_authorization() {
-    let Json(result) = provider_oauth_authorize(
-        Path("boundary-provider".to_string()),
-        Json(OAuthAuthorizeRequest { method: usize::MAX }),
-    )
-    .await
-    .expect("placeholder authorization should accept any method index");
-
-    assert!(result.is_none());
-}
-
-#[tokio::test]
-async fn oauth_callback_maps_unsupported_to_bad_request() {
-    let error = provider_oauth_callback(
-        Path("openai".to_string()),
-        Json(OAuthCallbackRequest { method: 0, code: Some("code".to_string()) }),
-    )
-    .await
-    .expect_err("unsupported callback should be rejected");
-
-    assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
-    assert_eq!(error.message, "unsupported auth method");
 }

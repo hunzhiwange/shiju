@@ -1,28 +1,122 @@
 use super::*;
-use axum::{body::{Body, to_bytes}, http::{Request, StatusCode}, response::Response};
+use agent_database::GlobalDatabase;
+use app_auth_core::flow::{AuthAccountScope, AuthFlowTiming, AuthFlows};
+use axum::{
+    body::{Body, to_bytes},
+    extract::Request,
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
+use model_types::{
+    ProviderConnectResult, ProviderConnectionFlow, ProviderConnectionKind, ProviderConnectionMethod,
+};
+use serde_json::{Value, json};
+use std::{
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 use tower::ServiceExt;
+use vw_api_app_auth::{
+    AuthAccount, AuthCredentialState, AuthErrorCode, AuthFlow, AuthFlowId, AuthLoginMethod,
+    AuthService, AuthStartRequest,
+};
+use vw_api_transport::{COMPANY_ID_HEADER, PLATFORM_ID_HEADER, TimestampMs, UserId};
 
-async fn send(app: &Router, method: &str, uri: &str, body: serde_json::Value) -> Response {
-    app.clone().oneshot(
-        Request::builder().method(method).uri(uri)
-            .header("content-type", "application/json")
-            .body(Body::from(body.to_string())).unwrap(),
-    ).await.unwrap()
+const SECRET: &str = "fixture-key-never-return";
+const ACCOUNT: &str = "fixture-account-private";
+const HOST: &str = "desktop-local";
+
+fn app() -> (Router, tempfile::TempDir) {
+    let root = tempfile::tempdir().unwrap();
+    let db = GlobalDatabase::new(root.path().join("settings.db")).unwrap();
+    let router = Router::new()
+        .nest("/v1", router::<(), TestHost>())
+        .layer(Extension(db))
+        .layer(middleware::from_fn(fixture_identity))
+        .layer(middleware::from_fn(gateway_types::tenant_scope::tenant_scope_middleware));
+    (router, root)
 }
 
-async fn json(response: Response) -> serde_json::Value {
-    serde_json::from_slice(&to_bytes(response.into_body(), 256 * 1024).await.unwrap()).unwrap()
+async fn fixture_identity(mut request: Request, next: Next) -> Response {
+    let mut tenant = request.extensions().get::<TenantScope>().unwrap().clone();
+    let user = match (
+        tenant.company_id().as_ref(),
+        request.headers().get("authorization").and_then(|value| value.to_str().ok()),
+    ) {
+        ("company-a", Some("Bearer a-alice")) | ("company-b", Some("Bearer b-alice")) => "alice",
+        ("company-a", Some("Bearer a-bob")) => "bob",
+        _ => return StatusCode::UNAUTHORIZED.into_response(),
+    };
+    tenant = tenant.with_user_id(UserId::new(user).unwrap());
+    request.extensions_mut().insert(tenant);
+    next.run(request).await
+}
+
+async fn send(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    company: &str,
+    token: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header(PLATFORM_ID_HEADER, "platform")
+                .header(COMPANY_ID_HEADER, company)
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let bytes = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(!text.contains(SECRET));
+    assert!(!text.contains(ACCOUNT));
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+async fn alice(app: &Router, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
+    send(app, method, uri, "company-a", "a-alice", body).await
 }
 
 struct TestHost;
 
 impl ProviderHost for TestHost {
-    fn settings_provider_list(_: bool) -> HostFuture<Result<SettingsProviderList, provider::provider::CatalogError>> {
-        Box::pin(async { Ok(Default::default()) })
+    fn settings_provider_list(
+        _: bool,
+    ) -> HostFuture<Result<SettingsProviderList, SettingsProviderError>> {
+        Box::pin(async {
+            let io = json!({"text":true,"audio":false,"image":false,"video":false,"pdf":false});
+            let info = serde_json::from_value(json!({
+                "id":"openai", "name":"OpenAI", "source":"api", "env":[],
+                "key":SECRET, "options":{"arbitrary":{"credential":SECRET}},
+                "models":{"fixture": {
+                    "id":"fixture", "providerID":"openai", "name":"Fixture",
+                    "api":{"id":"fixture","url":format!("https://fixture:{SECRET}@example.invalid/v1?key={SECRET}")},
+                    "capabilities":{"temperature":true,"reasoning":false,"attachment":false,"toolcall":false,
+                        "input":io,"output":io,"interleaved":false},
+                    "cost":{"input":0,"output":0,"cache":{"read":0,"write":0}},
+                    "limit":{"context":1000,"output":1000},"status":"active","release_date":"",
+                    "options":{"config":SECRET},"headers":{"x-credential":SECRET},
+                    "variants":{"fast":{"credential":SECRET}}
+                }}
+            }))
+            .unwrap();
+            Ok((HashMap::from([("openai".to_owned(), info)]), HashMap::new()))
+        })
     }
 
-    fn resolve_directory(_: &InstanceQuery, _: &HeaderMap) -> String {
-        "/test".into()
+    fn resolve_directory(query: &InstanceQuery, _: &HeaderMap) -> String {
+        query.directory.clone().unwrap_or_else(|| "/test".into())
     }
 
     fn with_context<T: Send + 'static>(
@@ -34,14 +128,309 @@ impl ProviderHost for TestHost {
     }
 }
 
+fn lifecycle() -> &'static AuthFlows {
+    static FLOWS: OnceLock<AuthFlows> = OnceLock::new();
+    FLOWS.get_or_init(AuthFlows::default)
+}
+
+fn flow_view(flow: AuthFlow) -> ProviderConnectionFlow {
+    match flow {
+        AuthFlow::Pending { flow_id, expires_at, retry_after_seconds } => {
+            ProviderConnectionFlow::Pending {
+                flow_id: flow_id.0,
+                expires_at_ms: expires_at.0.try_into().unwrap(),
+                retry_after_seconds,
+            }
+        }
+        AuthFlow::Cancelled { .. } => ProviderConnectionFlow::Cancelled,
+        other => panic!("unexpected fixture flow: {other:?}"),
+    }
+}
+
+fn flow_error(error: AuthErrorCode) -> ApiError {
+    match error {
+        AuthErrorCode::Conflict => ApiError::conflict("authorization is no longer pending"),
+        _ => ApiError::not_found("authorization not found"),
+    }
+}
+
+impl ConnectionHost for TestHost {
+    fn connection_request(
+        context: ConnectionContext,
+        action: ConnectionAction,
+    ) -> HostFuture<Result<ConnectionReply, ApiError>> {
+        Box::pin(async move {
+            let database = context.database.unwrap();
+            let root = database.sqlite_path().unwrap().parent().unwrap().to_owned();
+            let store = ConnectionStore::new(database, &root)?;
+            let owner = ConnectionOwner {
+                tenant: &context.tenant,
+                host: HOST,
+                directory: &context.directory,
+            };
+            let principal = context.tenant.user_id().as_ref();
+            let scope = AuthAccountScope {
+                tenant: &context.tenant,
+                host: HOST,
+                principal,
+                service: AuthService::CodexOauth,
+            };
+            match action {
+                ConnectionAction::Methods => Ok(ConnectionReply::Methods(vec![
+                    ProviderConnectionMethod {
+                        provider_id: "openai".into(),
+                        method_id: API_KEY_METHOD_ID.into(),
+                        label: "API key".into(),
+                        kind: ProviderConnectionKind::ApiKey,
+                    },
+                    ProviderConnectionMethod {
+                        provider_id: "openai".into(),
+                        method_id: "fixture-account".into(),
+                        label: "Fixture account".into(),
+                        kind: ProviderConnectionKind::Account,
+                    },
+                ])),
+                ConnectionAction::List => store.list(&owner).map(ConnectionReply::List),
+                ConnectionAction::Connect { request, select } => {
+                    let result = match request.method_id.as_str() {
+                        API_KEY_METHOD_ID => {
+                            let key = request.input["key"]
+                                .as_str()
+                                .ok_or_else(|| ApiError::bad_request("invalid API key"))?;
+                            let connection = store.save_api_key(
+                                &owner,
+                                &request.provider_id,
+                                API_KEY_METHOD_ID,
+                                key,
+                                select,
+                            )?;
+                            ProviderConnectResult::Connected { connection }
+                        }
+                        "fixture-account"
+                            if request.input["account_id"] == ACCOUNT && principal == "alice" =>
+                        {
+                            let connection = store.save_managed(
+                                &owner,
+                                &request.provider_id,
+                                "fixture-account",
+                                principal.into(),
+                                ACCOUNT.into(),
+                            )?;
+                            ProviderConnectResult::Connected { connection }
+                        }
+                        "fixture-browser" => {
+                            let flow = lifecycle()
+                                .start(
+                                    scope,
+                                    AuthStartRequest {
+                                        method: AuthLoginMethod::Browser,
+                                        github_domain: None,
+                                        region: None,
+                                        target_account_id: None,
+                                    },
+                                    AuthFlowTiming {
+                                        expires_at: TimestampMs(10_000),
+                                        deadline: Instant::now() + Duration::from_secs(60),
+                                        retry_after_seconds: 1,
+                                    },
+                                )
+                                .map_err(flow_error)?;
+                            ProviderConnectResult::Pending {
+                                flow: flow_view(flow),
+                                challenge: None,
+                            }
+                        }
+                        "fixture-completion" => {
+                            let id = AuthFlowId(request.input["flow_id"].as_str().unwrap().into());
+                            let account = AuthAccount {
+                                account_id: ACCOUNT.into(),
+                                service: scope.service,
+                                label: "Fixture".into(),
+                                credential_state: AuthCredentialState::Ready,
+                                is_default: false,
+                                authenticated_at: None,
+                                login_expires_at: None,
+                                github_domain: None,
+                                region: None,
+                            };
+                            lifecycle()
+                                .complete(scope, &id, Instant::now, Ok(account), |_, _, _| {
+                                    panic!("cancelled authorization attempted a credential commit")
+                                })
+                                .map_err(flow_error)?;
+                            unreachable!()
+                        }
+                        _ => {
+                            return Err(ApiError::not_found(
+                                "connection method or account unavailable",
+                            ));
+                        }
+                    };
+                    Ok(ConnectionReply::Connect(result))
+                }
+                ConnectionAction::Select(id) => {
+                    store.select(&owner, &id).map(ConnectionReply::Selected)
+                }
+                ConnectionAction::Disconnect(id) => {
+                    store.disconnect(&owner, &id).map(ConnectionReply::Removed)
+                }
+                ConnectionAction::FlowStatus { method_id, flow_id }
+                    if method_id == "fixture-browser" =>
+                {
+                    let flow = lifecycle()
+                        .snapshot(scope, &AuthFlowId(flow_id), Instant::now)
+                        .map_err(flow_error)?;
+                    Ok(ConnectionReply::Flow(flow_view(flow)))
+                }
+                ConnectionAction::CancelFlow { method_id, flow_id }
+                    if method_id == "fixture-browser" =>
+                {
+                    lifecycle()
+                        .cancel(scope, &AuthFlowId(flow_id), Instant::now)
+                        .map_err(flow_error)?;
+                    Ok(ConnectionReply::Flow(ProviderConnectionFlow::Cancelled))
+                }
+                _ => Err(ApiError::not_implemented("connection method unsupported")),
+            }
+        })
+    }
+}
+
 #[tokio::test]
 async fn model_connections_management_routes_and_legacy_unsupported() {
-    let app = Router::new().nest("/v1", router::<(), TestHost>())
-        .layer(Extension(TenantScope::default()));
-    let response = send(&app, "GET", "/v1/provider/connections", serde_json::Value::Null).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json(response).await, serde_json::json!([]));
+    let (app, _root) = app();
+    let (status, summaries) = alice(&app, "GET", "/v1/provider/connections", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summaries, json!([]));
 
-    let response = send(&app, "POST", "/v1/provider/openai/oauth/authorize", serde_json::json!({"method": 0})).await;
-    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+    let (status, methods) =
+        alice(&app, "GET", "/v1/provider/connection-methods", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(methods[0]["method_id"], API_KEY_METHOD_ID);
+    assert_eq!(methods[1]["method_id"], "fixture-account");
+    let (_, legacy) = alice(&app, "GET", "/v1/provider/auth", Value::Null).await;
+    assert_eq!(legacy["openai"][0]["id"], API_KEY_METHOD_ID);
+    let (status, _) =
+        alice(&app, "POST", "/v1/provider/openai/oauth/authorize", json!({"method":0})).await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+}
+
+#[tokio::test]
+async fn model_connections_management_selection_is_scoped_and_methods_coexist() {
+    let (app, root) = app();
+    let path = "/v1/provider/connections";
+    let (_, catalog) = alice(&app, "GET", "/v1/provider", Value::Null).await;
+    assert_eq!(catalog["connected"], json!([]));
+    assert_eq!(catalog["all"][0]["key"], Value::Null);
+    assert_eq!(catalog["all"][0]["models"]["fixture"]["api"]["url"], "https://example.invalid/v1");
+    let (status, _) = alice(&app, "POST", path, json!({
+        "provider_id":"openai", "method_id":API_KEY_METHOD_ID, "input":{"key":SECRET}, "principal":"bob"
+    })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, key) = alice(
+        &app,
+        "POST",
+        path,
+        json!({
+            "provider_id":"openai", "method_id":API_KEY_METHOD_ID, "input":{"key":SECRET}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let key_id = key["connection"]["connection_id"].as_str().unwrap();
+    let (status, account) = alice(
+        &app,
+        "POST",
+        path,
+        json!({
+            "provider_id":"openai", "method_id":"fixture-account", "input":{"account_id":ACCOUNT}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let db = GlobalDatabase::new(root.path().join("settings.db")).unwrap();
+    let store = ConnectionStore::new(db, root.path()).unwrap();
+    let tenant = TenantScope::new("platform", "company-a")
+        .unwrap()
+        .with_user_id(UserId::new("alice").unwrap());
+    let owner = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/test" };
+    let ConnectionCredential::ApiKey { encrypted } =
+        store.credential(&owner, "openai", key_id).unwrap()
+    else {
+        panic!("API key did not use encrypted storage");
+    };
+    assert!(encrypted.starts_with("enc2:"));
+    assert!(!encrypted.contains(SECRET));
+    assert_eq!(store.open_api_key(&encrypted).unwrap(), SECRET);
+    let other_host = ConnectionOwner { host: "other-host", ..owner };
+    assert_eq!(
+        store.credential(&other_host, "openai", key_id).err().unwrap().status,
+        StatusCode::NOT_FOUND
+    );
+    let account_id = account["connection"]["connection_id"].as_str().unwrap();
+    assert_ne!(key_id, account_id);
+
+    let select = format!("{path}/{account_id}/select");
+    assert_eq!(
+        send(&app, "POST", &select, "company-a", "a-bob", Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, "POST", &select, "company-b", "b-alice", Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, selected) = alice(&app, "POST", &select, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(selected["selected"], true);
+    let (_, elsewhere) =
+        alice(&app, "GET", &format!("{path}?directory=/elsewhere"), Value::Null).await;
+    assert!(elsewhere.as_array().unwrap().iter().all(|summary| summary["selected"] == false));
+    let (_, catalog) = alice(&app, "GET", "/v1/provider", Value::Null).await;
+    assert_eq!(catalog["connected"], json!(["openai"]));
+    let (_, separate) = send(&app, "GET", "/v1/provider", "company-a", "a-bob", Value::Null).await;
+    assert_eq!(separate["connected"], json!([]));
+
+    let (_, removed) = alice(&app, "DELETE", &format!("{path}/{account_id}"), Value::Null).await;
+    assert_eq!(removed, true);
+    let (_, remaining) = alice(&app, "GET", path, Value::Null).await;
+    assert_eq!(remaining.as_array().unwrap().len(), 1);
+    assert_eq!(remaining[0]["connection_id"], key_id);
+    let (_, removed) = alice(&app, "DELETE", &format!("{path}/{key_id}"), Value::Null).await;
+    assert_eq!(removed, true);
+    assert_eq!(alice(&app, "GET", path, Value::Null).await.1, json!([]));
+}
+
+#[tokio::test]
+async fn model_connections_management_cancelled_flow_cannot_publish() {
+    let (app, _root) = app();
+    let path = "/v1/provider/connections";
+    let (status, pending) = alice(
+        &app,
+        "POST",
+        path,
+        json!({
+            "provider_id":"openai", "method_id":"fixture-browser"
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let flow_id = pending["flow"]["flow_id"].as_str().unwrap();
+    let flow = format!("{path}/flows/fixture-browser/{flow_id}");
+    assert_eq!(
+        send(&app, "DELETE", &flow, "company-a", "a-bob", Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(alice(&app, "DELETE", &flow, Value::Null).await.1, json!({"state":"cancelled"}));
+    let (status, _) = alice(
+        &app,
+        "POST",
+        path,
+        json!({
+            "provider_id":"openai", "method_id":"fixture-completion", "input":{"flow_id":flow_id}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(alice(&app, "GET", &flow, Value::Null).await.1, json!({"state":"cancelled"}));
+    assert_eq!(alice(&app, "GET", path, Value::Null).await.1, json!([]));
 }

@@ -3,7 +3,7 @@ use super::list::cards;
 use super::styles;
 use super::ViewInput;
 use desktop_ui_controls::system_settings_common::*;
-use desktop_ui_controls::system_settings_common::help::settings_click_help;
+use desktop_ui_controls::system_settings_common::help::settings_click_help_label_with_icon_color;
 use desktop_i18n::I18n;
 use crate::message::connectors::ConnectorMessage;
 use desktop_skill_hub::skill_hub::{
@@ -18,7 +18,7 @@ fn help_label<'a, M: Clone + 'static>(render: HelpRenderer<M>, i18n: I18n, theme
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container, responsive, row, scrollable, text, tooltip};
-use iced::{Alignment, Background, Element, Length, Theme};
+use iced::{Alignment, Background, Color, Element, Length, Pixels, Theme};
 use gateway_shiju_connector::{
     ShijuConnector, ShijuConnectorCatalogEntry, ShijuConnectorCatalogScope,
     ShijuConnectorCatalogStatus,
@@ -28,6 +28,7 @@ const GRID_COLUMNS: usize = 3;
 const CARD_GAP: u32 = 16;
 const SCROLLBAR_WIDTH: f32 = 4.0;
 const SCROLLABLE_SIDE_PADDING: u16 = 8;
+const TAB_TEXT_SIZE: Pixels = Pixels(14.0);
 
 fn scrollbar() -> Direction {
     Direction::Vertical(Scrollbar::new().width(SCROLLBAR_WIDTH).scroller_width(SCROLLBAR_WIDTH))
@@ -66,25 +67,27 @@ pub fn view<'a, M: Clone + 'static>(app: &ViewInput<'a>, help: HelpRenderer<M>, 
     ] {
         let selected = state.tab == tab;
         let label = i18n.__(label);
-        let tab_button = button(text(label).size(14))
-            .padding([8, 12])
-            .style(move |theme, status| styles::selected_tab_style(theme, status, selected))
-            .on_press(message(ConnectorMessage::SelectTab(tab)));
-        tabs = if tab == ConnectorsTab::Accounts {
+        let title = text(label).size(TAB_TEXT_SIZE);
+        let content: Element<'_, M> = if selected && showing_accounts {
             let account_help = help(
                 label,
                 i18n.__("查看并授权你自己的连接器账号。").into(),
                 Some(app.app_theme.palette().text),
                 i18n,
             );
-            tabs.push(
-                row![tab_button, settings_click_help(account_help)]
-                    .spacing(4)
-                    .align_y(Alignment::Center),
-            )
+            let line_height = text::LineHeight::default().to_absolute(TAB_TEXT_SIZE);
+            container(settings_click_help_label_with_icon_color(title, account_help, Color::WHITE))
+                .max_height(line_height)
+                .into()
         } else {
-            tabs.push(tab_button)
+            title.into()
         };
+        tabs = tabs.push(
+            button(content)
+                .padding([8, 12])
+                .style(move |theme, status| styles::selected_tab_style(theme, status, selected))
+                .on_press(message(ConnectorMessage::SelectTab(tab))),
+        );
     }
     let body = if showing_accounts {
         list_body(&state.list, i18n, true, message, |items| {

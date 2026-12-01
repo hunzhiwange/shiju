@@ -91,7 +91,7 @@ pub(super) async fn put(
     {
         if matches!(
             service,
-            AuthService::GithubCopilot | AuthService::XaiOauth | AuthService::DshAccount
+            AuthService::GithubCopilot | AuthService::XaiOauth | AuthService::DshAccount | AuthService::ChatGpt
         ) {
             return Err(AuthErrorCode::Unsupported.into());
         }
@@ -208,7 +208,7 @@ fn update(
             }
             store.unbind_kimi_account(scope, &native)?;
         }
-        AuthService::GithubCopilot | AuthService::XaiOauth | AuthService::DshAccount => {
+        AuthService::GithubCopilot | AuthService::XaiOauth | AuthService::DshAccount | AuthService::ChatGpt => {
             return Err(AuthErrorCode::Unsupported);
         }
     }

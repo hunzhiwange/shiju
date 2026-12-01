@@ -57,6 +57,7 @@ pub(crate) async fn managed_codex_backend(
                 revision: connection.revision.clone(),
             },
             expected_api: model.api.clone(),
+            chatgpt_local: crate::provider::connections::chatgpt::local(),
         };
         backend.current_model().await?;
         return Ok(std::sync::Arc::new(backend));
@@ -103,6 +104,7 @@ pub(crate) async fn start_connection_relay(
             .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?,
         binding: connection,
         expected_api: model.api.clone(),
+        chatgpt_local: crate::provider::connections::chatgpt::local(),
     };
     let model = backend.current_model().await.map_err(error)?;
     let protocol = client_protocol(&model.api).map_err(error)?;
@@ -164,6 +166,7 @@ struct ConnectionBackend {
     transport: model_transport::provider_transport::ProviderTransport,
     binding: model_transport::ConnectionRelayIdentity,
     expected_api: model_types::ApiInfo,
+    chatgpt_local: crate::provider::connections::chatgpt::Local,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -211,16 +214,19 @@ impl RelayBackend for ConnectionBackend {
         if identity != &self.binding.relay {
             return Err(StatusCode::FORBIDDEN);
         }
-        let credential = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
-            credential = crate::provider::connections::relay::credential(
-                &self.binding, crate::project::instance::directory(),
-            ) => credential?,
-        };
-        let model = self.current_model().await?;
-        self.transport
-            .execute_bound(&self.binding, &model, &credential, request.path, &request.body, cancel)
-            .await
+        crate::provider::connections::chatgpt::with_local(self.chatgpt_local.clone(), async {
+            let credential = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
+                credential = crate::provider::connections::relay::credential(
+                    &self.binding, crate::project::instance::directory(),
+                ) => credential?,
+            };
+            let model = self.current_model().await?;
+            self.transport
+                .execute_bound(&self.binding, &model, &credential, request.path, &request.body, cancel)
+                .await
+        })
+        .await
     }
 }

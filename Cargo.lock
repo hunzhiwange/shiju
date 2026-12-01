@@ -20515,6 +20515,7 @@ dependencies = [
  "agent-util",
  "anyhow",
  "app-auth",
+ "app-auth-core",
  "app-models",
  "app-openclaw-config-rules",
  "app-provider-services",

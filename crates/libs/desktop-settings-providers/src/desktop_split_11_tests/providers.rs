@@ -30,6 +30,7 @@ fn fixture() -> App {
         connected: true,
     }];
     s.connections = vec![model_types::ProviderConnectionSummary {
+        inference_available: None,
         connection_id: "fixture-key".into(),
         provider_id: s.providers[0].id.clone(),
         method_id: "api-key".into(),

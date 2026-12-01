@@ -44,14 +44,13 @@ pub fn modal<'a>(
     for connection in
         state.connections.iter().filter(|connection| connection.provider_id == modal.provider_id)
     {
-        let name = modal
-            .methods
-            .iter()
-            .find(|method| method.method_id == connection.method_id)
-            .map_or(connection.method_id.as_str(), |method| method_label(locale, &method.label));
+        let method = modal.methods.iter().find(|method| method.method_id == connection.method_id);
+        let name = method.map_or(connection.method_id.as_str(), |method| method_label(locale, &method.label));
         let mut controls =
             row![text(name).size(SETTINGS_CONTROL_TEXT_SIZE)].spacing(8).align_y(Alignment::Center);
-        if connection.selected {
+        if connection.inference_available == Some(false) {
+            controls = controls.push(settings_value_badge(label("需要重新授权")));
+        } else if connection.selected {
             controls = controls.push(settings_value_badge(label("使用中")));
         } else {
             controls = controls.push(
@@ -60,6 +59,17 @@ pub fn modal<'a>(
                         can_change
                             .then(|| event(ConnectionEvent::Use(connection.connection_id.clone()))),
                     )
+                    .padding([8, 12])
+                    .style(rounded_action_btn_style),
+            );
+        }
+
+        if method.is_some_and(|method| method.capabilities.iter().any(|value| value == "reauthorize")) {
+            controls = controls.push(
+                button(text(label("重新授权")).size(SETTINGS_CONTROL_TEXT_SIZE))
+                    .on_press_maybe(can_change.then(|| {
+                        event(ConnectionEvent::Reauthorize(connection.connection_id.clone()))
+                    }))
                     .padding([8, 12])
                     .style(rounded_action_btn_style),
             );

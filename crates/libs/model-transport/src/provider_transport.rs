@@ -26,6 +26,24 @@ pub async fn with_loopback_codex<T>(
     CODEX_FIXTURE_ORIGIN.scope(origin, request).await
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static CHATGPT_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_chatgpt<T>(
+    address: std::net::SocketAddr,
+    request: impl std::future::Future<Output = Result<T, StatusCode>>,
+) -> Result<T, StatusCode> {
+    if !address.ip().is_loopback() || address.port() == 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let origin = reqwest::Url::parse(&format!("http://{address}"))
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    CHATGPT_FIXTURE_ORIGIN.scope(origin, request).await
+}
+
 pub struct ProviderTransport {
     client: reqwest::Client,
     references: std::sync::Arc<References>,
@@ -140,8 +158,15 @@ impl ProviderTransport {
         } else {
             P::Chat
         };
-        let input: serde_json::Value =
+        let mut input: serde_json::Value =
             serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let chatgpt_plan = credential.is_chatgpt_plan();
+        if chatgpt_plan {
+            if !responses_request || input["stream"] != true {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+            prepare_chatgpt_plan(&mut input)?;
+        }
         let streaming_requested =
             if gemini_request { gemini_streaming } else { input["stream"] == true };
         let required = crate::routing_selection::required(&input, streaming_requested);
@@ -224,6 +249,8 @@ impl ProviderTransport {
                 )?
             }
         } else if native_responses {
+            let normalized = chatgpt_plan.then(|| input.to_string());
+            let body = normalized.as_deref().map_or(body, str::as_bytes);
             model_protocol::responses::native(model, identity, body, &self.references)?
         } else if responses_request {
             let mut input =
@@ -337,6 +364,11 @@ impl ProviderTransport {
             origin.set_path(url.path());
             url = origin;
         }
+        #[cfg(feature = "test-support")]
+        if chatgpt_plan && let Ok(mut origin) = CHATGPT_FIXTURE_ORIGIN.try_with(Clone::clone) {
+            origin.set_path(url.path());
+            url = origin;
+        }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, codex_quota,
         ).await?;
@@ -400,6 +432,76 @@ impl ProviderTransport {
         }
         crate::execution::chat_response(response, streaming, cancel)
     }
+}
+fn prepare_chatgpt_plan(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+    use serde_json::{Value, json};
+    const NAMESPACE: &str = "shiju";
+    let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+    if ["conversation", "previous_response_id"]
+        .iter()
+        .any(|key| object.get(*key).is_some_and(|value| !value.is_null()))
+        || object.get("background").is_some_and(|value| value != false && !value.is_null())
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    for field in [
+        "background",
+        "conversation",
+        "max_output_tokens",
+        "max_tool_calls",
+        "metadata",
+        "moderation",
+        "multi_agent",
+        "previous_response_id",
+        "prompt",
+        "prompt_cache_retention",
+        "safety_identifier",
+        "temperature",
+        "top_logprobs",
+        "top_p",
+        "truncation",
+        "user",
+    ] {
+        object.remove(field);
+    }
+    object.insert("store".into(), false.into());
+    let items = object.get_mut("input").ok_or(StatusCode::BAD_REQUEST)?;
+    if let Some(text) = items.as_str() {
+        *items = json!([{"role":"user","content":text}]);
+    }
+    for item in items.as_array_mut().ok_or(StatusCode::BAD_REQUEST)? {
+        if item["type"] == "item_reference" {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        if item["role"] == "system" {
+            item["role"] = "developer".into();
+        }
+    }
+    if let Some(tools) = object.get_mut("tools") {
+        let tools = tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
+        let mut local = Vec::new();
+        let mut grouped = Vec::new();
+        for tool in std::mem::take(tools) {
+            match tool["type"].as_str() {
+                Some("function" | "custom") => local.push(tool),
+                Some("namespace" | "web_search" | "web_search_preview") => grouped.push(tool),
+                _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+            }
+        }
+        let choice_name = object.get("tool_choice").and_then(|choice| choice["name"].as_str());
+        let local_choice = choice_name
+            .is_some_and(|name| local.iter().any(|tool| tool["name"].as_str() == Some(name)));
+        if !local.is_empty() {
+            grouped.push(json!({"type":"namespace","name":NAMESPACE,
+                "description":"ShiJu tools","tools":local}));
+        }
+        object.insert("tools".into(), Value::Array(grouped));
+        if local_choice {
+            object.get_mut("tool_choice").expect("existing tool choice")["namespace"] =
+                NAMESPACE.into();
+        }
+    }
+    Ok(())
 }
 
 fn validate_path(path: &str) -> Result<(), StatusCode> {

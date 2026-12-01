@@ -50,6 +50,7 @@ impl ConnectionHost for Host {
                     assert_eq!(request.input, serde_json::json!({"key":"fixture-key"}));
                     Ok(ConnectionReply::Connect(ProviderConnectResult::Connected {
                         connection: ProviderConnectionSummary {
+                            inference_available: None,
                             connection_id: "connection".into(),
                             provider_id: request.provider_id,
                             method_id: request.method_id,

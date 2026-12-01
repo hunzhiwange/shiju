@@ -127,6 +127,22 @@ impl AuthAccountStore {
             credentials: CredentialFileStore::new(credential_root)?,
         })
     }
+    /// Open a host-private ChatGPT registration through the managed credential owner.
+    pub fn chatgpt_lease(
+        &self,
+        scope: AuthAccountScope<'_>,
+        id: &str,
+        create: bool,
+    ) -> Result<CredentialLease, AuthErrorCode> {
+        self.credentials.lease_chatgpt(scope, id, create).map_err(|error| {
+            if error == "official account is in use" {
+                AuthErrorCode::Conflict
+            } else {
+                AuthErrorCode::StorageUnavailable
+            }
+        })
+    }
+
     /// Publish metadata after the authorized login verifies the service identity.
     pub fn insert_metadata(
         &self,

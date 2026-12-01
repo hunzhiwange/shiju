@@ -271,6 +271,30 @@ impl CredentialFileStore {
         }
     }
 
+    /// Lease ChatGPT credentials in the authenticated execution-host scope.
+    pub fn lease_chatgpt(
+        &self,
+        scope: AuthAccountScope<'_>,
+        id: &str,
+        create: bool,
+    ) -> Result<CredentialLease, String> {
+        if scope.service != AuthService::ChatGpt {
+            return Err("official credential service mismatch".into());
+        }
+        validate_account_location(scope.host, id)?;
+        let owner = self.for_owner(scope.principal)?;
+        let path = owner.service_location(scope.tenant, scope.host, "openai_chatgpt", id)?;
+        #[cfg(unix)]
+        {
+            CredentialLease::new(owner.scoped_path(path), CredentialKind::ChatGpt, create)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (path, create);
+            Err(UNSUPPORTED.into())
+        }
+    }
+
     /// Allocate a new, owner-scoped Claude directory. Never adopts an arbitrary host path.
     pub fn register_claude_directory(
         &self,

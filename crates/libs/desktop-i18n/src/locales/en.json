@@ -640,6 +640,7 @@
   "查看当前可用的 provider，并管理密钥、编辑与断开连接。": "View available providers and manage credentials, edit or disconnect them.",
   "暂无已连接的提供商。": "No connected providers.",
   "确认断开": "Confirm disconnect",
+  "使用 ChatGPT 继续": "Continue with ChatGPT",
   "重新授权": "Authorize again",
   "修改密钥": "Change API key",
   "编辑": "Edit",

@@ -197,6 +197,7 @@ impl CredentialLease {
             CredentialKind::Copilot
                 | CredentialKind::Xai
                 | CredentialKind::Kimi
+                | CredentialKind::ChatGpt
                 | CredentialKind::App(AppId::Codex)
         ) {
             return Err("official credential service mismatch".into());

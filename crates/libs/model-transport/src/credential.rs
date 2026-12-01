@@ -9,6 +9,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    ChatGpt(HeaderMap),
     Copilot { base: reqwest::Url, headers: HeaderMap },
     Managed {
         url: reqwest::Url,
@@ -24,6 +25,18 @@ impl BoundCredential {
             return Err(StatusCode::UNAUTHORIZED);
         }
         Ok(Self(BoundAuth::ApiKey(key)))
+    }
+
+    pub fn chatgpt(token: &str) -> Result<Self, StatusCode> {
+        let mut value = header::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| StatusCode::UNAUTHORIZED)?;
+        if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        value.set_sensitive(true);
+        let mut headers = HeaderMap::new();
+        headers.insert(header::AUTHORIZATION, value);
+        Ok(Self(BoundAuth::ChatGpt(headers)))
     }
 
     pub fn codex(
@@ -73,6 +86,16 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::ChatGpt(headers) => {
+                if url.as_str() == "https://api.openai.com/v1/responses"
+                    && endpoint.protocol == ModelProtocol::Responses
+                    && matches!(endpoint.authentication, ProtocolAuthentication::Bearer {} | ProtocolAuthentication::OAuthBearer {})
+                {
+                    Ok(headers.clone())
+                } else {
+                    Err(StatusCode::FORBIDDEN)
+                }
+            }
             BoundAuth::Copilot { base, headers } => {
                 let path = match endpoint.protocol {
                     ModelProtocol::Chat => "/chat/completions",
@@ -112,7 +135,7 @@ impl BoundCredential {
     pub(super) fn codex_quota(&self) -> Option<&Account> {
         match &self.0 {
             BoundAuth::Managed { codex_quota, .. } => codex_quota.as_ref(),
-            BoundAuth::ApiKey(_) | BoundAuth::Copilot { .. } => None,
+            BoundAuth::ApiKey(_) | BoundAuth::ChatGpt(_) | BoundAuth::Copilot { .. } => None,
         }
     }
 
@@ -149,6 +172,10 @@ impl CredentialSource<'_> {
 
     pub fn is_copilot(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::Copilot { .. })))
+    }
+
+    pub fn is_chatgpt_plan(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::ChatGpt(_))))
     }
 
     pub fn codex_quota(&self) -> Option<&Account> {

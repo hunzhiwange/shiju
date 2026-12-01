@@ -272,6 +272,7 @@ async fn serve_gateway(
     #[cfg(not(target_arch = "wasm32"))]
     let app = if local_only {
         app.layer(axum::Extension(api::handlers::media::LocalMediaCatalog))
+            .layer(from_fn(crate::provider::connections::chatgpt::local_gateway))
     } else {
         app
     };

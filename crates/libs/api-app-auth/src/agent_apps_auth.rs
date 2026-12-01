@@ -14,6 +14,7 @@ pub enum AuthService {
     ClaudeOfficial,
     AgyOauth,
     DshAccount,
+    ChatGpt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,20 +93,20 @@ impl AuthStartRequest {
     pub fn validate_for(&self, service: AuthService) -> Result<(), AuthErrorCode> {
         use AuthLoginMethod::{Browser, CopyLink, DeviceCode};
         use AuthService::{
-            AgyOauth, ClaudeOfficial, CodexOauth, DshAccount, GithubCopilot, KimiOauth, XaiOauth,
+            AgyOauth, ChatGpt, ClaudeOfficial, CodexOauth, DshAccount, GithubCopilot, KimiOauth, XaiOauth,
         };
 
         match (service, self.method) {
             (GithubCopilot | XaiOauth | KimiOauth, DeviceCode)
             | (CodexOauth, DeviceCode | Browser)
             | (ClaudeOfficial, Browser | CopyLink)
-            | (AgyOauth | DshAccount, Browser) => {}
+            | (AgyOauth | DshAccount | ChatGpt, Browser) => {}
             _ => return Err(AuthErrorCode::Unsupported),
         }
 
         if (self.github_domain.is_some() && service != GithubCopilot)
             || (self.region.is_some() && service != KimiOauth)
-            || (self.target_account_id.is_some() && !matches!(service, CodexOauth | KimiOauth))
+            || (self.target_account_id.is_some() && !matches!(service, CodexOauth | KimiOauth | ChatGpt))
             || (service == KimiOauth && self.region.is_none() && self.target_account_id.is_none())
         {
             return Err(AuthErrorCode::InvalidInput);

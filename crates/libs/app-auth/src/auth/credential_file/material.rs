@@ -48,7 +48,22 @@ pub struct GeminiCredential {
     pub requires_reauth: bool,
 }
 
+/// Credentials and the verified identity for one Sign in with ChatGPT registration.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatGptCredential {
+    pub client_id: String,
+    pub subject: String,
+    pub generation: String,
+    pub id_token: Option<String>,
+    pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub scopes: String,
+    pub expires_at: TimestampMs,
+}
+
 pub enum AccountCredential {
+    ChatGpt(ChatGptCredential),
     GeminiOauth(GeminiCredential),
     ClaudeToken(String),
     ClaudeDirectory(ClaudeAccountDirectory),
@@ -65,6 +80,7 @@ pub(in crate::auth) enum CredentialKind {
     Copilot,
     Xai,
     Kimi,
+    ChatGpt,
 }
 impl AccountCredential {
     pub fn validate(&self, app: AppId) -> Result<(), String> {
@@ -165,6 +181,10 @@ impl AccountCredential {
             Self::GeminiOauth(tokens) => {
                 serde_json::to_vec(tokens).map_err(|_| INVALID_MATERIAL)?
             }
+            Self::ChatGpt(tokens) => serde_json::to_vec(tokens)
+                .ok()
+                .filter(|bytes| bytes.len() <= MAX_BYTES)
+                .ok_or(INVALID_MATERIAL)?,
             Self::KimiOauth(tokens) => serde_json::to_vec(tokens)
                 .ok()
                 .filter(|bytes| bytes.len() <= MAX_BYTES)

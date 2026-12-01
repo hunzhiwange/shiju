@@ -9,6 +9,7 @@ pub enum ConnectionEvent {
     FieldChanged(String, String),
     OpenBrowser,
     Use(String),
+    Reauthorize(String),
     ConfirmRevoke(String),
     Revoke(String),
     CancelRevoke,

@@ -170,6 +170,7 @@ fn service_name(i18n: I18n, service: AuthService) -> &'static str {
     match service {
         AuthService::ClaudeOfficial => i18n.__("Claude 官方账号"),
         AuthService::CodexOauth => "Codex / ChatGPT",
+        AuthService::ChatGpt => "ChatGPT",
         AuthService::GithubCopilot => "GitHub Copilot",
         AuthService::XaiOauth => "xAI",
         AuthService::KimiOauth => "Kimi Code",
@@ -253,7 +254,7 @@ fn service_card<'a, U: Clone + 'static>(i18n: I18n,
 fn service_summary<U: Clone + 'static>(i18n: I18n, service: &ServiceAccounts) -> Element<'static, Event<U>> {
     let logo = match service.service {
         AuthService::ClaudeOfficial => provider_logo_svg("anthropic", 21.0),
-        AuthService::CodexOauth => provider_logo_svg("openai", 21.0),
+        AuthService::CodexOauth | AuthService::ChatGpt => provider_logo_svg("openai", 21.0),
         AuthService::GithubCopilot => provider_logo_svg("github-copilot", 21.0),
         AuthService::XaiOauth => provider_logo_svg("xai", 21.0),
         AuthService::KimiOauth => provider_logo_svg("kimi-for-coding", 21.0),
@@ -265,6 +266,7 @@ fn service_summary<U: Clone + 'static>(i18n: I18n, service: &ServiceAccounts) ->
             i18n.__("在浏览器中登录 Claude。需要手动完成时，可回填授权码或回调地址。")
         }
         AuthService::CodexOauth => i18n.__("可直接在浏览器登录，也可在验证页输入设备码完成授权。"),
+        AuthService::ChatGpt => i18n.__("浏览器登录"),
         AuthService::GithubCopilot => {
             i18n.__("在 GitHub 验证页输入设备码，登录具有 Copilot 访问权限的账号。")
         }
@@ -416,6 +418,7 @@ fn login_actions<U: Clone + 'static>(i18n: I18n, service: AuthService) -> Elemen
         ],
         AuthService::ClaudeOfficial => vec![(i18n.__("浏览器登录"), LoginTarget::Claude)],
         AuthService::AgyOauth => vec![(i18n.__("浏览器登录"), LoginTarget::Agy)],
+        AuthService::ChatGpt => Vec::new(),
         AuthService::DshAccount => vec![(i18n.__("浏览器登录"), LoginTarget::Dsh)],
     };
     iced::widget::row(targets.iter().map(|&(label, target)| {

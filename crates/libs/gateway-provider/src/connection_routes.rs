@@ -21,6 +21,7 @@ use vw_api_transport::id::TenantScope;
 pub const API_KEY_METHOD_ID: &str = "api-key";
 
 /// Authentication middleware must validate the user before the router extracts this scope.
+#[derive(Default)]
 pub struct ConnectionContext {
     pub tenant: TenantScope,
     pub directory: String,

@@ -5,7 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
-    use crate::provider::connections::{environment_key, manual_key};
+    use crate::provider::connections::{chatgpt, environment_key, manual_key};
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
@@ -124,6 +124,9 @@ mod connections {
         refresh: bool,
     ) -> Result<ConnectionCatalog, Error> {
         let mut key = key(tenant.clone(), directory, selection);
+        if key.method_id == chatgpt::METHOD_ID {
+            return chatgpt_catalog(key, discover, refresh).await;
+        }
         if key.provider_id == "openai"
             && (key.method_id == super::super::connections::MANAGED_ACCOUNT_METHOD_ID
                 || super::super::connections::is_codex_device_method(&key.method_id)
@@ -243,6 +246,62 @@ mod connections {
             .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
             .unwrap_or_default();
         Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
+    }
+
+    async fn chatgpt_catalog(
+        key: ConnectionCatalogKey,
+        discover: bool,
+        refresh: bool,
+    ) -> Result<ConnectionCatalog, Error> {
+        if !chatgpt::available_locally() {
+            return Ok(ConnectionCatalog::Unavailable);
+        }
+        let scope = key.scope.clone();
+        let directory = key.directory.clone();
+        let connection_id = key.connection_id.clone();
+        let account = super::super::connections::on_storage_thread(move || {
+            chatgpt::catalog_account(&scope, &directory, &connection_id)
+        })
+        .await;
+        let Ok(account) = account else {
+            CACHE.invalidate(&key);
+            return Ok(ConnectionCatalog::Unavailable);
+        };
+        let profile = SubscriptionProfile::ChatGpt;
+        if discover
+            && (refresh || CACHE.read(&key)
+                .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+            && let Some(ticket) = CACHE.begin(key.clone())
+        {
+            let grants = match account.access_token().await {
+                Ok(token) => chatgpt::models(&token).await.ok(),
+                Err(_) => None,
+            };
+            ticket.finish(grants.map(|model_ids| AuthorizedModels::with_endpoint(
+                model_ids,
+                ApiInfo {
+                    id: String::new(),
+                    url: chatgpt::API_BASE.into(),
+                    adapter: "openai-responses".into(),
+                    protocols: None,
+                },
+            )));
+        }
+        let snapshot = CACHE
+            .read(&key)
+            .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
+            .unwrap_or_default();
+        let metadata = if discover {
+            provider_model_cache::subscription_snapshot(profile, refresh).await
+        } else {
+            provider_model_cache::cached_subscription_snapshot(profile).await
+        };
+        Ok(ConnectionCatalog::Selected {
+            key,
+            snapshot,
+            public_metadata: Some(metadata),
+            profile: Some(profile),
+        })
     }
 
     async fn managed_codex_catalog(

@@ -66,6 +66,9 @@ pub struct ProviderConnectionSummary {
     pub provider_id: String,
     pub method_id: String,
     pub selected: bool,
+    /// Reported by connections that support identity without an inference grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inference_available: Option<bool>,
 }
 
 /// Each method validates its own input. Never format this request in logs.

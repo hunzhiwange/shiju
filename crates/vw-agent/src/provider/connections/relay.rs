@@ -1,8 +1,7 @@
 //! Resolve ordinary model relay credentials on the gateway execution host.
 
 use super::{
-    API_KEY_METHOD_ID, ApiError, ConnectionContext, ConnectionCredential, ConnectionStore,
-    GlobalDatabase, Registry, StatusCode, codex_browser, environment_key, on_storage_thread, unavailable,
+    API_KEY_METHOD_ID, ApiError, ConnectionCredential, StatusCode, codex_browser, environment_key, on_storage_thread, unavailable,
     unsupported,
 };
 use super::{
@@ -19,20 +18,7 @@ pub(crate) async fn credential(
     use model_transport::credential::BoundCredential;
     let binding = binding.clone();
     let credential = on_storage_thread(move || {
-        let paths = agent_paths::paths();
-        let database = GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?;
-        let store = ConnectionStore::new(
-            database.clone(),
-            &config_runtime_paths::home_config_dir(&paths.home),
-        )?;
-        let context = ConnectionContext {
-            tenant: binding.relay.tenant,
-            directory,
-            headers: Default::default(),
-            database: None,
-            browser_on_gateway_host: false,
-        };
-        let registry = Registry { context, database, store, providers: Vec::new() };
+        let registry = super::chatgpt::open_registry(&binding.relay.tenant, &directory)?;
         let selected = registry
             .store
             .catalog_connections(&registry.owner())?
@@ -52,6 +38,10 @@ pub(crate) async fn credential(
                 return Err(ApiError::conflict("Copilot model connection changed"));
             }
             return Ok(RelayCredential::Copilot(account));
+        }
+        if selected.summary.method_id == super::chatgpt::METHOD_ID {
+            return super::chatgpt::selected_account(&registry, &selected.summary, &selected.credential)
+                .map(RelayCredential::ChatGpt);
         }
         let credential = match selected.credential {
             ConnectionCredential::Environment
@@ -100,6 +90,10 @@ pub(crate) async fn credential(
 
     match credential {
         RelayCredential::Key(key) => BoundCredential::api_key(key),
+        RelayCredential::ChatGpt(account) => {
+            let bearer = account.access_token().await.map_err(|error| error.status)?;
+            BoundCredential::chatgpt(&bearer)
+        }
         #[cfg(unix)]
         RelayCredential::Copilot(account) => account.relay_credential().await,
         RelayCredential::Codex { accounts, tenant, host, principal, account_id } => {
@@ -142,6 +136,7 @@ fn uses_credential_revision(method: &str) -> bool {
 
 enum RelayCredential {
     Key(String),
+    ChatGpt(super::chatgpt::Account),
     #[cfg(unix)]
     Copilot(super::copilot_device::Account),
     Codex {

@@ -31,11 +31,17 @@ pub struct ConnectionCatalogKey {
 }
 
 /// Evidence from authorized account discovery or an adapter's verified static plan list.
-#[derive(PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 pub struct AuthorizedModels {
     pub model_ids: BTreeSet<String>,
     pub endpoint: Option<ApiInfo>,
     pub overrides: BTreeMap<String, ConnectionModel>,
+}
+
+impl AuthorizedModels {
+    pub fn with_endpoint(model_ids: BTreeSet<String>, endpoint: ApiInfo) -> Self {
+        Self { model_ids, endpoint: Some(endpoint), ..Self::default() }
+    }
 }
 
 #[derive(PartialEq, Eq)]

@@ -6,6 +6,7 @@ pub(super) mod copilot_device;
 #[cfg(unix)]
 mod codex_device;
 
+pub(crate) mod chatgpt;
 pub(crate) mod relay;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
@@ -13,6 +14,8 @@ pub(super) mod environment_key;
 
 #[cfg(test)]
 mod environment_key_tests;
+#[cfg(test)]
+mod chatgpt_tests;
 #[cfg(test)]
 mod google_ai_plan_tests;
 #[cfg(test)]
@@ -148,6 +151,7 @@ const METHODS: &[Method] = &[
         connect: copilot_device::connect,
         flow: Some(copilot_device::enterprise_flow),
     },
+    chatgpt::METHOD,
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
         label: "Existing managed account",
@@ -208,7 +212,7 @@ struct AccountInput {
     account_id: String,
 }
 
-struct Registry {
+pub(super) struct Registry {
     context: ConnectionContext,
     database: GlobalDatabase,
     store: ConnectionStore,
@@ -319,14 +323,27 @@ pub(crate) async fn dispatch(
         ConnectionAction::CancelFlow { method_id, flow_id } => {
             flow(registry, &method_id, flow_id, FlowOperation::Cancel).await
         }
+        ConnectionAction::Disconnect(id) => {
+            let (registry, id, chatgpt) = on_storage_thread(move || {
+                let (summary, _) = registry.resolve_connection(&registry.owner(), &id)?;
+                Ok((registry, id, summary.method_id == chatgpt::METHOD_ID))
+            }).await?;
+            if chatgpt {
+                chatgpt::disconnect(registry, id).await
+            } else {
+                on_storage_thread(move || registry.apply(ConnectionAction::Disconnect(id))).await
+            }
+        }
         action => on_storage_thread(move || registry.apply(action)).await,
     }
 }
 
-async fn on_storage_thread<T: Send + 'static>(
+pub(super) async fn on_storage_thread<T: Send + 'static>(
     action: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
-    tokio::task::spawn_blocking(action).await.map_err(|_| unavailable())?
+    let local = chatgpt::local();
+    tokio::task::spawn_blocking(move || chatgpt::with_local_sync(local, action))
+        .await.map_err(|_| unavailable())?
 }
 
 async fn flow(
@@ -380,7 +397,11 @@ impl Registry {
             ConnectionAction::Select(id) => {
                 let (summary, credential) = self.resolve_connection(&owner, &id)?;
                 self.authorize_connection(&summary, &credential, true)?;
-                self.store.select(&owner, &id).map(ConnectionReply::Selected)
+                let mut selected = self.store.select(&owner, &id)?;
+                if selected.method_id == chatgpt::METHOD_ID {
+                    selected.inference_available = Some(true);
+                }
+                Ok(ConnectionReply::Selected(selected))
             }
             ConnectionAction::Disconnect(id) => {
                 let (summary, credential) = self.resolve_connection(&owner, &id)?;
@@ -421,8 +442,13 @@ impl Registry {
         owner: &ConnectionOwner<'_>,
     ) -> Result<Vec<ProviderConnectionSummary>, ApiError> {
         let mut visible = Vec::new();
-        for (connection, credential) in self.store.list_with_credentials(owner)? {
-            match self.authorize_connection(&connection, &credential, true) {
+        for (mut connection, credential) in self.store.list_with_credentials(owner)? {
+            let authorized = if connection.method_id == chatgpt::METHOD_ID {
+                chatgpt::describe(self, &mut connection, &credential)
+            } else {
+                self.authorize_connection(&connection, &credential, true)
+            };
+            match authorized {
                 Ok(()) => visible.push(connection),
                 Err(error)
                     if matches!(
@@ -453,6 +479,9 @@ impl Registry {
         credential: &ConnectionCredential,
         require_ready: bool,
     ) -> Result<(), ApiError> {
+        if summary.method_id == chatgpt::METHOD_ID {
+            return chatgpt::authorize(self, summary, credential, require_ready);
+        }
         if matches!(credential, ConnectionCredential::Environment) && require_ready {
             environment_key::authorize(&self.owner(), &summary.provider_id)?;
         }

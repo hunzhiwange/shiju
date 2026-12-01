@@ -250,6 +250,7 @@ fn disconnect_messages_manage_confirmation_and_result_errors() {
     assert!(app.provider_settings.disconnect_confirm_provider_id.is_none());
 
     app.provider_settings.connections = ["openai", "other"].into_iter().map(|id| model_types::ProviderConnectionSummary {
+        inference_available: None,
         connection_id: id.into(), provider_id: id.into(), method_id: "api-key".into(), selected: true,
     }).collect();
     app.provider_settings.connect_error = Some(("old".to_string()).into());

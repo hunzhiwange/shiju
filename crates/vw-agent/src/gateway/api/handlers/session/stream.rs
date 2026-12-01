@@ -5,6 +5,13 @@ use vw_api_transport::TenantScope;
 
 use gateway_session::stream_host::{EmployeeAuthorization, PromptInput, StreamHost};
 pub(crate) struct Host;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::provider::connections::chatgpt;
+#[cfg(not(target_arch = "wasm32"))]
+type ChatGptLocal = chatgpt::Local;
+#[cfg(target_arch = "wasm32")]
+type ChatGptLocal = ();
+
 impl gateway_session::message_host::MessageHost for Host {
     fn current_tenant_scope() -> TenantScope {
         crate::session::ui_store::current_tenant_scope()
@@ -29,17 +36,24 @@ impl gateway_session::message_host::MessageHost for Host {
     }
 }
 impl StreamHost for Host {
-    type ToolContext = Option<std::sync::Arc<crate::tools::ToolUseContext>>;
+    type ToolContext = (Option<std::sync::Arc<crate::tools::ToolUseContext>>, ChatGptLocal);
     type Approval = std::sync::Arc<crate::approval::ApprovalManager>;
     fn tool_context() -> Self::ToolContext {
-        crate::tools::current_tool_use_context()
+        (
+            crate::tools::current_tool_use_context(),
+            #[cfg(not(target_arch = "wasm32"))]
+            chatgpt::local(),
+            #[cfg(target_arch = "wasm32")]
+            (),
+        )
     }
     async fn authenticated_tool_context(
         tenant: &TenantScope,
         session: Option<&str>,
         headers: &axum::http::HeaderMap,
     ) -> (Self::ToolContext, Option<[u8; 32]>) {
-        let inherited = Self::tool_context().map(|context| {
+        let (inherited, execution) = Self::tool_context();
+        let inherited = inherited.map(|context| {
             if context.media_authority().is_some() {
                 std::sync::Arc::new((*context).clone().with_media_authority(None))
             } else {
@@ -47,11 +61,11 @@ impl StreamHost for Host {
             }
         });
         let Some(session) = session else {
-            return (inherited, None);
+            return ((inherited, execution), None);
         };
         let Ok(identity) = super::super::media::authenticate_headers(tenant.clone(), headers).await
         else {
-            return (inherited, None);
+            return ((inherited, execution), None);
         };
         let principal = identity.principal();
         let context = inherited
@@ -61,7 +75,7 @@ impl StreamHost for Host {
                 |ctx| (*ctx).clone(),
             )
             .with_media_authority(Some((principal, tokio::runtime::Handle::current())));
-        (Some(std::sync::Arc::new(context)), Some(principal))
+        ((Some(std::sync::Arc::new(context)), execution), Some(principal))
     }
     async fn approval_manager() -> Self::Approval {
         crate::gateway::approval_state::approval_manager_for_current_instance().await
@@ -186,6 +200,7 @@ impl StreamHost for Host {
         mut before_emit: impl FnMut(&session_port::PromptEvent) + Send + 'static,
     ) -> session_port::PromptTurn {
         use super::super::cli_workbench;
+        let (context, _execution) = context;
         let workbench_turn = input
             .options
             .as_object_mut()
@@ -215,16 +230,22 @@ impl StreamHost for Host {
                             image_turn::run(selection, &request, emit);
                             return;
                         }
-                        crate::session::llm::employee_context::with_processor_launch(employee, || {
-                            crate::session::processor::run_with_persisted_history(
-                                request,
-                                persisted_history,
-                                move |event| {
-                                    gateway_session::prompt_adapter::observe_event(&event, &mut before_emit);
-                                    emit(event)
-                                },
-                            )
-                        })
+                        let run = || {
+                            crate::session::llm::employee_context::with_processor_launch(employee, || {
+                                crate::session::processor::run_with_persisted_history(
+                                    request,
+                                    persisted_history,
+                                    move |event| {
+                                        gateway_session::prompt_adapter::observe_event(&event, &mut before_emit);
+                                        emit(event)
+                                    },
+                                )
+                            })
+                        };
+                        #[cfg(not(target_arch = "wasm32"))]
+                        chatgpt::with_local_sync(_execution, run);
+                        #[cfg(target_arch = "wasm32")]
+                        run();
                     },
                 )
             };

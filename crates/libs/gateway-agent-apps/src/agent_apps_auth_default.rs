@@ -35,7 +35,7 @@ pub(super) fn supports_default(service: AuthService, owns_native_slot: bool) -> 
         AuthService::AgyOauth | AuthService::KimiOauth => {
             cfg!(target_os = "macos") && owns_native_slot
         }
-        AuthService::ClaudeOfficial | AuthService::DshAccount => false,
+        AuthService::ClaudeOfficial | AuthService::DshAccount | AuthService::ChatGpt => false,
     }
 }
 

@@ -76,6 +76,14 @@ pub(super) fn submit(
     state: &mut ProviderSettingsState,
     endpoint: GatewayEndpoint,
 ) -> Task<Message> {
+    submit_connection(state, endpoint, None)
+}
+
+fn submit_connection(
+    state: &mut ProviderSettingsState,
+    endpoint: GatewayEndpoint,
+    returning: Option<String>,
+) -> Task<Message> {
     let Some(modal) = &mut state.connect_modal else { return Task::none() };
     if modal.busy || modal.close_requested || state.loading {
         return Task::none();
@@ -115,6 +123,9 @@ pub(super) fn submit(
             return Task::none();
         };
         input.insert(field.id.clone(), value.into());
+    }
+    if let Some(connection_id) = returning {
+        input.insert("connection_id".into(), connection_id.into());
     }
     let request = ProviderConnectRequest {
         provider_id: modal.provider_id.clone(),
@@ -259,6 +270,19 @@ pub(super) fn update(
             modal.revoke_confirmation = Some(id);
         }
         ConnectionEvent::CancelRevoke => modal.revoke_confirmation = None,
+        ConnectionEvent::Reauthorize(id) if !modal.busy && modal.flow.is_none() && !state.loading => {
+            let method = state.connections.iter()
+                .find(|row| row.connection_id == id && row.provider_id == modal.provider_id)
+                .and_then(|row| modal.methods.iter().find(|method| {
+                    row.method_id == method.method_id
+                        && method.capabilities.iter().any(|value| value == "reauthorize")
+                }));
+            if let Some(method) = method {
+                modal.selected_method = Some(method.method_id.clone());
+                modal.fields.clear();
+                return submit_connection(state, endpoint, Some(id));
+            }
+        }
         ConnectionEvent::Use(id) => return account_action(state, endpoint, id, false),
         ConnectionEvent::Revoke(id) => return account_action(state, endpoint, id, true),
         ConnectionEvent::OpenBrowser if !modal.close_requested => {

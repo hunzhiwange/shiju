@@ -21,7 +21,7 @@ const MAX_REQUEST_BYTES: usize = 8192;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 const IO_TIMEOUT: Duration = Duration::from_millis(100);
 
-type CallbackResult = Result<String, AuthErrorCode>;
+type CallbackResult = Result<(String, Option<String>), AuthErrorCode>;
 
 struct BrowserGrant {
     verifier: String,
@@ -53,6 +53,7 @@ impl Drop for CallbackWorker {
 pub struct CallbackCode {
     pub code: String,
     pub verifier: String,
+    pub client_id: Option<String>,
 }
 
 type TakenCallback = Result<CallbackCode, AuthErrorCode>;
@@ -156,7 +157,7 @@ impl LoopbackCallback {
         stop_worker(&self.worker)?;
         let result = match callback {
             Some(BrowserGrant { verifier, result: Some(result) }) => {
-                result.map(|code| CallbackCode { code, verifier })
+                result.map(|(code, client_id)| CallbackCode { code, verifier, client_id })
             }
             _ => Err(AuthErrorCode::UpstreamFailure),
         };
@@ -323,7 +324,7 @@ fn parse_callback(
         return Err(bad_request);
     }
     match (values.remove("code"), values.remove("error")) {
-        (Some(code), None) if valid_token(&code) => Ok(Ok(code.into_owned())),
+        (Some(code), None) if valid_token(&code) => Ok(Ok((code.into_owned(), values.remove("client_id").map(|id| id.into_owned())))),
         (None, Some(error)) if !error.is_empty() => Ok(Err(AuthErrorCode::AuthorizationDenied)),
         _ => Err(bad_request),
     }

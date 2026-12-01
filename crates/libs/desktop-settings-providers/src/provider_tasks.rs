@@ -152,7 +152,8 @@ pub(crate) async fn select_first_connection(
     client: &GatewayClient,
     connection: &ProviderConnectionSummary,
 ) -> Result<(), Feedback> {
-    if !connection.selected
+    if connection.inference_available != Some(false)
+        && !connection.selected
         && !client
             .provider_connections(None)
             .await

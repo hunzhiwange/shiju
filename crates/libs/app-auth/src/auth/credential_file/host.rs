@@ -259,6 +259,9 @@ pub(in crate::auth) fn decode_credential(
         CredentialKind::Xai => AccountCredential::XaiOauth(
             serde_json::from_slice(&bytes).map_err(|_| INVALID_MATERIAL)?,
         ),
+        CredentialKind::ChatGpt => AccountCredential::ChatGpt(
+            serde_json::from_slice(&bytes).map_err(|_| INVALID_MATERIAL)?,
+        ),
         CredentialKind::Kimi => AccountCredential::KimiOauth(
             serde_json::from_slice(&bytes).map_err(|_| INVALID_MATERIAL)?,
         ),
@@ -295,7 +298,12 @@ fn validate_kind(kind: CredentialKind, credential: &AccountCredential) -> Result
         {
             Ok(())
         }
-        (CredentialKind::Copilot | CredentialKind::Xai | CredentialKind::Kimi, _) => {
+        (CredentialKind::ChatGpt, AccountCredential::ChatGpt(tokens))
+            if !tokens.client_id.is_empty() && !tokens.subject.is_empty() =>
+        {
+            Ok(())
+        }
+        (CredentialKind::Copilot | CredentialKind::Xai | CredentialKind::Kimi | CredentialKind::ChatGpt, _) => {
             Err(INVALID_MATERIAL.into())
         }
     }
@@ -402,6 +410,8 @@ pub(in crate::auth) fn write_to(
             | (AccountCredential::CopilotToken(_), AccountCredential::CopilotToken(_))
             | (AccountCredential::XaiOauth(_), AccountCredential::XaiOauth(_))
             | (AccountCredential::ClaudeDirectory(_), AccountCredential::ClaudeDirectory(_)) => {}
+            (AccountCredential::ChatGpt(before), AccountCredential::ChatGpt(after))
+                if before.subject == after.subject && before.client_id == after.client_id => {}
             (AccountCredential::KimiOauth(before), AccountCredential::KimiOauth(after))
                 if before.region == after.region => {}
             (AccountCredential::CodexAuth(before), AccountCredential::CodexAuth(after))

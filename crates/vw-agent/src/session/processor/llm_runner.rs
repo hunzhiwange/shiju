@@ -56,6 +56,8 @@ fn spawn_real_llm_stream_thread(
     abort_rx: tokio::sync::watch::Receiver<bool>,
     tx: std::sync::mpsc::Sender<llm::StreamEvent>,
 ) -> std::thread::JoinHandle<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let chatgpt_local = crate::provider::connections::chatgpt::local();
     let turn_models = llm_runtime::prompt::TURN_CONNECTION_MODELS.try_with(Clone::clone).ok();
     let tool_context = crate::tools::current_tool_use_context();
     let tenant = crate::session::ui_store::current_tenant_scope();
@@ -112,6 +114,8 @@ fn spawn_real_llm_stream_thread(
         });
         #[cfg(not(target_arch = "wasm32"))]
         let request = llm::employee_context::with_worker_launch(employee, request);
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = crate::provider::connections::chatgpt::with_local(chatgpt_local, request);
         if let Some(models) = turn_models {
             runtime.block_on(llm_runtime::prompt::TURN_CONNECTION_MODELS.scope(models, request));
         } else {

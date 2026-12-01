@@ -92,8 +92,11 @@ pub async fn provider_list<H: ConnectionHost>(
     else {
         return Err(ApiError::internal("invalid provider connection response"));
     };
-    let mut connected =
-        connections.into_iter().map(|connection| connection.provider_id).collect::<Vec<_>>();
+    let mut connected = connections
+        .into_iter()
+        .filter(|connection| connection.inference_available != Some(false))
+        .map(|connection| connection.provider_id)
+        .collect::<Vec<_>>();
     connected.sort_unstable();
     connected.dedup();
 

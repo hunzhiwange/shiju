@@ -75,6 +75,7 @@ struct Records {
 impl Records {
     fn summary(&self, record: &Record, directory: &str) -> ProviderConnectionSummary {
         ProviderConnectionSummary {
+            inference_available: None,
             connection_id: record.id.clone(),
             provider_id: record.provider_id.clone(),
             method_id: record.method_id.clone(),
@@ -152,6 +153,7 @@ impl ConnectionStore {
                     Some(SelectedConnection {
                         revision: format!("{selection_revision}:{}", record.revision),
                         summary: ProviderConnectionSummary {
+                            inference_available: None,
                             connection_id: record.id,
                             provider_id: record.provider_id,
                             method_id: record.method_id,

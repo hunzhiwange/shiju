@@ -261,3 +261,106 @@ async fn model_connections_relay_propagates_denial_and_quota_without_a_billing_r
     }
     server.abort();
 }
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_credential() {
+    let (capture, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new().route(
+        "/v1/responses",
+        post(move |headers: HeaderMap, body: Bytes| {
+            let capture = capture.clone();
+            async move {
+                use axum::response::IntoResponse;
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                let exhausted = request["input"][0]["content"] == "exhausted";
+                capture.send((headers, request)).unwrap();
+                if exhausted {
+                    return StatusCode::TOO_MANY_REQUESTS.into_response();
+                }
+                (
+                    [("content-type", "text/event-stream")],
+                    concat!(
+                        "data: {\"type\":\"response.created\",\"response\":{\"object\":\"response\",\"status\":\"in_progress\",\"id\":\"upstream\"}}\n\n",
+                        "data: {\"type\":\"response.completed\",\"response\":{\"object\":\"response\",\"status\":\"completed\",\"id\":\"upstream\",\"output\":[]}}\n\n"
+                    ),
+                )
+                    .into_response()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.api.url = "https://api.openai.com/v1".into();
+    model.api.adapter = "openai-responses".into();
+    model.api.protocols = None;
+    let bound = ConnectionRelayIdentity {
+        relay: identity(),
+        connection_id: "subscription".into(),
+        revision: "selection-a".into(),
+    };
+    let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+    let transport = ProviderTransport::new().unwrap();
+    let success = br#"{"model":"selected","input":[{"type":"message","role":"system","content":"instruction"}],"stream":true,"store":true,"temperature":0.2}"#;
+    let response = crate::provider_transport::with_loopback_chatgpt(
+        address,
+        transport.execute_bound(
+            &bound,
+            &model,
+            &credential,
+            "/v1/responses",
+            success,
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    let wire = to_bytes(response.into_body(), 8192).await.unwrap();
+    assert!(std::str::from_utf8(&wire).unwrap().contains("response.completed"));
+    let (headers, outgoing) = requests.recv().await.unwrap();
+    assert_eq!(headers["authorization"], "Bearer fixture-subscription");
+    assert_eq!(outgoing["model"], "subscription-model");
+    assert_eq!(outgoing["input"][0]["role"], "developer");
+    assert_eq!(outgoing["store"], false);
+    assert_eq!(outgoing["stream"], true);
+    assert!(outgoing.get("temperature").is_none());
+
+    let exhausted = br#"{"model":"selected","input":"exhausted","stream":true}"#;
+    let error = crate::provider_transport::with_loopback_chatgpt(
+        address,
+        transport.execute_bound(
+            &bound,
+            &model,
+            &credential,
+            "/v1/responses",
+            exhausted,
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(error, StatusCode::TOO_MANY_REQUESTS);
+    let (headers, _) = requests.recv().await.unwrap();
+    assert_eq!(headers["authorization"], "Bearer fixture-subscription");
+    assert!(requests.try_recv().is_err());
+
+    model.api.url = format!("http://{address}/v1");
+    assert!(
+        transport
+            .execute_bound(
+                &bound,
+                &model,
+                &credential,
+                "/v1/responses",
+                success,
+                CancellationToken::new(),
+            )
+            .await
+            .is_err()
+    );
+    assert!(requests.try_recv().is_err());
+    server.abort();
+}

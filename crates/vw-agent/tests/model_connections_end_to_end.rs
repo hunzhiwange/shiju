@@ -91,6 +91,11 @@ async fn model_connection_azure_entra_gateway_routes_selected_deployments() {
     suite::model_connection_azure_entra_gateway_routes_selected_deployments().await;
 }
 
+#[test]
+fn model_connection_gitlab_pat_instance_validation() {
+    suite::model_connection_gitlab_pat_instance_validation();
+}
+
 #[tokio::test]
 async fn model_connection_gitlab_pat_gateway_project_permissions() {
     suite::model_connection_gitlab_pat_gateway_project_permissions().await;

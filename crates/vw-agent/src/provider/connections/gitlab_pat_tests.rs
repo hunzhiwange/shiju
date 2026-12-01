@@ -21,8 +21,8 @@ const LIMITED_PAT: &str = "fixture-gitlab-read-api";
 const CHILD: &str = "SHIJU_GITLAB_PAT_TEST_CHILD";
 const TEST: &str = "model_connection_gitlab_pat_gateway_project_permissions";
 
-#[test]
-fn model_connection_gitlab_pat_instance_validation() {
+#[cfg_attr(test, test)]
+pub fn model_connection_gitlab_pat_instance_validation() {
     assert_eq!(gitlab_pat::instance(None).unwrap().as_str(), "https://gitlab.com/");
     assert_eq!(
         gitlab_pat::instance(Some("https://gitlab.example.test/gitlab")).unwrap().as_str(),

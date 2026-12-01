@@ -24,7 +24,7 @@ pub(crate) async fn relay(
     let account = on_storage_thread(move || {
         let registry = open_registry(&tenant, &directory)?;
         let (summary, _) = registry.resolve_connection(&registry.owner(), &connection)?;
-        if summary.method_id != METHOD_ID {
+        if !super::is_duo_method(&summary.method_id) {
             return Ok(None);
         }
         Account::from_registry(registry, &connection).map(Some)

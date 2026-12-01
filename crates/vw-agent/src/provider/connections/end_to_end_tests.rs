@@ -829,7 +829,10 @@ pub use super::codex_device_tests::model_connection_codex_device_gateway_lifecyc
 pub use super::azure_entra_tests::integration::model_connection_azure_entra_gateway_routes_selected_deployments;
 
 pub use super::gitlab_oauth_tests::model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation;
-pub use super::gitlab_pat_tests::model_connection_gitlab_pat_gateway_project_permissions;
+pub use super::gitlab_pat_tests::{
+    model_connection_gitlab_pat_gateway_project_permissions,
+    model_connection_gitlab_pat_instance_validation,
+};
 pub use super::snowflake_pat_tests::model_connection_snowflake_pat_gateway_account_and_protocol;
 
 pub use super::snowflake_oauth_tests::integration::model_connection_snowflake_oauth_gateway_scopes_refresh_and_stream;

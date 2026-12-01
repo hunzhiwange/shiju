@@ -9,6 +9,7 @@ mod connections {
     use crate::provider::connections::vertex_express_key;
     use crate::provider::connections::{bedrock_profile, vertex_adc};
     use crate::provider::connections::azure_key;
+    use crate::provider::connections::snowflake_pat;
     use crate::provider::connections::kuae_coding;
     use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
@@ -85,6 +86,9 @@ mod connections {
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs
                 .entry(azure_key::PROVIDER.into())
+                .or_insert(ConnectionCatalog::Unavailable);
+            catalogs
+                .entry(snowflake_pat::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs.entry(kuae_coding::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
             catalogs
@@ -325,6 +329,26 @@ mod connections {
             && super::super::connections::copilot_device::is_method(&key.method_id)
         {
             return managed_copilot_catalog(key, selection.clone(), discover, refresh).await;
+        }
+        if key.method_id == snowflake_pat::METHOD_ID {
+            let Ok((account, encrypted)) = snowflake_pat::binding(selection) else {
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            if discover
+                && (refresh
+                    || CACHE.read(&key)
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                let encrypted = encrypted.to_owned();
+                let bearer = crate::global_database::run_isolated(move || {
+                    open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
+                })
+                .await
+                .map_err(|_| unavailable())??;
+                ticket.finish(snowflake_pat::discover(&account, &bearer).await.ok());
+            }
+            return Ok(api_key_catalog(key));
         }
         if key.method_id == opencode_console_key::METHOD_ID {
             let ConnectionCredential::ApiKey { encrypted, target: Some(target) } =

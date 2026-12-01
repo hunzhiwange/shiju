@@ -108,9 +108,20 @@ impl Records {
             ),
             _ => (None, None, None),
         };
+        let account_scope = match &record.credential {
+            ConnectionCredential::ApiKey { target: Some(target), .. }
+                if record.provider_id == "snowflake-cortex" && record.method_id == "snowflake-pat" =>
+            {
+                target.url.strip_prefix("https://")
+                    .and_then(|url| url.strip_suffix(".snowflakecomputing.com/api/v2/cortex/v1"))
+                    .map(str::to_owned)
+            }
+            _ => None,
+        };
         ProviderConnectionSummary {
             inference_available,
             account_provider,
+            account_scope,
             billing_unit,
             connection_id: record.id.clone(),
             provider_id: record.provider_id.clone(),
@@ -493,10 +504,10 @@ impl ConnectionStore {
                     && record.method_id == method_id
                     && match (&record.credential, &credential) {
                         (
-                            ConnectionCredential::ApiKey { .. },
-                            ConnectionCredential::ApiKey { .. },
-                        )
-                        | (
+                            ConnectionCredential::ApiKey { target, .. },
+                            ConnectionCredential::ApiKey { target: next, .. },
+                        ) => method_id != "snowflake-pat" || target == next,
+                        (
                             ConnectionCredential::PoeOAuth { .. },
                             ConnectionCredential::PoeOAuth { .. },
                         ) => true,

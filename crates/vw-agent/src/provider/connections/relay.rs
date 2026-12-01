@@ -64,6 +64,10 @@ pub(crate) async fn credential(
             )
             .map(RelayCredential::Snowflake);
         }
+        if selected.summary.method_id == super::snowflake_pat::METHOD_ID {
+            return super::snowflake_pat::credential(&registry, &selected)
+                .map(RelayCredential::SnowflakePat);
+        }
         if selected.summary.method_id == super::chatgpt::METHOD_ID {
             return super::chatgpt::selected_account(&registry, &selected.summary, &selected.credential)
                 .map(RelayCredential::ChatGpt);
@@ -282,6 +286,7 @@ pub(crate) async fn credential(
         RelayCredential::AzureCli(cli) => cli.credential(&model).await,
         RelayCredential::VertexAdc(account) => account.credential(&model, &connection_id).await,
         RelayCredential::Snowflake(account) => account.credential().await,
+        RelayCredential::SnowflakePat(credential) => Ok(credential),
         RelayCredential::ChatGpt(account) => {
             let bearer = account.access_token().await.map_err(|error| error.status)?;
             BoundCredential::chatgpt(&bearer)
@@ -337,6 +342,7 @@ enum RelayCredential {
     OpenCodeGo { key: String, session: String },
     OpenCodeConsole { key: String, session: String },
     Snowflake(super::snowflake_oauth::Account),
+    SnowflakePat(model_transport::credential::BoundCredential),
     ChatGpt(super::chatgpt::Account),
     #[cfg(unix)]
     Copilot(super::copilot_device::Account),

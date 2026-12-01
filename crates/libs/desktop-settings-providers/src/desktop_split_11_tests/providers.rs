@@ -32,6 +32,7 @@ fn fixture() -> App {
     s.connections = vec![model_types::ProviderConnectionSummary {
         inference_available: None,
         account_provider: None,
+        account_scope: None,
         billing_unit: None,
         connection_id: "fixture-key".into(),
         provider_id: s.providers[0].id.clone(),

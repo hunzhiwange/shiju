@@ -4,7 +4,7 @@ use crate::provider_message::ConnectionEvent;
 use crate::provider_state::{ProviderSettingsState, is_shiju_official_provider_id};
 use crate::view_message::{Message, SettingsMessage};
 use crate::view_style::ViewStyle;
-use desktop_i18n::settings_models::connection_text::{method_label, text as connection_text};
+use desktop_i18n::settings_models::connection_text::{connection_label, text as connection_text};
 use desktop_i18n::settings_models::messages::render as owned_text;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, danger_action_btn_style, primary_action_btn_style,
@@ -45,9 +45,17 @@ pub fn modal<'a>(
         state.connections.iter().filter(|connection| connection.provider_id == modal.provider_id)
     {
         let method = modal.methods.iter().find(|method| method.method_id == connection.method_id);
-        let name = method.map_or(connection.method_id.as_str(), |method| method_label(locale, &method.label));
+        let name = method.map_or(connection.method_id.as_str(), |method| connection_label(locale, &method.label));
         let mut controls =
             row![text(name).size(SETTINGS_CONTROL_TEXT_SIZE)].spacing(8).align_y(Alignment::Center);
+        if let Some(account) = &connection.account_scope {
+            controls = controls.push(
+                text(account)
+                    .size(SETTINGS_CONTROL_TEXT_SIZE)
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .width(Length::Fill),
+            );
+        }
         if connection.inference_available == Some(false) {
             controls = controls.push(settings_value_badge(label("需要重新授权")));
         } else if connection.selected {
@@ -122,7 +130,7 @@ pub fn modal<'a>(
         for method in &modal.methods {
             let selected = modal.selected_method.as_deref() == Some(&method.method_id);
             let choice =
-                button(text(method_label(locale, &method.label)).size(SETTINGS_CONTROL_TEXT_SIZE))
+                button(text(connection_label(locale, &method.label)).size(SETTINGS_CONTROL_TEXT_SIZE))
                     .on_press_maybe(
                         (can_change && !selected).then(|| {
                             event(ConnectionEvent::ChooseMethod(method.method_id.clone()))
@@ -159,22 +167,33 @@ pub fn modal<'a>(
         }
     } else if let Some(method) = modal.method() {
         body = match method.kind {
-            ProviderConnectionKind::ApiKey => body
-                .push(
+            ProviderConnectionKind::ApiKey => {
+                let key_field = method.required_fields.iter().find(|field| field.id == "key");
+                let key_label = key_field.map_or_else(
+                    || label("API 密钥"),
+                    |field| connection_label(locale, &field.label),
+                );
+                let placeholder = if key_label == label("API 密钥") {
+                    label("输入 API 密钥")
+                } else {
+                    key_label
+                };
+                body.push(
                     style
                         .field_label(
-                            label("API 密钥"),
+                            key_label,
                             label("录入并保存当前 Provider 的 API 密钥。"),
                         )
                         .wrap(),
                 )
                 .push(
-                    settings_text_input(label("输入 API 密钥"), &modal.api_key)
+                    settings_text_input(placeholder, &modal.api_key)
                         .secure(true)
                         .on_input_maybe(can_change.then_some(|value| {
                             Message::Settings(SettingsMessage::ProviderConnectApiKeyChanged(value))
                         })),
-                ),
+                )
+            }
             ProviderConnectionKind::Account => body
                 .push(
                     style
@@ -203,8 +222,9 @@ pub fn modal<'a>(
                 continue;
             }
             let value = modal.fields.get(&field.id).map_or("", String::as_str);
-            body = body.push(text(&field.label).size(SETTINGS_CONTROL_TEXT_SIZE)).push(
-                settings_text_input(&field.label, value).secure(field.secret).on_input_maybe(
+            let field_label = connection_label(locale, &field.label);
+            body = body.push(text(field_label).size(SETTINGS_CONTROL_TEXT_SIZE)).push(
+                settings_text_input(field_label, value).secure(field.secret).on_input_maybe(
                     can_change.then_some(|value| {
                         event(ConnectionEvent::FieldChanged(field.id.clone(), value))
                     }),
@@ -213,7 +233,9 @@ pub fn modal<'a>(
         }
         for capability in &method.capabilities {
             body = body.push(
-                text(capability).size(SETTINGS_CONTROL_TEXT_SIZE).wrapping(Wrapping::WordOrGlyph),
+                text(connection_label(locale, capability))
+                    .size(SETTINGS_CONTROL_TEXT_SIZE)
+                    .wrapping(Wrapping::WordOrGlyph),
             );
         }
     }

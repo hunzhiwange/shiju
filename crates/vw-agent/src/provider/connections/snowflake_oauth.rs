@@ -69,7 +69,7 @@ struct Registration {
 #[cfg(test)]
 pub(super) static FIXTURES: LazyLock<Mutex<BTreeMap<String, Url>>> = LazyLock::new(Mutex::default);
 
-fn account(value: &str) -> Result<String, ApiError> {
+pub(super) fn account(value: &str) -> Result<String, ApiError> {
     let lower = value.trim().to_ascii_lowercase();
     let host = lower.strip_prefix("https://").unwrap_or(&lower).trim_end_matches('/');
     let account = host.strip_suffix(".snowflakecomputing.com").unwrap_or(host);
@@ -352,14 +352,45 @@ impl Grant {
     }
 
     fn endpoint(&self) -> Result<ApiInfo, ApiError> {
-        let url = origin(&self.account)?.join("api/v2/cortex/v1").map_err(|_| unavailable())?;
-        Ok(ApiInfo {
-            id: String::new(),
-            url: url.into(),
-            adapter: "openai-compatible".into(),
-            protocols: None,
-        })
+        cortex_endpoint(&self.account)
     }
+}
+
+pub(super) fn cortex_endpoint(account: &str) -> Result<ApiInfo, ApiError> {
+    let url = origin(account)?.join("api/v2/cortex/v1").map_err(|_| unavailable())?;
+    Ok(ApiInfo {
+        id: String::new(),
+        url: url.into(),
+        adapter: "openai-compatible".into(),
+        protocols: None,
+    })
+}
+
+pub(super) async fn discover_models(
+    account: &str,
+    token: &str,
+    oauth: bool,
+) -> Result<AuthorizedModels, ApiError> {
+    #[derive(Deserialize)]
+    struct ModelList {
+        models: Vec<String>,
+    }
+    let url = origin(account)?.join("api/v2/cortex/models").map_err(|_| unavailable())?;
+    let list: ModelList = request(|client| {
+        let request = client.get(url).bearer_auth(token);
+        if oauth {
+            request.header("X-Snowflake-Authorization-Token-Type", "OAUTH")
+        } else {
+            request
+        }
+    })
+    .await?;
+    let ids = list
+        .models
+        .into_iter()
+        .filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
+        .collect();
+    Ok(AuthorizedModels::with_endpoint(ids, cortex_endpoint(account)?))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -424,7 +455,7 @@ fn encode_form_component(value: &str) -> String {
     url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
 }
 
-fn valid_secret(token: &str) -> bool {
+pub(super) fn valid_secret(token: &str) -> bool {
     !token.is_empty() && token.len() <= 8192 && token.bytes().all(|b| b.is_ascii_graphic())
 }
 
@@ -601,25 +632,7 @@ impl Account {
         if !discover {
             return Ok(None);
         }
-        #[derive(Deserialize)]
-        struct ModelList {
-            models: Vec<String>,
-        }
-        let url =
-            origin(&grant.account)?.join("api/v2/cortex/models").map_err(|_| unavailable())?;
-        let list: ModelList = request(|client| {
-            client
-                .get(url)
-                .bearer_auth(&grant.token.access_token)
-                .header("X-Snowflake-Authorization-Token-Type", "OAUTH")
-        })
-        .await?;
-        let ids = list
-            .models
-            .into_iter()
-            .filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
-            .collect();
-        Ok(Some(AuthorizedModels::with_endpoint(ids, grant.endpoint()?)))
+        discover_models(&grant.account, &grant.token.access_token, true).await.map(Some)
     }
 
     pub(super) async fn credential(self) -> Result<BoundCredential, StatusCode> {

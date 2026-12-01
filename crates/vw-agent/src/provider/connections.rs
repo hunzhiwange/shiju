@@ -104,6 +104,9 @@ pub(super) mod vertex_adc;
 mod vertex_adc_tests;
 
 pub(super) mod snowflake_oauth;
+pub(super) mod snowflake_pat;
+#[cfg(test)]
+mod snowflake_pat_tests;
 #[cfg(test)]
 mod snowflake_oauth_tests;
 
@@ -182,6 +185,7 @@ struct Method {
 
 const METHODS: &[Method] = &[
     snowflake_oauth::METHOD,
+    snowflake_pat::METHOD,
     Method {
         id: codex_browser::METHOD_ID,
         label: "Codex browser (legacy)",

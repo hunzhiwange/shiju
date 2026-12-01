@@ -477,3 +477,39 @@ fn model_connection_poe_oauth_storage_preserves_selection_and_expiry() {
     assert!(store.list(&other_host).unwrap().is_empty());
     assert!(store.select(&owner, &manual.connection_id).unwrap().selected);
 }
+
+#[test]
+fn model_connection_snowflake_pat_storage_keeps_accounts_and_browser_separate() {
+    let root = tempfile::tempdir().unwrap();
+    let database = GlobalDatabase::new(root.path().join("settings.db")).unwrap();
+    let store = ConnectionStore::new(database, root.path()).unwrap();
+    let tenant = TenantScope::default();
+    let owner = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/test" };
+    let save = |account, key| {
+        let target = ApiKeyTarget {
+            url: format!("https://{account}.snowflakecomputing.com/api/v2/cortex/v1"),
+            adapter: "openai-compatible".into(),
+        };
+        store.save_api_key_for_target(
+            &owner, "snowflake-cortex", "snowflake-pat", key, Some(target), false,
+        ).unwrap()
+    };
+
+    let browser = store.save_snowflake_oauth(&owner, "browser".into(), SECRET, true).unwrap();
+    let alpha = save("org-alpha", SECRET);
+    let beta = save("org-beta", SECRET);
+    assert_eq!(alpha.account_scope.as_deref(), Some("org-alpha"));
+    assert_eq!(beta.account_scope.as_deref(), Some("org-beta"));
+    let rotated = save("org-alpha", "fixture-replacement");
+    assert_eq!(rotated.connection_id, alpha.connection_id);
+    assert_ne!(alpha.connection_id, beta.connection_id);
+    assert!(!serde_json::to_string(&alpha).unwrap().contains(SECRET));
+
+    let selected = store.catalog_connections(&owner).unwrap().remove("snowflake-cortex").unwrap();
+    assert_eq!(selected.unwrap().summary, browser);
+    assert_eq!(store.list_with_credentials(&owner).unwrap().len(), 3);
+    assert!(store.disconnect(&owner, &alpha.connection_id).unwrap());
+    let selected = store.select(&owner, &beta.connection_id).unwrap();
+    assert_eq!(selected.account_scope.as_deref(), Some("org-beta"));
+    assert_eq!(store.list_with_credentials(&owner).unwrap().len(), 2);
+}

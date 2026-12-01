@@ -27,6 +27,9 @@ pub(super) fn connect(
     select: bool,
 ) -> HostFuture<Result<ProviderConnectResult, ApiError>> {
     Box::pin(async move {
+        if request.provider_id == super::snowflake_pat::PROVIDER {
+            return Err(super::unsupported());
+        }
         let input: KeyInput = serde_json::from_value(request.input).map_err(|_| invalid_input())?;
         let scope = &registry.context;
         if !super::scnet_token::available(&request.provider_id, &scope.tenant) {
@@ -115,6 +118,9 @@ pub(in crate::provider) fn target(
     catalog: &ModelsSnapshot,
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
+    if provider_id == super::snowflake_pat::PROVIDER {
+        return Err(super::unsupported());
+    }
     if provider_id == super::vertex_express_key::PROVIDER {
         return super::vertex_express_key::target(config.providers.get(provider_id));
     }

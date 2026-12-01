@@ -52,6 +52,7 @@ impl ConnectionHost for Host {
                         connection: ProviderConnectionSummary {
                             inference_available: None,
                             account_provider: None,
+                            account_scope: None,
                             billing_unit: None,
                             connection_id: "connection".into(),
                             provider_id: request.provider_id,

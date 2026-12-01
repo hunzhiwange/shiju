@@ -46,7 +46,13 @@ enum BoundAuth {
     ApiKey(String),
     DigitalOceanOAuth { key: String, base: String, operation: reqwest::Url },
     BedrockKey { key: String, base: String },
-    SnowflakeOAuth { key: String, base: String, operation: reqwest::Url },
+    Snowflake {
+        key: String,
+        base: String,
+        operation: reqwest::Url,
+        oauth: bool,
+    },
+    StepFunPlan { key: String, base: String, operation: reqwest::Url },
     AzureKey { target: azure_key::AzureKeyTarget, key: String },
     TencentToken { key: String, base: &'static str },
     KuaeCoding(String),
@@ -108,9 +114,17 @@ impl BoundCredential {
 
     /// Bind the Snowflake grant to the selected account's Cortex Chat operation.
     pub fn snowflake_oauth(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
+        Self::snowflake(key, api, true)
+    }
+
+    pub fn snowflake_bearer(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
+        Self::snowflake(key, api, false)
+    }
+
+    fn snowflake(key: String, api: &model_types::ApiInfo, oauth: bool) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         let operation = model_protocol::endpoint_urls::chat_url(api)?;
-        Ok(Self(BoundAuth::SnowflakeOAuth { key, base: api.url.clone(), operation }))
+        Ok(Self(BoundAuth::Snowflake { key, base: api.url.clone(), operation, oauth }))
     }
 
     /// The gateway supplies the official regional base validated for this connection.
@@ -385,7 +399,7 @@ impl BoundCredential {
                 }
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
-            BoundAuth::SnowflakeOAuth { key, base, operation } => {
+            BoundAuth::Snowflake { key, base, operation, oauth } => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || endpoint.authentication != (ProtocolAuthentication::Bearer {})
                     || endpoint.deployment != *base
@@ -394,7 +408,12 @@ impl BoundCredential {
                     return Err(StatusCode::FORBIDDEN);
                 }
                 let mut headers = model_protocol::generation::endpoint_headers(endpoint, key)?;
-                headers.insert("x-snowflake-authorization-token-type", header::HeaderValue::from_static("OAUTH"));
+                if *oauth {
+                    headers.insert(
+                        "x-snowflake-authorization-token-type",
+                        header::HeaderValue::from_static("OAUTH"),
+                    );
+                }
                 Ok(headers)
             }
             BoundAuth::BedrockKey { key, base } => {
@@ -679,8 +698,8 @@ impl CredentialSource<'_> {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::AlibabaCoding { .. })))
     }
 
-    pub(super) fn is_snowflake_oauth(&self) -> bool {
-        matches!(self, Self::Bound(BoundCredential(BoundAuth::SnowflakeOAuth { .. })))
+    pub(super) fn is_snowflake(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::Snowflake { .. })))
     }
 
     pub fn is_copilot(&self) -> bool {

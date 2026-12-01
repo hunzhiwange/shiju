@@ -74,6 +74,9 @@ pub struct ProviderConnectionSummary {
     /// Provider that owns the account for this connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_provider: Option<String>,
+    /// Non-secret account identifier that scopes this connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_scope: Option<String>,
     /// Unit the provider uses to charge the account for inference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub billing_unit: Option<String>,

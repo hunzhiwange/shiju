@@ -670,7 +670,7 @@ impl ProviderTransport {
             body.remove("model");
             body.insert("anthropic_version".into(), "vertex-2023-10-16".into());
         }
-        if credential.is_snowflake_oauth() {
+        if credential.is_snowflake() {
             let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
             if let Some(limit) = object.remove("max_tokens") {
                 if object.insert("max_completion_tokens".into(), limit).is_some() {

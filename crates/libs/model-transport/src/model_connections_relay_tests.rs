@@ -795,3 +795,47 @@ async fn model_connection_snowflake_oauth_binds_cortex_chat_and_preserves_sse() 
     assert!(requests.try_recv().is_err());
     server.abort();
 }
+
+#[tokio::test]
+async fn model_connection_snowflake_pat_relay_checks_destination_and_expiry() {
+    let (address, mut requests, server) = upstream().await;
+    let transport = ProviderTransport::new().unwrap();
+    let binding = subscription_binding();
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.api.url = format!("http://{address}/api/v2/cortex/v1");
+    model.api.protocols = None;
+    let credential = BoundCredential::snowflake_bearer("fixture-pat".into(), &model.api).unwrap();
+
+    let result = transport
+        .execute_bound(
+            &binding,
+            &model,
+            &credential,
+            "/v1/chat/completions",
+            br#"{"model":"selected","messages":[],"stream":true,"max_tokens":32,"fixture_status":401}"#,
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(result.unwrap_err(), StatusCode::UNAUTHORIZED);
+    let (uri, headers, body) = requests.try_recv().unwrap();
+    assert_eq!(uri.path(), "/api/v2/cortex/v1/chat/completions");
+    assert_eq!(headers["authorization"], "Bearer fixture-pat");
+    assert!(!headers.contains_key("x-snowflake-authorization-token-type"));
+    assert_eq!(body["max_completion_tokens"], 32);
+    assert!(body.get("max_tokens").is_none());
+
+    model.api.url = format!("http://{address}/other-account/api/v2/cortex/v1");
+    let result = transport
+        .execute_bound(
+            &binding,
+            &model,
+            &credential,
+            "/v1/chat/completions",
+            br#"{"model":"selected","messages":[],"stream":true}"#,
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(result.unwrap_err(), StatusCode::FORBIDDEN);
+    assert!(requests.try_recv().is_err());
+    server.abort();
+}

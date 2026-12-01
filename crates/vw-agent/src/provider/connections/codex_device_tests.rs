@@ -1,5 +1,5 @@
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, post},
@@ -22,16 +22,15 @@ pub(super) const OAUTH_FIXTURE: &str = "SHIJU_CODEX_DEVICE_TEST_OAUTH";
 const TEST: &str = "model_connection_codex_device_gateway_lifecycle";
 const METHOD: &str = "codex-device-code";
 
-#[tokio::test]
-async fn model_connection_codex_device_gateway_lifecycle() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_codex_device_gateway_lifecycle() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
         let (upstream, _server) = serve(upstream()).await;
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(60),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -59,13 +58,11 @@ async fn model_connection_codex_device_gateway_lifecycle() {
     }
 
     let tenant = TenantScope::default();
-    let router = crate::gateway::api::handlers::provider::router::<()>();
-    let (gateway, _server) = serve(router.clone().layer(Extension(tenant.clone()))).await;
+    let server = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway_base) = server.fixture_http();
     let other = TenantScope::new("codex-fixture", "other").unwrap();
-    let (other, _other_server) = serve(router.layer(Extension(other))).await;
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
-    let gateway = format!("http://{gateway}/provider");
+    let (other_client, other_base) = server.for_tenant(other).fixture_http();
+    let gateway = format!("{gateway_base}/provider");
     let methods: Vec<ProviderConnectionMethod> =
         checked(client.get(format!("{gateway}/connection-methods"))).await.json().await.unwrap();
     let method = methods
@@ -101,14 +98,14 @@ async fn model_connection_codex_device_gateway_lifecycle() {
     let cancelled = start().await;
 
     let url = flow_url(&successful);
-    let foreign = client
-        .get(format!("http://{other}/provider/connections/flows/{METHOD}/{successful}"))
+    let foreign = other_client
+        .get(format!("{other_base}/provider/connections/flows/{METHOD}/{successful}"))
         .send()
         .await
         .unwrap();
     assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
-    let foreign_cancel = client
-        .delete(format!("http://{other}/provider/connections/flows/{METHOD}/{successful}"))
+    let foreign_cancel = other_client
+        .delete(format!("{other_base}/provider/connections/flows/{METHOD}/{successful}"))
         .send()
         .await
         .unwrap();
@@ -238,7 +235,7 @@ async fn serve(router: Router) -> (SocketAddr, tokio_util::task::AbortOnDropHand
 }
 
 fn upstream() -> Router {
-    let issued = AtomicUsize::new(0);
+    let issued = Arc::new(AtomicUsize::new(0));
     let polls = Arc::new(AtomicUsize::new(0));
     Router::new()
         .route("/api/accounts/deviceauth/usercode", post(move || {
@@ -292,7 +289,7 @@ fn upstream() -> Router {
         .route("/api.json", get(|| async { Json(json!({})) }))
         .route("/experimental/v2.0/providers/openai-codex.json", get(|| async {
             Json(json!({"id":"openai-codex","models":{"fixture-codex":{
-                "id":"fixture-codex","type":"chat","name":"Fixture Codex",
+                "id":"fixture-codex","type":"chat","name":"Fixture Codex","modalities":{"input":["text"],"output":["text"]},
                 "limit":{"context":32000,"output":4096}
             }}}))
         }))

@@ -81,13 +81,19 @@ impl Gateway {
             ..Default::default()
         };
         let scope = chatgpt::local();
+        #[cfg(unix)]
+        let copilot = super::copilot_device::TEST_ADAPTER.try_with(Clone::clone).ok();
         let task = tokio::spawn(async move {
-            chatgpt::with_local(
+            let server = chatgpt::with_local(
                 scope,
                 crate::gateway::run_gateway("127.0.0.1", address.port(), config),
-            )
-            .await
-            .unwrap();
+            );
+            #[cfg(unix)]
+            if let Some(adapter) = copilot {
+                super::copilot_device::TEST_ADAPTER.scope(adapter, server).await.unwrap();
+                return;
+            }
+            server.await.unwrap();
         });
         let gateway = Self {
             address,
@@ -113,11 +119,40 @@ impl Gateway {
         gateway
     }
 
+    pub(super) fn fixture_http(&self) -> (reqwest::Client, String) {
+        use vw_api_transport::{COMPANY_ID_HEADER, PLATFORM_ID_HEADER};
+        let headers = [
+            (PLATFORM_ID_HEADER, self.tenant.platform_id().as_ref()),
+            (COMPANY_ID_HEADER, self.tenant.company_id().as_ref()),
+            ("x-directory", self.directory.as_str()),
+        ];
+        let default_headers = headers
+            .into_iter()
+            .map(|(name, value)| {
+                (
+                    reqwest::header::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                    value.parse().unwrap(),
+                )
+            })
+            .collect();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(TIMEOUT)
+            .default_headers(default_headers)
+            .build()
+            .unwrap();
+        (client, format!("http://{}/v1", self.address))
+    }
+
+    pub(super) fn with_user(&self, user: (&'static str, &'static str)) -> Self {
+        Self { user: Some(user), ..self.clone() }
+    }
+
     pub(super) fn for_tenant(&self, tenant: TenantScope) -> Self {
         Self { tenant, ..self.clone() }
     }
 
-    fn send(&self, method: HttpMethod, uri: &str) -> reqwest::RequestBuilder {
+    pub(super) fn send(&self, method: HttpMethod, uri: &str) -> reqwest::RequestBuilder {
         use vw_api_transport::{COMPANY_ID_HEADER, PLATFORM_ID_HEADER};
         let mut request = self
             .client
@@ -231,6 +266,142 @@ pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
         assert_eq!(status, expected, "{provider}/{method}: {reply}");
         assert!(reply.to_string().contains(reason), "{reply}");
     }
+}
+
+#[cfg(unix)]
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connections_end_to_end_managed_account_checks_owner() {
+    if isolate("model_connections_end_to_end_managed_account_checks_owner", |path| {
+        std::fs::write(path, "{}").unwrap();
+    })
+    .await
+    {
+        return;
+    }
+
+    use agent_app_services::auth_accounts::AuthAccountMetadata;
+    use vw_agent_apps::auth::credential_file::{AccountCredential, CredentialFileStore, KimiCredential};
+    use vw_api_app_auth::AuthRegion;
+    use vw_api_transport::TimestampMs;
+
+    const ACCOUNT: &str = "legacy-managed-fixture";
+    const SECRET: &str = "legacy-managed-fixture-access";
+    const PROVIDER: &str = "kimi-for-coding";
+    let tenant = TenantScope::new("managed-fixture", "owner").unwrap();
+    let storage_tenant = tenant.clone();
+    tokio::task::spawn_blocking(move || {
+        let authorization = gateway_agent_apps::access::authorize_auth_account_read(
+            None,
+            &Default::default(),
+            &storage_tenant,
+            LOCAL_HOST_ID,
+            AuthService::KimiOauth,
+            false,
+        )
+        .unwrap();
+        let root = authorization.host.credential_root.unwrap();
+        let database = GlobalDatabase::for_home(&agent_paths::paths().home).unwrap();
+        let scope = AuthAccountScope {
+            tenant: &storage_tenant,
+            host: &authorization.host.id,
+            principal: &authorization.principal,
+            service: AuthService::KimiOauth,
+        };
+        let mut metadata = AuthAccountMetadata::new("legacy-managed-identity", TimestampMs(1)).unwrap();
+        metadata.region = Some(AuthRegion::Global);
+        AuthAccountStore::new(database, &root)
+            .unwrap()
+            .insert_metadata(&scope, ACCOUNT, &metadata)
+            .unwrap();
+        CredentialFileStore::new(&root)
+            .unwrap()
+            .lease_kimi(scope, ACCOUNT, true)
+            .unwrap()
+            .save(&AccountCredential::KimiOauth(KimiCredential {
+                access_token: SECRET.into(),
+                refresh_token: "legacy-managed-fixture-refresh".into(),
+                expires_at: TimestampMs(4_102_444_800_000),
+                region: AuthRegion::Global,
+                device_id: "d8c8a37b-175c-4e59-9501-07351b0da278".into(),
+            }))
+            .unwrap();
+    })
+    .await
+    .unwrap();
+
+    let gateway = Gateway::start(tenant).await;
+    let other = gateway.for_tenant(TenantScope::new("managed-fixture", "other").unwrap());
+    let (status, result) = gateway.request(HttpMethod::GET, "/provider/connection-methods", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let methods: Vec<ProviderConnectionMethod> = serde_json::from_value(result).unwrap();
+    assert!(methods.iter().any(|method|
+        method.provider_id == PROVIDER && method.method_id == MANAGED_ACCOUNT_METHOD_ID
+    ));
+    let (status, _) = other.request(HttpMethod::POST, "/provider/connections", json!({
+        "provider_id":PROVIDER, "method_id":MANAGED_ACCOUNT_METHOD_ID, "input":{"account_id":ACCOUNT}
+    })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let connection = gateway.connect(PROVIDER, MANAGED_ACCOUNT_METHOD_ID, json!({"account_id":ACCOUNT})).await;
+    assert_eq!(connection.method_id, MANAGED_ACCOUNT_METHOD_ID);
+    assert_eq!(other.select(&connection.connection_id).await.0, StatusCode::NOT_FOUND);
+    let (status, selected) = gateway.select(&connection.connection_id).await;
+    assert_eq!(status, StatusCode::OK, "{selected}");
+    assert!(!selected.to_string().contains(SECRET));
+    assert!(serde_json::from_value::<ProviderConnectionSummary>(selected).unwrap().selected);
+}
+
+#[cfg(unix)]
+pub(crate) fn with_copilot_gateway_fixture(app: Router) -> Router {
+    let Ok(adapter) = super::copilot_device::TEST_ADAPTER.try_with(Clone::clone) else {
+        return app;
+    };
+    app.layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let adapter = adapter.clone();
+            async move {
+                super::copilot_device::TEST_ADAPTER.scope(adapter, next.run(request)).await
+            }
+        },
+    ))
+}
+
+pub(super) async fn run_fixture(
+    command: &mut tokio::process::Command,
+    directory: &std::path::Path,
+    timeout: Duration,
+) -> std::process::Output {
+    let stdout = directory.join("fixture-stdout.txt");
+    let stderr = directory.join("fixture-stderr.txt");
+    let status = tokio::time::timeout(
+        timeout,
+        command
+            .stdout(std::fs::File::create(&stdout).unwrap())
+            .stderr(std::fs::File::create(&stderr).unwrap())
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await;
+    let stdout = std::fs::read(stdout).unwrap();
+    let stderr = std::fs::read(stderr).unwrap();
+    let status = status
+        .unwrap_or_else(|_| {
+            let stdout = String::from_utf8_lossy(&stdout);
+            let stderr = String::from_utf8_lossy(&stderr);
+            panic!(
+                "isolated gateway fixture timed out\n{}\n{stderr}",
+                stdout
+                    .lines()
+                    .rev()
+                    .take(12)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )
+        })
+        .unwrap();
+    std::process::Output { status, stdout, stderr }
 }
 
 async fn isolate(test: &str, write_catalog: impl FnOnce(&std::path::Path)) -> bool {
@@ -622,3 +793,52 @@ pub(super) fn base_stream_input(model: model_types::Model) -> llm_runtime::types
         retry_in_caller: true,
     }
 }
+
+pub use super::alibaba_coding_tests::model_connection_alibaba_coding_gateway;
+pub use super::alibaba_token_tests::model_connection_alibaba_token_gateway;
+pub use super::kuae_coding_tests::model_connection_kuae_coding_gateway;
+pub use super::minimax_token_tests::model_connection_minimax_token_gateway;
+pub use super::opencode_console_key_tests::model_connection_opencode_console_key_gateway_workspace_and_stream;
+pub use super::opencode_go_tests::model_connection_opencode_go_gateway_routing;
+pub use super::scnet_token_tests::model_connection_scnet_token_gateway;
+pub use super::stepfun_plan_tests::model_connection_stepfun_plan_relays_each_selected_deployment;
+pub use super::tencent_coding_tests::model_connection_tencent_coding_gateway;
+pub use super::tencent_token_tests::model_connection_tencent_token_gateway;
+pub use super::volcengine_coding_tests::model_connection_volcengine_coding_gateway;
+pub use super::xiaomi_token_tests::model_connection_xiaomi_token_gateway;
+
+pub use super::azure_key_tests::model_connection_azure_key_gateway;
+pub use super::bedrock_key_tests::model_connection_bedrock_key_gateway_uses_selected_connection_and_region;
+pub use super::environment_key_tests::model_connection_environment_key_gateway_keeps_host_key_off_custom_endpoint;
+pub use super::kimi_code_tests::model_connection_kimi_code_gateway_routes_selected_account;
+pub use super::manual_key_tests::model_connection_manual_key_remote_gateway_lifecycle;
+pub use super::openrouter_key_tests::model_connection_openrouter_key_gateway;
+pub use super::vertex_express_key_tests::model_connection_vertex_express_key_gateway;
+
+pub use super::poe_oauth_tests::model_connection_poe_oauth_gateway_lifecycle;
+
+pub use super::digitalocean_oauth_tests::model_connection_digitalocean_oauth_gateway_lifecycle;
+
+#[cfg(unix)]
+pub use super::codex_browser_tests::model_connection_codex_browser_gateway_selects_only_legacy_codex;
+
+#[cfg(unix)]
+pub use super::codex_device_tests::model_connection_codex_device_gateway_lifecycle;
+
+#[cfg(unix)]
+pub use super::azure_entra_tests::integration::model_connection_azure_entra_gateway_routes_selected_deployments;
+
+pub use super::gitlab_oauth_tests::model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation;
+pub use super::gitlab_pat_tests::model_connection_gitlab_pat_gateway_project_permissions;
+pub use super::snowflake_pat_tests::model_connection_snowflake_pat_gateway_account_and_protocol;
+
+pub use super::snowflake_oauth_tests::integration::model_connection_snowflake_oauth_gateway_scopes_refresh_and_stream;
+
+#[cfg(unix)]
+pub use super::copilot_device_tests::model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts;
+
+#[cfg(unix)]
+pub use super::bedrock_profile_tests::model_connection_bedrock_profile_gateway_routes_profile_and_rejects_cross_user;
+
+#[cfg(unix)]
+pub use super::vertex_adc_tests::integration::model_connection_vertex_adc_gateway_identity_permissions_and_protocols;

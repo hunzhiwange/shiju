@@ -77,7 +77,7 @@ pub(in crate::provider) async fn discover(
         return None;
     }
     let url = reqwest::Url::parse(&format!("{}/models", endpoint.url)).ok()?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let url = {
         let mut url = url;
         model_transport::provider_transport::use_loopback_bedrock_key(&mut url);

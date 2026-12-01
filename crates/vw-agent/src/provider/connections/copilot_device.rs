@@ -44,13 +44,13 @@ struct Attempt {
 static ATTEMPTS: LazyLock<Mutex<HashMap<String, Arc<Attempt>>>> = LazyLock::new(Mutex::default);
 static ADAPTER: tokio::sync::OnceCell<Arc<CopilotAuth>> = tokio::sync::OnceCell::const_new();
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 tokio::task_local! {
     pub(super) static TEST_ADAPTER: Arc<CopilotAuth>;
 }
 
 async fn adapter() -> Result<Arc<CopilotAuth>, ApiError> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     if let Ok(adapter) = TEST_ADAPTER.try_with(Arc::clone) {
         return Ok(adapter);
     }

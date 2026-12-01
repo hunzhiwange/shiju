@@ -66,7 +66,7 @@ struct Registration {
     callback_port: u16,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 pub(super) static FIXTURES: LazyLock<Mutex<BTreeMap<String, Url>>> = LazyLock::new(Mutex::default);
 
 pub(super) fn account(value: &str) -> Result<String, ApiError> {
@@ -113,7 +113,7 @@ pub(super) fn trusted_hosts() -> Vec<String> {
 }
 
 fn origin(account: &str) -> Result<Url, ApiError> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     if let Some(url) = FIXTURES.lock().map_err(|_| unavailable())?.get(account) {
         return Ok(url.clone());
     }
@@ -335,7 +335,7 @@ fn registration(account: &str, client: Option<&str>) -> Result<Registration, Api
 }
 
 #[derive(Deserialize, Serialize)]
-struct Grant {
+pub(in crate::provider) struct Grant {
     account: String,
     role: String,
     client_id: String,
@@ -353,6 +353,10 @@ impl Grant {
 
     fn endpoint(&self) -> Result<ApiInfo, ApiError> {
         cortex_endpoint(&self.account)
+    }
+
+    pub(in crate::provider) async fn catalog(&self) -> Result<AuthorizedModels, ApiError> {
+        discover_models(&self.account, &self.token.access_token, true).await
     }
 }
 
@@ -560,7 +564,7 @@ impl Account {
             .ok_or_else(|| ApiError::conflict("Snowflake model connection changed"))
     }
 
-    async fn grant(self) -> Result<Grant, ApiError> {
+    pub(in crate::provider) async fn grant(self) -> Result<Grant, ApiError> {
         // Keep single-use refresh tokens durable if the caller cancels a request during rotation.
         tokio::spawn(async move {
             let lock = grant_lock(&self.connection)?;
@@ -622,17 +626,6 @@ impl Account {
         })
         .await
         .map_err(|_| unavailable())?
-    }
-
-    pub(in crate::provider) async fn catalog(
-        self,
-        discover: bool,
-    ) -> Result<Option<AuthorizedModels>, ApiError> {
-        let grant = self.grant().await?;
-        if !discover {
-            return Ok(None);
-        }
-        discover_models(&grant.account, &grant.token.access_token, true).await.map(Some)
     }
 
     pub(super) async fn credential(self) -> Result<BoundCredential, StatusCode> {

@@ -1,5 +1,5 @@
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     extract::OriginalUri,
     http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
@@ -33,8 +33,8 @@ fn model_connection_kimi_code_has_a_dedicated_gateway_method() {
     assert_eq!(method.fields, &[("key", "API key", true)]);
 }
 
-#[tokio::test]
-async fn model_connection_kimi_code_gateway_routes_selected_account() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_kimi_code_gateway_routes_selected_account() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
         let catalog = root.path().join("models.json");
@@ -63,11 +63,10 @@ async fn model_connection_kimi_code_gateway_routes_selected_account() {
         )
         .unwrap();
 
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -133,12 +132,8 @@ async fn model_connection_kimi_code_gateway_routes_selected_account() {
     )
     .await;
     let tenant = TenantScope::default();
-    let (gateway, _gateway) =
-        serve(crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone())))
-            .await;
-    let gateway = format!("http://{gateway}");
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

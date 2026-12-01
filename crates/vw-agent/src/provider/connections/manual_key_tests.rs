@@ -1,6 +1,6 @@
 pub(super) use super::end_to_end_tests::base_stream_input as stream_input;
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     extract::{OriginalUri, Request},
     http::{HeaderMap, Method, StatusCode},
     response::IntoResponse,
@@ -22,15 +22,14 @@ const KEY: &str = "manual-fixture-secret";
 const CHILD: &str = "SHIJU_MANUAL_KEY_TEST_CHILD";
 const TEST: &str = "model_connection_manual_key_remote_gateway_lifecycle";
 
-#[tokio::test]
-async fn model_connection_manual_key_remote_gateway_lifecycle() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_manual_key_remote_gateway_lifecycle() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -100,16 +99,8 @@ async fn model_connection_manual_key_remote_gateway_lifecycle() {
     .await
     .unwrap();
 
-    use crate::gateway::api::handlers::{auth, provider};
-    let (gateway, _gateway) = serve(
-        Router::new()
-            .merge(provider::router())
-            .merge(auth::router())
-            .layer(Extension(tenant.clone())),
-    )
-    .await;
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

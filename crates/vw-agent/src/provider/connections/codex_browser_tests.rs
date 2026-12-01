@@ -30,10 +30,10 @@ async fn model_connection_codex_browser_rejects_a_nonlocal_gateway_peer() {
     assert!(error.message.contains("local gateway"));
 }
 #[cfg(unix)]
-#[tokio::test]
-async fn model_connection_codex_browser_gateway_selects_only_legacy_codex() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_codex_browser_gateway_selects_only_legacy_codex() {
     use axum::{
-        Extension, Json, Router,
+        Json, Router,
         routing::{get, post},
     };
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -55,18 +55,17 @@ async fn model_connection_codex_browser_gateway_selects_only_legacy_codex() {
                 get(|| async {
                     Json(json!({
                         "id": "openai-codex",
-                        "models": {(MODEL): {"id": MODEL, "type": "chat", "name": "Fixture Codex"}}
+                        "models": {(MODEL): {"id": MODEL, "type": "chat", "name": "Fixture Codex", "modalities":{"input":["text"],"output":["text"]}}}
                     }))
                 }),
             );
             axum::serve(models, router).await.unwrap();
         });
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -145,19 +144,10 @@ async fn model_connection_codex_browser_gateway_selects_only_legacy_codex() {
     .unwrap();
 
     let directory = std::env::current_dir().unwrap().to_string_lossy().into_owned();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let gateway = tokio::spawn(async move {
-        let router = Router::new()
-            .merge(crate::gateway::api::handlers::provider::router())
-            .layer(Extension(tenant));
-        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-            .await
-            .unwrap();
-    });
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant).await;
+    let (client, gateway) = _gateway.fixture_http();
     let request = |method, path: &str, key, user| {
-        let mut url = reqwest::Url::parse(&format!("http://{address}{path}")).unwrap();
+        let mut url = reqwest::Url::parse(&format!("{gateway}{path}")).unwrap();
         url.query_pairs_mut().append_pair("directory", &directory);
         client.request(method, url).bearer_auth(key).header(USER_ID_HEADER, user)
     };
@@ -292,7 +282,7 @@ async fn model_connection_codex_browser_gateway_selects_only_legacy_codex() {
 
     crate::session::ui_store::with_tenant_scope(
         owner.clone(),
-        crate::gateway::instance::with_instance(directory.clone(), move || {
+        agent_project::instance::provide(std::path::PathBuf::from(&directory), None, move || {
             Box::pin(async move {
                 let model = crate::provider::provider::get_model_for_connection(
                     "openai",
@@ -316,13 +306,11 @@ async fn model_connection_codex_browser_gateway_selects_only_legacy_codex() {
                     revision: model.connection().unwrap().revision.clone(),
                 };
                 assert_approved_relay(&identity, &model).await;
-                Ok(())
             })
         }),
     )
     .await
     .unwrap();
-    gateway.abort();
     oauth_server.abort();
 }
 

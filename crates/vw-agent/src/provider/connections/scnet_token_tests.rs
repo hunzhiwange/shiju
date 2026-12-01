@@ -35,13 +35,14 @@ const ENV_KEY: &str = "sk-tp-fixture-scnet-environment";
 const STREAM: &str = concat!(
     "data: {\"id\":\"chatcmpl-fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"DeepSeek-V4-Flash-0731\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_fixture\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]},\"finish_reason\":null}]}\n\n",
     "data: {\"id\":\"chatcmpl-fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"DeepSeek-V4-Flash-0731\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+                     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n",
     "data: [DONE]\n\n",
 );
 
-#[tokio::test]
-async fn model_connection_scnet_token_gateway() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_scnet_token_gateway() {
     use axum::{
-        Extension, Json, Router,
+        Json, Router,
         http::{HeaderMap, StatusCode},
         response::IntoResponse,
         routing::{get, post},
@@ -62,11 +63,10 @@ async fn model_connection_scnet_token_gateway() {
         providers.retain(|id, _| id == PROVIDER);
         providers.get_mut(PROVIDER).unwrap().models.retain(|id, _| id == MODEL);
         std::fs::write(&catalog, serde_json::to_vec(&providers).unwrap()).unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -100,14 +100,8 @@ async fn model_connection_scnet_token_gateway() {
     )
     .await
     .unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gateway = format!("http://{}", listener.local_addr().unwrap());
-    let router = crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone()));
-    let _gateway = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
-    }));
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

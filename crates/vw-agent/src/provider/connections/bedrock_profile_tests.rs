@@ -47,8 +47,8 @@ fn model_connection_bedrock_profile_signs_regional_runtime_and_session_token() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn model_connection_bedrock_profile_gateway_routes_profile_and_rejects_cross_user() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_bedrock_profile_gateway_routes_profile_and_rejects_cross_user() {
     use axum::{
         Extension,
         body::{Body, to_bytes},
@@ -100,11 +100,10 @@ esac
                 .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
         )
         .unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", path)
                 .env("HOME", home.path())

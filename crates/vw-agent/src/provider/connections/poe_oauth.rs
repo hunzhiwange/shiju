@@ -56,16 +56,16 @@ fn client_id() -> Option<String> {
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 static TEST_ORIGIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 pub(super) fn set_test_origin(origin: String) {
     TEST_ORIGIN.set(origin).expect("Poe fixture already configured");
 }
 
 fn api_origin() -> &'static str {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     if let Some(origin) = TEST_ORIGIN.get() {
         return origin;
     }

@@ -132,7 +132,7 @@ struct AccountEffort {
     valid: Vec<String>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 tokio::task_local! {
     pub(super) static FIXTURE_ORIGIN: Url;
 }
@@ -145,7 +145,7 @@ pub(in crate::provider) async fn discover(
 ) -> Option<AuthorizedModels> {
     let provider = snapshot.providers.get(provider)?;
     let url = Url::parse(&format!("{}/models", endpoint.url)).ok()?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let url = FIXTURE_ORIGIN.try_with(Clone::clone).ok().map_or(url.clone(), |mut fixture| {
         fixture.set_path(url.path());
         fixture

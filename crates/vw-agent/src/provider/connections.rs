@@ -1,17 +1,17 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
 pub(super) mod digitalocean_oauth;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod digitalocean_oauth_tests;
 pub(super) mod azure_entra;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod azure_entra_tests;
 
 #[cfg(unix)]
 pub(super) mod copilot_device;
 
 pub(super) mod bedrock_key;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod bedrock_key_tests;
 
 #[cfg(unix)]
@@ -19,12 +19,12 @@ mod codex_device;
 
 pub(super) mod alibaba_token;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod alibaba_token_tests;
 
 pub(crate) mod chatgpt;
 pub(crate) mod bedrock_profile;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod bedrock_profile_tests;
 pub(super) mod alibaba_coding;
 pub(crate) mod gitlab_oauth;
@@ -42,32 +42,32 @@ pub(super) mod minimax_token;
 pub(super) mod opencode_console_key;
 pub(super) mod opencode_go;
 pub(super) mod kuae_coding;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod kuae_coding_tests;
 pub(super) mod environment_key;
 pub(super) mod scnet_token;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod scnet_token_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod alibaba_coding_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod opencode_go_tests;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod opencode_console_key_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod minimax_token_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod kimi_code_tests;
 
 #[cfg(all(test, unix))]
 mod kimi_native_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod environment_key_tests;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod chatgpt_tests;
@@ -80,38 +80,38 @@ mod google_ai_plan_tests;
 #[cfg(test)]
 mod supergrok_device_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod volcengine_coding_tests;
 
 pub(super) mod volcengine_coding;
 
 pub(super) mod xiaomi_token;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod xiaomi_token_tests;
 
 pub(super) mod tencent_coding;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod tencent_coding_tests;
 
 pub(super) mod tencent_token;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod tencent_token_tests;
 
 pub(super) mod vertex_adc;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod vertex_adc_tests;
 
 pub(super) mod snowflake_oauth;
 pub(super) mod snowflake_pat;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod snowflake_pat_tests;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod snowflake_oauth_tests;
 
 pub(super) mod stepfun_plan;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod stepfun_plan_tests;
 
 use axum::http::StatusCode;
@@ -833,35 +833,35 @@ fn unavailable() -> ApiError {
     ApiError::internal("model connection storage unavailable")
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 #[path = "connections/manual_key_tests.rs"]
 mod manual_key_tests;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod vertex_express_key_tests;
 pub(super) mod vertex_express_key;
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod azure_key_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod openrouter_key_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod codex_browser_tests;
 
-#[cfg(all(test, unix))]
+#[cfg(all(any(test, feature = "model-connection-test-support"), unix))]
 #[path = "connections/copilot_device_tests.rs"]
 mod copilot_device_tests;
 
-#[cfg(all(test, unix))]
+#[cfg(all(any(test, feature = "model-connection-test-support"), unix))]
 mod codex_device_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod gitlab_oauth_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod gitlab_pat_tests;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod poe_oauth_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]

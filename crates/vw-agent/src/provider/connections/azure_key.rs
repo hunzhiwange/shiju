@@ -110,13 +110,13 @@ async fn deployments(target: &AzureKeyTarget, key: &str) -> Option<Vec<Deploymen
     let mut deployed = Vec::new();
     while visited.len() < 32 && visited.insert(next.clone()) {
         let url = &next;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "model-connection-test-support"))]
         let fixture = {
             let mut url = url.clone();
             model_transport::credential::azure_key::use_loopback(&mut url);
             url
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "model-connection-test-support"))]
         let url = &fixture;
         let page: Inventory =
             provider_model_discovery::discover_catalog_document(url, &headers).await.ok()?;

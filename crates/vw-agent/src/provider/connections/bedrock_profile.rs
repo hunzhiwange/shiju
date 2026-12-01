@@ -454,7 +454,7 @@ async fn send(
         payload,
         chrono::Utc::now(),
     )?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     if let Ok(fixture) = UPSTREAM_FIXTURE.try_with(|fixture| *fixture) {
         return Ok(fixture(request));
     }
@@ -737,12 +737,12 @@ fn api_error_response(status: StatusCode, message: &str) -> Response {
     (status, axum::Json(json!({"error": {"message": message}}))).into_response()
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 tokio::task_local! {
     pub(super) static UPSTREAM_FIXTURE: fn(reqwest::Request) -> reqwest::Response;
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 pub(super) fn fixture_signed_request(
     payload: Vec<u8>,
     date: chrono::DateTime<chrono::Utc>,

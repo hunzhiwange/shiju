@@ -25,9 +25,8 @@ async fn model_connection_gitlab_oauth_rejects_an_unregistered_issuer() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
-#[tokio::test]
-async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation() {
-    use axum::{Router, extract::ConnectInfo};
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation() {
     use gitlab_oauth::{Account, METHOD_ID, register_fixture};
     use model_types::ProviderConnectResult;
     use serde_json::{Value, json};
@@ -37,11 +36,10 @@ async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation(
     const TEST: &str = "model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation";
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -71,10 +69,7 @@ async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation(
     register_fixture(&a.url, "client-alpha");
     register_fixture(&b.url, "client-bravo");
     let tenant = TenantScope::default();
-    let app = Router::new()
-        .merge(crate::gateway::api::handlers::provider::router())
-        .layer(Extension(tenant.clone()))
-        .layer(Extension(ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 40000)))));
+    let app = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
     let workspace = tempfile::tempdir().unwrap();
     let first = workspace.path().join("first");
     let second = workspace.path().join("second");
@@ -112,7 +107,7 @@ async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation(
     );
     let sse = crate::session::ui_store::with_tenant_scope(
         tenant.clone(),
-        crate::gateway::instance::with_instance(first.clone(), {
+        agent_project::instance::provide(std::path::PathBuf::from(&first), None, {
             let tenant = tenant.clone();
             let initial = initial.clone();
             let first_model = first_model.clone();
@@ -147,7 +142,7 @@ async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation(
                     .await
                     .unwrap()
                     .unwrap();
-                    Ok(axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap())
+                    axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap()
                 })
             }
         }),
@@ -175,7 +170,7 @@ async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation(
     assert!(grants.model_ids.iter().all(|model| model.contains("bravo-22-2")));
     assert_eq!(b.rotations.load(std::sync::atomic::Ordering::SeqCst), 0);
 
-    async fn connect(app: &Router, directory: &str, fixture: &Fixture, subject: &str) -> String {
+    async fn connect(app: &super::end_to_end_tests::Gateway, directory: &str, fixture: &Fixture, subject: &str) -> String {
         let response = gateway(app, directory, "POST", "/provider/connections".into(), json!({
             "provider_id": "gitlab", "method_id": METHOD_ID, "input": {"instance_url": fixture.url},
         })).await;
@@ -221,38 +216,30 @@ async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotation(
         .unwrap()
     }
 
-    async fn select(app: &Router, dir: &str, connection: &str) -> axum::response::Response {
+    async fn select(app: &super::end_to_end_tests::Gateway, dir: &str, connection: &str) -> reqwest::Response {
         gateway(app, dir, "POST", format!("/provider/connections/{connection}/select"), Value::Null)
             .await
     }
 
     async fn gateway(
-        app: &Router,
+        app: &super::end_to_end_tests::Gateway,
         directory: &str,
         method: &str,
         uri: String,
         input: Value,
-    ) -> axum::response::Response {
-        app.clone()
-            .oneshot(
-                Request::builder()
-                    .method(method)
-                    .uri(uri)
-                    .header("content-type", "application/json")
-                    .header("x-directory", directory)
-                    .body(Body::from(input.to_string()))
-                    .unwrap(),
-            )
+    ) -> reqwest::Response {
+        app.send(method.parse().unwrap(), &uri)
+            .query(&[("directory", directory)])
+            .json(&input)
+            .send()
             .await
             .unwrap()
     }
 
-    async fn read(response: axum::response::Response) -> Value {
-        serde_json::from_slice(
-            &axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024).await.unwrap(),
-        )
-        .unwrap()
+    async fn read(response: reqwest::Response) -> Value {
+        response.json().await.unwrap()
     }
+
 }
 
 struct Fixture {

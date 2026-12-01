@@ -96,10 +96,10 @@ fn model_connection_bedrock_key_manual_target_requires_an_official_region() {
     });
 }
 
-#[tokio::test]
-async fn model_connection_bedrock_key_gateway_uses_selected_connection_and_region() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_bedrock_key_gateway_uses_selected_connection_and_region() {
     use axum::{
-        Extension, Json, Router,
+        Json, Router,
         http::HeaderMap,
         routing::{get, post},
     };
@@ -122,11 +122,10 @@ async fn model_connection_bedrock_key_gateway_uses_selected_connection_and_regio
 
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -161,11 +160,8 @@ async fn model_connection_bedrock_key_gateway_uses_selected_connection_and_regio
     )
     .await
     .unwrap();
-    let router = crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone()));
-    let (gateway, _gateway) = serve_bedrock_fixture(router).await;
-    let gateway = format!("http://{gateway}");
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()
@@ -195,13 +191,7 @@ async fn model_connection_bedrock_key_gateway_uses_selected_connection_and_regio
             false,
         )
         .unwrap();
-    client
-        .post(format!("{gateway}/provider/connections/{}/select", profile.connection_id))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
+    registry.store.select(&registry.owner(), &profile.connection_id).unwrap();
 
     let mut previous = None;
     for (method, input, key, base) in [

@@ -110,14 +110,14 @@ pub(super) fn connect(
         })
         .await?;
 
-        #[cfg(test)]
+        #[cfg(any(test, feature = "model-connection-test-support"))]
         let adapter = match std::env::var(super::codex_device_tests::OAUTH_FIXTURE) {
             Ok(address) => {
                 CodexDeviceAuth::with_loopback_oauth(address.parse().map_err(|_| invalid_input())?)
             }
             Err(_) => CodexDeviceAuth::new(),
         };
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "model-connection-test-support")))]
         let adapter = CodexDeviceAuth::new();
         let adapter = adapter.map_err(flow_error)?;
         let flows = AuthFlows::default();

@@ -133,9 +133,9 @@ fn model_connection_environment_key_revalidates_owner_rotation_and_explicit_sele
     });
 }
 
-#[tokio::test]
-async fn model_connection_environment_key_gateway_keeps_host_key_off_custom_endpoint() {
-    use axum::{Extension, Json, Router, http::HeaderMap, routing::get};
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_environment_key_gateway_keeps_host_key_off_custom_endpoint() {
+    use axum::{Json, Router, http::HeaderMap, routing::get};
     use serde_json::json;
     use std::time::Duration;
 
@@ -146,11 +146,10 @@ async fn model_connection_environment_key_gateway_keeps_host_key_off_custom_endp
     const MANUAL_KEY: &str = "fixture-manual-owner-key";
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(60),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -207,13 +206,8 @@ async fn model_connection_environment_key_gateway_keeps_host_key_off_custom_endp
     .await
     .unwrap();
 
-    let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gateway_url = format!("http://{}", gateway.local_addr().unwrap());
-    let router = Router::new()
-        .merge(crate::gateway::api::handlers::provider::router())
-        .layer(Extension(tenant.clone()));
-    let gateway = tokio::spawn(async move { axum::serve(gateway, router).await.unwrap() });
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway_url) = _gateway.fixture_http();
     let methods = client
         .get(format!("{gateway_url}/provider/connection-methods"))
         .send()
@@ -284,6 +278,5 @@ async fn model_connection_environment_key_gateway_keeps_host_key_off_custom_endp
     assert_eq!(requests.try_recv().unwrap(), format!("Bearer {MANUAL_KEY}"));
     assert!(requests.try_recv().is_err());
 
-    gateway.abort();
     upstream.abort();
 }

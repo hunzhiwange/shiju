@@ -1,5 +1,5 @@
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     extract::OriginalUri,
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
@@ -16,7 +16,7 @@ use std::{
 };
 use vw_api_transport::TenantScope;
 
-use super::manual_key_tests::stream_input;
+use super::end_to_end_tests::base_stream_input as stream_input;
 use crate::provider::provider;
 
 const PROVIDER: &str = "openrouter";
@@ -30,6 +30,7 @@ const TEST: &str = "model_connection_openrouter_key_gateway";
 const STREAM: &str = concat!(
     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"fixture/shared\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"verified\"},\"finish_reason\":null}]}\n\n",
     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"fixture/shared\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n",
     "data: [DONE]\n\n",
 );
 
@@ -37,7 +38,7 @@ fn fixture_catalog() -> Value {
     let model = |id| {
         json!({
             "id": id, "name": "Catalog metadata", "limit": {"context": 12345, "output": 2048},
-            "tool_call": true
+            "tool_call": true, "modalities":{"input":["text"],"output":["text"]}
         })
     };
     json!({(PROVIDER): {
@@ -66,21 +67,21 @@ fn model_connection_openrouter_key_keeps_chat_and_validates_overrides() {
     assert!(target(json!({"providers":{(PROVIDER):{"adapter":"anthropic"}}})).is_err());
 }
 
-#[tokio::test]
-async fn model_connection_openrouter_key_gateway() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_openrouter_key_gateway() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
         let catalog = root.path().join("models.json");
         std::fs::write(&catalog, serde_json::to_vec(&fixture_catalog()).unwrap()).unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
                 .env("TMPDIR", root.path())
+                .env("NO_PROXY", "127.0.0.1,localhost")
                 .env("VIBEWINDOW_TEST_ROOT", root.path())
                 .env("VIBEWINDOW_CONFIG_DIR", root.path().join("config"))
                 .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
@@ -145,11 +146,8 @@ async fn model_connection_openrouter_key_gateway() {
     )
     .await
     .unwrap();
-    let (gateway, _gateway) =
-        serve(crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone())))
-            .await;
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
 
     let mut current_id = None;
     let mut previous_revision: Option<String> = None;

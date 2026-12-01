@@ -59,15 +59,14 @@ const SSE: &str = concat!(
     "data: [DONE]\n\n"
 );
 
-#[tokio::test]
-async fn model_connection_digitalocean_oauth_gateway_lifecycle() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_digitalocean_oauth_gateway_lifecycle() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("NO_PROXY", "127.0.0.1,localhost")
@@ -217,11 +216,8 @@ async fn model_connection_digitalocean_oauth_gateway_lifecycle() {
     )
     .await
     .unwrap();
-    let (gateway, _gateway) = serve(
-        crate::gateway::api::handlers::provider::router::<()>().layer(Extension(tenant.clone())),
-    )
-    .await;
-    let client = Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

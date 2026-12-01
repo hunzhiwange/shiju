@@ -29,7 +29,7 @@ pub(super) fn default_target(provider: &Provider) -> Option<ApiInfo> {
 pub(in crate::provider) async fn discover(provider: &Provider) -> Option<AuthorizedModels> {
     default_target(provider)?;
     let url = reqwest::Url::parse(MODELS_URL).ok()?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let url = {
         let mut url = url;
         model_transport::provider_transport::use_loopback_opencode_go(&mut url);

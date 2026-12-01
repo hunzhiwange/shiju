@@ -83,7 +83,7 @@ pub(in crate::provider) async fn discover(key: &str) -> Option<AuthorizedModels>
         return None;
     }
     let url = Url::parse(CATALOG_URL).ok()?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let url = {
         let mut url = url;
         model_transport::provider_transport::use_loopback_opencode_console(&mut url);

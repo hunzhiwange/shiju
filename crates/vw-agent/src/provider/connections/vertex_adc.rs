@@ -388,7 +388,7 @@ async fn post<T: serde::de::DeserializeOwned>(
     body: Value,
 ) -> Result<T, ApiError> {
     let url = Url::parse(url).expect("validated Google Cloud resource");
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let url = vertex::fixture_url(url);
     let response = client
         .post(url)

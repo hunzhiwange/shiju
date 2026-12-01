@@ -40,15 +40,14 @@ const BETA_MODEL: &str = "openai-gpt-5-mini";
 const ALPHA_TOKEN: &str = "fixture-alpha-pat";
 const BETA_TOKEN: &str = "fixture-beta-bearer";
 
-#[tokio::test]
-async fn model_connection_snowflake_pat_gateway_account_and_protocol() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_snowflake_pat_gateway_account_and_protocol() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -126,8 +125,7 @@ async fn model_connection_snowflake_pat_gateway_account_and_protocol() {
 
     let tenant = TenantScope::default();
     let directory = std::env::current_dir().unwrap().to_str().unwrap().to_owned();
-    let app =
-        crate::gateway::api::handlers::provider::router::<()>().layer(Extension(tenant.clone()));
+    let app = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
     let registration = |account: &str, key: &str| {
         json!({
             "provider_id":"snowflake-cortex", "method_id":"snowflake-pat",
@@ -312,33 +310,24 @@ async fn exercise(
     .unwrap();
 }
 
-async fn select(app: &Router, directory: &str, id: &str) {
+async fn select(app: &super::end_to_end_tests::Gateway, directory: &str, id: &str) {
     let (status, body) =
         call(app, directory, "POST", &format!("/provider/connections/{id}/select"), None).await;
     assert!(status.is_success(), "{status} {body}");
 }
 
 async fn call(
-    app: &Router,
+    app: &super::end_to_end_tests::Gateway,
     directory: &str,
     method: &str,
     path: &str,
     body: Option<Value>,
 ) -> (StatusCode, String) {
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(method)
-                .uri(path)
-                .header("x-directory", directory)
-                .header("content-type", "application/json")
-                .body(body.map_or_else(Body::empty, |value| Body::from(value.to_string())))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = app.send(method.parse().unwrap(), path)
+        .query(&[("directory", directory)])
+        .json(&body)
+        .send().await.unwrap();
     let status = response.status();
-    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-    (status, String::from_utf8(body.to_vec()).unwrap())
+    (status, response.text().await.unwrap())
+
 }

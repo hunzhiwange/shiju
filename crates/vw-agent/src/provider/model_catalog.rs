@@ -266,7 +266,7 @@ mod connections {
                 && cli.verify_user().await.is_err()
             {
                 CACHE.invalidate(&key);
-                return Ok(ConnectionCatalog::Unavailable);
+                return Ok(api_key_catalog(key));
             }
             if discover
                 && (refresh
@@ -301,15 +301,16 @@ mod connections {
             let Ok(account) = snowflake_oauth::Account::selected(tenant, directory, selection) else {
                 return Ok(ConnectionCatalog::Unavailable);
             };
+            let Ok(grant) = account.grant().await else {
+                CACHE.invalidate(&key);
+                return Ok(ConnectionCatalog::Unavailable);
+            };
             if discover
                 && (refresh || CACHE.read(&key)
                     .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
-                ticket.finish(account.catalog(true).await.ok().flatten());
-            } else if account.catalog(false).await.is_err() {
-                CACHE.invalidate(&key);
-                return Ok(ConnectionCatalog::Unavailable);
+                ticket.finish(grant.catalog().await.ok());
             }
             return Ok(api_key_catalog(key));
         }

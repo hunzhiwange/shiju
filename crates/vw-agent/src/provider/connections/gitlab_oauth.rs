@@ -79,7 +79,7 @@ impl Registration {
     }
 
     fn callback_port(&self) -> u16 {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "model-connection-test-support"))]
         if self.instance.scheme() == "http" {
             return 0;
         }
@@ -95,9 +95,9 @@ pub(super) fn instance_endpoint(instance: &Url, path: &str) -> Url {
 
 pub(super) fn instance(value: &str) -> Option<Url> {
     let mut url = Url::parse(value).ok()?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let fixture = url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "model-connection-test-support")))]
     let fixture = false;
     if !(url.scheme() == "https" || fixture)
         || url.host_str().is_none()
@@ -135,7 +135,7 @@ fn registrations() -> BTreeMap<String, Registration> {
             Some((instance.to_string(), Registration { instance, client_id: client_id.into() }))
         })
         .collect::<BTreeMap<_, _>>();
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let registrations = {
         let mut registrations = registrations;
         if let Ok(fixtures) = FIXTURES.lock() {
@@ -146,7 +146,7 @@ fn registrations() -> BTreeMap<String, Registration> {
     registrations
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 pub(super) fn register_fixture(url: &str, client_id: &str) {
     let instance = instance(url).unwrap();
     FIXTURES
@@ -155,7 +155,7 @@ pub(super) fn register_fixture(url: &str, client_id: &str) {
         .insert(instance.to_string(), Registration { instance, client_id: client_id.into() });
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 static FIXTURES: LazyLock<Mutex<BTreeMap<String, Registration>>> = LazyLock::new(Mutex::default);
 
 pub(super) fn trusted_hosts() -> Vec<String> {

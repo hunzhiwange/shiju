@@ -1,5 +1,5 @@
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     extract::OriginalUri,
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
@@ -20,8 +20,8 @@ const UNSUPPORTED_MODEL: &str = "gemini-live-2.5-flash-native-audio";
 const CHILD: &str = "SHIJU_VERTEX_EXPRESS_TEST_CHILD";
 const TEST: &str = "model_connection_vertex_express_key_gateway";
 
-#[tokio::test]
-async fn model_connection_vertex_express_key_gateway() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_vertex_express_key_gateway() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
         let catalog = root.path().join("models.json");
@@ -41,11 +41,10 @@ async fn model_connection_vertex_express_key_gateway() {
             .unwrap(),
         )
         .unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("HOME", root.path())
                 .env("TMPDIR", root.path())
@@ -76,12 +75,8 @@ async fn model_connection_vertex_express_key_gateway() {
     }
 
     let tenant = TenantScope::default();
-    let (gateway_address, _gateway) =
-        serve(crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone())))
-            .await;
-    let gateway = format!("http://{gateway_address}");
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

@@ -11,10 +11,10 @@ fn model_connection_azure_entra_registers_explicit_local_scope() {
 }
 
 #[cfg(unix)]
-mod integration {
+pub(super) mod integration {
     use std::{net::SocketAddr, os::unix::fs::PermissionsExt, time::Duration};
 
-    use axum::{Extension, Json, Router, extract::OriginalUri, http::HeaderMap, routing::post};
+    use axum::{Json, Router, extract::OriginalUri, http::HeaderMap, routing::post};
     use model_transport::{
         ConnectionRelayIdentity, RelayIdentity,
         provider_transport::{ProviderTransport, with_loopback_azure_entra},
@@ -38,8 +38,8 @@ mod integration {
         )
     }
 
-    #[tokio::test]
-    async fn model_connection_azure_entra_gateway_routes_selected_deployments() {
+    #[cfg_attr(test, tokio::test)]
+    pub async fn model_connection_azure_entra_gateway_routes_selected_deployments() {
         if std::env::var_os(CHILD).is_none() {
             let root = tempfile::tempdir().unwrap();
             let az = root.path().join("az");
@@ -69,17 +69,15 @@ mod integration {
                 .to_string(),
             )
             .unwrap();
-            let module = module_path!().split_once("::").unwrap().1;
             let inherited_path = std::env::var_os("PATH").unwrap_or_default();
             let search_path = std::env::join_paths(
                 std::iter::once(root.path().to_path_buf())
                     .chain(std::env::split_paths(&inherited_path)),
             )
             .unwrap();
-            let output = tokio::time::timeout(
-                Duration::from_secs(90),
+            let output = super::super::end_to_end_tests::run_fixture(
                 tokio::process::Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                    .args([TEST, "--nocapture"])
                     .env_clear()
                     .env("PATH", search_path)
                     .env("HOME", root.path())
@@ -90,13 +88,10 @@ mod integration {
                     .env("VIBEWINDOW_MODELS_PATH", &catalog)
                     .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
                     .env(CHILD, "1")
-                    .current_dir(root.path())
-                    .kill_on_drop(true)
-                    .output(),
-            )
-            .await
-            .expect("isolated Azure gateway test timed out")
-            .unwrap();
+                    .current_dir(root.path()),
+                root.path(),
+                Duration::from_secs(90),
+            ).await;
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(
                 output.status.success() && stdout.contains("1 passed"),
@@ -107,14 +102,11 @@ mod integration {
         }
 
         let tenant = TenantScope::default();
-        let (gateway, _gateway) = serve(
-            crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone())),
-        )
-        .await;
+        let _gateway = super::super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+        let (client, gateway) = _gateway.fixture_http();
         let directory = std::env::current_dir().unwrap();
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let methods: Vec<ProviderConnectionMethod> = client
-            .get(format!("http://{gateway}/provider/connection-methods"))
+            .get(format!("{gateway}/provider/connection-methods"))
             .send()
             .await
             .unwrap()
@@ -129,7 +121,7 @@ mod integration {
                 .any(|method| method.provider_id == "azure" && method.method_id == "azure-cli")
         );
         let connect = |tenant_id, subscription_id, resource_id: String| {
-            client.post(format!("http://{gateway}/provider/connections")).json(&json!({
+            client.post(format!("{gateway}/provider/connections")).json(&json!({
                 "provider_id":"azure","method_id":"azure-cli",
                 "input":{"tenant_id":tenant_id,"subscription_id":subscription_id,"resource_id":resource_id}
             })).send()
@@ -233,7 +225,7 @@ mod integration {
         for (index, name, host, upstream_path, token, operation) in cases {
             let id = ids[index].clone();
             client
-                .post(format!("http://{gateway}/provider/connections/{id}/select"))
+                .post(format!("{gateway}/provider/connections/{id}/select"))
                 .send()
                 .await
                 .unwrap()
@@ -287,7 +279,7 @@ mod integration {
                         if index == 0 { Some(binding) } else { None }
                     })
                 }),
-            ).await;
+            ).await.unwrap();
             let (path, headers, body) = captured.try_recv().unwrap();
             assert_eq!(path, upstream_path);
             assert_eq!(
@@ -317,7 +309,7 @@ mod integration {
                 })
             }),
         )
-        .await;
+        .await.unwrap();
     }
 
     async fn serve(router: Router) -> (SocketAddr, AbortOnDropHandle<()>) {

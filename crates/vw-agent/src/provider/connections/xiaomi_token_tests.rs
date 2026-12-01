@@ -43,13 +43,14 @@ const TEAM_KEY: &str = "ttp-fixture-team";
 const STREAM: &str = concat!(
     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"MiMo fixture\"},\"finish_reason\":null}]}\n\n",
     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n",
     "data: [DONE]\n\n",
 );
 
-#[tokio::test]
-async fn model_connection_xiaomi_token_gateway() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_xiaomi_token_gateway() {
     use axum::{
-        Extension, Json, Router,
+        Json, Router,
         http::{HeaderMap, StatusCode},
         response::IntoResponse,
         routing::{get, post},
@@ -70,11 +71,10 @@ async fn model_connection_xiaomi_token_gateway() {
         let mut providers = bundled_models("xiaomi_token");
         providers.retain(|id, _| matches!(id.as_str(), CN | SGP | AMS | "xiaomi"));
         std::fs::write(&path, serde_json::to_vec(&providers).unwrap()).unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -104,14 +104,8 @@ async fn model_connection_xiaomi_token_gateway() {
     }
 
     let tenant = TenantScope::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gateway = format!("http://{}", listener.local_addr().unwrap());
-    let router = crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone()));
-    let _gateway = AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
-    }));
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

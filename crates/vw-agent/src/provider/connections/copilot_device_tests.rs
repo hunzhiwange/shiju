@@ -42,19 +42,18 @@ const INSTANCE_DENIED: &str = "ghe-denied.fixture.test";
 const INSTANCE_EXPIRED: &str = "ghe-expired.fixture.test";
 const INSTANCES: [&str; 4] = [INSTANCE_ONE, INSTANCE_TWO, INSTANCE_DENIED, INSTANCE_EXPIRED];
 
-#[tokio::test]
-async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts() {
     const CHILD: &str = "SHIJU_COPILOT_DEVICE_TEST_CHILD";
     const TEST: &str =
         "model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts";
     if std::env::var_os(CHILD).is_none() {
         let home = tempfile::tempdir().unwrap();
         let policy = fixture_policy(home.path());
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(60),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", home.path())
@@ -84,35 +83,41 @@ async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_is
     let mut adapter = vw_agent_apps::auth::copilot::CopilotAuth::new().unwrap();
     adapter.client = client.clone();
     TEST_ADAPTER.scope(Arc::new(adapter), async move {
+        use super::end_to_end_tests::Gateway;
+        use reqwest::Method;
         let tenant = TenantScope::default();
-        let methods = dispatch(context(&tenant), ConnectionAction::Methods).await.unwrap();
-        let ConnectionReply::Methods(methods) = methods else { panic!("expected methods") };
+        let foreign_credentials = ("copilot-other", "fixture-copilot-other-gateway-key");
+        crate::config::replace_gateway_skeys_for_tenant(&tenant, &[config_gateway::GatewaySkey {
+            enabled: true, skey: None, skey_hash: gateway_pairing::pairing::hash_skey(foreign_credentials.1),
+            masked_skey: String::new(), name: String::new(), expires_at: None,
+            user_id: Some(foreign_credentials.0.into()),
+        }]).await.unwrap();
+        let gateway = Gateway::start(tenant.clone()).await;
+        let foreign = gateway.with_user(foreign_credentials);
+        let (status, methods) = gateway.request(Method::GET, "/provider/connection-methods", Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        let methods: Vec<ProviderConnectionMethod> = serde_json::from_value(methods).unwrap();
         let enterprise = methods.iter().find(|method| method.method_id == ENTERPRISE_METHOD_ID).unwrap();
         assert!(enterprise.trusted_login_url(&format!("https://{INSTANCE_ONE}/login/device")).is_some());
-        let rejected = dispatch(context(&tenant), ConnectionAction::Connect {
-            request: ProviderConnectRequest {
-                provider_id: PROVIDER.into(),
-                method_id: ENTERPRISE_METHOD_ID.into(),
-                input: json!({"github_domain": "outside.fixture.invalid"}),
-            },
-            select: true,
-        }).await;
-        assert!(matches!(rejected, Err(error) if error.status == StatusCode::BAD_REQUEST));
-        let public = start(&tenant, PUBLIC).await;
-        let first = start(&tenant, INSTANCE_ONE).await;
-        let second = start(&tenant, INSTANCE_TWO).await;
-        let denied = start(&tenant, INSTANCE_DENIED).await;
-        let expired = start(&tenant, INSTANCE_EXPIRED).await;
-        let foreign = tenant.clone().with_user_id(vw_api_transport::UserId::new("copilot-other").unwrap());
-        assert!(matches!(poll(&foreign, &first).await, Err(error) if error.status == StatusCode::NOT_FOUND));
+        let rejected = gateway.request(Method::POST, "/provider/connections", json!({
+            "provider_id":PROVIDER, "method_id":ENTERPRISE_METHOD_ID,
+            "input":{"github_domain":"outside.fixture.invalid"}
+        })).await;
+        assert_eq!(rejected.0, StatusCode::BAD_REQUEST);
+        let public = start(&gateway, PUBLIC).await;
+        let first = start(&gateway, INSTANCE_ONE).await;
+        let second = start(&gateway, INSTANCE_TWO).await;
+        let denied = start(&gateway, INSTANCE_DENIED).await;
+        let expired = start(&gateway, INSTANCE_EXPIRED).await;
+        assert!(matches!(poll(&foreign, &first).await, Err(StatusCode::NOT_FOUND)));
         tokio::time::sleep(Duration::from_millis(1050)).await;
-        let first_connection = approved(poll(&tenant, &first).await.unwrap());
+        let first_connection = approved(&gateway, poll(&gateway, &first).await.unwrap()).await;
         assert!(first_connection.selected);
-        assert!(matches!(poll(&tenant, &denied).await,
-            Ok(ConnectionReply::Flow(ProviderConnectionFlow::Denied))));
-        assert!(matches!(poll(&tenant, &expired).await,
-            Ok(ConnectionReply::Flow(ProviderConnectionFlow::Expired))));
-        crate::session::ui_store::with_tenant_scope(tenant.clone(), async {
+        assert!(matches!(poll(&gateway, &denied).await, Ok(ProviderConnectionFlow::Denied)));
+        assert!(matches!(poll(&gateway, &expired).await, Ok(ProviderConnectionFlow::Expired)));
+        let directory = std::env::current_dir().unwrap();
+        crate::session::ui_store::with_tenant_scope(tenant.clone(),
+            agent_project::instance::provide(directory, None, move || Box::pin(async move {
             use crate::provider::provider::{get_model_for_connection, settings_provider_list};
             let (settings, _) = settings_provider_list(false).await.unwrap();
             let denied_tools = &settings[PROVIDER].models["fixture-no-tools"];
@@ -141,7 +146,7 @@ async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_is
                 connection_id: connection.id.clone(),
                 revision: connection.revision.clone(),
             };
-            let credential = relay::credential(&binding, String::new()).await.unwrap();
+            let credential = relay::credential(&binding, agent_project::instance::directory()).await.unwrap();
             let transport = ProviderTransport::with_test_client(client);
             let body = json!({
                 "model": model.id, "stream": true,
@@ -160,9 +165,9 @@ async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_is
             let wire = String::from_utf8(bytes.to_vec()).unwrap();
             assert!(wire.contains("call_fixture") && wire.contains("tool_calls") && wire.contains("[DONE]"), "{wire}");
 
-            let next = approved(poll(&tenant, &second).await.unwrap());
+            let next = approved(&gateway, poll(&gateway, &second).await.unwrap()).await;
             assert_ne!(next.connection_id, first_connection.connection_id);
-            assert!(matches!(relay::credential(&binding, String::new()).await, Err(StatusCode::CONFLICT)));
+            assert!(matches!(relay::credential(&binding, agent_project::instance::directory()).await, Err(StatusCode::CONFLICT)));
             settings_provider_list(false).await.unwrap();
             let selected = get_model_for_connection(PROVIDER, "fixture-messages", &next.connection_id)
                 .await.unwrap();
@@ -174,7 +179,7 @@ async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_is
                 connection_id: selected_connection.id.clone(),
                 revision: selected_connection.revision.clone(),
             };
-            let next_credential = relay::credential(&new_binding, String::new()).await.unwrap();
+            let next_credential = relay::credential(&new_binding, agent_project::instance::directory()).await.unwrap();
             assert!(matches!(transport.execute_bound(
                 &binding, &model, &next_credential, "/v1/chat/completions",
                 body.to_string().as_bytes(), CancellationToken::new(),
@@ -196,50 +201,32 @@ async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_is
             let wire = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
             assert!(String::from_utf8_lossy(&wire).contains("call_fixture"));
 
-            let public = approved(poll(&tenant, &public).await.unwrap());
+            let public = approved(&gateway, poll(&gateway, &public).await.unwrap()).await;
             settings_provider_list(false).await.unwrap();
             let selected = get_model_for_connection(PROVIDER, "fixture-public", &public.connection_id)
                 .await.unwrap();
             assert_eq!(reqwest::Url::parse(&selected.api.url).unwrap().host_str(), Some(PUBLIC_MODEL_HOST));
-            assert!(matches!(relay::credential(&new_binding, String::new()).await, Err(StatusCode::CONFLICT)));
-        }).await;
+            assert!(matches!(relay::credential(&new_binding, agent_project::instance::directory()).await, Err(StatusCode::CONFLICT)));
+            })),
+        ).await.unwrap();
     }).await;
     server.abort();
 }
 
-fn context(tenant: &TenantScope) -> ConnectionContext {
-    ConnectionContext {
-        tenant: tenant.clone(),
-        directory: String::new(),
-        headers: Default::default(),
-        database: None,
-        browser_on_gateway_host: false,
-    }
-}
-
-async fn start(tenant: &TenantScope, instance: &str) -> (&'static str, String) {
+async fn start(gateway: &super::end_to_end_tests::Gateway, instance: &str) -> (&'static str, String) {
     let (method, input) = if instance == PUBLIC {
         (METHOD_ID, Value::Null)
     } else {
         (ENTERPRISE_METHOD_ID, json!({"github_domain": instance}))
     };
-    let response = dispatch(
-        context(tenant),
-        ConnectionAction::Connect {
-            request: ProviderConnectRequest {
-                provider_id: PROVIDER.into(),
-                method_id: method.into(),
-                input,
-            },
-            select: true,
-        },
-    )
-    .await
-    .unwrap();
-    let ConnectionReply::Connect(ProviderConnectResult::Pending {
+    let (status, response) = gateway.request(reqwest::Method::POST, "/provider/connections", json!({
+        "provider_id":PROVIDER,"method_id":method,"input":input,
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let ProviderConnectResult::Pending {
         flow: ProviderConnectionFlow::Pending { flow_id, .. },
         challenge: Some(challenge),
-    }) = response
+    } = serde_json::from_value(response).unwrap()
     else {
         panic!("expected device code")
     };
@@ -249,21 +236,26 @@ async fn start(tenant: &TenantScope, instance: &str) -> (&'static str, String) {
 }
 
 async fn poll(
-    tenant: &TenantScope,
+    gateway: &super::end_to_end_tests::Gateway,
     (method, flow_id): &(&str, String),
-) -> Result<ConnectionReply, ApiError> {
-    dispatch(
-        context(tenant),
-        ConnectionAction::FlowStatus { method_id: (*method).into(), flow_id: flow_id.clone() },
-    )
-    .await
+) -> Result<ProviderConnectionFlow, StatusCode> {
+    let (status, result) = gateway.request(reqwest::Method::GET,
+        &format!("/provider/connections/flows/{method}/{flow_id}"), Value::Null).await;
+    if status == StatusCode::OK {
+        Ok(serde_json::from_value(result).unwrap())
+    } else {
+        Err(status)
+    }
 }
 
-fn approved(reply: ConnectionReply) -> ProviderConnectionSummary {
-    let ConnectionReply::Flow(ProviderConnectionFlow::Connected { connection }) = reply else {
+async fn approved(gateway: &super::end_to_end_tests::Gateway, flow: ProviderConnectionFlow) -> ProviderConnectionSummary {
+    let ProviderConnectionFlow::Connected { connection } = flow else {
         panic!("expected approved Copilot account");
     };
-    connection
+    assert!(!connection.selected);
+    let (status, result) = gateway.select(&connection.connection_id).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    serde_json::from_value(result).unwrap()
 }
 
 fn fixture_policy(home: &std::path::Path) -> std::path::PathBuf {
@@ -356,8 +348,8 @@ async fn fixture_upstream() -> (reqwest::Client, tokio::task::JoinHandle<()>) {
 }
 
 async fn upstream_response(request: hyper::Request<hyper::body::Incoming>) -> Response {
-    let host = request.headers()["host"].to_str().unwrap();
-    let authority = match host {
+    let host = request.headers()["host"].to_str().unwrap().to_owned();
+    let authority = match host.as_str() {
         "api.github.com" | PUBLIC_MODEL_HOST => PUBLIC,
         host => host.strip_prefix("copilot-api.").unwrap_or(host),
     };

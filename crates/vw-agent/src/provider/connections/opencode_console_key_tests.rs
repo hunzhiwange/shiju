@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     body::to_bytes,
     extract::OriginalUri,
     http::{HeaderMap, StatusCode},
@@ -46,17 +46,16 @@ fn model(id: &str, protocol: &str, base: &str) -> Value {
     })
 }
 
-#[tokio::test]
-async fn model_connection_opencode_console_key_gateway_workspace_and_stream() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_opencode_console_key_gateway_workspace_and_stream() {
     const CHILD: &str = "SHIJU_OPENCODE_CONSOLE_KEY_TEST_CHILD";
     const TEST: &str = "model_connection_opencode_console_key_gateway_workspace_and_stream";
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -95,7 +94,9 @@ async fn model_connection_opencode_console_key_gateway_workspace_and_stream() {
             (
                 [("content-type", "text/event-stream")],
                 concat!(
-                    "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"console verified\"},\"finish_reason\":null}]}\n\n",
+                    "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"workspace-chat-fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"console verified\"},\"finish_reason\":null}]}\n\n",
+                    "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"workspace-chat-fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                    "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n",
                     "data: [DONE]\n\n"
                 ),
             )
@@ -106,7 +107,7 @@ async fn model_connection_opencode_console_key_gateway_workspace_and_stream() {
     let address = origin.local_addr().unwrap();
     let app = Router::new()
         .route(CATALOG, get(move |headers: HeaderMap| async move {
-            let authorized = headers.get("authorization").is_some_and(|value| value == format!("Bearer {KEY}"));
+            let authorized = headers.get("authorization").is_some_and(|value| value.as_bytes() == format!("Bearer {KEY}").as_bytes());
             catalog_send.send((CATALOG.into(), headers, Value::Null)).unwrap();
             if !authorized {
                 return StatusCode::FORBIDDEN.into_response();
@@ -133,14 +134,8 @@ async fn model_connection_opencode_console_key_gateway_workspace_and_stream() {
         ));
 
     let tenant = TenantScope::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gateway = format!("http://{}", listener.local_addr().unwrap());
-    let router = crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone()));
-    let _gateway = AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap()
-    }));
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

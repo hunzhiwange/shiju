@@ -11,7 +11,7 @@ fn model_connection_vertex_adc_registers_project_location_without_secret_fields(
 }
 
 #[cfg(unix)]
-mod integration {
+pub(super) mod integration {
     use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
     use axum::{
@@ -50,16 +50,16 @@ mod integration {
         path: &str,
         body: Value,
     ) -> (StatusCode, String) {
+        let mut request = Request::builder()
+            .method(method).uri(path)
+            .header("content-type", "application/json");
+        if tenant.user_id().as_ref() != DEFAULT_USER_ID {
+            request = request.header(vw_api_transport::USER_ID_HEADER, tenant.user_id().as_ref())
+                .header("authorization", format!("Bearer fixture-vertex-{}", tenant.user_id().as_ref()));
+        }
         let response = crate::gateway::api::handlers::provider::router()
             .layer(Extension(tenant))
-            .oneshot(
-                Request::builder()
-                    .method(method)
-                    .uri(path)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
             .await
             .unwrap();
         let status = response.status();
@@ -106,11 +106,10 @@ mod integration {
         let mut denied = grants[0].clone();
         denied["project"] = "denied-project".into();
         grants.push(denied);
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", root)
                 .env("HOME", root)
@@ -139,13 +138,26 @@ mod integration {
         );
     }
 
-    #[tokio::test]
-    async fn model_connection_vertex_adc_gateway_identity_permissions_and_protocols() {
+    #[cfg_attr(test, tokio::test)]
+    pub async fn model_connection_vertex_adc_gateway_identity_permissions_and_protocols() {
         if std::env::var_os(CHILD).is_none() {
             fixture_process(tempfile::tempdir().unwrap().path()).await;
             return;
         }
         let tenant = scope(USER);
+        let credentials = [USER, "other-user"].map(|user| config_gateway::GatewaySkey {
+            enabled: true,
+            skey: None,
+            skey_hash: gateway_pairing::pairing::hash_skey(&format!("fixture-vertex-{user}")),
+            masked_skey: String::new(),
+            name: String::new(),
+            expires_at: None,
+            user_id: Some(user.into()),
+        });
+        let foreign = TenantScope::new("platform", "other-company").unwrap();
+        for owner in [&tenant, &foreign] {
+            crate::config::replace_gateway_skeys_for_tenant(owner, &credentials).await.unwrap();
+        }
         let directory = std::env::current_dir().unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -392,7 +404,7 @@ mod integration {
             assert!(body["model"].is_null());
             assert_eq!(body["anthropic_version"], "vertex-2023-10-16");
             return ([("content-type", "text/event-stream")],
-                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"fixture\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-fixture\",\"content\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"fixture\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-fixture\",\"content\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"fixture\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
             ).into_response();
         }
         let result = if path.ends_with(":rawPredict") {

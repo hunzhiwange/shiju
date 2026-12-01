@@ -1,5 +1,5 @@
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     extract::OriginalUri,
     http::{HeaderMap, StatusCode},
     routing::{get, post},
@@ -22,6 +22,7 @@ const TEST: &str = "model_connection_azure_key_gateway";
 const STREAM: &str = concat!(
     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"Production-GPT\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"verified\"},\"finish_reason\":null}]}\n\n",
     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"Production-GPT\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n",
     "data: [DONE]\n\n",
 );
 
@@ -30,22 +31,21 @@ fn fixture_catalog() -> Value {
         "id": PROVIDER, "name": "Azure", "npm": "@opencode/ai/providers/azure/chat",
         "env": ["AZURE_OPENAI_API_KEY"], "models": {"gpt-fixture": {
             "id":"gpt-fixture", "name":"Fixture GPT", "adapter":"openai-compatible",
-            "limit":{"context":12345,"output":2048}, "tool_call":true
+            "limit":{"context":12345,"output":2048}, "tool_call":true, "modalities":{"input":["text"],"output":["text"]}
         }}
     }})
 }
 
-#[tokio::test]
-async fn model_connection_azure_key_gateway() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_azure_key_gateway() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
         let catalog = root.path().join("models.json");
         std::fs::write(&catalog, serde_json::to_vec(&fixture_catalog()).unwrap()).unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("HOME", root.path())
                 .env("TMPDIR", root.path())
@@ -104,17 +104,14 @@ async fn model_connection_azure_key_gateway() {
     let tenant = TenantScope::default();
     crate::config::update_global_for_tenant(
         &tenant,
-        json!({"providers":{(PROVIDER):{
+        json!({"default_model":"azure/production-gpt","providers":{(PROVIDER):{
             "options":{"resource_name":"fixture-resource","api_version":"2024-10-21"}
         }}}),
     )
     .await
     .unwrap();
-    let (gateway, _gateway) =
-        serve(crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone())))
-            .await;
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
 
     for (method, key, input) in [
         ("api-key", "fixture-manual-key", json!({"key":"fixture-manual-key"})),

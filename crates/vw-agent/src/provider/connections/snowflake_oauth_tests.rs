@@ -31,7 +31,7 @@ async fn model_connection_snowflake_oauth_requires_local_browser() {
     assert_eq!(response.status(), StatusCode::CONFLICT);
 }
 
-mod integration {
+pub(super) mod integration {
     use super::*;
     use axum::{Json, Router, body::to_bytes, response::IntoResponse};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -54,32 +54,20 @@ mod integration {
         TenantScope::new("platform", "company").unwrap().with_user_id(UserId::new(name).unwrap())
     }
 
+    use super::super::end_to_end_tests::Gateway;
+
     async fn gateway(
-        user: TenantScope,
+        gateway: &Gateway,
         verb: &str,
         path: &str,
         body: Value,
     ) -> (StatusCode, String) {
-        let response = crate::gateway::api::handlers::provider::router::<()>()
-            .layer(Extension(user))
-            .layer(Extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 4343)))))
-            .oneshot(
-                Request::builder()
-                    .method(verb)
-                    .uri(path)
-                    .header("content-type", "application/json")
-                    .header("x-directory", std::env::current_dir().unwrap().to_str().unwrap())
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let response = gateway.send(verb.parse().unwrap(), path).json(&body).send().await.unwrap();
         let status = response.status();
-        let body = to_bytes(response.into_body(), 32768).await.unwrap();
-        (status, String::from_utf8(body.to_vec()).unwrap())
+        (status, response.text().await.unwrap())
     }
 
-    async fn connect(user: TenantScope, account: &str, role: Option<&str>) -> (StatusCode, String) {
+    async fn connect(user: &Gateway, account: &str, role: Option<&str>) -> (StatusCode, String) {
         gateway(
             user,
             "POST",
@@ -94,13 +82,14 @@ mod integration {
     }
 
     async fn login(
-        user: &TenantScope,
+        user: &Gateway,
+        other: &Gateway,
         account: &str,
         role: Option<&str>,
         scope: &str,
         outcome: &str,
     ) -> Result<String, String> {
-        let (status, result) = connect(user.clone(), account, role).await;
+        let (status, result) = connect(user, account, role).await;
         assert_eq!(status, StatusCode::OK, "{result}");
         let ProviderConnectResult::Pending {
             flow: ProviderConnectionFlow::Pending { flow_id, .. },
@@ -118,7 +107,7 @@ mod integration {
         let path = format!("/provider/connections/flows/snowflake-browser/{flow_id}");
         for verb in ["GET", "DELETE"] {
             assert_eq!(
-                gateway(tenant("other-user"), verb, &path, Value::Null).await.0,
+                gateway(other, verb, &path, Value::Null).await.0,
                 StatusCode::NOT_FOUND
             );
         }
@@ -145,7 +134,7 @@ mod integration {
         assert_eq!(call(&params["state"], &issuer).await.unwrap().status(), StatusCode::OK);
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let (status, body) = gateway(user.clone(), "GET", &path, Value::Null).await;
+                let (status, body) = gateway(user, "GET", &path, Value::Null).await;
                 if status != StatusCode::OK {
                     assert_eq!(status, StatusCode::UNAUTHORIZED);
                     return Err(body);
@@ -291,11 +280,9 @@ mod integration {
             })
             .collect();
         drop(callbacks);
-        let module = module_path!().split_once("::").unwrap().1;
-        let output = tokio::time::timeout(
-            Duration::from_secs(90),
-            tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+        let output = super::super::end_to_end_tests::run_fixture(
+                tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("HOME", root)
                 .env("TMPDIR", root)
@@ -306,13 +293,10 @@ mod integration {
                 .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
                 .env("SHIJU_SNOWFLAKE_OAUTH_REGISTRATIONS", json!(registrations).to_string())
                 .env(CHILD, "1")
-                .current_dir(root)
-                .kill_on_drop(true)
-                .output(),
-        )
-        .await
-        .expect("isolated Snowflake test timed out")
-        .unwrap();
+                .current_dir(root),
+                root,
+                Duration::from_secs(90),
+            ).await;
         assert!(
             output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
             "{}\n{}",
@@ -321,16 +305,33 @@ mod integration {
         );
     }
 
-    #[tokio::test]
-    async fn model_connection_snowflake_oauth_gateway_scopes_refresh_and_stream() {
+    #[cfg_attr(test, tokio::test)]
+    pub async fn model_connection_snowflake_oauth_gateway_scopes_refresh_and_stream() {
         if std::env::var_os(CHILD).is_none() {
             isolated_fixture().await;
             return;
         }
         let _upstream = [start_upstream("account-one").await, start_upstream("account-two").await];
         let user = tenant("snowflake-user");
+        let keys = [
+            ("snowflake-user", "fixture-gateway-owner"),
+            ("other-user", "fixture-gateway-other"),
+        ];
+        let credentials = keys.map(|(user, key)| config_gateway::GatewaySkey {
+            enabled: true,
+            skey: None,
+            skey_hash: gateway_pairing::pairing::hash_skey(key),
+            masked_skey: String::new(),
+            name: String::new(),
+            expires_at: None,
+            user_id: Some(user.into()),
+        });
+        crate::config::replace_gateway_skeys_for_tenant(&user, &credentials).await.unwrap();
+        let server = Gateway::start(user.clone()).await;
+        let gateway_user = server.with_user(keys[0]);
+        let gateway_other = server.with_user(keys[1]);
         let (_, methods) =
-            gateway(user.clone(), "GET", "/provider/connection-methods", Value::Null).await;
+            gateway(&gateway_user, "GET", "/provider/connection-methods", Value::Null).await;
         let method = serde_json::from_str::<Vec<ProviderConnectionMethod>>(&methods)
             .unwrap()
             .into_iter()
@@ -347,15 +348,15 @@ mod integration {
                 .trusted_login_url("https://unregistered.snowflakecomputing.com/oauth/authorize")
                 .is_none()
         );
-        assert_eq!(connect(user.clone(), "unregistered", None).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(connect(&gateway_user, "unregistered", None).await.0, StatusCode::FORBIDDEN);
         assert_eq!(
-            connect(user.clone(), "https://account-one.snowflakecomputing.com@other.com", None)
+            connect(&gateway_user, "https://account-one.snowflakecomputing.com@other.com", None)
                 .await
                 .0,
             StatusCode::BAD_REQUEST
         );
         let error =
-            login(&user, "account-one", None, "refresh_token", "bad-code").await.unwrap_err();
+            login(&gateway_user, &gateway_other, "account-one", None, "refresh_token", "bad-code").await.unwrap_err();
         assert!(!error.contains("fixture-secret"));
         let mut previous = None;
         for (position, (account, role, scope)) in [
@@ -370,13 +371,13 @@ mod integration {
         .into_iter()
         .enumerate()
         {
-            let id = login(&user, account, role, scope, MODELS[position]).await.unwrap();
+            let id = login(&gateway_user, &gateway_other, account, role, scope, MODELS[position]).await.unwrap();
             let path = format!("/provider/connections/{id}/select");
             assert_eq!(
-                gateway(tenant("other-user"), "POST", &path, Value::Null).await.0,
+                gateway(&gateway_other, "POST", &path, Value::Null).await.0,
                 StatusCode::NOT_FOUND
             );
-            assert_eq!(gateway(user.clone(), "POST", &path, Value::Null).await.0, StatusCode::OK);
+            assert_eq!(gateway(&gateway_user, "POST", &path, Value::Null).await.0, StatusCode::OK);
             previous = with_project(user.clone(), move || async move {
                 let directory = agent_project::instance::directory();
                 if let Some(previous) = previous {
@@ -436,7 +437,8 @@ mod integration {
             .await;
         }
         let id = login(
-            &user,
+            &gateway_user,
+            &gateway_other,
             "account-one",
             Some("EXPIRED"),
             "refresh_token session:role:EXPIRED",
@@ -446,7 +448,7 @@ mod integration {
         .unwrap();
         assert_eq!(
             gateway(
-                user.clone(),
+                &gateway_user,
                 "POST",
                 &format!("/provider/connections/{id}/select"),
                 Value::Null

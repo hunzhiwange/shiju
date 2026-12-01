@@ -299,7 +299,7 @@ pub(in crate::provider) async fn discover(
     key: &str,
 ) -> Option<BTreeSet<String>> {
     let (protocol, models_url) = catalog_operation(endpoint)?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "model-connection-test-support"))]
     let models_url = {
         let mut url = models_url;
         model_transport::provider_transport::use_loopback_volcengine_coding(&mut url);

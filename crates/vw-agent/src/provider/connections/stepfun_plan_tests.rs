@@ -50,10 +50,10 @@ fn model_connection_stepfun_plan_requires_scoped_environment_keys() {
     );
 }
 
-#[tokio::test]
-async fn model_connection_stepfun_plan_relays_each_selected_deployment() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_stepfun_plan_relays_each_selected_deployment() {
     use axum::{
-        Extension, Json, Router,
+        Json, Router,
         extract::OriginalUri,
         http::HeaderMap,
         response::IntoResponse,
@@ -84,11 +84,10 @@ async fn model_connection_stepfun_plan_relays_each_selected_deployment() {
         let mut providers = provider_model_cache::bundled_models("stepfun_plan");
         providers.retain(|id, _| matches!(id.as_str(), CHINA | GLOBAL | "stepfun"));
         std::fs::write(&catalog, serde_json::to_vec(&providers).unwrap()).unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -116,14 +115,8 @@ async fn model_connection_stepfun_plan_relays_each_selected_deployment() {
     }
 
     let tenant = TenantScope::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gateway = format!("http://{}", listener.local_addr().unwrap());
-    let app = crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone()));
-    let _gateway = AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    }));
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

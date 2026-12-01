@@ -21,10 +21,10 @@ fn model_connection_opencode_go_manual_key_ignores_console_base_override() {
     assert_eq!(target.url, BASE);
 }
 
-#[tokio::test]
-async fn model_connection_opencode_go_gateway_routing() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_opencode_go_gateway_routing() {
     use axum::{
-        Extension, Json, Router,
+        Json, Router,
         extract::OriginalUri,
         http::{HeaderMap, StatusCode},
         response::IntoResponse,
@@ -50,13 +50,11 @@ async fn model_connection_opencode_go_gateway_routing() {
 
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
                 .args([
-                    "--exact",
-                    &format!("{module}::model_connection_opencode_go_gateway_routing"),
+                    "model_connection_opencode_go_gateway_routing",
                     "--nocapture",
                 ])
                 .env_clear()
@@ -142,14 +140,8 @@ async fn model_connection_opencode_go_gateway_routing() {
     .await
     .unwrap();
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gateway = format!("http://{}", listener.local_addr().unwrap());
-    let router = crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone()));
-    let _gateway = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap()
-    }));
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()

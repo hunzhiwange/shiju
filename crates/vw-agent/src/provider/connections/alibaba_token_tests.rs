@@ -33,8 +33,8 @@ const MODEL: &str = "qwen3.7-plus";
 const ADDITIONAL_MODEL: &str = "qwen4-max";
 const UNLISTED_MODEL: &str = "other-plan-only";
 
-#[tokio::test]
-async fn model_connection_alibaba_token_gateway() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_alibaba_token_gateway() {
     use axum::{
         Json, Router,
         body::to_bytes,
@@ -65,13 +65,11 @@ async fn model_connection_alibaba_token_gateway() {
             provider.models.retain(|id, _| matches!(id.as_str(), MODEL | ADDITIONAL_MODEL));
         }
         std::fs::write(&catalog, serde_json::to_vec(&providers).unwrap()).unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
                 .args([
-                    "--exact",
-                    &format!("{module}::model_connection_alibaba_token_gateway"),
+                    "model_connection_alibaba_token_gateway",
                     "--nocapture",
                 ])
                 .env_clear()
@@ -101,14 +99,8 @@ async fn model_connection_alibaba_token_gateway() {
     }
 
     let tenant = TenantScope::default();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let gateway = format!("http://{}", listener.local_addr().unwrap());
-    let router = crate::gateway::api::handlers::provider::router().layer(Extension(tenant.clone()));
-    let _gateway = AbortOnDropHandle::new(tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
-    }));
-    let client =
-        reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway) = _gateway.fixture_http();
     let methods: Vec<ProviderConnectionMethod> = client
         .get(format!("{gateway}/provider/connection-methods"))
         .send()
@@ -182,7 +174,9 @@ async fn model_connection_alibaba_token_gateway() {
                                 "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"qwen3.7-plus\",",
                                 "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"fixture text\"},\"finish_reason\":null}]}\n\n",
                                 "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"qwen3.7-plus\",",
-                                "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                                "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                     "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n",
+                                "data: [DONE]\n\n"
                             )).into_response()
                         }
                     }

@@ -32,7 +32,7 @@ pub(in crate::provider) fn is_method(method_id: &str) -> bool {
 static ATTEMPTS: LazyLock<Mutex<HashMap<String, Arc<Attempt>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-#[cfg(test)]
+#[cfg(any(test, feature = "model-connection-test-support"))]
 pub(super) static TEST_OAUTH: std::sync::OnceLock<(std::net::SocketAddr, Duration)> =
     std::sync::OnceLock::new();
 
@@ -118,13 +118,13 @@ pub(super) fn connect(
             region: None,
             target_account_id: None,
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "model-connection-test-support"))]
         let started = if let Some(&(oauth, lifetime)) = TEST_OAUTH.get() {
             CodexBrowserStart::with_loopback_oauth(&flows, scope, input, oauth, lifetime)
         } else {
             CodexBrowserStart::start(&flows, scope, input, true)
         };
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "model-connection-test-support")))]
         let started = CodexBrowserStart::start(&flows, scope, input, true);
         let started = started.map_err(auth_error)?;
         let AuthStartResponse::Pending {

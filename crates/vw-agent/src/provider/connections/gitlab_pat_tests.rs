@@ -49,15 +49,14 @@ fn model_connection_gitlab_pat_instance_validation() {
     }
 }
 
-#[tokio::test]
-async fn model_connection_gitlab_pat_gateway_project_permissions() {
+#[cfg_attr(test, tokio::test)]
+pub async fn model_connection_gitlab_pat_gateway_project_permissions() {
     if std::env::var_os(CHILD).is_none() {
         let root = tempfile::tempdir().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
         let output = tokio::time::timeout(
             std::time::Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
@@ -173,8 +172,7 @@ async fn model_connection_gitlab_pat_gateway_project_permissions() {
     let allowed = project(&instance, "allowed");
     let denied = project(&instance, "denied");
     let tenant = TenantScope::default();
-    let app =
-        crate::gateway::api::handlers::provider::router::<()>().layer(Extension(tenant.clone()));
+    let app = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
 
     let (status, body) = call(&app, "GET", "/provider/connection-methods", &allowed, None).await;
     assert_eq!(status, StatusCode::OK);
@@ -234,28 +232,19 @@ fn project(instance: &str, name: &str) -> std::path::PathBuf {
 }
 
 async fn call(
-    app: &Router,
+    app: &super::end_to_end_tests::Gateway,
     method: &str,
     path: &str,
     directory: &std::path::Path,
     body: Option<Value>,
 ) -> (StatusCode, String) {
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(method)
-                .uri(path)
-                .header("x-directory", directory.to_str().unwrap())
-                .header("content-type", "application/json")
-                .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = app.send(method.parse().unwrap(), path)
+        .query(&[("directory", directory.to_str().unwrap())])
+        .json(&body)
+        .send().await.unwrap();
     let status = response.status();
-    let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap().to_vec();
-    (status, String::from_utf8(body).unwrap())
+    (status, response.text().await.unwrap())
+
 }
 
 async fn has_model(tenant: &TenantScope, directory: &std::path::Path, connection: &str) -> bool {
@@ -271,9 +260,8 @@ async fn has_model(tenant: &TenantScope, directory: &std::path::Path, connection
                 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
                 use sha2::{Digest, Sha256};
                 let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(b"unavailable"));
-                assert!(
-                    model(&format!("duo-workflow-unavailable-{}", &digest[..16])).await.is_err()
-                );
+                let unavailable = format!("duo-workflow-unavailable-{}", &digest[..16]);
+                assert!(model(&unavailable).await.is_err());
                 model("duo-workflow-default").await.is_ok()
             })
         }),

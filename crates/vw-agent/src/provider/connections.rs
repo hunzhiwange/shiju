@@ -11,6 +11,8 @@ pub(super) mod environment_key;
 #[cfg(test)]
 mod environment_key_tests;
 #[cfg(test)]
+mod google_ai_plan_tests;
+#[cfg(test)]
 mod supergrok_device_tests;
 
 use axum::http::StatusCode;
@@ -250,6 +252,11 @@ pub(crate) async fn dispatch(
             if request.provider_id == "xai" && request.method_id == "supergrok-device" {
                 return Err(ApiError::not_implemented(
                     "SuperGrok device login requires an xAI-authorized ShiJu client",
+                ));
+            }
+            if request.provider_id == "google-ai-plan" && request.method_id == "google-ai-plan" {
+                return Err(ApiError::not_implemented(
+                    "Google AI plan login requires Google approval for ShiJu's OAuth client and personal quota access",
                 ));
             }
             let method = Method::resolve(&request.method_id)?;

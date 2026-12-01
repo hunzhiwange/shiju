@@ -235,10 +235,7 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
     let connecting = s.connecting.is_some();
     let controls_enabled = !s.loading && !s.saving && !connecting && !s.transfer_pending;
     let refresh_label = if s.loading { "刷新中..." } else { "刷新" };
-    let refresh = toolbar_button(
-        tr(locale, refresh_label),
-        controls_enabled.then(|| event(McpMessage::Refresh)),
-    );
+    let refresh = controls_enabled.then(|| event(McpMessage::Refresh));
     let inspect_label = if s.inspect_loading { "预览中..." } else { "刷新预览" };
     let inspect = toolbar_button(
         tr(locale, inspect_label),
@@ -252,21 +249,42 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
     let query = s.server_query.trim().to_lowercase();
     let matches_name = |name: &str| query.is_empty() || name.to_lowercase().contains(&query);
 
+    const ACTION_WIDTH: f32 = 120.0;
+    const ACTION_HEIGHT: f32 = 36.0;
+    const ACTION_PADDING: [u16; 2] = [8, 12];
+    let sized_action = |label, message| {
+        button(container(text(tr(locale, label)).size(13)).center(Length::Fill))
+            .width(ACTION_WIDTH)
+            .height(ACTION_HEIGHT)
+            .padding(ACTION_PADDING)
+            .style(rounded_action_btn_style)
+            .on_press_maybe(message)
+    };
+
     match s.active_tab {
         McpSettingsTab::Servers => {
             let add = button(
-                row![text("+").size(14), text(tr(locale, "新增服务器")).size(13)]
-                    .align_y(Alignment::Center)
-                    .spacing(6),
+                container(
+                    row![text("+").size(14), text(tr(locale, "新增服务器")).size(13)]
+                        .align_y(Alignment::Center)
+                        .spacing(6),
+                )
+                .center(Length::Fill),
             )
-            .padding([9, 14])
+            .width(ACTION_WIDTH)
+            .height(ACTION_HEIGHT)
+            .padding(ACTION_PADDING)
             .style(primary_action_btn_style)
             .on_press_maybe(controls_enabled.then(|| server_form_toggle(event)));
-            let actions = row![refresh, toolbar_button(tr(locale, save_label), save), add]
-                .align_y(Alignment::Center)
-                .spacing(8)
-                .wrap()
-                .align_x(iced::alignment::Horizontal::Right);
+            let actions = row![
+                sized_action(refresh_label, refresh),
+                sized_action(save_label, save),
+                add,
+            ]
+            .align_y(Alignment::Center)
+            .spacing(8)
+            .wrap()
+            .align_x(iced::alignment::Horizontal::Right);
             let servers = configured_mcp_server_rows(locale, &s.editor.text()).unwrap_or_default();
             let empty = if servers.is_empty() && s.loading {
                 "正在加载…"
@@ -338,7 +356,7 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
             content = content.push(
                 settings_group_card(
                     column![
-                        row![refresh]
+                        row![toolbar_button(tr(locale, refresh_label), refresh)]
                             .extend(transfer_actions)
                             .spacing(8)
                             .align_y(Alignment::Center)
@@ -348,16 +366,15 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
                             .height(Length::Fixed(360.0)),
                         container(
                             row![
-                                toolbar_button(
-                                    tr(locale, "格式化"),
+                                sized_action(
+                                    "格式化",
                                     edit_enabled.then(|| event(McpMessage::Format)),
                                 ),
-                                toolbar_button(
-                                    tr(locale, "插入模板"),
+                                sized_action(
+                                    "插入模板",
                                     edit_enabled.then(|| event(McpMessage::InsertTemplate)),
                                 ),
-                                toolbar_button(tr(locale, save_label), save)
-                                    .style(primary_action_btn_style),
+                                sized_action(save_label, save).style(primary_action_btn_style),
                             ]
                             .spacing(8)
                             .align_y(Alignment::Center)

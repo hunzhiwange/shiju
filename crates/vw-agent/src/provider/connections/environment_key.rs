@@ -35,6 +35,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             }
             let variables =
                 raw.env.iter().filter(|name| is_api_key(name)).cloned().collect::<Vec<_>>();
+            if id == super::scnet_token::PROVIDER {
+                let endpoint = super::scnet_token::target(&raw)?;
+                return Some((id, Deployment { variables, endpoint }));
+            }
             if variables.is_empty() {
                 return None;
             }
@@ -108,6 +112,7 @@ fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> 
         .map(|value| value.trim().to_owned())
         .find(|value| {
             provider_model_discovery::is_real_bearer(value)
+                && super::scnet_token::accepts_key(provider, value)
                 && super::tencent_coding::accepts_key(provider, value)
                 && super::alibaba_token::accepts_key(provider, value)
                 && super::alibaba_coding::accepts_key(provider, value)

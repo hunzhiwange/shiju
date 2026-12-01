@@ -17,6 +17,9 @@ pub(crate) async fn credential(
 ) -> Result<model_transport::credential::BoundCredential, StatusCode> {
     use model_transport::credential::BoundCredential;
     let provider = binding.relay.provider.clone();
+    if !super::scnet_token::available(&provider, &binding.relay.tenant) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let binding = binding.clone();
     let credential = on_storage_thread(move || {
         let registry = super::chatgpt::open_registry(&binding.relay.tenant, &directory)?;
@@ -113,6 +116,9 @@ pub(crate) async fn credential(
     .map_err(|error| error.status)?;
 
     match credential {
+        RelayCredential::Key(key) if provider == super::scnet_token::PROVIDER => {
+            BoundCredential::scnet_token(key)
+        }
         RelayCredential::Key(key) if !super::tencent_coding::accepts_key(&provider, &key) => {
             Err(StatusCode::UNAUTHORIZED)
         }

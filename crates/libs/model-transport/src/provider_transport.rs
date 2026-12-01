@@ -120,6 +120,33 @@ pub fn use_loopback_minimax_token(url: &mut reqwest::Url) {
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
+    static SCNET_TOKEN_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_scnet_token<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    SCNET_TOKEN_FIXTURE_ORIGIN.scope(origin, test).await
+}
+
+#[cfg(feature = "test-support")]
+pub fn use_loopback_scnet_token(url: &mut reqwest::Url) {
+    if matches!(
+        url.as_str().strip_prefix(crate::credential::SCNET_TOKEN_BASE),
+        Some("/chat/completions" | "/models")
+    ) && let Ok(mut origin) = SCNET_TOKEN_FIXTURE_ORIGIN.try_with(Clone::clone)
+    {
+        origin.set_path(url.path());
+        *url = origin;
+    }
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
     static VOLCENGINE_CODING_FIXTURE_ORIGIN: reqwest::Url;
 }
 
@@ -588,6 +615,8 @@ impl ProviderTransport {
             origin.set_path(url.path());
             url = origin;
         }
+        #[cfg(feature = "test-support")]
+        use_loopback_scnet_token(&mut url);
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential,
         ).await?;

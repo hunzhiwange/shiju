@@ -29,6 +29,9 @@ pub(super) fn connect(
     Box::pin(async move {
         let input: KeyInput = serde_json::from_value(request.input).map_err(|_| invalid_input())?;
         let scope = &registry.context;
+        if !super::scnet_token::available(&request.provider_id, &scope.tenant) {
+            return Err(super::unsupported());
+        }
         let config = read_config(&scope.tenant, &scope.directory).await?;
         let catalog = provider_model_cache::snapshot().await;
         let target = target(&config, &catalog, &request.provider_id);
@@ -42,6 +45,7 @@ pub(super) fn connect(
             Err(error) => return Err(error),
         };
         if !provider_model_discovery::is_real_bearer(&input.key)
+            || !super::scnet_token::accepts_key(&request.provider_id, &input.key)
             || !super::tencent_coding::accepts_key(&request.provider_id, &input.key)
             || axum::http::HeaderValue::from_str(input.key.trim()).is_err()
             || !super::alibaba_token::accepts_key(&request.provider_id, &input.key)
@@ -79,6 +83,7 @@ pub(super) async fn providers(
     Ok(ids
         .into_iter()
         .filter(|id| valid_id(id) && target(&config, &catalog, id).is_ok())
+        .filter(|id| super::scnet_token::available(id, tenant))
         .cloned()
         .collect())
 }
@@ -101,6 +106,11 @@ pub(in crate::provider) fn target(
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
     let provider = catalog.providers.get(provider_id);
+    if provider_id == super::scnet_token::PROVIDER {
+        return provider
+            .and_then(super::scnet_token::target)
+            .ok_or_else(|| ApiError::bad_request("invalid SCNet Token Plan deployment"));
+    }
     if provider_id == super::tencent_coding::PROVIDER {
         return provider
             .and_then(super::tencent_coding::target)
@@ -241,6 +251,7 @@ pub(in crate::provider) async fn discover(
     let models_url = {
         let mut url = models_url;
         model_transport::provider_transport::use_loopback_volcengine_coding(&mut url);
+        model_transport::provider_transport::use_loopback_scnet_token(&mut url);
         model_transport::provider_transport::use_loopback_minimax_token(&mut url);
         model_transport::provider_transport::use_loopback_alibaba_token(&mut url);
         url

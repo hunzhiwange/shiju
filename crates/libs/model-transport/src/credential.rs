@@ -6,11 +6,19 @@ use crate::quota_gate::Account;
 
 pub const VOLCENGINE_CODING_BASE: &str = "https://ark.cn-beijing.volces.com/api/coding/v3";
 
+pub const SCNET_TOKEN_BASE: &str = "https://api.scnet.cn/api/llm/v1";
+
+pub fn is_scnet_token_key(key: &str) -> bool {
+    key.strip_prefix("sk-tp-").is_some_and(|suffix| !suffix.is_empty())
+        && key.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
 /// A credential resolved by the gateway for the already bound connection.
 pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    ScnetToken(String),
     TencentCoding(String),
     AlibabaToken { key: String, base: &'static str },
     AlibabaCoding { key: String, base: &'static str },
@@ -45,6 +53,13 @@ impl BoundCredential {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(Self(BoundAuth::AlibabaToken { key, base }))
+    }
+
+    pub fn scnet_token(key: String) -> Result<Self, StatusCode> {
+        if !is_scnet_token_key(&key) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Self(BoundAuth::ScnetToken(key)))
     }
 
     pub fn volcengine_coding(key: String) -> Result<Self, StatusCode> {
@@ -172,6 +187,16 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::ScnetToken(key) => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || endpoint.authentication != (ProtocolAuthentication::Bearer {})
+                    || endpoint.deployment != SCNET_TOKEN_BASE
+                    || url.as_str().strip_prefix(SCNET_TOKEN_BASE) != Some("/chat/completions")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::AlibabaToken { key, base } => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || !matches!(endpoint.authentication, ProtocolAuthentication::Bearer {})
@@ -466,6 +491,10 @@ pub fn credential(
         _ => Err(StatusCode::UNAUTHORIZED),
     }
 }
+
+#[cfg(test)]
+#[path = "scnet_token_credential_tests.rs"]
+mod scnet_token_credential_tests;
 
 #[cfg(test)]
 #[path = "volcengine_coding_credential_tests.rs"]

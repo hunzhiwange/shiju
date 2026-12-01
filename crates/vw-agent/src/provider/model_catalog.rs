@@ -9,6 +9,7 @@ mod connections {
     use crate::provider::connections::alibaba_coding;
     use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
+    use crate::provider::connections::scnet_token;
     use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
     use crate::provider::connections::kimi_code;
@@ -81,6 +82,7 @@ mod connections {
             catalogs
                 .entry(tencent_coding::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
+            catalogs.entry(scnet_token::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
             if !discover || selections.is_empty() {
                 return Ok(catalogs);
             }
@@ -175,6 +177,9 @@ mod connections {
         refresh: bool,
     ) -> Result<ConnectionCatalog, Error> {
         let mut key = key(tenant.clone(), directory, selection);
+        if !scnet_token::available(&key.provider_id, tenant) {
+            return Ok(ConnectionCatalog::Unavailable);
+        }
         if gitlab_oauth::is_duo_method(&key.method_id) {
             return gitlab_catalog(key, discover, refresh).await;
         }
@@ -294,6 +299,15 @@ mod connections {
                 } else {
                     return Err(unavailable());
                 };
+                if key.provider_id == scnet_token::PROVIDER {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = match catalog.providers.get(scnet_token::PROVIDER) {
+                        Some(provider) => scnet_token::discover(provider, &endpoint, &bearer).await,
+                        None => None,
+                    };
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
                 if !tencent_coding::accepts_key(&key.provider_id, &bearer) {
                     ticket.finish(None);
                     return Ok(api_key_catalog(key));

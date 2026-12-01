@@ -23,6 +23,10 @@ pub(super) mod manual_key;
 pub(super) mod minimax_token;
 pub(super) mod opencode_go;
 pub(super) mod environment_key;
+pub(super) mod scnet_token;
+
+#[cfg(test)]
+mod scnet_token_tests;
 
 #[cfg(test)]
 mod alibaba_coding_tests;

@@ -23,11 +23,18 @@ pub(in super::super) struct Pty {
     input: tokio::sync::Mutex<()>,
     #[cfg(target_os = "macos")]
     codex_capture: parking_lot::Mutex<Option<codex_resume::Capture>>,
+    #[cfg(target_os = "macos")]
+    recovery: Option<recovery::TrackedAttempt>,
 }
 
 impl Pty {
     pub(in super::super) fn exit_status(&self) -> io::Result<Option<std::process::ExitStatus>> {
         self.process.exit_status()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(in super::super) fn recovery_generation(&self) -> Option<i64> {
+        self.recovery.as_ref().map(recovery::TrackedAttempt::generation)
     }
 
     #[cfg(target_os = "macos")]
@@ -131,6 +138,8 @@ pub(in super::super) async fn start(
                 input: Default::default(),
                 #[cfg(target_os = "macos")]
                 codex_capture: Default::default(),
+                #[cfg(target_os = "macos")]
+                recovery: None,
             })),
             child_access,
         },
@@ -189,7 +198,11 @@ pub(in super::super) async fn start_codex_recovery(
         }
     }
     if !registered {
-        return Err(not_found());
+        return Err(error(
+            StatusCode::GONE,
+            ErrorCode::NotFound,
+            "workbench recovery directory is unavailable",
+        ));
     }
     let expected = match &record.reference {
         Some(NativeSessionRef::Codex { id, .. }) => Some(*id),
@@ -254,9 +267,10 @@ pub(in super::super) async fn start_codex_recovery(
     .map_err(|_| codex_launch_error(StatusCode::NOT_IMPLEMENTED))?;
     let launch_scope = scope.clone();
     let launch_id = id.clone();
+    let launch_store = store.clone();
     let (process, identity, authority) = tokio::task::spawn_blocking(move || {
         authority.require()?;
-        let current = store.get(&launch_scope, &launch_id).map_err(|_| invalid_attempt())?;
+        let current = launch_store.get(&launch_scope, &launch_id).map_err(|_| invalid_attempt())?;
         if current.attempt != Some(attempt) || current.state != RecoveryState::Starting {
             return Err(invalid_attempt());
         }
@@ -267,44 +281,94 @@ pub(in super::super) async fn start_codex_recovery(
         )
         .map_err(|_| unavailable())?;
         let identity = process_identity(process.pid()).ok_or_else(unavailable)?;
-        store
+        launch_store
             .record_process(&launch_scope, &launch_id, attempt.generation, identity)
             .map_err(|_| invalid_attempt())?;
         Ok((process, identity, authority))
     })
     .await
     .map_err(|_| unavailable())??;
+    let tracked = recovery::TrackedAttempt::new(scope, id, store, attempt);
     let pty = Arc::new(Pty {
         process,
         input: Default::default(),
         codex_capture: parking_lot::Mutex::new(Some(capture)),
+        recovery: Some(tracked.clone()),
     });
-    let result = insert_session(
-        Session {
-            info: CliWorkbenchSession {
-                id,
-                project_id: scope.project_id().as_ref().to_owned(),
-                directory,
-                capabilities: capabilities(&target),
-                agent_activity: None,
-                ssh_surface: None,
-                recent_request_ids: Vec::new(),
-                target,
-                // The terminal is live. Recovery remains Starting until the hook confirms its ID.
-                state: ProcessState::Running,
-            },
-            scope,
-            acp: None,
-            turn: None,
-            terminal: Some(pty.clone()),
-            child_access: Some(child_access),
-        },
-        Some(&authority),
-    )?;
+    let result = recovery::publish(&tracked, directory, pty.clone(), Some(child_access), &authority)?;
     if let Some(capture) = pty.codex_capture.lock().as_ref() {
         capture.register(identity);
     }
+    supervise(pty);
     Ok(result)
+}
+
+#[cfg(target_os = "macos")]
+fn supervise(pty: Arc<Pty>) {
+    tokio::spawn(async move {
+        let mut previous_activity = None;
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let Ok(exit) = pty.exit_status() else { break };
+            let activity = pty
+                .agent_activity("codex")
+                .filter(|activity| Some(*activity) != previous_activity);
+            if exit.is_none() && activity.is_none() {
+                continue;
+            }
+            let watch = pty.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let tracked = watch.recovery.as_ref().expect("supervised PTY is enrolled");
+                let recorded = activity.is_some_and(|activity| tracked.observe(activity));
+                let finished = exit.is_some() && tracked.finish(false, watch.codex_confirmation());
+                if finished {
+                    watch.codex_capture.lock().take();
+                }
+                (finished, recorded)
+            }).await;
+            match result {
+                Ok((false, true)) => previous_activity = activity,
+                Ok((false, false)) => {}
+                _ => break,
+            }
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+pub(in super::super) fn stop_recovery_pty(pty: &Pty, shutdown: bool) {
+    if let Some(tracked) = &pty.recovery {
+        if shutdown && let Some(activity) = pty.agent_activity("codex") {
+            tracked.observe(activity);
+        }
+        let confirmation = pty.codex_confirmation();
+        pty.codex_capture.lock().take();
+        if pty.process.stop().is_ok() {
+            tracked.finish(shutdown, confirmation);
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+pub(in super::super) fn recovery_fixture_pty(
+    process: WorkbenchPty,
+    tracked: recovery::TrackedAttempt,
+) -> Arc<Pty> {
+    let pty = Arc::new(Pty {
+        process,
+        input: Default::default(),
+        codex_capture: Default::default(),
+        recovery: Some(tracked),
+    });
+    supervise(pty.clone());
+    pty
+}
+
+#[cfg(all(test, target_os = "macos"))]
+impl Pty {
+    pub(in super::super) fn pid(&self) -> u32 {
+        self.process.pid()
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -367,9 +431,12 @@ pub(in super::super) fn stop(session: &mut Session) -> CliWorkbenchSession {
     {
         session.info.state = ProcessState::Stopping;
         session.revoke_child_access();
-        #[cfg(target_os = "macos")]
-        pty.codex_capture.lock().take();
         tokio::task::spawn_blocking(move || {
+            #[cfg(target_os = "macos")]
+            if pty.recovery.is_some() {
+                stop_recovery_pty(&pty, false);
+                return;
+            }
             let _ = pty.process.stop();
         });
     }
@@ -399,7 +466,10 @@ pub(super) async fn shutdown() {
         let _ = tokio::task::spawn_blocking(move || {
             for pty in terminals {
                 #[cfg(target_os = "macos")]
-                pty.codex_capture.lock().take();
+                if pty.recovery.is_some() {
+                    stop_recovery_pty(&pty, true);
+                    continue;
+                }
                 let _ = pty.process.stop();
             }
         })

@@ -35,6 +35,8 @@ mod child_access;
 pub(crate) use child_access::cli_search_path;
 
 mod drafts;
+#[cfg(target_os = "macos")]
+mod recovery;
 #[cfg(not(target_arch = "wasm32"))]
 mod recovery_store;
 #[cfg(unix)]
@@ -129,6 +131,7 @@ struct Delivery {
     updates: watch::Receiver<CliWorkbenchMessage>,
 }
 
+#[derive(Debug)]
 struct WorkbenchError(StatusCode, CliWorkbenchError);
 
 impl IntoResponse for WorkbenchError {
@@ -200,6 +203,7 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/cli-workbench/projects", get(projects))
         .route("/cli-workbench/projects/resolve", post(resolve_project))
         .merge(terminal::routes())
+        .merge(terminal::recovery_routes())
         .merge(drafts::routes())
         .route(&format!("{SESSIONS}/{{session}}/stop"), post(stop))
         .layer(from_fn(crate::gateway::user_scope::session_user))
@@ -400,6 +404,9 @@ async fn start(
     let scope = project_scope(tenant.clone(), project)?;
     let capabilities = capabilities(&request.target);
     authority.require_target(&request.target)?;
+    if request.auto_resume {
+        terminal::require_recovery_target(&authority, &request.target)?;
+    }
     if request.ssh_surface.is_some() && !matches!(&request.target, CliWorkbenchTarget::Ssh { .. }) {
         return Err(error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, "surface requires SSH"));
     }
@@ -472,6 +479,10 @@ async fn start(
             "could not allocate session ID",
         )
     })?;
+    #[cfg(target_os = "macos")]
+    if request.auto_resume {
+        return recovery::start(scope, id, directory, authority).await;
+    }
     let (CliWorkbenchTarget::Acp { agent }, Some(acp)) = (&request.target, request.acp) else {
         return terminal::start(scope, project.id, directory, id, request.target, request.ssh_surface, authority).await;
     };
@@ -566,6 +577,10 @@ async fn stop(
     #[cfg(unix)] authority: terminal::Authority,
 ) -> Result<Json<CliWorkbenchSession>, WorkbenchError> {
     let scope = project_scope(tenant.clone(), project)?;
+    #[cfg(target_os = "macos")]
+    if let Some(session) = recovery::stop(&authority, &scope, &session_id).await? {
+        return Ok(Json(session));
+    }
     let mut workbench = WORKBENCH.lock();
     let session = workbench.session_mut(&scope, &session_id)?;
     #[cfg(unix)]

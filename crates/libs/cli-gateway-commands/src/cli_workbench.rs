@@ -145,6 +145,7 @@ impl StartTarget {
             directory: directory.map(str::to_owned),
             ssh_surface: None,
             acp,
+            auto_resume: false,
         })
     }
 }

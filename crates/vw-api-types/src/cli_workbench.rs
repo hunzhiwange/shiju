@@ -141,6 +141,68 @@ pub struct StartCliWorkbenchSession {
     /// Required for ACP targets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp: Option<CliWorkbenchAcpOptions>,
+    /// Opt in only after the gateway advertises this target in its recovery API.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_resume: bool,
+}
+
+/// State for the authenticated project selected by the `project` query parameter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliWorkbenchRecovery {
+    pub supported_targets: Vec<CliWorkbenchTarget>,
+    pub sessions: Vec<CliWorkbenchRecoverySession>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CliWorkbenchRecoveryAction {
+    Automatic,
+    Retry { session_id: String },
+    DisableAutomatic { session_id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliWorkbenchRecoverySession {
+    pub id: String,
+    pub project_id: String,
+    pub directory: String,
+    pub target: CliWorkbenchTarget,
+    pub auto_resume: bool,
+    pub status: CliWorkbenchRecoveryStatus,
+    pub previous_turn_interrupted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<CliWorkbenchRecoveryReason>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CliWorkbenchRecoveryStatus {
+    Attached,
+    Ready,
+    WaitingForProcess,
+    Starting,
+    Reopened,
+    Unavailable,
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CliWorkbenchRecoveryReason {
+    DifferentHost,
+    UnsupportedTarget,
+    MissingReference,
+    DirectoryUnavailable,
+    AuthorizationRequired,
+    MissingHistory,
+    HistoryUnavailable,
+    HistoryMismatch,
+    InstallationUnavailable,
+    HookUnavailable,
+    ConfirmationUnavailable,
+    Capacity,
+    ReferenceInUse,
+    LaunchFailed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

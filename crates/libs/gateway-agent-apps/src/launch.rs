@@ -430,6 +430,80 @@ pub struct WorkbenchCodexLaunch {
 }
 
 #[cfg(target_os = "macos")]
+fn codex_recovery_access(
+    scope: &vw_api_transport::ProjectScope,
+    reference: Option<uuid::Uuid>,
+) -> Result<(
+    super::access::ExternalResumeHost,
+    super::access::ExternalHistoryInstance,
+    vw_api_external_session::ExternalSessionIdentity,
+), StatusCode> {
+    use vw_api_app_identity::AppId;
+    use vw_api_external_session::{ExternalSessionId, ExternalSessionIdentity, SessionProvider, SessionSource};
+
+    let authorization = workbench_authorization(scope.tenant_scope())?;
+    authorize_native_login(&authorization, AppId::Codex)?;
+    let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(PathBuf::from);
+    let identity = ExternalSessionIdentity {
+        scope: scope.clone(),
+        target_host: authorization.host.id.clone(),
+        instance_id: "default".into(),
+        provider: SessionProvider::Codex,
+        session_id: ExternalSessionId(reference.map(|id| id.to_string()).unwrap_or_default()),
+        source: SessionSource::File { relative_path: String::new() },
+    };
+    let (host, instance, _, _) = super::access::authorize_external_history_resume(
+        policy.as_deref(), &HeaderMap::new(), &identity, false,
+    )?;
+    let default_history = host.home.join(".codex");
+    match std::fs::symlink_metadata(&default_history) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && reference.is_some() => {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        _ => return Err(StatusCode::PRECONDITION_FAILED),
+    }
+    if instance.root != default_history || instance.root.canonicalize().ok().as_ref() != Some(&instance.root) {
+        return Err(StatusCode::PRECONDITION_FAILED);
+    }
+    Ok((host, instance, identity))
+}
+
+/// Report the gateway capability with filesystem and policy reads only. The
+/// exact version and hook trust are checked on an explicit launch request.
+#[cfg(target_os = "macos")]
+pub fn workbench_supports_codex_recovery<'a>(
+    scope: &vw_api_transport::ProjectScope,
+    mut directories: impl Iterator<Item = &'a Path>,
+) -> bool {
+    use vw_agent_apps::apps::discovery::read::{LocalReadEnvironment, locate_cli, resolve_cli_installation};
+    use vw_api_app_identity::AppId;
+
+    let Ok((host, instance, _)) = codex_recovery_access(scope, None) else { return false };
+    let roots = instance.resume.as_ref().map_or_else(
+        || std::slice::from_ref(&host.home),
+        |settings| settings.project_roots.as_slice(),
+    );
+    if !directories.any(|directory| {
+        directory.starts_with(&host.home) && roots.iter().any(|root| {
+            root.is_absolute() && root.canonicalize().is_ok_and(|root| root.is_dir() && directory.starts_with(root))
+        })
+    }) {
+        return false;
+    }
+    let environment = LocalReadEnvironment {
+        host_id: host.id,
+        home: host.home,
+        search_paths: host.search_paths,
+        applications: host.applications,
+    };
+    match instance.resume {
+        Some(settings) => resolve_cli_installation(AppId::Codex, &environment, &settings.installation_id).unwrap_or(false),
+        None => locate_cli(AppId::Codex, &environment).is_ok(),
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn workbench_codex_recovery_command(
     scope: &vw_api_transport::ProjectScope,
     directory: &Path,
@@ -441,14 +515,9 @@ pub fn workbench_codex_recovery_command(
         source::SourceRegistry,
     };
     use vw_api_app_identity::{AppId, AppInstallationRuntimeStatus};
-    use vw_api_external_session::{
-        ExternalSessionId, ExternalSessionIdentity, SessionCapabilities, SessionMeta,
-        SessionProvider, SessionSource,
-    };
+    use vw_api_external_session::{SessionCapabilities, SessionMeta, SessionProvider, SessionSource};
 
-    let authorization = workbench_authorization(scope.tenant_scope())?;
-    authorize_native_login(&authorization, AppId::Codex)?;
-    let host = &authorization.host;
+    let (host, instance, mut identity) = codex_recovery_access(scope, reference.map(|(id, _)| id))?;
     let cwd = directory.to_str().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     if directory.canonicalize().ok().as_deref() != Some(directory)
         || !directory.is_dir()
@@ -456,36 +525,14 @@ pub fn workbench_codex_recovery_command(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-
-    let default_history = host.home.join(".codex");
-    match std::fs::symlink_metadata(&default_history) {
-        Ok(metadata) if metadata.is_dir() => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound && reference.is_some() => {
-            return Err(StatusCode::NOT_FOUND);
-        }
-        _ => return Err(StatusCode::PRECONDITION_FAILED),
-    }
-    let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(PathBuf::from);
-    let mut identity = ExternalSessionIdentity {
-        scope: scope.clone(),
-        target_host: host.id.clone(),
-        instance_id: "default".into(),
-        provider: SessionProvider::Codex,
-        session_id: ExternalSessionId(reference.map(|(id, _)| id.to_string()).unwrap_or_default()),
-        source: SessionSource::File { relative_path: String::new() },
-    };
-    let (_, instance, _, _) = super::access::authorize_external_history_resume(
-        policy.as_deref(),
-        &HeaderMap::new(),
-        &identity,
-        false,
-    )?;
     let settings = instance.resume;
     let history_root = instance.root;
-    if history_root.canonicalize().ok().as_ref() != Some(&history_root)
-        || history_root != default_history
+    let required_installation = settings.as_ref().map(|settings| settings.installation_id.0.as_str());
+    let expected_installation = reference.map(|(_, installation)| installation);
+    if let (Some(required), Some(expected)) = (required_installation, expected_installation)
+        && required != expected
     {
-        return Err(StatusCode::PRECONDITION_FAILED);
+        return Err(StatusCode::FORBIDDEN);
     }
 
     let observed = discover_installations(
@@ -495,17 +542,14 @@ pub fn workbench_codex_recovery_command(
         &host.search_paths,
         host.applications.clone(),
     )?;
-    let installation = match reference {
-        Some((_, expected)) => observed.installations.iter().find(|candidate| {
+    let installation = match expected_installation.or(required_installation) {
+        Some(expected) => observed.installations.iter().find(|candidate| {
             candidate.id.0 == expected
                 && candidate.runtime_status == AppInstallationRuntimeStatus::Runnable
         }),
         None => workbench_installation(&observed),
     }
     .ok_or(StatusCode::FAILED_DEPENDENCY)?;
-    if settings.as_ref().is_some_and(|value| value.installation_id != installation.id) {
-        return Err(StatusCode::FORBIDDEN);
-    }
     if !installation.version.as_deref().is_some_and(codex_supports_no_daemon) {
         return Err(StatusCode::NOT_IMPLEMENTED);
     }
@@ -521,6 +565,10 @@ pub fn workbench_codex_recovery_command(
             })
         })
         .transpose()?;
+    let authorized_project_roots = settings.as_ref().map_or_else(
+        || std::slice::from_ref(&host.home),
+        |value| value.project_roots.as_slice(),
+    );
     let mut command = if let Some(path) = &verified_rollout {
         let relative_path = path
             .strip_prefix(&history_root)
@@ -562,10 +610,7 @@ pub fn workbench_codex_recovery_command(
                 execution_home: &host.home,
                 search_paths: &host.search_paths,
                 data_dir: &history_root,
-                authorized_project_roots: settings.as_ref().map_or_else(
-                    || std::slice::from_ref(&host.home),
-                    |value| value.project_roots.as_slice(),
-                ),
+                authorized_project_roots,
                 omp: None,
                 pi_config_dir: None,
                 xdg_state_home: None,
@@ -588,7 +633,7 @@ pub fn workbench_codex_recovery_command(
             &request,
             &host.id,
             &observed.installations,
-            std::slice::from_ref(&host.home),
+            authorized_project_roots,
             false,
         )
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;

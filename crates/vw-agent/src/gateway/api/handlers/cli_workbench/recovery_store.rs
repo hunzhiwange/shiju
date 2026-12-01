@@ -13,7 +13,9 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vw_api_transport::ProjectScope;
-use vw_api_types::cli_workbench::{CliWorkbenchAcpOptions, CliWorkbenchAgentActivity};
+use vw_api_types::cli_workbench::{
+    CliWorkbenchAcpOptions, CliWorkbenchAgentActivity, CliWorkbenchRecoveryReason,
+};
 
 use super::MAX_SESSIONS_PER_PROJECT;
 
@@ -149,6 +151,12 @@ pub(super) struct RecoveryRecord {
     pub state: RecoveryState,
     pub activity: Option<CliWorkbenchAgentActivity>,
     pub attempt: Option<RecoveryAttempt>,
+    #[serde(default)]
+    pub previous_turn_interrupted: bool,
+    #[serde(default)]
+    pub reopened: bool,
+    #[serde(default)]
+    pub reason: Option<CliWorkbenchRecoveryReason>,
     generation: i64,
     last_automatic_round: Option<Uuid>,
 }
@@ -233,6 +241,9 @@ impl RecoveryStore {
             activity: None,
             attempt: Some(RecoveryAttempt { generation: 1, owner, child: None }),
             generation: 1,
+            previous_turn_interrupted: false,
+            reopened: false,
+            reason: None,
             last_automatic_round: None,
         };
         self.write(|tx| {
@@ -319,6 +330,13 @@ impl RecoveryStore {
                 record.last_automatic_round = Some(round);
             }
             record.generation = record.generation.checked_add(1).ok_or(Error::Unavailable)?;
+            record.previous_turn_interrupted = (!record.reopened && record.previous_turn_interrupted)
+                || matches!(
+                    record.activity,
+                    Some(CliWorkbenchAgentActivity::Working | CliWorkbenchAgentActivity::NeedsInput)
+                );
+            record.reopened = false;
+            record.reason = None;
             record.state = RecoveryState::Starting;
             record.attempt =
                 Some(RecoveryAttempt { generation: record.generation, owner, child: None });
@@ -369,6 +387,9 @@ impl RecoveryStore {
                 return Err(Error::Conflict);
             }
             record.reference = Some(reference);
+            record.reopened = generation > 1;
+            record.previous_turn_interrupted &= record.reopened;
+            record.reason = None;
             record.state = RecoveryState::Running;
             record.activity = None;
             Ok(())
@@ -408,6 +429,23 @@ impl RecoveryStore {
         })
     }
 
+    pub fn observe_activity(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        activity: CliWorkbenchAgentActivity,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            if record.state != RecoveryState::Running {
+                return Err(Error::NotEligible);
+            }
+            record.activity = Some(activity);
+            Ok(())
+        })
+    }
+
     /// Called on a confirmed end by the current supervisor.
     pub fn finish(
         &self,
@@ -416,8 +454,20 @@ impl RecoveryStore {
         generation: i64,
         outcome: AttemptOutcome,
     ) -> Result<RecoveryRecord, Error> {
+        self.finish_with_reason(scope, session_id, generation, outcome, None)
+    }
+
+    pub fn finish_with_reason(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        outcome: AttemptOutcome,
+        reason: Option<CliWorkbenchRecoveryReason>,
+    ) -> Result<RecoveryRecord, Error> {
         self.change(scope, session_id, |record| {
             record.ensure_active(generation)?;
+            record.reason = reason;
             record.state = match outcome {
                 AttemptOutcome::Exited => RecoveryState::Exited,
                 AttemptOutcome::Interrupted => RecoveryState::Interrupted,

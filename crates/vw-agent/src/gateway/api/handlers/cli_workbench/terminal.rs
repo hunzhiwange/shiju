@@ -10,16 +10,23 @@ use vw_api_types::cli_workbench::{CliWorkbenchTerminalCapability, SshSessionSurf
 use super::*;
 
 #[derive(Clone, Default)]
-pub(crate) struct LocalWorkbenchGateway(CancellationToken);
+pub(crate) struct LocalWorkbenchGateway {
+    shutdown: CancellationToken,
+    #[cfg(target_os = "macos")]
+    recovery: std::sync::Arc<recovery::Supervisor>,
+}
 
 impl LocalWorkbenchGateway {
     pub(crate) async fn shutdown(&self) {
-        self.0.cancel();
+        self.shutdown.cancel();
+        #[cfg(target_os = "macos")]
+        let _gate = self.recovery.gate.lock().await;
         #[cfg(unix)]
         native::shutdown().await;
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Authority(Option<LocalWorkbenchGateway>);
 
 impl<S: Send + Sync> FromRequestParts<S> for Authority {
@@ -43,7 +50,17 @@ fn direct_local(peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
 
 impl Authority {
     fn local(&self) -> bool {
-        self.0.as_ref().is_some_and(|local| !local.0.is_cancelled())
+        self.0.as_ref().is_some_and(|local| !local.shutdown.is_cancelled())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn recovery(&self) -> Option<std::sync::Arc<recovery::Supervisor>> {
+        self.0.as_ref().filter(|_| self.local()).map(|local| local.recovery.clone())
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) fn recovery_fixture(recovery: std::sync::Arc<recovery::Supervisor>) -> Self {
+        Self(Some(LocalWorkbenchGateway { shutdown: CancellationToken::new(), recovery }))
     }
 
     pub(super) fn available(&self) -> bool {
@@ -82,6 +99,31 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     router
 }
 
+pub(super) fn require_recovery_target(
+    authority: &Authority,
+    target: &CliWorkbenchTarget,
+) -> Result<(), WorkbenchError> {
+    if !matches!(target, CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex") {
+        return Err(unavailable());
+    }
+    authority.require()
+}
+
+#[cfg(target_os = "macos")]
+pub(super) use recovery::routes as recovery_routes;
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn recovery_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    use vw_api_types::cli_workbench::CliWorkbenchRecovery;
+
+    Router::new().route(
+        "/cli-workbench/recovery",
+        get(|| async {
+            Json(CliWorkbenchRecovery { supported_targets: Vec::new(), sessions: Vec::new() })
+        }).post(|| async { unavailable() }),
+    )
+}
+
 #[derive(Deserialize)]
 struct CapabilityQuery {
     #[serde(default)]
@@ -115,7 +157,10 @@ mod native;
 #[cfg(unix)]
 pub(super) use native::{Pty, start, stop};
 #[cfg(target_os = "macos")]
-pub(super) use native::{CodexConfirmation, process_identity, start_codex_recovery};
+pub(super) use native::{CodexConfirmation, process_identity, start_codex_recovery, stop_recovery_pty};
+
+#[cfg(all(test, target_os = "macos"))]
+pub(super) use native::recovery_fixture_pty;
 
 #[cfg(not(unix))]
 pub(super) async fn start(

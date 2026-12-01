@@ -1652,7 +1652,7 @@ pub(super) fn start(
     state.error = None;
     let ssh_surface = (matches!(&target, CliWorkbenchTarget::Ssh { .. })
         && state.surface != Surface::AppTerminal).then(|| state.surface.ssh_surface());
-    let request = StartCliWorkbenchSession { target, directory, ssh_surface, acp };
+    let request = StartCliWorkbenchSession { target, directory, ssh_surface, acp, auto_resume: false };
     Task::perform(
         async move {
             let result = client.cli_workbench_start(&project, &request).await;
@@ -1744,6 +1744,7 @@ fn reopen_saved_session(
         ssh_surface: matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface()),
         target,
         acp,
+        auto_resume: false,
     };
     state.starting = true;
     let generation = state.scope_generation;

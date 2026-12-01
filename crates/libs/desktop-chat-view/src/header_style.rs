@@ -148,7 +148,7 @@ pub fn session_workspace_badge_style(
         (
             p.primary.base.color.scale_alpha(0.14),
             p.primary.base.color.scale_alpha(0.28),
-            p.primary.base.text.scale_alpha(0.92),
+            Color::WHITE.scale_alpha(0.92),
         )
     } else {
         (

@@ -137,6 +137,22 @@ fn plum_primary_action_uses_white_text_across_enabled_states() {
 }
 
 #[test]
+fn bright_primary_accent_in_dark_theme_keeps_white_text_readable() {
+    let theme = Theme::custom(
+        "Bright accent",
+        iced::theme::Palette {
+            primary: Color::from_rgb8(0x21, 0xff, 0x78),
+            ..Theme::Dark.palette()
+        },
+    );
+    for status in [button::Status::Active, button::Status::Hovered, button::Status::Pressed] {
+        let style = primary_action_btn_style(&theme, status);
+        assert_eq!(style.text_color, Color::WHITE);
+        assert!(style.text_color.relative_contrast(background_color(style.background)) >= 4.5);
+    }
+}
+
+#[test]
 fn muted_text_style_uses_different_alpha_between_light_and_dark_themes() {
     let dark = settings_muted_text_style(&Theme::Dark).color.expect("dark muted text color");
     let light = settings_muted_text_style(&Theme::Light).color.expect("light muted text color");

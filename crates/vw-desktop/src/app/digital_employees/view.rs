@@ -998,9 +998,6 @@ impl Tone {
                     Color::from_rgb8(164, 116, 32)
                 }
             }
-            Self::White if theme.extended_palette().is_dark => {
-                theme.extended_palette().primary.base.text
-            }
             Self::White => Color::WHITE,
         }
     }

@@ -43,7 +43,7 @@ pub fn count_badge<'a>(label: String, active: bool) -> Element<'a, Message> {
             let text_color = if active && !is_dark {
                 Color::from_rgba8(34, 38, 48, 0.94)
             } else if active {
-                palette.primary.base.text
+                Color::WHITE
             } else {
                 theme.palette().text.scale_alpha(0.82)
             };

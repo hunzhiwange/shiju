@@ -156,7 +156,9 @@ pub fn detail_action_button<M: Clone + 'static>(
     let icon = icon_svg(icon, 14.0).style(move |theme: &iced::Theme, _| {
         let color = match (on_press_enabled, style) {
             (false, _) => theme.palette().text.scale_alpha(0.45),
-            (true, DetailActionStyle::Primary) => theme.extended_palette().primary.base.text,
+            (true, DetailActionStyle::Primary) => {
+                primary_action_btn_style(theme, button::Status::Active).text_color
+            }
             (true, DetailActionStyle::Danger) => iced::Color::WHITE,
             (true, DetailActionStyle::Secondary) => theme.palette().text,
         };

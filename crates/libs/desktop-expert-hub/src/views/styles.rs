@@ -1,5 +1,6 @@
 //! 提供专家中心卡片、按钮与输入控件的主题样式。
 
+use desktop_ui_controls::system_settings_common::primary_action_btn_style;
 use iced::widget::{button, container, text_input};
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
@@ -161,10 +162,7 @@ pub fn selected_tab_style(
 
 /// 生成主要技能操作按钮样式。
 pub fn action_button_style(theme: &Theme, status: button::Status) -> button::Style {
-    let mut style = button::primary(theme, status);
-    style.text_color = Color::WHITE;
-    style.border.radius = 8.0.into();
-    style
+    primary_action_btn_style(theme, status)
 }
 
 pub fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Style {
@@ -186,7 +184,7 @@ pub fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Styl
 }
 
 pub fn pill_button_style(theme: &Theme, status: button::Status) -> button::Style {
-    let mut style = button::primary(theme, status);
+    let mut style = primary_action_btn_style(theme, status);
     style.border.radius = 999.0.into();
     style
 }

@@ -294,11 +294,17 @@ pub fn danger_action_btn_style(theme: &Theme, status: button::Status) -> button:
 pub fn primary_action_btn_style(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
     let base = palette.primary.base;
-    // A small tint adjustment lets near-threshold accents keep a white label.
     const MIN_TEXT_CONTRAST: f32 = 4.5;
+    // Leave room for rounding when the darkened accent reaches the renderer.
+    const DARK_THEME_TARGET_CONTRAST: f32 = 4.6;
     let white_background = if Color::WHITE.relative_contrast(base.color) >= MIN_TEXT_CONTRAST {
         base.color
+    } else if palette.is_dark {
+        let max_luminance = 1.05 / DARK_THEME_TARGET_CONTRAST - 0.05;
+        let black_mix = 1.0 - max_luminance / base.color.relative_luminance();
+        palette::mix(base.color, Color::BLACK, black_mix)
     } else {
+        // A small adjustment preserves the accent on light themes near the threshold.
         palette::mix(base.color, Color::BLACK, 0.02)
     };
     let use_white = Color::WHITE.relative_contrast(white_background) >= MIN_TEXT_CONTRAST;

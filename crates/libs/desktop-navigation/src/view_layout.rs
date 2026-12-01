@@ -31,6 +31,7 @@ mod tests;
 
 /// Display a translated error over the current window contents.
 pub fn with_error<'a, M: Clone + 'static>(content: iced::Element<'a, M>, i18n: desktop_i18n::I18n, error: String, close: M) -> iced::Element<'a, M> {
+            use desktop_ui_controls::system_settings_common::primary_action_btn_style;
             use iced::widget::{button, column, container, row, text};
             use iced::{Background, Border, Color, Length};
 
@@ -51,11 +52,7 @@ pub fn with_error<'a, M: Clone + 'static>(content: iced::Element<'a, M>, i18n: d
                             )
                             .on_press(close)
                             .padding([8, 12])
-                            .style(|theme, status| {
-                                let mut style = button::primary(theme, status);
-                                style.border.radius = 8.0.into();
-                                style
-                            })
+                            .style(primary_action_btn_style)
                         ]
                         .align_y(iced::Alignment::Center)
                     ]

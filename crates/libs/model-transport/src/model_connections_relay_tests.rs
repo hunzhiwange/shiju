@@ -641,3 +641,108 @@ async fn model_connection_kimi_code_preserves_effort_and_upstream_status() {
     assert!(request.get("thinking").is_none());
     server.abort();
 }
+
+#[test]
+fn model_connection_opencode_console_key_endpoint_and_metadata() {
+    use crate::credential::BoundCredential;
+    use reqwest::Url;
+
+    let key = "oc_sk_fixture";
+    let session = "ses_stable_fixture";
+    let console = BoundCredential::opencode_console(key.into(), session, "shiju/fixture").unwrap();
+    let go = BoundCredential::opencode_go(key.into(), session).unwrap();
+    let routes = [
+        (ModelProtocol::Chat, ProtocolAuthentication::Bearer {}, "openai/v1/chat/completions"),
+        (ModelProtocol::Responses, ProtocolAuthentication::Bearer {}, "openai/v1/responses"),
+        (
+            ModelProtocol::Messages,
+            ProtocolAuthentication::ApiKeyHeader { name: "x-api-key".into() },
+            "anthropic/v1/messages",
+        ),
+        (
+            ModelProtocol::Gemini,
+            ProtocolAuthentication::ApiKeyHeader { name: "x-goog-api-key".into() },
+            "google/v1beta/models/model-1:streamGenerateContent?alt=sse",
+        ),
+    ];
+    for (protocol, authentication, path) in routes {
+        let url = Url::parse(&format!("https://opencode.ai/inference/{path}")).unwrap();
+        let endpoint = ProtocolEndpoint {
+            protocol,
+            url: url.to_string(),
+            deployment: "fixture".into(),
+            authentication,
+            models: ProtocolModelScope::All {},
+            evidence: Vec::new(),
+        };
+        let headers = console.headers(&endpoint, &url).unwrap();
+        assert_eq!(headers["authorization"], format!("Bearer {key}"));
+        assert_eq!(headers["x-opencode-session"], session);
+        assert_eq!(headers["x-opencode-client"], "shiju");
+        assert_eq!(headers["user-agent"], "shiju/fixture");
+        assert_eq!(go.headers(&endpoint, &url).unwrap_err(), StatusCode::FORBIDDEN);
+        let go_url = Url::parse(&format!("https://opencode.ai/inference/go/{path}")).unwrap();
+        assert_eq!(console.headers(&endpoint, &go_url).unwrap_err(), StatusCode::FORBIDDEN);
+        assert!(go.headers(&endpoint, &go_url).is_ok());
+        let other_host = Url::parse(&format!("https://example.invalid/inference/{path}")).unwrap();
+        assert_eq!(console.headers(&endpoint, &other_host).unwrap_err(), StatusCode::FORBIDDEN);
+    }
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn model_connection_opencode_console_key_streams_only_on_console() {
+    use crate::provider_transport::with_loopback_opencode_console;
+
+    let (address, mut requests, server) = upstream().await;
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.api.url = "https://opencode.ai/inference/openai/v1".into();
+    model.api.protocols = None;
+    let binding = subscription_binding();
+    let credential = BoundCredential::opencode_console(
+        "oc_sk_fixture".into(),
+        "ses_stable_fixture",
+        "shiju/fixture",
+    )
+    .unwrap();
+    let transport = ProviderTransport::new().unwrap();
+    let body =
+        br#"{"model":"selected","messages":[{"role":"user","content":"hello"}],"stream":true}"#;
+    let response = with_loopback_opencode_console(
+        address,
+        transport.execute_bound(
+            &binding,
+            &model,
+            &credential,
+            "/v1/chat/completions",
+            body,
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .unwrap();
+    let stream = to_bytes(response.into_body(), 8192).await.unwrap();
+    assert_eq!(stream.as_ref(), WIRE.as_bytes());
+    let (uri, headers, body_sent) = requests.try_recv().unwrap();
+    assert_eq!(uri.path(), "/inference/openai/v1/chat/completions");
+    assert_eq!(headers["authorization"], "Bearer oc_sk_fixture");
+    assert_eq!(headers["x-opencode-session"], "ses_stable_fixture");
+    assert_eq!(body_sent["model"], "subscription-model");
+
+    model.api.url = "https://opencode.ai/inference/go/openai/v1".into();
+    let response = with_loopback_opencode_console(
+        address,
+        transport.execute_bound(
+            &binding,
+            &model,
+            &credential,
+            "/v1/chat/completions",
+            body,
+            CancellationToken::new(),
+        ),
+    )
+    .await;
+    assert_eq!(response.unwrap_err(), StatusCode::FORBIDDEN);
+    assert!(requests.try_recv().is_err());
+    server.abort();
+}

@@ -67,6 +67,29 @@ pub(crate) async fn credential(
                 )?)
             }
             ConnectionCredential::ApiKey { encrypted, target: Some(target) }
+                if selected.summary.method_id == super::opencode_console_key::METHOD_ID
+                    && super::opencode_console_key::matches_target(
+                        &selected.summary.provider_id, &target,
+                    ) =>
+            {
+                use sha2::{Digest, Sha256};
+
+                let mut digest = Sha256::new();
+                for part in [
+                    &binding.connection_id,
+                    &binding.revision,
+                    &binding.relay.project,
+                    &binding.relay.session,
+                ] {
+                    digest.update(part.as_bytes());
+                    digest.update([0]);
+                }
+                RelayCredential::OpenCodeConsole {
+                    key: registry.store.open_api_key(&encrypted)?,
+                    session: format!("ses_{}", hex::encode(digest.finalize())),
+                }
+            }
+            ConnectionCredential::ApiKey { encrypted, target: Some(target) }
                 if selected.summary.method_id == super::kimi_code::METHOD_ID =>
             {
                 let base = super::kimi_code::catalog_base(&selected.summary.provider_id)
@@ -163,6 +186,10 @@ pub(crate) async fn credential(
             None => BoundCredential::api_key(key),
         },
         RelayCredential::OpenCodeGo { key, session } => BoundCredential::opencode_go(key, &session),
+        RelayCredential::OpenCodeConsole { key, session } => {
+            BoundCredential::opencode_console(key, &session, &crate::installation::user_agent())
+        }
+        RelayCredential::AzureCli(cli) => cli.credential(&model).await,
         RelayCredential::KimiCode { key, base } => {
             BoundCredential::kimi_code(key, base, &crate::installation::user_agent())
         }
@@ -214,6 +241,7 @@ enum RelayCredential {
     Key(String),
     KimiCode { key: String, base: &'static str },
     OpenCodeGo { key: String, session: String },
+    OpenCodeConsole { key: String, session: String },
     ChatGpt(super::chatgpt::Account),
     #[cfg(unix)]
     Copilot(super::copilot_device::Account),

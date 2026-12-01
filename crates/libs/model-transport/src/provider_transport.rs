@@ -91,6 +91,30 @@ pub fn use_loopback_opencode_go(url: &mut reqwest::Url) {
     }
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static OPENCODE_CONSOLE_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_opencode_console<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    OPENCODE_CONSOLE_FIXTURE_ORIGIN.scope(origin, test).await
+}
+
+#[cfg(feature = "test-support")]
+pub fn use_loopback_opencode_console(url: &mut reqwest::Url) {
+    if let Ok(mut origin) = OPENCODE_CONSOLE_FIXTURE_ORIGIN.try_with(Clone::clone) {
+        origin.set_path(url.path());
+        origin.set_query(url.query());
+        *url = origin;
+    }
+}
+
 #[path = "kimi_code_transport.rs"]
 mod kimi_code;
 
@@ -592,7 +616,7 @@ impl ProviderTransport {
                 body["instructions"] = "".into();
             }
         }
-        if credential.is_opencode_go() {
+        if credential.is_opencode() {
             let limits = match route.target {
                 P::Chat => [body.get("max_tokens"), body.get("max_completion_tokens")],
                 P::Responses => [body.get("max_output_tokens"), None],
@@ -606,7 +630,11 @@ impl ProviderTransport {
                 }
             }
             #[cfg(feature = "test-support")]
-            use_loopback_opencode_go(&mut url);
+            if credential.is_opencode_console() {
+                use_loopback_opencode_console(&mut url);
+            } else {
+                use_loopback_opencode_go(&mut url);
+            }
         }
         #[cfg(feature = "test-support")]
         if credential.is_xiaomi_token() {

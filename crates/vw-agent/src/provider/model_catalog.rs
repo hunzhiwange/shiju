@@ -17,6 +17,7 @@ mod connections {
     use crate::provider::connections::openrouter_key;
     use model_transport::xiaomi_token;
     use crate::provider::connections::kimi_code;
+    use crate::provider::connections::opencode_console_key;
     use crate::provider::connections::tencent_coding;
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
@@ -210,6 +211,31 @@ mod connections {
             && super::super::connections::copilot_device::is_method(&key.method_id)
         {
             return managed_copilot_catalog(key, selection.clone(), discover, refresh).await;
+        }
+        if key.method_id == opencode_console_key::METHOD_ID {
+            let ConnectionCredential::ApiKey { encrypted, target: Some(target) } =
+                &selection.credential
+            else {
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            if !opencode_console_key::matches_target(&key.provider_id, target) {
+                return Ok(ConnectionCatalog::Unavailable);
+            }
+            if discover
+                && (refresh
+                    || CACHE.read(&key)
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                let encrypted = encrypted.clone();
+                let bearer = crate::global_database::run_isolated(move || {
+                    open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
+                })
+                .await
+                .map_err(|_| unavailable())??;
+                ticket.finish(opencode_console_key::discover(&bearer).await);
+            }
+            return Ok(api_key_catalog(key));
         }
         if key.method_id == kimi_code::METHOD_ID {
             let ConnectionCredential::ApiKey { encrypted, target: Some(target) } =

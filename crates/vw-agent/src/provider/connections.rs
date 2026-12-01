@@ -24,6 +24,7 @@ pub(super) mod codex_browser;
 pub(super) mod manual_key;
 pub(super) mod openrouter_key;
 pub(super) mod minimax_token;
+pub(super) mod opencode_console_key;
 pub(super) mod opencode_go;
 pub(super) mod kuae_coding;
 #[cfg(test)]
@@ -39,6 +40,8 @@ mod alibaba_coding_tests;
 
 #[cfg(test)]
 mod opencode_go_tests;
+#[cfg(test)]
+mod opencode_console_key_tests;
 
 #[cfg(test)]
 mod minimax_token_tests;
@@ -229,6 +232,7 @@ const METHODS: &[Method] = &[
     poe_oauth::METHOD,
     chatgpt::METHOD,
     kimi_code::METHOD,
+    opencode_console_key::METHOD,
     #[cfg(unix)]
     kimi_native::METHOD,
     Method {

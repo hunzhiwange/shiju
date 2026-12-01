@@ -23,6 +23,13 @@ pub fn is_scnet_token_key(key: &str) -> bool {
         && key.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
+pub fn is_opencode_console_key(key: &str) -> bool {
+    key.strip_prefix("oc_sk_").is_some_and(|suffix| {
+        !suffix.is_empty()
+            && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    })
+}
+
 /// A credential resolved by the gateway for the already bound connection.
 pub struct BoundCredential(BoundAuth);
 
@@ -38,7 +45,11 @@ enum BoundAuth {
     VolcengineCoding(String),
     MiniMaxToken { key: String, base: &'static str },
     XiaomiToken { key: String, base: &'static str },
-    OpenCodeGo { key: String, session: header::HeaderValue },
+    OpenCode {
+        key: String,
+        session: header::HeaderValue,
+        console_user_agent: Option<header::HeaderValue>,
+    },
     ChatGpt(HeaderMap),
     Copilot { base: reqwest::Url, headers: HeaderMap },
     Managed {
@@ -121,7 +132,16 @@ impl BoundCredential {
     pub fn opencode_go(key: String, session: &str) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         let session = header::HeaderValue::from_str(session).map_err(|_| StatusCode::BAD_REQUEST)?;
-        Ok(Self(BoundAuth::OpenCodeGo { key, session }))
+        Ok(Self(BoundAuth::OpenCode { key, session, console_user_agent: None }))
+    }
+
+    pub fn opencode_console(key: String, session: &str, user_agent: &str) -> Result<Self, StatusCode> {
+        if !is_opencode_console_key(&key) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let session = session.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
+        let user_agent = user_agent.parse().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        Ok(Self(BoundAuth::OpenCode { key, session, console_user_agent: Some(user_agent) }))
     }
 
     pub fn kimi_code(
@@ -305,8 +325,9 @@ impl BoundCredential {
                 }
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
-            BoundAuth::OpenCodeGo { key, session } => {
-                if !opencode_go_target(endpoint, url) {
+            BoundAuth::OpenCode { key, session, console_user_agent } => {
+                let prefix = if console_user_agent.is_some() { "/inference/" } else { "/inference/go/" };
+                if !opencode_target(endpoint, url, prefix) {
                     return Err(StatusCode::FORBIDDEN);
                 }
                 // Console documents bearer authentication for each inference API.
@@ -314,6 +335,10 @@ impl BoundCredential {
                 endpoint.authentication = ProtocolAuthentication::Bearer {};
                 let mut headers = model_protocol::generation::endpoint_headers(&endpoint, key)?;
                 headers.insert("x-opencode-session", session.clone());
+                if let Some(user_agent) = console_user_agent {
+                    headers.insert(header::USER_AGENT, user_agent.clone());
+                    headers.insert("x-opencode-client", header::HeaderValue::from_static("shiju"));
+                }
                 Ok(headers)
             }
             BoundAuth::KimiCode { key, base, user_agent } => {
@@ -401,7 +426,7 @@ fn validate_key(key: &str) -> Result<(), StatusCode> {
     Ok(())
 }
 
-fn opencode_go_target(endpoint: &ProtocolEndpoint, url: &reqwest::Url) -> bool {
+fn opencode_target(endpoint: &ProtocolEndpoint, url: &reqwest::Url, prefix: &str) -> bool {
     if url.scheme() != "https"
         || url.host_str() != Some("opencode.ai")
         || url.port().is_some()
@@ -411,22 +436,25 @@ fn opencode_go_target(endpoint: &ProtocolEndpoint, url: &reqwest::Url) -> bool {
     {
         return false;
     }
+    let Some(path) = url.path().strip_prefix(prefix) else {
+        return false;
+    };
     match (endpoint.protocol, &endpoint.authentication) {
         (ModelProtocol::Chat, ProtocolAuthentication::Bearer {}) => {
-            url.path() == "/inference/go/openai/v1/chat/completions" && url.query().is_none()
+            path == "openai/v1/chat/completions" && url.query().is_none()
         }
         (ModelProtocol::Responses, ProtocolAuthentication::Bearer {}) => {
-            url.path() == "/inference/go/openai/v1/responses" && url.query().is_none()
+            path == "openai/v1/responses" && url.query().is_none()
         }
         (ModelProtocol::Messages, ProtocolAuthentication::ApiKeyHeader { name })
             if name == "x-api-key" =>
         {
-            url.path() == "/inference/go/anthropic/v1/messages" && url.query().is_none()
+            path == "anthropic/v1/messages" && url.query().is_none()
         }
         (ModelProtocol::Gemini, ProtocolAuthentication::ApiKeyHeader { name })
             if name == "x-goog-api-key" =>
         {
-            let Some(operation) = url.path().strip_prefix("/inference/go/google/v1beta/models/") else {
+            let Some(operation) = path.strip_prefix("google/v1beta/models/") else {
                 return false;
             };
             let Some((model, method)) = operation.split_once(':') else {
@@ -483,8 +511,15 @@ impl CredentialSource<'_> {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::TencentToken { .. })))
     }
 
-    pub(super) fn is_opencode_go(&self) -> bool {
-        matches!(self, Self::Bound(BoundCredential(BoundAuth::OpenCodeGo { .. })))
+    pub(super) fn is_opencode(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::OpenCode { .. })))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_opencode_console(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::OpenCode {
+            console_user_agent: Some(_), ..
+        })))
     }
 
     #[cfg(feature = "test-support")]

@@ -14,6 +14,3 @@ pub async fn handle_api_mcp_inspect(
 pub async fn handle_api_mcp_app_call(state: State<AppState>, headers: HeaderMap, body: Json<AppToolCall>) -> impl IntoResponse {
     gateway_mcp::server::mcp::handle_api_mcp_app_call::<Host, _, _, _>(state, headers, body).await
 }
-#[cfg(test)]
-#[path = "../../../../../libs/gateway-mcp/src/host_tests/mcp_tests.rs"]
-mod mcp_tests;

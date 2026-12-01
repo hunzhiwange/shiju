@@ -6,7 +6,3 @@ pub(crate) fn enabled_tool(session: Option<&str>) -> Option<std::sync::Arc<dyn s
     let runtime = NativeControlRuntime::shared_with_native_apps_enabled()?;
     Some(std::sync::Arc::new(ComputerControlTool::new(runtime, session.map(str::to_owned))))
 }
-
-#[cfg(test)]
-#[path = "../../../libs/tool-computer/src/computer_control/chrome_tests.rs"]
-mod chrome_tests;

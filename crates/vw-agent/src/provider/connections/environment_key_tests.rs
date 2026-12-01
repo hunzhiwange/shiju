@@ -39,7 +39,7 @@ fn model_connection_environment_key_excludes_region_and_lists_api_key() {
     );
 }
 
-#[test]
+#[cfg_attr(test, test)]
 fn model_connection_environment_key_revalidates_owner_rotation_and_explicit_selection() {
     use environment_key::{METHOD_ID, catalog, relay_key};
 
@@ -206,8 +206,8 @@ pub async fn model_connection_environment_key_gateway_keeps_host_key_off_custom_
     .await
     .unwrap();
 
-    let _gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
-    let (client, gateway_url) = _gateway.fixture_http();
+    let gateway = super::end_to_end_tests::Gateway::start(tenant.clone()).await;
+    let (client, gateway_url) = gateway.fixture_http();
     let methods = client
         .get(format!("{gateway_url}/provider/connection-methods"))
         .send()
@@ -277,6 +277,48 @@ pub async fn model_connection_environment_key_gateway_keeps_host_key_off_custom_
     client.get(format!("{gateway_url}/provider")).send().await.unwrap().error_for_status().unwrap();
     assert_eq!(requests.try_recv().unwrap(), format!("Bearer {MANUAL_KEY}"));
     assert!(requests.try_recv().is_err());
+
+    let other = gateway.for_tenant(TenantScope::new("environment-fixture", "other").unwrap());
+    assert_eq!(other.select(&environment.connection_id).await.0, StatusCode::NOT_FOUND);
+    let (status, _) = other
+        .request(
+            axum::http::Method::POST,
+            "/provider/connections",
+            json!({"provider_id": "openai", "method_id": environment_key::METHOD_ID}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let list = || async {
+        let (status, body) = gateway
+            .request(axum::http::Method::GET, "/provider/connections", serde_json::Value::Null)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        serde_json::from_value::<Vec<ProviderConnectionSummary>>(body).unwrap()
+    };
+    assert!(list().await.contains(&environment));
+    assert_eq!(gateway.select(&environment.connection_id).await.0, StatusCode::OK);
+
+    agent_env::remove("OPENAI_API_KEY");
+    let without_key = list().await;
+    assert!(without_key.iter().all(|row| row.connection_id != environment.connection_id));
+    assert!(
+        without_key.iter().any(|row| row.connection_id == manual.connection_id && !row.selected)
+    );
+    assert_eq!(gateway.select(&environment.connection_id).await.0, StatusCode::NOT_FOUND);
+
+    const REPLACEMENT: &str = "fixture-replacement-environment-key";
+    agent_env::set("OPENAI_API_KEY", REPLACEMENT);
+    let selected = list().await;
+    assert!(
+        selected.iter().any(|row| row.connection_id == environment.connection_id && row.selected)
+    );
+    assert!(selected.iter().any(|row| row.connection_id == manual.connection_id && !row.selected));
+    assert!(!serde_json::to_string(&selected).unwrap().contains(REPLACEMENT));
+    assert!(requests.try_recv().is_err());
+
+    #[cfg(not(test))]
+    model_connection_environment_key_revalidates_owner_rotation_and_explicit_selection();
 
     upstream.abort();
 }

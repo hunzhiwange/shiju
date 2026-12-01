@@ -134,6 +134,8 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
             | ChatMessage::SelectVideoEditorSkill
             | ChatMessage::SelectAppDevelopmentSkill
             | ChatMessage::SelectAppManagementSkill
+            | ChatMessage::SelectSkillDevelopmentSkill
+            | ChatMessage::SelectSkillManagementSkill
             | ChatMessage::OpenInputContextMenu { .. }
             | ChatMessage::CloseInputContextMenu
             | ChatMessage::CopyInputSelection
@@ -179,7 +181,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::SelectVideoEditorSkill
         | ChatMessage::SelectAppDevelopmentSkill
-        | ChatMessage::SelectAppManagementSkill => {
+        | ChatMessage::SelectAppManagementSkill
+        | ChatMessage::SelectSkillDevelopmentSkill
+        | ChatMessage::SelectSkillManagementSkill => {
             use crate::app::skill_hub::LoadState;
 
             let (slug, install_hint) = match message {
@@ -188,6 +192,12 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 }
                 ChatMessage::SelectAppManagementSkill => {
                     ("shiju-app-admin", "请在识矩技能中安装识矩应用管理")
+                }
+                ChatMessage::SelectSkillDevelopmentSkill => {
+                    ("skill-creator", "请在识矩技能中安装识矩业务技能创建器")
+                }
+                ChatMessage::SelectSkillManagementSkill => {
+                    ("skill-publish", "请在识矩技能中安装识矩业务技能发布器")
                 }
                 _ => ("cutvideo", "请在识矩技能中安装识矩剪辑"),
             };
@@ -333,7 +343,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         | ChatMessage::SelectShijuSkill(_)
         | ChatMessage::SelectVideoEditorSkill
         | ChatMessage::SelectAppDevelopmentSkill
-        | ChatMessage::SelectAppManagementSkill => {
+        | ChatMessage::SelectAppManagementSkill
+        | ChatMessage::SelectSkillDevelopmentSkill
+        | ChatMessage::SelectSkillManagementSkill => {
             app.show_localized_toast(crate::app::state::ToastKind::Warning, "识矩原生技能管理请使用桌面端", vec![])
         }
         ChatMessage::ToggleAgentSessionsPopover => {

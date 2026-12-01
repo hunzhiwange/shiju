@@ -33,6 +33,8 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     SelectVideoEditorSkill,
     SelectAppDevelopmentSkill,
     SelectAppManagementSkill,
+    SelectSkillDevelopmentSkill,
+    SelectSkillManagementSkill,
 
     /// 发送按钮按下
     ///

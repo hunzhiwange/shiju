@@ -36,6 +36,8 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::SelectVideoEditorSkill
             | ChatMessage::SelectAppDevelopmentSkill
             | ChatMessage::SelectAppManagementSkill
+            | ChatMessage::SelectSkillDevelopmentSkill
+            | ChatMessage::SelectSkillManagementSkill
             | ChatMessage::OpenInputContextMenu { .. }
             | ChatMessage::CloseInputContextMenu
             | ChatMessage::CopyInputSelection

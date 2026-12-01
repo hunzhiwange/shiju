@@ -73,6 +73,10 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
         #[cfg(not(target_arch = "wasm32"))]
         Local::SelectAppManagementSkill => Message::Chat(message::ChatMessage::SelectAppManagementSkill),
         #[cfg(not(target_arch = "wasm32"))]
+        Local::SelectSkillDevelopmentSkill => Message::Chat(message::ChatMessage::SelectSkillDevelopmentSkill),
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::SelectSkillManagementSkill => Message::Chat(message::ChatMessage::SelectSkillManagementSkill),
+        #[cfg(not(target_arch = "wasm32"))]
         Local::SelectShijuSkill(value) => Message::Chat(message::ChatMessage::SelectShijuSkill(value)),
         Local::AgentRecommendedPromptSelected(value) => Message::Chat(message::ChatMessage::AgentRecommendedPromptSelected(value)),
         Local::RecommendedPromptMenuChanged(value) => Message::Chat(message::ChatMessage::RecommendedPromptMenuChanged(value)),

@@ -92,6 +92,16 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             Icon::Sliders,
             can_select_skill.then_some(Message::SelectAppManagementSkill),
         ),
+        item(
+            app.i18n.__("技能开发"),
+            Icon::Code,
+            can_select_skill.then_some(Message::SelectSkillDevelopmentSkill),
+        ),
+        item(
+            app.i18n.__("技能管理"),
+            Icon::Sliders,
+            can_select_skill.then_some(Message::SelectSkillManagementSkill),
+        ),
     ]);
     let count = items.len();
     let items = Column::with_children(items).spacing(3).width(Length::Fill);

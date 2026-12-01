@@ -1,4 +1,5 @@
 //! 工作台和终端共享的项目侧栏控件。
+use super::system_settings_projects::{appearance, avatar};
 use crate::app::workbench_projects::{Event, SEARCH_INPUT};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
@@ -32,6 +33,32 @@ pub(crate) fn project_row<'a>(
         border: Border::default().rounded(6),
         ..Default::default()
     });
+    project_row_with_badge(name, directory, id, selected, action, tooltip_position, badge.into())
+}
+
+pub(crate) fn project_avatar_row<'a>(
+    app: &App,
+    name: String,
+    directory: &'a str,
+    id: Option<&'a str>,
+    selected: bool,
+    action: Option<Message>,
+    tooltip_position: tooltip::Position,
+) -> Element<'a, Message> {
+    let (icon, color) = appearance(app, directory);
+    let badge = avatar(&name, directory, icon, color, 23.0);
+    project_row_with_badge(name, directory, id, selected, action, tooltip_position, badge)
+}
+
+fn project_row_with_badge<'a>(
+    name: String,
+    directory: &'a str,
+    id: Option<&'a str>,
+    selected: bool,
+    action: Option<Message>,
+    tooltip_position: tooltip::Position,
+    badge: Element<'a, Message>,
+) -> Element<'a, Message> {
     let content = row![badge, SingleLineLabel::new(name.clone(), 13.0)]
         .spacing(7)
         .align_y(Alignment::Center);

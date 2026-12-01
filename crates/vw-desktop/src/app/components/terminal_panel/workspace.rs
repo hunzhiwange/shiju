@@ -15,8 +15,8 @@ use iced::{Alignment, Border, Element, Length, Theme};
 use super::group_tab;
 use crate::app::cli_workbench::{self, Event, Surface};
 use crate::app::components::workbench_sidebar::{
-    matches_project, project_header, project_query, project_row, sidebar_note, sidebar_section,
-    with_project_menu,
+    matches_project, project_avatar_row, project_header, project_query, sidebar_note,
+    sidebar_section, with_project_menu,
 };
 use crate::app::message::TerminalMessage;
 use crate::app::project_switcher::Destination;
@@ -200,8 +200,12 @@ fn projects(app: &App) -> Element<'_, Message> {
     for project in matches {
         let path = project.directory.as_str();
         let selected = current == Some(path);
-        items = items.push(project_row(
-            project.name.clone(), path, Some(&project.id), selected,
+        items = items.push(project_avatar_row(
+            app,
+            project.name.clone(),
+            path,
+            Some(&project.id),
+            selected,
             (local_gateway && !selected)
                 .then(|| Message::Terminal(TerminalMessage::SelectProject(path.to_owned()))),
             tooltip::Position::Right,

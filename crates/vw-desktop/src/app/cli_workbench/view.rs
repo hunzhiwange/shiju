@@ -27,8 +27,8 @@ use super::{
 };
 use crate::app::components::terminal_panel::{group_tab, group_tab_foreground};
 use crate::app::components::workbench_sidebar::{
-    matches_project, project_header, project_query, project_row, sidebar_button, sidebar_header,
-    sidebar_note, sidebar_section, sidebar_surface, vertical, with_project_menu,
+    matches_project, project_avatar_row, project_header, project_query, sidebar_button,
+    sidebar_header, sidebar_note, sidebar_section, sidebar_surface, vertical, with_project_menu,
 };
 use crate::app::i18n::I18n;
 
@@ -338,7 +338,8 @@ fn sidebar_projects<'a>(
     }
     for (id, project) in matches {
         let selected = state.selected.as_ref() == Some(id);
-        projects = projects.push(project_row(
+        projects = projects.push(project_avatar_row(
+            app,
             project.name.clone(),
             &project.directory,
             Some(id),

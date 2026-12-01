@@ -27,9 +27,24 @@ fn message(event: Event) -> Message {
         Event::OpenFolderPressed => Message::Project(ProjectMessage::OpenFolderPressed),
     }
 }
-fn avatar<'a>(name: &str, path: &str, icon: Option<&str>, color: Option<&str>, size: f32) -> Element<'a, Message> {
+pub(super) fn avatar<'a>(
+    name: &str,
+    path: &str,
+    icon: Option<&str>,
+    color: Option<&str>,
+    size: f32,
+) -> Element<'a, Message> {
     project_avatar(name, path, icon, color.and_then(parse_hex_color), size)
 }
+
+pub(super) fn appearance<'a>(app: &'a App, path: &str) -> (Option<&'a str>, Option<&'a str>) {
+    app.workspace_state
+        .recent_projects_meta
+        .iter()
+        .find(|meta| meta.path == path)
+        .map_or((None, None), |meta| (meta.icon.as_deref(), meta.icon_color.as_deref()))
+}
+
 fn state(app: &App) -> ViewState<'_> {
     ViewState {
         project_path: &app.navigation_tabs.project_path,
@@ -118,11 +133,7 @@ pub(crate) fn page(app: &App) -> Element<'_, Message> {
 }
 
 fn view(app: &App) -> Element<'_, Message> {
-    let appearance = |path: &str| {
-        let meta = app.workspace_state.recent_projects_meta.iter().find(|meta| meta.path == path);
-        (meta.and_then(|meta| meta.icon.as_deref()), meta.and_then(|meta| meta.icon_color.as_deref()))
-    };
-    domain::view(&state(app), message, avatar, &appearance)
+    domain::view(&state(app), message, avatar, &|path| appearance(app, path))
 }
 #[cfg(test)]
 #[path = "system_settings_projects_ui_refresh_30_tests.rs"]

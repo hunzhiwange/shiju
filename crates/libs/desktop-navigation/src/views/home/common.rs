@@ -274,6 +274,8 @@ pub fn project_avatar<'a, Message: Clone + 'a>(
     let use_custom_bg = custom_color.is_some() && custom_icon_trimmed.is_some() && !has_image_icon;
     let badge_bg = if use_custom_bg { accent } else { light_bg };
     let badge_text = if use_custom_bg { contrast_text_color(accent) } else { accent };
+    // Keep compact sidebar labels legible and leave room for full-width glyphs.
+    let label_size = (size * 0.36).max(16.0).min(size * 0.72).round();
     let badge_font = if label.is_ascii() { home_emphasis_font() } else { home_cjk_emphasis_font() };
 
     let badge_content: Element<'a, Message> =
@@ -283,7 +285,7 @@ pub fn project_avatar<'a, Message: Clone + 'a>(
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into(),
-            None => container(text(label).size((size * 0.36).round()).font(badge_font).style(
+            None => container(text(label).size(label_size).font(badge_font).style(
                 move |_theme: &Theme| iced::widget::text::Style { color: Some(badge_text) },
             ))
             .width(Length::Fill)

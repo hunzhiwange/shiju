@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::alibaba_coding;
     use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
     use crate::provider::connections::volcengine_coding;
@@ -67,6 +68,9 @@ mod connections {
                 .entry(volcengine_coding::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             for provider in minimax_token::PROVIDERS {
+                catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
+            }
+            for provider in alibaba_coding::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
             if !discover || selections.is_empty() {
@@ -288,6 +292,17 @@ mod connections {
                         Some(provider) => minimax_token::discover(provider, &endpoint, &bearer).await,
                         None => None,
                     };
+                    ticket.finish(grants);
+                    return Ok(api_key_catalog(key));
+                }
+                if !alibaba_coding::accepts_key(&key.provider_id, &bearer) {
+                    ticket.finish(None);
+                    return Ok(api_key_catalog(key));
+                }
+                if alibaba_coding::PROVIDERS.contains(&key.provider_id.as_str()) {
+                    let catalog = provider_model_cache::snapshot().await;
+                    let grants = catalog.providers.get(&key.provider_id)
+                        .and_then(|provider| alibaba_coding::catalog(provider, &endpoint));
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
                 }

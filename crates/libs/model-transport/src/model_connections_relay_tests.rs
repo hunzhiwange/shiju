@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 
 const ENV_KEY: &str = "SHIJU_TEST_MODEL_CONNECTION_BILLING_KEY";
 const WIRE: &str = concat!(
-    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}\n\n",
-    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+    "data: {\"id\":\"chatcmpl-fixture\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}]}}]}\n\n",
+    "data: {\"id\":\"chatcmpl-fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+    "data: {\"id\":\"chatcmpl-fixture\",\"object\":\"chat.completion.chunk\",\"model\":\"subscription-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":3,\"total_tokens\":8}}\n\n",
     "data: [DONE]\n\n"
 );
 
@@ -259,6 +260,98 @@ async fn model_connections_relay_propagates_denial_and_quota_without_a_billing_r
         assert_eq!(headers["authorization"], "Bearer subscription-key");
         assert!(requests.try_recv().is_err());
     }
+    server.abort();
+}
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn model_connection_alibaba_coding_converts_messages_and_keeps_quota_on_the_selected_host() {
+    use crate::provider_transport::with_loopback_alibaba_coding;
+
+    let (address, mut requests, server) = upstream().await;
+    let transport = ProviderTransport::new().unwrap();
+    let binding = subscription_binding();
+    let bases = [
+        "https://coding.dashscope.aliyuncs.com/v1",
+        "https://coding-intl.dashscope.aliyuncs.com/v1",
+    ];
+
+    with_loopback_alibaba_coding(address, async {
+        for (base, other_region) in bases.into_iter().zip(bases.into_iter().rev()) {
+            let mut model = provider(address).models.remove("selected").unwrap();
+            model.api.url = base.into();
+            model.api.protocols = None;
+            let credential = BoundCredential::alibaba_coding("sk-sp-fixture".into(), base).unwrap();
+            let execute = |model: model_types::Model, max_tokens| {
+                let transport = &transport;
+                let binding = &binding;
+                let credential = &credential;
+                async move {
+                    let body = json!({
+                        "model": "selected",
+                        "messages": [{"role": "user", "content": "hello"}],
+                        "max_tokens": max_tokens,
+                        "stream": true,
+                        "tools": [{"name": "lookup", "input_schema": {"type": "object"}}],
+                    });
+                    transport
+                        .execute_bound(
+                            binding,
+                            &model,
+                            credential,
+                            "/v1/messages",
+                            body.to_string().as_bytes(),
+                            CancellationToken::new(),
+                        )
+                        .await
+                }
+            };
+
+            let response = execute(model.clone(), 10).await.unwrap();
+            let stream = to_bytes(response.into_body(), 8192).await.unwrap();
+            let stream = std::str::from_utf8(&stream).unwrap();
+            assert!(stream.contains("tool_use") && stream.contains("lookup"), "{stream}");
+
+            for wrong_base in [
+                other_region,
+                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+            ] {
+                let mut misrouted = model.clone();
+                misrouted.api.url = wrong_base.into();
+                assert_eq!(execute(misrouted, 10).await.unwrap_err(), StatusCode::FORBIDDEN);
+            }
+
+            let (uri, headers, body) = requests.try_recv().unwrap();
+            assert_eq!(uri.path(), "/v1/chat/completions");
+            assert_eq!(headers["authorization"], "Bearer sk-sp-fixture");
+            assert_eq!(body["model"], "subscription-model");
+            assert_eq!(body.pointer("/tools/0/function/name"), Some(&json!("lookup")));
+
+            let body = json!({
+                "model": "selected", "messages": [], "stream": true, "fixture_status": 429
+            });
+            assert_eq!(
+                transport
+                    .execute_bound(
+                        &binding,
+                        &model,
+                        &credential,
+                        "/v1/chat/completions",
+                        body.to_string().as_bytes(),
+                        CancellationToken::new(),
+                    )
+                    .await
+                    .unwrap_err(),
+                StatusCode::TOO_MANY_REQUESTS
+            );
+            let (uri, headers, _) = requests.try_recv().unwrap();
+            assert_eq!(uri.path(), "/v1/chat/completions");
+            assert_eq!(headers["authorization"], "Bearer sk-sp-fixture");
+            assert!(requests.try_recv().is_err());
+        }
+    })
+    .await;
     server.abort();
 }
 

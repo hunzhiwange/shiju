@@ -11,6 +11,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    AlibabaCoding { key: String, base: &'static str },
     KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
     VolcengineCoding(String),
     MiniMaxToken { key: String, base: &'static str },
@@ -34,6 +35,22 @@ impl BoundCredential {
     pub fn volcengine_coding(key: String) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         Ok(Self(BoundAuth::VolcengineCoding(key)))
+    }
+
+    /// Bind the already selected regional Coding Plan key to its Chat operation.
+    pub fn alibaba_coding(key: String, base: &'static str) -> Result<Self, StatusCode> {
+        if !key.strip_prefix("sk-sp-").is_some_and(|suffix| !suffix.is_empty())
+            || !key.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        if !matches!(
+            base,
+            "https://coding.dashscope.aliyuncs.com/v1" | "https://coding-intl.dashscope.aliyuncs.com/v1"
+        ) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(Self(BoundAuth::AlibabaCoding { key, base }))
     }
 
     pub fn opencode_go(key: String, session: &str) -> Result<Self, StatusCode> {
@@ -133,6 +150,15 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::AlibabaCoding { key, base } => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || !matches!(endpoint.authentication, ProtocolAuthentication::Bearer {})
+                    || url.as_str() != format!("{base}/chat/completions")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                model_protocol::generation::endpoint_headers(endpoint, key)
+            }
             BoundAuth::VolcengineCoding(key) => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || endpoint.deployment != VOLCENGINE_CODING_BASE
@@ -311,6 +337,11 @@ impl CredentialSource<'_> {
         }
     }
 
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_alibaba_coding(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::AlibabaCoding { .. })))
+    }
+
     pub fn is_copilot(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::Copilot { .. })))
     }
@@ -349,7 +380,12 @@ pub fn credential(
     info: &model_types::Info,
     current_auth: Option<auth_types::Info>,
 ) -> Result<String, StatusCode> {
-    let real_key = |key: &str| !key.trim().is_empty() && key.trim() != auth_types::OAUTH_DUMMY_KEY;
+    let real_key = |key: &str| {
+        let key = key.trim();
+        !key.is_empty()
+            && key != auth_types::OAUTH_DUMMY_KEY
+            && !(matches!(info.id.as_str(), "alibaba" | "alibaba-cn") && key.starts_with("sk-sp-"))
+    };
     if let Some(key) = info.key.as_deref().filter(|v| {
         real_key(v)
             && matches!(

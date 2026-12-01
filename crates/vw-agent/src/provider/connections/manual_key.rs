@@ -43,6 +43,7 @@ pub(super) fn connect(
         };
         if !provider_model_discovery::is_real_bearer(&input.key)
             || axum::http::HeaderValue::from_str(input.key.trim()).is_err()
+            || !super::alibaba_coding::accepts_key(&request.provider_id, &input.key)
         {
             return Err(ApiError::bad_request("invalid API key"));
         }
@@ -98,6 +99,11 @@ pub(in crate::provider) fn target(
     provider_id: &str,
 ) -> Result<ApiInfo, ApiError> {
     let provider = catalog.providers.get(provider_id);
+    if super::alibaba_coding::base(provider_id).is_some() {
+        return provider
+            .and_then(|provider| super::alibaba_coding::target(provider_id, provider))
+            .ok_or_else(|| ApiError::bad_request("invalid Alibaba Coding Plan deployment"));
+    }
     if provider_id == super::volcengine_coding::PROVIDER {
         return provider
             .and_then(super::volcengine_coding::target)

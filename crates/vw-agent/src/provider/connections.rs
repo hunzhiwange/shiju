@@ -7,6 +7,7 @@ pub(super) mod copilot_device;
 mod codex_device;
 
 pub(crate) mod chatgpt;
+pub(super) mod alibaba_coding;
 pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
@@ -17,6 +18,9 @@ pub(super) mod manual_key;
 pub(super) mod minimax_token;
 pub(super) mod opencode_go;
 pub(super) mod environment_key;
+
+#[cfg(test)]
+mod alibaba_coding_tests;
 
 #[cfg(test)]
 mod opencode_go_tests;

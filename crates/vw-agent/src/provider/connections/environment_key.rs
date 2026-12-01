@@ -37,6 +37,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
                 let endpoint = super::volcengine_coding::target(&raw)?;
                 return Some((id, Deployment { variables, endpoint }));
             }
+            if super::alibaba_coding::base(&id).is_some() {
+                let endpoint = super::alibaba_coding::target(&id, &raw)?;
+                return Some((id, Deployment { variables, endpoint }));
+            }
             let base = raw.api.clone()?;
             let url = reqwest::Url::parse(&base).ok()?;
             if url.scheme() != "https"
@@ -95,6 +99,7 @@ fn key(owner: &ConnectionOwner<'_>, provider: &str) -> Result<String, ApiError> 
         .map(|value| value.trim().to_owned())
         .find(|value| {
             provider_model_discovery::is_real_bearer(value)
+                && super::alibaba_coding::accepts_key(provider, value)
                 && (super::minimax_token::base(provider).is_none()
                     || super::minimax_token::is_subscription_key(value))
                 && value.len() <= 8192

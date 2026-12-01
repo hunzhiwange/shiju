@@ -562,6 +562,7 @@ pub(super) mod local {
         let gateway = chatgpt::with_local(scope.clone(), Gateway::start(tenant.clone())).await;
         let other = gateway
             .for_tenant(TenantScope::new("fixture-other-subscription-tenant", "fixture").unwrap());
+        let stable_host = Mutex::new(None::<String>);
         let reauthorize = async |input: Value, code: &str, client_id: Option<&str>| {
             let (status, reply) = gateway
                 .request(
@@ -590,16 +591,31 @@ pub(super) mod local {
                 other.request(Method::GET, &path, Value::Null).await.0,
                 StatusCode::NOT_FOUND
             );
+            {
+                let mut host = stable_host.lock().unwrap();
+                let current = &query["ext_agent_host_id"];
+                assert!(current.starts_with("urn:uuid:"));
+                assert_eq!(host.get_or_insert_with(|| current.clone()).as_str(), current);
+            }
+            if code == "identity-only" {
+                assert_eq!(query["client_id"], "dynamic_agent_client");
+                assert_eq!(query["agent_name_hint"], "ShiJu");
+                assert_eq!(
+                    callback(&upstream, &query, "incorrect-state", code, client_id).await,
+                    StatusCode::BAD_REQUEST
+                );
+            }
             assert_eq!(
                 callback(&upstream, &query, &query["state"], code, client_id).await,
                 StatusCode::OK
             );
             let (status, result) = gateway.request(Method::GET, &path, Value::Null).await;
             assert_eq!(status, StatusCode::OK, "{code}: {result}");
-            let ProviderConnectionFlow::Connected { connection } =
-                serde_json::from_value(result).unwrap()
-            else {
-                panic!("expected completed subscription flow")
+            serde_json::from_value::<ProviderConnectionFlow>(result).unwrap()
+        };
+        let connected = |flow| {
+            let ProviderConnectionFlow::Connected { connection } = flow else {
+                panic!("expected completed subscription flow, got {flow:?}")
             };
             connection
         };
@@ -614,16 +630,27 @@ pub(super) mod local {
                 .connect("openai", API_KEY_METHOD_ID, json!({"key":"fixture-paid-key"}))
                 .await;
             assert_eq!(gateway.select(&paid.connection_id).await.0, StatusCode::OK);
-            let first = reauthorize(json!({}), "identity-only", Some(ID)).await;
+            let first = connected(reauthorize(json!({}), "identity-only", Some(ID)).await);
             assert_eq!(first.inference_available, Some(false));
             assert_eq!(gateway.select(&first.connection_id).await.0, StatusCode::CONFLICT);
-            let plan =
-                reauthorize(json!({"connection_id":first.connection_id}), "plan", None).await;
+            let returning = json!({"connection_id":first.connection_id});
+            for rejected in ["wrong-nonce", "wrong-audience", "wrong-issuer", "wrong-signature"] {
+                assert_eq!(
+                    reauthorize(returning.clone(), rejected, None).await,
+                    ProviderConnectionFlow::Denied,
+                    "{rejected}"
+                );
+            }
+            assert_eq!(
+                reauthorize(returning.clone(), "wrong-client", Some(SECOND_ID)).await,
+                ProviderConnectionFlow::Denied
+            );
+            let plan = connected(reauthorize(returning, "plan", None).await);
             assert_eq!(first.connection_id, plan.connection_id);
             assert!(!plan.selected);
             assert_eq!(other.select(&plan.connection_id).await.0, StatusCode::NOT_FOUND);
             assert_eq!(gateway.select(&plan.connection_id).await.0, StatusCode::OK);
-            let second = reauthorize(json!({}), "second-plan", Some(SECOND_ID)).await;
+            let second = connected(reauthorize(json!({}), "second-plan", Some(SECOND_ID)).await);
             assert_ne!(second.connection_id, plan.connection_id);
             assert_eq!(second.inference_available, Some(true));
             assert!(!second.selected);

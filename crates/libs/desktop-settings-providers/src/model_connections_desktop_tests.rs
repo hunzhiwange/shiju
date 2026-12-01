@@ -393,3 +393,6 @@ fn model_connections_desktop_device_completion_preserves_selected_key() {
         assert!(!fixture.state.connections[1].selected);
     });
 }
+
+#[path = "model_connections_end_to_end_tests.rs"]
+mod end_to_end;

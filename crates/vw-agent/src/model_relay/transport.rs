@@ -58,6 +58,8 @@ pub(crate) async fn managed_codex_backend(
             },
             expected_api: model.api.clone(),
             chatgpt_local: crate::provider::connections::chatgpt::local(),
+            #[cfg(test)]
+            upstream_fixture: None,
         };
         backend.current_model().await?;
         return Ok(std::sync::Arc::new(backend));
@@ -105,6 +107,10 @@ pub(crate) async fn start_connection_relay(
         binding: connection,
         expected_api: model.api.clone(),
         chatgpt_local: crate::provider::connections::chatgpt::local(),
+        #[cfg(test)]
+        upstream_fixture: crate::provider::connections::end_to_end_tests::UPSTREAM
+            .try_with(|address| *address)
+            .ok(),
     };
     let model = backend.current_model().await.map_err(error)?;
     let protocol = client_protocol(&model.api).map_err(error)?;
@@ -190,6 +196,8 @@ struct ConnectionBackend {
     binding: model_transport::ConnectionRelayIdentity,
     expected_api: model_types::ApiInfo,
     chatgpt_local: crate::provider::connections::chatgpt::Local,
+    #[cfg(test)]
+    upstream_fixture: Option<std::net::SocketAddr>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -264,9 +272,23 @@ impl RelayBackend for ConnectionBackend {
                 ) => credential?,
             };
             let model = self.current_model().await?;
-            self.transport
-                .execute_bound(&self.binding, &model, &credential, request.path, &request.body, cancel)
-                .await
+            let execute = self.transport.execute_bound(
+                &self.binding, &model, &credential, request.path, &request.body, cancel,
+            );
+            #[cfg(test)]
+            if let Some(address) = self.upstream_fixture {
+                use crate::provider::connections::end_to_end_tests::{PLAN, PLAN_BASE};
+                use model_transport::provider_transport::{
+                    with_loopback_chatgpt, with_loopback_stepfun,
+                };
+                if model.provider_id == PLAN {
+                    return with_loopback_stepfun(PLAN_BASE, address, execute).await;
+                }
+                if model.provider_id == "openai" {
+                    return with_loopback_chatgpt(address, execute).await;
+                }
+            }
+            execute.await
         })
         .await
     }

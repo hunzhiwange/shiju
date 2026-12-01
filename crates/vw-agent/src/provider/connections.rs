@@ -863,3 +863,6 @@ mod gitlab_pat_tests;
 
 #[cfg(test)]
 mod poe_oauth_tests;
+
+#[cfg(test)]
+pub(crate) mod end_to_end_tests;

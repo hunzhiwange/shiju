@@ -108,9 +108,22 @@ pub(crate) async fn start_connection_relay(
     };
     let model = backend.current_model().await.map_err(error)?;
     let protocol = client_protocol(&model.api).map_err(error)?;
+    let kimi_messages = protocol == ModelProtocol::Messages
+        && crate::provider::connections::kimi_code::is_region(&model.provider_id)
+        && crate::provider::connections::relay::credential(
+            &backend.binding,
+            context.directory.clone(),
+        )
+        .await
+        .map_err(error)?
+        .is_kimi_code();
     let (adapter, path) = match protocol {
         ModelProtocol::Responses => ("openai-responses", "/v1/responses"),
-        ModelProtocol::Messages if model.provider_id == "github-copilot" => ("anthropic", "/v1/messages"),
+        ModelProtocol::Messages
+            if model.provider_id == "github-copilot" || kimi_messages =>
+        {
+            ("anthropic", "/v1/messages")
+        }
         // Chat is the default SDK input wire format. The relay still checks the
         // upstream protocol's capabilities and selects its authorized URL.
         _ => ("openai-compatible", "/v1/chat/completions"),
@@ -135,11 +148,14 @@ pub(crate) async fn start_connection_relay(
         protocols: None,
     };
     sdk_model.headers.clear();
-    Ok(llm_runtime::aisdk::host::SessionRelay::new(
+    let relay = llm_runtime::aisdk::host::SessionRelay::new(
         binding.bearer_token().to_owned(),
         sdk_model,
         listener,
-    ))
+    );
+    // The Anthropic SDK validates effort against Claude model IDs. The Kimi
+    // account catalog and gateway transport validate this field for Kimi IDs.
+    Ok(if kimi_messages { relay.with_forwarded_reasoning_effort() } else { relay })
 }
 
 #[cfg(not(target_arch = "wasm32"))]

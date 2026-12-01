@@ -662,6 +662,7 @@ async fn stream_inner<H: Host>(
                         host: &sdk_host,
                         upstream_model: &input.model.api.id,
                         token: &relay.token,
+                        forward_reasoning_effort: relay.forward_reasoning_effort,
                     };
                     (&relay_host as &dyn super::aisdk::host::Host, &relay.model, &relay.model.headers)
                 } else {

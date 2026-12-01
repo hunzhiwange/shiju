@@ -60,6 +60,14 @@ pub(crate) async fn credential(
                     &binding.revision,
                 )?)
             }
+            ConnectionCredential::ApiKey { encrypted, target: Some(target) }
+                if selected.summary.method_id == super::kimi_code::METHOD_ID =>
+            {
+                let base = super::kimi_code::catalog_base(&selected.summary.provider_id)
+                    .filter(|base| *base == target.url)
+                    .ok_or_else(unsupported)?;
+                RelayCredential::KimiCode { key: registry.store.open_api_key(&encrypted)?, base }
+            }
             ConnectionCredential::ApiKey { encrypted, .. }
                 if selected.summary.method_id == API_KEY_METHOD_ID =>
             {
@@ -110,6 +118,9 @@ pub(crate) async fn credential(
             None => BoundCredential::api_key(key),
         },
         RelayCredential::OpenCodeGo { key, session } => BoundCredential::opencode_go(key, &session),
+        RelayCredential::KimiCode { key, base } => {
+            BoundCredential::kimi_code(key, base, &crate::installation::user_agent())
+        }
         RelayCredential::ChatGpt(account) => {
             let bearer = account.access_token().await.map_err(|error| error.status)?;
             BoundCredential::chatgpt(&bearer)
@@ -156,6 +167,7 @@ fn uses_credential_revision(method: &str) -> bool {
 
 enum RelayCredential {
     Key(String),
+    KimiCode { key: String, base: &'static str },
     OpenCodeGo { key: String, session: String },
     ChatGpt(super::chatgpt::Account),
     #[cfg(unix)]

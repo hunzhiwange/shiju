@@ -174,6 +174,16 @@ pub async fn discover_catalog_models(
     discover_catalog(candidates, headers, false).await
 }
 
+/// Get a typed account catalog through the bounded, redirect-free discovery client.
+pub async fn discover_catalog_document<T: serde::de::DeserializeOwned>(
+    url: &Url,
+    headers: &HeaderMap,
+) -> Result<T, DiscoveryError> {
+    let limits = DiscoveryLimits { timeout: CATALOG_TIMEOUT, ..DiscoveryLimits::default() };
+    let body = fetch_at(std::slice::from_ref(url), headers, limits, Client::builder().no_proxy()).await?;
+    serde_json::from_slice(&body).map_err(|_| DiscoveryError::new("invalid_response"))
+}
+
 /// Discover Gemini models eligible for content generation on the selected target.
 pub async fn discover_gemini_generation_models(
     url: &Url,

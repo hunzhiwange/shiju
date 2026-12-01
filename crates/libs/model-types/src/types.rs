@@ -1,3 +1,5 @@
+pub use model_reasoning::ReasoningOption;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -62,7 +64,7 @@ pub struct Capabilities {
     pub temperature: bool,
     pub reasoning: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reasoning_options: Option<Vec<model_reasoning::ReasoningOption>>,
+    pub reasoning_options: Option<Vec<ReasoningOption>>,
     pub attachment: bool,
     pub toolcall: bool,
     /// Explicit model declaration; ordinary tool calling never implies native search.

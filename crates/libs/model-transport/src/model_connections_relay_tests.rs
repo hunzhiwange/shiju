@@ -364,3 +364,67 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     assert!(requests.try_recv().is_err());
     server.abort();
 }
+
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn model_connection_kimi_code_preserves_effort_and_upstream_status() {
+    use model_types::ReasoningOption;
+
+    let (address, mut requests, server) = upstream().await;
+    let base = "https://api.kimi.com/coding/v1";
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.api.url = base.into();
+    model.api.protocols = None;
+    model.capabilities.reasoning = true;
+    model.capabilities.reasoning_options =
+        Some(vec![ReasoningOption::Effort { values: vec!["low".into(), "max".into()] }]);
+    let binding = ConnectionRelayIdentity {
+        relay: identity(),
+        connection_id: "subscription".into(),
+        revision: "selection-a".into(),
+    };
+    let credential = BoundCredential::kimi_code("fixture-key".into(), base, "fixture-client").unwrap();
+    let transport = ProviderTransport::new().unwrap();
+    let execute = |body: Value| {
+        let (transport, binding, model, credential) = (&transport, &binding, &model, &credential);
+        with_loopback_kimi_code(address, async move {
+            transport
+                .execute_bound(
+                    binding,
+                    model,
+                    credential,
+                    "/v1/chat/completions",
+                    body.to_string().as_bytes(),
+                    CancellationToken::new(),
+                )
+                .await
+        })
+    };
+
+    let mut body = json!({
+        "model":"selected","messages":[{"role":"user","content":"hello"}],"stream":true,
+    });
+    for level in ["none", "invalid", "high"] {
+        body["reasoning_effort"] = level.into();
+        assert_eq!(execute(body.clone()).await.unwrap_err(), StatusCode::BAD_REQUEST);
+    }
+    assert!(requests.try_recv().is_err());
+
+    body["reasoning_effort"] = "xhigh".into();
+    let response = execute(body.clone()).await.unwrap();
+    let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+    assert_eq!(bytes.as_ref(), WIRE.as_bytes());
+    let (uri, headers, request) = requests.try_recv().unwrap();
+    assert_eq!(uri.path(), "/coding/v1/chat/completions");
+    assert_eq!(headers["authorization"], "Bearer fixture-key");
+    assert_eq!(headers["user-agent"], "fixture-client");
+    assert!(request.get("reasoning_effort").is_none());
+    assert_eq!(request["thinking"], json!({"type":"enabled","effort":"max"}));
+
+    body.as_object_mut().unwrap().remove("reasoning_effort");
+    body["fixture_status"] = 403.into();
+    assert_eq!(execute(body).await.unwrap_err(), StatusCode::FORBIDDEN);
+    let (_, _, request) = requests.try_recv().unwrap();
+    assert!(request.get("thinking").is_none());
+    server.abort();
+}

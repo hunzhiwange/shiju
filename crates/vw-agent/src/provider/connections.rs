@@ -10,6 +10,7 @@ pub(crate) mod chatgpt;
 pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
+pub(crate) mod kimi_code;
 pub(super) mod poe_oauth;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
@@ -22,6 +23,9 @@ mod opencode_go_tests;
 
 #[cfg(test)]
 mod minimax_token_tests;
+
+#[cfg(test)]
+mod kimi_code_tests;
 
 #[cfg(test)]
 mod environment_key_tests;
@@ -174,6 +178,7 @@ const METHODS: &[Method] = &[
     gitlab_pat::METHOD,
     poe_oauth::METHOD,
     chatgpt::METHOD,
+    kimi_code::METHOD,
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
         label: "Existing managed account",

@@ -50,6 +50,7 @@ pub struct ConnectionModel {
     pub tools: bool,
     pub vision: bool,
     pub reasoning: bool,
+    pub reasoning_options: Option<Vec<ReasoningOption>>,
     pub context_limit: Option<u64>,
     pub input_limit: Option<u64>,
     pub output_limit: Option<u64>,
@@ -325,6 +326,9 @@ pub(crate) fn project_connections(
                 }
                 if let Some(input) = entry.input_limit {
                     model.limit.input = Some(input.min(model.limit.context));
+                }
+                if let Some(options) = &entry.reasoning_options {
+                    model.capabilities.reasoning_options = Some(options.clone());
                 }
                 if !entry.reasoning {
                     model.capabilities.reasoning_options = Some(Vec::new());

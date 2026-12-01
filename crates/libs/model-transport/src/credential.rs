@@ -9,6 +9,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
     MiniMaxToken { key: String, base: &'static str },
     OpenCodeGo { key: String, session: header::HeaderValue },
     ChatGpt(HeaderMap),
@@ -33,6 +34,22 @@ impl BoundCredential {
         Ok(Self(BoundAuth::OpenCodeGo { key, session }))
     }
 
+    pub fn kimi_code(
+        key: String,
+        base: &'static str,
+        user_agent: &str,
+    ) -> Result<Self, StatusCode> {
+        if !matches!(base, "https://api.kimi.com/coding/v1" | "https://api.kimi.ai/coding/v1") {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        validate_key(&key)?;
+        if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let user_agent = user_agent.parse().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        Ok(Self(BoundAuth::KimiCode { key, base, user_agent }))
+    }
+
     pub fn minimax_token(key: String, base: &'static str) -> Result<Self, StatusCode> {
         if !key.strip_prefix("sk-cp-").is_some_and(|suffix| !suffix.is_empty())
             || !key.bytes().all(|byte| byte.is_ascii_graphic())
@@ -43,6 +60,10 @@ impl BoundCredential {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(Self(BoundAuth::MiniMaxToken { key, base }))
+    }
+
+    pub fn is_kimi_code(&self) -> bool {
+        matches!(self.0, BoundAuth::KimiCode { .. })
     }
 
     pub fn chatgpt(token: &str) -> Result<Self, StatusCode> {
@@ -123,6 +144,21 @@ impl BoundCredential {
                 endpoint.authentication = ProtocolAuthentication::Bearer {};
                 let mut headers = model_protocol::generation::endpoint_headers(&endpoint, key)?;
                 headers.insert("x-opencode-session", session.clone());
+                Ok(headers)
+            }
+            BoundAuth::KimiCode { key, base, user_agent } => {
+                let suffix = match (endpoint.protocol, &endpoint.authentication) {
+                    (ModelProtocol::Chat, ProtocolAuthentication::Bearer {}) => "/chat/completions",
+                    (ModelProtocol::Responses, ProtocolAuthentication::Bearer {}) => "/responses",
+                    (ModelProtocol::Messages, ProtocolAuthentication::ApiKeyHeader { name })
+                        if name == "x-api-key" => "/messages",
+                    _ => return Err(StatusCode::FORBIDDEN),
+                };
+                if endpoint.deployment != *base || url.as_str() != format!("{base}{suffix}") {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let mut headers = model_protocol::generation::endpoint_headers(endpoint, key)?;
+                headers.insert(header::USER_AGENT, user_agent.clone());
                 Ok(headers)
             }
             BoundAuth::ChatGpt(headers) => {
@@ -262,6 +298,15 @@ impl CredentialSource<'_> {
 
     pub(super) fn is_opencode_go(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::OpenCodeGo { .. })))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_minimax_token(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::MiniMaxToken { .. })))
+    }
+
+    pub fn is_kimi_code(&self) -> bool {
+        matches!(self, Self::Bound(credential) if credential.is_kimi_code())
     }
 
     #[cfg(feature = "test-support")]

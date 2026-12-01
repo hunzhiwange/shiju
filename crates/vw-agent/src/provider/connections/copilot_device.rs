@@ -602,6 +602,7 @@ fn project_models(
             vision: supports.vision == Some(true),
             reasoning: supports.adaptive_thinking == Some(true)
                 || supports.reasoning_effort.is_some_and(|efforts| !efforts.is_empty()),
+            reasoning_options: None,
             context_limit: limits
                 .max_context_window_tokens
                 .or_else(|| limits.max_prompt_tokens?.checked_add(limits.max_output_tokens?))

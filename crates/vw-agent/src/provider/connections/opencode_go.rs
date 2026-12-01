@@ -72,6 +72,7 @@ pub(in crate::provider) async fn discover(provider: &Provider) -> Option<Authori
                     tools: model.capabilities.toolcall,
                     vision: model.capabilities.input.image,
                     reasoning: model.capabilities.reasoning,
+                    reasoning_options: None,
                     context_limit: Some(model.limit.context),
                     input_limit: model.limit.input,
                     output_limit: Some(model.limit.output),

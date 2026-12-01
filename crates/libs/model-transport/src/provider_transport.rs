@@ -68,6 +68,27 @@ pub fn use_loopback_opencode_go(url: &mut reqwest::Url) {
     }
 }
 
+#[path = "kimi_code_transport.rs"]
+mod kimi_code;
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static KIMI_CODE_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_kimi_code<T>(
+    address: std::net::SocketAddr,
+    request: impl std::future::Future<Output = Result<T, StatusCode>>,
+) -> Result<T, StatusCode> {
+    if !address.ip().is_loopback() || address.port() == 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let origin = reqwest::Url::parse(&format!("http://{address}"))
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    KIMI_CODE_FIXTURE_ORIGIN.scope(origin, request).await
+}
+
 #[cfg(feature = "test-support")]
 tokio::task_local! {
     static MINIMAX_TOKEN_FIXTURE: (reqwest::Url, reqwest::Url);
@@ -220,6 +241,11 @@ impl ProviderTransport {
             }
             prepare_chatgpt_plan(&mut input)?;
         }
+        let kimi_effort = if credential.is_kimi_code() {
+            kimi_code::effort(&input, source, model)?
+        } else {
+            None
+        };
         let streaming_requested =
             if gemini_request { gemini_streaming } else { input["stream"] == true };
         let required = crate::routing_selection::required(&input, streaming_requested);
@@ -391,6 +417,9 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
+        if let Some(effort) = kimi_effort {
+            kimi_code::apply(&mut body, route.target, effort)?;
+        }
         if codex_quota.is_some() {
             body["store"] = false.into();
             // The official subscription Responses endpoint owns sampling and output limits.
@@ -439,6 +468,13 @@ impl ProviderTransport {
         }
         #[cfg(feature = "test-support")]
         if chatgpt_plan && let Ok(mut origin) = CHATGPT_FIXTURE_ORIGIN.try_with(Clone::clone) {
+            origin.set_path(url.path());
+            url = origin;
+        }
+        #[cfg(feature = "test-support")]
+        if credential.is_kimi_code()
+            && let Ok(mut origin) = KIMI_CODE_FIXTURE_ORIGIN.try_with(Clone::clone)
+        {
             origin.set_path(url.path());
             url = origin;
         }

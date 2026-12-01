@@ -9,6 +9,9 @@ pub trait Host: Sync {
     fn relay_token(&self) -> Option<&str> {
         None
     }
+    fn forwards_reasoning_effort(&self) -> bool {
+        false
+    }
     fn authorize_model_request<'a>(
         &'a self,
         model: &'a str,
@@ -20,6 +23,7 @@ pub trait Host: Sync {
 pub struct SessionRelay {
     pub(crate) token: String,
     pub(crate) model: model_types::Model,
+    pub(crate) forward_reasoning_effort: bool,
     _listener: Box<dyn Send + Sync>,
 }
 
@@ -29,7 +33,13 @@ impl SessionRelay {
         model: model_types::Model,
         listener: impl Send + Sync + 'static,
     ) -> Self {
-        Self { token, model, _listener: Box::new(listener) }
+        Self { token, model, forward_reasoning_effort: false, _listener: Box::new(listener) }
+    }
+
+    /// The bound gateway validates and serializes effort for a compatible upstream.
+    pub fn with_forwarded_reasoning_effort(mut self) -> Self {
+        self.forward_reasoning_effort = true;
+        self
     }
 }
 
@@ -37,11 +47,16 @@ pub(crate) struct RelayHost<'a> {
     pub host: &'a dyn Host,
     pub upstream_model: &'a str,
     pub token: &'a str,
+    pub forward_reasoning_effort: bool,
 }
 
 impl Host for RelayHost<'_> {
     fn relay_token(&self) -> Option<&str> {
         Some(self.token)
+    }
+
+    fn forwards_reasoning_effort(&self) -> bool {
+        self.forward_reasoning_effort
     }
 
     fn begin_usage(

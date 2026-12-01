@@ -8,6 +8,7 @@ mod connections {
     use crate::provider::connections::GLM_CODING_PLAN_PROVIDERS;
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
     use crate::provider::connections::minimax_token;
+    use crate::provider::connections::kimi_code;
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
@@ -177,6 +178,35 @@ mod connections {
             && super::super::connections::copilot_device::is_method(&key.method_id)
         {
             return managed_copilot_catalog(key, selection.clone(), discover, refresh).await;
+        }
+        if key.method_id == kimi_code::METHOD_ID {
+            let ConnectionCredential::ApiKey { encrypted, target: Some(target) } =
+                &selection.credential
+            else {
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            let public = provider_model_cache::snapshot().await;
+            let Some(endpoint) = kimi_code::endpoint(&public, &key.provider_id)
+                .filter(|api| api.url == target.url && api.adapter == target.adapter)
+            else {
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            key.endpoint_revision = Some((endpoint.url.clone(), endpoint.adapter.clone()));
+            if discover
+                && (refresh
+                    || CACHE.read(&key)
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                let encrypted = encrypted.clone();
+                let bearer = crate::global_database::run_isolated(move || {
+                    open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
+                })
+                .await
+                .map_err(|_| unavailable())??;
+                ticket.finish(kimi_code::discover(&public, &key.provider_id, &endpoint, &bearer).await);
+            }
+            return Ok(api_key_catalog(key));
         }
         let api_key = match &selection.credential {
             credential @ ConnectionCredential::PoeOAuth { .. }

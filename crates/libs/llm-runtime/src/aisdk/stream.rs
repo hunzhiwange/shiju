@@ -370,8 +370,14 @@ pub async fn do_stream_request_aisdk_with_model<
         .map_err(|error| {
             Error::Api(super::error::assistant_error_from_aisdk(&provider_id, error))
         })?;
-        request_body.extend(reasoning_body);
-        builder.reasoning_effort = reasoning_effort;
+        if host.forwards_reasoning_effort() {
+            if let Some(effort) = reasoning_effort {
+                request_body.insert("reasoning_effort".into(), effort.as_str().into());
+            }
+        } else {
+            request_body.extend(reasoning_body);
+            builder.reasoning_effort = reasoning_effort;
+        }
 
         // 停止序列：模型遇到这些序列时会停止生成
         // 优先使用 stop_sequences，回退到 stop

@@ -1,3 +1,4 @@
+use super::super::style::quiet_action;
 use super::{display_author, event, heading, icon, muted, time};
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_divider,
@@ -11,7 +12,9 @@ use desktop_task_model::Task;
 use desktop_ui_controls::icons::acp_agent_icon;
 use desktop_ui_controls::overlays::AboveOverlay;
 use desktop_ui_controls::system_settings_common::panels::with_settings_modal_escape;
-use desktop_ui_controls::system_settings_common::settings_icon_tile_style;
+use desktop_ui_controls::system_settings_common::{
+    SETTINGS_CONTROL_PADDING, settings_icon_tile_style,
+};
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{Space, button, column, container, row, svg, text, text_editor, tooltip};
 use iced::{Alignment, Border, Color, Element, Length, Shadow, Theme, Vector};
@@ -19,6 +22,9 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskAgentTurnStatus as TurnStatus, AgentSchedulerTaskCommentDto as Comment,
     AgentSchedulerTaskReplyMode as Mode, AgentSchedulerTaskReplySession as Session,
 };
+
+const CARD_INSET: f32 = 14.0;
+const AVATAR_GAP: f32 = SETTINGS_CONTROL_PADDING[1];
 
 pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a, Message> {
     let state = &app.task_board.detail;
@@ -38,16 +44,16 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
     let local_user = display_author(i18n, vw_api_transport::id::DEFAULT_USER_ID);
     if !state.comment_expanded {
         let reply = button(
-            row![avatar(local_user), text(i18n.__("回复…")).size(14)]
-                .spacing(9)
+            row![avatar(local_user), muted(i18n.__("回复…")).size(14)]
+                .spacing(AVATAR_GAP)
                 .align_y(Alignment::Center),
         )
-        .style(quiet_button)
+        .style(quiet_action)
         .width(Length::Fill)
-        .padding([5, 7])
+        .padding([5.0, CARD_INSET - 8.0])
         .on_press_maybe(state.data.is_some().then(|| event(Event::ExpandComment)));
         return container(row![reply, attach].spacing(6).align_y(Alignment::Center))
-            .padding(5)
+            .padding([5, 8])
             .width(Length::Fill)
             .style(|theme| composer_surface(theme, false))
             .into();
@@ -102,7 +108,7 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
             .align_y(Alignment::Center),
         );
     }
-    content = content.push(row![container(avatar(local_user)).padding([3, 0]), input].spacing(5));
+    content = content.push(row![container(avatar(local_user)).padding([3, 0]), input]);
     if state.comment.text().trim().chars().count() > 4000 {
         content = content.push(muted(i18n.__("回复最多 4,000 字符。")));
     }
@@ -164,7 +170,7 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
         .align_y(Alignment::Center),
     );
     container(content)
-        .padding([8, 10])
+        .padding([8.0, CARD_INSET])
         .width(Length::Fill)
         .style(|theme| composer_surface(theme, true))
         .into()
@@ -275,7 +281,7 @@ fn mode_option(
     .width(Length::Fill)
     .padding([7, 9])
     .style(move |theme, status| {
-        let mut style = quiet_button(theme, status);
+        let mut style = quiet_action(theme, status);
         if selected && status == button::Status::Active {
             style.background = Some(theme.palette().primary.scale_alpha(0.09).into());
         }
@@ -295,7 +301,7 @@ pub(super) fn comments<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
         };
     };
     if detail.collaboration.comments.is_empty() {
-        return Space::new().into();
+        return muted(i18n.__("暂无评论")).into();
     }
     let mut replies = std::collections::HashMap::<&str, Vec<_>>::new();
     for comment in &detail.collaboration.comments {
@@ -306,7 +312,7 @@ pub(super) fn comments<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
     let editable = !task.archived
         && !task.deleted
         && !state.request.is_some_and(|(_, operation)| operation == Operation::PostComment);
-    let mut threads = column![heading(i18n.__("讨论"), 16)].spacing(10).width(Length::Fill);
+    let mut threads = column![].spacing(10).width(Length::Fill);
     for comment in detail.collaboration.comments.iter().filter(|comment| comment.reply_to.is_none())
     {
         let replying = state.reply_to.as_ref() == Some(&comment.id);
@@ -314,7 +320,7 @@ pub(super) fn comments<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
             Some(
                 button(text(i18n.__(if replying { "正在回复" } else { "回复" })).size(12))
                     .padding([4, 8])
-                    .style(quiet_button)
+                    .style(quiet_action)
                     .on_press_maybe(
                         (!replying).then(|| event(Event::ReplyTo(Some(comment.id.clone())))),
                     )
@@ -334,8 +340,8 @@ pub(super) fn comments<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
                     .into()
             }));
         }
-        threads =
-            threads.push(container(thread).padding(12).width(Length::Fill).style(super::surface));
+        threads = threads
+            .push(container(thread).padding(CARD_INSET).width(Length::Fill).style(super::surface));
     }
     threads.into()
 }
@@ -349,9 +355,13 @@ fn comment_entry<'a>(
 ) -> Element<'a, Message> {
     let author = display_author(i18n, &comment.author);
     let timestamp = u64::try_from(comment.created_at_ms.0).unwrap_or_default();
-    let mut header = row![heading(author, 13).width(Length::Fill), muted(time(timestamp))]
-        .spacing(8)
-        .align_y(Alignment::Center);
+    let metadata =
+        row![heading(author, 13).wrapping(text::Wrapping::WordOrGlyph), muted(time(timestamp)),]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .wrap();
+    let mut header =
+        row![container(metadata).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
     if let Some(action) = action {
         header = header.push(action);
     }
@@ -360,7 +370,7 @@ fn comment_entry<'a>(
         content = content.push(body_text(&comment.body));
     }
     content = content.extend(comment.attachments.iter().map(link_button));
-    let entry = row![avatar(author), content].spacing(9);
+    let entry = row![avatar(author), content].spacing(AVATAR_GAP);
     let Some(turn) = comment.agent_turn.as_ref() else { return entry.into() };
     let label = match turn.status {
         TurnStatus::Queued => "等待 ACP 会话",
@@ -400,14 +410,14 @@ fn comment_entry<'a>(
                 .style(settings_icon_tile_style),
             reply,
         ]
-        .spacing(9)
+        .spacing(AVATAR_GAP)
     ]
     .spacing(10)
     .into()
 }
 
 fn body_text(value: &str) -> iced::widget::Text<'_> {
-    text(value).size(14).line_height(1.45).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph)
+    text(value).size(14).line_height(1.5).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph)
 }
 
 fn avatar<'a>(name: &str) -> Element<'a, Message> {
@@ -436,7 +446,7 @@ fn link_button(link: &String) -> Element<'_, Message> {
     )
     .width(Length::Fill)
     .padding([4, 6])
-    .style(quiet_button)
+    .style(quiet_action)
     .on_press(Message::View(ViewMessage::OpenUrlExternal(link.clone())))
     .into()
 }
@@ -452,7 +462,7 @@ fn icon_button(
             color: Some(theme.palette().text.scale_alpha(opacity)),
         }))
         .padding(8)
-        .style(quiet_button)
+        .style(quiet_action)
         .on_press_maybe(message),
         label,
     )
@@ -466,15 +476,6 @@ fn with_tooltip<'a>(
         .padding([4, 7])
         .style(desktop_ui_controls::system_settings_common::icons::icon_btn_tooltip_style);
     tooltip(control, content, tooltip::Position::Top).gap(5).padding(0).into()
-}
-
-fn quiet_button(theme: &Theme, status: button::Status) -> button::Style {
-    let mut style = rounded_action_btn_style(theme, status);
-    if matches!(status, button::Status::Active | button::Status::Disabled) {
-        style.background = None;
-    }
-    style.border = Border::default().rounded(8);
-    style
 }
 
 fn composer_editor(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
@@ -492,7 +493,7 @@ fn composer_surface(theme: &Theme, expanded: bool) -> container::Style {
             color: if expanded {
                 palette.primary.scale_alpha(0.46)
             } else {
-                palette.text.scale_alpha(0.17)
+                palette.text.scale_alpha(0.12)
             },
             width: 1.0,
             radius: 12.0.into(),

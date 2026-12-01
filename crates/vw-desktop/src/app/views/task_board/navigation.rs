@@ -5,9 +5,7 @@ use crate::app::i18n::I18n;
 use crate::app::message::{ProjectMessage, TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::{
-    icons::icon_btn_svg_style, settings_divider_style,
-};
+use desktop_ui_controls::system_settings_common::settings_divider_style;
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
@@ -57,14 +55,14 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
             false,
         ),
     ]
-    .spacing(5)
+    .spacing(4)
     .width(Length::Fill)
     .height(Length::Fill);
     row![
         container(rail)
-            .width(78)
+            .width(70)
             .height(Length::Fill)
-            .padding([12, 7])
+            .padding([10, 5])
             .style(super::style::rail_surface),
         container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style),
     ]
@@ -90,7 +88,7 @@ fn entry(
     selected: bool,
     primary: bool,
 ) -> Element<'_, Message> {
-    let mut glyph = icon_svg(icon, 17.0);
+    let mut glyph = icon_svg(icon, 16.0);
     if primary {
         let enabled = message.is_some();
         glyph = glyph.style(move |theme, _| iced::widget::svg::Style {
@@ -103,16 +101,16 @@ fn entry(
             ),
         });
     } else {
-        glyph = glyph.style(icon_btn_svg_style);
+        glyph = glyph.style(super::style::muted_icon);
     }
     button(
         column![glyph, text(label).size(10)]
-            .spacing(4)
+            .spacing(3)
             .width(Length::Fill)
             .align_x(Alignment::Center),
     )
     .width(Length::Fill)
-    .height(48)
+    .height(44)
     .padding([6, 3])
     .style(move |theme, status| {
         if primary {

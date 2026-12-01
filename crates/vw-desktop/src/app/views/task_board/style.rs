@@ -1,28 +1,54 @@
-use desktop_ui_controls::system_settings_common::settings_segment_button_style;
-use iced::widget::{button, container};
+use desktop_ui_controls::system_settings_common::{
+    rounded_action_btn_style, settings_segment_button_style,
+};
+use iced::widget::{button, container, svg};
 use iced::{Border, Color, Theme};
 
+pub(super) const HEADER_HEIGHT: f32 = 48.0;
+pub(super) const PANEL_INSET: f32 = 18.0;
+pub(super) const SCROLL_INSET: f32 = 7.0;
+
 pub(super) fn rail_surface(theme: &Theme) -> container::Style {
-    surface(theme, 0.055)
+    surface(theme, 0.042)
 }
 
 pub(super) fn sidebar_surface(theme: &Theme) -> container::Style {
     surface(theme, 0.025)
 }
 
-pub(super) fn sidebar_view_surface(theme: &Theme, selected: bool, hovered: bool) -> container::Style {
+pub(super) fn sidebar_view_surface(
+    theme: &Theme,
+    selected: bool,
+    hovered: bool,
+) -> container::Style {
     let ink = theme.palette().text;
     container::Style {
         background: if selected {
-            Some(ink.scale_alpha(0.085).into())
+            Some(ink.scale_alpha(0.065).into())
         } else if hovered {
             Some(ink.scale_alpha(0.05).into())
         } else {
             None
         },
-        border: iced::border::rounded(8),
+        border: iced::border::rounded(7),
         ..Default::default()
     }
+}
+
+pub(super) fn muted_icon(theme: &Theme, _: svg::Status) -> svg::Style {
+    svg::Style { color: Some(theme.palette().text.scale_alpha(0.72)) }
+}
+
+pub(super) fn quiet_action(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = rounded_action_btn_style(theme, status);
+    let ink = theme.palette().text;
+    style.background = match status {
+        button::Status::Hovered => Some(ink.scale_alpha(0.06).into()),
+        button::Status::Pressed => Some(ink.scale_alpha(0.10).into()),
+        _ => None,
+    };
+    style.border = iced::border::rounded(7);
+    style
 }
 
 pub(super) fn filter_chip_surface(theme: &Theme) -> container::Style {

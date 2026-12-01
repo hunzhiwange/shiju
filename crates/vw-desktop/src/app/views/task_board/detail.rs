@@ -1,3 +1,4 @@
+use super::style::{HEADER_HEIGHT, PANEL_INSET, SCROLL_INSET, muted_icon, quiet_action};
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_divider, settings_error_banner, settings_modal_card, settings_modal_header,
@@ -12,25 +13,29 @@ use desktop_task_board::board::{task_label_badge, task_status_marker, task_title
 use desktop_task_board::detail::{ATTACHMENT_INPUT_ID, Event, Field};
 use desktop_task_board::helpers::{execution::truncate_for_ui, logs::localized_log_message};
 use desktop_task_model::{Task, TaskStatus, TaskWorkflow};
-use desktop_ui_controls::system_settings_common::{
-    icons::icon_btn_svg_style, settings_divider_style,
-};
+use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::settings_divider_style;
 use iced::widget::{
     Column, Space, Svg, Text, button, column, container, keyed_column, responsive, row, scrollable,
     text,
 };
-use iced::{Alignment, Border, Element, Font, Length, Theme};
+use iced::{Alignment, Border, Element, Font, Length, Padding, Theme};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[path = "detail/discussion.rs"]
 mod discussion;
+
+const PROPERTIES_WIDTH: f32 = 280.0;
+const PROPERTY_VALUE_INSET: f32 = 12.0;
+const CONTENT_WIDTH: f32 = 840.0;
+const CONTENT_INSET: f32 = 24.0;
 
 pub(super) fn view<'a>(app: &'a App, task: &'a Task) -> Element<'a, Message> {
     let mut hasher = DefaultHasher::new();
     task.id.hash(&mut hasher);
     keyed_column([(
         hasher.finish(),
-        responsive(move |size| layout(app, task, size.width >= 640.0)).into(),
+        responsive(move |size| layout(app, task, size.width >= PROPERTIES_WIDTH + 400.0)).into(),
     )])
     .width(Length::Fill)
     .height(Length::Fill)
@@ -49,13 +54,20 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             project,
         )
     };
+    let project_label = container(
+        row![icon(Icon::FolderClosed), SingleLineLabel::new(project_name.clone(), 13.0)]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .style(|theme| container::Style {
+        text_color: settings_muted_text_style(theme).color,
+        ..Default::default()
+    })
+    .clip(true);
     let mut header = row![
         action(Icon::ArrowLeft, i18n.__("返回"), TaskBoardMessage::CloseTaskLogs),
-        container(row![icon(Icon::FolderClosed), muted(project_name.clone())]
-            .spacing(7)
-            .align_y(Alignment::Center))
-        .width(Length::Fill)
-        .clip(true),
+        project_label,
     ];
     if app.task_board.work_viewer_id.is_some() {
         let subscribed = app.task_board.work_task_subscribed(&task.id);
@@ -65,19 +77,17 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             TaskBoardMessage::ToggleWorkSubscription(task.id.clone()),
         ));
     }
-    let header = header.push(
-        button(row![icon(Icon::ArrowClockwise), text(i18n.__("刷新")).size(13)].spacing(6))
-            .padding([6, 10])
-            .style(rounded_action_btn_style)
-            .on_press_maybe(
-                (!app.task_board.detail.write_pending()).then_some(event(Event::Reload))
-            ),
-    )
-    .spacing(10)
-    .align_y(Alignment::Center);
+    let header = header
+        .push(toolbar_action(Icon::ArrowRepeat, i18n.__("刷新")).on_press_maybe(
+            (!app.task_board.detail.write_pending()).then_some(event(Event::Reload)),
+        ))
+        .spacing(6)
+        .align_y(Alignment::Center);
     let header = container(header)
-        .padding([10, 16])
+        .padding([0.0, PANEL_INSET - 8.0])
         .width(Length::Fill)
+        .height(HEADER_HEIGHT)
+        .align_y(Alignment::Center)
         .style(super::style::sidebar_surface);
 
     let identity = row![
@@ -87,20 +97,26 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
     .spacing(8)
     .align_y(Alignment::Center);
     let mut content = column![
-        column![identity, heading(task_title(task), if wide { 31 } else { 25 })].spacing(9),
+        column![
+            identity,
+            heading(task_title(task), if wide { 30 } else { 25 })
+                .line_height(1.2)
+                .wrapping(text::Wrapping::WordOrGlyph),
+        ]
+        .spacing(8),
     ]
-    .spacing(24)
+    .spacing(22)
     .width(Length::Fill);
     if !task.prompt.trim().is_empty() {
         content = content.push(
             column![
-                heading(i18n.__("任务需求"), 16),
+                heading(i18n.__("任务需求"), 15),
                 text(task.prompt.trim())
                     .size(14)
                     .line_height(1.55)
                     .wrapping(text::Wrapping::WordOrGlyph),
             ]
-            .spacing(9),
+            .spacing(8),
         );
     }
     let reason = match task.status {
@@ -129,74 +145,84 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             .expect("valid dependency message");
         content = content.push(text(label).size(13).wrapping(text::Wrapping::WordOrGlyph));
     }
-    content = content
-        .push(settings_divider())
-        .push(activity(app, i18n, task))
-        .push(discussion::comments(app, i18n, task));
+    content = content.push(
+        column![
+            settings_divider(),
+            activity(app, i18n, task),
+            discussion::comments(app, i18n, task)
+        ]
+        .spacing(14)
+        .width(Length::Fill),
+    );
 
     let properties_header = heading(i18n.__("属性"), 16);
     let properties = properties(app, task, project, &project_name, workflow.as_ref());
     let composer = discussion::composer(app, i18n, task);
-    let body: Element<'_, Message> = if wide {
+    let page: Element<'_, Message> = if wide {
         row![
             column![
-                scroll(
-                    container(container(content).width(Length::Fill).max_width(780).padding(24))
-                        .center_x(Length::Fill)
-                ),
-                container(
-                    container(
-                        container(composer).width(Length::Fill).max_width(780).padding([10, 24])
-                    )
-                    .center_x(Length::Fill)
-                )
-                .padding([0, 7])
+                header,
+                settings_divider(),
+                scroll(content_lane(content, [28.0, CONTENT_INSET])),
+                container(content_lane(
+                    composer,
+                    Padding { top: 8.0, bottom: 16.0, left: CONTENT_INSET, right: CONTENT_INSET }
+                ))
+                .padding([0.0, SCROLL_INSET])
                 .width(Length::Fill),
             ]
             .width(Length::Fill)
             .height(Length::Fill),
             container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style),
             container(column![
-                container(properties_header).padding([15, 19]),
+                container(properties_header)
+                    .height(HEADER_HEIGHT)
+                    .align_y(Alignment::Center)
+                    .padding([0.0, PANEL_INSET]),
                 settings_divider(),
-                scroll(container(properties).padding([12, 12])),
+                scroll(container(properties).padding([14.0, PANEL_INSET - SCROLL_INSET])),
             ])
-            .width(256)
+            .width(PROPERTIES_WIDTH)
             .height(Length::Fill)
             .style(super::style::sidebar_surface),
         ]
         .height(Length::Fill)
         .into()
     } else {
-        scroll(
-            container(
-                content.push(composer).push(settings_divider()).push(properties_header).push(properties)
-            )
-            .padding([18, 10]),
-        )
+        let content = content
+            .push(composer)
+            .push(column![settings_divider(), properties_header, properties,].spacing(14));
+        column![
+            header,
+            settings_divider(),
+            scroll(content_lane(content, [20.0, PANEL_INSET - SCROLL_INSET])),
+        ]
+        .height(Length::Fill)
         .into()
     };
 
-    container(column![header, settings_divider(), body].height(Length::Fill))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .clip(true)
-        .into()
+    container(page).width(Length::Fill).height(Length::Fill).clip(true).into()
+}
+
+fn content_lane<'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: impl Into<Padding>,
+) -> iced::widget::Container<'a, Message> {
+    container(container(content).width(Length::Fill).max_width(CONTENT_WIDTH).padding(padding))
+        .center_x(Length::Fill)
 }
 
 fn surface(theme: &Theme) -> container::Style {
+    let ink = theme.palette().text;
     container::Style {
-        border: Border {
-            color: theme.palette().text.scale_alpha(0.12),
-            width: 1.0,
-            radius: 9.0.into(),
-        },
+        background: Some(ink.scale_alpha(0.018).into()),
+        border: Border { color: ink.scale_alpha(0.11), width: 1.0, radius: 10.0.into() },
         ..Default::default()
     }
 }
 
 fn scroll<'a>(content: impl Into<Element<'a, Message>>) -> scrollable::Scrollable<'a, Message> {
-    scrollable(container(content).width(Length::Fill).padding([0, 7]))
+    scrollable(container(content).width(Length::Fill).padding([0.0, SCROLL_INSET]))
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new().width(4).scroller_width(4),
         ))
@@ -215,18 +241,17 @@ fn muted<'a>(label: impl Into<String>) -> Text<'a> {
 }
 
 fn icon(icon: Icon) -> Svg<'static> {
-    icon_svg(icon, 14.0).style(icon_btn_svg_style)
+    icon_svg(icon, 14.0).style(muted_icon)
 }
 
-fn action<'a>(
-    glyph: Icon,
-    label: &'a str,
-    message: TaskBoardMessage,
-) -> button::Button<'a, Message> {
+fn toolbar_action(glyph: Icon, label: &str) -> button::Button<'_, Message> {
     button(row![icon(glyph), text(label).size(13)].spacing(6).align_y(Alignment::Center))
-        .padding([6, 10])
-        .style(rounded_action_btn_style)
-        .on_press(message.into())
+        .padding([6, 8])
+        .style(quiet_action)
+}
+
+fn action(glyph: Icon, label: &str, message: TaskBoardMessage) -> button::Button<'_, Message> {
+    toolbar_action(glyph, label).on_press(message.into())
 }
 
 fn time(timestamp: u64) -> String {
@@ -246,12 +271,20 @@ fn activity<'a>(app: &'a App, i18n: I18n, task: &'a Task) -> Element<'a, Message
     let toggle = if state.activity_expanded { Icon::ChevronDown } else { Icon::ChevronRight };
     let mut entries = column![
         row![
-            heading(i18n.__("动态"), 17).width(Length::Fill),
-            button(row![icon(toggle), text(i18n.__("状态与执行动态")).size(13)].spacing(6))
-                .style(rounded_action_btn_style)
-                .padding([6, 8])
-                .on_press(event(Event::ToggleActivity)),
+            heading(i18n.__("动态"), 16).width(Length::Fill),
+            button(
+                row![
+                    icon(toggle),
+                    muted(i18n.__("状态与执行动态")).wrapping(text::Wrapping::WordOrGlyph),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+            )
+            .style(quiet_action)
+            .padding([5, 8])
+            .on_press(event(Event::ToggleActivity)),
         ]
+        .spacing(8)
         .align_y(Alignment::Center),
     ]
     .spacing(10);
@@ -297,11 +330,32 @@ fn field<'a>(
     label: impl Into<String>,
     value: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    row![muted(label).width(70), value.into()]
-        .spacing(8)
-        .width(Length::Fill)
-        .align_y(Alignment::Center)
-        .into()
+    row![
+        muted(label).width(70).wrapping(text::Wrapping::WordOrGlyph),
+        container(value).width(Length::Fill),
+    ]
+    .spacing(4)
+    .width(Length::Fill)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn property_text<'a>(value: impl Into<String>) -> iced::widget::Container<'a, Message> {
+    container(text(value.into()).size(13).wrapping(text::Wrapping::WordOrGlyph))
+        .padding([5.0, PROPERTY_VALUE_INSET])
+}
+
+fn property_button(value: impl Into<String>, affordance: Icon) -> button::Button<'static, Message> {
+    button(
+        row![
+            text(value.into()).size(13).wrapping(text::Wrapping::WordOrGlyph),
+            icon_svg(affordance, 12.0).style(muted_icon),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center),
+    )
+    .padding([5.0, PROPERTY_VALUE_INSET])
+    .style(quiet_action)
 }
 
 #[derive(Clone)]
@@ -343,29 +397,23 @@ fn status_picker<'a>(
         .map(|definition| StatusChoice(definition.status, label(definition.status)))
         .collect::<Vec<_>>();
     let task_id = task.id.clone();
-    let control = settings_select(
-        options,
-        Some(StatusChoice(task.status, label(task.status))),
-        move |choice| {
-            TaskBoardMessage::TaskStatusChanged { task_id: task_id.clone(), new_status: choice.0 }
-                .into()
-        },
-    )
+    settings_select(options, Some(StatusChoice(task.status, label(task.status))), move |choice| {
+        TaskBoardMessage::TaskStatusChanged { task_id: task_id.clone(), new_status: choice.0 }
+            .into()
+    })
     .disabled(task.archived || task.deleted)
-    .width(Length::Fill);
-    row![task_status_marker(task.status), control].spacing(7).align_y(Alignment::Center).into()
+    .height(30.0)
+    .width(Length::Fill)
+    .into()
 }
 
-fn edit_property<'a>(
+fn edit_property(
     value: impl Into<String>,
     target: Field,
     enabled: bool,
-) -> Element<'a, Message> {
-    button(text(value.into()).size(13).wrapping(text::Wrapping::WordOrGlyph))
-        .padding([6, 8])
-        .style(rounded_action_btn_style)
+) -> button::Button<'static, Message> {
+    property_button(value, Icon::Pencil)
         .on_press_maybe(enabled.then_some(event(Event::EditField(Some(target)))))
-        .into()
 }
 
 fn properties<'a>(
@@ -390,23 +438,23 @@ fn properties<'a>(
     let priority = data.and_then(|detail| detail.priority).unwrap_or(task.priority);
     let workflow_name =
         workflow.map_or_else(|| "—".into(), |workflow| i18n.__(workflow.label()).to_owned());
-    let workflow_link = button(text(workflow_name).size(13))
-        .padding([6, 8])
-        .style(rounded_action_btn_style)
+    let workflow_link = property_button(workflow_name, Icon::ChevronRight)
         .on_press(Message::View(crate::app::message::ViewMessage::OpenWorkflowManager));
     let mut fields = column![
         field(i18n.__("状态"), status_picker(i18n, task, workflow)),
         field(i18n.__("负责人"), edit_property(assignee, Field::Assignee, editable)),
-        field(i18n.__("项目"), text(project_name.to_owned()).size(13)),
+        field(i18n.__("项目"), property_text(project_name)),
         field(i18n.__("工作流"), workflow_link),
         field(i18n.__("优先级"), edit_property(format!("P{priority}"), Field::Priority, editable)),
         field(
             i18n.__("模型"),
-            text(desktop_task_board::model_selector::model_display_label(i18n, &task.model))
-                .size(13)
+            property_text(desktop_task_board::model_selector::model_display_label(
+                i18n,
+                &task.model
+            ))
         ),
     ]
-    .spacing(9)
+    .spacing(4)
     .width(Length::Fill);
     if let Some(detail) = data {
         for (label, date, target) in [
@@ -422,21 +470,26 @@ fn properties<'a>(
         app.task_board.task_labels.iter().filter(|label| task.label_ids.contains(&label.id));
     let mut label_row = row(labels.map(task_label_badge)).spacing(4);
     if !app.task_board.task_labels.is_empty() {
-        label_row = label_row.push(edit_property(i18n.__("标签"), Field::Labels, editable));
-        fields = fields.push(label_row.wrap());
+        label_row = label_row.push(
+            toolbar_action(Icon::Pencil, i18n.__("编辑"))
+                .padding([5, 4])
+                .on_press_maybe(editable.then_some(event(Event::EditField(Some(Field::Labels))))),
+        );
+        fields = fields.push(field(
+            i18n.__("标签"),
+            container(label_row.wrap()).padding([0.0, PROPERTY_VALUE_INSET]),
+        ));
     }
     for (name, value) in super::properties::task_summary(app, task) {
-        fields = fields.push(field(name, text(value).size(13).width(Length::Fill)));
+        fields = fields.push(field(name, property_text(value)));
     }
     fields = fields.push(
-        button(row![icon(Icon::Plus), text(i18n.__("添加属性")).size(13)].spacing(6))
-            .padding([6, 8])
-            .style(rounded_action_btn_style)
+        toolbar_action(Icon::Plus, i18n.__("添加属性"))
             .on_press_maybe(editable.then_some(event(Event::EditField(Some(Field::Properties))))),
     );
     let personal =
         app.task_board.personal_tasks.get(project).is_some_and(|ids| ids.contains(&task.id));
-    let actions = column![heading(i18n.__("快捷操作"), 15)].spacing(7).push(action(
+    let actions = column![heading(i18n.__("快捷操作"), 14)].spacing(6).push(action(
         Icon::CheckSquare,
         i18n.__(if personal { "移出我的任务" } else { "加入我的任务" }),
         TaskBoardMessage::TogglePersonalTask(task.id.clone()),
@@ -446,14 +499,11 @@ fn properties<'a>(
 
     let mut pull_requests = column![
         row![
-            heading("Pull Request", 15).width(Length::Fill),
-            button(row![icon(Icon::Plus), text(i18n.__("关联 PR")).size(12)].spacing(6))
-                .padding([6, 8])
-                .style(rounded_action_btn_style)
-                .on_press_maybe(
-                    (editable && data.is_some())
-                        .then_some(event(Event::EditField(Some(Field::PullRequest))))
-                ),
+            heading("Pull Request", 14).width(Length::Fill),
+            toolbar_action(Icon::Plus, i18n.__("关联 PR")).on_press_maybe(
+                (editable && data.is_some())
+                    .then_some(event(Event::EditField(Some(Field::PullRequest))))
+            ),
         ]
         .align_y(Alignment::Center)
     ]
@@ -499,7 +549,7 @@ fn properties<'a>(
         TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Logs),
     );
     let mut execution = column![
-        heading(i18n.__("执行日志"), 15),
+        heading(i18n.__("执行日志"), 14),
         logs,
         action(
             Icon::ChevronRight,
@@ -507,37 +557,36 @@ fn properties<'a>(
             TaskBoardMessage::Detail(Event::ShowExecution)
         ),
     ]
-    .spacing(8);
+    .spacing(6);
     if let Some(duration_ms) = task.display_execution_duration_ms(runtime_time::now_ms()) {
         let duration = display_format::format_duration((duration_ms / 1000) as i64);
         let duration = if duration.is_empty() { "0s".into() } else { duration };
-        execution = execution.push(field(i18n.__("执行时长"), text(duration).size(13)));
+        execution = execution.push(field(i18n.__("执行时长"), property_text(duration)));
     }
     if let Some(branch) =
         task.selected_worktree_branch.as_deref().filter(|branch| !branch.is_empty())
     {
-        execution = execution.push(field(i18n.__("工作树"), text(branch).size(13)));
+        execution = execution.push(field(i18n.__("工作树"), property_text(branch)));
     }
-    let mut details = column![heading(i18n.__("详情"), 15)].spacing(9);
+    let mut details = column![heading(i18n.__("详情"), 14)].spacing(4);
     if let Some(detail) = data {
         details = details
             .push(field(
                 i18n.__("创建者"),
-                text(detail.created_by.as_deref().map_or("—", |id| display_author(i18n, id)))
-                    .size(13)
-                    .wrapping(text::Wrapping::WordOrGlyph),
+                property_text(
+                    detail.created_by.as_deref().map_or("—", |id| display_author(i18n, id)),
+                ),
             ))
             .push(field(
                 i18n.__("创建时间"),
-                text(time(u64::try_from(detail.created_at_ms.0).unwrap_or_default())).size(13),
+                property_text(time(u64::try_from(detail.created_at_ms.0).unwrap_or_default())),
             ))
             .push(field(
                 i18n.__("更新时间"),
-                text(time(
+                property_text(time(
                     task.updated_at_ms
                         .max(u64::try_from(detail.updated_at_ms.0).unwrap_or_default()),
-                ))
-                .size(13),
+                )),
             ));
     }
     column![
@@ -612,13 +661,16 @@ pub(super) fn with_field_modal<'a>(
             let body = super::properties::task_editor(app, task)
                 .unwrap_or_else(|| muted(i18n.__("请在任务设置中创建属性。")).into());
             let choices = row![
-                edit_property(i18n.__("开始日期"), Field::StartDate, state.data.is_some()),
-                edit_property(i18n.__("截止日期"), Field::DueDate, state.data.is_some()),
+                edit_property(i18n.__("开始日期"), Field::StartDate, state.data.is_some())
+                    .style(rounded_action_btn_style),
+                edit_property(i18n.__("截止日期"), Field::DueDate, state.data.is_some())
+                    .style(rounded_action_btn_style),
                 edit_property(
                     i18n.__("标签"),
                     Field::Labels,
                     !app.task_board.task_labels.is_empty()
-                ),
+                )
+                .style(rounded_action_btn_style),
             ]
             .spacing(6)
             .wrap();

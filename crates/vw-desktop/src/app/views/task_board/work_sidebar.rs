@@ -1,6 +1,6 @@
+use super::style::{HEADER_HEIGHT, PANEL_INSET, SCROLL_INSET, muted_icon, quiet_action};
 use crate::app::components::system_settings_common::{
-    icon_svg, rounded_action_btn_style, settings_divider, settings_muted_text_style,
-    settings_toggle,
+    icon_svg, settings_divider, settings_muted_text_style, settings_toggle,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
@@ -15,7 +15,7 @@ use desktop_ui_controls::{
     overlays::{PointBelowOverlay, SideOverlay},
     right_click_area::RightClickArea,
     single_line_label::SingleLineLabel,
-    system_settings_common::{icons::icon_btn_svg_style, settings_panel_style},
+    system_settings_common::{settings_divider_style, settings_panel_style},
 };
 use iced::widget::{Space, button, column, container, mouse_area, row, rule, scrollable, text};
 use iced::{Alignment, Element, Font, Length, Padding};
@@ -35,7 +35,7 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
         desktop_task_model::task_workflow_by_id(desktop_task_model::DEFAULT_TASK_WORKFLOW_ID)
     });
     let personal_ids = board.personal_tasks.get(project).map(Vec::as_slice).unwrap_or_default();
-    let mut content = column![view_section(app, i18n)].spacing(4);
+    let mut content = column![view_section(app, i18n)].spacing(3);
     for (view, icon) in VIEWS {
         let key = SidebarWorkView::Builtin(view);
         if board.hidden_work_sidebar_views.contains(&key) {
@@ -93,7 +93,8 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
             let current = path == project;
             content = content.push(
                 button(row_label(Icon::FolderClosed, label, 13.0))
-                    .padding([7, 9])
+                    .height(30)
+                    .padding([5, 11])
                     .style(move |theme, status| {
                         super::style::navigation_button(theme, status, current)
                     })
@@ -104,15 +105,17 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
     }
     let heading = container(
         text(i18n.__("工作"))
-            .size(18)
+            .size(16)
             .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
     )
-    .padding([13, 16]);
+    .height(HEADER_HEIGHT)
+    .align_y(Alignment::Center)
+    .padding([0.0, PANEL_INSET]);
     let scroll = scrollable(container(content).width(Length::Fill).padding(Padding {
         top: 8.0,
         bottom: 16.0,
-        left: 7.0,
-        right: 7.0,
+        left: SCROLL_INSET,
+        right: SCROLL_INSET,
     }))
     .direction(scrollable::Direction::Vertical(
         scrollable::Scrollbar::new().width(4).scroller_width(4),
@@ -124,7 +127,7 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
             .width(width)
             .height(Length::Fill)
             .style(super::style::sidebar_surface),
-        rule::vertical(1),
+        container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style),
     ]
     .height(Length::Fill)
     .into()
@@ -148,22 +151,21 @@ fn view_group<'a>(
         menu.view == key && menu.task_id.is_none()
     });
     let show_controls = hovered || menu_open;
-    let leading_icon = if expanded {
-        Icon::ChevronDown
-    } else if show_controls {
-        Icon::ChevronRight
+    let leading_icon = if show_controls {
+        if expanded { Icon::ChevronDown } else { Icon::ChevronRight }
     } else {
         icon
     };
     let toggle = iced::widget::tooltip(
-        view_row_icon(leading_icon, TaskBoardMessage::ToggleWorkSidebarView(key.clone())),
+        icon_button(leading_icon, TaskBoardMessage::ToggleWorkSidebarView(key.clone())),
         container(text(i18n.__(if expanded { "收起" } else { "展开" })).size(12))
             .padding([4, 7])
             .style(desktop_ui_controls::tooltip::tooltip_dark_style),
         iced::widget::tooltip::Position::Top,
     );
-    let select = button(SingleLineLabel::new(label.to_owned(), 14.0))
-        .padding([7, 2])
+    let select = button(SingleLineLabel::new(label.to_owned(), 13.0))
+        .height(26)
+        .padding([4, 0])
         .style(move |theme, status| {
             let mut style = super::style::navigation_button(theme, status, selected);
             if status != button::Status::Pressed {
@@ -176,20 +178,17 @@ fn view_group<'a>(
     let trailing: Element<'_, Message> = if show_controls {
         let open =
             WorkSidebarMenu { view: key.clone(), task_id: None, position: app.cursor_position };
-        view_row_icon(
-            Icon::DotsThreeHorizontal,
-            TaskBoardMessage::ShowWorkSidebarMenu(Some(open)),
-        )
+        icon_button(Icon::DotsThreeHorizontal, TaskBoardMessage::ShowWorkSidebarMenu(Some(open)))
     } else if board.work_sidebar_show_counts && !tasks.is_empty() {
         container(text(tasks.len().to_string()).size(12).style(settings_muted_text_style))
-            .center_x(28)
+            .center_x(24)
             .into()
     } else {
-        Space::new().width(28).into()
+        Space::new().width(24).into()
     };
     let header = mouse_area(
-        container(row![toggle, select, trailing].spacing(3).align_y(Alignment::Center))
-            .padding([2, 4])
+        container(row![toggle, select, trailing].spacing(4).align_y(Alignment::Center))
+            .padding([2, 5])
             .width(Length::Fill)
             .style(move |theme| super::style::sidebar_view_surface(theme, selected, show_controls)),
     )
@@ -214,7 +213,7 @@ fn view_group<'a>(
         let empty = if board.task_board_loading { "正在加载任务…" } else { "无任务" };
         items = items.push(
             container(text(i18n.__(empty)).size(12).style(settings_muted_text_style))
-                .padding([6, 8]),
+                .padding([4, 8]),
         );
     }
 
@@ -224,11 +223,11 @@ fn view_group<'a>(
     for task in tasks.into_iter().take(limit) {
         let current = board.task_board_editing_task_id.as_ref() == Some(&task.id);
         let item = button(
-            row![task_status_marker(task.status), SingleLineLabel::new(task_title(task), 12.0)]
+            row![task_status_marker(task.status), SingleLineLabel::new(task_title(task), 13.0)]
                 .spacing(8)
                 .align_y(Alignment::Center),
         )
-        .padding([5, 8])
+        .padding([4, 8])
         .style(move |theme, status| super::style::navigation_button(theme, status, current))
         .width(Length::Fill)
         .on_press(
@@ -252,7 +251,7 @@ fn view_group<'a>(
     }
     let branch = row![
         rule::vertical(1).style(|theme: &iced::Theme| rule::Style {
-            color: theme.palette().text.scale_alpha(0.14),
+            color: theme.palette().text.scale_alpha(0.10),
             ..rule::default(theme)
         }),
         items,
@@ -310,7 +309,7 @@ fn view_section(app: &App, i18n: I18n) -> Element<'_, Message> {
     {
         manage_views_button(app, i18n)
     } else {
-        Space::new().width(26).height(26).into()
+        Space::new().width(24).height(26).into()
     };
     let heading = row![
         section(i18n.__("视图")),
@@ -422,35 +421,29 @@ pub(super) fn compact_views(app: &App, i18n: I18n) -> Element<'_, Message> {
     .into()
 }
 
-fn compact_view(icon: Icon, label: &str, selected: bool, message: TaskBoardMessage) -> Element<'_, Message> {
-    button(row![
-        icon_svg(icon, 13.0).style(icon_btn_svg_style),
-        text(label).size(12),
-    ].spacing(5).align_y(Alignment::Center))
-        .padding([6, 8])
-        .style(move |theme, status| super::style::navigation_button(theme, status, selected))
-        .on_press(message.into())
-        .into()
-}
-
-fn view_row_icon(icon: Icon, message: TaskBoardMessage) -> Element<'static, Message> {
-    button(container(icon_svg(icon, 15.0).style(icon_btn_svg_style)).center(Length::Fill))
-        .width(28)
-        .height(28)
-        .padding(0)
-        .style(|theme, status| super::style::navigation_button(theme, status, false))
-        .on_press(message.into())
-        .into()
+fn compact_view(
+    icon: Icon,
+    label: &str,
+    selected: bool,
+    message: TaskBoardMessage,
+) -> Element<'_, Message> {
+    button(
+        row![icon_svg(icon, 13.0).style(muted_icon), text(label).size(12),]
+            .spacing(5)
+            .align_y(Alignment::Center),
+    )
+    .padding([6, 8])
+    .style(move |theme, status| super::style::navigation_button(theme, status, selected))
+    .on_press(message.into())
+    .into()
 }
 
 fn icon_button(icon: Icon, message: TaskBoardMessage) -> Element<'static, Message> {
-    button(icon_svg(icon, 14.0).style(icon_btn_svg_style))
-        .padding(6)
-        .style(|theme, status| {
-            let mut style = rounded_action_btn_style(theme, status);
-            style.border = style.border.rounded(6);
-            style
-        })
+    button(container(icon_svg(icon, 14.0).style(muted_icon)).center(Length::Fill))
+        .width(24)
+        .height(26)
+        .padding(0)
+        .style(quiet_action)
         .on_press(message.into())
         .into()
 }
@@ -469,11 +462,11 @@ fn menu_action(
 }
 
 fn section(label: &str) -> Element<'_, Message> {
-    container(text(label).size(11).style(settings_muted_text_style)).padding([5, 9]).into()
+    container(text(label).size(11).style(settings_muted_text_style)).padding([7, 11]).into()
 }
 
 fn row_label<'a>(icon: Icon, label: impl Into<String>, size: f32) -> Element<'a, Message> {
-    row![icon_svg(icon, 15.0).style(icon_btn_svg_style), SingleLineLabel::new(label.into(), size),]
+    row![icon_svg(icon, 14.0).style(muted_icon), SingleLineLabel::new(label.into(), size)]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()

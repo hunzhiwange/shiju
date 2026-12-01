@@ -6,7 +6,7 @@ use serde_json::json;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
-    use vw_gateway_client::media::{MediaApiError, MediaErrorCode};
+    use crate::app::message::chat::media_jobs::catalog_error;
 
     let state = &mut app.multimodal_settings;
     if state.saving_media_model {
@@ -25,14 +25,7 @@ pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
                 client.global_media_models(),
                 config.global_config_get_path(&["multimodal", "media_models"]),
             );
-            let catalog = catalog.map_err(|error| match error {
-                MediaApiError::Service(MediaErrorCode::Unauthorized | MediaErrorCode::Forbidden) => {
-                    "当前网关拒绝读取媒体模型目录。"
-                }
-                MediaApiError::Transport => "无法连接媒体网关",
-                MediaApiError::InvalidResponse => "媒体网关响应无效",
-                _ => "无法加载媒体模型",
-            })?;
+            let catalog = catalog.map_err(catalog_error)?;
             let defaults = match defaults.map_err(|_| "无法加载媒体模型")? {
                 Some(value) => serde_json::from_value(value).map_err(|_| "无法加载媒体模型")?,
                 None => Default::default(),

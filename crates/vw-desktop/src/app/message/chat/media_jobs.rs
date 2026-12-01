@@ -237,7 +237,10 @@ pub(crate) fn model_picker(
     })?;
     let catalog = match &picker.catalog {
         None => MediaModelCatalog::Loading,
-        Some(Err(_)) => MediaModelCatalog::Failed,
+        Some(Err(MediaApiError::Service(MediaErrorCode::Unauthorized))) => {
+            MediaModelCatalog::Unauthorized
+        }
+        Some(Err(error)) => MediaModelCatalog::Failed(catalog_error(*error)),
         Some(Ok(models)) => MediaModelCatalog::Ready(models),
     };
     Some(MediaModelPicker { operation: picker.operation, catalog })
@@ -822,6 +825,20 @@ fn api_error(error: MediaApiError) -> &'static str {
         MediaApiError::Transport => "无法连接媒体网关",
         MediaApiError::InvalidResponse => "媒体网关响应无效",
         MediaApiError::SubmissionUnknown { .. } => "媒体任务提交结果未知，正在查询",
+    }
+}
+
+pub(crate) fn catalog_error(error: MediaApiError) -> &'static str {
+    match error {
+        MediaApiError::Service(MediaErrorCode::Unauthorized) => {
+            "媒体模型选择需要网关鉴权，请检查 skey。"
+        }
+        MediaApiError::Service(MediaErrorCode::Forbidden) => "当前网关拒绝读取媒体模型目录。",
+        MediaApiError::Service(MediaErrorCode::NotFound) => "找不到媒体模型目录对应的会话或项目。",
+        MediaApiError::Service(MediaErrorCode::Backpressure | MediaErrorCode::Unavailable)
+        | MediaApiError::Transport
+        | MediaApiError::InvalidResponse => api_error(error),
+        _ => "无法加载媒体模型",
     }
 }
 

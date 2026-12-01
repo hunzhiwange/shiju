@@ -282,7 +282,7 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
             i18n,
             app.app_theme,
             i18n.__("媒体任务默认模型"),
-            i18n.__("聊天中未指定媒体模型时，网关按这里的设置选用模型。"),
+            i18n.__("聊天中未指定媒体模型时，网关按这里的设置选用模型。列表只显示当前网关已启用、且提供商为当前账号开放了对应接口的模型。"),
         ),
         settings_group_card(rows),
         actions,

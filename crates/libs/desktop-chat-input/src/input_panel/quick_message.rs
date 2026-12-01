@@ -12,6 +12,8 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  BackFromMediaModelPicker,
  #[cfg(not(target_arch = "wasm32"))]
+ OpenMediaGatewaySettings,
+ #[cfg(not(target_arch = "wasm32"))]
  MediaModelPicked {
      operation: vw_api_media::MediaOperation,
      selection: Option<vw_api_media::MediaModelSelection>,

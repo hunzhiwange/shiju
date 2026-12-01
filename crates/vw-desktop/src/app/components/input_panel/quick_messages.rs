@@ -62,6 +62,10 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
             crate::app::message::chat::media_jobs::Event::BackFromModelPicker,
         ),
         #[cfg(not(target_arch = "wasm32"))]
+        Local::OpenMediaGatewaySettings => Message::View(message::ViewMessage::OpenSystemSettingsTab(
+            desktop_settings_shell::SystemTab::GatewayClient,
+        )),
+        #[cfg(not(target_arch = "wasm32"))]
         Local::MediaModelPicked { operation, selection } =>
             crate::app::message::chat::media_jobs::message(
                 crate::app::message::chat::media_jobs::Event::ModelPicked { operation, selection },

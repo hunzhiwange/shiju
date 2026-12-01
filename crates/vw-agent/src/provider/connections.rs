@@ -96,6 +96,10 @@ pub(super) mod tencent_token;
 #[cfg(test)]
 mod tencent_token_tests;
 
+pub(super) mod vertex_adc;
+#[cfg(test)]
+mod vertex_adc_tests;
+
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
 use gateway_provider::{
@@ -240,6 +244,7 @@ const METHODS: &[Method] = &[
         flow: Some(copilot_device::enterprise_flow),
     },
     azure_entra::METHOD,
+    vertex_adc::METHOD,
     gitlab_oauth::METHOD,
     gitlab_pat::METHOD,
     bedrock_profile::METHOD,
@@ -435,16 +440,24 @@ pub(crate) async fn dispatch(
             }
         }
         ConnectionAction::Select(id) => {
-            let (registry, id, account) = on_storage_thread(move || {
+            let (registry, id, account, vertex) = on_storage_thread(move || {
                 let (summary, credential) = registry.resolve_connection(&registry.owner(), &id)?;
+                let vertex = if summary.method_id == vertex_adc::METHOD_ID {
+                    Some(vertex_adc::authorize(&registry.owner(), &summary, &credential)?)
+                } else {
+                    None
+                };
                 let account = if summary.method_id == bedrock_profile::METHOD_ID {
                     Some(bedrock_profile::selection_account(&registry, &summary, &credential)?)
                 } else {
                     None
                 };
-                Ok((registry, id, account))
+                Ok((registry, id, account, vertex))
             })
             .await?;
+            if let Some(vertex) = vertex {
+                vertex.verify().await?;
+            }
             if let Some(account) = account {
                 account.verify_identity().await?;
             }
@@ -625,6 +638,12 @@ impl Registry {
         #[cfg(unix)]
         if summary.method_id == kimi_native::METHOD_ID {
             return kimi_native::check(self, summary, credential, require_ready);
+        }
+        if summary.method_id == vertex_adc::METHOD_ID {
+            if require_ready {
+                return vertex_adc::authorize(&self.owner(), summary, credential).map(drop);
+            }
+            return Ok(());
         }
         if summary.method_id == azure_entra::METHOD_ID {
             return azure_entra::authorize(&self.owner(), summary, credential).map(drop);

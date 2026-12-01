@@ -33,6 +33,7 @@ pub(crate) async fn credential(
     };
     let binding = binding.clone();
     let model = binding.relay.model.clone();
+    let connection_id = binding.connection_id.clone();
     let credential = on_storage_thread(move || {
         let registry = super::chatgpt::open_registry(&binding.relay.tenant, &directory)?;
         let selected = registry
@@ -58,6 +59,10 @@ pub(crate) async fn credential(
         if selected.summary.method_id == super::chatgpt::METHOD_ID {
             return super::chatgpt::selected_account(&registry, &selected.summary, &selected.credential)
                 .map(RelayCredential::ChatGpt);
+        }
+        if selected.summary.method_id == super::vertex_adc::METHOD_ID {
+            return super::vertex_adc::Account::selected(&registry.owner(), &selected)
+                .map(RelayCredential::VertexAdc);
         }
         if selected.summary.method_id == super::azure_entra::METHOD_ID {
             return super::azure_entra::AzureCli::selected(&registry.owner(), &selected)
@@ -256,6 +261,7 @@ pub(crate) async fn credential(
             BoundCredential::kimi_code(key, base, &crate::installation::user_agent())
         }
         RelayCredential::AzureCli(cli) => cli.credential(&model).await,
+        RelayCredential::VertexAdc(account) => account.credential(&model, &connection_id).await,
         RelayCredential::ChatGpt(account) => {
             let bearer = account.access_token().await.map_err(|error| error.status)?;
             BoundCredential::chatgpt(&bearer)
@@ -304,6 +310,7 @@ enum RelayCredential {
     BedrockKey { key: String, base: String },
     AzureKey { target: model_transport::credential::azure_key::AzureKeyTarget, key: String },
     AzureCli(super::azure_entra::AzureCli),
+    VertexAdc(super::vertex_adc::Account),
     Key(String),
     KimiCode { key: String, base: &'static str },
     OpenCodeGo { key: String, session: String },

@@ -42,6 +42,7 @@ pub enum ConnectionCredential {
     Environment,
     BedrockProfile { profile: Option<String>, region: String, principal: String },
     AzureCli { binding: AzureCliBinding },
+    VertexAdc { binding: VertexAdcBinding },
 }
 
 /// The user and resource authorized through the gateway's existing Azure CLI login.
@@ -52,6 +53,14 @@ pub struct AzureCliBinding {
     pub resource_id: String,
     pub subdomain: String,
     pub principal: String,
+}
+
+/// The gateway's selected Vertex resource and impersonated service account.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VertexAdcBinding {
+    pub project: String,
+    pub location: String,
+    pub service_account: String,
 }
 
 /// Where this key was authorized to be used when saved.
@@ -277,6 +286,17 @@ impl ConnectionStore {
             ConnectionCredential::BedrockProfile { profile, region, principal },
             select,
         )
+    }
+
+    pub fn save_vertex_adc(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        provider_id: &str,
+        method_id: &str,
+        binding: VertexAdcBinding,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.save(owner, provider_id, method_id, ConnectionCredential::VertexAdc { binding }, select)
     }
 
     pub fn save_azure_cli(

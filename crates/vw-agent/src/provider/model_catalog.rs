@@ -6,7 +6,7 @@ pub use agent_provider::model_catalog::*;
 mod connections {
     use super::*;
     use crate::provider::connections::vertex_express_key;
-    use crate::provider::connections::bedrock_profile;
+    use crate::provider::connections::{bedrock_profile, vertex_adc};
     use crate::provider::connections::azure_key;
     use crate::provider::connections::kuae_coding;
     use crate::provider::connections::alibaba_token;
@@ -89,6 +89,9 @@ mod connections {
             catalogs
                 .entry(bedrock_key::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
+            for provider in vertex_adc::PROVIDERS {
+                catalogs.entry((*provider).into()).or_insert(ConnectionCatalog::Unavailable);
+            }
             for provider in minimax_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
@@ -219,6 +222,22 @@ mod connections {
         }
         if !scnet_token::available(&key.provider_id, tenant) {
             return Ok(ConnectionCatalog::Unavailable);
+        }
+        if key.method_id == vertex_adc::METHOD_ID {
+            let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
+            let Ok(account) = vertex_adc::Account::selected(&owner, selection) else {
+                CACHE.invalidate(&key);
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            if discover
+                && (refresh
+                    || CACHE.read(&key)
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                ticket.finish(account.catalog().await.ok());
+            }
+            return Ok(api_key_catalog(key));
         }
         if key.method_id == super::super::connections::azure_entra::METHOD_ID {
             let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };

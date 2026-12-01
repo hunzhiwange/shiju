@@ -62,6 +62,7 @@ enum BoundAuth {
         console_user_agent: Option<header::HeaderValue>,
     },
     ChatGpt(HeaderMap),
+    VertexAdc { target: crate::vertex::Target, bearer: header::HeaderValue },
     Copilot { base: reqwest::Url, headers: HeaderMap },
     AzureEntra {
         url: reqwest::Url,
@@ -221,6 +222,17 @@ impl BoundCredential {
 
     pub fn is_kimi_code(&self) -> bool {
         matches!(self.0, BoundAuth::KimiCode { .. })
+    }
+
+    pub fn vertex_adc(target: crate::vertex::Target, bearer: header::HeaderValue) -> Self {
+        Self(BoundAuth::VertexAdc { target, bearer })
+    }
+
+    pub(super) fn vertex_target(&self) -> Option<&crate::vertex::Target> {
+        match &self.0 {
+            BoundAuth::VertexAdc { target, .. } => Some(target),
+            _ => None,
+        }
     }
 
     pub fn chatgpt(token: &str) -> Result<Self, StatusCode> {
@@ -470,6 +482,7 @@ impl BoundCredential {
                 headers.insert(header::USER_AGENT, user_agent.clone());
                 Ok(headers)
             }
+            BoundAuth::VertexAdc { target, bearer } => target.authorize(endpoint, url, bearer),
             BoundAuth::ChatGpt(headers) => {
                 if url.as_str() == "https://api.openai.com/v1/responses"
                     && endpoint.protocol == ModelProtocol::Responses

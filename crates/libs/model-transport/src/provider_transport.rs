@@ -395,7 +395,8 @@ impl ProviderTransport {
         body: &[u8],
         cancel: CancellationToken,
     ) -> Result<Response, StatusCode> {
-        if credential.azure_deployment().is_some_and(|deployment| model.api.id != deployment)
+        if credential.vertex_target().is_some_and(|target| target.model() != model.api.id)
+            || credential.azure_deployment().is_some_and(|deployment| model.api.id != deployment)
             || model.provider_id != identity.relay.provider
             || model.id != identity.relay.model
             || model.status != "active"
@@ -497,7 +498,14 @@ impl ProviderTransport {
         let native = source == P::Messages && !route.conversion_required;
         let mut url = reqwest::Url::parse(&route.endpoint.url)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-        if route.target == P::Gemini && streaming_requested {
+        let vertex = match &credential {
+            CredentialSource::Bound(bound) => bound.vertex_target(),
+            CredentialSource::Legacy(_) => None,
+        };
+        if let Some(target) = vertex {
+            url = target.url(streaming_requested);
+        } else if route.target == P::Gemini && streaming_requested {
+
             let path = url
                 .path()
                 .strip_suffix(":generateContent")
@@ -658,6 +666,19 @@ impl ProviderTransport {
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
+        if vertex.is_some() && route.target == P::Messages {
+            let body = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+            body.remove("model");
+            body.insert("anthropic_version".into(), "vertex-2023-10-16".into());
+        }
+        if credential.is_snowflake_oauth() {
+            let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+            if let Some(limit) = object.remove("max_tokens") {
+                if object.insert("max_completion_tokens".into(), limit).is_some() {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+            }
+        }
         if let Some(effort) = kimi_effort {
             kimi_code::apply(&mut body, route.target, effort)?;
         }
@@ -792,6 +813,10 @@ impl ProviderTransport {
             origin.set_path(url.path());
             origin.set_query(url.query());
             url = origin;
+        }
+        #[cfg(feature = "test-support")]
+        if vertex.is_some() {
+            url = crate::vertex::fixture_url(url);
         }
         let response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential,

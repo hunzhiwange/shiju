@@ -23,6 +23,7 @@ pub use connection_routes::{
 };
 pub use connection_store::{
     ApiKeyTarget, AzureCliBinding, ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
+    VertexAdcBinding,
 };
 pub use provider::provider::CatalogError as SettingsProviderError;
 

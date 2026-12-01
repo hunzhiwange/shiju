@@ -25,3 +25,4 @@ pub mod execution;
 pub mod tencent_coding;
 pub mod provider_transport;
 pub mod xiaomi_token;
+pub mod vertex;

@@ -41,3 +41,98 @@ async fn exit_is_forwarded_and_finishes_subscription_with_sender_alive() {
         .is_none());
     drop(sender);
 }
+
+#[test]
+fn adaptive_backgrounds_follow_theme_on_replayed_history_and_live_prompt() {
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::index::Column;
+    use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
+
+    let light = ColorPalette {
+        background: "#fafafa".into(),
+        foreground: "#181818".into(),
+        ..Default::default()
+    };
+    let mut term = Terminal::attach(
+        1,
+        Settings {
+            theme: ThemeSettings::new(Box::new(light.clone())),
+            ..Default::default()
+        },
+    )
+    .with_adaptive_backgrounds();
+    term.feed_attached_output(b"\x1b[48;5;255mhistory\x1b[K\x1b[0m\r\n", false, false);
+    term.feed_attached_output(&b"\r\n".repeat(25), false, false);
+    term.feed_attached_output(
+        b"\x1b[48;2;238;238;238mcomposer\x1b[K\x1b[0m",
+        false,
+        false,
+    );
+
+    let check = |term: &Terminal, adapts: bool| {
+        let grid = &term.backend.renderable_content().grid;
+        let foreground = term.theme.get_color(Color::Named(NamedColor::Foreground));
+        let background = term.theme.get_color(Color::Named(NamedColor::Background));
+        assert!(grid.history_size() > 0);
+        for (line, original) in [
+            (grid.topmost_line(), Color::Indexed(255)),
+            (grid.bottommost_line(), Color::Spec(Rgb { r: 238, g: 238, b: 238 })),
+        ] {
+            let row = &grid[line];
+            assert_eq!(row[Column(0)].bg, original);
+            let remapped = term.theme.adaptive_row_background(row, foreground, background);
+            if adapts {
+                let (source, fill) = remapped.unwrap();
+                assert_eq!(source, original);
+                assert_ne!(fill, background);
+                assert!(fill.relative_contrast(foreground) >= 4.5);
+            } else {
+                assert_eq!(remapped, None);
+            }
+        }
+    };
+    check(&term, false);
+    term.handle(Command::ChangeTheme(Box::default()));
+    check(&term, true);
+    term.handle(Command::ChangeTheme(Box::new(light)));
+    check(&term, false);
+    assert!(term.take_attached_input().0.is_empty());
+}
+
+#[test]
+fn adaptive_backgrounds_recolor_the_dark_composer_on_a_light_theme() {
+    use alacritty_terminal::index::Line;
+    use alacritty_terminal::vte::ansi::{Color, NamedColor};
+
+    let mut term = Terminal::attach(1, Settings::default());
+    term.feed_attached_output(
+        b"\x1b[48;5;236m\x1b[K\r\n\
+          > \x1b[2mAsk Codex to do anything\x1b[22m\x1b[K\r\n\
+          \x1b[K\x1b[0m\r\n\
+          \x1b[48;5;235mshort highlight\x1b[0m normal\r\n\
+          \x1b[48;2;0;0;100mcolored row\x1b[K\x1b[0m\r\n\
+          \x1b[48;5;235;38;5;255mfixed foreground\x1b[K\x1b[0m",
+        false,
+        false,
+    );
+    term.handle(Command::ChangeTheme(Box::new(ColorPalette {
+        background: "#ecf6fe".into(),
+        foreground: "#173b61".into(),
+        ..Default::default()
+    })));
+    let grid = &term.backend.renderable_content().grid;
+    let foreground = term.theme.get_color(Color::Named(NamedColor::Foreground));
+    let background = term.theme.get_color(Color::Named(NamedColor::Background));
+    let remapped = |line| {
+        term.theme.adaptive_row_background(&grid[Line(line)], foreground, background)
+    };
+    let (original, fill) = remapped(0).unwrap();
+    assert_eq!(original, Color::Indexed(236));
+    assert_ne!(fill, background);
+    assert!(fill.relative_contrast(foreground) >= 4.5);
+    assert_eq!(remapped(1), Some((original, fill)));
+    assert_eq!(remapped(2), Some((original, fill)));
+    assert_eq!(remapped(3), None);
+    assert_eq!(remapped(4), None);
+    assert_eq!(remapped(5), None);
+}

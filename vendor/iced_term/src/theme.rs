@@ -1,5 +1,8 @@
 use crate::settings::ThemeSettings;
+use alacritty_terminal::grid::{GridCell, Row};
+use alacritty_terminal::term::cell::Cell;
 use alacritty_terminal::vte::ansi::{self, NamedColor};
+use iced::theme::palette;
 use iced::{widget::container, Color};
 use std::collections::HashMap;
 
@@ -179,6 +182,65 @@ impl Theme {
                     .unwrap_or_else(|_| panic!("invalid color {}", color))
             },
         }
+    }
+
+    pub(crate) fn adaptive_row_background(
+        &self,
+        row: &Row<Cell>,
+        foreground: Color,
+        background: Color,
+    ) -> Option<(ansi::Color, Color)> {
+        let original = row.into_iter().next()?.bg;
+        if !matches!(
+            original,
+            ansi::Color::Spec(_) | ansi::Color::Indexed(16..=255)
+        ) {
+            return None;
+        }
+
+        let fill = self.get_color(original);
+        let channel_range = fill.r.max(fill.g).max(fill.b) - fill.r.min(fill.g).min(fill.b);
+        if channel_range > 0.20
+            || palette::is_dark(fill) == palette::is_dark(background)
+            || fill.relative_contrast(foreground) >= 4.5
+        {
+            return None;
+        }
+
+        // A prompt fills the row, including its padding. Growing the grid can
+        // leave empty cells to the right of the original fill in scrollback.
+        let mut occupied = row.into_iter().rev().skip_while(|cell| cell.is_empty());
+        let last = occupied.next()?;
+        if last.bg != original || (row.last()?.bg != original && last.c != ' ') {
+            return None;
+        }
+        let mut has_text = false;
+        let mut uses_theme_foreground = false;
+        for cell in std::iter::once(last).chain(occupied) {
+            if cell.bg != original {
+                return None;
+            }
+            if !cell.c.is_whitespace() {
+                has_text = true;
+                uses_theme_foreground |= matches!(
+                    cell.fg,
+                    ansi::Color::Named(
+                        NamedColor::Foreground | NamedColor::BrightForeground | NamedColor::DimForeground
+                    )
+                );
+            }
+        }
+        if has_text && !uses_theme_foreground {
+            return None;
+        }
+
+        let tint = palette::deviate(background, 0.08);
+        let adapted = if tint.relative_contrast(foreground) >= 4.5 {
+            tint
+        } else {
+            background
+        };
+        Some((original, adapted))
     }
 }
 

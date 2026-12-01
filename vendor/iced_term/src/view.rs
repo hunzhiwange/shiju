@@ -638,9 +638,14 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                 .term
                 .theme
                 .get_color(ansi::Color::Named(NamedColor::Background));
+            let default_fg = self
+                .term
+                .theme
+                .get_color(ansi::Color::Named(NamedColor::Foreground));
 
             let mut last_line: Option<i32> = None;
             let mut bg_batch_rect = BackgroundRect::default();
+            let mut adaptive_bg = None;
 
             for indexed in content.grid.display_iter() {
                 // Compute per-cell geometry cheaply
@@ -652,14 +657,6 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                 let y = (line as f32 + display_offset) * cell_height;
                 let cell_center_y = y + half_h;
                 let cell_center_x = x + half_w;
-
-                // Resolve colors for this cell
-                let mut fg = self.term.theme.get_color(indexed.fg);
-                let mut bg = self.term.theme.get_color(indexed.bg);
-                // Pre-swap background: the block cursor is painted in the
-                // cell's (pre-swap) fg, so this is the contrasting color
-                // for the glyph under it regardless of INVERSE/selection.
-                let cell_bg = bg;
 
                 // If the new line was detected,
                 // need to flush pending background rect and init the new one
@@ -676,7 +673,22 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
                     bg_batch_rect = BackgroundRect::default()
                         .with_cell_height(cell_height)
                         .with_display_offset(display_offset);
+                    if self.term.adapt_fixed_backgrounds {
+                        adaptive_bg = self.term.theme.adaptive_row_background(
+                            &content.grid[indexed.point.line],
+                            default_fg,
+                            default_bg,
+                        );
+                    }
                 }
+
+                let mut fg = self.term.theme.get_color(indexed.fg);
+                let mut bg = match adaptive_bg {
+                    Some((original, adapted)) if indexed.bg == original => adapted,
+                    _ => self.term.theme.get_color(indexed.bg),
+                };
+                // The cursor glyph uses the background before selection or reverse video.
+                let cell_bg = bg;
 
                 // Handle dim, inverse, and selected text
                 if indexed

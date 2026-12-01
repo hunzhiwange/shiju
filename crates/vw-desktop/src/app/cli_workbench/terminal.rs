@@ -96,15 +96,14 @@ pub(super) fn focus(state: &Workbench) -> Task<Message> {
 }
 
 pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task<Message> {
-    let (Some(project), Some(gateway)) = (state.selected.clone(), client(state)) else {
+    let Some(project) = state.selected.clone() else {
         return Task::none();
     };
+    let gateway = client(state);
     let native_available = state.terminal_available;
     let ssh_available = state.ssh.catalog.is_some();
     let Some(current) = state.projects.get_mut(&project) else { return Task::none() };
-    if current.disconnected {
-        return Task::none();
-    }
+    let gateway = gateway.filter(|_| !current.disconnected);
 
     let mut tasks = Vec::new();
     let generation = state.scope_generation;
@@ -114,6 +113,10 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task
             continue;
         }
         let Some((session, tab)) = current.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id) else { continue };
+        if let Some(view) = &mut tab.terminal.view {
+            view.set_theme(theme);
+        }
+        let Some(gateway) = &gateway else { continue };
         let available = if matches!(tab.session.target, CliWorkbenchTarget::Ssh { .. }) {
             ssh_available
         } else {
@@ -127,9 +130,15 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme) -> Task
             terminal.view.is_none() && *pane == current.panes.focused && state.dialog.is_none();
         let fresh = terminal.fresh;
         let view = terminal.view.get_or_insert_with(|| {
-            AttachedTerminal::new(tab.session.directory.as_str().into(), theme, fresh)
+            let view = AttachedTerminal::new(tab.session.directory.as_str().into(), theme, fresh);
+            match &tab.session.target {
+                CliWorkbenchTarget::ManagedCodex { .. } => view.with_adaptive_backgrounds(),
+                CliWorkbenchTarget::NativeCli { app_id } if app_id == super::CODEX_APP_ID => {
+                    view.with_adaptive_backgrounds()
+                }
+                _ => view,
+            }
         });
-        view.set_theme(theme);
         if focus_new {
             // The first redraw mounts the new widget before it receives keyboard input.
             tasks.push(iced_term::TerminalView::focus(view.widget_id()));

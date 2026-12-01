@@ -33,6 +33,7 @@ pub struct Terminal {
     widget_id: iced::widget::Id,
     pub(crate) font: TermFont,
     pub(crate) theme: Theme,
+    pub(crate) adapt_fixed_backgrounds: bool,
     pub(crate) cache: Cache,
     pub(crate) bindings: BindingsLayout,
     pub(crate) backend: backend::Backend,
@@ -78,11 +79,19 @@ impl Terminal {
             widget_id: iced::widget::Id::unique(),
             font,
             theme,
+            adapt_fixed_backgrounds: false,
             bindings: BindingsLayout::default(),
             cache: Cache::default(),
             backend,
             backend_event_rx: Arc::new(Mutex::new(receiver)),
         }
+    }
+
+    /// Adapt theme-derived full-row fills emitted as explicit ANSI colors.
+    pub fn with_adaptive_backgrounds(mut self) -> Self {
+        self.adapt_fixed_backgrounds = true;
+        self.redraw();
+        self
     }
 
     /// Feed raw PTY data, retaining parser state between batches.

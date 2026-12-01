@@ -34,6 +34,11 @@ impl AttachedTerminal {
         }
     }
 
+    pub fn with_adaptive_backgrounds(mut self) -> Self {
+        self.terminal = self.terminal.with_adaptive_backgrounds();
+        self
+    }
+
     pub fn cursor(&self) -> u64 {
         self.cursor
     }

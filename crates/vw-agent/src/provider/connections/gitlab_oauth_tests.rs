@@ -44,6 +44,7 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())
                 .env("TMPDIR", root.path())
+                .env("NO_PROXY", "127.0.0.1,localhost")
                 .env("VIBEWINDOW_TEST_ROOT", root.path())
                 .env("VIBEWINDOW_CONFIG_DIR", root.path().join("config"))
                 .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
@@ -55,10 +56,10 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
         .await
         .unwrap()
         .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
         return;
@@ -73,15 +74,31 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
     let workspace = tempfile::tempdir().unwrap();
     let first = workspace.path().join("first");
     let second = workspace.path().join("second");
+    let third = workspace.path().join("third");
     for (dir, remote) in [
         (&first, format!("{}/group/one.git", a.url)),
         (&second, format!("{}/group/two.git", b.url)),
+        (&third, format!("{}/group/three.git", a.url)),
     ] {
         let repo = git2::Repository::init(dir).unwrap();
         repo.remote("origin", &remote).unwrap();
     }
     let first = first.canonicalize().unwrap().to_string_lossy().into_owned();
     let second = second.canonicalize().unwrap().to_string_lossy().into_owned();
+    let third = third.canonicalize().unwrap().to_string_lossy().into_owned();
+
+    let unregistered = gateway(
+        &app,
+        &first,
+        "POST",
+        "/provider/connections".into(),
+        json!({
+            "provider_id": "gitlab", "method_id": METHOD_ID,
+            "input": {"instance_url": "https://unregistered.invalid"}
+        }),
+    )
+    .await;
+    assert_eq!(unregistered.status(), StatusCode::FORBIDDEN);
 
     let initial = connect(&app, &first, &a, "1").await;
     let other_account = connect(&app, &first, &a, "2").await;
@@ -105,14 +122,15 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
             .status()
             .is_success()
     );
-    let sse = crate::session::ui_store::with_tenant_scope(
+    crate::session::ui_store::with_tenant_scope(
         tenant.clone(),
         agent_project::instance::provide(std::path::PathBuf::from(&first), None, {
-            let tenant = tenant.clone();
             let initial = initial.clone();
             let first_model = first_model.clone();
             move || {
                 Box::pin(async move {
+                    use crate::session::llm::{self, StreamEvent};
+
                     let model = crate::provider::provider::get_model_for_connection(
                         "gitlab",
                         &first_model,
@@ -120,39 +138,31 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
                     )
                     .await
                     .unwrap();
-                    let binding = model_transport::ConnectionRelayIdentity {
-                        relay: crate::model_relay::RelayIdentity {
-                            tenant,
-                            project: agent_project::instance::project().unwrap().id.clone(),
-                            provider: "gitlab".into(),
-                            model: first_model,
-                            session: "gitlab-fixture:ordinary".into(),
-                            generation: 0,
-                        },
-                        connection_id: initial,
-                        revision: model.connection().unwrap().revision.clone(),
-                    };
-                    let response = gitlab_oauth::relay(
-                        &binding,
-                        &model,
-                        "/v1/chat/completions",
-                        br#"{"stream":true,"messages":[{"role":"user","content":"hello"}]}"#,
-                        tokio_util::sync::CancellationToken::new(),
+                    let input = super::end_to_end_tests::base_stream_input(model);
+                    let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+                    let result = tokio::time::timeout(
+                        Duration::from_secs(15),
+                        llm::stream(input, move |event| send.send(event).unwrap()),
                     )
                     .await
-                    .unwrap()
-                    .unwrap();
-                    axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap()
+                    .expect("ordinary GitLab Duo session timed out");
+                    let events: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
+                    assert!(result.is_ok(), "{result:?}, {events:?}");
+                    let text: String = events
+                        .iter()
+                        .filter_map(|event| match event {
+                            StreamEvent::Delta(text) => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(text, "hello world");
+                    assert!(events.iter().any(|event| matches!(event, StreamEvent::Done { .. })));
                 })
             }
         }),
     )
     .await
     .unwrap();
-    let sse = String::from_utf8_lossy(&sse);
-    assert_eq!(sse.matches("\"content\":\"hello\"").count(), 1);
-    assert!(sse.contains("\"content\":\" world\""));
-    assert!(sse.contains("data: [DONE]"));
     assert_eq!(a.rotations.load(std::sync::atomic::Ordering::SeqCst), 1);
 
     assert_eq!(select(&app, &first, &other_account).await.status(), StatusCode::OK);
@@ -160,6 +170,13 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
     let different_account = Account::selected(&tenant, &first, &other_account).unwrap();
     let grants = different_account.models().await.unwrap();
     assert!(!grants.model_ids.contains(&first_model));
+    assert!(grants.model_ids.iter().any(|model| model.contains("alpha-11-2")));
+
+    assert_eq!(select(&app, &third, &other_account).await.status(), StatusCode::OK);
+    let same_instance = Account::selected(&tenant, &third, &other_account).unwrap();
+    let other_project_grants = same_instance.models().await.unwrap();
+    assert!(other_project_grants.model_ids.iter().any(|model| model.contains("alpha-33-2")));
+    assert!(other_project_grants.model_ids.is_disjoint(&grants.model_ids));
 
     assert_eq!(select(&app, &second, &initial).await.status(), StatusCode::OK);
     assert!(Account::selected(&tenant, &second, &initial).is_err());
@@ -167,10 +184,16 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
     let different_project = Account::selected(&tenant, &second, &other_instance).unwrap();
     let grants = different_project.models().await.unwrap();
     assert!(grants.endpoint.unwrap().url.starts_with(&b.url));
+    assert_eq!(grants.model_ids.len(), 1);
     assert!(grants.model_ids.iter().all(|model| model.contains("bravo-22-2")));
     assert_eq!(b.rotations.load(std::sync::atomic::Ordering::SeqCst), 0);
 
-    async fn connect(app: &super::end_to_end_tests::Gateway, directory: &str, fixture: &Fixture, subject: &str) -> String {
+    async fn connect(
+        app: &super::end_to_end_tests::Gateway,
+        directory: &str,
+        fixture: &Fixture,
+        subject: &str,
+    ) -> String {
         let response = gateway(app, directory, "POST", "/provider/connections".into(), json!({
             "provider_id": "gitlab", "method_id": METHOD_ID, "input": {"instance_url": fixture.url},
         })).await;
@@ -216,7 +239,11 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
         .unwrap()
     }
 
-    async fn select(app: &super::end_to_end_tests::Gateway, dir: &str, connection: &str) -> reqwest::Response {
+    async fn select(
+        app: &super::end_to_end_tests::Gateway,
+        dir: &str,
+        connection: &str,
+    ) -> reqwest::Response {
         gateway(app, dir, "POST", format!("/provider/connections/{connection}/select"), Value::Null)
             .await
     }
@@ -239,7 +266,6 @@ pub async fn model_connection_gitlab_oauth_scopes_models_and_streams_after_rotat
     async fn read(response: reqwest::Response) -> Value {
         response.json().await.unwrap()
     }
-
 }
 
 struct Fixture {
@@ -308,14 +334,19 @@ impl Fixture {
                 let id = match (name, project.as_str()) {
                     ("alpha", "group/one") => 11,
                     ("bravo", "group/two") => 22,
+                    ("alpha", "group/three") => 33,
                     _ => panic!("unexpected GitLab project"),
                 };
                 Json(json!({"id":id, "path_with_namespace":project, "namespace":{"id":10}}))
             }))
             .route("/api/graphql", post(move |headers: HeaderMap, Json(body): Json<Value>| async move {
                 let user = fixture_user(&headers, name);
-                let project = if name == "alpha" { 11 } else { 22 };
-                assert_eq!(body["variables"]["id"], format!("gid://gitlab/Project/{project}"));
+                let project = match (name, body["variables"]["id"].as_str()) {
+                    ("alpha", Some("gid://gitlab/Project/11")) => 11,
+                    ("bravo", Some("gid://gitlab/Project/22")) => 22,
+                    ("alpha", Some("gid://gitlab/Project/33")) => 33,
+                    _ => panic!("unexpected GitLab model discovery scope"),
+                };
                 Json(json!({"data":{"aiChatAvailableModels":{"defaultModel":{
                     "name":"fixture", "ref":format!("{name}-{project}-{user}")
                 }}}}))
@@ -326,13 +357,17 @@ impl Fixture {
                 assert_eq!(body["agent_privileges"], json!([]));
                 Json(json!({"id":123}))
             }))
-            .route("/api/v4/ai/duo_workflows/ws", get(move |headers: HeaderMap, ws: WebSocketUpgrade| async move {
+            .route("/api/v4/ai/duo_workflows/ws", get(move |headers: HeaderMap, uri: axum::http::Uri, ws: WebSocketUpgrade| async move {
+                let parameters: HashMap<_, _> =
+                    url::form_urlencoded::parse(uri.query().unwrap().as_bytes()).collect();
+                assert_eq!(parameters["user_selected_model_identifier"], "alpha-11-1");
                 assert_eq!(headers["authorization"], "Bearer access-alpha-rotated-1");
                 assert_eq!(headers["x-gitlab-project-id"], "11");
                 ws.on_upgrade(|mut socket| async move {
                     let request = socket.recv().await.unwrap().unwrap().into_text().unwrap();
                     let request: Value = serde_json::from_str(&request).unwrap();
                     assert_eq!(request["startRequest"]["workflowID"], "123");
+                    assert_eq!(request["startRequest"]["goal"], "hello");
                     for (content, status) in [("hello", "RUNNING"), ("hello world", "FINISHED")] {
                         let checkpoint = json!({"channel_values":{"ui_chat_log":[{
                             "message_type":"agent","message_id":"fixture-message","content":content

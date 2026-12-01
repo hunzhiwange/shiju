@@ -88,6 +88,7 @@ pub use client::{
     ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
     ProviderOAuthAuthorizationDto, ProviderConnectRequest, ProviderConnectResult,
     ProviderConnectionChallenge, ProviderConnectionFlow, ProviderConnectionKind,
+    KimiNativeDetails,
     ProviderConnectionMethod, ProviderConnectionSummary,
 };
 #[cfg(not(target_arch = "wasm32"))]

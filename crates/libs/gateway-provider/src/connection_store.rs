@@ -136,9 +136,13 @@ impl Records {
 
     fn remove(&mut self, position: usize) {
         let record = self.connections.remove(position);
+        self.clear_selection(&record.provider_id, &record.id);
+    }
+
+    fn clear_selection(&mut self, provider: &str, connection_id: &str) {
         for providers in self.selections.values_mut() {
-            if let Some(id) = providers.get_mut(&record.provider_id)
-                && *id == record.id
+            if let Some(id) = providers.get_mut(provider)
+                && *id == connection_id
             {
                 // Keep an explicit revoked selection so a legacy credential cannot take over.
                 id.clear();
@@ -567,6 +571,16 @@ impl ConnectionStore {
             let provider_id = records.connections[position].provider_id.clone();
             records.select(owner.directory, &provider_id, id);
             Ok(records.summary(&records.connections[position], owner.directory))
+        })
+    }
+
+    /// Withdraw an independently authorized runtime while keeping its account reference.
+    pub fn clear_selection(&self, owner: &ConnectionOwner<'_>, id: &str) -> Result<(), ApiError> {
+        self.update(owner, |records| {
+            let provider = records.connections.iter().find(|record| record.id == id)
+                .ok_or_else(missing)?.provider_id.clone();
+            records.clear_selection(&provider, id);
+            Ok(())
         })
     }
 

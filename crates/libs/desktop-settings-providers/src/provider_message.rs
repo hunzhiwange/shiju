@@ -10,6 +10,8 @@ pub enum ConnectionEvent {
     OpenBrowser,
     Use(String),
     Reauthorize(String),
+    NativeDetails(String),
+    NativeDetailsLoaded(u64, String, Result<vw_gateway_client::KimiNativeDetails, Feedback>),
     ConfirmRevoke(String),
     Revoke(String),
     CancelRevoke,

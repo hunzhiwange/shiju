@@ -113,6 +113,12 @@ fn submit_connection(
         | ProviderConnectionKind::Local => {}
     }
     for field in &method.required_fields {
+        if returning.is_some()
+            && field.id == "region"
+            && method.capabilities.iter().any(|capability| capability == "isolated-runtime")
+        {
+            continue;
+        }
         if input.contains_key(&field.id) {
             continue;
         }
@@ -273,6 +279,31 @@ pub(super) fn update(
             modal.revoke_confirmation = Some(id);
         }
         ConnectionEvent::CancelRevoke => modal.revoke_confirmation = None,
+        ConnectionEvent::NativeDetails(id) if !modal.busy && modal.flow.is_none() && !state.loading => {
+            if !state.connections.iter().any(|connection| {
+                connection.provider_id == modal.provider_id && connection.connection_id == id
+                    && connection.method_id == "kimi-native-device" && connection.selected
+            }) {
+                return Task::none();
+            }
+            modal.native_details = None;
+            modal.busy = true;
+            state.connect_error = None;
+            let connection_id = id.clone();
+            return Task::perform(
+                async move {
+                    gateway(endpoint)?.kimi_native_details(None, &connection_id).await.map_err(connection_error)
+                },
+                move |result| connection_event(ConnectionEvent::NativeDetailsLoaded(generation, id.clone(), result)),
+            );
+        }
+        ConnectionEvent::NativeDetailsLoaded(current, id, result) if current == generation => {
+            modal.busy = false;
+            match result {
+                Ok(details) => modal.native_details = Some((id, details)),
+                Err(error) => state.connect_error = Some(error),
+            }
+        }
         ConnectionEvent::Reauthorize(id) if !modal.busy && modal.flow.is_none() && !state.loading => {
             let method = state.connections.iter()
                 .find(|row| row.connection_id == id && row.provider_id == modal.provider_id)
@@ -283,11 +314,15 @@ pub(super) fn update(
             if let Some(method) = method {
                 modal.selected_method = Some(method.method_id.clone());
                 modal.fields.clear();
+                modal.native_details = None;
                 return submit_connection(state, endpoint, Some(id));
             }
         }
         ConnectionEvent::Use(id) => return account_action(state, endpoint, id, false),
-        ConnectionEvent::Revoke(id) => return account_action(state, endpoint, id, true),
+        ConnectionEvent::Revoke(id) => {
+            modal.native_details = None;
+            return account_action(state, endpoint, id, true);
+        }
         ConnectionEvent::OpenBrowser if !modal.close_requested => {
             if let Some(url) = modal
                 .flow

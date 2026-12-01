@@ -56,7 +56,10 @@ pub fn modal<'a>(
                     .width(Length::Fill),
             );
         }
-        if connection.inference_available == Some(false) {
+        let native = method.is_some_and(|method| {
+            method.capabilities.iter().any(|value| value == "isolated-runtime")
+        });
+        if connection.inference_available == Some(false) && !(native && connection.selected) {
             controls = controls.push(settings_value_badge(label("需要重新授权")));
         } else if connection.selected {
             controls = controls.push(settings_value_badge(label("使用中")));
@@ -72,6 +75,16 @@ pub fn modal<'a>(
             );
         }
 
+        if native && connection.selected {
+            controls = controls.push(
+                button(text(label("查看详情")).size(SETTINGS_CONTROL_TEXT_SIZE))
+                    .on_press_maybe(can_change.then(|| {
+                        event(ConnectionEvent::NativeDetails(connection.connection_id.clone()))
+                    }))
+                    .padding([8, 12])
+                    .style(rounded_action_btn_style),
+            );
+        }
         if method.is_some_and(|method| method.capabilities.iter().any(|value| value == "reauthorize")) {
             controls = controls.push(
                 button(text(label("重新授权")).size(SETTINGS_CONTROL_TEXT_SIZE))
@@ -111,6 +124,27 @@ pub fn modal<'a>(
             );
         }
         body = body.push(controls.wrap());
+        if let Some((id, details)) = &modal.native_details
+            && id == &connection.connection_id && connection.selected
+        {
+            let model_labels = details.models.iter().map(|model| model.label.as_str()).collect::<Vec<_>>().join(", ");
+            body = body.push(row![
+                text(label("模型")).size(SETTINGS_CONTROL_TEXT_SIZE),
+                text(model_labels).size(SETTINGS_CONTROL_TEXT_SIZE).wrapping(Wrapping::WordOrGlyph),
+            ].spacing(8).wrap());
+            let mut usage = row![text(label("用量")).size(SETTINGS_CONTROL_TEXT_SIZE)].spacing(8);
+            for (key, window) in &details.quota.windows {
+                let name = match key.as_str() {
+                    "limit5h" => "5 h",
+                    "limit7d" => "7 d",
+                    "monthTotal" => label("月度总用量"),
+                    "monthCode" => label("月度编程用量"),
+                    _ => continue,
+                };
+                usage = usage.push(settings_value_badge(format!("{name} {:.0}%", window.used_ratio * 100.0)));
+            }
+            body = body.push(usage.wrap());
+        }
     }
     if state.connections.iter().any(|connection| connection.provider_id == modal.provider_id) {
         body = body.push(settings_divider());

@@ -1,7 +1,7 @@
 //! 模型提供商兼容转发。
 use super::GatewayClient;
 pub use gateway_model_provider::{
-    ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderConnectRequest,
+    KimiNativeDetails, ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderConnectRequest,
     ProviderConnectResult, ProviderConnectionChallenge, ProviderConnectionFlow,
     ProviderConnectionKind, ProviderConnectionMethod, ProviderConnectionSummary,
     ProviderListResponse, ProviderOAuthAuthorizationDto,
@@ -52,6 +52,14 @@ impl GatewayClient {
         connection_id: &str,
     ) -> Result<bool, String> {
         self.model_provider().disconnect_provider(directory, connection_id).await
+    }
+
+    pub async fn kimi_native_details(
+        &self,
+        directory: Option<&str>,
+        connection_id: &str,
+    ) -> Result<KimiNativeDetails, String> {
+        self.model_provider().kimi_native_details(directory, connection_id).await
     }
 
     pub async fn provider_connection_flow(

@@ -1,5 +1,11 @@
 //! Scoped Kimi Code device login. The connection stores an Agent Apps account reference.
 
+mod control;
+mod runtime;
+
+pub(crate) use control::routes;
+pub(super) use control::{disconnect, select};
+
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex},
@@ -39,7 +45,14 @@ pub(super) const METHOD: Method = Method {
         "code.kimi.ai",
     ],
     fields: &[("region", "Region (mainland-cn or global)", false)],
-    capabilities: &["native-account"],
+    capabilities: &[
+        "native-account",
+        "reauthorize",
+        "isolated-runtime",
+        "native-models",
+        "native-quota",
+        "acp-sessions",
+    ],
     available,
     connect,
     flow: Some(flow),
@@ -62,6 +75,7 @@ struct Attempt {
 struct Input {
     region: Option<AuthRegion>,
     account_id: Option<String>,
+    connection_id: Option<String>,
 }
 
 fn available(registry: &Registry) -> Vec<String> {
@@ -91,6 +105,13 @@ fn connect(
             return Err(unsupported());
         }
         let input: Input = serde_json::from_value(request.input).map_err(|_| invalid_input())?;
+        if let Some(id) = input.connection_id {
+            if input.account_id.is_some() || input.region.is_some() {
+                return Err(invalid_input());
+            }
+            return control::authorize_flow(registry, id).await;
+        }
+
         let (registry, authorization) = on_storage_thread(move || {
             let authorization = authorize(&registry)?;
             Ok((registry, authorization))
@@ -152,6 +173,9 @@ fn flow(
     operation: FlowOperation,
 ) -> HostFuture<Result<ProviderConnectionFlow, ApiError>> {
     Box::pin(async move {
+        if control::is_runtime_flow(&id) {
+            return control::runtime_flow(registry, id, operation).await;
+        }
         let (registry, authorization, attempt, state) = on_storage_thread(move || {
             let authorization = authorize(&registry)?;
             let attempt = FLOWS

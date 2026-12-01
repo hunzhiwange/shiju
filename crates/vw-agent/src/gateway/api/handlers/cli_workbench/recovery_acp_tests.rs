@@ -1,0 +1,232 @@
+use super::super::recovery_store::NativeSessionRef;
+use super::*;
+
+#[test]
+fn workbench_recovery_acp_original_id_is_eligible_after_gateway_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().canonicalize().unwrap().into_os_string().into_string().unwrap();
+    let scope =
+        ProjectScope::new(TenantScope::new("fixture", "account").unwrap(), "project".into())
+            .unwrap();
+    let store = RecoveryStore::open(root.path()).unwrap();
+    let owner = AttemptOwner {
+        boot_id: Uuid::new_v4(),
+        gateway: process_identity(std::process::id()).unwrap(),
+    };
+    let logical_id = "ses_original";
+    let launch = RecoveryLaunch {
+        host_id: "host".into(),
+        directory: directory.clone(),
+        target: RecoveryTarget::Acp {
+            agent: "codex".into(),
+            options: CliWorkbenchAcpOptions { model_source: AcpModelSource::CliLocal, model: None },
+        },
+    };
+    let generation =
+        store.create(&scope, logical_id, launch, true, owner).unwrap().attempt.unwrap().generation;
+    store
+        .record_reference(
+            &scope,
+            logical_id,
+            generation,
+            NativeSessionRef::Acp {
+                id: "original-acp-id".into(),
+                backend: "codex".into(),
+                installation_id: "installation".into(),
+            },
+        )
+        .unwrap();
+    let record = store.get(&scope, logical_id).unwrap();
+    assert_eq!(record.session_id, logical_id);
+    let directories = HashSet::from([directory]);
+    assert_eq!(
+        status(&scope, &record, Some(("host", owner.boot_id)), &directories),
+        (Status::WaitingForProcess, None)
+    );
+    assert_eq!(
+        status(&scope, &record, Some(("host", Uuid::new_v4())), &directories),
+        (Status::Ready, None)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
+    use crate::gateway::api::handlers::cli_workbench_tests::{ACP_PEER, request, wait_for_state};
+
+    let _guard = crate::test_support::global_async_env_lock().lock().await;
+    let _config = crate::session::llm::recovery_test_support::RecoveryConfig::new(
+        "https://example.test/v1",
+        None,
+    )
+    .await;
+    let tenant = TenantScope::new("workbench-recovery-acp", Uuid::new_v4().to_string()).unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let directory = root.to_str().unwrap().to_owned();
+    let (project, _) = crate::project::from_directory(&tenant, &root).await.unwrap();
+    let scope = project_scope(tenant.clone(), project.id.clone()).unwrap();
+    let script = root.join("peer.py");
+    let prompts = root.join("prompts.txt");
+    let rpc = root.join("rpc.txt");
+    std::fs::write(&script, ACP_PEER).unwrap();
+    crate::config::update_global_for_tenant(
+        &tenant,
+        json!({"agents": {"acp-claude": {"defaults": {"full_access": false}}}}),
+    )
+    .await
+    .unwrap();
+    crate::config::update_project_for_tenant(
+        &tenant,
+        &root,
+        json!({
+            "acp": {"claude": {"command": "python3", "args": [script, prompts, rpc]}}
+        }),
+    )
+    .await
+    .unwrap();
+
+    let storage = tempfile::tempdir().unwrap();
+    let gateway = || {
+        Arc::new(Supervisor {
+            identity: OnceLock::from(Some(HostIdentity {
+                host: "fixture-host".into(),
+                owner: AttemptOwner {
+                    boot_id: Uuid::new_v4(),
+                    gateway: process_identity(std::process::id()).unwrap(),
+                },
+                round: Uuid::new_v4(),
+            })),
+            journal: tokio::sync::OnceCell::new_with(Some(Arc::new(
+                RecoveryStore::open(storage.path()).unwrap(),
+            ))),
+            ..Supervisor::default()
+        })
+    };
+    let first = gateway();
+    let first_authority = Authority::recovery_fixture(first.clone());
+    let (_, Json(session)) = super::super::start(
+        Extension(tenant.clone()),
+        Path(project.id.clone()),
+        first_authority.clone(),
+        Json(
+            serde_json::from_value(json!({
+                "target": {"kind": "acp", "agent": "acp-claude"},
+                "acp": {"model_source": "cli_local"},
+                "auto_resume": true,
+            }))
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    let id = session.id;
+    let messages = format!("/v1/projects/{}/cli-workbench/sessions/{id}/messages", project.id);
+    let original = json!({"request_id": "original", "text": "first turn"});
+    assert_eq!(request(&tenant, "POST", &messages, original.clone()).await.0, StatusCode::OK);
+    wait_for_state(&tenant, &format!("{messages}/original"), |value| value["state"] == "completed")
+        .await;
+    let (_, accepted) =
+        request(&tenant, "POST", &messages, json!({"request_id":"pending","text":"second turn"}))
+            .await;
+    let pending = wait_for_state(&tenant, &format!("{messages}/pending"), |value| {
+        value["state"] == "waiting_for_approval"
+    })
+    .await;
+    let approvals = pending["approval_request_id"].as_str().unwrap();
+    let directories = HashSet::from([directory.clone()]);
+    let attached = snapshot(&first, &scope, directories.clone()).await.unwrap();
+    assert_eq!(attached.sessions[0].status, Status::Attached);
+    assert_eq!(pending["turn_id"], accepted["turn_id"]);
+    assert_eq!(
+        request(&tenant, "GET", &format!("{messages}/pending"), Value::Null).await.1,
+        pending
+    );
+
+    let journal = first.journal().await.unwrap();
+    let before = journal.get(&scope, &id).unwrap();
+    let Some(NativeSessionRef::Acp { id: native, .. }) = before.reference else {
+        panic!("native session ID was not journaled");
+    };
+    {
+        let mut workbench = WORKBENCH.lock();
+        workbench.acp_recovery.remove(&id); // A dead gateway cannot settle the old turn.
+        workbench.sessions[&id].turn.as_ref().unwrap().cancel.cancel();
+    }
+    wait_for_state(&tenant, &format!("{messages}/pending"), |value| value["state"] == "failed")
+        .await;
+    llm_runtime::acp::session::close_logical_session(&tenant, &id, &directory).await.unwrap();
+    {
+        let mut workbench = WORKBENCH.lock();
+        workbench.sessions.remove(&id);
+        workbench.deliveries.retain(|(project, _), _| project != &scope);
+    }
+
+    let restarted = gateway();
+    let status_before = snapshot(&restarted, &scope, directories.clone()).await.unwrap();
+    assert!(status_before.sessions[0].previous_turn_interrupted);
+    let reopen = |gateway: Arc<Supervisor>| {
+        let scope = scope.clone();
+        let directories = directories.clone();
+        let id = id.clone();
+        async move {
+            let authority = Authority::recovery_fixture(gateway.clone());
+            let launch_scope = scope.clone();
+            gateway
+                .dispatch(&scope, &id, &directories, RecoveryRequest::Manual, |store, record| {
+                    recovery_acp::reopen(launch_scope, store, record, authority)
+                })
+                .await
+                .unwrap();
+            snapshot(&gateway, &scope, directories).await.unwrap().sessions.remove(0)
+        }
+    };
+    let restored = reopen(restarted.clone()).await;
+    assert_eq!(restored.id, id);
+    assert_eq!(restored.status, Status::Reopened);
+    assert!(restored.previous_turn_interrupted);
+    let seen = std::fs::read_to_string(&rpc).unwrap();
+    assert_eq!(seen.lines().filter(|line| line.starts_with("session/new:")).count(), 1);
+    assert_eq!(
+        seen.lines().filter(|line| line.starts_with("session/load:")).collect::<Vec<_>>(),
+        [format!("session/load:{native}")]
+    );
+    assert_eq!(std::fs::read_to_string(&prompts).unwrap(), "first turn\nsecond turn\n");
+
+    let directory_query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("directory", &directory)
+        .finish();
+    let permission_path = format!("/v1/permission/{approvals}/reply?{directory_query}");
+    let (approved, _) = request(&tenant, "POST", &permission_path, json!({"reply": "once"})).await;
+    assert!(!approved.is_success());
+    assert_eq!(request(&tenant, "POST", &messages, original).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        request(
+            &tenant,
+            "POST",
+            &messages,
+            json!({
+                "request_id":"fresh","text":"first turn",
+            })
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    wait_for_state(&tenant, &format!("{messages}/fresh"), |value| value["state"] == "completed")
+        .await;
+    assert_eq!(std::fs::read_to_string(&prompts).unwrap(), "first turn\nsecond turn\nfirst turn\n");
+    llm_runtime::acp::session::close_logical_session(&tenant, &id, &directory).await.unwrap();
+    {
+        let mut workbench = WORKBENCH.lock();
+        workbench.sessions.remove(&id);
+        workbench.acp_recovery.remove(&id);
+        workbench.deliveries.retain(|(project, _), _| project != &scope);
+    }
+    std::fs::write(root.join("unsupported"), "").unwrap();
+    let unsupported = reopen(gateway()).await;
+    assert_eq!(unsupported.status, Status::Unavailable);
+    assert_eq!(unsupported.reason, Some(Reason::UnsupportedTarget));
+    let seen = std::fs::read_to_string(&rpc).unwrap();
+    assert_eq!(seen.lines().filter(|line| line.starts_with("session/new:")).count(), 1);
+    assert_eq!(seen.lines().filter(|line| line.starts_with("session/prompt:")).count(), 3);
+}

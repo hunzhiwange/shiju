@@ -58,6 +58,20 @@ pub trait Host: Send + Sync + 'static {
         _env: &mut HashMap<String, String>,
     ) {
     }
+    /// The outer option identifies a journaled workbench turn.
+    fn workbench_anchor(
+        _session: &str,
+        _cwd: &Path,
+    ) -> anyhow::Result<Option<Option<super::recovery::WorkbenchAnchor>>> {
+        Ok(None)
+    }
+    fn record_workbench_peer(
+        _session: &str,
+        _anchor: super::recovery::WorkbenchAnchor,
+        _pid: u32,
+    ) -> HostFuture<'static, anyhow::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
     /// Return launch data only for this turn's authenticated employee binding.
     /// The gateway carries it across the stream worker boundary outside JSON options.
     fn employee_acp_launch(_session: &str) -> Option<EmployeeAcpLaunch> {

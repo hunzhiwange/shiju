@@ -84,13 +84,33 @@ impl AcpClient {
                 ActorCommand::CreateSession { cwd, response_tx } => {
                     let _ = response_tx.send(self.actor_create_session(&mut runtime, cwd).await);
                 }
-                ActorCommand::LoadSession { session_id, cwd, response_tx } => {
-                    let _ = response_tx
-                        .send(self.actor_load_session(&mut runtime, session_id, cwd).await);
+                ActorCommand::LoadSession { session_id, cwd, mut response_tx } => {
+                    let result = tokio::select! {
+                        result = self.actor_load_session(&mut runtime, session_id, cwd) => Some(result),
+                        _ = response_tx.closed() => None,
+                    };
+                    if let Some(result) = result {
+                        let _ = response_tx.send(result);
+                    } else if let Some(active_runtime) = runtime.take() {
+                        self.shutdown_actor_runtime(active_runtime, Some("load_cancelled"), false)
+                            .await;
+                    }
                 }
-                ActorCommand::ResumeSession { session_id, cwd, response_tx } => {
-                    let _ = response_tx
-                        .send(self.actor_resume_session(&mut runtime, session_id, cwd).await);
+                ActorCommand::ResumeSession { session_id, cwd, mut response_tx } => {
+                    let result = tokio::select! {
+                        result = self.actor_resume_session(&mut runtime, session_id, cwd) => Some(result),
+                        _ = response_tx.closed() => None,
+                    };
+                    if let Some(result) = result {
+                        let _ = response_tx.send(result);
+                    } else if let Some(active_runtime) = runtime.take() {
+                        self.shutdown_actor_runtime(
+                            active_runtime,
+                            Some("resume_cancelled"),
+                            false,
+                        )
+                        .await;
+                    }
                 }
                 ActorCommand::SetSessionMode { session_id, cwd, mode_id, response_tx } => {
                     let _ = response_tx.send(

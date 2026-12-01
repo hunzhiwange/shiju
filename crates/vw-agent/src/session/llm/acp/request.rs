@@ -52,6 +52,43 @@ impl Host for RuntimeHost {
             env.insert(path_key.cloned().unwrap_or_else(|| "PATH".into()), path);
         }
     }
+    #[cfg(target_os = "macos")]
+    fn workbench_anchor(
+        session: &str,
+        cwd: &Path,
+    ) -> anyhow::Result<Option<Option<llm_runtime::acp::recovery::WorkbenchAnchor>>> {
+        let context = Self::tool_context().filter(|context| context.session() == session);
+        crate::gateway::api::handlers::cli_workbench::acp_recovery_anchor(
+            &Self::tenant(),
+            session,
+            cwd,
+            context.as_ref().and_then(|context| context.message_id()),
+        )
+    }
+    #[cfg(target_os = "macos")]
+    fn record_workbench_peer(
+        session: &str,
+        anchor: llm_runtime::acp::recovery::WorkbenchAnchor,
+        pid: u32,
+    ) -> HostFuture<'static, anyhow::Result<()>> {
+        let tenant = Self::tenant();
+        let session = session.to_owned();
+        let assistant = Self::tool_context()
+            .filter(|context| context.session() == session)
+            .and_then(|context| context.message_id().map(str::to_owned));
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                crate::gateway::api::handlers::cli_workbench::record_acp_recovery_peer(
+                    &tenant,
+                    &session,
+                    assistant.as_deref(),
+                    anchor,
+                    pid,
+                )
+            })
+            .await?
+        })
+    }
     #[cfg(not(target_arch = "wasm32"))]
     fn employee_acp_launch(session: &str) -> Option<llm_runtime::acp::host::EmployeeAcpLaunch> {
         super::super::employee_context::worker_launch(&Self::tenant(), session)

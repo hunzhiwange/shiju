@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use vw_api_transport::{COMPANY_ID_HEADER, PLATFORM_ID_HEADER, TenantScope};
 
-async fn request(
+pub(super) async fn request(
     tenant: &TenantScope,
     method: &str,
     path: &str,
@@ -225,7 +225,7 @@ async fn cli_workbench_resolves_unregistered_directory_once() {
 }
 
 #[cfg(unix)]
-const ACP_PEER: &str = r#"
+pub(super) const ACP_PEER: &str = r#"
 import json, os, sys, urllib.request, uuid
 
 def send(frame):
@@ -240,6 +240,17 @@ previous, pending = None, None
 for line in sys.stdin:
     req = json.loads(line)
     method = req.get('method')
+    if len(sys.argv) > 2:
+        with open(sys.argv[2], 'a') as out:
+            if method:
+                out.write(method + ':' + req.get('params', {}).get('sessionId', '') + '\n')
+        if method in ('session/load', 'session/resume') and os.path.exists('unsupported'):
+            send(dict(id=req['id'], error=dict(code=-32601, message='Method not found')))
+            continue
+        if method == 'session/load':
+            previous = req['id']
+            send(dict(method='session/update', params=dict(sessionId=req['params']['sessionId'],
+                update=dict(sessionUpdate='agent_message_chunk', content=dict(type='text', text='old history')))))
     if method is None and req.get('id') == 'permission-2':
         assert req['result']['outcome']['optionId'] == 'allow', req
         complete(pending, 'second result')
@@ -289,7 +300,7 @@ for line in sys.stdin:
 "#;
 
 #[cfg(unix)]
-async fn wait_for_state(
+pub(super) async fn wait_for_state(
     tenant: &TenantScope,
     path: &str,
     accept: impl Fn(&Value) -> bool,

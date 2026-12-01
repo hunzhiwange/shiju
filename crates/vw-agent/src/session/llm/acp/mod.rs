@@ -34,6 +34,8 @@ mod model_source;
 // ACP recovery is owned and registered by llm-runtime::acp.
 mod replay;
 pub(super) mod request;
+#[cfg(target_os = "macos")]
+pub(crate) use request::RuntimeHost as AcpRuntimeHost;
 mod session;
 mod skill_mounts;
 mod updates;

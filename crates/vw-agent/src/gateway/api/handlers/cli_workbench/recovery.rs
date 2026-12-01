@@ -31,18 +31,18 @@ pub(super) struct Supervisor {
     automatic_projects: Mutex<HashSet<ProjectScope>>,
 }
 
-struct HostIdentity {
-    host: String,
-    owner: AttemptOwner,
+pub(super) struct HostIdentity {
+    pub(super) host: String,
+    pub(super) owner: AttemptOwner,
     round: Uuid,
 }
 
 impl Supervisor {
-    fn identity(&self) -> Result<&HostIdentity, WorkbenchError> {
+    pub(super) fn identity(&self) -> Result<&HostIdentity, WorkbenchError> {
         self.identity.get_or_init(HostIdentity::current).as_ref().ok_or_else(unavailable)
     }
 
-    async fn journal(&self) -> Result<Arc<RecoveryStore>, WorkbenchError> {
+    pub(super) async fn journal(&self) -> Result<Arc<RecoveryStore>, WorkbenchError> {
         self.journal
             .get_or_try_init(|| {
                 blocking(|| Ok(Arc::new(RecoveryStore::open_local().map_err(store_error)?)))
@@ -77,9 +77,14 @@ impl Supervisor {
         let Some(record) = blocking(move || {
             let mut record = claim_store.get(&claim_scope, &claim_id).map_err(store_error)?;
             if record.launch.host_id != host
-                || record.launch.target != RecoveryTarget::NativeCodex
+                || !supports_recovery(&record.launch.target)
                 || record.state == RecoveryState::Stopped
                 || record.reference.is_none()
+            {
+                return Ok(None);
+            }
+            if matches!(record.launch.target, RecoveryTarget::Acp { .. })
+                && recovery_acp::attached(&claim_scope, &record)
             {
                 return Ok(None);
             }
@@ -96,7 +101,7 @@ impl Supervisor {
                 record = claim_store.get(&claim_scope, &claim_id).map_err(store_error)?;
             }
             if let Some(attempt) = record.attempt {
-                if !attempt_ended(attempt, owner.boot_id) {
+                if !record_attempt_ended(&record, attempt, owner.boot_id) {
                     return Ok(None);
                 }
                 record = claim_store
@@ -115,12 +120,18 @@ impl Supervisor {
         };
 
         let generation = record.attempt.expect("a successful claim owns an attempt").generation;
+        let target = record.launch.target.clone();
         let reason = if !directories.contains(&record.launch.directory) {
             Some(Reason::DirectoryUnavailable)
         } else if !room(scope, id) {
             Some(Reason::Capacity)
         } else {
-            launch(store.clone(), record).await.as_ref().err().map(launch_reason)
+            match launch(store.clone(), record).await {
+                Err(WorkbenchError(StatusCode::LOCKED, _)) => return Ok(()),
+                Err(cause) => recovery_acp::unsupported_reason(&cause, &target)
+                    .or_else(|| Some(launch_reason(&cause))),
+                Ok(()) => None,
+            }
         };
         if let Some(reason) = reason {
             let (scope, id) = (scope.clone(), id.to_owned());
@@ -204,6 +215,16 @@ fn attempt_ended(attempt: RecoveryAttempt, boot: Uuid) -> bool {
             }))
 }
 
+fn record_attempt_ended(record: &RecoveryRecord, attempt: RecoveryAttempt, boot: Uuid) -> bool {
+    attempt_ended(attempt, boot)
+        || (matches!(record.launch.target, RecoveryTarget::Acp { .. })
+            && ((record.acp_peer_closed && process_ended(attempt.owner.gateway))
+                || attempt.child.is_some_and(|child| {
+                    process_ended(child)
+                        && i32::try_from(child.pid.get()).is_ok_and(|pid| pid > 1 && pid_absent(-pid))
+                })))
+}
+
 pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new().route("/cli-workbench/recovery", get(query).post(apply))
 }
@@ -270,7 +291,7 @@ async fn apply(
                         record.auto_resume
                             && record.state != RecoveryState::Stopped
                             && record.reference.is_some()
-                            && record.launch.target == RecoveryTarget::NativeCodex
+                            && supports_recovery(&record.launch.target)
                             && record.launch.host_id == identity.host
                     })
                     .map(|record| record.session_id)
@@ -289,9 +310,12 @@ async fn apply(
             authority.require()?;
             let result = supervisor
                 .dispatch(&scope, &id, &directories, request, move |store, record| async move {
-                    terminal::start_codex_recovery(launch_scope, store, record, host, authority)
-                        .await
-                        .map(|_| ())
+                    if matches!(record.launch.target, RecoveryTarget::Acp { .. }) {
+                        recovery_acp::reopen(launch_scope, store, record, authority).await
+                    } else {
+                        terminal::start_codex_recovery(launch_scope, store, record, host, authority)
+                            .await.map(|_| ())
+                    }
                 })
                 .await;
             match result {
@@ -326,6 +350,11 @@ async fn snapshot(
     let identity =
         supervisor.identity().ok().map(|identity| (identity.host.clone(), identity.owner.boot_id));
     let records = supervisor.records(scope).await?;
+    let acp_targets = if identity.is_some() {
+        recovery_acp::supported_targets(scope, &directories).await
+    } else {
+        Vec::new()
+    };
     let scope = scope.clone();
     blocking(move || {
         let supported_targets = if identity.is_some()
@@ -337,6 +366,7 @@ async fn snapshot(
         } else {
             Vec::new()
         };
+        let supported_targets = supported_targets.into_iter().chain(acp_targets).collect();
         let sessions = records
             .into_iter()
             .map(|record| {
@@ -346,24 +376,19 @@ async fn snapshot(
                     identity.as_ref().map(|(host, boot)| (host.as_str(), *boot)),
                     &directories,
                 );
+                let acp = matches!(record.launch.target, RecoveryTarget::Acp { .. });
                 CliWorkbenchRecoverySession {
                     id: record.session_id,
                     project_id: scope.project_id().as_ref().to_owned(),
                     directory: record.launch.directory,
-                    target: match record.launch.target {
-                        RecoveryTarget::NativeCodex => codex(),
-                        RecoveryTarget::ManagedCodex { model } => {
-                            CliWorkbenchTarget::ManagedCodex { model }
-                        }
-                        RecoveryTarget::Acp { agent, .. } => CliWorkbenchTarget::Acp { agent },
-                    },
+                    target: target_info(record.launch.target),
                     auto_resume: record.auto_resume,
                     status,
                     previous_turn_interrupted: record.previous_turn_interrupted
                         || (matches!(
                             status,
                             Status::Ready | Status::WaitingForProcess | Status::Unavailable
-                        ) && !record.reopened
+                        ) && (!record.reopened || acp)
                             && matches!(
                                 record.activity,
                                 Some(Activity::Working | Activity::NeedsInput)
@@ -389,8 +414,13 @@ fn status(
     let Some((_, boot)) = identity.filter(|(host, _)| record.launch.host_id == *host) else {
         return (Status::Unavailable, Some(Reason::DifferentHost));
     };
-    if record.launch.target != RecoveryTarget::NativeCodex {
+    if !supports_recovery(&record.launch.target) {
         return (Status::Unavailable, Some(Reason::UnsupportedTarget));
+    }
+    if matches!(record.launch.target, RecoveryTarget::Acp { .. })
+        && recovery_acp::attached(scope, record)
+    {
+        return (if record.reopened { Status::Reopened } else { Status::Attached }, None);
     }
     if let Some(pty) = live_pty(scope, record) {
         return match record.state {
@@ -404,7 +434,7 @@ fn status(
             _ => (Status::Attached, None),
         };
     }
-    if record.attempt.is_some_and(|attempt| !attempt_ended(attempt, boot)) {
+    if record.attempt.is_some_and(|attempt| !record_attempt_ended(record, attempt, boot)) {
         return (Status::WaitingForProcess, None);
     }
     if !directories.contains(&record.launch.directory) {
@@ -431,11 +461,11 @@ fn room(scope: &ProjectScope, id: &str) -> bool {
     let workbench = WORKBENCH.lock();
     let previous = workbench.sessions.get(id);
     if let Some(previous) = previous {
-        return &previous.scope == scope
-            && previous
-                .terminal
-                .as_ref()
-                .is_some_and(|pty| pty.exit_status().is_ok_and(|status| status.is_some()));
+        return &previous.scope == scope && if previous.acp.is_some() {
+            previous.turn.is_none() && matches!(previous.info.state, ProcessState::Exited | ProcessState::Disconnected)
+        } else {
+            previous.terminal.as_ref().is_some_and(|pty| pty.exit_status().is_ok_and(|status| status.is_some()))
+        };
     }
     workbench.sessions.values().filter(|session| &session.scope == scope).count()
         < MAX_SESSIONS_PER_PROJECT
@@ -507,10 +537,14 @@ pub(super) async fn stop(
 ) -> Result<Option<CliWorkbenchSession>, WorkbenchError> {
     let Some(supervisor) = authority.recovery() else { return Ok(None) };
     // Sessions outside the journal keep the ordinary stop path.
-    if let Ok(session) = WORKBENCH.lock().session_mut(scope, id)
-        && session.terminal.as_ref().and_then(|pty| pty.recovery_generation()).is_none()
     {
-        return Ok(None);
+        let mut workbench = WORKBENCH.lock();
+        if let Ok(session) = workbench.session_mut(scope, id)
+            && session.terminal.as_ref().and_then(|pty| pty.recovery_generation()).is_none()
+            && !workbench.acp_recovery.contains_key(id)
+        {
+            return Ok(None);
+        }
     }
     let (scope, id, authority) = (scope.clone(), id.to_owned(), authority.clone());
     tokio::spawn(async move {
@@ -531,7 +565,7 @@ pub(super) async fn stop(
             if let Some((host, boot)) = identity
                 && record.launch.host_id == host
                 && let Some(attempt) =
-                    record.attempt.filter(|attempt| attempt_ended(*attempt, boot))
+                    record.attempt.filter(|attempt| record_attempt_ended(&record, *attempt, boot))
             {
                 // The stop is already durable. A failed release only keeps the reservation.
                 let _ = store.release_ended_attempt(&stop_scope, &stop_id, &host, attempt);
@@ -543,8 +577,11 @@ pub(super) async fn stop(
             return Ok(None);
         };
         let info = match WORKBENCH.lock().session_mut(&scope, &id) {
+            Ok(session) if session.acp.is_some() => stop_acp(session, id),
             Ok(session) => terminal::stop(session),
-            Err(_) => session_info(&scope, id, record.launch.directory, ProcessState::Exited),
+            Err(_) => session_info(
+                &scope, id, record.launch.directory, target_info(record.launch.target), ProcessState::Exited,
+            ),
         };
         Ok(Some(info))
     })
@@ -637,7 +674,7 @@ pub(super) fn publish(
     {
         return Err(unavailable());
     }
-    let info = session_info(&tracked.scope, tracked.id.clone(), directory, ProcessState::Running);
+    let info = session_info(&tracked.scope, tracked.id.clone(), directory, codex(), ProcessState::Running);
     workbench
         .deliveries
         .retain(|_, delivery| delivery.updates.borrow().id.target_session_id != tracked.id);
@@ -659,9 +696,9 @@ fn session_info(
     scope: &ProjectScope,
     id: String,
     directory: String,
+    target: CliWorkbenchTarget,
     state: ProcessState,
 ) -> CliWorkbenchSession {
-    let target = codex();
     CliWorkbenchSession {
         id,
         project_id: scope.project_id().as_ref().to_owned(),
@@ -672,6 +709,21 @@ fn session_info(
         recent_request_ids: Vec::new(),
         target,
         state,
+    }
+}
+
+fn supports_recovery(target: &RecoveryTarget) -> bool {
+    match target {
+        RecoveryTarget::NativeCodex | RecoveryTarget::Acp { .. } => true,
+        RecoveryTarget::ManagedCodex { .. } => false,
+    }
+}
+
+fn target_info(target: RecoveryTarget) -> CliWorkbenchTarget {
+    match target {
+        RecoveryTarget::NativeCodex => codex(),
+        RecoveryTarget::ManagedCodex { model } => CliWorkbenchTarget::ManagedCodex { model },
+        RecoveryTarget::Acp { agent, .. } => CliWorkbenchTarget::Acp { agent },
     }
 }
 
@@ -697,7 +749,7 @@ fn launch_reason(error: &WorkbenchError) -> Reason {
     }
 }
 
-fn store_error(cause: RecoveryStoreError) -> WorkbenchError {
+pub(super) fn store_error(cause: RecoveryStoreError) -> WorkbenchError {
     match cause {
         RecoveryStoreError::NotFound => not_found(),
         RecoveryStoreError::Conflict | RecoveryStoreError::StaleAttempt => error(
@@ -709,7 +761,7 @@ fn store_error(cause: RecoveryStoreError) -> WorkbenchError {
     }
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, WorkbenchError> + Send + 'static,
 ) -> Result<T, WorkbenchError> {
     tokio::task::spawn_blocking(work).await.map_err(|_| unavailable())?
@@ -718,3 +770,7 @@ async fn blocking<T: Send + 'static>(
 #[cfg(test)]
 #[path = "recovery_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "recovery_acp_tests.rs"]
+mod acp_tests;

@@ -79,3 +79,114 @@ fn local_recovery_rejects_unverified_or_ambiguous_history() {
     duplicate.vwacp_record_id = "duplicate".into();
     assert!(find(&[record, duplicate]).is_err());
 }
+
+#[test]
+fn workbench_recovery_rejects_changed_model_or_source() {
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpSessionModelSelection};
+
+    let saved = super::super::lifecycle::Selection {
+        agent: "codex".into(),
+        model: AcpSessionModelSelection {
+            source: AcpModelSource::SessionModel,
+            provider_id: Some("provider".into()),
+            model: Some("original".into()),
+        },
+        generation: 0,
+        record_id: "record".into(),
+    };
+    assert_eq!(
+        validate_workbench_model(&saved, AcpModelSource::SessionModel, Some("provider/original")),
+        Ok(())
+    );
+    assert_eq!(
+        validate_workbench_model(&saved, AcpModelSource::SessionModel, Some("provider/changed")),
+        Err(ReopenError::HistoryMismatch)
+    );
+    assert_eq!(
+        validate_workbench_model(&saved, AcpModelSource::CliLocal, None),
+        Err(ReopenError::HistoryMismatch)
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn workbench_recovery_loads_history_and_denies_replayed_tool_request() {
+    use acp_types::{AcpAgentConfig, NonInteractivePermissionPolicy, PermissionMode};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let cwd = workspace.path().canonicalize().unwrap();
+    let peer = cwd.join("peer.py");
+    let operations = cwd.join("operations");
+    std::fs::write(&peer, r#"
+import json, pathlib, sys
+
+def send(**frame):
+    print(json.dumps(dict(jsonrpc="2.0", **frame)), flush=True)
+
+pending = None
+for line in sys.stdin:
+    frame = json.loads(line)
+    method = frame.get("method")
+    with open(sys.argv[1], "a") as log:
+        log.write((method or "response") + "\n")
+    if method == "initialize":
+        send(id=frame["id"], result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True}})
+    elif method == "session/load":
+        assert frame["params"]["sessionId"] == "original-native"
+        assert frame["params"]["mcpServers"] == []
+        pending = frame["id"]
+        send(id="old-approval", method="session/request_permission", params={
+            "sessionId": "original-native",
+            "toolCall": {"toolCallId": "old-tool", "kind": "edit", "title": "Replay edit"},
+            "options": [{"optionId": "allow", "kind": "allow_once", "name": "Allow"}],
+        })
+    elif method is None and frame["id"] == "old-approval":
+        assert frame["result"]["outcome"]["outcome"] == "cancelled", frame
+        send(id=pending, result={})
+    else:
+        raise AssertionError(frame)
+"#).unwrap();
+    let client = acp_client::AcpClient::new(
+        "fixture",
+        AcpAgentConfig {
+            command: "python3".into(),
+            args: vec![
+                peer.to_string_lossy().into_owned(),
+                operations.to_string_lossy().into_owned(),
+            ],
+            env: Default::default(),
+        },
+    )
+    .with_desktop_workspace(Some(cwd.clone()))
+    .with_permission_mode(PermissionMode::DenyAll)
+    .with_non_interactive_permissions(Some(NonInteractivePermissionPolicy::Deny));
+
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        load_workbench_history(&client, "original-native", &cwd),
+    )
+    .await;
+    client.close().await.unwrap();
+    assert_eq!(result.unwrap(), Ok(()));
+    assert_eq!(
+        std::fs::read_to_string(operations).unwrap(),
+        "initialize\nsession/load\nresponse\n"
+    );
+}
+
+#[test]
+fn workbench_recovery_reports_missing_and_unsupported_history() {
+    use acp_types::AcpError;
+    assert_eq!(
+        classify_load_error(&AcpError::LoadSession("Session not found".into())),
+        ReopenError::MissingHistory
+    );
+    assert_eq!(
+        classify_load_error(&AcpError::ResumeSession("Method not found".into())),
+        ReopenError::Unsupported
+    );
+    assert_eq!(
+        classify_load_error(&AcpError::ResumeSession("Connection closed".into())),
+        ReopenError::HistoryUnavailable
+    );
+}

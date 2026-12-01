@@ -155,7 +155,7 @@ fn launch_reference(cfg: &config::schema::AcpAgentConfig) -> Option<&str> {
     cfg.env.get(super::model_source::profile::REFERENCE_ENV).map(String::as_str)
 }
 
-fn record_command(cfg: &config::schema::AcpAgentConfig) -> String {
+pub(super) fn record_command(cfg: &config::schema::AcpAgentConfig) -> String {
     launch_reference(cfg).map(str::to_owned).unwrap_or_else(|| build_acp_command_line(cfg))
 }
 

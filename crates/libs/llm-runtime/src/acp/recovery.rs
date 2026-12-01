@@ -134,6 +134,303 @@ fn recover_from_index<'a>(
     Ok(Some((latest, record)))
 }
 
+/// The gateway journals this reference before handing a prompt to the peer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkbenchAnchor {
+    pub id: String,
+    pub backend: String,
+    pub installation_id: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkbenchReopenError {
+    Busy,
+    ShutdownUnconfirmed,
+    MissingHistory,
+    HistoryMismatch,
+    HistoryUnavailable,
+    InstallationUnavailable,
+    AuthorizationRequired,
+    Unsupported,
+}
+
+use WorkbenchReopenError as ReopenError;
+
+/// Persist only the executable identity. The record's existing launch binding
+/// is checked separately and its saved environment is never used to launch.
+pub(super) fn installation_id(config: &AcpAgentConfig, cwd: &std::path::Path) -> Option<String> {
+    use sha2::Digest;
+    let command = std::path::Path::new(&config.command);
+    let executable = if command.is_absolute() || command.components().count() > 1 {
+        cwd.join(command)
+    } else {
+        shell_command::resolve_executable(&config.command)?
+    }
+    .canonicalize()
+    .ok()?;
+    let metadata = executable.metadata().ok()?;
+    let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    let mut digest = sha2::Sha256::new();
+    digest.update(executable.as_os_str().as_encoded_bytes());
+    digest.update(metadata.len().to_le_bytes());
+    digest.update(modified.as_nanos().to_le_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        digest.update(metadata.dev().to_le_bytes());
+        digest.update(metadata.ino().to_le_bytes());
+    }
+    Some(hex::encode(digest.finalize()))
+}
+
+pub(super) async fn workbench_record(
+    selection: Option<&super::lifecycle::Selection>,
+    anchor: &WorkbenchAnchor,
+    cwd: &str,
+    name: Option<&str>,
+    command: &str,
+) -> Result<SessionRecord, ReopenError> {
+    let selection =
+        selection.filter(|selection| selection.has_started()).ok_or(ReopenError::MissingHistory)?;
+    if selection.agent != anchor.backend {
+        return Err(ReopenError::HistoryMismatch);
+    }
+    let record = acp_storage::resolve_session_record(&selection.record_id).await.map_err(
+        |error| match error {
+            acp_storage::SessionRepositoryError::SessionNotFound(_) => ReopenError::MissingHistory,
+            _ => ReopenError::HistoryUnavailable,
+        },
+    )?;
+    if record.closed == Some(true) {
+        return Err(ReopenError::MissingHistory);
+    }
+    if record.vwacp_record_id != selection.record_id
+        || record.acp_session_id != anchor.id
+        || record.cwd != cwd
+        || record.name.as_deref() != name
+        || record.agent_command != command
+    {
+        return Err(ReopenError::HistoryMismatch);
+    }
+    Ok(record)
+}
+
+pub(super) fn validate_workbench_model(
+    saved: &super::lifecycle::Selection,
+    source: vw_api_acp_model::acp_model_source::AcpModelSource,
+    model: Option<&str>,
+) -> Result<(), ReopenError> {
+    let stored = saved
+        .model
+        .provider_id
+        .as_ref()
+        .zip(saved.model.model.as_ref())
+        .map(|(provider, model)| format!("{provider}/{model}"));
+    if saved.model.source != source || model.is_some_and(|model| stored.as_deref() != Some(model)) {
+        return Err(ReopenError::HistoryMismatch);
+    }
+    Ok(())
+}
+
+pub(super) async fn load_workbench_history(
+    client: &acp_client::AcpClient,
+    id: &str,
+    cwd: &std::path::Path,
+) -> Result<(), ReopenError> {
+    let load = client.load_session(id, cwd).await;
+    let info = match load {
+        Err(error) if classify_load_error(&error) == ReopenError::Unsupported => {
+            client.resume_session(id, cwd).await
+        }
+        outcome => outcome,
+    }
+    .map_err(|error| classify_load_error(&error))?;
+    if info.session_id != id || !client.has_reusable_session(id) {
+        return Err(ReopenError::HistoryMismatch);
+    }
+    Ok(())
+}
+
+fn classify_load_error(error: &acp_types::AcpError) -> ReopenError {
+    use acp_types::AcpError;
+    match error {
+        AcpError::LoadSession(message) | AcpError::ResumeSession(message) => {
+            let message = message.to_ascii_lowercase();
+            if message.starts_with("method not found")
+                || message == "-32601"
+                || message.contains("not supported")
+                || message.contains("unsupported")
+            {
+                ReopenError::Unsupported
+            } else if message.contains("not found")
+                || message.contains("unknown session")
+                || message.contains("no such session")
+            {
+                ReopenError::MissingHistory
+            } else if message.contains("permission denied")
+                || message.contains("unauthorized")
+                || message.contains("authentication")
+            {
+                ReopenError::AuthorizationRequired
+            } else {
+                ReopenError::HistoryUnavailable
+            }
+        }
+        AcpError::EmptyCommand | AcpError::Spawn(_) => ReopenError::InstallationUnavailable,
+        AcpError::Prompt(message)
+            if message.contains("permission") || message.contains("access") =>
+        {
+            ReopenError::AuthorizationRequired
+        }
+        _ => ReopenError::HistoryUnavailable,
+    }
+}
+
+/// Reopen using current host configuration and an isolated, non-interactive ACP client.
+pub async fn reopen_workbench_session<H: super::host::Host>(
+    session: &str,
+    cwd: &std::path::Path,
+    anchor: &WorkbenchAnchor,
+    source: vw_api_acp_model::acp_model_source::AcpModelSource,
+    model: &model_types::Model,
+    provider: &model_types::Info,
+    auth: Option<&agent_auth::Info>,
+    options: &serde_json::Value,
+) -> Result<(), ReopenError> {
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+    let directory = cwd.to_str().ok_or(ReopenError::HistoryMismatch)?;
+    let _lock = super::lifecycle::try_lock(&H::tenant(), session, directory)
+        .map_err(|_| ReopenError::Busy)?;
+    let _lease = H::worktree_lease(cwd).map_err(|_| ReopenError::AuthorizationRequired)?;
+    let selection = H::open_selection(session, directory)
+        .and_then(|store| store.read())
+        .map_err(|_| ReopenError::HistoryUnavailable)?
+        .filter(|original| original.has_started())
+        .ok_or(ReopenError::MissingHistory)?;
+    let model_id = format!("{}/{}", model.provider_id, model.id);
+    validate_workbench_model(
+        &selection,
+        source,
+        (source == AcpModelSource::SessionModel).then_some(model_id.as_str()),
+    )?;
+    let mut cfg = H::config().await.map_err(|_| ReopenError::AuthorizationRequired)?;
+    let (backend, config) = super::config::lookup_acp_command(&cfg, model, options)
+        .ok_or(ReopenError::InstallationUnavailable)?;
+    if backend != anchor.backend || backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND {
+        return Err(ReopenError::HistoryMismatch);
+    }
+    // Reopening has no active turn and cannot receive a current full-access grant.
+    acp_client::AcpClient::ensure_desktop_native_access(&backend, false)
+        .map_err(|_| ReopenError::Unsupported)?;
+    let config = super::config::normalize_acp_agent_config(&backend, &config);
+    if installation_id(&config, cwd).as_ref() != Some(&anchor.installation_id) {
+        return Err(ReopenError::InstallationUnavailable);
+    }
+    let mut parsed = super::config::parse_acp_options::<H::Skills>(options, &backend, &config)
+        .map_err(|_| ReopenError::AuthorizationRequired)?;
+    H::bind_agent(session, &mut cfg).await.map_err(|_| ReopenError::AuthorizationRequired)?;
+    H::agent_defaults(&cfg, options, &backend, cwd, &mut parsed, &serde_json::json!([]))
+        .await
+        .map_err(|_| ReopenError::AuthorizationRequired)?;
+
+    let identity = super::lifecycle::session_identity(&H::tenant(), session, directory);
+    let scoped = format!("{session}:acp-source-{}:{identity}", selection.generation);
+    let profile = if source == AcpModelSource::SessionModel {
+        super::request::validate_session_model(model, provider, auth)
+            .map_err(|_| ReopenError::AuthorizationRequired)?;
+        Some(
+            H::prepare_launch(&backend, &config, model, &scoped)
+                .await
+                .map_err(|_| ReopenError::InstallationUnavailable)?,
+        )
+    } else {
+        None
+    };
+    let mut launch = profile.as_ref().map_or(&config, |profile| profile.config()).clone();
+    let name = super::session::acp_session_name(&scoped);
+    let record = workbench_record(
+        Some(&selection),
+        anchor,
+        directory,
+        name.as_deref(),
+        &super::session::record_command(&launch),
+    )
+    .await?;
+    if source == AcpModelSource::CliLocal
+        && !record.agent_config.as_ref().is_some_and(|saved| {
+            saved.command == config.command
+                && saved.args == config.args
+                && config.env.iter().all(|(key, value)| saved.env.get(key) == Some(value))
+        })
+    {
+        return Err(ReopenError::HistoryMismatch);
+    }
+
+    // Never publish replayed updates or give the restore client any workbench
+    // child connection, host tools, terminal access, or approval callback.
+    let mut offline = super::options::ParsedAcpOptions::<H::Skills>::default();
+    offline.desktop_workspace = Some(cwd.to_path_buf());
+    offline.permission_mode = Some(acp_types::PermissionMode::DenyAll);
+    offline.non_interactive_permissions = Some(acp_types::NonInteractivePermissionPolicy::Deny);
+    offline.auth_policy = Some(acp_types::AuthPolicy::Skip);
+    launch.env.insert("SHIJU_WORKBENCH_CONTEXT".into(), String::new());
+    launch.env.insert("VIBEWINDOW_SERVER_PASSWORD".into(), String::new());
+    let peer = super::session::build_cached_acp_client::<H>(&backend, &launch, &offline);
+    let loaded = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        load_workbench_history(&peer.client, &anchor.id, cwd),
+    )
+    .await
+    .unwrap_or(Err(ReopenError::HistoryUnavailable))
+    .and_then(|()| {
+        if source == AcpModelSource::CliLocal {
+            validate_native_model(&peer.client, &record)?;
+        }
+        Ok(())
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(15), peer.client.close())
+        .await
+        .map_err(|_| ReopenError::ShutdownUnconfirmed)?
+        .map_err(|_| ReopenError::ShutdownUnconfirmed)?;
+    if peer.client.get_agent_lifecycle_snapshot().pid.is_some() {
+        return Err(ReopenError::ShutdownUnconfirmed);
+    }
+    drop(profile);
+    loaded
+}
+
+fn validate_native_model(
+    peer: &acp_client::AcpClient,
+    record: &SessionRecord,
+) -> Result<(), ReopenError> {
+    use acp_access_policy::session_mode_preference::{
+        get_desired_config_options, get_desired_model_id,
+    };
+    let Some(info) = peer.session_capabilities(&record.acp_session_id) else { return Ok(()) };
+    if let Some((models, desired)) =
+        info.models.as_ref().zip(get_desired_model_id(record.vwacp.as_ref()))
+        && models.current_model_id.0.as_ref() != desired
+    {
+        return Err(ReopenError::HistoryMismatch);
+    }
+    let desired = get_desired_config_options(record.vwacp.as_ref());
+    for config in info
+        .config_options
+        .iter()
+        .flatten()
+        .filter(|option| super::controls::is_model_config(option))
+    {
+        if let agent_client_protocol::SessionConfigKind::Select(current) = &config.kind
+            && desired
+                .get(config.id.0.as_ref())
+                .is_some_and(|model| model != current.current_value.0.as_ref())
+        {
+            return Err(ReopenError::HistoryMismatch);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "recovery_tests.rs"]
 mod tests;

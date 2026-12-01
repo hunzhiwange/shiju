@@ -33,10 +33,14 @@ use super::session::stream::Host;
 mod child_access;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use child_access::cli_search_path;
+#[cfg(target_os = "macos")]
+pub(crate) use recovery_acp::{anchor as acp_recovery_anchor, record_peer as record_acp_recovery_peer};
 
 mod drafts;
 #[cfg(target_os = "macos")]
 mod recovery;
+#[cfg(target_os = "macos")]
+mod recovery_acp;
 #[cfg(not(target_arch = "wasm32"))]
 mod recovery_store;
 #[cfg(unix)]
@@ -60,6 +64,8 @@ static WORKBENCH: LazyLock<Mutex<Workbench>> = LazyLock::new(|| Mutex::new(Workb
 #[derive(Default)]
 struct Workbench {
     sessions: HashMap<String, Session>,
+    #[cfg(target_os = "macos")]
+    acp_recovery: HashMap<String, recovery_acp::Tracked>,
     deliveries: HashMap<(ProjectScope, String), Delivery>,
 }
 
@@ -405,7 +411,11 @@ async fn start(
     let capabilities = capabilities(&request.target);
     authority.require_target(&request.target)?;
     if request.auto_resume {
-        terminal::require_recovery_target(&authority, &request.target)?;
+        if matches!(&request.target, CliWorkbenchTarget::Acp { .. }) {
+            authority.require()?;
+        } else {
+            terminal::require_recovery_target(&authority, &request.target)?;
+        }
     }
     if request.ssh_surface.is_some() && !matches!(&request.target, CliWorkbenchTarget::Ssh { .. }) {
         return Err(error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, "surface requires SSH"));
@@ -480,7 +490,7 @@ async fn start(
         )
     })?;
     #[cfg(target_os = "macos")]
-    if request.auto_resume {
+    if request.auto_resume && request.acp.is_none() {
         return recovery::start(scope, id, directory, authority).await;
     }
     let (CliWorkbenchTarget::Acp { agent }, Some(acp)) = (&request.target, request.acp) else {
@@ -492,6 +502,7 @@ async fn start(
     let session_id = id.clone();
     let source = acp.model_source;
     let model = acp.model.clone();
+    let auto_resume = request.auto_resume;
     Host::with_tenant_instance(tenant, directory.clone(), move || {
         Box::pin(async move {
             if agent_project::instance::project().is_none_or(|actual| actual.id != expected_project)
@@ -504,6 +515,14 @@ async fn start(
             let config_agent_profile::AgentRuntime::Acp { backend } = profile.runtime else {
                 return Err(gateway_types::ApiError::bad_request("ACP profile required"));
             };
+            if auto_resume
+                && (backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND
+                    || acp_client::AcpClient::ensure_desktop_native_access(&backend, false).is_err())
+            {
+                return Err(gateway_types::ApiError::bad_request(
+                    "ACP recovery is unavailable for this profile",
+                ));
+            }
             if !llm_runtime::acp::model_source::drivers::capabilities(&backend)
                 .contains(&AcpModelSourceCapability::Supported { source })
             {
@@ -550,6 +569,10 @@ async fn start(
         #[cfg(not(target_arch = "wasm32"))]
         child_access: Some(child_access),
     };
+    #[cfg(target_os = "macos")]
+    if auto_resume {
+        return recovery_acp::start(session, authority).await;
+    }
     insert_session(session, None)
 }
 
@@ -576,18 +599,27 @@ async fn stop(
     Path((project, session_id)): Path<(String, String)>,
     #[cfg(unix)] authority: terminal::Authority,
 ) -> Result<Json<CliWorkbenchSession>, WorkbenchError> {
-    let scope = project_scope(tenant.clone(), project)?;
+    let scope = project_scope(tenant, project)?;
     #[cfg(target_os = "macos")]
     if let Some(session) = recovery::stop(&authority, &scope, &session_id).await? {
         return Ok(Json(session));
     }
     let mut workbench = WORKBENCH.lock();
+    #[cfg(target_os = "macos")]
+    if workbench.acp_recovery.contains_key(&session_id) {
+        workbench.session_mut(&scope, &session_id)?;
+        authority.require()?;
+    }
     let session = workbench.session_mut(&scope, &session_id)?;
     #[cfg(unix)]
     if session.info.capabilities.terminal {
         authority.require_target(&session.info.target)?;
         return Ok(Json(terminal::stop(session)));
     }
+    Ok(Json(stop_acp(session, session_id)))
+}
+
+fn stop_acp(session: &mut Session, session_id: String) -> CliWorkbenchSession {
     if !matches!(session.info.state, ProcessState::Exited | ProcessState::Stopping) {
         session.info.state = ProcessState::Stopping;
         session.revoke_child_access();
@@ -595,19 +627,32 @@ async fn stop(
             turn.cancel.cancel();
         } else {
             let directory = session.info.directory.clone();
-            tokio::spawn(close_session(tenant, session_id, directory));
+            tokio::spawn(close_session(session.scope.tenant_scope().clone(), session_id, directory));
         }
     }
-    Ok(Json(session.info.clone()))
+    session.info.clone()
 }
 
 async fn close_session(tenant: TenantScope, session_id: String, directory: String) {
     let closed = llm_runtime::acp::session::close_logical_session(&tenant, &session_id, &directory)
         .await
         .is_ok();
-    if let Some(session) = WORKBENCH.lock().sessions.get_mut(&session_id) {
+    let update = move || {
+        let mut workbench = WORKBENCH.lock();
+        let Some(session) = workbench.sessions.get_mut(&session_id) else { return };
         session.info.state = if closed { ProcessState::Exited } else { ProcessState::Disconnected };
-    }
+        #[cfg(target_os = "macos")]
+        if closed {
+            let scope = session.scope.clone();
+            if let Some(tracked) = workbench.acp_recovery.get(&session_id) {
+                tracked.release_stopped(&scope, &session_id);
+            }
+        }
+    };
+    #[cfg(target_os = "macos")]
+    let _ = tokio::task::spawn_blocking(update).await;
+    #[cfg(not(target_os = "macos"))]
+    update();
 }
 
 async fn send(
@@ -628,7 +673,18 @@ async fn send(
             "invalid workbench message",
         ));
     }
-    let scope = project_scope(tenant.clone(), project)?;
+    let scope = project_scope(tenant, project)?;
+    #[cfg(target_os = "macos")]
+    return recovery::blocking(move || send_message(scope, session_id, request)).await;
+    #[cfg(not(target_os = "macos"))]
+    send_message(scope, session_id, request)
+}
+
+fn send_message(
+    scope: ProjectScope,
+    session_id: String,
+    request: SendCliWorkbenchMessage,
+) -> Result<Json<CliWorkbenchMessage>, WorkbenchError> {
     let key = (scope.clone(), request.request_id.clone());
     let text_hash: [u8; 32] = Sha256::digest(request.text.as_bytes()).into();
     let mut workbench = WORKBENCH.lock();
@@ -695,7 +751,7 @@ async fn send(
     let message = CliWorkbenchMessage {
         id: CliWorkbenchMessageId {
             request_id: request.request_id,
-            sender_user_id: tenant.user_id().as_ref().to_owned(),
+            sender_user_id: scope.tenant_scope().user_id().as_ref().to_owned(),
             target_session_id: session_id.clone(),
         },
         turn_id: uuid::Uuid::new_v4().to_string(),
@@ -728,6 +784,11 @@ async fn send(
     let directory = session.info.directory.clone();
     let agent = agent.clone();
     let acp = session.acp.clone().ok_or_else(unavailable)?;
+    #[cfg(target_os = "macos")]
+    if let Some(tracked) = workbench.acp_recovery.get_mut(&session_id) {
+        tracked.begin_turn(&scope, &session_id, &message.id.request_id)?;
+    }
+    let session = workbench.session_mut(&scope, &session_id)?;
     let recent = &mut session.info.recent_request_ids;
     if recent.len() == RECENT_REQUESTS_PER_SESSION {
         recent.remove(0);
@@ -955,7 +1016,14 @@ async fn run_turn(
             Err(code)
         }
     };
-    if let Some(tenant) = finish_turn(&session_id, &turn_id, result) {
+    #[cfg(target_os = "macos")]
+    let close = {
+        let id = session_id.clone();
+        tokio::task::spawn_blocking(move || finish_turn(&id, &turn_id, result)).await.ok().flatten()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let close = finish_turn(&session_id, &turn_id, result);
+    if let Some(tenant) = close {
         close_session(tenant, session_id, directory).await;
     }
 }
@@ -1085,6 +1153,13 @@ fn finish_turn(
         session.revoke_child_access();
     } else {
         session.info.state = ProcessState::Ready;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let scope = session.scope.clone();
+        if let Some(tracked) = workbench.acp_recovery.get(session_id) {
+            tracked.settle(&scope, session_id, disconnected);
+        }
     }
     None
 }

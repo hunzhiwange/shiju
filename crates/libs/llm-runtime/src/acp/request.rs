@@ -153,6 +153,24 @@ pub async fn do_stream_request_acp<H: Host>(
         .ok_or_else(|| to_api_error("ACP source generation exhausted"))?;
     let identity = super::lifecycle::session_identity(&H::tenant(), session_id, &cwd_text);
     let mut normalized_acp_cfg = normalize_acp_agent_config(&acp_agent_name, &acp_cfg);
+    let workbench_turn = H::workbench_anchor(session_id, &cwd).map_err(to_api_error)?;
+    let workbench_installation = workbench_turn
+        .as_ref()
+        .map(|anchor| {
+            let installation = super::recovery::installation_id(&normalized_acp_cfg, &cwd)
+                .ok_or_else(|| acp_option_error("ACP workbench installation unavailable"))?;
+            if employee
+                || anchor.as_ref().is_some_and(|anchor| {
+                    anchor.backend != acp_agent_name || anchor.installation_id != installation
+                })
+            {
+                return Err(acp_option_error("ACP workbench launch has changed"));
+            }
+            Ok(installation)
+        })
+        .transpose()?;
+    let workbench_anchor = workbench_turn.as_ref().and_then(Option::as_ref);
+
     // Older model selection writes could clear the anchor of a running session.
     let recovered = if !employee && previous_selection.is_some() && locked_selection.is_none() {
         let launch = match source {
@@ -850,9 +868,20 @@ pub async fn do_stream_request_acp<H: Host>(
     }
 
     // Server-owned fork anchors and recovered sessions take precedence over desktop rebuild hints.
-    let requested_force_new_session = !employee && fork_replay.is_none()
+    let requested_force_new_session = !employee
+        && fork_replay.is_none()
         && recovered.is_none()
-        && (restricted_droid || restricted_openclaw || vtcode_mcp || vtcode_selected || autohand_selected || autohand_mcp || merged_options.get("acp_force_new_session").and_then(Value::as_bool).unwrap_or(false));
+        && workbench_turn.is_none()
+        && (restricted_droid
+            || restricted_openclaw
+            || vtcode_mcp
+            || vtcode_selected
+            || autohand_selected
+            || autohand_mcp
+            || merged_options
+                .get("acp_force_new_session")
+                .and_then(Value::as_bool)
+                .unwrap_or(false));
     let replay_strategy = if fork_history_needed {
         AcpReplayStrategy::Full
     } else {
@@ -980,7 +1009,17 @@ pub async fn do_stream_request_acp<H: Host>(
         } else {
             None
         };
-        let record = if let (Some(reference), Some(selection)) = (employee_reference, locked_selection) {
+        let record = if let Some(anchor) = workbench_anchor {
+            super::recovery::workbench_record(
+                locked_selection,
+                anchor,
+                &cwd_text,
+                session_name.as_deref(),
+                &super::session::record_command(&normalized_acp_cfg),
+            )
+            .await
+            .map_err(|_| acp_option_error("Original ACP workbench history is unavailable"))
+        } else if let (Some(reference), Some(selection)) = (employee_reference, locked_selection) {
             acp_storage::resolve_session_record(&selection.record_id).await
                 .map_err(to_api_error)
                 .and_then(|record| {
@@ -1245,6 +1284,41 @@ pub async fn do_stream_request_acp<H: Host>(
         {
             close_client_after_request_if_needed(true, &cached_client_entry).await;
             return Err(to_api_error(error));
+        }
+
+        if let Some(installation_id) = &workbench_installation {
+            let register = async {
+                if !cached_client.client.has_reusable_session(&acp_session_id) {
+                    super::recovery::load_workbench_history(
+                        &cached_client.client,
+                        &acp_session_id,
+                        &cwd,
+                    )
+                    .await
+                    .map_err(|_| {
+                        acp_option_error("Original ACP workbench history is unavailable")
+                    })?;
+                }
+                let pid =
+                    cached_client.client.get_agent_lifecycle_snapshot().pid.ok_or_else(|| {
+                        acp_option_error("ACP workbench process could not be identified")
+                    })?;
+                H::record_workbench_peer(
+                    session_id,
+                    super::recovery::WorkbenchAnchor {
+                        id: acp_session_id.clone(),
+                        backend: acp_agent_name.clone(),
+                        installation_id: installation_id.clone(),
+                    },
+                    pid,
+                )
+                .await
+                .map_err(to_api_error)
+            };
+            if let Err(err) = register.await {
+                close_client_after_request_if_needed(true, &cached_client_entry).await;
+                return Err(err);
+            }
         }
 
         if let Some(state) = &mut fork_replay
@@ -1517,7 +1591,9 @@ pub async fn do_stream_request_acp<H: Host>(
             ));
         }
         if let Some(err) = acp_error {
-            if !employee && !fork_history_needed
+            if !employee
+                && !fork_history_needed
+                && workbench_turn.is_none()
                 && !recovered_session_change
                 && is_acp_session_changed_error(&err)
             {
@@ -1542,6 +1618,10 @@ pub async fn do_stream_request_acp<H: Host>(
             return Err(err);
         }
 
+        if workbench_turn.is_some() && record.acp_session_id != acp_session_id {
+            close_client_after_request_if_needed(true, &cached_client_entry).await;
+            return Err(acp_option_error("ACP workbench peer changed the original session ID"));
+        }
         let now = acp_storage::iso_now();
         if let Some(profile) = launch_profile.as_ref()
             && profile.model_api.as_ref().is_some_and(|api| match acp_agent_name.as_str() {

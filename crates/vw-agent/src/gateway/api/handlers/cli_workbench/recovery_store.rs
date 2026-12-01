@@ -157,6 +157,8 @@ pub(super) struct RecoveryRecord {
     pub reopened: bool,
     #[serde(default)]
     pub reason: Option<CliWorkbenchRecoveryReason>,
+    #[serde(default)]
+    pub acp_peer_closed: bool,
     generation: i64,
     last_automatic_round: Option<Uuid>,
 }
@@ -205,7 +207,12 @@ impl RecoveryStore {
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS workbench_recovery_native_attempt
                     ON workbench_recovery (occupied_host, occupied_provider, occupied_reference)
-                    WHERE occupied_reference IS NOT NULL;",
+                    WHERE occupied_reference IS NOT NULL;
+                CREATE TABLE IF NOT EXISTS workbench_acp_requests (
+                    platform TEXT NOT NULL, company TEXT NOT NULL, account TEXT NOT NULL,
+                    project TEXT NOT NULL, request_id TEXT NOT NULL,
+                    PRIMARY KEY (platform, company, account, project, request_id)
+                );",
             )
             .map_err(database_error)?;
         Ok(Self { database: Mutex::new(database) })
@@ -232,6 +239,7 @@ impl RecoveryStore {
         {
             return Err(Error::InvalidRecord);
         }
+        let acp_peer_closed = matches!(launch.target, RecoveryTarget::Acp { .. });
         let record = RecoveryRecord {
             session_id: session_id.to_owned(),
             launch,
@@ -245,6 +253,7 @@ impl RecoveryStore {
             reopened: false,
             reason: None,
             last_automatic_round: None,
+            acp_peer_closed,
         };
         self.write(|tx| {
             let [platform, company, account, project] = scope_parts(scope);
@@ -330,16 +339,113 @@ impl RecoveryStore {
                 record.last_automatic_round = Some(round);
             }
             record.generation = record.generation.checked_add(1).ok_or(Error::Unavailable)?;
-            record.previous_turn_interrupted = (!record.reopened && record.previous_turn_interrupted)
+            record.previous_turn_interrupted = ((!record.reopened
+                || matches!(record.launch.target, RecoveryTarget::Acp { .. }))
+                && record.previous_turn_interrupted)
                 || matches!(
                     record.activity,
                     Some(CliWorkbenchAgentActivity::Working | CliWorkbenchAgentActivity::NeedsInput)
                 );
             record.reopened = false;
+            record.acp_peer_closed = false;
             record.reason = None;
             record.state = RecoveryState::Starting;
             record.attempt =
                 Some(RecoveryAttempt { generation: record.generation, owner, child: None });
+            Ok(())
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn begin_acp_turn(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        owner: AttemptOwner,
+        request_id: &str,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change_in_transaction(scope, session_id, |tx, record| {
+            if !matches!(record.launch.target, RecoveryTarget::Acp { .. })
+                || record.state == RecoveryState::Stopped
+                || record.attempt.is_some_and(|attempt| attempt.owner != owner)
+            {
+                return Err(Error::NotEligible);
+            }
+            let [platform, company, account, project] = scope_parts(scope);
+            tx.execute(
+                "INSERT INTO workbench_acp_requests (platform, company, account, project, request_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![platform, company, account, project, request_id],
+            ).map_err(database_error)?;
+            if record.attempt.is_none() {
+                record.generation = record.generation.checked_add(1).ok_or(Error::Unavailable)?;
+            }
+            // The next request can replace the old peer. After a crash, an
+            // unconfirmed replacement must keep the reservation.
+            record.attempt = Some(RecoveryAttempt { generation: record.generation, owner, child: None });
+            record.state = RecoveryState::Running;
+            record.acp_peer_closed = false;
+            record.activity = Some(CliWorkbenchAgentActivity::Working);
+            record.previous_turn_interrupted = false;
+            Ok(())
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn record_acp_peer(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        child: ProcessIdentity,
+        reference: NativeSessionRef,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            if !matches!(reference, NativeSessionRef::Acp { .. })
+                || !reference.matches_target(&record.launch.target)
+                || record.reference.as_ref().is_some_and(|current| current != &reference)
+            {
+                return Err(Error::Conflict);
+            }
+            record.reference = Some(reference);
+            record.attempt.as_mut().expect("validated active attempt").child = Some(child);
+            Ok(())
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn release_stopped_acp(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        owner: AttemptOwner,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            if !matches!(record.launch.target, RecoveryTarget::Acp { .. })
+                || record.state != RecoveryState::Stopped
+                || record.attempt.is_some_and(|attempt| attempt.owner != owner)
+            {
+                return Err(Error::NotEligible);
+            }
+            record.attempt = None;
+            Ok(())
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn confirm_acp_reopen(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            record.reopened = true;
+            record.state = RecoveryState::Running;
+            record.activity = None;
+            record.acp_peer_closed = true;
             Ok(())
         })
     }
@@ -527,10 +633,19 @@ impl RecoveryStore {
         session_id: &str,
         update: impl FnOnce(&mut RecoveryRecord) -> Result<(), Error>,
     ) -> Result<RecoveryRecord, Error> {
+        self.change_in_transaction(scope, session_id, |_, record| update(record))
+    }
+
+    fn change_in_transaction(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        update: impl FnOnce(&Transaction<'_>, &mut RecoveryRecord) -> Result<(), Error>,
+    ) -> Result<RecoveryRecord, Error> {
         self.write(|tx| {
             let mut record = load(tx, scope, session_id)?;
             let previous_generation = record.generation;
-            update(&mut record)?;
+            update(tx, &mut record)?;
             let [platform, company, account, project] = scope_parts(scope);
             let occupancy = record
                 .reference

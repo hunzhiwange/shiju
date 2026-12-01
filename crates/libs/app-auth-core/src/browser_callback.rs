@@ -116,9 +116,9 @@ impl PreparedCallback {
         path: &'static str,
         worker_name: &'static str,
         deadline: Instant,
-        issuer: &'static str,
+        issuer: impl Into<String>,
     ) -> Result<LoopbackCallback, AuthErrorCode> {
-        self.start_validated(path, worker_name, deadline, Some(issuer))
+        self.start_validated(path, worker_name, deadline, Some(issuer.into()))
     }
 
     fn start_validated(
@@ -126,7 +126,7 @@ impl PreparedCallback {
         path: &'static str,
         worker_name: &'static str,
         deadline: Instant,
-        issuer: Option<&'static str>,
+        issuer: Option<String>,
     ) -> Result<LoopbackCallback, AuthErrorCode> {
         let Self { listener, state, verifier } = self;
         let grant = Arc::new(Mutex::new(Some(BrowserGrant { verifier, result: None })));
@@ -139,7 +139,7 @@ impl PreparedCallback {
             .name(worker_name.into())
             .spawn(move || {
                 serve_callbacks(
-                    listener, path, &state, &worker_grant, &worker_stop, deadline, issuer,
+                    listener, path, &state, &worker_grant, &worker_stop, deadline, issuer.as_deref(),
                 );
                 if let Ok(mut grant) = worker_grant.lock() {
                     *grant = None;

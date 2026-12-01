@@ -103,6 +103,10 @@ pub(super) mod vertex_adc;
 #[cfg(test)]
 mod vertex_adc_tests;
 
+pub(super) mod snowflake_oauth;
+#[cfg(test)]
+mod snowflake_oauth_tests;
+
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
 use gateway_provider::{
@@ -177,6 +181,7 @@ struct Method {
 }
 
 const METHODS: &[Method] = &[
+    snowflake_oauth::METHOD,
     Method {
         id: codex_browser::METHOD_ID,
         label: "Codex browser (legacy)",
@@ -305,6 +310,7 @@ impl Method {
                     id: (*id).to_owned(),
                     label: (*label).to_owned(),
                     secret: *secret,
+                    optional: self.id == snowflake_oauth::METHOD_ID && *id == "role",
                 })
                 .collect(),
             capabilities: self.capabilities.iter().map(|capability| (*capability).to_owned()).collect(),
@@ -563,6 +569,12 @@ impl Registry {
             .flat_map(|method| {
                 (method.available)(self).into_iter().map(|provider| {
                     let description = method.describe(provider);
+                    if method.id == snowflake_oauth::METHOD_ID {
+                        return ProviderConnectionMethod {
+                            trusted_login_hosts: snowflake_oauth::trusted_hosts(),
+                            ..description
+                        };
+                    }
                     if method.id == gitlab_oauth::METHOD_ID {
                         return ProviderConnectionMethod {
                             trusted_login_hosts: gitlab_oauth::trusted_hosts(),

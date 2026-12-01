@@ -33,6 +33,8 @@ pub struct ProviderConnectionField {
     pub label: String,
     #[serde(default)]
     pub secret: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
 }
 
 impl ProviderConnectionMethod {

@@ -746,3 +746,52 @@ async fn model_connection_opencode_console_key_streams_only_on_console() {
     assert!(requests.try_recv().is_err());
     server.abort();
 }
+
+#[tokio::test]
+async fn model_connection_snowflake_oauth_binds_cortex_chat_and_preserves_sse() {
+    let (address, mut requests, server) = upstream().await;
+    let transport = ProviderTransport::new().unwrap();
+    let binding = subscription_binding();
+    let mut model = provider(address).models.remove("selected").unwrap();
+    model.api.url = format!("http://{address}/api/v2/cortex/v1");
+    model.api.protocols = None;
+    let credential = BoundCredential::snowflake_oauth("fixture-grant".into(), &model.api).unwrap();
+    let request = |model: model_types::Model, output: Value| {
+        let transport = &transport;
+        let binding = &binding;
+        let credential = &credential;
+        async move {
+            transport
+                .execute_bound(
+                    binding,
+                    &model,
+                    credential,
+                    "/v1/chat/completions",
+                    json!({
+                        "model":"selected","messages":[],"stream":true,"max_tokens":32,
+                        "fixture_status":output
+                    })
+                    .to_string()
+                    .as_bytes(),
+                    CancellationToken::new(),
+                )
+                .await
+        }
+    };
+
+    let response = request(model.clone(), Value::Null).await.unwrap();
+    assert_eq!(to_bytes(response.into_body(), 8192).await.unwrap(), WIRE);
+    let (uri, headers, body) = requests.try_recv().unwrap();
+    assert_eq!(uri.path(), "/api/v2/cortex/v1/chat/completions");
+    assert_eq!(headers["authorization"], "Bearer fixture-grant");
+    assert_eq!(headers["x-snowflake-authorization-token-type"], "OAUTH");
+    assert_eq!(body["max_completion_tokens"], 32);
+    assert!(body.get("max_tokens").is_none());
+
+    assert_eq!(request(model.clone(), json!(401)).await.unwrap_err(), StatusCode::UNAUTHORIZED);
+    requests.try_recv().unwrap();
+    model.api.url = format!("http://{address}/other-account/api/v2/cortex/v1");
+    assert_eq!(request(model, Value::Null).await.unwrap_err(), StatusCode::FORBIDDEN);
+    assert!(requests.try_recv().is_err());
+    server.abort();
+}

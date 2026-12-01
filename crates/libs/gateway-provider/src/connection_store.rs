@@ -36,6 +36,7 @@ pub enum ConnectionCredential {
         target: Option<ApiKeyTarget>,
     },
     PoeOAuth { encrypted: String, expires_at_ms: Option<u64> },
+    SnowflakeOAuth { binding: String, encrypted: String },
     DigitalOceanOAuth { encrypted: String },
     Managed { principal: String, account_id: String },
     GitLabOAuth { instance: String, subject: u64, encrypted: String },
@@ -381,6 +382,46 @@ impl ConnectionStore {
         })
     }
 
+    pub fn save_snowflake_oauth(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        binding: String,
+        grant: &str,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        let encrypted = self.secrets.encrypt(grant).map_err(|_| unavailable())?;
+        self.save(
+            owner,
+            "snowflake-cortex",
+            "snowflake-browser",
+            ConnectionCredential::SnowflakeOAuth { binding, encrypted },
+            select,
+        )
+    }
+
+    /// Replace only the grant that initiated refresh. Selection revisions stay stable.
+    pub fn rotate_snowflake_oauth(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        id: &str,
+        previous: &str,
+        grant: &str,
+    ) -> Result<(), ApiError> {
+        let replacement = self.secrets.encrypt(grant).map_err(|_| unavailable())?;
+        self.update(owner, |records| {
+            let record = records.connections.iter_mut().find(|record| record.id == id);
+            match record.map(|record| &mut record.credential) {
+                Some(ConnectionCredential::SnowflakeOAuth { encrypted, .. })
+                    if encrypted == previous =>
+                {
+                    *encrypted = replacement;
+                    Ok(())
+                }
+                _ => Err(ApiError::conflict("Snowflake model connection changed")),
+            }
+        })
+    }
+
     pub fn save_gitlab_pat(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -471,6 +512,10 @@ impl ConnectionStore {
                                 instance: next_instance, subject: next_subject, ..
                             },
                         ) => instance == next_instance && subject == next_subject,
+                        (
+                            ConnectionCredential::SnowflakeOAuth { binding, .. },
+                            ConnectionCredential::SnowflakeOAuth { binding: next, .. },
+                        ) => binding == next,
                         (current, incoming) => current == incoming,
                     }
             });

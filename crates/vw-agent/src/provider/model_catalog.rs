@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::snowflake_oauth;
     use crate::provider::connections::vertex_express_key;
     use crate::provider::connections::{bedrock_profile, vertex_adc};
     use crate::provider::connections::azure_key;
@@ -140,6 +141,11 @@ mod connections {
         current: Option<&Option<SelectedConnection>>,
         previous: &Option<SelectedConnection>,
     ) -> bool {
+        if let (Some(Some(current)), Some(previous)) = (current, previous)
+            && previous.summary.method_id == snowflake_oauth::METHOD_ID
+        {
+            return current.summary == previous.summary && current.revision == previous.revision;
+        }
         match (current, previous) {
             (Some(Some(current)), Some(previous))
                 if matches!(
@@ -281,6 +287,22 @@ mod connections {
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
                 ticket.finish(digitalocean_oauth::discover(&access).await.ok());
+            }
+            return Ok(api_key_catalog(key));
+        }
+        if key.method_id == snowflake_oauth::METHOD_ID {
+            let Ok(account) = snowflake_oauth::Account::selected(tenant, directory, selection) else {
+                return Ok(ConnectionCatalog::Unavailable);
+            };
+            if discover
+                && (refresh || CACHE.read(&key)
+                    .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                ticket.finish(account.catalog(true).await.ok().flatten());
+            } else if account.catalog(false).await.is_err() {
+                CACHE.invalidate(&key);
+                return Ok(ConnectionCatalog::Unavailable);
             }
             return Ok(api_key_catalog(key));
         }

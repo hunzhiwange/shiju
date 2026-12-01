@@ -119,6 +119,9 @@ fn submit_connection(
         let Some(value) =
             modal.fields.get(&field.id).map(|value| value.trim()).filter(|value| !value.is_empty())
         else {
+            if field.optional {
+                continue;
+            }
             state.connect_error = Some(Feedback::owned("请填写 %s", vec![field.label.clone()]));
             return Task::none();
         };

@@ -46,6 +46,7 @@ enum BoundAuth {
     ApiKey(String),
     DigitalOceanOAuth { key: String, base: String, operation: reqwest::Url },
     BedrockKey { key: String, base: String },
+    SnowflakeOAuth { key: String, base: String, operation: reqwest::Url },
     AzureKey { target: azure_key::AzureKeyTarget, key: String },
     TencentToken { key: String, base: &'static str },
     KuaeCoding(String),
@@ -103,6 +104,13 @@ impl BoundCredential {
     #[cfg(feature = "test-support")]
     pub(super) fn is_azure_key(&self) -> bool {
         matches!(&self.0, BoundAuth::AzureKey { .. })
+    }
+
+    /// Bind the Snowflake grant to the selected account's Cortex Chat operation.
+    pub fn snowflake_oauth(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        let operation = model_protocol::endpoint_urls::chat_url(api)?;
+        Ok(Self(BoundAuth::SnowflakeOAuth { key, base: api.url.clone(), operation }))
     }
 
     /// The gateway supplies the official regional base validated for this connection.
@@ -376,6 +384,18 @@ impl BoundCredential {
                     return Err(StatusCode::FORBIDDEN);
                 }
                 model_protocol::generation::endpoint_headers(endpoint, key)
+            }
+            BoundAuth::SnowflakeOAuth { key, base, operation } => {
+                if endpoint.protocol != ModelProtocol::Chat
+                    || endpoint.authentication != (ProtocolAuthentication::Bearer {})
+                    || endpoint.deployment != *base
+                    || url != operation
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let mut headers = model_protocol::generation::endpoint_headers(endpoint, key)?;
+                headers.insert("x-snowflake-authorization-token-type", header::HeaderValue::from_static("OAUTH"));
+                Ok(headers)
             }
             BoundAuth::BedrockKey { key, base } => {
                 if endpoint.protocol != ModelProtocol::Chat
@@ -657,6 +677,10 @@ impl CredentialSource<'_> {
     #[cfg(feature = "test-support")]
     pub(super) fn is_alibaba_coding(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::AlibabaCoding { .. })))
+    }
+
+    pub(super) fn is_snowflake_oauth(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::SnowflakeOAuth { .. })))
     }
 
     pub fn is_copilot(&self) -> bool {

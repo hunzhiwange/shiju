@@ -5,6 +5,7 @@ use std::{path::PathBuf, rc::Rc};
 use std::path::Path;
 use tao::{event_loop::EventLoopProxy, window::Window};
 use webview_core::events::UserEvent;
+use webview_core::navigation::is_safe_navigation_url;
 use webview_ipc::parse_navigation_ipc_message;
 use webview_local_content::local_protocol_response;
 use webview_popup::PopupWindows;
@@ -17,7 +18,7 @@ use crate::to_wry_rect;
 pub fn build_content_view(
     window: &Window,
     web_context: &mut WebContext,
-    (initial_url, init_script): (&str, &str),
+    (initial_url, init_script): (Option<&str>, &str),
     #[cfg(target_os = "macos")] user_agent: &'static str,
     #[cfg(unix)] log_path: &Path,
     local_root: Option<PathBuf>,
@@ -31,14 +32,20 @@ pub fn build_content_view(
     let mut builder = {
         let page_load_proxy = proxy.clone();
         let navigation_proxy = proxy.clone();
+        let loads_after_build = initial_url.is_none();
         WebViewBuilder::new_with_web_context(web_context)
-            .with_url(initial_url)
             .with_devtools(true)
             .with_clipboard(true)
             .with_accept_first_mouse(true)
             .with_initialization_script(init_script)
-            .with_on_page_load_handler(move |_event, url| {
+            .with_on_page_load_handler(move |event, url| {
+                let content_loaded = loads_after_build
+                    && matches!(event, wry::PageLoadEvent::Finished)
+                    && is_safe_navigation_url(&url);
                 let _ = page_load_proxy.send_event(UserEvent::NavigationChanged(url));
+                if content_loaded {
+                    let _ = page_load_proxy.send_event(UserEvent::ContentLoaded);
+                }
             })
             .with_ipc_handler(move |request| {
                 if let Some(url) = parse_navigation_ipc_message(request.body()) {
@@ -46,6 +53,10 @@ pub fn build_content_view(
                 }
             })
     };
+
+    if let Some(initial_url) = initial_url {
+        builder = builder.with_url(initial_url);
+    }
 
     #[cfg(target_os = "macos")]
     {

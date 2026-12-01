@@ -55,7 +55,6 @@ enum BoundAuth {
     StepFunPlan { key: String, base: String, operation: reqwest::Url },
     AzureKey { target: azure_key::AzureKeyTarget, key: String },
     TencentToken { key: String, base: &'static str },
-    StepFunPlan { key: String, base: String, operation: reqwest::Url },
     KuaeCoding(String),
     ScnetToken(String),
     TencentCoding(String),

@@ -10,6 +10,7 @@ pub(crate) mod chatgpt;
 pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
+pub(super) mod poe_oauth;
 pub(super) mod codex_browser;
 pub(super) mod manual_key;
 pub(super) mod opencode_go;
@@ -159,6 +160,7 @@ const METHODS: &[Method] = &[
     },
     gitlab_oauth::METHOD,
     gitlab_pat::METHOD,
+    poe_oauth::METHOD,
     chatgpt::METHOD,
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
@@ -460,7 +462,11 @@ impl Registry {
             let authorized = if connection.method_id == chatgpt::METHOD_ID {
                 chatgpt::describe(self, &mut connection, &credential)
             } else {
-                self.authorize_connection(&connection, &credential, true)
+                self.authorize_connection(
+                    &connection,
+                    &credential,
+                    connection.method_id != poe_oauth::METHOD_ID,
+                )
             };
             match authorized {
                 Ok(()) => visible.push(connection),
@@ -498,6 +504,9 @@ impl Registry {
         }
         if summary.method_id == gitlab_oauth::METHOD_ID && require_ready {
             return gitlab_oauth::check(self, summary, credential);
+        }
+        if summary.method_id == poe_oauth::METHOD_ID && require_ready {
+            return poe_oauth::check(credential);
         }
         if matches!(credential, ConnectionCredential::Environment) && require_ready {
             environment_key::authorize(&self.owner(), &summary.provider_id)?;
@@ -656,3 +665,6 @@ mod gitlab_oauth_tests;
 
 #[cfg(test)]
 mod gitlab_pat_tests;
+
+#[cfg(test)]
+mod poe_oauth_tests;

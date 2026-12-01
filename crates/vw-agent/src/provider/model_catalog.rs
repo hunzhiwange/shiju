@@ -5,7 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
-    use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key};
+    use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
@@ -168,6 +168,14 @@ mod connections {
             return managed_copilot_catalog(key, selection.clone(), discover, refresh).await;
         }
         let api_key = match &selection.credential {
+            credential @ ConnectionCredential::PoeOAuth { .. }
+                if key.method_id == poe_oauth::METHOD_ID =>
+            {
+                if poe_oauth::check(credential).is_err() {
+                    return Ok(ConnectionCatalog::Unavailable);
+                }
+                Some((poe_oauth::endpoint(), None))
+            }
             ConnectionCredential::Environment if key.method_id == environment_key::METHOD_ID => {
                 let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
                 let Ok((revision, endpoint, bearer)) = environment_key::catalog(&owner, selection)
@@ -217,7 +225,9 @@ mod connections {
                 }
                 let bearer = if let Some(bearer) = environment_key {
                     bearer
-                } else if let ConnectionCredential::ApiKey { encrypted, .. } = &selection.credential {
+                } else if let ConnectionCredential::ApiKey { encrypted, .. }
+                    | ConnectionCredential::PoeOAuth { encrypted, .. } = &selection.credential
+                {
                     let encrypted = encrypted.clone();
                     crate::global_database::run_isolated(move || {
                         open_store()?.open_api_key(&encrypted).map_err(|_| unavailable())
@@ -227,7 +237,9 @@ mod connections {
                 } else {
                     return Err(unavailable());
                 };
-                let model_ids = if key.method_id == gateway_provider::API_KEY_METHOD_ID {
+                let model_ids = if key.method_id == gateway_provider::API_KEY_METHOD_ID
+                    || key.method_id == poe_oauth::METHOD_ID
+                {
                     manual_key::discover(&endpoint, &bearer).await
                 } else {
                     provider_model_discovery::discover_openai_compatible_models(

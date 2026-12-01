@@ -440,3 +440,40 @@ async fn model_connections_management_cancelled_flow_cannot_publish() {
     assert_eq!(alice(&app, "GET", &flow, Value::Null).await.1, json!({"state":"cancelled"}));
     assert_eq!(alice(&app, "GET", path, Value::Null).await.1, json!([]));
 }
+
+#[test]
+fn model_connection_poe_oauth_storage_preserves_selection_and_expiry() {
+    let root = tempfile::tempdir().unwrap();
+    let db = GlobalDatabase::new(root.path().join("settings.db")).unwrap();
+    let store = ConnectionStore::new(db, root.path()).unwrap();
+    let tenant = TenantScope::default();
+    let owner = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/test" };
+    let manual = store.save_api_key(&owner, "poe", API_KEY_METHOD_ID, SECRET, false).unwrap();
+    let browser = store.save_poe_oauth(&owner, SECRET, None, true).unwrap();
+    assert_ne!(manual.connection_id, browser.connection_id);
+    assert_eq!(manual.billing_unit, None);
+    assert_eq!(browser.billing_unit.as_deref(), Some("points"));
+    assert_eq!(browser.account_provider.as_deref(), Some("poe"));
+    assert_eq!(browser.inference_available, Some(true));
+
+    let selected = store.catalog_connections(&owner).unwrap().remove("poe").unwrap().unwrap();
+    let ConnectionCredential::PoeOAuth { encrypted, expires_at_ms } = &selected.credential else {
+        panic!("expected a stored Poe account key");
+    };
+    assert_eq!(*expires_at_ms, None);
+    assert!(encrypted.starts_with("enc2:"));
+    assert_eq!(store.open_api_key(encrypted).unwrap(), SECRET);
+    assert!(!serde_json::to_string(&browser).unwrap().contains(SECRET));
+
+    let expired = store.save_poe_oauth(&owner, SECRET, Some(0), false).unwrap();
+    assert_eq!(browser.connection_id, expired.connection_id);
+    assert!(expired.selected);
+    assert_eq!(expired.inference_available, Some(false));
+    let new_selection = store.catalog_connections(&owner).unwrap().remove("poe").unwrap().unwrap();
+    assert_ne!(selected.revision, new_selection.revision);
+    assert_eq!(new_selection.summary, expired);
+
+    let other_host = ConnectionOwner { host: "other-host", ..owner };
+    assert!(store.list(&other_host).unwrap().is_empty());
+    assert!(store.select(&owner, &manual.connection_id).unwrap().selected);
+}

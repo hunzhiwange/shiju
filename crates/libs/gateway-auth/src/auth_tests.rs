@@ -51,6 +51,8 @@ impl ConnectionHost for Host {
                     Ok(ConnectionReply::Connect(ProviderConnectResult::Connected {
                         connection: ProviderConnectionSummary {
                             inference_available: None,
+                            account_provider: None,
+                            billing_unit: None,
                             connection_id: "connection".into(),
                             provider_id: request.provider_id,
                             method_id: request.method_id,

@@ -107,6 +107,27 @@ impl PreparedCallback {
         worker_name: &'static str,
         deadline: Instant,
     ) -> Result<LoopbackCallback, AuthErrorCode> {
+        self.start_validated(path, worker_name, deadline, None)
+    }
+
+    /// Match the issuer when the authorization server includes it in the callback.
+    pub fn start_with_issuer(
+        self,
+        path: &'static str,
+        worker_name: &'static str,
+        deadline: Instant,
+        issuer: &'static str,
+    ) -> Result<LoopbackCallback, AuthErrorCode> {
+        self.start_validated(path, worker_name, deadline, Some(issuer))
+    }
+
+    fn start_validated(
+        self,
+        path: &'static str,
+        worker_name: &'static str,
+        deadline: Instant,
+        issuer: Option<&'static str>,
+    ) -> Result<LoopbackCallback, AuthErrorCode> {
         let Self { listener, state, verifier } = self;
         let grant = Arc::new(Mutex::new(Some(BrowserGrant { verifier, result: None })));
         let stop = Arc::new(AtomicBool::new(false));
@@ -117,7 +138,9 @@ impl PreparedCallback {
         let join = thread::Builder::new()
             .name(worker_name.into())
             .spawn(move || {
-                serve_callbacks(listener, path, &state, &worker_grant, &worker_stop, deadline);
+                serve_callbacks(
+                    listener, path, &state, &worker_grant, &worker_stop, deadline, issuer,
+                );
                 if let Ok(mut grant) = worker_grant.lock() {
                     *grant = None;
                 }
@@ -180,11 +203,12 @@ fn serve_callbacks(
     grant: &Mutex<Option<BrowserGrant>>,
     stop: &AtomicBool,
     deadline: Instant,
+    issuer: Option<&str>,
 ) {
     while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
         match listener.accept() {
             Ok((stream, peer)) if peer.ip().is_loopback() => {
-                respond(stream, path, state, grant, stop, deadline);
+                respond(stream, path, state, grant, stop, deadline, issuer);
             }
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
@@ -203,6 +227,7 @@ fn respond(
     grant: &Mutex<Option<BrowserGrant>>,
     stop: &AtomicBool,
     deadline: Instant,
+    issuer: Option<&str>,
 ) {
     if stream.set_nonblocking(false).is_err()
         || stream.set_read_timeout(Some(IO_TIMEOUT)).is_err()
@@ -231,7 +256,7 @@ fn respond(
                     if Instant::now() >= request_deadline {
                         break Err(StatusCode::REQUEST_TIMEOUT);
                     }
-                    break parse_callback(&buffer[..filled], path, state);
+                    break parse_callback(&buffer[..filled], path, state, issuer);
                 }
             }
             Err(error)
@@ -275,6 +300,7 @@ fn parse_callback(
     bytes: &[u8],
     callback_path: &str,
     expected_state: &str,
+    issuer: Option<&str>,
 ) -> Result<CallbackResult, StatusCode> {
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut request = httparse::Request::new(&mut headers);
@@ -320,7 +346,9 @@ fn parse_callback(
             return Err(bad_request);
         }
     }
-    if values.get("state").map(|value| value.as_ref()) != Some(expected_state) {
+    if values.get("state").map(|value| value.as_ref()) != Some(expected_state)
+        || issuer.is_some_and(|expected| values.get("iss").is_some_and(|value| value.as_ref() != expected))
+    {
         return Err(bad_request);
     }
     match (values.remove("code"), values.remove("error")) {

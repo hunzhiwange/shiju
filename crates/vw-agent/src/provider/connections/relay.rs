@@ -44,6 +44,12 @@ pub(crate) async fn credential(
                 .map(RelayCredential::ChatGpt);
         }
         let credential = match selected.credential {
+            ref credential @ ConnectionCredential::PoeOAuth { ref encrypted, .. }
+                if selected.summary.method_id == super::poe_oauth::METHOD_ID =>
+            {
+                super::poe_oauth::check(credential)?;
+                RelayCredential::Key(registry.store.open_api_key(encrypted)?)
+            }
             ConnectionCredential::Environment
                 if selected.summary.method_id == environment_key::METHOD_ID =>
             {

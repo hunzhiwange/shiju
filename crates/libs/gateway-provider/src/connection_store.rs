@@ -35,6 +35,7 @@ pub enum ConnectionCredential {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<ApiKeyTarget>,
     },
+    PoeOAuth { encrypted: String, expires_at_ms: Option<u64> },
     Managed { principal: String, account_id: String },
     GitLabOAuth { instance: String, subject: u64, encrypted: String },
     GitLabPat { instance: String, subject: u64, encrypted: String },
@@ -76,8 +77,18 @@ struct Records {
 
 impl Records {
     fn summary(&self, record: &Record, directory: &str) -> ProviderConnectionSummary {
+        let (inference_available, account_provider, billing_unit) = match &record.credential {
+            ConnectionCredential::PoeOAuth { expires_at_ms, .. } => (
+                Some(expires_at_ms.is_none_or(|expires| u128::from(expires) > now_ms())),
+                Some("poe".into()),
+                Some("points".into()),
+            ),
+            _ => (None, None, None),
+        };
         ProviderConnectionSummary {
-            inference_available: None,
+            inference_available,
+            account_provider,
+            billing_unit,
             connection_id: record.id.clone(),
             provider_id: record.provider_id.clone(),
             method_id: record.method_id.clone(),
@@ -144,7 +155,7 @@ impl ConnectionStore {
         let revisions = records.selection_revisions.get(owner.directory);
         let mut selected =
             selections.keys().map(|id| (id.clone(), None)).collect::<BTreeMap<_, _>>();
-        for record in records.connections {
+        for record in &records.connections {
             if selections.get(&record.provider_id) == Some(&record.id) {
                 let selection_revision = revisions
                     .and_then(|revisions| revisions.get(&record.provider_id))
@@ -154,14 +165,8 @@ impl ConnectionStore {
                     record.provider_id.clone(),
                     Some(SelectedConnection {
                         revision: format!("{selection_revision}:{}", record.revision),
-                        summary: ProviderConnectionSummary {
-                            inference_available: None,
-                            connection_id: record.id,
-                            provider_id: record.provider_id,
-                            method_id: record.method_id,
-                            selected: true,
-                        },
-                        credential: record.credential,
+                        summary: records.summary(record, owner.directory),
+                        credential: record.credential.clone(),
                     }),
                 );
             }
@@ -214,6 +219,23 @@ impl ConnectionStore {
             provider_id,
             method_id,
             ConnectionCredential::ApiKey { encrypted, target },
+            select,
+        )
+    }
+
+    pub fn save_poe_oauth(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        key: &str,
+        expires_at_ms: Option<u64>,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        let encrypted = self.secrets.encrypt(key).map_err(|_| unavailable())?;
+        self.save(
+            owner,
+            "poe",
+            "poe-browser",
+            ConnectionCredential::PoeOAuth { encrypted, expires_at_ms },
             select,
         )
     }
@@ -332,6 +354,10 @@ impl ConnectionStore {
                         (
                             ConnectionCredential::ApiKey { .. },
                             ConnectionCredential::ApiKey { .. },
+                        )
+                        | (
+                            ConnectionCredential::PoeOAuth { .. },
+                            ConnectionCredential::PoeOAuth { .. },
                         ) => true,
                         (
                             ConnectionCredential::GitLabOAuth { instance, subject, .. },
@@ -477,6 +503,13 @@ impl ConnectionStore {
             })
             .map_err(|_| unavailable())?
     }
+}
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
 }
 
 fn owner_key(owner: &ConnectionOwner<'_>) -> Result<String, ApiError> {

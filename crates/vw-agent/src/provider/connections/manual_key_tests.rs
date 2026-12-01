@@ -316,7 +316,7 @@ async fn serve(router: Router) -> (String, tokio_util::task::AbortOnDropHandle<(
     (base, tokio_util::task::AbortOnDropHandle::new(task))
 }
 
-fn stream_input(model: Model) -> llm_runtime::types::StreamInput {
+pub(super) fn stream_input(model: Model) -> llm_runtime::types::StreamInput {
     use llm_runtime::types::{AgentInfo, StreamInput};
     use message_types::{ModelRef, UserInfo, UserTime};
 

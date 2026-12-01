@@ -18,7 +18,7 @@ pub struct ProviderConnectionMethod {
     pub method_id: String,
     pub label: String,
     pub kind: ProviderConnectionKind,
-    /// Exact HTTPS hosts approved by the gateway adapter for interactive authorization.
+    /// Exact HTTPS authorities approved by the gateway adapter for interactive authorization.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trusted_login_hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -47,11 +47,14 @@ impl ProviderConnectionMethod {
         }
         let url = reqwest::Url::parse(value).ok()?;
         let allowed = url.scheme() == "https"
-            && url.port().is_none()
             && url.username().is_empty()
             && url.password().is_none()
             && url.host_str().is_some_and(|host| {
-                self.trusted_login_hosts.iter().any(|allowed| allowed.eq_ignore_ascii_case(host))
+                let authority = match url.port() {
+                    Some(port) => format!("{host}:{port}"),
+                    None => host.to_owned(),
+                };
+                self.trusted_login_hosts.iter().any(|allowed| allowed.eq_ignore_ascii_case(&authority))
             });
         allowed.then_some(url)
     }

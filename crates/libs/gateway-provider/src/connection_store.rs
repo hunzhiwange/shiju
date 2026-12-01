@@ -27,7 +27,7 @@ pub struct ConnectionOwner<'a> {
 
 /// Internal reference held by the gateway. Managed credentials remain with their
 /// existing account service. The API key is encrypted before entering the database.
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ConnectionCredential {
     ApiKey {
@@ -40,14 +40,14 @@ pub enum ConnectionCredential {
 }
 
 /// Where this key was authorized to be used when saved.
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiKeyTarget {
     pub url: String,
     pub adapter: String,
 }
 
 /// Internal selection read atomically with its credential and revision.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SelectedConnection {
     pub summary: ProviderConnectionSummary,
     pub revision: String,

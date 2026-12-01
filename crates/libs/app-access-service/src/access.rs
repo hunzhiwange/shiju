@@ -811,8 +811,31 @@ fn execution_context(
     _: Option<vw_api_app_operations::AppLifecycleAction>,
     capability: Capability<'_>,
 ) -> Result<Authorization, StatusCode> {
-    let _ = (path, target);
-    let host = gateway_host(tenant)?;
+    let _ = target;
+    let mut host = gateway_host(tenant)?;
+    // The Gateway supplies tenant authentication. This policy contributes only the
+    // local host's explicit Copilot instance allowlist for the authenticated tenant.
+    if matches!(
+        capability,
+        Capability::AuthFlowStart(AuthService::GithubCopilot)
+            | Capability::AuthAccountRead { service: AuthService::GithubCopilot, .. }
+            | Capability::AuthBindingWrite(AuthService::GithubCopilot)
+    ) && let Some(path) = path
+        && let Ok(policy) = load(path)
+        && policy.principals.iter().any(|principal| {
+            principal.grants.iter().any(|grant| {
+                grant.host_id == host.id
+                    && grant.platform_id == tenant.platform_id().as_ref()
+                    && grant.company_id == tenant.company_id().as_ref()
+                    && grant.auth_flow_start.contains(&AuthService::GithubCopilot)
+            })
+        })
+        && let Some(configured) = policy.hosts.into_iter().find(|configured| {
+            configured.id == host.id && configured.online && matches!(configured.binding, Binding::Local)
+        })
+    {
+        host.github_enterprise_authorities = configured.github_enterprise_authorities;
+    }
     let external_history = host.external_session_instances.iter().map(|i| ExternalHistoryPermit {
         project_id: match capability {
             Capability::ExternalHistory(p) | Capability::ExternalHistoryResume(p)

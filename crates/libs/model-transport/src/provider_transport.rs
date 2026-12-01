@@ -167,7 +167,10 @@ impl ProviderTransport {
             url.set_path(&path);
             url.query_pairs_mut().append_pair("alt", "sse");
         }
-        let headers = credential.headers(&route.endpoint, &url)?;
+        let mut headers = credential.headers(&route.endpoint, &url)?;
+        if credential.is_copilot() {
+            crate::copilot_transport::Context::new(&input).apply_headers(&mut headers);
+        }
         let codex_quota = credential.codex_quota();
         if let Some(quota) = codex_quota {
             crate::quota_gate::admit(quota)?;

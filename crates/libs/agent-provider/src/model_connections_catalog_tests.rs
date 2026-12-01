@@ -168,6 +168,7 @@ async fn model_connections_catalog_late_discovery_never_republishes_the_previous
                     .await
                     .unwrap();
                     pending.finish(Some(AuthorizedModels {
+                        overrides: Default::default(),
                         model_ids: ids.into_iter().collect(),
                         endpoint: Some(ApiInfo {
                             id: String::new(),
@@ -246,9 +247,10 @@ fn model_connections_catalog_cache_keys_include_user_and_binding_revision() {
     cache
         .begin(relinked.clone())
         .unwrap()
-        .finish(Some(AuthorizedModels { model_ids: ["new".to_owned()].into(), endpoint: None }));
+        .finish(Some(AuthorizedModels { overrides: Default::default(), model_ids: ["new".to_owned()].into(), endpoint: None }));
     cache.invalidate(&key);
     assert!(!previous.finish(Some(AuthorizedModels {
+        overrides: Default::default(),
         model_ids: ["previous".to_owned()].into(),
         endpoint: None,
     })));

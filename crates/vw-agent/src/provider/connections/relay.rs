@@ -40,11 +40,19 @@ pub(crate) async fn credential(
             .flatten()
             .filter(|selected| {
                 selected.summary.connection_id == binding.connection_id
-                    && (selected.summary.method_id == environment_key::METHOD_ID
+                    && (uses_credential_revision(&selected.summary.method_id)
                         || selected.revision == binding.revision)
             })
             .ok_or_else(|| ApiError::conflict("model connection changed or was removed"))?;
 
+        #[cfg(unix)]
+        if super::copilot_device::is_method(&selected.summary.method_id) {
+            let account = super::copilot_device::selected_account(&registry, &selected)?;
+            if account.revision != binding.revision {
+                return Err(ApiError::conflict("Copilot model connection changed"));
+            }
+            return Ok(RelayCredential::Copilot(account));
+        }
         let credential = match selected.credential {
             ConnectionCredential::Environment
                 if selected.summary.method_id == environment_key::METHOD_ID =>
@@ -92,6 +100,8 @@ pub(crate) async fn credential(
 
     match credential {
         RelayCredential::Key(key) => BoundCredential::api_key(key),
+        #[cfg(unix)]
+        RelayCredential::Copilot(account) => account.relay_credential().await,
         RelayCredential::Codex { accounts, tenant, host, principal, account_id } => {
             use app_routing_services::adapter_selection::{
                 AccountAdapter, ProviderType, managed_target,
@@ -122,8 +132,18 @@ pub(crate) async fn credential(
     }
 }
 
+fn uses_credential_revision(method: &str) -> bool {
+    #[cfg(unix)]
+    if super::copilot_device::is_method(method) {
+        return true;
+    }
+    method == environment_key::METHOD_ID
+}
+
 enum RelayCredential {
     Key(String),
+    #[cfg(unix)]
+    Copilot(super::copilot_device::Account),
     Codex {
         accounts: AuthAccountStore,
         tenant: vw_api_transport::TenantScope,

@@ -309,8 +309,12 @@ async fn auth6_copilot_poll_commits_expected_scoped_result() {
         for reply in [
             json!({"access_token":"fixture-access-token", "token_type":"bearer", "scope":"read:user"}),
             json!({"id": 42, "login": "octocat", "avatar_url": "https://example.test/avatar"}),
-            json!({"token":"fixture-session-token", "expires_at": 4_000_000_000_i64, "refresh_in": 1500}),
-        ].into_iter().take(if public { 3 } else { 2 }) {
+            if public {
+                json!({"token":"fixture-session-token", "expires_at": 4_000_000_000_i64, "refresh_in": 1500})
+            } else {
+                json!({"chat_enabled":true})
+            },
+        ] {
             let (route, received) = oauth_server("200 OK", "", reply).await;
             routes.push_back(route);
             requests.push(received);
@@ -326,6 +330,8 @@ async fn auth6_copilot_poll_commits_expected_scoped_result() {
         ]);
         if public {
             expected_urls.push_back(format!("{api}/copilot_internal/v2/token"));
+        } else {
+            expected_urls.push_back(format!("{api}/copilot_internal/user"));
         }
         let approved = auth
             .poll_with(
@@ -429,6 +435,7 @@ async fn auth6_copilot_poll_rejects_invalid_or_stale_input() {
             Some(AuthErrorCode::AuthorizationDenied),
         ),
         ("200 OK", json!({"error":"expired_token"}), None),
+        ("200 OK", json!({"error":"token_expired"}), None),
         ("200 OK", json!({"access_token":""}), Some(AuthErrorCode::UpstreamFailure)),
         (
             "500 Internal Server Error",
@@ -462,13 +469,40 @@ async fn auth6_copilot_poll_rejects_invalid_or_stale_input() {
         assert!(started.grant.lock().unwrap().is_none());
     }
 
+    let denied = start_poll_fixture(&auth, &flows, owner, "enterprise.ghe.com").await;
+    let (exchange_route, exchange) =
+        oauth_server("200 OK", "", json!({"access_token":"fixture-access-token"})).await;
+    let (user_route, user) = oauth_server("200 OK", "", json!({"id":42,"login":"octocat"})).await;
+    let (seat_route, seat) = oauth_server("200 OK", "", json!({"chat_enabled":false})).await;
+    let mut routes = VecDeque::from([exchange_route, user_route, seat_route]);
+    let result = auth
+        .poll_with(
+            &flows,
+            owner,
+            &denied,
+            || Instant::now() + Duration::from_secs(6),
+            |outbound| {
+                *outbound.url_mut() = routes.pop_front().unwrap();
+            },
+            no_commit,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(result, AuthFlow::Failed { error, .. }
+        if error.code == AuthErrorCode::AuthorizationDenied));
+    exchange.await.unwrap();
+    user.await.unwrap();
+    seat.await.unwrap();
+    assert!(denied.grant.lock().unwrap().is_none());
+
     let started = start_poll_fixture(&auth, &flows, owner, "enterprise.ghe.com").await;
     let AuthStartResponse::Pending { flow_id, .. } = &started.response;
     let now = Cell::new(Instant::now() + Duration::from_secs(6));
     let (exchange_route, exchange) =
         oauth_server("200 OK", "", json!({"access_token":"fixture-access-token"})).await;
     let (user_route, user) = oauth_server("200 OK", "", json!({"id":42,"login":"octocat"})).await;
-    let mut routes = VecDeque::from([exchange_route, user_route]);
+    let (seat_route, seat) = oauth_server("200 OK", "", json!({"chat_enabled":true})).await;
+    let mut routes = VecDeque::from([exchange_route, user_route, seat_route]);
     let result = auth
         .poll_with(
             &flows,
@@ -487,6 +521,7 @@ async fn auth6_copilot_poll_rejects_invalid_or_stale_input() {
         .unwrap();
     exchange.await.unwrap();
     user.await.unwrap();
+    seat.await.unwrap();
     assert!(matches!(result, AuthFlow::Cancelled { .. }));
     assert!(started.grant.lock().unwrap().is_none());
 }

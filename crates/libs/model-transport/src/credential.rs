@@ -9,6 +9,7 @@ pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
     ApiKey(String),
+    Copilot { base: reqwest::Url, headers: HeaderMap },
     Managed {
         url: reqwest::Url,
         protocol: ModelProtocol,
@@ -39,6 +40,24 @@ impl BoundCredential {
         }))
     }
 
+    /// The gateway supplies a base URL vetted against the account's GitHub authority.
+    pub fn copilot(base: reqwest::Url, headers: HeaderMap) -> Result<Self, StatusCode> {
+        if base.scheme() != "https"
+            || base.host_str().is_none()
+            || !base.username().is_empty()
+            || base.password().is_some()
+            || base.path() != "/"
+            || base.query().is_some()
+            || base.fragment().is_some()
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if !headers.contains_key(header::AUTHORIZATION) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Self(BoundAuth::Copilot { base, headers }))
+    }
+
     pub(super) fn headers(
         &self,
         endpoint: &ProtocolEndpoint,
@@ -54,6 +73,24 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            BoundAuth::Copilot { base, headers } => {
+                let path = match endpoint.protocol {
+                    ModelProtocol::Chat => "/chat/completions",
+                    ModelProtocol::Messages => "/v1/messages",
+                    ModelProtocol::Responses => "/responses",
+                    ModelProtocol::Gemini => return Err(StatusCode::FORBIDDEN),
+                };
+                if !matches!(endpoint.authentication, ProtocolAuthentication::OAuthBearer {})
+                    || !base.join(path).is_ok_and(|target| &target == url)
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let mut headers = headers.clone();
+                if endpoint.protocol == ModelProtocol::Messages {
+                    headers.insert("anthropic-version", header::HeaderValue::from_static("2023-06-01"));
+                }
+                Ok(headers)
+            }
             BoundAuth::Managed { url: target, protocol, headers, .. } => {
                 if target != url
                     || *protocol != endpoint.protocol
@@ -75,7 +112,7 @@ impl BoundCredential {
     pub(super) fn codex_quota(&self) -> Option<&Account> {
         match &self.0 {
             BoundAuth::Managed { codex_quota, .. } => codex_quota.as_ref(),
-            BoundAuth::ApiKey(_) => None,
+            BoundAuth::ApiKey(_) | BoundAuth::Copilot { .. } => None,
         }
     }
 
@@ -108,6 +145,10 @@ impl CredentialSource<'_> {
             }
             Self::Bound(credential) => credential.headers(endpoint, url),
         }
+    }
+
+    pub fn is_copilot(&self) -> bool {
+        matches!(self, Self::Bound(BoundCredential(BoundAuth::Copilot { .. })))
     }
 
     pub fn codex_quota(&self) -> Option<&Account> {

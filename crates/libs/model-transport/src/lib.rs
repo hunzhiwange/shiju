@@ -4,7 +4,6 @@ pub mod upstream;
 pub mod quota_gate;
 pub mod codex_oauth_transport;
 pub mod xai_oauth_transport;
-#[cfg(target_os = "macos")]
 pub mod copilot_transport;
 pub use binding::{RelayBinding, RelayIdentity};
 pub use model_relay_state::ConnectionRelayIdentity;

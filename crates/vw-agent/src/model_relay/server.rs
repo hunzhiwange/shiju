@@ -64,6 +64,10 @@ struct RelayContext {
 }
 #[async_trait::async_trait]
 impl model_relay_http::RelayHost for RelayContext {
+    fn accepts_messages_key(&self, identity: &RelayIdentity) -> bool {
+        self.ordinary && identity.provider == "github-copilot"
+    }
+
     fn usage(&self, identity: &RelayIdentity, protocol: GenerationProtocol) -> anyhow::Result<agent_usage::relay::RequestUsage> {
         let scope = agent_usage::context::local_scope(identity.tenant.clone());
         let session = if self.ordinary {

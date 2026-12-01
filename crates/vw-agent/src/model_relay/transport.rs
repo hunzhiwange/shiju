@@ -108,7 +108,8 @@ pub(crate) async fn start_connection_relay(
     let protocol = client_protocol(&model.api).map_err(error)?;
     let (adapter, path) = match protocol {
         ModelProtocol::Responses => ("openai-responses", "/v1/responses"),
-        // Chat is the SDK's input wire format. The relay still checks the
+        ModelProtocol::Messages if model.provider_id == "github-copilot" => ("anthropic", "/v1/messages"),
+        // Chat is the default SDK input wire format. The relay still checks the
         // upstream protocol's capabilities and selects its authorized URL.
         _ => ("openai-compatible", "/v1/chat/completions"),
     };

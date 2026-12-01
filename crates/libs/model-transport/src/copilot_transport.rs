@@ -46,8 +46,12 @@ impl Context {
         }
         *request.body_mut() = Some(serde_json::to_vec(&body).map_err(|_| StatusCode::BAD_REQUEST)?.into());
         request.headers_mut().remove(header::CONTENT_LENGTH);
-        request.headers_mut().insert("x-initiator", HeaderValue::from_static(self.initiator));
+        self.apply_headers(request.headers_mut());
         Ok(())
+    }
+
+    pub(super) fn apply_headers(&self, headers: &mut header::HeaderMap) {
+        headers.insert("x-initiator", HeaderValue::from_static(self.initiator));
     }
 }
 

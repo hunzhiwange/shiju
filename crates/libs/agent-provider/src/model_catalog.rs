@@ -35,6 +35,18 @@ pub struct ConnectionCatalogKey {
 pub struct AuthorizedModels {
     pub model_ids: BTreeSet<String>,
     pub endpoint: Option<ApiInfo>,
+    pub overrides: BTreeMap<String, ConnectionModel>,
+}
+
+#[derive(PartialEq, Eq)]
+pub struct ConnectionModel {
+    pub endpoint: Option<ApiInfo>,
+    pub tools: bool,
+    pub vision: bool,
+    pub reasoning: bool,
+    pub context_limit: Option<u64>,
+    pub input_limit: Option<u64>,
+    pub output_limit: Option<u64>,
 }
 
 #[derive(Clone, Default)]
@@ -283,8 +295,36 @@ pub(crate) fn project_connections(
             }
 
             let explicitly_disabled = configured.is_some_and(|entry| entry["status"] != "active");
-            let endpoint =
-                grants.and_then(|grants| grants.endpoint.as_ref()).filter(|_| authorized);
+            let model_override = grants.and_then(|grants| grants.overrides.get(&model.api.id));
+            let endpoint = grants
+                .and_then(|grants| match model_override {
+                    Some(entry) => entry.endpoint.as_ref(),
+                    None => grants.endpoint.as_ref(),
+                })
+                .filter(|_| authorized);
+            if let Some(entry) = model_override {
+                model.capabilities.toolcall = entry.tools;
+                model.capabilities.native_tool_search = false;
+                model.capabilities.input.image = entry.vision;
+                model.capabilities.input.audio = false;
+                model.capabilities.input.video = false;
+                model.capabilities.input.pdf = false;
+                model.capabilities.attachment = entry.vision;
+                model.capabilities.reasoning = entry.reasoning;
+                if let Some(output) = entry.output_limit {
+                    model.limit.output = output;
+                }
+                if let Some(context) = entry.context_limit {
+                    model.limit.context = context;
+                }
+                if let Some(input) = entry.input_limit {
+                    model.limit.input = Some(input.min(model.limit.context));
+                }
+                if !entry.reasoning {
+                    model.capabilities.reasoning_options = Some(Vec::new());
+                    model.variants.clear();
+                }
+            }
             let active = endpoint.is_some() && !explicitly_disabled;
             model.status = if active {
                 "active"
@@ -308,6 +348,11 @@ pub(crate) fn project_connections(
                 runtime_model.api = model.api.clone();
                 runtime_model.status.clone_from(&model.status);
                 runtime_model.headers.clear();
+                if model_override.is_some() {
+                    runtime_model.capabilities = model.capabilities.clone();
+                    runtime_model.variants.clone_from(&model.variants);
+                    runtime_model.limit.clone_from(&model.limit);
+                }
                 let capabilities = &mut runtime_model.capabilities;
                 capabilities.catalog_execution.get_or_insert_with(|| CatalogExecutionCapabilities {
                     input: Some(capabilities.input.clone()),

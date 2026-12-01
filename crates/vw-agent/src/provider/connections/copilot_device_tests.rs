@@ -1,0 +1,478 @@
+use super::*;
+
+#[test]
+fn model_connection_copilot_device_registers_device_flow_with_exact_login_authority() {
+    let public = Method::resolve("copilot-device").unwrap().describe("github-copilot".into());
+    assert_eq!(public.kind, ProviderConnectionKind::DeviceCode);
+    assert!(public.trusted_login_url("https://github.com/login/device").is_some());
+    assert!(public.trusted_login_url("https://github.com:8443/login/device").is_none());
+    assert!(public.trusted_login_url("https://outside.fixture.invalid/login/device").is_none());
+
+    let mut enterprise =
+        Method::resolve("copilot-enterprise-device").unwrap().describe("github-copilot".into());
+    enterprise.trusted_login_hosts = vec!["company.ghe.com:8443".into()];
+    assert!(enterprise.trusted_login_url("https://company.ghe.com:8443/login/device").is_some());
+    assert!(enterprise.trusted_login_url("https://company.ghe.com/login/device").is_none());
+    assert!(
+        enterprise.trusted_login_url("https://another.company.ghe.com:8443/login/device").is_none()
+    );
+}
+
+use std::{sync::Arc, time::Duration};
+
+use axum::{
+    body::{Body, to_bytes},
+    response::{IntoResponse, Response},
+};
+use model_transport::{
+    ConnectionRelayIdentity, RelayIdentity, provider_transport::ProviderTransport,
+};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+use vw_api_transport::TenantScope;
+
+use super::copilot_device::{ENTERPRISE_METHOD_ID, METHOD_ID, PROVIDER, TEST_ADAPTER};
+
+const PUBLIC: &str = "github.com";
+const PUBLIC_MODEL_HOST: &str = "api.business.githubcopilot.com";
+const PUBLIC_SESSION: &str = "fixture-public-session";
+const INSTANCE_ONE: &str = "ghe-one.fixture.test";
+const INSTANCE_TWO: &str = "ghe-two.fixture.test";
+const INSTANCE_DENIED: &str = "ghe-denied.fixture.test";
+const INSTANCE_EXPIRED: &str = "ghe-expired.fixture.test";
+const INSTANCES: [&str; 4] = [INSTANCE_ONE, INSTANCE_TWO, INSTANCE_DENIED, INSTANCE_EXPIRED];
+
+#[tokio::test]
+async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts() {
+    const CHILD: &str = "SHIJU_COPILOT_DEVICE_TEST_CHILD";
+    const TEST: &str =
+        "model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts";
+    if std::env::var_os(CHILD).is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let policy = fixture_policy(home.path());
+        let module = module_path!().split_once("::").unwrap().1;
+        let output = tokio::time::timeout(
+            Duration::from_secs(60),
+            tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &format!("{module}::{TEST}"), "--nocapture"])
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .env("HOME", home.path())
+                .env("TMPDIR", home.path())
+                .env("VIBEWINDOW_TEST_ROOT", home.path())
+                .env("VIBEWINDOW_CONFIG_DIR", home.path().join("config"))
+                .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
+                .env("SHIJU_AGENT_APPS_ACCESS_FILE", policy)
+                .env(CHILD, "1")
+                .current_dir(home.path())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .expect("isolated Copilot gateway test timed out")
+        .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let (client, server) = fixture_upstream().await;
+    let mut adapter = vw_agent_apps::auth::copilot::CopilotAuth::new().unwrap();
+    adapter.client = client.clone();
+    TEST_ADAPTER.scope(Arc::new(adapter), async move {
+        let tenant = TenantScope::default();
+        let methods = dispatch(context(&tenant), ConnectionAction::Methods).await.unwrap();
+        let ConnectionReply::Methods(methods) = methods else { panic!("expected methods") };
+        let enterprise = methods.iter().find(|method| method.method_id == ENTERPRISE_METHOD_ID).unwrap();
+        assert!(enterprise.trusted_login_url(&format!("https://{INSTANCE_ONE}/login/device")).is_some());
+        let rejected = dispatch(context(&tenant), ConnectionAction::Connect {
+            request: ProviderConnectRequest {
+                provider_id: PROVIDER.into(),
+                method_id: ENTERPRISE_METHOD_ID.into(),
+                input: json!({"github_domain": "outside.fixture.invalid"}),
+            },
+            select: true,
+        }).await;
+        assert!(matches!(rejected, Err(error) if error.status == StatusCode::BAD_REQUEST));
+        let public = start(&tenant, PUBLIC).await;
+        let first = start(&tenant, INSTANCE_ONE).await;
+        let second = start(&tenant, INSTANCE_TWO).await;
+        let denied = start(&tenant, INSTANCE_DENIED).await;
+        let expired = start(&tenant, INSTANCE_EXPIRED).await;
+        let foreign = tenant.clone().with_user_id(vw_api_transport::UserId::new("copilot-other").unwrap());
+        assert!(matches!(poll(&foreign, &first).await, Err(error) if error.status == StatusCode::NOT_FOUND));
+        tokio::time::sleep(Duration::from_millis(1050)).await;
+        let first_connection = approved(poll(&tenant, &first).await.unwrap());
+        assert!(first_connection.selected);
+        assert!(matches!(poll(&tenant, &denied).await,
+            Ok(ConnectionReply::Flow(ProviderConnectionFlow::Denied))));
+        assert!(matches!(poll(&tenant, &expired).await,
+            Ok(ConnectionReply::Flow(ProviderConnectionFlow::Expired))));
+        crate::session::ui_store::with_tenant_scope(tenant.clone(), async {
+            use crate::provider::provider::{get_model_for_connection, settings_provider_list};
+            let (settings, _) = settings_provider_list(false).await.unwrap();
+            let denied_tools = &settings[PROVIDER].models["fixture-no-tools"];
+            assert!(!denied_tools.capabilities.toolcall);
+            assert!(!denied_tools.capabilities.attachment);
+            let model = get_model_for_connection(PROVIDER, "fixture-messages", &first_connection.connection_id)
+                .await.unwrap();
+            assert_eq!(model.api.adapter, "anthropic");
+            assert_eq!(model.api.protocols.as_ref().unwrap()[0].protocol, model_protocols::ModelProtocol::Messages);
+            assert_eq!(settings[PROVIDER].models["fixture-responses"].api.adapter, "openai-responses");
+            assert_eq!(settings[PROVIDER].models["fixture-chat"].api.adapter, "openai-compatible");
+            assert!(settings[PROVIDER].models["fixture-unknown-protocol"].api.url.is_empty());
+            assert_eq!(model.limit.input, Some(16_384));
+            assert_eq!(model.limit.output, 4096);
+
+            let connection = model.connection().unwrap();
+            let binding = ConnectionRelayIdentity {
+                relay: RelayIdentity {
+                    tenant: tenant.clone(),
+                    project: "fixture-project".into(),
+                    session: "copilot-fixture".into(),
+                    provider: PROVIDER.into(),
+                    model: model.id.clone(),
+                    generation: 0,
+                },
+                connection_id: connection.id.clone(),
+                revision: connection.revision.clone(),
+            };
+            let credential = relay::credential(&binding, String::new()).await.unwrap();
+            let transport = ProviderTransport::with_test_client(client);
+            let body = json!({
+                "model": model.id, "stream": true,
+                "tools": [{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],
+                "messages": [
+                    {"role":"user","content":"find a record"},
+                    {"role":"assistant","tool_calls":[{"id":"call_previous","type":"function","function":{"name":"lookup","arguments":"{}"}}]},
+                    {"role":"tool","tool_call_id":"call_previous","content":"record"}
+                ]
+            });
+            let response = transport.execute_bound(
+                &binding, &model, &credential, "/v1/chat/completions",
+                body.to_string().as_bytes(), CancellationToken::new(),
+            ).await.unwrap();
+            let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+            let wire = String::from_utf8(bytes.to_vec()).unwrap();
+            assert!(wire.contains("call_fixture") && wire.contains("tool_calls") && wire.contains("[DONE]"), "{wire}");
+
+            let next = approved(poll(&tenant, &second).await.unwrap());
+            assert_ne!(next.connection_id, first_connection.connection_id);
+            assert!(matches!(relay::credential(&binding, String::new()).await, Err(StatusCode::CONFLICT)));
+            settings_provider_list(false).await.unwrap();
+            let selected = get_model_for_connection(PROVIDER, "fixture-messages", &next.connection_id)
+                .await.unwrap();
+            assert_eq!(reqwest::Url::parse(&selected.api.url).unwrap().host_str(), Some("copilot-api.ghe-two.fixture.test"));
+            assert!(get_model_for_connection(PROVIDER, "fixture-responses", &next.connection_id).await.is_err());
+            let selected_connection = selected.connection().unwrap();
+            let new_binding = ConnectionRelayIdentity {
+                relay: binding.relay.clone(),
+                connection_id: selected_connection.id.clone(),
+                revision: selected_connection.revision.clone(),
+            };
+            let next_credential = relay::credential(&new_binding, String::new()).await.unwrap();
+            assert!(matches!(transport.execute_bound(
+                &binding, &model, &next_credential, "/v1/chat/completions",
+                body.to_string().as_bytes(), CancellationToken::new(),
+            ).await, Err(StatusCode::FORBIDDEN)));
+
+            let messages = json!({
+                "model": "fixture-messages", "stream": true, "max_tokens": 128,
+                "tools": [{"name":"lookup","input_schema":{"type":"object"}}],
+                "messages": [
+                    {"role":"user","content":"find a record"},
+                    {"role":"assistant","content":[{"type":"tool_use","id":"call_previous","name":"lookup","input":{}}]},
+                    {"role":"user","content":[{"type":"tool_result","tool_use_id":"call_previous","content":"record"}]}
+                ]
+            });
+            let response = transport.execute_bound(
+                &new_binding, &selected, &next_credential, "/v1/messages",
+                messages.to_string().as_bytes(), CancellationToken::new(),
+            ).await.unwrap();
+            let wire = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+            assert!(String::from_utf8_lossy(&wire).contains("call_fixture"));
+
+            let public = approved(poll(&tenant, &public).await.unwrap());
+            settings_provider_list(false).await.unwrap();
+            let selected = get_model_for_connection(PROVIDER, "fixture-public", &public.connection_id)
+                .await.unwrap();
+            assert_eq!(reqwest::Url::parse(&selected.api.url).unwrap().host_str(), Some(PUBLIC_MODEL_HOST));
+            assert!(matches!(relay::credential(&new_binding, String::new()).await, Err(StatusCode::CONFLICT)));
+        }).await;
+    }).await;
+    server.abort();
+}
+
+fn context(tenant: &TenantScope) -> ConnectionContext {
+    ConnectionContext {
+        tenant: tenant.clone(),
+        directory: String::new(),
+        headers: Default::default(),
+        database: None,
+        browser_on_gateway_host: false,
+    }
+}
+
+async fn start(tenant: &TenantScope, instance: &str) -> (&'static str, String) {
+    let (method, input) = if instance == PUBLIC {
+        (METHOD_ID, Value::Null)
+    } else {
+        (ENTERPRISE_METHOD_ID, json!({"github_domain": instance}))
+    };
+    let response = dispatch(
+        context(tenant),
+        ConnectionAction::Connect {
+            request: ProviderConnectRequest {
+                provider_id: PROVIDER.into(),
+                method_id: method.into(),
+                input,
+            },
+            select: true,
+        },
+    )
+    .await
+    .unwrap();
+    let ConnectionReply::Connect(ProviderConnectResult::Pending {
+        flow: ProviderConnectionFlow::Pending { flow_id, .. },
+        challenge: Some(challenge),
+    }) = response
+    else {
+        panic!("expected device code")
+    };
+    assert_eq!(challenge.verification_url, format!("https://{instance}/login/device"));
+    assert_eq!(challenge.user_code.as_deref(), Some("ABCD-EFGH"));
+    (method, flow_id)
+}
+
+async fn poll(
+    tenant: &TenantScope,
+    (method, flow_id): &(&str, String),
+) -> Result<ConnectionReply, ApiError> {
+    dispatch(
+        context(tenant),
+        ConnectionAction::FlowStatus { method_id: (*method).into(), flow_id: flow_id.clone() },
+    )
+    .await
+}
+
+fn approved(reply: ConnectionReply) -> ProviderConnectionSummary {
+    let ConnectionReply::Flow(ProviderConnectionFlow::Connected { connection }) = reply else {
+        panic!("expected approved Copilot account");
+    };
+    connection
+}
+
+fn fixture_policy(home: &std::path::Path) -> std::path::PathBuf {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let tenant = TenantScope::default();
+    let path = home.join("copilot-access.json");
+    let policy = json!({
+        "hosts": [{
+            "id": LOCAL_HOST_ID, "online": true, "binding": "local",
+            "home": home, "applications": home, "search_paths": [],
+            "github_enterprise_authorities": INSTANCES,
+        }],
+        "principals": [{
+            "id":"fixture-administrator", "token_sha256":"a".repeat(64), "grants":[{
+                "host_id": LOCAL_HOST_ID,
+                "platform_id": tenant.platform_id().as_ref(),
+                "company_id": tenant.company_id().as_ref(),
+                "auth_flow_start": ["github_copilot"]
+            }]
+        }]
+    });
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap()
+        .write_all(policy.to_string().as_bytes())
+        .unwrap();
+    path
+}
+
+async fn fixture_upstream() -> (reqwest::Client, tokio::task::JoinHandle<()>) {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use hyper::server::conn::http1;
+    use hyper_util::rt::TokioIo;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    // Existing development fixture key and certificate. The local client resolves
+    // only the fixture names to this listener and verifies the exact target/credential pair.
+    let pem = |value: &str| {
+        STANDARD
+            .decode(value.lines().filter(|line| !line.starts_with("-----")).collect::<String>())
+            .unwrap()
+    };
+    let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![CertificateDer::from(pem(FIXTURE_CERT))],
+        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(pem(FIXTURE_KEY))),
+    )
+    .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .danger_accept_invalid_certs(true)
+        .redirect(reqwest::redirect::Policy::none());
+    for host in INSTANCES {
+        builder = builder.resolve(host, address).resolve(&format!("copilot-api.{host}"), address);
+    }
+    for host in [PUBLIC, "api.github.com", PUBLIC_MODEL_HOST, "api.githubcopilot.com"] {
+        builder = builder.resolve(host, address);
+    }
+    let server = tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let tls = acceptor.accept(socket).await.unwrap();
+                http1::Builder::new()
+                    .serve_connection(
+                        TokioIo::new(tls),
+                        hyper::service::service_fn(|request| async {
+                            Ok::<_, std::convert::Infallible>(upstream_response(request).await)
+                        }),
+                    )
+                    .await
+                    .unwrap();
+            });
+        }
+    });
+    (builder.build().unwrap(), server)
+}
+
+async fn upstream_response(request: hyper::Request<hyper::body::Incoming>) -> Response {
+    let host = request.headers()["host"].to_str().unwrap();
+    let authority = match host {
+        "api.github.com" | PUBLIC_MODEL_HOST => PUBLIC,
+        host => host.strip_prefix("copilot-api.").unwrap_or(host),
+    };
+    assert!(
+        authority == PUBLIC || INSTANCES.contains(&authority),
+        "unexpected fixture authority {host}"
+    );
+    let token = format!("fixture-oauth-{authority}");
+    let path = request.uri().path();
+    let reply = match path {
+        "/login/device/code" => json!({
+            "verification_uri": format!("https://{authority}/login/device"),
+            "user_code":"ABCD-EFGH", "device_code": format!("private-code-{authority}"),
+            "expires_in":60, "interval":1
+        }),
+        "/login/oauth/access_token" if authority == INSTANCE_EXPIRED => {
+            json!({"error":"expired_token"})
+        }
+        "/login/oauth/access_token" => {
+            let body = to_bytes(Body::new(request.into_body()), 4096).await.unwrap();
+            assert!(
+                String::from_utf8_lossy(&body)
+                    .contains(&format!("device_code=private-code-{authority}"))
+            );
+            return axum::Json(json!({"access_token":token,"token_type":"bearer"})).into_response();
+        }
+        "/copilot_internal/v2/token" => {
+            assert_eq!(host, "api.github.com");
+            assert_eq!(request.headers()["authorization"], format!("token {token}"));
+            json!({"token":PUBLIC_SESSION, "expires_at":chrono::Utc::now().timestamp() + 900})
+        }
+        "/copilot_internal/user" => {
+            assert_eq!(host, "api.github.com");
+            assert_eq!(request.headers()["authorization"], format!("token {token}"));
+            json!({"chat_enabled":true,"endpoints":{"api":format!("https://{PUBLIC_MODEL_HOST}")}})
+        }
+        "/user" | "/api/v3/user" => {
+            assert_eq!(request.headers()["authorization"], format!("token {token}"));
+            json!({"id":42,"login":"fixture-user"})
+        }
+        "/api/v3/copilot_internal/user" => {
+            assert_eq!(request.headers()["authorization"], format!("token {token}"));
+            json!({"chat_enabled": authority != INSTANCE_DENIED,
+                "endpoints":{"api":format!("https://copilot-api.{authority}")}})
+        }
+        "/models" if host == PUBLIC_MODEL_HOST => {
+            assert_eq!(request.headers()["authorization"], format!("Bearer {PUBLIC_SESSION}"));
+            json!({"data":[fixture_model("fixture-public", "/chat/completions", true)]})
+        }
+        "/models" => {
+            assert!(host.starts_with("copilot-api."));
+            assert_eq!(request.headers()["authorization"], format!("Bearer {token}"));
+            let mut rows = vec![fixture_model("fixture-messages", "/v1/messages", true)];
+            if authority == INSTANCE_ONE {
+                rows.extend([
+                    fixture_model("fixture-responses", "/responses", true),
+                    fixture_model("fixture-chat", "/chat/completions", true),
+                    fixture_model("fixture-no-tools", "/chat/completions", false),
+                    fixture_model("fixture-unknown-protocol", "/unknown", true),
+                ]);
+            }
+            json!({"data":rows})
+        }
+        "/v1/messages" => {
+            assert!(host.starts_with("copilot-api."));
+            assert!(matches!(authority, INSTANCE_ONE | INSTANCE_TWO));
+            assert_eq!(request.headers()["authorization"], format!("Bearer {token}"));
+            assert_eq!(request.headers()["x-initiator"], "agent");
+            assert_eq!(request.headers()["anthropic-version"], "2023-06-01");
+            let bytes = to_bytes(Body::new(request.into_body()), 64 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["model"], "fixture-messages");
+            assert_eq!(body["tools"][0]["name"], "lookup");
+            assert!(body["messages"].to_string().contains("tool_result"));
+            return ([("content-type", "text/event-stream")], tool_stream()).into_response();
+        }
+        _ => panic!("unexpected fixture endpoint {path}"),
+    };
+    axum::Json(reply).into_response()
+}
+
+fn fixture_model(id: &str, endpoint: &str, tools: bool) -> Value {
+    json!({"id":id,"model_picker_enabled":true,"supported_endpoints":[endpoint],
+    "capabilities":{
+        "supports":{"tool_calls":tools,"streaming":true,"vision":false},
+        "limits":{"max_prompt_tokens":16384,"max_output_tokens":4096}
+    }})
+}
+
+fn tool_stream() -> String {
+    [
+        json!({"type":"message_start","message":{"id":"fixture-response","type":"message","role":"assistant","model":"fixture-messages","usage":{"input_tokens":2,"output_tokens":0},"content":[]}}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_fixture","name":"lookup","input":{}}}),
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}),
+        json!({"type":"content_block_stop","index":0}),
+        json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}),
+        json!({"type":"message_stop"}),
+    ].into_iter().map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())).collect()
+}
+
+const FIXTURE_CERT: &str = r#"-----BEGIN CERTIFICATE-----
+MIIBcjCCARigAwIBAgIBATAKBggqhkjOPQQDAjAeMRwwGgYDVQQDDBNTaGlKdSBU
+ZXN0IFByb3h5IENBMB4XDTIwMDEwMTAwMDAwMFoXDTQ1MDEwMTAwMDAwMFowFDES
+MBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5yPv
+TWMu+Z3lKFvNIEvjTJ02e+3VRVNf2tLoSALdeDZPH9RuhvzvqCyrAuHVGowlMrt6
+ROhjCCiurmy3ivE0GaNRME8wDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4Aw
+EwYDVR0lBAwwCgYIKwYBBQUHAwEwGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAAB
+MAoGCCqGSM49BAMCA0gAMEUCICjy5cqOnYdFUI8yXU3IY01Y9uemtjIGyHJQ4cXw
+NRaoAiEA4T3WgOzeahGbyBYAaQ6Ue3GIqqe1Cpr/DeYhRj74MhI=
+-----END CERTIFICATE-----
+"#;
+
+const FIXTURE_KEY: &str = r#"-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgU04FltSpN8mTy0ts
+9weYVuj527KPBgDZYM6tObtsUgqhRANCAATnI+9NYy75neUoW80gS+NMnTZ77dVF
+U1/a0uhIAt14Nk8f1G6G/O+oLKsC4dUajCUyu3pE6GMIKK6ubLeK8TQZ
+-----END PRIVATE KEY-----
+"#;

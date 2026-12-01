@@ -66,6 +66,7 @@ pub(super) struct CopilotSubscription {
 #[derive(Deserialize)]
 struct Discovery {
     endpoints: Option<Endpoints>,
+    chat_enabled: Option<bool>,
 }
 
 
@@ -158,9 +159,7 @@ impl CopilotAuth {
         };
 
         let request = self.copilot_user_request(&authority, &oauth)?;
-        let discovery: Discovery =
-            read_json(self.session_request(request, &mut route).await?).await?;
-        let endpoint = session_endpoint(&authority, discovery.endpoints)?;
+        let endpoint = session_endpoint(&authority, self.discover_session(request, &mut route).await?)?;
         let fetched_at = now()?;
         let refresh_at = match expires_at {
             Some(expiry) if expiry > fetched_at => expiry.saturating_sub(REFRESH_BUFFER_SECONDS),
@@ -176,6 +175,18 @@ impl CopilotAuth {
         Ok(session)
     }
 
+    pub(super) async fn discover_session(
+        &self,
+        request: Request,
+        route: &mut impl FnMut(&mut Request),
+    ) -> Result<Option<Endpoints>, AuthErrorCode> {
+        let discovery: Discovery = read_json(self.session_request(request, route).await?).await?;
+        if discovery.chat_enabled == Some(false) {
+            return Err(AuthErrorCode::AuthorizationDenied);
+        }
+        Ok(discovery.endpoints)
+    }
+
     async fn session_request(
         &self,
         mut request: Request,
@@ -186,7 +197,7 @@ impl CopilotAuth {
             self.client.execute(request).await.map_err(|_| AuthErrorCode::UpstreamFailure)?;
         match response.status() {
             StatusCode::UNAUTHORIZED => Err(AuthErrorCode::ReauthRequired),
-            StatusCode::FORBIDDEN => Err(AuthErrorCode::AuthorizationDenied),
+            StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Err(AuthErrorCode::AuthorizationDenied),
             status if status.is_success() => Ok(response),
             _ => Err(AuthErrorCode::UpstreamFailure),
         }

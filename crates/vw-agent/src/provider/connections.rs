@@ -1,6 +1,9 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
 #[cfg(unix)]
+pub(super) mod copilot_device;
+
+#[cfg(unix)]
 mod codex_device;
 
 pub(crate) mod relay;
@@ -121,6 +124,30 @@ const METHODS: &[Method] = &[
         connect: environment_key::connect,
         flow: None,
     },
+    #[cfg(unix)]
+    Method {
+        id: copilot_device::METHOD_ID,
+        label: "GitHub Copilot device login",
+        kind: ProviderConnectionKind::DeviceCode,
+        trusted_login_hosts: &["github.com"],
+        fields: &[],
+        capabilities: &[],
+        available: copilot_device::available,
+        connect: copilot_device::connect,
+        flow: Some(copilot_device::public_flow),
+    },
+    #[cfg(unix)]
+    Method {
+        id: copilot_device::ENTERPRISE_METHOD_ID,
+        label: "GitHub Copilot Enterprise device login",
+        kind: ProviderConnectionKind::DeviceCode,
+        trusted_login_hosts: &[],
+        fields: &[("github_domain", "GitHub Enterprise hostname", false)],
+        capabilities: &[],
+        available: copilot_device::enterprise_available,
+        connect: copilot_device::connect,
+        flow: Some(copilot_device::enterprise_flow),
+    },
     Method {
         id: MANAGED_ACCOUNT_METHOD_ID,
         label: "Existing managed account",
@@ -214,6 +241,30 @@ pub(super) fn authorize_catalog_account(
         return Err(ApiError::not_found("selected model connection not found"));
     }
     registry.authorize_connection(&summary, &credential, true)
+}
+
+#[cfg(unix)]
+pub(super) fn copilot_catalog_account(
+    selection: gateway_provider::SelectedConnection,
+    tenant: vw_api_transport::TenantScope,
+    directory: String,
+) -> Result<copilot_device::Account, ApiError> {
+    let paths = agent_paths::paths();
+    let database = GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?;
+    let store = ConnectionStore::new(
+        database.clone(),
+        &config_runtime_paths::home_config_dir(&paths.home),
+    )?;
+    let context =
+        ConnectionContext {
+            tenant,
+            directory,
+            headers: Default::default(),
+            database: None,
+            browser_on_gateway_host: false,
+        };
+    let registry = Registry { context, database, store, providers: Vec::new() };
+    copilot_device::selected_account(&registry, &selection)
 }
 
 pub(crate) async fn dispatch(
@@ -350,7 +401,17 @@ impl Registry {
         METHODS
             .iter()
             .flat_map(|method| {
-                (method.available)(self).into_iter().map(|provider| method.describe(provider))
+                (method.available)(self).into_iter().map(|provider| {
+                    let description = method.describe(provider);
+                    #[cfg(unix)]
+                    if method.id == copilot_device::ENTERPRISE_METHOD_ID {
+                        return ProviderConnectionMethod {
+                            trusted_login_hosts: copilot_device::enterprise_hosts(self),
+                            ..description
+                        };
+                    }
+                    description
+                })
             })
             .collect()
     }
@@ -402,6 +463,10 @@ impl Registry {
                 return Err(ApiError::not_found("model connection not found"));
             }
             if require_ready {
+                #[cfg(unix)]
+                if copilot_device::is_method(&summary.method_id) {
+                    copilot_device::check_authority(self, &authorization, &summary.method_id, account_id)?;
+                }
                 self.check_managed_account(&authorization, service, account_id)?;
             }
         }
@@ -532,6 +597,10 @@ mod manual_key_tests;
 
 #[cfg(test)]
 mod codex_browser_tests;
+
+#[cfg(all(test, unix))]
+#[path = "connections/copilot_device_tests.rs"]
+mod copilot_device_tests;
 
 #[cfg(all(test, unix))]
 mod codex_device_tests;

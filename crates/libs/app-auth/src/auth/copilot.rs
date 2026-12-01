@@ -24,7 +24,7 @@ use {
     vw_api_app_auth::AuthStartResponse,
 };
 
-pub(super) use app_auth_copilot::PUBLIC_AUTHORITY;
+pub use app_auth_copilot::PUBLIC_AUTHORITY;
 const PUBLIC_CLIENT_ID: &str = "Iv1.b507a08c87ecfe98";
 const ENTERPRISE_CLIENT_ID: &str = "Ov23li8tweQw6odWQebz";
 const USER_AGENT: &str = "GitHubCopilotChat/0.38.2";
@@ -208,7 +208,7 @@ impl CopilotAuth {
             return match error.as_str() {
                 "authorization_pending" => Ok(Exchange::Pending),
                 "slow_down" => Ok(Exchange::SlowDown),
-                "expired_token" => Ok(Exchange::Expired),
+                "expired_token" | "token_expired" => Ok(Exchange::Expired),
                 "access_denied" => Err(AuthErrorCode::AuthorizationDenied),
                 _ => Err(AuthErrorCode::UpstreamFailure),
             };
@@ -252,6 +252,10 @@ impl CopilotAuth {
             {
                 return Err(AuthErrorCode::UpstreamFailure);
             }
+        } else {
+            let request = self.copilot_user_request(authority, &token)?;
+            let endpoints = self.discover_session(request, route).await?;
+            app_auth_copilot::session_endpoint(authority, endpoints)?;
         }
         Ok(Exchange::Authorized(user, token))
     }
@@ -266,10 +270,12 @@ impl CopilotAuth {
         route(&mut outbound);
         let response =
             self.client.execute(outbound).await.map_err(|_| AuthErrorCode::UpstreamFailure)?;
-        if !response.status().is_success() {
-            return Err(AuthErrorCode::UpstreamFailure);
+        match response.status() {
+            StatusCode::UNAUTHORIZED => Err(AuthErrorCode::ReauthRequired),
+            StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Err(AuthErrorCode::AuthorizationDenied),
+            status if status.is_success() => read_json(response).await,
+            _ => Err(AuthErrorCode::UpstreamFailure),
         }
-        read_json(response).await
     }
 
     pub(super) fn github_request(&self, url: &str, token: &str) -> Result<Request, AuthErrorCode> {
@@ -441,4 +447,4 @@ fn copilot_account(
     })
 }
 
-pub(super) use app_auth_copilot::canonical_authority;
+pub use app_auth_copilot::canonical_authority;

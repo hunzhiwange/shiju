@@ -132,6 +132,12 @@ mod connections {
         {
             return managed_codex_catalog(key, discover, refresh).await;
         }
+        #[cfg(unix)]
+        if key.provider_id == super::super::connections::copilot_device::PROVIDER
+            && super::super::connections::copilot_device::is_method(&key.method_id)
+        {
+            return managed_copilot_catalog(key, selection.clone(), discover, refresh).await;
+        }
         let api_key = match &selection.credential {
             ConnectionCredential::Environment if key.method_id == environment_key::METHOD_ID => {
                 let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
@@ -196,11 +202,44 @@ mod connections {
                 ticket.finish(model_ids.map(|model_ids| AuthorizedModels {
                     model_ids,
                     endpoint: Some(endpoint),
+                    overrides: Default::default(),
                 }));
             }
         }
         let snapshot = CACHE
             .read(&key)
+            .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
+            .unwrap_or_default();
+        Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
+    }
+
+    #[cfg(unix)]
+    async fn managed_copilot_catalog(
+        mut key: ConnectionCatalogKey,
+        selection: SelectedConnection,
+        discover: bool,
+        refresh: bool,
+    ) -> Result<ConnectionCatalog, Error> {
+        let scope = key.scope.clone();
+        let directory = key.directory.clone();
+        let account = crate::global_database::run_isolated(move || {
+            super::super::connections::copilot_catalog_account(selection, scope, directory)
+        })
+        .await
+        .map_err(|_| unavailable())?;
+        let Ok(account) = account else {
+            return Ok(ConnectionCatalog::Unavailable);
+        };
+        key.binding_revision = account.revision.clone();
+        if discover
+            && (refresh
+                || CACHE.read(&key)
+                    .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+            && let Some(ticket) = CACHE.begin(key.clone())
+        {
+            ticket.finish(account.models().await.ok());
+        }
+        let snapshot = CACHE.read(&key)
             .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
             .unwrap_or_default();
         Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
@@ -234,6 +273,7 @@ mod connections {
             .map(|provider| {
                 ConnectionCatalogSnapshot::static_models(AuthorizedModels {
                     model_ids: provider.models.keys().cloned().collect(),
+                    overrides: Default::default(),
                     endpoint: Some(ApiInfo {
                         id: String::new(),
                         url: "https://chatgpt.com/backend-api/codex".into(),

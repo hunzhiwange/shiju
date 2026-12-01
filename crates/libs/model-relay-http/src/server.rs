@@ -44,6 +44,8 @@ pub trait RelayBackend: Send + Sync + 'static {
 /// Host services that require the application catalog and request context.
 #[async_trait::async_trait]
 pub trait RelayHost: Send + Sync + 'static {
+    fn accepts_messages_key(&self, _: &RelayIdentity) -> bool { false }
+
     fn usage(&self, identity: &RelayIdentity, protocol: GenerationProtocol) -> anyhow::Result<agent_usage::relay::RequestUsage>;
     fn error(&self, protocol: GenerationProtocol, status: StatusCode) -> Response;
     async fn control(&self, identity: &RelayIdentity, target: &str, body: &serde_json::Value) -> Result<Response, StatusCode>;
@@ -282,11 +284,18 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
     if request.headers().contains_key("authorization") && bearer.is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let api_key = if gemini {
-        request.headers().get("x-goog-api-key").and_then(|v| v.to_str().ok())
+    let api_key_header = if gemini {
+        Some("x-goog-api-key")
+    } else if request.uri().path() == "/v1/messages"
+        && state.host.accepts_messages_key(state.binding.identity())
+    {
+        Some("x-api-key")
     } else {
         None
     };
+    let api_key = api_key_header
+        .and_then(|name| request.headers().get(name))
+        .and_then(|value| value.to_str().ok());
     let token = match (bearer, api_key) {
         (Some(t), None) | (None, Some(t)) => t,
         _ => return StatusCode::UNAUTHORIZED.into_response(),

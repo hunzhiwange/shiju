@@ -44,6 +44,31 @@ pub fn use_loopback_bedrock_key(url: &mut reqwest::Url) {
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
+    static STEPFUN_FIXTURE: (&'static str, std::net::SocketAddr);
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_stepfun<T>(
+    base: &'static str,
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    STEPFUN_FIXTURE.scope((base, address), test).await
+}
+
+#[cfg(feature = "test-support")]
+pub fn use_loopback_stepfun(url: &mut reqwest::Url) {
+    if let Ok((base, address)) = STEPFUN_FIXTURE.try_with(|target| *target)
+        && matches!(url.host_str(), Some("api.stepfun.com" | "api.stepfun.ai"))
+    {
+        assert!(matches!(url.as_str().strip_prefix(base), Some("/models" | "/chat/completions")));
+        *url = reqwest::Url::parse(&format!("http://{address}{}", url.path())).unwrap();
+    }
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
     static KUAE_CODING_FIXTURE_ORIGIN: reqwest::Url;
 }
 
@@ -780,6 +805,8 @@ impl ProviderTransport {
         }
         #[cfg(feature = "test-support")]
         use_loopback_scnet_token(&mut url);
+        #[cfg(feature = "test-support")]
+        use_loopback_stepfun(&mut url);
         #[cfg(feature = "test-support")]
         if credential.is_tencent_token()
             && let Ok((base, address)) = TENCENT_TOKEN_FIXTURE.try_with(|target| *target)

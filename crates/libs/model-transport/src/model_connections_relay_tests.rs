@@ -127,6 +127,75 @@ async fn upstream() -> (
     (address, requests, server)
 }
 
+#[cfg(feature = "test-support")]
+#[tokio::test]
+async fn model_connection_stepfun_plan_transport_pins_bearer_and_returns_upstream_status() {
+    const CHINA: &str = "https://api.stepfun.com/step_plan/v1";
+    const GLOBAL: &str = "https://api.stepfun.ai/step_plan/v1";
+    const STANDARD: &str = "https://api.stepfun.com/v1";
+    let (address, mut requests, server) = upstream().await;
+    let _server = tokio_util::task::AbortOnDropHandle::new(server);
+    let transport = ProviderTransport::new().unwrap();
+    let binding = subscription_binding();
+    let mut info = provider(address);
+    let model = info.models.get_mut("selected").unwrap();
+    model.api.protocols = None;
+    for (base, other_region, key) in [
+        (CHINA, GLOBAL, "fixture-cn"),
+        (GLOBAL, CHINA, "fixture-global"),
+    ] {
+        model.api.url = base.into();
+        let credential = BoundCredential::stepfun_plan(key.into(), &model.api).unwrap();
+        let execute = |model: provider::Model, status: Option<u16>| {
+            let transport = &transport;
+            let binding = &binding;
+            let credential = &credential;
+            async move {
+                let body = json!({
+                    "model": "selected", "messages": [], "stream": true, "fixture_status": status,
+                });
+                transport
+                    .execute_bound(
+                        binding,
+                        &model,
+                        credential,
+                        "/v1/chat/completions",
+                        &serde_json::to_vec(&body).unwrap(),
+                        CancellationToken::new(),
+                    )
+                    .await
+            }
+        };
+        with_loopback_stepfun(base, address, async {
+            let response = execute(model.clone(), None).await.unwrap();
+            assert_eq!(to_bytes(response.into_body(), 4096).await.unwrap(), WIRE);
+            for status in [StatusCode::TOO_MANY_REQUESTS, StatusCode::NOT_FOUND] {
+                assert_eq!(
+                    execute(model.clone(), Some(status.as_u16()))
+                        .await
+                        .unwrap_err(),
+                    status
+                );
+            }
+            for url in [other_region, STANDARD] {
+                let mut wrong_target = model.clone();
+                wrong_target.api.url = url.into();
+                assert_eq!(
+                    execute(wrong_target, None).await.unwrap_err(),
+                    StatusCode::FORBIDDEN
+                );
+            }
+        })
+        .await;
+        for _ in 0..3 {
+            let (uri, headers, _) = requests.try_recv().unwrap();
+            assert_eq!(uri.path(), "/step_plan/v1/chat/completions");
+            assert_eq!(headers["authorization"], format!("Bearer {key}"));
+        }
+        assert!(requests.try_recv().is_err());
+    }
+}
+
 #[tokio::test]
 async fn model_connection_openrouter_key_attributes_bound_chat() {
     let (address, mut requests, server) = upstream().await;

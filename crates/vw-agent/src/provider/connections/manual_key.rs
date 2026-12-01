@@ -121,6 +121,9 @@ pub(in crate::provider) fn target(
     if provider_id == super::snowflake_pat::PROVIDER {
         return Err(super::unsupported());
     }
+    if let Some(endpoint) = super::stepfun_plan::target(provider_id) {
+        return Ok(endpoint);
+    }
     if provider_id == super::vertex_express_key::PROVIDER {
         return super::vertex_express_key::target(config.providers.get(provider_id));
     }
@@ -301,6 +304,7 @@ pub(in crate::provider) async fn discover(
         let mut url = models_url;
         model_transport::provider_transport::use_loopback_volcengine_coding(&mut url);
         model_transport::provider_transport::use_loopback_scnet_token(&mut url);
+        model_transport::provider_transport::use_loopback_stepfun(&mut url);
         model_transport::provider_transport::use_loopback_minimax_token(&mut url);
         model_transport::provider_transport::use_loopback_alibaba_token(&mut url);
         url

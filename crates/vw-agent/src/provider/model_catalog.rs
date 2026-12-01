@@ -20,7 +20,7 @@ mod connections {
     use crate::provider::connections::tencent_token;
     use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
-    use crate::provider::connections::openrouter_key;
+    use crate::provider::connections::{openrouter_key, stepfun_plan};
     use model_transport::xiaomi_token;
     use crate::provider::connections::{digitalocean_oauth, kimi_code};
     use crate::provider::connections::opencode_console_key;
@@ -102,6 +102,9 @@ mod connections {
             }
             for region in xiaomi_token::REGIONS {
                 catalogs.entry(region.provider.into()).or_insert(ConnectionCatalog::Unavailable);
+            }
+            for provider in stepfun_plan::PROVIDERS {
+                catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
             }
             for provider in alibaba_token::PROVIDERS {
                 catalogs.entry(provider.into()).or_insert(ConnectionCatalog::Unavailable);
@@ -437,6 +440,7 @@ mod connections {
                         }
                         None => key.provider_id != kuae_coding::PROVIDER
                             && key.provider_id != vertex_express_key::PROVIDER
+                            && !stepfun_plan::PROVIDERS.contains(&key.provider_id.as_str())
                             && key.provider_id != bedrock_key::PROVIDER
                             && xiaomi_token::region(&key.provider_id).is_none()
                             && (key.provider_id != openrouter_key::PROVIDER
@@ -458,6 +462,20 @@ mod connections {
                     key,
                     snapshot: ConnectionCatalogSnapshot::static_models(
                         vertex_express_key::catalog(endpoint),
+                    ),
+                    public_metadata: None,
+                    profile: None,
+                });
+            }
+            if stepfun_plan::PROVIDERS.contains(&key.provider_id.as_str()) {
+                let public = provider_model_cache::snapshot().await;
+                let Some(provider) = public.providers.get(&key.provider_id) else {
+                    return Ok(ConnectionCatalog::Unavailable);
+                };
+                return Ok(ConnectionCatalog::Selected {
+                    key,
+                    snapshot: ConnectionCatalogSnapshot::static_models(
+                        stepfun_plan::catalog(provider, endpoint),
                     ),
                     public_metadata: None,
                     profile: None,

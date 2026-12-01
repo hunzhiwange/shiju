@@ -182,9 +182,14 @@ pub(crate) async fn credential(
                     base: target.url,
                 }
             }
-            ConnectionCredential::ApiKey { encrypted, .. }
+            ConnectionCredential::ApiKey { encrypted, target }
                 if selected.summary.method_id == API_KEY_METHOD_ID =>
             {
+                if let Some(endpoint) = super::stepfun_plan::target(&selected.summary.provider_id)
+                    && !super::stepfun_plan::matches_target(&endpoint, target.as_ref())
+                {
+                    return Err(unsupported());
+                }
                 RelayCredential::Key(registry.store.open_api_key(&encrypted)?)
             }
             ConnectionCredential::Managed { principal, account_id }
@@ -266,6 +271,9 @@ pub(crate) async fn credential(
         }
         RelayCredential::Key(key) if let Some(base) = super::tencent_token::base(&provider) => {
             BoundCredential::tencent_token(key, base)
+        }
+        RelayCredential::Key(key) if let Some(endpoint) = super::stepfun_plan::target(&provider) => {
+            BoundCredential::stepfun_plan(key, &endpoint)
         }
         RelayCredential::Key(key) => match super::minimax_token::base(&provider) {
             Some(base) => BoundCredential::minimax_token(key, base),

@@ -110,6 +110,10 @@ mod snowflake_pat_tests;
 #[cfg(test)]
 mod snowflake_oauth_tests;
 
+pub(super) mod stepfun_plan;
+#[cfg(test)]
+mod stepfun_plan_tests;
+
 use axum::http::StatusCode;
 use gateway_agent_apps::access::{self, Authorization};
 use gateway_provider::{
@@ -684,6 +688,13 @@ impl Registry {
         }
         if matches!(credential, ConnectionCredential::Environment) && require_ready {
             environment_key::authorize(&self.owner(), &summary.provider_id)?;
+        }
+        if require_ready
+            && let Some(endpoint) = stepfun_plan::target(&summary.provider_id)
+            && let ConnectionCredential::ApiKey { target, .. } = credential
+            && !stepfun_plan::matches_target(&endpoint, target.as_ref())
+        {
+            return Err(ApiError::conflict("StepFun Step Plan connection must be reconnected"));
         }
         if let ConnectionCredential::Managed { principal, account_id } = credential {
             let service = managed_service(&summary.provider_id)?;

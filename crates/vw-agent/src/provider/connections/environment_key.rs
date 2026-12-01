@@ -33,6 +33,10 @@ static DEPLOYMENTS: LazyLock<HashMap<String, Deployment>> = LazyLock::new(|| {
             if id == super::azure_key::PROVIDER {
                 return None;
             }
+            if let Some(variable) = super::stepfun_plan::environment_variable(&id) {
+                let endpoint = super::stepfun_plan::target(&id)?;
+                return Some((id, Deployment { variables: vec![variable.into()], endpoint }));
+            }
             if let Some(region) = model_transport::xiaomi_token::region(&id) {
                 let endpoint = super::xiaomi_token::target(&id, &raw)?;
                 let variables = vec![region.environment_key.into()];

@@ -55,6 +55,7 @@ enum BoundAuth {
     StepFunPlan { key: String, base: String, operation: reqwest::Url },
     AzureKey { target: azure_key::AzureKeyTarget, key: String },
     TencentToken { key: String, base: &'static str },
+    StepFunPlan { key: String, base: String, operation: reqwest::Url },
     KuaeCoding(String),
     ScnetToken(String),
     TencentCoding(String),
@@ -134,6 +135,12 @@ impl BoundCredential {
             return Err(StatusCode::UNAUTHORIZED);
         }
         Ok(Self(BoundAuth::BedrockKey { key, base }))
+    }
+
+    pub fn stepfun_plan(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        let operation = model_protocol::endpoint_urls::chat_url(api)?;
+        Ok(Self(BoundAuth::StepFunPlan { key, base: api.url.clone(), operation }))
     }
 
     pub fn kuae_coding(key: String) -> Result<Self, StatusCode> {
@@ -371,7 +378,8 @@ impl BoundCredential {
                 model_protocol::generation::endpoint_headers(endpoint, key)
             }
             BoundAuth::ApiKey(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
-            BoundAuth::DigitalOceanOAuth { key, base, operation } => {
+            BoundAuth::DigitalOceanOAuth { key, base, operation }
+            | BoundAuth::StepFunPlan { key, base, operation } => {
                 if endpoint.protocol != ModelProtocol::Chat
                     || endpoint.authentication != (ProtocolAuthentication::Bearer {})
                     || endpoint.deployment != *base

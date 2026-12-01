@@ -204,7 +204,6 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
             s.active_tab
         )))
         .wrap(),
-        settings_divider(),
     ]
     .spacing(14)
     .width(Length::Fill);

@@ -21,9 +21,5 @@ pub(crate) fn overlay<'a>(i18n: desktop_i18n::I18n, state: &'a State, base: Elem
         queue: &state.queue,
         candidates: &state.candidates,
     };
-    iced::widget::stack![
-        base,
-        domain::overlay(i18n, state, iced::widget::Space::new().into()).map(message)
-    ]
-    .into()
+    domain::overlay(i18n, state, base, message)
 }

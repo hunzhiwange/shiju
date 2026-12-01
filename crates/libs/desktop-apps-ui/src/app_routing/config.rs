@@ -427,14 +427,29 @@ pub(super) fn rectifier(
     state: &State,
     available: bool,
 ) -> Element<'_, Message> {
+    use iced::{Alignment, Length};
+
     let send = lifecycle::Event::Rectifier;
+    let ready = !state.busy;
+    let mut heading = row![text(i18n.__("请求整流")).size(18).width(Length::Fill)]
+        .width(Length::Fill)
+        .spacing(12)
+        .align_y(Alignment::Center);
+    if available && (matches!(state.value, Some(Value::Rectifier(_))) || state.error.is_some()) {
+        heading = heading.push(
+            button(text(if state.busy { i18n.__("请求中") } else { i18n.__("重新读取") }))
+                .padding([8, 12])
+                .style(rounded_action_btn_style)
+                .on_press_maybe(ready.then_some(send(Event::Reload))),
+        );
+    }
+
     let mut body = column![].spacing(14);
     if !available {
         body = body
             .push(text(i18n.__("连接执行主机后可配置请求整流。")).style(settings_muted_text_style));
     } else if let Some(Value::Rectifier(saved)) = &state.value {
         let config = *saved;
-        let ready = !state.busy;
         let settings: [(&str, &str, bool, bool, fn(&mut RectifierConfig, bool)); 5] = [
             (
                 i18n.__("启用整流器"),
@@ -484,27 +499,14 @@ pub(super) fn rectifier(
                 })),
             ));
         }
-        body = body.push(
-            button(text(if state.busy { i18n.__("请求中") } else { i18n.__("重新读取") }))
-                .padding([8, 12])
-                .style(rounded_action_btn_style)
-                .on_press_maybe(ready.then_some(send(Event::Reload))),
-        );
     } else if state.error.is_none() {
         body = body.push(text(i18n.__("正在读取…")).style(settings_muted_text_style));
-    } else {
-        body = body.push(
-            button(text(i18n.__("重新读取")))
-                .padding([8, 12])
-                .style(rounded_action_btn_style)
-                .on_press(send(Event::Reload)),
-        );
     }
     if available && let Some(error) = &state.error {
         body = body.push(settings_error_banner(i18n.__(error).to_owned()));
     }
     column![
-        settings_group_header(text(i18n.__("请求整流")).size(18)),
+        settings_group_header(heading),
         settings_group_card(body).padding([16, 0]),
     ]
         .spacing(12)
@@ -518,17 +520,18 @@ pub fn timeout_button(i18n: desktop_i18n::I18n, id: AppId) -> Element<'static, M
         .on_press(message(Event::Open(Some(id))))
         .into()
 }
-pub fn overlay<'a>(i18n: desktop_i18n::I18n,
+pub fn overlay<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
     routing: &'a lifecycle::State,
-    base: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let base = super::outbound::overlay(i18n, routing, base);
+    base: Element<'a, M>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
     let state = &routing.config;
     if !state.open {
-        return base;
+        return settings_optional_modal_overlay(base, None);
     }
     let (title, description, labels): (_, _, &[_]) = match state.target {
-        Target::Rectifier => return base,
+        Target::Rectifier => return settings_optional_modal_overlay(base, None),
         Target::Listener => (
             i18n.__("路由监听设置"),
             i18n.__("修改监听设置可能重新绑定路由服务。"),
@@ -589,7 +592,8 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n,
     ]
     .spacing(10);
     let card = settings_modal_layout(header, body, Some(actions.into())).width(620).height(480);
-    settings_modal_overlay(Some(base), message(Event::Close), container(card).padding(12))
+    let card: Element<'_, Message> = container(card).padding(12).into();
+    settings_modal_overlay(Some(base), map(message(Event::Close)), card.map(map))
 }
 
 #[cfg(test)]

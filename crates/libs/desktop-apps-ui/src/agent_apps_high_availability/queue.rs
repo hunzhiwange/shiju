@@ -33,7 +33,12 @@ fn action(i18n: desktop_i18n::I18n, label: &'static str, event: Event, enabled: 
         .on_press_maybe(enabled.then_some(event))
         .into()
 }
-pub fn overlay<'a>(i18n: desktop_i18n::I18n, state: State<'a>, base: Element<'a, Message>) -> Element<'a, Message> {
+pub fn overlay<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    state: State<'a>,
+    base: Element<'a, M>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
     let close = Event::Close;
     let header = settings_modal_header(
         text(i18n.__("备用队列")).size(20),
@@ -107,5 +112,6 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n, state: State<'a>, base: Element<'a,
     }
     let footer = row![action(i18n, i18n.__("关闭"), Event::Close, true)];
     let card = settings_modal_layout(header, body, Some(footer.into())).width(760).height(640);
-    settings_modal_overlay(Some(base), close, container(card).padding(12).center(Length::Fill))
+    let card: Element<'_, Message> = container(card).padding(12).center(Length::Fill).into();
+    settings_modal_overlay(Some(base), map(close), card.map(map))
 }

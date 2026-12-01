@@ -28,13 +28,12 @@ pub(crate) fn view_overlays<'a>(
     theme: &Theme,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    use crate::app::components::app_routing;
+
     let state = &app.apps_catalog;
-    let base = iced::widget::stack![base,
-        desktop_apps_ui::app_routing::outbound::overlay(i18n, &state.routing, iced::widget::Space::new().into())
-            .map(|event| message(AppsCatalogMessage::Routing(event)))
-    ].into();
-    let base = crate::app::components::app_routing::requests::overlay(i18n, state, base);
-    let base = crate::app::components::app_routing::config::overlay(i18n, state, base);
+    let base = app_routing::outbound::overlay(i18n, state, base);
+    let base = app_routing::requests::overlay(i18n, state, base);
+    let base = app_routing::config::overlay(i18n, state, base);
     let base = crate::app::components::openclaw_catalog::overlay(i18n, &state.openclaw_catalog, base);
     let base = crate::app::components::workspace_files::overlay(i18n, &state.workspace_files, &state.host, base);
     let base = crate::app::components::daily_memory::overlay(i18n, &state.daily_memory, base);

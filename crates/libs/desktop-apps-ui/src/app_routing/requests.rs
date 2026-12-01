@@ -101,9 +101,16 @@ pub fn entry(i18n: desktop_i18n::I18n, id: AppId) -> Element<'static, Message> {
     button(text(i18n.__("请求状态") )).padding([8, 12]).style(rounded_action_btn_style)
         .on_press(message(Event::Open(id))).into()
 }
-pub fn overlay<'a>(i18n: desktop_i18n::I18n, routing: &'a lifecycle::State, base: Element<'a, Message>) -> Element<'a, Message> {
+pub fn overlay<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    routing: &'a lifecycle::State,
+    base: Element<'a, M>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
     let state = &routing.requests;
-    if !state.open { return base; }
+    if !state.open {
+        return settings_optional_modal_overlay(base, None);
+    }
     let header = settings_modal_header(text(i18n.__("路由请求状态")).size(20), settings_close_button(message(Event::Close)));
     let mut body = column![text(i18n.__("只读取脱敏快照；关闭窗口不会停止或取消请求。历史记录有限，刷新间可能被淘汰。"))].spacing(12);
     if state.busy { body = body.push(text(i18n.__("正在读取"))); }
@@ -119,7 +126,8 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n, routing: &'a lifecycle::State, base
     let refresh = button(text(i18n.__("刷新请求状态"))).padding([8, 12]).style(rounded_action_btn_style)
         .on_press_maybe((!state.busy).then_some(message(Event::Refresh)));
     let card = settings_modal_layout(header, body, Some(refresh.into())).width(700).height(500);
-    settings_modal_overlay(Some(base), message(Event::Close), container(card).padding(12))
+    let card: Element<'_, Message> = container(card).padding(12).into();
+    settings_modal_overlay(Some(base), map(message(Event::Close)), card.map(map))
 }
 
 pub(crate) fn request_label(i18n: desktop_i18n::I18n, state: RoutingRequestState) -> &'static str {

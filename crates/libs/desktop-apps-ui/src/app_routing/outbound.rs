@@ -397,13 +397,15 @@ fn mode_label(i18n: desktop_i18n::I18n, mode: RoutingEgressMode) -> &'static str
         RoutingEgressMode::Custom => i18n.__("自定义代理"),
     }
 }
-pub fn overlay<'a>(i18n: desktop_i18n::I18n,
+pub fn overlay<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
     routing: &'a lifecycle::State,
-    base: Element<'a, Message>,
-) -> Element<'a, Message> {
+    base: Element<'a, M>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
     let state = &routing.outbound;
     if !state.open {
-        return base;
+        return settings_optional_modal_overlay(base, None);
     }
     let header = settings_modal_header(
         text(i18n.__("路由出口设置")).size(20),
@@ -460,7 +462,8 @@ pub fn overlay<'a>(i18n: desktop_i18n::I18n,
     }
     let card =
         settings_modal_layout(header, body, Some(actions.wrap().into())).width(760).height(520);
-    settings_modal_overlay(Some(base), message(Event::Close), container(card).padding(12))
+    let card: Element<'_, Message> = container(card).padding(12).into();
+    settings_modal_overlay(Some(base), map(message(Event::Close)), card.map(map))
 }
 
 async fn bounded<T>(

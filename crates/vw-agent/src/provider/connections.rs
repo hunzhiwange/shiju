@@ -77,8 +77,6 @@ mod glm_coding_tests;
 mod umans_coding_tests;
 #[cfg(test)]
 mod google_ai_plan_tests;
-#[cfg(test)]
-mod supergrok_device_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod volcengine_coding_tests;
@@ -440,11 +438,6 @@ pub(crate) async fn dispatch(
             validate_provider(&request.provider_id)?;
             if let Some(reason) = unavailable_coding_plan(&request.provider_id) {
                 return Err(ApiError::not_implemented(reason));
-            }
-            if request.provider_id == "xai" && request.method_id == "supergrok-device" {
-                return Err(ApiError::not_implemented(
-                    "SuperGrok device login requires an xAI-authorized ShiJu client",
-                ));
             }
             if request.provider_id == "google-ai-plan" && request.method_id == "google-ai-plan" {
                 return Err(ApiError::not_implemented(

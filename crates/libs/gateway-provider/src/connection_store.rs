@@ -40,6 +40,7 @@ pub enum ConnectionCredential {
     GitLabOAuth { instance: String, subject: u64, encrypted: String },
     GitLabPat { instance: String, subject: u64, encrypted: String },
     Environment,
+    BedrockProfile { profile: Option<String>, region: String, principal: String },
     AzureCli { binding: AzureCliBinding },
 }
 
@@ -259,6 +260,23 @@ impl ConnectionStore {
         select: bool,
     ) -> Result<ProviderConnectionSummary, ApiError> {
         self.save(owner, provider_id, method_id, ConnectionCredential::Environment, select)
+    }
+
+    pub fn save_bedrock_profile(
+        &self,
+        owner: &ConnectionOwner<'_>,
+        profile: Option<String>,
+        region: String,
+        principal: String,
+        select: bool,
+    ) -> Result<ProviderConnectionSummary, ApiError> {
+        self.save(
+            owner,
+            "amazon-bedrock",
+            "bedrock-aws-profile",
+            ConnectionCredential::BedrockProfile { profile, region, principal },
+            select,
+        )
     }
 
     pub fn save_azure_cli(

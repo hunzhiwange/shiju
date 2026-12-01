@@ -16,6 +16,9 @@ pub(super) mod alibaba_token;
 mod alibaba_token_tests;
 
 pub(crate) mod chatgpt;
+pub(crate) mod bedrock_profile;
+#[cfg(test)]
+mod bedrock_profile_tests;
 pub(super) mod alibaba_coding;
 pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
@@ -235,6 +238,7 @@ const METHODS: &[Method] = &[
     azure_entra::METHOD,
     gitlab_oauth::METHOD,
     gitlab_pat::METHOD,
+    bedrock_profile::METHOD,
     poe_oauth::METHOD,
     chatgpt::METHOD,
     kimi_code::METHOD,
@@ -426,6 +430,22 @@ pub(crate) async fn dispatch(
                 on_storage_thread(move || registry.apply(ConnectionAction::Disconnect(id))).await
             }
         }
+        ConnectionAction::Select(id) => {
+            let (registry, id, account) = on_storage_thread(move || {
+                let (summary, credential) = registry.resolve_connection(&registry.owner(), &id)?;
+                let account = if summary.method_id == bedrock_profile::METHOD_ID {
+                    Some(bedrock_profile::selection_account(&registry, &summary, &credential)?)
+                } else {
+                    None
+                };
+                Ok((registry, id, account))
+            })
+            .await?;
+            if let Some(account) = account {
+                account.verify_identity().await?;
+            }
+            on_storage_thread(move || registry.apply(ConnectionAction::Select(id))).await
+        }
         action => on_storage_thread(move || registry.apply(action)).await,
     }
 }
@@ -607,6 +627,9 @@ impl Registry {
         }
         if summary.method_id == chatgpt::METHOD_ID {
             return chatgpt::authorize(self, summary, credential, require_ready);
+        }
+        if summary.method_id == bedrock_profile::METHOD_ID {
+            return bedrock_profile::authorize(&self.owner(), summary, credential, require_ready);
         }
         if summary.method_id == gitlab_oauth::METHOD_ID && require_ready {
             return gitlab_oauth::check(self, summary, credential);

@@ -248,6 +248,14 @@ impl RelayBackend for ConnectionBackend {
                     return Ok(response);
                 }
             }
+            if self.binding.relay.provider == crate::provider::connections::bedrock_profile::PROVIDER
+                && crate::provider::connections::bedrock_profile::uses_sigv4(&self.expected_api)
+            {
+                let model = self.current_model().await?;
+                return crate::provider::connections::bedrock_profile::relay(
+                    &self.binding, crate::project::instance::directory(), &model, request, cancel,
+                ).await;
+            }
             let credential = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),

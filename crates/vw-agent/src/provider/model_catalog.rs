@@ -5,6 +5,7 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
+    use crate::provider::connections::bedrock_profile;
     use crate::provider::connections::azure_key;
     use crate::provider::connections::kuae_coding;
     use crate::provider::connections::alibaba_token;
@@ -193,6 +194,21 @@ mod connections {
         refresh: bool,
     ) -> Result<ConnectionCatalog, Error> {
         let mut key = key(tenant.clone(), directory, selection);
+        if key.method_id == bedrock_profile::METHOD_ID {
+            let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
+            if !bedrock_profile::eligible(&owner, selection) {
+                return Ok(ConnectionCatalog::Unavailable);
+            }
+            if discover
+                && (refresh
+                    || CACHE.read(&key)
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && let Some(ticket) = CACHE.begin(key.clone())
+            {
+                ticket.finish(bedrock_profile::discover(&owner, selection).await.ok());
+            }
+            return Ok(api_key_catalog(key));
+        }
         if !scnet_token::available(&key.provider_id, tenant) {
             return Ok(ConnectionCatalog::Unavailable);
         }

@@ -404,7 +404,12 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
         return Task::none();
     }
     match event {
-        ProjectMessage::FileManagerShowChanges(changes) => select_tree_mode(state, !changes),
+        ProjectMessage::FileManagerShowChanges(changes) => {
+            if changes && state.repo.is_some() {
+                show_git_changes(state);
+            }
+            select_tree_mode(state, !changes)
+        }
         ProjectMessage::FileManagerRefreshFileTree if !state.files.files_refreshing => {
             let tick = begin_refresh(state);
             state.files.files_refreshing = true;
@@ -506,14 +511,18 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
 fn open_changed(app: &mut App, path: String) -> Task<Message> {
     let state = &mut app.git_workbench;
     if state.repo.is_some() {
-        state.show_editor = false;
-        state.files.editor_popover = None;
-        state.files.preview_menu = None;
-        state.git.git_repository.history = false;
+        show_git_changes(state);
         state.git.git_diff_scroll_offset_y = 0.0;
         return update_git(app, GitMessage::FocusFile(path));
     }
     open_file(state, path, None)
+}
+
+fn show_git_changes(state: &mut Workbench) {
+    state.show_editor = false;
+    state.files.editor_popover = None;
+    state.files.preview_menu = None;
+    state.git.git_repository.history = false;
 }
 
 fn select_tree_mode(state: &mut Workbench, show_all_files: bool) -> Task<Message> {

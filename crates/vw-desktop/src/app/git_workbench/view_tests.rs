@@ -86,7 +86,16 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
         &mut app,
         files::Event::Editor(first, iced_code_editor::Message::Paste("// edit\n".into())),
     );
+    app.git_workbench.git.git_repository.history = true;
     dispatch(&mut app, tree(ProjectMessage::FileManagerShowChanges(true)));
+    assert!(!app.git_workbench.show_editor);
+    assert!(!app.git_workbench.git.git_repository.history);
+    assert!(!app.git_workbench.files.show_all_files);
+    let preview = app.git_workbench.files.active_preview().unwrap();
+    assert_eq!(preview.id, first);
+    assert!(preview.editor().unwrap().dirty);
+
+    let _ = update(&mut app, Event::ShowEditor(true));
     app.git_workbench.git.git_repository.history = true;
     app.git_workbench.git.git_focused_file = None;
     dispatch(&mut app, tree(ProjectMessage::OpenChangedFile("a.rs".into())));

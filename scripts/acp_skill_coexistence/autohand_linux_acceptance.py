@@ -3,7 +3,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-import os
 from pathlib import Path
 import secrets
 import shutil
@@ -16,6 +15,8 @@ from verify_acp_integration import require
 from verify_acp_skill_coexistence import interactive_turn, make_skill, model_server
 
 from . import autohand
+
+MANIFEST = (autohand.REPOSITORY / "patches/acp-model-source/autohand/linux-artifact.json")
 
 
 def json_request(context, phase, route, *args, **kwargs):
@@ -143,14 +144,13 @@ def run(context):
         result["installation"]["reason"] = "runtime_unavailable"
         return result
 
-    prefix = context.home / "npm"
-    context.env.update(npm_config_prefix=str(prefix), npm_config_ignore_scripts="true")
-    context.env["PATH"] = str(prefix / "bin") + os.pathsep + context.env["PATH"]
-    context.start_gateway()
     install = "/desktop/acp-install/autohand"
-    entry = prefix / "bin/autohand"
-    package = prefix / "lib/node_modules/autohand-cli"
-    context.check("installation", not entry.exists())
+    runtime = (Path(context.env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime"
+               / f"autohand-0.9.11-linux-{context.architecture}-native-v1")
+    entry = runtime / "node_modules/.bin/autohand"
+    package = runtime / "node_modules/autohand-cli"
+    artifact = json.loads(MANIFEST.read_text())["autohand"]
+    context.check("installation", not runtime.exists())
     context.check("installation", json_request(context, "installation", install)["supported"])
     for _ in range(2):
         receipt = json_request(context, "installation", install + "?report=true", method="POST")
@@ -158,14 +158,29 @@ def run(context):
             result["installation"]["reason"] = "artifact_unavailable"
             return result
         metadata = json.loads((package / "package.json").read_text())
-        context.check("installation", (metadata["name"], metadata["version"]) == ("autohand-cli", "0.9.11"))
-        context.check("installation", entry.resolve(strict=True) == package / "dist/index.js")
-        context.effect("installation", hashlib.sha256(entry.read_bytes()).hexdigest() == autohand.SHA256)
+        context.check("installation", (metadata["name"], metadata["version"])
+                      == (artifact["package"], artifact["version"]))
+        context.check("installation", entry.resolve(strict=True) == package / artifact["bin"])
+        context.check("installation", hashlib.sha256(
+            (runtime / "package-lock.json").read_bytes()).hexdigest() == artifact["lock_sha256"])
+        for name, digest in artifact["files"].items():
+            context.check("installation", hashlib.sha256(
+                (package / name).read_bytes()).hexdigest() == digest)
+        spec = json_request(context, "installation", "/global/config/acp/defaults")["autohand"]
+        context.effect("installation", Path(spec["command"]) == entry and spec["args"] == ["--acp"])
+
+    # A corrupt owned runtime must not trigger implicit npm fallback.
+    boundary = package / "dist/shiju-linux-mcp-boundary.mjs"
+    original = boundary.read_bytes()
+    try:
+        boundary.write_bytes(b"invalid fixture boundary")
+        rejected = json_request(context, "installation", "/global/config/acp/defaults")["autohand"]
+        context.rejection("installation", rejected["command"] == "" and rejected["args"] == [])
+    finally:
+        boundary.write_bytes(original)
     version = subprocess.run([str(entry), "--version"], env=context.env, cwd=context.workspace,
                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
     context.check("installation", version.returncode == 0 and version.stdout.strip() == autohand.VERSION)
-    spec = json_request(context, "installation", "/global/config/acp/defaults")["autohand"]
-    context.check("installation", Path(spec["command"]) == entry and spec["args"] == ["--acp"])
     result["installation"] = {"status": "passed"}
 
     agent = "acp-autohand"

@@ -1,0 +1,17 @@
+{
+  "autohand": {
+    "package": "autohand-cli",
+    "version": "0.9.11",
+    "bin": "dist/index.js",
+    "integrity": "sha512-SzGmR1FjOtNBse8n8BfzbSDVNV8XfIC0yWbHymtXl8eKMWpmAME1OAwots0SOuH05oCooUQWhWeXRs4YoOOUIw==",
+    "lock_sha256": "382247a59e6e548bb27975e0fb5090039bd4c39913d92d8b9b06d4ad6a071b47",
+    "files": {
+      "package.json": "c3c7600b64172f268dea66f84c1d559af2ddb6bcba77e24a1adcf14c8a981e5e",
+      "dist/index.js": "339bdb0c8f4f8b7f9076108434d910b2cd5e14f2593b48c0e5858e04e91950eb",
+      "dist/acp-LDTU5B5V.js": "5faaa93fe02434c76931e73681774b709ea7ada6d38e22943853d47644983734",
+      "dist/chunk-R73FESUM.js": "fccb6680282df921958877a8cc86cd01b39f63f59002e618a7142c77530d9c7d",
+      "dist/shiju-session-boundary.mjs": "1e7c4b51e1c1ea258aef233b69054b1393066e9d7e3f38a79dc857b19a4f7829",
+      "dist/shiju-linux-mcp-boundary.mjs": "c2401d32c686c6c0b1574f0cdc86827c3747bae0ff267c820ee74e3e0bfb5d89"
+    }
+  }
+}

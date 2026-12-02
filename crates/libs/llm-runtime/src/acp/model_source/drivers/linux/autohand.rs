@@ -2,6 +2,7 @@
 use super::LinuxDriver;
 
 pub(super) fn driver() -> Option<LinuxDriver> {
-    // Await the target-specific reviewed artifact, host isolation and wire protocol.
+    // The locked installer is reviewed for CLI-local use. The private OpenAI
+    // profile alone does not confine native processes or their network access.
     None
 }

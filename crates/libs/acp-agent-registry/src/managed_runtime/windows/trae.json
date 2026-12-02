@@ -1,9 +1,33 @@
 {
   "key": "trae",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "trae-cli",
+    "version": "0.121.3",
+    "bin": "trae-cli.exe",
+    "args": ["acp", "serve"],
+    "archive_url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/trae-cli_0.121.3_windows_amd64.zip",
+    "archive_sha256": "e16c09e6af4e94096628bc6f30488fce9039adc00fd71196564698e5b67f6389",
+    "files": {
+      "trae-cli.exe": "43038813279aba9fa2198e9a0d64b4f11febb2648b1446332a4e9ae6ce04f355"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "trae-cli",
+    "version": "0.121.3",
+    "bin": "trae-cli.exe",
+    "args": ["acp", "serve"],
+    "archive_url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/trae-cli_0.121.3_windows_arm64.zip",
+    "archive_sha256": "a0905d5176e5c81fb53566c5a6a749adcae01163a749f16ab5b016847664c728",
+    "files": {
+      "trae-cli.exe": "6576184dc5968172b48ec4a9d8fe1e7dc52fd4f5b5c4b6c63e33cf4ae6684351"
+    },
+    "cli_local": false,
+    "session_model": false
   }
 }

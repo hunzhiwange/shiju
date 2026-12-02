@@ -3,6 +3,7 @@ use agent_config::schema::AcpAgentConfig;
 use model_transport::RelayIdentity;
 
 #[test]
+#[cfg(not(windows))]
 fn trae_unreviewed_or_conflicting_launch_cannot_publish_credentials() {
     let mut profile = AcpLaunchProfile::new(
         &AcpAgentConfig {
@@ -33,6 +34,39 @@ fn trae_unreviewed_or_conflicting_launch_cannot_publish_credentials() {
     assert!(configure(&mut profile, "http://127.0.0.1:12345").is_err());
     assert_eq!(std::fs::read_dir(profile.directory()).unwrap().count(), 0);
     assert!(!profile.config().env.contains_key("VW_TRAE_RELAY_TOKEN"));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_trae_stock_entry_cannot_publish_model_credentials() {
+    // Use the existing DACL-backed profile fixture to exercise the TRAE driver
+    // independently of its upstream Windows profile gate.
+    let mut profile = AcpLaunchProfile::new_for_agent(
+        "glm-acp-agent",
+        &AcpAgentConfig {
+            command: "trae-cli.exe".into(),
+            args: vec!["acp".into(), "serve".into()],
+            ..Default::default()
+        },
+        RelayIdentity {
+            tenant: Default::default(),
+            project: "project".into(),
+            session: "trae-windows-rejected".into(),
+            provider: "provider".into(),
+            model: "model".into(),
+            generation: 0,
+        },
+    )
+    .unwrap();
+    profile.model_supports_tool_call = true;
+    profile.model_supports_temperature = true;
+
+    let error = configure(&mut profile, "http://127.0.0.1:12345").unwrap_err();
+    assert!(error.to_string().contains("reviewed Windows private launch"));
+    assert!(!profile.directory().join("binding.json").exists());
+    assert!(!profile.config().env.contains_key("SHIJU_TRAE_MODEL_CONFIG"));
+    assert!(!profile.config().env.contains_key("VW_TRAE_RELAY_TOKEN"));
+    assert!(profile.session_model_id.is_none());
 }
 
 #[cfg(all(

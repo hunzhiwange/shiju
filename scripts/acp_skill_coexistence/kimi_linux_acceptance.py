@@ -141,7 +141,7 @@ def guard_gateway(context, query, session, mcp, skill):
     context.check("cli_local", {"source": "cli_local", "status": "supported"} in capabilities)
     source = f"/session/{session}/acp-model-source" + query
     rejected(context, "session_model", source, {"agent": AGENT, "selection": {"source": "session_model"}},
-             "no verified entry point for the selected model source", method="PUT")
+             "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体", method="PUT")
     selection = get(context, "cli_local", source, {"agent": AGENT, "selection": {"source": "cli_local"}}, method="PUT")
     context.check("cli_local", selection["selected_model"] == {"source": "cli_local"})
 

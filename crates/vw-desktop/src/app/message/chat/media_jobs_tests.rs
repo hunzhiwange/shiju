@@ -72,6 +72,47 @@ fn composer_media_picker_filters_operations_and_keeps_selection_with_normal_send
 }
 
 #[test]
+fn additional_media_shortcuts_use_their_catalog_model_and_draft_prompt() {
+    let mut app = App::new().0;
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
+    app.session_state.active_session_id = Some("media-shortcuts-session".into());
+
+    for (operation, prompt) in [
+        (MediaOperation::SpeechSynthesize, "请把下面这段文字合成为语音："),
+        (MediaOperation::VideoUnderstand, "请分析我提供的视频："),
+        (MediaOperation::AudioTranscribe, "请转写我提供的音频或视频："),
+    ] {
+        app.session_state.input_popovers.set_media_shortcuts(true);
+        let _ = update(&mut app, Event::OpenModelPicker(operation));
+        let picker = app.media_jobs.picker.as_ref().unwrap();
+        assert_eq!(picker.operation, operation);
+        let key = picker.key.clone();
+        let model = MediaModel {
+            deployment_id: "custom:media".into(),
+            model_id: "media-model".into(),
+            display_name: "Media Model".into(),
+            operations: vec![operation],
+        };
+        let selection = MediaModelSelection {
+            operation,
+            deployment_id: model.deployment_id.clone(),
+            model_id: model.model_id.clone(),
+        };
+        let _ = update(
+            &mut app,
+            Event::ModelPickerLoaded(key, Ok(MediaModels { models: vec![model] })),
+        );
+        assert_eq!(selection.validate(), Ok(()));
+        let _ =
+            update(&mut app, Event::ModelPicked { operation, selection: Some(selection.clone()) });
+
+        let runtime = app.current_session_runtime();
+        assert_eq!(runtime.input_editor.text().trim_end(), prompt);
+        assert_eq!(runtime.pending_media_model.as_ref().unwrap().selection, selection);
+    }
+}
+
+#[test]
 fn media_job_ui_restores_scoped_results_and_never_regresses_a_canceled_job() {
     let folder = tempfile::tempdir().unwrap();
     let a = scope("session-a");

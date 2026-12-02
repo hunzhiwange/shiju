@@ -6,7 +6,7 @@ use desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage;
 use desktop_skill_hub::skill_hub::LoadState;
 use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, column, container, row, scrollable, svg, text};
+use iced::widget::{Space, button, column, container, row, scrollable, svg, text};
 use iced::{Alignment, Element, Length, Theme};
 use vw_api_media::{MediaModel, MediaModelSelection, MediaOperation};
 
@@ -17,13 +17,9 @@ use super::quick_messages::{
 };
 use super::quick_styles as styles;
 
-const PROMPTS: [(&str, Icon, &str); 3] = [
-    ("生语音", Icon::ChatTextFill, "请把下面这段文字合成为语音："),
-    ("理解视频", Icon::Eye, "请分析我提供的视频："),
-    ("识语音", Icon::FileText, "请转写我提供的音频或视频："),
-];
-const MEDIA_ACTION_HEIGHT: f32 = 58.0;
-const OPERATIONS_MENU_WIDTH: f32 = 620.0;
+const ACTION_TILE_HEIGHT: f32 = 58.0;
+const ACTION_TILE_SPACING: f32 = 3.0;
+const OPERATIONS_MENU_WIDTH: f32 = 310.0;
 
 #[derive(Clone, Copy)]
 pub struct MediaModelPicker<'a> {
@@ -67,45 +63,57 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
 
 fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     let can_select_skill = !matches!(app.installed, LoadState::Loading { .. });
+    let tile = |label, icon, message| action_tile(app.i18n.__(label), icon, message, false);
     let items = column![
         shortcut_group_title(app.i18n.__("能力")),
-        item(app.i18n.__("电脑操控"), Icon::Cursor, Some(Message::SelectComputerControl)),
-        item(
-            app.i18n.__("工作台任务调度"),
-            Icon::ChevronRight,
-            Some(Message::WorkbenchTaskSchedulerPageChanged(Some(
-                WorkbenchTaskSchedulerPage::Modes
-            ))),
-        ),
-        item(
-            app.i18n.__("识矩剪辑"),
-            Icon::Scissors,
-            can_select_skill.then_some(Message::SelectVideoEditorSkill),
-        ),
-        item(
-            app.i18n.__("应用开发"),
-            Icon::Code,
-            can_select_skill.then_some(Message::SelectAppDevelopmentSkill),
-        ),
-        item(
-            app.i18n.__("应用管理"),
-            Icon::Sliders,
-            can_select_skill.then_some(Message::SelectAppManagementSkill),
-        ),
-        item(
-            app.i18n.__("技能开发"),
-            Icon::Code,
-            can_select_skill.then_some(Message::SelectSkillDevelopmentSkill),
-        ),
-        item(
-            app.i18n.__("技能管理"),
-            Icon::Sliders,
-            can_select_skill.then_some(Message::SelectSkillManagementSkill),
-        ),
+        row![
+            tile("电脑操控", Icon::Cursor, Some(Message::SelectComputerControl)),
+            tile(
+                "工作台任务调度",
+                Icon::ChevronRight,
+                Some(Message::WorkbenchTaskSchedulerPageChanged(Some(
+                    WorkbenchTaskSchedulerPage::Modes,
+                ))),
+            ),
+            tile(
+                "识矩剪辑",
+                Icon::Scissors,
+                can_select_skill.then_some(Message::SelectVideoEditorSkill)
+            ),
+        ]
+        .spacing(ACTION_TILE_SPACING),
+        row![
+            tile(
+                "应用开发",
+                Icon::Code,
+                can_select_skill.then_some(Message::SelectAppDevelopmentSkill)
+            ),
+            tile(
+                "应用管理",
+                Icon::Sliders,
+                can_select_skill.then_some(Message::SelectAppManagementSkill)
+            ),
+            tile(
+                "技能开发",
+                Icon::Code,
+                can_select_skill.then_some(Message::SelectSkillDevelopmentSkill)
+            ),
+        ]
+        .spacing(ACTION_TILE_SPACING),
+        row![
+            tile(
+                "技能管理",
+                Icon::Sliders,
+                can_select_skill.then_some(Message::SelectSkillManagementSkill)
+            ),
+            Space::new().width(Length::Fill),
+            Space::new().width(Length::Fill),
+        ]
+        .spacing(ACTION_TILE_SPACING),
         shortcut_group_title(app.i18n.__("多模态")),
         media_actions(app.i18n),
     ]
-    .spacing(3)
+    .spacing(ACTION_TILE_SPACING)
     .width(Length::Fill);
 
     scrollable(items)
@@ -115,47 +123,65 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
 }
 
 fn media_actions(i18n: I18n) -> Element<'static, Message> {
-    let operations = row![
-        operation_item(i18n.__("生图"), Icon::Image, MediaOperation::ImageGenerate),
-        operation_item(i18n.__("生视频"), Icon::ArrowRight, MediaOperation::VideoGenerate),
-        operation_item(i18n.__("识图"), Icon::Eye, MediaOperation::ImageUnderstand),
+    let tile = |label, icon, operation| {
+        action_tile(i18n.__(label), icon, Some(Message::OpenMediaModelPicker(operation)), true)
+    };
+    column![
+        row![
+            tile("生图", Icon::Image, MediaOperation::ImageGenerate),
+            tile("生视频", Icon::ArrowRight, MediaOperation::VideoGenerate),
+            tile("识图", Icon::Eye, MediaOperation::ImageUnderstand),
+        ]
+        .spacing(ACTION_TILE_SPACING),
+        row![
+            tile("生语音", Icon::ChatTextFill, MediaOperation::SpeechSynthesize),
+            tile("理解视频", Icon::Eye, MediaOperation::VideoUnderstand),
+            tile("识语音", Icon::FileText, MediaOperation::AudioTranscribe),
+        ]
+        .spacing(ACTION_TILE_SPACING),
     ]
-    .spacing(3);
-    let prompts = row![]
-        .extend(PROMPTS.into_iter().map(|(label, icon, prompt)| {
-            media_action(i18n.__(label), icon, Message::MediaPromptSelected(i18n.__(prompt).into()))
-                .into()
-        }))
-        .spacing(3);
-
-    column![operations, prompts].spacing(3).width(Length::Fill).into()
+    .spacing(ACTION_TILE_SPACING)
+    .width(Length::Fill)
+    .into()
 }
 
-fn operation_item(label: &str, icon: Icon, operation: MediaOperation) -> Element<'_, Message> {
-    let default =
-        media_action(label, icon, Message::MediaModelPicked { operation, selection: None });
-    let chevron = super::icons::icon_svg(Icon::ChevronRight, 14.0).style(|theme: &Theme, _| {
-        svg::Style { color: Some(super::styles::selector_chevron_color(theme, false)) }
+fn action_tile(
+    label: &str,
+    icon: Icon,
+    message: Option<Message>,
+    show_chevron: bool,
+) -> Element<'_, Message> {
+    let enabled = message.is_some();
+    let icon = super::icons::icon_svg(icon, 14.0).style(move |theme: &Theme, _| svg::Style {
+        color: Some(theme.palette().text.scale_alpha(if enabled { 0.72 } else { 0.38 })),
     });
-    let picker = button(chevron)
-        .padding([8, 4])
-        .style(|theme, status| styles::quick_message_button_style(theme, status, false))
-        .on_press(Message::OpenMediaModelPicker(operation));
-    row![default, picker].width(Length::Fill).align_y(Alignment::Center).into()
-}
-
-fn media_action(label: &str, icon: Icon, message: Message) -> button::Button<'_, Message> {
-    let icon = super::icons::icon_svg(icon, 14.0).style(|theme: &Theme, _| svg::Style {
-        color: Some(theme.palette().text.scale_alpha(0.72)),
-    });
+    let heading: Element<'_, Message> = if show_chevron {
+        let chevron_size = 12.0;
+        let chevron =
+            super::icons::icon_svg(Icon::ChevronRight, chevron_size).style(|theme: &Theme, _| {
+                svg::Style { color: Some(super::styles::selector_chevron_color(theme, false)) }
+            });
+        row![Space::new().width(chevron_size), container(icon).center_x(Length::Fill), chevron]
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        icon.into()
+    };
     let label = text(label).size(11).center().wrapping(text::Wrapping::WordOrGlyph);
-    let content = column![icon, label].align_x(Alignment::Center).spacing(3);
+    let content = column![heading, label].align_x(Alignment::Center).spacing(ACTION_TILE_SPACING);
     button(container(content).center(Length::Fill))
         .width(Length::Fill)
-        .height(MEDIA_ACTION_HEIGHT)
+        .height(ACTION_TILE_HEIGHT)
         .padding(4)
-        .style(|theme, status| styles::quick_message_button_style(theme, status, false))
-        .on_press(message)
+        .style(move |theme, status| {
+            let mut style = styles::quick_message_button_style(theme, status, false);
+            if !enabled {
+                style.text_color = theme.palette().text.scale_alpha(0.45);
+            }
+            style
+        })
+        .on_press_maybe(message)
+        .into()
 }
 
 pub fn model_label(operation: MediaOperation) -> Option<&'static str> {
@@ -163,7 +189,10 @@ pub fn model_label(operation: MediaOperation) -> Option<&'static str> {
         MediaOperation::ImageGenerate => "生图模型",
         MediaOperation::VideoGenerate => "生视频模型",
         MediaOperation::ImageUnderstand => "识图模型",
-        _ => return None,
+        MediaOperation::SpeechSynthesize => "语音合成模型",
+        MediaOperation::VideoUnderstand => "视频理解模型",
+        MediaOperation::AudioTranscribe => "语音转写模型",
+        MediaOperation::ImageEdit => return None,
     })
 }
 

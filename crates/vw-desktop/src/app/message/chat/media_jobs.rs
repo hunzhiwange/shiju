@@ -347,7 +347,10 @@ fn pick_model(
         MediaOperation::ImageGenerate => ("帮我生成一张图片：", Some("请用 %s 生成一张图片：")),
         MediaOperation::VideoGenerate => ("帮我生成一段视频：", Some("请用 %s 生成一段视频：")),
         MediaOperation::ImageUnderstand => ("请分析我提供的图片：", None),
-        _ => return Task::none(),
+        MediaOperation::SpeechSynthesize => ("请把下面这段文字合成为语音：", None),
+        MediaOperation::VideoUnderstand => ("请分析我提供的视频：", None),
+        MediaOperation::AudioTranscribe => ("请转写我提供的音频或视频：", None),
+        MediaOperation::ImageEdit => return Task::none(),
     };
     let default_prompt = i18n.__(default_prompt);
     let previous_prompt = app

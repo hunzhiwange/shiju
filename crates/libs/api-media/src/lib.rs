@@ -67,7 +67,12 @@ impl MediaModelSelection {
     pub fn validate(&self) -> Result<(), MediaErrorCode> {
         if matches!(
             self.operation,
-            MediaOperation::ImageGenerate | MediaOperation::VideoGenerate | MediaOperation::ImageUnderstand
+            MediaOperation::ImageGenerate
+                | MediaOperation::VideoGenerate
+                | MediaOperation::ImageUnderstand
+                | MediaOperation::SpeechSynthesize
+                | MediaOperation::VideoUnderstand
+                | MediaOperation::AudioTranscribe
         )
             && valid_reference(&self.deployment_id)
             && valid_reference(&self.model_id)

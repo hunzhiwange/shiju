@@ -2,20 +2,24 @@
 //! 该视图把复杂工具输出折叠成摘要、元数据和可展开正文，保持聊天流可扫描。
 
 use iced::widget::{Space, button, column, container, mouse_area, scrollable, text};
-use iced::{Background, Border, Element, Length, Padding, Theme};
+use iced::{Background, Border, Element, Length, Padding, Theme, mouse};
 use serde_json::{Map, Value};
 
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::agent_icons::subagent_badge;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use crate::state::{
     AdvancedToolSurfaceSpec, AdvancedToolSurfaceState, explicit_advanced_tool_surface_spec,
 };
 use crate::advanced_input::{AdvancedInput, Message};
 
-use super::tool_meta::{tool_activity_header, tool_header_label, tool_visual_state};
+use super::tool_meta::{
+    tool_activity_header, tool_activity_header_with_badge, tool_header_label, tool_icon_badge,
+    tool_visual_state,
+};
 use super::tool_parse::{
-    tool_error_text, tool_input, tool_output_text, tool_render_hint_metadata, tool_result_data,
-    tool_status, tool_summary_text,
+    agent_tool_payloads_from_value, tool_error_text, tool_input, tool_output_text,
+    tool_render_hint_metadata, tool_result_data, tool_status, tool_summary_text,
 };
 use super::{
     canonical_tool_name, tool_permission_state,
@@ -418,7 +422,17 @@ pub fn tool_advanced_view<'a>(
         };
     }
 
-    if !is_running && summary.trim().is_empty() && body_text.is_empty() && metadata_text.is_empty()
+    let is_agent = matches!(tool_name, "AgentTool" | "Agent");
+    let agent_payloads = is_agent.then(|| agent_tool_payloads_from_value(&value));
+    let child = match agent_payloads.as_deref() {
+        Some([child]) if child.parent_session_id.is_some() => Some(child),
+        _ => None,
+    };
+    if child.is_none()
+        && !is_running
+        && summary.trim().is_empty()
+        && body_text.is_empty()
+        && metadata_text.is_empty()
     {
         return None;
     }
@@ -437,7 +451,7 @@ pub fn tool_advanced_view<'a>(
         visible.to_string(),
     ));
 
-    if matches!(tool_name, "AgentTool" | "Agent") {
+    if is_agent {
         let state = agent_tool_card_state(status);
         if summary.trim().is_empty() && !body_text.is_empty() {
             summary = truncate_chars(body_text.as_str(), 80).to_string();
@@ -463,10 +477,17 @@ pub fn tool_advanced_view<'a>(
         }
 
         let detail_message = agent_tool_detail_message(msg_idx, tool_idx, visible);
+        let (badge, row_message) = match child {
+            Some(child) => (
+                subagent_badge(&child.child_session_id, &child.agent, 20.0),
+                Message::OpenSubagent(child.child_session_id.clone()),
+            ),
+            None => (tool_icon_badge(tool_name, visual), detail_message.clone()),
+        };
 
         let card: Element<'a, Message> = mouse_area(
-            container(tool_activity_header(
-                tool_name,
+            container(tool_activity_header_with_badge(
+                badge,
                 base_title,
                 summary,
                 visual,
@@ -475,7 +496,8 @@ pub fn tool_advanced_view<'a>(
             .padding(Padding { top: 4.0, right: 6.0, bottom: 4.0, left: 0.0 })
             .width(Length::Fill),
         )
-        .on_press(detail_message.clone())
+        .on_press(row_message)
+        .interaction(mouse::Interaction::Pointer)
         .on_enter(Message::ToolHover(msg_idx, tool_idx))
         .on_exit(Message::ToolHoverLeave)
         .into();

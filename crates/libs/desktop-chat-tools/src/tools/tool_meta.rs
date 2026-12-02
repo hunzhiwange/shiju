@@ -241,9 +241,17 @@ pub fn tool_header_title<'a, Message: 'static>(
     title: impl Into<String>,
     visual: ToolVisual,
 ) -> Element<'a, Message> {
+    tool_header_title_with_badge(tool_icon_badge(tool_name, visual), title, visual)
+}
+
+fn tool_header_title_with_badge<'a, Message: 'static>(
+    badge: Element<'a, Message>,
+    title: impl Into<String>,
+    visual: ToolVisual,
+) -> Element<'a, Message> {
     let title = title.into().replace(['\r', '\n'], " ");
     row![
-        tool_icon_badge(tool_name, visual),
+        badge,
         text(title).size(13).font(bold_font()).wrapping(Wrapping::None).style(
             move |theme: &Theme| iced::widget::text::Style {
                 color: Some(if visual.state == ToolVisualState::Failed {
@@ -282,6 +290,16 @@ pub fn tool_activity_header<'a, Message: 'static>(
     visual: ToolVisual,
     action: Element<'a, Message>,
 ) -> iced::widget::Row<'a, Message> {
+    tool_activity_header_with_badge(tool_icon_badge(tool_name, visual), title, summary, visual, action)
+}
+
+pub(super) fn tool_activity_header_with_badge<'a, Message: 'static>(
+    badge: Element<'a, Message>,
+    title: impl Into<String>,
+    summary: impl Into<String>,
+    visual: ToolVisual,
+    action: Element<'a, Message>,
+) -> iced::widget::Row<'a, Message> {
     // 禁止自动折行仍会渲染文本里的显式换行。
     let summary = summary.into().replace(['\r', '\n'], " ");
     let summary_view: Element<'a, Message> = if summary.trim().is_empty() {
@@ -300,7 +318,7 @@ pub fn tool_activity_header<'a, Message: 'static>(
     };
 
     row![
-        tool_header_title(tool_name, title, visual),
+        tool_header_title_with_badge(badge, title, visual),
         summary_view,
         tool_status_badge(visual),
         action,

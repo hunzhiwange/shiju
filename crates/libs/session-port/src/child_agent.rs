@@ -81,6 +81,8 @@ pub struct ChildAgentTaskSnapshot {
     pub output: Option<String>,
     pub error: Option<String>,
     pub created_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
     pub updated_ms: u64,
 }
 

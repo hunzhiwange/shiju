@@ -44,6 +44,9 @@ pub mod session_host;
 pub mod session_ops;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod subagents;
+
+#[cfg(not(target_arch = "wasm32"))]
 pub mod archived_routes;
 
 #[cfg(not(target_arch = "wasm32"))]

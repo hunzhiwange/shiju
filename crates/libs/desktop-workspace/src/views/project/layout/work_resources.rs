@@ -1,4 +1,4 @@
-//! 工作模式项目资源区：概览、工作空间文件与浏览器停靠占位面。
+//! 工作模式的项目资源区及其视图选择。
 
 use std::path::Path;
 
@@ -19,6 +19,7 @@ const FILE_DIVIDER_HIT_WIDTH: f32 = 9.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceBodyKind {
     Overview,
+    Subagents,
     WorkspaceFiles,
     Browser,
 }
@@ -245,12 +246,14 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
 pub fn view<'a, Message: Clone + 'static>(resource_mode: ResourceBodyKind, fullscreen: bool, half_fullscreen: bool, split_ratio: f32, locale: config_ui::DesktopLocale, body: Element<'a, Message>, event: fn(ResourceEvent)->Message) -> Element<'a, Message> {
     let [expand_left_icon, contract_right_icon, half_fullscreen_icon, fullscreen_icon] =
         resource_header_icons(fullscreen);
-    let selector = row![
+    let i18n = desktop_i18n::I18n::new(locale);
+    let modes = row![
         selector_button(
             desktop_i18n::I18n::new(locale).__("概览"),
             ResourceBodyKind::Overview,
             resource_mode, event
         ),
+        selector_button(i18n.__("子智能体列表"), ResourceBodyKind::Subagents, resource_mode, event),
         selector_button(
             desktop_i18n::I18n::new(locale).__("工作空间文件"),
             ResourceBodyKind::WorkspaceFiles,
@@ -261,7 +264,11 @@ pub fn view<'a, Message: Clone + 'static>(resource_mode: ResourceBodyKind, fulls
             ResourceBodyKind::Browser,
             resource_mode, event
         ),
-        Space::new().width(Length::Fill),
+    ]
+    .spacing(4)
+    .wrap()
+    .vertical_spacing(4);
+    let controls = row![
         resource_header_icon_button(
             expand_left_icon,
             desktop_i18n::I18n::new(locale).__("向左扩展"),
@@ -291,8 +298,9 @@ pub fn view<'a, Message: Clone + 'static>(resource_mode: ResourceBodyKind, fulls
             event(ResourceEvent::FullscreenToggled),
         ),
     ]
-    .spacing(4)
-    .align_y(iced::Alignment::Center);
+    .spacing(4);
+    let selector = row![modes, controls].spacing(4).align_y(iced::Alignment::Center).wrap()
+        .vertical_spacing(4);
 
     container(
         column![

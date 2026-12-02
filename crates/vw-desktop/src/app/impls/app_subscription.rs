@@ -547,6 +547,12 @@ impl App {
             question_poll,
             permission_poll,
             todo_poll,
+            if crate::app::subagents::should_poll(self) {
+                iced::time::every(std::time::Duration::from_secs(3))
+                    .map(|_| crate::app::subagents::message(crate::app::subagents::Event::Tick))
+            } else {
+                Subscription::none()
+            },
             activity_animation_tick,
             task_pet_motion,
             task_board_ui_tick,

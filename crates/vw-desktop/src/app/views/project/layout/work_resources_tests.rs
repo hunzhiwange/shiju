@@ -35,6 +35,7 @@ fn work_resource_panel_routes_overview_workspace_files_and_browser() {
 
     for (mode, expected) in [
         (WorkResourceMode::Overview, ResourceBodyKind::Overview),
+        (WorkResourceMode::Subagents, ResourceBodyKind::Subagents),
         (WorkResourceMode::WorkspaceFiles, ResourceBodyKind::WorkspaceFiles),
         (WorkResourceMode::Browser, ResourceBodyKind::Browser),
     ] {
@@ -89,6 +90,7 @@ async fn work_resource_panel_draws_all_modes_in_dark_and_light_themes() {
     for theme in [Theme::Dark, Theme::Light] {
         for mode in [
             WorkResourceMode::Overview,
+            WorkResourceMode::Subagents,
             WorkResourceMode::WorkspaceFiles,
             WorkResourceMode::Browser,
         ] {

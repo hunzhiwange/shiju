@@ -10,6 +10,7 @@ use crate::session::{
     GatewaySessionMessagePageQuery, GatewaySessionPatchBody, GatewaySessionResetBody,
     GatewaySessionSummarizeBody, GatewaySessionTitleGenerateBody,
     GatewaySessionTitleGenerateResponse, GatewaySessionTodoPutBody, GatewaySessionUiSummary,
+    GatewaySubagentSummary,
 };
 use session_ui_types::{
     ChatSession, ChatSessionMeta, SessionMessageDelta, SessionMessageRecord,
@@ -137,6 +138,27 @@ impl GatewayClient {
     ) -> Result<T, String> {
         gateway_session::GatewaySessionClient::new(self.transport.clone())
             .session_children(session_id, directory).await
+    }
+
+    pub async fn session_subagents(
+        &self,
+        parent_id: &str,
+        directory: Option<&str>,
+    ) -> Result<Vec<GatewaySubagentSummary>, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_subagents(parent_id, directory)
+            .await
+    }
+
+    pub async fn session_subagent_messages<T: DeserializeOwned>(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+    ) -> Result<T, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_subagent_messages(parent_id, child_id, directory)
+            .await
     }
 
     pub async fn session_messages<T: DeserializeOwned>(

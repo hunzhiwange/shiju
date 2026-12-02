@@ -4,6 +4,8 @@ pub enum WorkResourceMode {
     /// 展示当前项目与会话摘要。
     #[default]
     Overview,
+    /// 查看当前会话委托的子智能体。
+    Subagents,
     /// 展示当前项目的工作空间文件。
     WorkspaceFiles,
     /// 展示内置浏览器承载面。

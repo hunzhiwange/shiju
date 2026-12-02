@@ -59,6 +59,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
         crate::app::components::system_settings_cron::page(app)
     } else if app.navigation_tabs.screen == Screen::Projects {
         crate::app::components::system_settings_projects::page(app)
+    } else if app.navigation_tabs.screen == Screen::Project
+        && crate::app::subagents::separate_visible(app)
+    {
+        crate::app::subagents::view(app, true)
     } else if matches!(app.navigation_tabs.screen, Screen::Home | Screen::Project) {
         chat::view(app)
     } else {

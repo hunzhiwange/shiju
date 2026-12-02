@@ -279,6 +279,7 @@ pub enum ViewMessage {
     WorkspaceModeSelected(WorkspaceMode),
     /// 选择工作模式右侧资源区的呈现模式
     WorkResourceModeSelected(WorkResourceMode),
+    Subagents(crate::app::subagents::Event),
     /// 隐藏或展示工作模式右侧工作空间模块
     WorkResourcesToggled,
     /// 收起或展开工作模式左栏
@@ -711,6 +712,11 @@ pub enum ViewMessage {
 /// // task 可能包含需要在事件循环中执行的命令
 /// ```
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
+    if matches!(&message, ViewMessage::ToggleDiffPanel | ViewMessage::FileManagerPanelVisible(true))
+        && app.navigation_mode.workspace_mode == WorkspaceMode::Code
+    {
+        app.subagents.close_separate();
+    }
     if matches!(&message, ViewMessage::WindowResized(id, _, _) | ViewMessage::WindowUnfocused(id)
         if app.main_window_id == Some(*id))
     {
@@ -765,6 +771,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         &message,
         ViewMessage::WorkspaceModeSelected(_)
             | ViewMessage::WorkResourceModeSelected(_)
+            | ViewMessage::Subagents(crate::app::subagents::Event::Open(_) | crate::app::subagents::Event::OpenRoster)
             | ViewMessage::WorkResourcesToggled
             | ViewMessage::WorkSidebarToggled
             | ViewMessage::WorkProjectHome
@@ -813,6 +820,16 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             if app.layout_drag.dragging_work_sidebar || app.navigation_workspace.dragging_work_split
     );
     let task = match message {
+        ViewMessage::Subagents(event) => crate::app::subagents::update(app, event),
+        ViewMessage::MobileBack
+            if app.navigation_tabs.screen == crate::app::Screen::Project
+                && !app.mobile_layout.drawer_open
+                && !app.mobile_layout.mine_open
+                && !app.navigation_panels.show_system_settings
+                && crate::app::subagents::separate_visible(app) =>
+        {
+            crate::app::subagents::update(app, crate::app::subagents::Event::Close)
+        }
         ViewMessage::HomeRecentProjectSearchToggled => {
             app.navigation_tabs.home_recent_project_menu = None;
             let search = &mut app.navigation_tabs.home_recent_project_search;

@@ -27,6 +27,7 @@ pub mod drag;
 pub mod main;
 pub mod sessions_panel;
 pub mod sidebar;
+pub mod subagents;
 pub mod work;
 pub mod work_resources;
 

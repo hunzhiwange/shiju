@@ -319,6 +319,75 @@ where C: session_engine::child_agent::run::ChildHost, L: session_engine::session
     assert_eq!(info.title, "first");
 }
 
+pub async fn child_fallback_terminal_turns_persist_in_scoped_transcript<C, L>()
+where
+    C: session_engine::child_agent::run::ChildHost,
+    L: session_engine::session_lifecycle::LifecycleHost,
+{
+    use session_engine::child_agent::run::{cancel_created, create, run_with_stream_executor};
+    use session_store::ui_store;
+    use session_ui_types::ChatRole;
+
+    let workspace = tempfile::tempdir().expect("temporary workspace");
+    let directory = workspace.path().to_string_lossy().into_owned();
+    let parent = create_parent::<L>(directory.clone()).await;
+    let input = || ChildAgentRunInput {
+        parent_session_id: parent.id.clone(),
+        directory: directory.clone(),
+        agent_key: "reviewer".to_owned(),
+        model: None,
+        prompt: "collect the scoped result".to_owned(),
+        context: Vec::new(),
+        allowed_tools: Vec::new(),
+        default_allowed_skills: Vec::new(),
+        skill_policy: Default::default(),
+        trusted_user_selected_skills: Vec::new(),
+    };
+    let failed = run_with_stream_executor::<C, _, _>(input(), |_| async {
+        Err(gateway_types::ApiError::internal("fixture failure"))
+    })
+    .await
+    .expect("failed child result");
+    let queued = create::<C>(input()).await.expect("queued child");
+    let cancelled = cancel_created::<C>(queued, "fixture cancellation")
+        .await
+        .expect("cancelled child result");
+
+    for (result, state, finish_reason, text) in [
+        (failed, ChildAgentTerminalState::Failed, "error", "fixture failure"),
+        (cancelled, ChildAgentTerminalState::Cancelled, "cancelled", "fixture cancellation"),
+    ] {
+        assert_eq!(result.terminal_state, state);
+        let (child, raw) = load_child::<L>(directory.clone(), result.child_session_id).await;
+        assert!(child.is_first_response_pending());
+        assert_eq!(raw.len(), 2);
+        let tenant = ui_store::current_tenant_scope();
+        let scoped = agent_database::run_isolated(move || {
+            ui_store::load_session_scoped_for_tenant_fallible(
+                &tenant,
+                &child.id,
+                Some(&child.project_id),
+            )
+        })
+        .await
+        .expect("storage worker")
+        .expect("load scoped transcript")
+        .expect("persist the fallback turn");
+        assert_eq!(scoped.messages.len(), 2);
+        assert_eq!(scoped.messages[0].role, ChatRole::User);
+        assert_eq!(scoped.messages[0].content, "collect the scoped result");
+        assert_eq!(scoped.messages[1].role, ChatRole::Assistant);
+        assert!(scoped.messages[1].content.contains(text));
+        assert!(scoped.messages[1].processing_timing.is_none());
+        let [checkpoint] = scoped.steps.as_slice() else {
+            panic!("expected one terminal checkpoint")
+        };
+        assert_eq!(checkpoint.turn_id, scoped.message_ids[1]);
+        assert_eq!(checkpoint.finish_reason.as_deref(), Some(finish_reason));
+        assert!(checkpoint.finished_ms.is_none());
+    }
+}
+
 pub struct HttpMode(pub Option<std::ffi::OsString>, pub Option<String>);
 impl Drop for HttpMode {
     fn drop(&mut self) {

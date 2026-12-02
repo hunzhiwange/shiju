@@ -73,6 +73,7 @@ pub(crate) mod shiju_apps;
 pub(crate) mod skill_hub;
 /// state 子模块，拆分当前领域的局部职责。
 pub mod state;
+pub(crate) mod subagents;
 /// task 子模块，拆分当前领域的局部职责。
 pub mod task;
 /// terminal 子模块，拆分当前领域的局部职责。

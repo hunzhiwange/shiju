@@ -6,6 +6,7 @@ pub struct AdvancedInput<'a> {
 #[derive(Debug, Clone)]
 pub enum Message {
  OpenToolDetail(usize, usize, String),
+ OpenSubagent(String),
  ToolHover(usize, usize),
  ToolHoverLeave,
  OpenMessageContextMenu { target: u64, x: f32, y: f32, text: String },

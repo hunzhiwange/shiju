@@ -7,6 +7,9 @@ use desktop_chat_input::input_panel::agent_sessions as shared;
 pub(super) use shared::{agent_session_status_label, agent_session_tooltip_text};
 fn emit(action: shared::Action) -> Message {
     Message::Chat(match action {
+        shared::Action::OpenSubagent(id) => {
+            return crate::app::subagents::message(crate::app::subagents::Event::Open(id));
+        }
         shared::Action::StopPlanRun(task) => message::ChatMessage::StopPlanRun(task),
         shared::Action::ToggleAgentSessionsPopover => message::ChatMessage::ToggleAgentSessionsPopover,
         shared::Action::CloseAgentSessionsPopover => message::ChatMessage::CloseAgentSessionsPopover,

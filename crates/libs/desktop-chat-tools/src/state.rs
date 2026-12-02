@@ -727,6 +727,7 @@ pub fn tool_display_name(tool_id: &str) -> String {
         "git_operations" => "Git 操作".to_string(),
         "browser" => "浏览器交互".to_string(),
         "browser_open" => "打开页面".to_string(),
+        "computer_control" => "电脑操控".to_string(),
         "http_request" => "网络请求".to_string(),
         "web_fetch" => "网页抓取".to_string(),
         "web_search" | "websearch" | "web_search_tool" => "联网搜索".to_string(),

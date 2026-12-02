@@ -8,3 +8,13 @@ async fn child_first_response_gateway_loads_workspace_agents_and_publishes() {
         crate::session::session_io::NativeSessionIo,
     >().await;
 }
+
+#[tokio::test]
+async fn child_fallback_terminal_turns_persist_in_scoped_transcript() {
+    let _lock = crate::test_support::global_async_env_lock().lock().await;
+    gateway_session::child_acceptance::child_fallback_terminal_turns_persist_in_scoped_transcript::<
+        crate::tools::context::AgentContextHost,
+        crate::session::session_io::NativeSessionIo,
+    >()
+    .await;
+}

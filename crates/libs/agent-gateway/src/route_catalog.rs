@@ -378,6 +378,12 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("PATCH", "/v1/session/{session_id}", "update session"),
         client_route("DELETE", "/v1/session/{session_id}", "delete session"),
         client_route("GET", "/v1/session/{session_id}/children", "session children"),
+        client_route("GET", "/v1/session/{session_id}/subagents", "native subagent roster"),
+        client_route(
+            "GET",
+            "/v1/session/{session_id}/subagents/{child_id}/messages",
+            "native subagent messages",
+        ),
         client_route("GET", "/v1/session/{session_id}/todo", "session todo"),
         client_route("PUT", "/v1/session/{session_id}/todo", "update session todo"),
         client_route("POST", "/v1/session/{session_id}/fork", "fork session"),

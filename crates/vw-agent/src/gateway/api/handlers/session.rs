@@ -69,6 +69,14 @@ pub(crate) fn router() -> Router<AppState> {
             get(ui_session_get).patch(ui_session_patch).delete(ui_session_delete),
         )
         .route("/session/{session_id}/children", get(session_children))
+        .route(
+            "/session/{session_id}/subagents",
+            get(gateway_session::subagents::list::<message_ops::Host>),
+        )
+        .route(
+            "/session/{session_id}/subagents/{child_id}/messages",
+            get(gateway_session::subagents::messages::<message_ops::Host>),
+        )
         .route("/session/{session_id}/archived", axum::routing::delete(archived_delete::delete))
         .route(
             "/session/{session_id}/full-access",

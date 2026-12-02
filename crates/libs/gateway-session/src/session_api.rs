@@ -11,6 +11,7 @@ use vw_api_session::session::{
     GatewaySessionMessagePageQuery, GatewaySessionPatchBody, GatewaySessionResetBody,
     GatewaySessionScopeBody, GatewaySessionSummarizeBody, GatewaySessionTitleGenerateBody,
     GatewaySessionTitleGenerateResponse, GatewaySessionTodoPutBody, GatewaySessionUiSummary,
+    GatewaySubagentSummary,
 };
 use session_ui_types::{
     ChatSession, ChatSessionMeta, SessionMessageDelta, SessionMessageRecord,
@@ -64,6 +65,39 @@ impl GatewaySessionClient {
             &directory_query(directory),
         )
         .await
+    }
+
+    /// Read the native subagent roster for a parent session.
+    pub async fn session_subagents(
+        &self,
+        parent_id: &str,
+        directory: Option<&str>,
+    ) -> Result<Vec<GatewaySubagentSummary>, String> {
+        self.transport
+            .get_json(
+                &format!("{}/subagents", session_path(parent_id)?),
+                &directory_query(directory),
+            )
+            .await
+    }
+
+    /// Read the persisted transcript of a descendant in a native subagent tree.
+    pub async fn session_subagent_messages<T: DeserializeOwned>(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        directory: Option<&str>,
+    ) -> Result<T, String> {
+        self.transport
+            .get_json(
+                &format!(
+                    "{}/subagents/{}/messages",
+                    session_path(parent_id)?,
+                    required_encoded_id(child_id, "subagent session")?,
+                ),
+                &directory_query(directory),
+            )
+            .await
     }
 
     /// 读取指定会话的消息列表，使用默认分页参数。

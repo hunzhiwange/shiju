@@ -67,6 +67,8 @@ impl ChildAgentCoordinator {
             entry.snapshot.state = ChildAgentTaskState::Running;
             entry.snapshot.output = None;
             entry.snapshot.error = None;
+            entry.snapshot.updated_ms = super::current_time_ms();
+            entry.snapshot.started_ms = Some(entry.snapshot.updated_ms);
             state.version += 1;
             state.version
         };

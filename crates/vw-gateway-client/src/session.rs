@@ -6,7 +6,8 @@ pub use vw_api_session::session::{
     GatewaySessionPatchTime, GatewaySessionResetBody, GatewaySessionScopeBody,
     GatewaySessionSummarizeBody, GatewaySessionTitleGenerateBody,
     GatewaySessionTitleGenerateResponse, GatewaySessionTodoItem, GatewaySessionTodoPutBody,
-    GatewaySessionUiSummary, SessionMessagePageDirection,
+    GatewaySessionUiSummary, GatewaySubagentStatus, GatewaySubagentSummary,
+    SessionMessagePageDirection,
 };
 
 #[deprecated(note = "use GatewaySessionCreateBody")]

@@ -32,8 +32,16 @@ impl session_engine::child_agent::run::ChildHost for Host {
     async fn persist_child_agent_turn(session: &str, prompt: &str, output: &str, agent: &str, error: Option<&str>) -> Result<(String,String), ApiError> {
         crate::gateway::api::handlers::session::stream::persist_child_agent_turn(session,prompt,output,agent,error).await
     }
-    fn commit_collected_child_agent_turn(session: &str, prompt: &str, output: &str, ids:(String,String)) -> Result<()> {
-        crate::gateway::api::handlers::session::stream::commit_collected_child_agent_turn(session,prompt,output,ids)
+    fn commit_collected_child_agent_turn(
+        session: &str,
+        prompt: &str,
+        terminal_state: ChildAgentTerminalState,
+        response: &str,
+        ids: (String, String),
+    ) -> Result<()> {
+        crate::gateway::api::handlers::session::stream::commit_collected_child_agent_turn(
+            session, prompt, terminal_state, response, ids,
+        )
     }
 }
 pub(crate) async fn session_depth(directory: String, session: String) -> Result<usize> { session_engine::child_agent::run::session_depth::<Host>(directory,session).await }

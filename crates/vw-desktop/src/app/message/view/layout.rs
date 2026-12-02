@@ -66,6 +66,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             if app.main_window_id == Some(window_id) {
                 app.work_browser.window_focused = false;
                 app.layout_drag.file_pane_drag = None;
+                return Task::batch([
+                    super::super::preview::tab::window_unfocused(app),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    crate::app::git_workbench::window_unfocused(app),
+                ]);
             }
             Task::none()
         }

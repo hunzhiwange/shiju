@@ -35,7 +35,10 @@ use gateway_types::ApiError;
 use ordered_id as id;
 use session_engine::{admission::EmployeeAdmission, agent_binding::EmployeeTarget, message};
 use session_port::PromptEvent;
+use session_port::child_agent::ChildAgentTerminalState;
 use session_ui_types as ui_models;
+
+pub(crate) const COLLECTED_CHILD_SUCCEEDED: &str = "child_agent_succeeded";
 
 /// 单轮流式对话预分配的消息 id。
 ///
@@ -75,6 +78,7 @@ pub struct StreamTrajectoryRecorder {
     pub tool_results: Vec<session_port::ToolEvent>,
     pub response_text: String,
     pub final_step_has_text: bool,
+    collected_terminal: bool,
 }
 
 impl StreamTrajectoryRecorder {
@@ -85,6 +89,7 @@ impl StreamTrajectoryRecorder {
             tool_results: Vec::new(),
             response_text: String::new(),
             final_step_has_text: false,
+            collected_terminal: false,
         }
     }
 
@@ -106,6 +111,19 @@ impl StreamTrajectoryRecorder {
             tool_timings: Vec::new(),
         });
         self.steps.last_mut().expect("stream trajectory step was just inserted")
+    }
+
+    fn record_collected_terminal(&mut self, state: ChildAgentTerminalState, observed_ms: u64) {
+        self.collected_terminal = true;
+        // The executor supplied an outcome but no model step or measured processing interval.
+        self.step_mut(0, observed_ms).finish_reason = Some(
+            match state {
+                ChildAgentTerminalState::Succeeded => COLLECTED_CHILD_SUCCEEDED,
+                ChildAgentTerminalState::Failed => "error",
+                ChildAgentTerminalState::Cancelled => "cancelled",
+            }
+            .to_owned(),
+        );
     }
 
     pub fn record(&mut self, event: &session_engine::processor_events::StreamEvent) {
@@ -2569,27 +2587,30 @@ pub async fn persist_child_agent_turn<H: StreamHost>(
 pub fn commit_collected_child_agent_turn<H: StreamHost>(
     session_id: &str,
     prompt: &str,
-    output: &str,
+    terminal_state: ChildAgentTerminalState,
+    response: &str,
     (assistant_id, user_id): (String, String),
 ) -> anyhow::Result<()> {
     let tenant = H::current_tenant_scope();
     let project = instance::project().ok_or_else(|| anyhow::anyhow!("child project is missing"))?;
-    let recorder = StreamTrajectoryRecorder::new(assistant_id.clone());
+    let mut recorder = StreamTrajectoryRecorder::new(assistant_id.clone());
     let ids = StreamTurnMessageIds::new(assistant_id, user_id);
     let now = H::now_ms();
-    let preview = session_engine::title::first_response_source(prompt);
+    recorder.record_collected_terminal(terminal_state, now);
+    let preview = (terminal_state == ChildAgentTerminalState::Succeeded)
+        .then(|| session_engine::title::first_response_source(prompt));
     commit_stream_session_trajectory(
         &tenant,
         Some(&project.id),
         session_id,
         prompt,
-        output,
+        response,
         None,
         &ids,
         &recorder,
         now,
         now,
-        Some(&preview),
+        preview.as_deref(),
     )?;
     Ok(())
 }
@@ -2867,7 +2888,7 @@ pub fn commit_stream_session_trajectory(
             content: assistant_text.to_string(),
             model: model.map(str::to_string),
             think_timing: Vec::new(),
-            processing_timing: Some(ui_models::ProcessingTiming {
+            processing_timing: (!recorder.collected_terminal).then_some(ui_models::ProcessingTiming {
                 started_ms: created_ms,
                 completed_ms: Some(completed_ms),
                 processing_elapsed_ms: Some(completed_ms.saturating_sub(created_ms)),
@@ -2878,7 +2899,7 @@ pub fn commit_stream_session_trajectory(
     for step in &recorder.steps {
         session.steps.retain(|existing| {
             !(existing.index == step.index
-                && (existing.turn_id.is_none()
+                && ((!recorder.collected_terminal && existing.turn_id.is_none())
                     || existing.turn_id.as_deref() == Some(recorder.turn_id.as_str())))
         });
         session.steps.push(step.clone());

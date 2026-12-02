@@ -163,28 +163,33 @@ async fn ensure_turn_history<H: ChildHost>(
     child_session_id: &str,
     prompt: &str,
     agent_key: &str,
-    output: Option<&str>,
-    error: Option<&str>,
+    (terminal_state, assistant_text): (ChildAgentTerminalState, &str),
     baseline: usize,
+    project_fallback: bool,
 ) -> Result<()> {
     let stored = message::messages(child_session_id, None)
         .await
         .context("load child agent session history")?;
     match stored.len().saturating_sub(baseline) {
         0 => {
-            let assistant_text = output.or(error).unwrap_or_default();
             let ids = H::persist_child_agent_turn(
                 child_session_id,
                 prompt,
                 assistant_text,
                 agent_key,
-                error,
+                (terminal_state != ChildAgentTerminalState::Succeeded).then_some(assistant_text),
             )
             .await
             .map_err(|persist_error| anyhow::anyhow!(persist_error.to_string()))?;
-            if let Some(output) = output {
-                H::commit_collected_child_agent_turn(child_session_id, prompt, output, ids)
-                    .context("commit collected child agent response")?;
+            if project_fallback {
+                H::commit_collected_child_agent_turn(
+                    child_session_id,
+                    prompt,
+                    terminal_state,
+                    assistant_text,
+                    ids,
+                )
+                .context("commit collected child agent turn")?;
             }
             Ok(())
         }
@@ -391,7 +396,7 @@ pub async fn cancel_created<H: ChildHost>(
     }
     let CreatedChildAgentRun {
         hook_context,
-        hook_started: _,
+        hook_started,
         hook_continuations: _,
         stop_hook_active: _,
         input:
@@ -409,14 +414,23 @@ pub async fn cancel_created<H: ChildHost>(
             },
         child_session_id,
     } = created;
+    // A started gateway producer persists its own terminal checkpoint after cancellation.
+    let project_fallback = !hook_started.load(std::sync::atomic::Ordering::SeqCst);
     let reason = reason.into();
     let hook_agent = agent_key.clone();
     let result_child_session_id = child_session_id.clone();
     let project_directory = directory.clone();
     let result = project::instance::provide(project_directory, None, move || {
         Box::pin(async move {
-            ensure_turn_history::<H>(&child_session_id, &prompt, &agent_key, None, Some(&reason), 0)
-                .await?;
+            ensure_turn_history::<H>(
+                &child_session_id,
+                &prompt,
+                &agent_key,
+                (ChildAgentTerminalState::Cancelled, &reason),
+                0,
+                project_fallback,
+            )
+            .await?;
             Ok::<_, anyhow::Error>(ChildAgentRunResult {
                 child_session_id,
                 terminal_state: ChildAgentTerminalState::Cancelled,
@@ -548,9 +562,9 @@ where
                         &child_session_id,
                         &prompt,
                         &agent_key,
-                        Some(&collected.output),
-                        None,
+                        (ChildAgentTerminalState::Succeeded, &collected.output),
                         baseline,
+                        true,
                     )
                     .await?;
                     ChildAgentRunResult {
@@ -566,9 +580,9 @@ where
                         &child_session_id,
                         &prompt,
                         &agent_key,
-                        None,
-                        Some(&error),
+                        (ChildAgentTerminalState::Failed, &error),
                         baseline,
+                        true,
                     )
                     .await?;
                     ChildAgentRunResult {
@@ -638,7 +652,13 @@ pub trait ChildHost: tool_context::host::ContextHost<HookRunner = agent_hooks::H
     fn permission_rules(agent: &str) -> impl Future<Output = Option<permission_runtime::next::Ruleset>> + Send;
     fn collect_gateway_chat_stream(directory: String, request: GatewayChatStreamRequest) -> impl Future<Output = Result<GatewayChatStreamCollected, ApiError>> + Send + 'static;
     fn persist_child_agent_turn(session: &str, prompt: &str, output: &str, agent: &str, error: Option<&str>) -> impl Future<Output = Result<(String, String), ApiError>> + Send;
-    fn commit_collected_child_agent_turn(session: &str, prompt: &str, output: &str, ids: (String, String)) -> Result<()>;
+    fn commit_collected_child_agent_turn(
+        session: &str,
+        prompt: &str,
+        terminal_state: ChildAgentTerminalState,
+        response: &str,
+        ids: (String, String),
+    ) -> Result<()>;
 }
 impl<H: ChildHost> std::fmt::Debug for CreatedChildAgentRun<H> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

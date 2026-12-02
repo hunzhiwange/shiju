@@ -40,6 +40,7 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) startup_configuration: crate::app::impls::StartupConfiguration,
     pub(crate) navigation_workspace: desktop_navigation::panel::work_workspace::State,
+    pub(crate) subagents: crate::app::subagents::State,
     pub(crate) navigation_mode: desktop_navigation::panel::workspace_mode::State,
     pub(crate) layout_drag: desktop_navigation::view_layout::drag::State,
     pub(crate) popover_visibility: desktop_chat_input::popovers::Visibility,

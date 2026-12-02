@@ -113,6 +113,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             startup_configuration: Default::default(),
             navigation_workspace: desktop_navigation::app_init::work_workspace(),
+            subagents: Default::default(),
             navigation_mode: desktop_navigation::app_init::workspace_mode(&cfg),
             layout_drag: desktop_navigation::app_init::layout_drag(&cfg),
             popover_visibility: Default::default(),

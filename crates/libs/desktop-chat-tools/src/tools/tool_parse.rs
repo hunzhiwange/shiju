@@ -180,7 +180,7 @@ fn agent_tool_structured_bodies(value: &Value) -> Vec<Value> {
     bodies
 }
 
-fn agent_tool_payloads_from_value(value: &Value) -> Vec<AgentToolSessionPayload> {
+pub(super) fn agent_tool_payloads_from_value(value: &Value) -> Vec<AgentToolSessionPayload> {
     let mut payloads = Vec::new();
     let mut positions = std::collections::HashMap::<String, usize>::new();
     for body in agent_tool_structured_bodies(value) {

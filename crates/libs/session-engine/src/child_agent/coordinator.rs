@@ -209,6 +209,7 @@ impl ChildAgentCoordinator {
                         output: None,
                         error: None,
                         created_ms: now,
+                        started_ms: None,
                         updated_ms: now,
                     },
                     cancellation: cancellation.clone(),
@@ -576,6 +577,9 @@ impl ChildAgentCoordinator {
             entry.snapshot.output = output;
             entry.snapshot.error = error;
             entry.snapshot.updated_ms = current_time_ms();
+            if next == ChildAgentTaskState::Running {
+                entry.snapshot.started_ms = Some(entry.snapshot.updated_ms);
+            }
             state.version = state.version.saturating_add(1);
             let sequence = state.version;
             state

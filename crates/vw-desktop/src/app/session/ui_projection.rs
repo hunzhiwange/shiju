@@ -59,6 +59,7 @@ fn preserves_projection(message: &Message) -> bool {
         Message::View(
             ViewMessage::PointerMoved(..)
             | ViewMessage::ActivityAnimationTick
+            | ViewMessage::Subagents(_)
             | ViewMessage::GlobalCursorLeft
             | ViewMessage::GlobalMouseReleased
             | ViewMessage::WindowResized(..)

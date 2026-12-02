@@ -1,6 +1,7 @@
 //! SVG icons for agent profiles and ACP backends.
 use desktop_assets::assets::Icon;
-use iced::{Element, Theme};
+use iced::widget::{container, svg};
+use iced::{Border, Color, Element, Theme};
 
 const CHOICES: &[(&str, Icon, &str)] = &[
     ("person", Icon::Person, "成员"),
@@ -81,6 +82,48 @@ pub fn native_default(profile: &str) -> Icon {
         "shiju-native" => Icon::Terminal,
         _ => Icon::Robot,
     }
+}
+
+/// Reuse a role's glyph and give each child session a stable, theme-aware accent.
+pub fn subagent_badge<'a, Message: 'a>(
+    child_session_id: &str,
+    agent: &str,
+    size: f32,
+) -> Element<'a, Message> {
+    const COLORS: [([u8; 3], [u8; 3]); 8] = [
+        ([157, 40, 70], [250, 142, 169]),
+        ([34, 76, 155], [145, 180, 255]),
+        ([115, 71, 7], [248, 196, 102]),
+        ([5, 97, 85], [100, 217, 190]),
+        ([99, 56, 162], [198, 165, 255]),
+        ([146, 55, 22], [252, 156, 111]),
+        ([42, 89, 44], [148, 207, 137]),
+        ([23, 85, 113], [128, 203, 237]),
+    ];
+    let hash = child_session_id.bytes().fold(2_166_136_261u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
+    });
+    let (light, dark) = COLORS[hash as usize % COLORS.len()];
+    let radius = size * [0.17, 0.28, 0.39, 0.50][((hash >> 8) & 3) as usize];
+    let accent = move |theme: &Theme| {
+        let [r, g, b] = if theme.extended_palette().is_dark { dark } else { light };
+        Color::from_rgb8(r, g, b)
+    };
+
+    let icon = crate::system_settings_common::icon_svg(native_default(agent), size * 0.56)
+        .style(move |theme, _| svg::Style { color: Some(accent(theme)) });
+    container(icon)
+        .center_x(size)
+        .center_y(size)
+        .style(move |theme| {
+            let color = accent(theme);
+            container::Style {
+                background: Some(color.scale_alpha(0.14).into()),
+                border: Border { color: color.scale_alpha(0.24), width: 1.0, radius: radius.into() },
+                ..Default::default()
+            }
+        })
+        .into()
 }
 
 pub fn acp<'a, Message: 'a>(id: Option<&str>, backend: &str, size: f32) -> Element<'a, Message> {

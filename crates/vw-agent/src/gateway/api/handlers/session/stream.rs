@@ -375,13 +375,15 @@ pub(crate) async fn persist_child_agent_turn(
 pub(crate) fn commit_collected_child_agent_turn(
     session_id: &str,
     prompt: &str,
-    output: &str,
+    terminal_state: session_port::child_agent::ChildAgentTerminalState,
+    response: &str,
     (assistant_id, user_id): (String, String),
 ) -> anyhow::Result<()> {
     domain::commit_collected_child_agent_turn::<Host>(
         session_id,
         prompt,
-        output,
+        terminal_state,
+        response,
         (assistant_id, user_id),
     )
 }

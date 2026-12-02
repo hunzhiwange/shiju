@@ -7,8 +7,10 @@ use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 
+use desktop_ui_controls::agent_icons::subagent_badge;
 use desktop_ui_controls::overlays::AboveOverlay;
 use desktop_ui_controls::status_animation::spinner_frame;
+use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
 use super::agent_children::{
     AgentChildSession, AgentChildSessionKind, AgentChildSessionStatus, PlanRunSessionControl,
     agent_child_session_projection, plan_run_session_controls_from_content,
@@ -19,7 +21,12 @@ use std::sync::Arc;
 use session_info::Info;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Action { StopPlanRun(String), ToggleAgentSessionsPopover, CloseAgentSessionsPopover }
+pub enum Action {
+    StopPlanRun(String),
+    ToggleAgentSessionsPopover,
+    CloseAgentSessionsPopover,
+    OpenSubagent(String),
+}
 
 const POPOVER_WIDTH: f32 = 340.0;
 const POPOVER_MAX_HEIGHT: f32 = 248.0;
@@ -416,8 +423,36 @@ pub fn agent_session_row<'a, Message: Clone + 'static>(i18n: I18n, frame: usize,
         .align_y(Alignment::Center);
         column![title_line, running].spacing(4).width(Length::Fill).into()
     };
-    let status_card =
-        container(content).width(Length::Fill).padding([9, 10]).style(agent_sessions_row_style);
+    let status_card: Element<'a, Message> = if child.kind == AgentChildSessionKind::Agent {
+        button(
+            row![subagent_badge(&child.session_id, &child.agent, 22.0), content]
+                .spacing(8)
+                .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([9, 10])
+        .style(|theme, status| {
+            let card = agent_sessions_row_style(theme);
+            let action = rounded_action_btn_style(theme, status);
+            button::Style {
+                background: if status == button::Status::Active {
+                    card.background
+                } else {
+                    action.background
+                },
+                border: card.border,
+                ..action
+            }
+        })
+        .on_press(emit(Action::OpenSubagent(child.session_id.clone())))
+        .into()
+    } else {
+        container(content)
+            .width(Length::Fill)
+            .padding([9, 10])
+            .style(agent_sessions_row_style)
+            .into()
+    };
     let mut session_row =
         row![Space::new().width(Length::Fixed((child.depth as f32) * 14.0)), status_card]
             .spacing(6)

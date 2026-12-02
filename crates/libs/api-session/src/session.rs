@@ -26,6 +26,31 @@ pub struct ArchivedChatDeleteResponse {
     pub deleted_ids: Vec<String>,
 }
 
+/// Read-only summary of a native AgentTool child session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewaySubagentSummary {
+    pub session_id: String,
+    pub title: String,
+    pub agent: Option<String>,
+    pub task: Option<String>,
+    pub status: GatewaySubagentStatus,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+    pub started_at_ms: Option<u64>,
+    pub finished_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GatewaySubagentStatus {
+    Queued,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+    Unknown,
+}
+
 /// 会话当前所处状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

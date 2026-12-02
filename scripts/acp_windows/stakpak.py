@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import sys
 from urllib.error import HTTPError
 
@@ -11,6 +12,12 @@ ENTRY = "stakpak.exe"
 ENTRY_SHA256 = "84962b28a1959ab1d6529046ab75f07f7553e2f7aa7fe68ef8377d7604dda5de"
 INSTALL = f"/desktop/acp-install/{AGENT}"
 INSTALL_REPORT = INSTALL + "?report=true"
+INSTALL_TIMEOUT = 320
+DIAGNOSTIC = "/desktop/acp-diagnostic/stakpak-stock-windows"
+DIAGNOSTIC_STATUSES = frozenset((
+    "connected", "authentication_required", "startup_failed", "handshake_failed",
+    "timed_out", "cancelled",
+))
 SOURCES = f"/acp-model-source/{AGENT}"
 DEFAULTS = "/global/config/acp/defaults"
 INSTALLED = "/global/config/acp/installed"
@@ -46,13 +53,20 @@ def check_model_sources(context, check):
                {"agent": AGENT, "selection": {"source": source}})
 
 
-def check_x64_install(context, verifier):
+def install(context, verifier):
+    return json.loads(verifier.http_body(
+        context.url, INSTALL_REPORT, context.token, method="POST", timeout=INSTALL_TIMEOUT,
+    ))
+
+
+def check_x64_install(context, verifier, evidence):
     check = verifier.check
-    runtime = (Path(context.env["LOCALAPPDATA"]) / "shiju/acp-runtime/windows"
-               / f"{AGENT}-{VERSION}-x86_64")
+    config = Path(context.env.get("VIBEWINDOW_CONFIG_DIR", Path(context.env["LOCALAPPDATA"]) / "shiju"))
+    runtime = config / "acp-runtime" / "windows" / f"{AGENT}-{VERSION}-x86_64"
     check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
           "stakpak_install_not_cold")
-    report = json.loads(context.request(INSTALL_REPORT, method="POST"))
+    check(json.loads(context.request(INSTALLED))[AGENT] is False, "stakpak_cold_entry_discovered")
+    report = install(context, verifier)
     check(report["success"] is True and "发布托管运行时" in report["steps"],
           "stakpak_cold_install_failed")
 
@@ -66,30 +80,57 @@ def check_x64_install(context, verifier):
           and verifier.pe_architecture(entry) == "x64" and verifier.sha256(entry) == ENTRY_SHA256,
           "stakpak_installed_identity_mismatch")
     check(json.loads(context.request(INSTALLED))[AGENT] is True, "stakpak_install_not_discovered")
+    evidence.update(version=VERSION, entry_sha256=ENTRY_SHA256, cold_install=True)
 
-    report = json.loads(context.request(INSTALL_REPORT, method="POST"))
+    report = install(context, verifier)
     check(report["success"] is True and "发布托管运行时" not in report["steps"],
           "stakpak_install_not_idempotent")
+    evidence["idempotent"] = True
 
     with entry.open("r+b") as image:
         image.seek(-1, 2)
         original = image.read(1)
         image.seek(-1, 2)
         image.write(bytes([original[0] ^ 1]))
-        image.flush()
-        try:
-            check(json.loads(context.request(INSTALLED))[AGENT] is False,
-                  "stakpak_tampered_install_discovered")
-            report = json.loads(context.request(INSTALL_REPORT, method="POST"))
-            check(report["success"] is False
-                  and report["message"] == "Windows ACP artifact checksum mismatch",
-                  "stakpak_tampered_install_not_rejected")
-        finally:
+    try:
+        check(json.loads(context.request(INSTALLED))[AGENT] is False,
+              "stakpak_tampered_install_discovered")
+        report = install(context, verifier)
+        check(report["success"] is False
+              and report["message"] == "Windows ACP artifact checksum mismatch",
+              "stakpak_tampered_install_not_rejected")
+    finally:
+        with entry.open("r+b") as image:
             image.seek(-1, 2)
             image.write(original)
     check(verifier.sha256(entry) == ENTRY_SHA256
           and json.loads(context.request(INSTALLED))[AGENT] is True,
           "stakpak_fixture_not_restored")
+    evidence["tamper_rejected"] = True
+    return entry
+
+
+def check_stock_entry(context, verifier, entry, evidence):
+    check = verifier.check
+    version_process = evidence["version_process"] = {}
+    log = context.root / "stakpak-version.log"
+    with verifier.native_process([str(entry), "--version"], context.workspace, context.env,
+                                 log, version_process) as (child, _):
+        architecture = verifier.native_architecture(child.handle)
+        check(architecture == context.architecture, "stakpak_stock_wrong_process_architecture")
+        version_process["architecture"] = architecture
+        check(child.wait(timeout=20) == 0, "stakpak_stock_version_failed")
+    output = log.read_text(encoding="utf-8", errors="replace")
+    check(re.fullmatch(rf"stakpak v?{re.escape(VERSION)}", output.strip(), re.IGNORECASE)
+          is not None, "stakpak_stock_version_mismatch")
+    check(version_process.get("remaining_processes") == 0, "stakpak_stock_version_cleanup_unverified")
+
+    result = json.loads(context.request(DIAGNOSTIC, {
+        "command": str(entry), "args": ["acp"], "env": {},
+    }))
+    evidence["diagnostic"] = result if isinstance(result, str) and result in DIAGNOSTIC_STATUSES else "unexpected"
+    check(evidence["diagnostic"] in ("connected", "authentication_required"),
+          "stakpak_stock_initialize_failed")
 
 
 def run(context):
@@ -100,15 +141,22 @@ def run(context):
     instructions = json.loads(context.request(INSTALL))
     check(instructions["supported"] is x64 and instructions["commands"] == [],
           "stakpak_install_capability_mismatch")
+    check(instructions.get("unavailable_reason") == (None if x64 else NO_ARTIFACT),
+          "stakpak_install_capability_reason_mismatch")
     spec = json.loads(context.request(DEFAULTS))[AGENT]
     check(spec["command"] == "" and not spec.get("args"), "stakpak_uninstalled_entry_exposed")
 
+    evidence = context._report["stakpak"] = {"architecture": context.architecture}
     if x64:
-        check_x64_install(context, verifier)
+        entry = check_x64_install(context, verifier, evidence)
     else:
         reject(context, check, INSTALL, "POST", NO_ARTIFACT,
                "stakpak_arm64_install_not_rejected")
+        evidence["install_rejected"] = True
 
     check_model_sources(context, check)
+    evidence["model_sources_rejected"] = True
+    if x64:
+        check_stock_entry(context, verifier, entry, evidence)
     check(False, "stakpak_reviewed_isolated_launch_missing" if x64
           else "stakpak_arm64_native_artifact_missing")

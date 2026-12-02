@@ -17,11 +17,17 @@
 1. `acp-client/src/client/process.rs` 的 Windows 已核验入口仍走通用 Job 启动。第 9 卡的 `acp-host-io::isolated_stdio::windows` 提供无网络 LPAC 和私有管道。Stakpak 的 Darwin 启动器调用 Seatbelt，桥把匿名 stdout 管道交给 `selectors.DefaultSelector`，在 Windows 上不能按该方式等待。最小改法是经现有受控启动和私有 IPC 接入 Windows 桥，使用有界管道读取和 Job 收尾。宿主负责模型和 MCP HTTP 转发，保持工作区与私有运行目录的授权边界，禁止将 LPAC 放开到任意回环或外部地址。分别核对首次挂载重启、旧进程退出、握手身份、cwd、TOML 及缓存位置，拒绝借用用户的同名配置。
 2. `llm-runtime/src/acp/skill_mounts/mod.rs` 在 Windows 拒绝技能目录挂载，当前 Stakpak 驱动也在生成私有配置前拒绝 Windows。待固定补丁制品具备受控启动后，沿用当前租户选集创建只读技能视图，确保项目同名项优先、快照不可写、撤除后旧 URI 不可用。桥对已批准的调用按会话、参数和原 ID 消费一次，工具标题碰撞必须拒绝，保留官方工具。批准轮对私有临时文件验证创建和替换后的哈希，拒绝轮核对原哈希和下游零调用。重启、撤权、跨会话旧 ID 和取消均需重新取证。
 3. `llm-runtime/src/acp/controls.rs::annotate_model_source` 可能在 Windows 能力关闭时仍用历史 release 填充 `verified_cli_release` 和 `Darwin arm64`。在 Windows 只从对应架构的已验证入口及实际支持能力生成版本和平台字段，缺证时省略。按架构核对网关回读后再启用能力。ARM64 需先提供固定源码构建的原生 PE ZIP、归档及入口摘要，再进入共享安装器。
-4. 当前探针复用 `Context.request`，其 HTTP 超时为 30 秒。若私有网关冷装大包时复现连接超时，最小改法是为安装请求提供显式有界等待，或使用现有 install ID 轮询、取消及重试。需记录冷装、幂等、篡改拒绝、恢复、重启发现及 MSI 启动 PATH 差异。
+4. 探针复用共享 HTTP 助手，为安装请求单独设置 320 秒上限，其余网关请求沿用默认超时。安装取消、重试、重启发现及 MSI 启动 PATH 差异仍待取证。
+
+## 本轮接入的原版对照
+
+复核当前共享工作区后，Windows LPAC 仍只提供离线进程和私有 stdio。Stakpak 还缺模型和 MCP 请求转发、私有配置及选中技能投影；本地未发现可供内置合约消费的 Windows ARM64 ZIP 或 PE。此前固定发行的资产证据继续沿用。
+
+x64 探针在冷装、摘要校验和篡改恢复后，使用私有 Job 验证原版 `--version`、子进程架构、退出码及回收，再用网关已有的草稿诊断路径对同一受审 PE 执行 ACP 初始化，回执只保存诊断状态。该对照允许 `connected` 或 `authentication_required`，只证明原版初始化，不计入 Stakpak 内置键的受控启动和深度验收。ARM64 同时核对安装广告、实际安装拒绝和两种模型来源拒绝。
 
 ## 待统一回归
 
-本轮写了两个 Windows Rust 用例和两个 Python 用例，并接入生产网关探针。探针覆盖 x64 冷装、发现、摘要、幂等和篡改拒绝，覆盖 ARM64 的明确安装拒绝，以及双架构的能力广告和来源选择拒绝。当前门禁符合预期时，深度探针仍预期退出 1，x64 原因为 `stakpak_reviewed_isolated_launch_missing`，ARM64 原因为 `stakpak_arm64_native_artifact_missing`。
+已写两个 Windows Rust 用例和三个 Python 用例。原版对照及门禁符合预期时，深度探针仍预期退出 1，x64 原因为 `stakpak_reviewed_isolated_launch_missing`，ARM64 原因为 `stakpak_arm64_native_artifact_missing`。
 
 未运行 Cargo、单元测试、打包或实机验收。两架构的原生通过数、回环轮次和真实模型轮次均为 0。网关二进制身份、供应商登录、恢复、流式终态、官方文件操作、逐次审批、撤除、拒绝与进程回收均待验证。
 

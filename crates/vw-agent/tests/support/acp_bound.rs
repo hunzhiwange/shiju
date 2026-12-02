@@ -236,7 +236,7 @@ fn copy_runtime(source: &Path, target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn isolated_env(command: &mut tokio::process::Command, home: &Path) {
+fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &Path) {
     let mut paths = vec![home.join("bin")];
     #[cfg(unix)]
     paths.extend(["/usr/bin", "/bin"].map(PathBuf::from));
@@ -259,8 +259,16 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path) {
         .env("VIBEWINDOW_CONFIG_DIR", home.join("config"))
         .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
         .env("VIBEWINDOW_MODELS_PATH", home.join("models.json"))
-        .current_dir(home)
+        .current_dir(workspace)
         .kill_on_drop(true);
+}
+
+fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
+    // Corust rejects using the entire home directory as the ACP workspace.
+    if (platform, key) == ("macos", "corust-agent") {
+        return stage.join("workspace");
+    }
+    stage.to_path_buf()
 }
 
 pub async fn run(test: &str, platform: &str, key: &str) {
@@ -272,11 +280,11 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     assert_eq!(host_platform(&native), Some(platform), "run this fixture on its native platform");
     let host = card.hosts.get_mut(&native).expect("card has no runtime for this native target");
     if let Some(index) = std::env::var_os(CHILD_CASE) {
-        let stage = std::env::current_dir().unwrap().canonicalize().unwrap();
+        let stage = PathBuf::from(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap());
         assert_eq!(
-            std::env::var_os("VIBEWINDOW_TEST_ROOT").map(PathBuf::from).as_ref(),
-            Some(&stage),
-            "child must run in its isolated root"
+            std::env::current_dir().unwrap().canonicalize().unwrap(),
+            fixture_workspace(&stage, platform, key),
+            "child must run in its isolated workspace"
         );
         println!("\nacp-bound-stage process");
         if host.runtime.version.is_empty() {
@@ -360,12 +368,14 @@ pub async fn run(test: &str, platform: &str, key: &str) {
             }
         }
         fs::write(home.join("models.json"), "{}").unwrap();
+        let workspace = fixture_workspace(&home, platform, key);
+        fs::create_dir_all(&workspace).unwrap();
         let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
         command
             .env_clear()
             .args([test, "--ignored", "--exact", "--nocapture"])
             .env(CHILD_CASE, OsString::from(index.to_string()));
-        isolated_env(&mut command, &home);
+        isolated_env(&mut command, &home, &workspace);
         let output = tokio::time::timeout(Duration::from_secs(240), command.output())
             .await
             .expect("isolated ACP gateway case timed out")

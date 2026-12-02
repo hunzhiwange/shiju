@@ -1,0 +1,149 @@
+{
+  "platform": "macos",
+  "key": "corust-agent",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/corust-agent-0.6.0-model-source-v4/corust-agent-acp",
+        "version": "0.6.0",
+        "sha256": "c8100fae6241e111ef7e9d6b2db5d9374007f2c1920a0bf4f4a202ab616a6df2"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "corust-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/corust-chat-fixture",
+              "turns": [
+                {
+                  "prompt": "Reply with the first fixture marker.",
+                  "reply": "CORUST_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "frames": [
+                        {
+                          "id": "chatcmpl-corust-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "corust-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "CORUST_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-corust-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "corust-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in this session and reply with the second fixture marker.",
+                  "reply": "CORUST_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "frames": [
+                        {
+                          "id": "chatcmpl-corust-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "corust-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "CORUST_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-corust-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "corust-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this model request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {
+                          "id": "chatcmpl-corust-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "corust-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "CORUST_BOUND_PENDING"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

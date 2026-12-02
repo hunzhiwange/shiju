@@ -80,6 +80,10 @@ pub fn configure(
 #[path = "corust_linux_tests.rs"]
 mod linux_tests;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "corust_macos_tests.rs"]
+mod macos_tests;
+
 #[cfg(all(test, windows))]
 #[path = "corust_windows_tests.rs"]
 mod windows_tests;

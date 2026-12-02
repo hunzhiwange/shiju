@@ -44,6 +44,16 @@ mod cases {
         }
     }
 
+    fn set_executable(path: &Path) {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = path;
+    }
+
     #[test]
     fn basename_returns_file_name_only_for_valid_paths() {
         assert_eq!(basename("/usr/local/bin/bash"), Some("bash".to_string()));
@@ -481,6 +491,7 @@ mod cases {
     #[test]
     fn resolve_executable_accepts_existing_absolute_path() {
         let file = tempfile::NamedTempFile::new().expect("temp file should be created");
+        set_executable(file.path());
         let resolved = resolve_executable(file.path().to_string_lossy().as_ref())
             .expect("absolute file path should resolve");
         assert_eq!(resolved, file.path());
@@ -495,6 +506,7 @@ mod cases {
             .expect("temp dir should be created in current dir");
         let program = dir.path().join("demo-relative-cli");
         std::fs::write(&program, b"not executed").expect("program should be written");
+        set_executable(&program);
         let relative_program = PathBuf::from(".").join(
             program.strip_prefix(&current_dir).expect("temp program should be below current dir"),
         );
@@ -518,6 +530,7 @@ mod cases {
         let dir = tempfile::TempDir::new().expect("temp dir should be created");
         let program_path = dir.path().join("demo-effective-cli");
         std::fs::write(&program_path, b"#!/bin/sh\nexit 0\n").expect("program should be written");
+        set_executable(&program_path);
         let _path_guard = EnvGuard::set_os("PATH", dir.path().as_os_str());
 
         assert_eq!(resolve_executable("demo-effective-cli"), Some(program_path));
@@ -532,6 +545,7 @@ mod cases {
         std::fs::create_dir_all(&local_bin).expect("local bin should be created");
         let program_path = local_bin.join("demo-profile-cli");
         std::fs::write(&program_path, b"#!/bin/sh\nexit 0\n").expect("program should be written");
+        set_executable(&program_path);
         std::fs::write(home.path().join(".zshrc"), "PATH=$PATH\n")
             .expect("profile should be written");
 
@@ -539,6 +553,64 @@ mod cases {
         let _path_guard = EnvGuard::set_os("PATH", std::ffi::OsStr::new("/usr/bin:/bin"));
 
         assert_eq!(resolve_executable("demo-profile-cli"), Some(program_path));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn acp_linux_noninteractive_finds_user_bin_without_path_or_profile() {
+        let _env_lock = shell_env_test_lock();
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let command = bin.join("acp-launcher");
+        std::fs::write(&command, "#!/bin/sh\nexit 0\n").unwrap();
+        set_executable(&command);
+        let _home = EnvGuard::set_os("HOME", home.path().as_os_str());
+        let _path = EnvGuard::remove("PATH");
+
+        assert_eq!(resolve_executable("acp-launcher"), Some(command));
+        assert_eq!(resolve_executable("acp-missing-test-launcher"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn acp_linux_noninteractive_finds_profile_shims_and_uses_explicit_path_first() {
+        use std::os::unix::fs::symlink;
+
+        let _env_lock = shell_env_test_lock();
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("数据 目录");
+        let node = data.join("node/bin");
+        let python = home.path().join(".cache/python/shims");
+        let early = home.path().join("login");
+        for directory in [&node, &python, &early] {
+            std::fs::create_dir_all(directory).unwrap();
+        }
+        for shim in [node.join("node"), python.join("python3")] {
+            std::fs::write(&shim, "#!/bin/sh\nexit 0\n").unwrap();
+            set_executable(&shim);
+        }
+        std::fs::write(early.join("node"), "missing execute bit").unwrap();
+        symlink("absent-target", early.join("python3")).unwrap();
+        std::fs::write(
+            home.path().join(".profile"),
+            "export PATH=\"${XDG_DATA_HOME}/node/bin:$XDG_CACHE_HOME/python/shims:$PATH\"\n",
+        )
+        .unwrap();
+        let _home = EnvGuard::set_os("HOME", home.path().as_os_str());
+        let _path = EnvGuard::set_os("PATH", early.as_os_str());
+        let _xdg_data = EnvGuard::set_os("XDG_DATA_HOME", data.as_os_str());
+        let _xdg_cache = EnvGuard::set_os("XDG_CACHE_HOME", std::ffi::OsStr::new("relative"));
+
+        assert_eq!(resolve_executable("node"), Some(node.join("node")));
+        assert_eq!(resolve_executable("python3"), Some(python.join("python3")));
+        assert_eq!(resolve_executable(early.join("node").to_str().unwrap()), None);
+        assert_eq!(resolve_executable(early.join("python3").to_str().unwrap()), None);
+
+        set_executable(&early.join("node"));
+        assert_eq!(resolve_executable("node"), Some(early.join("node")));
+        let path = effective_path_env().unwrap();
+        assert_eq!(std::env::split_paths(&path).next(), Some(early));
     }
 
     #[test]
@@ -555,6 +627,7 @@ mod cases {
         let program_name = if cfg!(windows) { "demo-cli.exe" } else { "demo-cli" };
         let program_path = dir.path().join(program_name);
         std::fs::write(&program_path, b"#!/bin/sh\nexit 0\n").expect("program should be written");
+        set_executable(&program_path);
 
         let found = which_in_path_value(program_name, &std::ffi::OsString::from(dir.path()))
             .expect("program should be found in custom path");

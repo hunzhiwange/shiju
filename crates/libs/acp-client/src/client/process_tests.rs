@@ -35,6 +35,13 @@ fn shell_args(script: &str, extra_args: Vec<String>) -> Vec<String> {
 
 #[cfg(unix)]
 fn process_exists(process_id: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    if let Ok(stat) = std::fs::read(format!("/proc/{process_id}/stat"))
+        && let Some(command_end) = stat.iter().rposition(|&byte| byte == b')')
+        && stat.get(command_end + 2) == Some(&b'Z')
+    {
+        return false;
+    }
     let result = unsafe { libc::kill(process_id as i32, 0) };
     if result == 0 {
         return true;
@@ -644,8 +651,8 @@ async fn glm_managed_runtime_probe_executes_only_fixed_node_arguments() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn acp_platform_process_cleanup_closes_stalled_stderr_reader() {
-    let client = shell_client(shell_args("exit 0", vec![]));
+async fn acp_linux_process_cleanup_reaches_eof_and_closes_stalled_stderr_reader() {
+    let client = shell_client(shell_args("read -r _ && exit 1; exit 0", vec![]));
     let ProcessHandles { child, stderr_task } = client.spawn_child().unwrap();
     stderr_task.unwrap().abort();
 
@@ -660,4 +667,141 @@ async fn acp_platform_process_cleanup_closes_stalled_stderr_reader() {
         closed_rx.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Closed)
     ));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn acp_linux_process_cleanup_cancels_diagnostic_after_child_starts() {
+    let fixture = tempfile::tempdir().unwrap();
+    let ready = fixture.path().join("ready");
+    let client = shell_client(shell_args(
+        r#"
+trap '' TERM
+/bin/sleep 30 &
+printf '%s\n' "$!" > "$1.new"
+/bin/mv "$1.new" "$1"
+wait
+"#,
+        vec![ready.to_str().unwrap().into()],
+    ));
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let diagnose = client.diagnose_connection(cancel.clone());
+    let cancel_after_ready = async {
+        let pid = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let Ok(value) = tokio::fs::read_to_string(&ready).await {
+                    break value.trim().parse::<u32>().unwrap();
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("diagnostic child never started");
+        cancel.cancel();
+        pid
+    };
+
+    let (result, pid) = tokio::time::timeout(Duration::from_secs(4), async {
+        tokio::join!(diagnose, cancel_after_ready)
+    })
+    .await
+    .expect("diagnostic did not finish cleanup");
+    assert_eq!(result, super::ConnectionDiagnostic::Cancelled);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while process_exists(pid) {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("diagnostic helper survived cancellation");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn acp_linux_process_cleanup_reaps_reparented_group_and_preserves_second_session() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let client = client_with_config(AcpAgentConfig {
+        command: "perl".into(),
+        args: vec![
+            "-e".into(),
+            r#"
+my $child = fork();
+die "fork: $!" unless defined $child;
+if ($child == 0) {
+    setpgrp(0, 0) or die "setpgrp: $!";
+    $SIG{TERM} = 'IGNORE';
+    $| = 1;
+    print "$$\n";
+    sleep 15;
+    exit 1;
+}
+<STDIN>;
+kill 'KILL', $$;
+"#
+            .into(),
+        ],
+        env: HashMap::new(),
+    });
+    let peer = shell_client(shell_args(
+        "while IFS= read -r line; do printf '%s\\n' \"$line\"; done",
+        vec![],
+    ));
+    async fn peer_round(
+        input: &mut tokio::process::ChildStdin,
+        output: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+        message: &str,
+    ) {
+        input.write_all(format!("{message}\n").as_bytes()).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(2), output.next_line())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply.as_deref(), Some(message));
+    }
+
+    let ProcessHandles { mut child, stderr_task } = client.spawn_child().unwrap();
+    let ProcessHandles { child: mut peer_child, stderr_task: peer_stderr } =
+        peer.spawn_child().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut peer_output = BufReader::new(peer_child.stdout.take().unwrap()).lines();
+    peer_round(peer_child.stdin.as_mut().unwrap(), &mut peer_output, "before cleanup").await;
+    let pid = tokio::time::timeout(Duration::from_secs(2), output.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    let leader = child.id().unwrap();
+    // Cause a crash and observe it without reaping or taking a prior tree snapshot.
+    child.stdin.as_mut().unwrap().write_all(b"crash\n").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !super::linux_child_has_exited(leader).unwrap() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(unsafe { libc::getsid(pid as i32) }, leader as i32);
+    assert_eq!(unsafe { libc::getpgid(pid as i32) }, pid as i32);
+
+    let finalized = client.finalize_child(child, stderr_task).await;
+    assert_eq!(finalized.summary.signal.as_deref(), Some("SIG9"));
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), output.next_line())
+            .await
+            .expect("helper did not close inherited stdout")
+            .unwrap(),
+        None,
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while process_exists(pid) {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("helper survived cleanup");
+    peer_round(peer_child.stdin.as_mut().unwrap(), &mut peer_output, "after cleanup").await;
+    assert_eq!(peer.finalize_child(peer_child, peer_stderr).await.summary.exit_code, Some(0));
 }

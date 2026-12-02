@@ -3,15 +3,20 @@
 use super::*;
 #[cfg(unix)]
 use std::collections::{HashMap, HashSet};
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 use std::process::Command as StdCommand;
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ProcessCleanupTargets {
     pub(super) process_groups: Vec<u32>,
     pub(super) processes: Vec<u32>,
+    #[cfg(target_os = "linux")]
+    linux_processes: HashMap<(u32, u64), std::sync::Arc<OwnedFd>>,
 }
 
+#[cfg(not(windows))]
 impl ProcessCleanupTargets {
     fn from_root(process_id: Option<u32>) -> Self {
         let mut targets = Self::default();
@@ -29,6 +34,8 @@ impl ProcessCleanupTargets {
         for process_id in other.processes {
             self.push_process(process_id);
         }
+        #[cfg(target_os = "linux")]
+        self.linux_processes.extend(other.linux_processes);
     }
 
     fn push_process_group(&mut self, process_group_id: u32) {
@@ -52,13 +59,17 @@ pub(super) struct ProcessTableEntry {
     process_id: u32,
     parent_process_id: u32,
     process_group_id: u32,
+    #[cfg(target_os = "linux")]
+    session_id: u32,
+    #[cfg(target_os = "linux")]
+    start_time: u64,
 }
 
 /// 捕获代理进程及其当前子孙进程的清理目标。
 ///
-/// 部分 ACP 代理会再启动 node/codegraph 等辅助进程，并把这些进程放入新的进程组。
-/// 只清理最初的代理进程组会留下这些辅助进程，因此这里先记录整棵子进程树中出现过的
-/// pid 和 pgid，后续关闭时逐一收敛。
+/// Linux 同时查找进程会话成员和当前子孙进程，并用 pidfd 固定目标身份。
+/// 其他 Unix 平台保留进程树和进程组的快照。
+#[cfg(not(windows))]
 pub(super) fn process_cleanup_targets(process_id: Option<u32>) -> ProcessCleanupTargets {
     let targets = ProcessCleanupTargets::from_root(process_id);
     #[cfg(unix)]
@@ -68,13 +79,28 @@ pub(super) fn process_cleanup_targets(process_id: Option<u32>) -> ProcessCleanup
     if let Some(process_id) = process_id
         && let Some(entries) = load_process_table_entries()
     {
-        targets.extend(process_cleanup_targets_from_entries(process_id, &entries));
+        let selected = process_cleanup_targets_from_entries(process_id, &entries);
+        #[cfg(target_os = "linux")]
+        let mut selected = selected;
+        #[cfg(target_os = "linux")]
+        {
+            let owned: HashSet<_> = selected.processes.iter().copied().collect();
+            for entry in entries.iter().filter(|entry| owned.contains(&entry.process_id)) {
+                if let Some(handle) = open_process_handle(entry) {
+                    selected.linux_processes.insert(
+                        (entry.process_id, entry.start_time),
+                        std::sync::Arc::new(handle),
+                    );
+                }
+            }
+        }
+        targets.extend(selected);
     }
 
     targets
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn load_process_table_entries() -> Option<Vec<ProcessTableEntry>> {
     let output = StdCommand::new("ps").args(["-axo", "pid=,ppid=,pgid="]).output().ok()?;
     if !output.status.success() {
@@ -84,7 +110,84 @@ fn load_process_table_entries() -> Option<Vec<ProcessTableEntry>> {
     Some(parse_process_table_entries(&output))
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
+fn load_process_table_entries() -> Option<Vec<ProcessTableEntry>> {
+    Some(
+        std::fs::read_dir("/proc").ok()?
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+            .filter_map(read_linux_process_entry)
+            .collect(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_process_entry(process_id: u32) -> Option<ProcessTableEntry> {
+    let stat = std::fs::read(format!("/proc/{process_id}/stat")).ok()?;
+    parse_linux_process_stat(process_id, &stat)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn parse_linux_process_stat(process_id: u32, stat: &[u8]) -> Option<ProcessTableEntry> {
+    // The command name can contain spaces, closing parentheses or non-UTF-8 bytes.
+    let command_end = stat.iter().rposition(|&byte| byte == b')')?;
+    let fields = std::str::from_utf8(&stat[command_end + 1..]).ok()?;
+    let mut fields = fields.split_ascii_whitespace();
+    fields.next()?; // state (field 3)
+    Some(ProcessTableEntry {
+        process_id,
+        parent_process_id: fields.next()?.parse().ok()?,
+        process_group_id: fields.next()?.parse().ok()?,
+        session_id: fields.next()?.parse().ok()?,
+        start_time: fields.nth(15)?.parse().ok()?, // field 22
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn open_process_handle(entry: &ProcessTableEntry) -> Option<OwnedFd> {
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, entry.process_id as libc::pid_t, 0u32) };
+    if raw < 0 {
+        return None;
+    }
+    let handle = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+    // Only retain the handle if the process identified by the snapshot still exists.
+    let current = read_linux_process_entry(entry.process_id)?;
+    (current.start_time == entry.start_time).then_some(handle)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn linux_child_has_exited(process_id: u32) -> std::io::Result<bool> {
+    // Keep the child's PID reserved until the session has been scanned and signaled.
+    loop {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                process_id,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            return Ok(info.si_signo != 0);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) async fn wait_for_linux_child_exit(process_id: u32, duration: Duration) {
+    let _ = timeout(duration, async {
+        while matches!(linux_child_has_exited(process_id), Ok(false)) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+}
+
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
 pub(super) fn parse_process_table_entries(input: &str) -> Vec<ProcessTableEntry> {
     input
         .lines()
@@ -93,7 +196,13 @@ pub(super) fn parse_process_table_entries(input: &str) -> Vec<ProcessTableEntry>
             let process_id = columns.next()?.parse::<u32>().ok()?;
             let parent_process_id = columns.next()?.parse::<u32>().ok()?;
             let process_group_id = columns.next()?.parse::<u32>().ok()?;
-            Some(ProcessTableEntry { process_id, parent_process_id, process_group_id })
+            Some(ProcessTableEntry {
+                process_id, parent_process_id, process_group_id,
+                #[cfg(target_os = "linux")]
+                session_id: columns.next().and_then(|value| value.parse().ok()).unwrap_or(0),
+                #[cfg(target_os = "linux")]
+                start_time: 0,
+            })
         })
         .collect()
 }
@@ -113,11 +222,16 @@ pub(super) fn process_cleanup_targets_from_entries(
     seen.insert(root_process_id);
     let mut pending = vec![root_process_id];
     for entry in entries {
-        if entry.process_group_id != root_process_id || !seen.insert(entry.process_id) {
+        let owned = entry.process_group_id == root_process_id;
+        #[cfg(target_os = "linux")]
+        let owned = owned || entry.session_id == root_process_id;
+        if !owned || !seen.insert(entry.process_id) {
             continue;
         }
         targets.push_process(entry.process_id);
-        targets.push_process_group(entry.process_group_id);
+        if entry.process_group_id == root_process_id {
+            targets.push_process_group(entry.process_group_id);
+        }
         pending.push(entry.process_id);
     }
 
@@ -147,27 +261,54 @@ pub(super) fn process_cleanup_targets_from_entries(
 ///
 /// 调用方应尽量在开始关闭前捕获目标；即使父进程稍后退出导致孙进程被系统接管，
 /// 这里仍会按之前记录的 pid/pgid 做最后收敛。
+#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(not(windows))]
 pub(super) async fn cleanup_process_targets(targets: ProcessCleanupTargets) {
     send_terminate_signal_to_process_targets(&targets);
     tokio::time::sleep(Duration::from_millis(150)).await;
     send_kill_signal_to_process_targets(&targets);
 }
 
+#[cfg(not(windows))]
 pub(super) fn send_terminate_signal_to_process_targets(targets: &ProcessCleanupTargets) {
+    #[cfg(target_os = "linux")]
+    signal_linux_processes(targets, libc::SIGTERM);
+    #[cfg(not(target_os = "linux"))]
     for process_group_id in &targets.process_groups {
         send_terminate_signal_to_process_group(Some(*process_group_id));
     }
+    #[cfg(not(target_os = "linux"))]
     for process_id in &targets.processes {
         send_terminate_signal_to_process(Some(*process_id));
     }
 }
 
+#[cfg(not(windows))]
 pub(super) fn send_kill_signal_to_process_targets(targets: &ProcessCleanupTargets) {
+    #[cfg(target_os = "linux")]
+    signal_linux_processes(targets, libc::SIGKILL);
+    #[cfg(not(target_os = "linux"))]
     for process_group_id in &targets.process_groups {
         send_kill_signal_to_process_group(Some(*process_group_id));
     }
+    #[cfg(not(target_os = "linux"))]
     for process_id in &targets.processes {
         send_kill_signal_to_process(Some(*process_id));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn signal_linux_processes(targets: &ProcessCleanupTargets, signal: i32) {
+    for handle in targets.linux_processes.values() {
+        unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                handle.as_raw_fd(),
+                signal,
+                std::ptr::null::<libc::siginfo_t>(),
+                0u32,
+            );
+        }
     }
 }
 
@@ -175,44 +316,44 @@ pub(super) fn send_kill_signal_to_process_targets(targets: &ProcessCleanupTarget
 ///
 /// `process_group_id` 为 `None` 时不会执行任何操作；发送失败会被忽略，因为
 /// 进程可能已经退出。
-#[cfg(unix)]
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
 pub(super) fn send_terminate_signal_to_process_group(process_group_id: Option<u32>) {
     let _ = send_signal_to_process_group(process_group_id, libc::SIGTERM);
 }
 
 /// 非 Unix 平台的 `SIGTERM` 占位实现。
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub(super) fn send_terminate_signal_to_process_group(_process_group_id: Option<u32>) {}
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn send_terminate_signal_to_process(process_id: Option<u32>) {
     let _ = send_signal_to_process(process_id, libc::SIGTERM);
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn send_terminate_signal_to_process(_process_id: Option<u32>) {}
 
 /// 向 Unix 进程组发送 `SIGKILL`。
 ///
 /// 用于温和终止超时后的兜底清理，确保代理子进程不会继续持有工作区资源。
-#[cfg(unix)]
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
 pub(super) fn send_kill_signal_to_process_group(process_group_id: Option<u32>) {
     let _ = send_signal_to_process_group(process_group_id, libc::SIGKILL);
 }
 
 /// 非 Unix 平台的 `SIGKILL` 占位实现。
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub(super) fn send_kill_signal_to_process_group(_process_group_id: Option<u32>) {}
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn send_kill_signal_to_process(process_id: Option<u32>) {
     let _ = send_signal_to_process(process_id, libc::SIGKILL);
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn send_kill_signal_to_process(_process_id: Option<u32>) {}
 
-#[cfg(unix)]
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
 fn send_signal_to_process_group(process_group_id: Option<u32>, signal: i32) -> bool {
     let Some(process_group_id) = process_group_id else {
         return false;
@@ -230,7 +371,7 @@ fn send_signal_to_process_group(process_group_id: Option<u32>, signal: i32) -> b
     matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH))
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn send_signal_to_process(process_id: Option<u32>, signal: i32) -> bool {
     let Some(process_id) = process_id else {
         return false;

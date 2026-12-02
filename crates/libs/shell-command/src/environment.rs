@@ -154,6 +154,36 @@ pub(crate) fn split_path_value(value: &str) -> Vec<PathBuf> {
     out
 }
 
+#[cfg(target_os = "linux")]
+fn expand_xdg_path_entries(value: &str, home: &Path) -> String {
+    value
+        .split(':')
+        .map(|entry| {
+            for (name, default) in [
+                ("XDG_DATA_HOME", ".local/share"),
+                ("XDG_CONFIG_HOME", ".config"),
+                ("XDG_CACHE_HOME", ".cache"),
+                ("XDG_STATE_HOME", ".local/state"),
+            ] {
+                let suffix = entry
+                    .strip_prefix(&format!("${{{name}}}"))
+                    .or_else(|| entry.strip_prefix(&format!("${name}")));
+                if let Some(suffix) = suffix
+                    && (suffix.is_empty() || suffix.starts_with('/'))
+                {
+                    let base = std::env::var_os(name)
+                        .map(PathBuf::from)
+                        .filter(|path| path.is_absolute())
+                        .unwrap_or_else(|| home.join(default));
+                    return format!("{}{suffix}", base.display());
+                }
+            }
+            entry.to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 #[cfg(not(windows))]
 pub(crate) fn infer_path_from_shell_profiles(home: &Path) -> Option<String> {
     let home_string = home.to_string_lossy().to_string();
@@ -187,6 +217,10 @@ pub(crate) fn infer_path_from_shell_profiles(home: &Path) -> Option<String> {
 
             if let Some(rhs) = extract_path_assignment_rhs(line) {
                 path_value = replace_shell_home_and_path_vars(rhs, &home_string, &path_value);
+                #[cfg(target_os = "linux")]
+                {
+                    path_value = expand_xdg_path_entries(&path_value, home);
+                }
                 touched = true;
             }
         }
@@ -206,28 +240,37 @@ static EFFECTIVE_PATH: Lazy<Option<OsString>> = Lazy::new(build_effective_path);
 pub(crate) fn build_effective_path() -> Option<OsString> {
     let mut paths = Vec::new();
 
+    #[cfg(target_os = "linux")]
+    if let Some(current_path) = std::env::var_os("PATH") {
+        for entry in std::env::split_paths(&current_path) {
+            push_unique_path(&mut paths, entry);
+        }
+    }
+
     #[cfg(not(windows))]
     {
-        if let Some(home) = user_home_dir()
-            && let Some(profile_path) = infer_path_from_shell_profiles(&home)
-        {
-            for entry in split_path_value(&profile_path) {
+        if let Some(home) = user_home_dir() {
+            let profile_path = infer_path_from_shell_profiles(&home);
+            for entry in profile_path.as_deref().into_iter().flat_map(split_path_value) {
                 push_unique_path(&mut paths, entry);
             }
 
-            for relative in [
-                ".local/bin",
-                ".cargo/bin",
-                ".bun/bin",
-                // rustcodegraph: install.sh symlink target dirs + bundle layouts
-                ".rustcodegraph/bin",
-                ".rustcodegraph/current/bin",
-            ] {
-                push_unique_path(&mut paths, home.join(relative));
+            if cfg!(target_os = "linux") || profile_path.is_some() {
+                for relative in [
+                    ".local/bin",
+                    ".cargo/bin",
+                    ".bun/bin",
+                    // rustcodegraph: install.sh symlink target dirs + bundle layouts
+                    ".rustcodegraph/bin",
+                    ".rustcodegraph/current/bin",
+                ] {
+                    push_unique_path(&mut paths, home.join(relative));
+                }
             }
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
     if let Some(current_path) = std::env::var_os("PATH") {
         for entry in std::env::split_paths(&current_path) {
             push_unique_path(&mut paths, entry);
@@ -316,8 +359,12 @@ pub fn shell_profile_env_var(env_name: &str) -> Option<String> {
 
 pub(crate) fn which_in_path_value(program: &str, path_value: &std::ffi::OsStr) -> Option<PathBuf> {
     for dir in std::env::split_paths(path_value) {
+        #[cfg(target_os = "linux")]
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
         let candidate = dir.join(program);
-        if candidate.is_file() {
+        if is_executable_file(&candidate) {
             return Some(candidate);
         }
         #[cfg(windows)]
@@ -331,9 +378,22 @@ pub(crate) fn which_in_path_value(program: &str, path_value: &std::ffi::OsStr) -
     None
 }
 
+fn is_executable_file(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        path.metadata().is_ok_and(|metadata| {
+            metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    path.is_file()
+}
+
 /// 使用补全后的 PATH 解析可执行文件路径。
 ///
-/// 当 `program` 是绝对路径或相对路径时，仅在文件存在时返回；当 `program`
+/// 当 `program` 是绝对路径或相对路径时，直接检查文件；当 `program`
 /// 是裸命令名时，会在补全后的 PATH 中查找。
 pub fn resolve_executable(program: &str) -> Option<PathBuf> {
     let program = program.trim();
@@ -347,7 +407,7 @@ pub fn resolve_executable(program: &str) -> Option<PathBuf> {
         || program.contains('/')
         || program.contains('\\')
     {
-        return candidate.is_file().then_some(candidate);
+        return is_executable_file(&candidate).then_some(candidate);
     }
 
     if let Some(path_value) = std::env::var_os("PATH")

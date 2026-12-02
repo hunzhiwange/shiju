@@ -4,14 +4,19 @@
 
 use std::process::Command;
 
+use super::child_exit_summary;
+#[cfg(unix)]
 use super::{
-    child_exit_summary, cleanup_process_targets, process_cleanup_targets,
+    cleanup_process_targets, process_cleanup_targets,
     send_kill_signal_to_process_group, send_terminate_signal_to_process_group,
 };
 
 // 下列行为用例覆盖成功转发、挂起或失败 I/O 以及进程终止边界。
 #[test]
 fn child_exit_summary_reports_exit_code_without_signal() {
+    #[cfg(windows)]
+    let status = Command::new("cmd").args(["/D", "/C", "exit 7"]).status().unwrap();
+    #[cfg(not(windows))]
     let status =
         Command::new("sh").arg("-c").arg("exit 7").status().expect("shell exits with code");
 
@@ -130,11 +135,24 @@ async fn cleanup_process_group_kills_term_ignoring_process_group() {
 #[test]
 fn acp_platform_process_cleanup_excludes_unrelated_process_group() {
     let entries = super::parse_process_table_entries(
-        "100 1 100\n101 100 200\n102 100 102\n200 1 200\n",
+        "100 1 100 100\n101 100 200 200\n102 100 102 100\n103 1 103 100\n200 1 200 200\n",
     );
     let targets = super::process_cleanup_targets_from_entries(100, &entries);
     assert!(targets.processes.contains(&101));
     assert!(targets.process_groups.contains(&102));
+    assert!(targets.processes.contains(&103));
     assert!(!targets.process_groups.contains(&200));
     assert!(!targets.processes.contains(&200));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_process_cleanup_parses_proc_stat_with_non_utf8_command_name() {
+    let mut stat = b"421 (child ) \xff) S 1 420 400".to_vec();
+    stat.extend_from_slice(b" 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 923");
+    let entry = super::parse_linux_process_stat(421, &stat).unwrap();
+    let targets = super::process_cleanup_targets_from_entries(400, &[entry]);
+    assert!(targets.processes.contains(&421));
+    assert!(!targets.process_groups.contains(&420));
+    assert!(super::parse_linux_process_stat(421, b"421 (child) S 1 420 400").is_none());
 }

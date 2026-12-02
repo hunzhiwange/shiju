@@ -18,14 +18,12 @@ impl AcpClient {
             return Some("io_closed");
         }
         #[cfg(target_os = "linux")]
-        let group = runtime.child.id();
-        match runtime.child.try_wait() {
-            Ok(Some(_)) => {
-                #[cfg(target_os = "linux")]
-                send_kill_signal_to_process_group(group);
-                Some("agent_exited")
-            }
-            Ok(None) => None,
+        let exited = runtime.child.id().map_or(Ok(true), linux_child_has_exited);
+        #[cfg(not(target_os = "linux"))]
+        let exited = runtime.child.try_wait().map(|status| status.is_some());
+        match exited {
+            Ok(true) => Some("agent_exited"),
+            Ok(false) => None,
             Err(err) => {
                 tracing::warn!(
                     target: "vw_acp",

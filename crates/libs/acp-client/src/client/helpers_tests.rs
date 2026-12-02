@@ -239,12 +239,14 @@ fn process_context_helpers_preserve_plain_failures_and_other_errors() {
 
 #[test]
 fn process_signal_helpers_extend_targets_without_duplicates_or_zeroes() {
-    let mut targets = ProcessCleanupTargets { process_groups: vec![10], processes: vec![20] };
+    let mut targets = ProcessCleanupTargets::default();
+    targets.process_groups.push(10);
+    targets.processes.push(20);
 
-    targets.extend(ProcessCleanupTargets {
-        process_groups: vec![0, 10, 30],
-        processes: vec![0, 20, 40],
-    });
+    let mut additional = ProcessCleanupTargets::default();
+    additional.process_groups.extend([0, 10, 30]);
+    additional.processes.extend([0, 20, 40]);
+    targets.extend(additional);
 
     assert_eq!(targets.process_groups, vec![10, 30]);
     assert_eq!(targets.processes, vec![20, 40]);

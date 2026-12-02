@@ -76,7 +76,7 @@ impl AcpClient {
     ///
     /// 该函数会合并配置环境变量和认证环境变量，创建可管控的 stdin/stdout/stderr
     /// 管道。命令为空或进程启动失败时返回 [`AcpError`]。在 Unix 上，子进程会被
-    /// 放入独立进程组，便于后续关闭时收敛整组进程。
+    /// 放入独立进程组。Linux 还隔离进程会话，以识别已重挂的临时子进程。
     pub(crate) fn spawn_child(&self) -> Result<ProcessHandles, AcpError> {
         self.spawn_child_with_stderr(false)
     }
@@ -615,7 +615,17 @@ impl AcpClient {
             .stdout(Stdio::piped())
             .stderr(if discard_stderr { Stdio::null() } else { Stdio::piped() })
             .kill_on_drop(true);
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
+        // Only call async-signal-safe operations in the forked child.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        #[cfg(all(unix, not(target_os = "linux")))]
         cmd.process_group(0);
 
         tracing::info!(
@@ -846,6 +856,30 @@ impl AcpClient {
     ) -> FinalizedChild {
         let process_id = child.id();
         let graceful_timeout = Duration::from_millis(500);
+        #[cfg(target_os = "linux")]
+        let mut status = {
+            // Closing stdin lets a stdio server exit on EOF. Keep the leader
+            // unreaped while the kernel still associates its PID with this session.
+            drop(child.stdin.take());
+            if let Some(pid) = process_id {
+                wait_for_linux_child_exit(pid, graceful_timeout).await;
+                cleanup_targets.extend(process_cleanup_targets(Some(pid)));
+                send_terminate_signal_to_process_targets(&cleanup_targets);
+                tokio::join!(
+                    tokio::time::sleep(Duration::from_millis(150)),
+                    wait_for_linux_child_exit(pid, Duration::from_secs(1)),
+                );
+                cleanup_targets.extend(process_cleanup_targets(Some(pid)));
+                send_kill_signal_to_process_targets(&cleanup_targets);
+                // The direct child handle remains safe even if a pidfd or
+                // procfs entry could not be opened.
+                if !matches!(linux_child_has_exited(pid), Ok(true)) {
+                    let _ = child.start_kill();
+                }
+            }
+            timeout(graceful_timeout, child.wait()).await.ok().and_then(Result::ok)
+        };
+        #[cfg(not(target_os = "linux"))]
         let mut status = match timeout(graceful_timeout, child.wait()).await {
             Ok(Ok(status)) => Some(status),
             _ => {
@@ -891,11 +925,11 @@ impl AcpClient {
                 }
             }
         }
-        // Once wait has reaped the Linux leader, its PID no longer identifies a
-        // process tree. The captured group still covers its remaining members.
         #[cfg(not(target_os = "linux"))]
-        cleanup_targets.extend(process_cleanup_targets(process_id));
-        cleanup_process_targets(cleanup_targets).await;
+        {
+            cleanup_targets.extend(process_cleanup_targets(process_id));
+            cleanup_process_targets(cleanup_targets).await;
+        }
 
         let stderr_output = match stderr_task {
             Some(mut task) => match timeout(Duration::from_millis(300), &mut task).await {

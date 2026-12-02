@@ -44,6 +44,10 @@ pub fn configure(
     Ok(())
 }
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "junie_macos_tests.rs"]
+mod macos_tests;
+
 #[cfg(all(test, windows))]
 #[path = "junie_windows_tests.rs"]
 mod windows_tests;

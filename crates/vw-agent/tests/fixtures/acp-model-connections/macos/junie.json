@@ -1,0 +1,102 @@
+{
+  "platform": "macos",
+  "key": "junie",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/junie-4100.5-model-source-v3/junie",
+        "version": "26.11.2+4100.5",
+        "sha256": "e26a1a389b7ec546d88e7399ebe07624a9d0c91b7bf3c14ff4f228ff979606ae"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "junie-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Check the unavailable junie_fixture_missing skill, then reply with the fixture marker.",
+                  "reply": "JUNIE_FIXTURE_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-junie-skill","object":"chat.completion.chunk","created":1,"model":"junie-chat-fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_junie_fixture_skill","type":"function","function":{"name":"agent_skill_read_doc","arguments":"{\"name\":\"junie_fixture_missing\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-junie-skill","object":"chat.completion.chunk","created":1,"model":"junie-chat-fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/messages/2/tool_calls/0/id": "call_junie_fixture_skill",
+                        "/messages/2/tool_calls/0/function/name": "agent_skill_read_doc",
+                        "/messages/3/role": "tool",
+                        "/messages/3/tool_call_id": "call_junie_fixture_skill"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-junie-first","object":"chat.completion.chunk","created":1,"model":"junie-chat-fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_junie_junie_fixture_first","type":"function","function":{"name":"answer","arguments":"{\"full_answer\":\"JUNIE_FIXTURE_FIRST\",\"is_terminal\":true}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-junie-first","object":"chat.completion.chunk","created":1,"model":"junie-chat-fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and reply with the second fixture marker.",
+                  "reply": "JUNIE_FIXTURE_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/3/tool_call_id": "call_junie_fixture_skill"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-junie-second","object":"chat.completion.chunk","created":1,"model":"junie-chat-fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_junie_junie_fixture_second","type":"function","function":{"name":"answer","arguments":"{\"full_answer\":\"JUNIE_FIXTURE_SECOND\",\"is_terminal\":true}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-junie-second","object":"chat.completion.chunk","created":1,"model":"junie-chat-fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for this model request to be cancelled.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-junie-cancel","object":"chat.completion.chunk","created":1,"model":"junie-chat-fixture","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

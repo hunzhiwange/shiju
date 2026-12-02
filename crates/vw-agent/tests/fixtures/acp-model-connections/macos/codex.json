@@ -1,0 +1,253 @@
+{
+  "platform": "macos",
+  "key": "codex",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/codex-2.5.0-model-source-v2/node_modules/.bin/codex-acp",
+        "version": "2.5.0",
+        "sha256": "e0dfd526b28929c04500f2706e5b4fbfab9b3243eb4233463171985e54e1f263"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "gpt-5.5",
+            "model_reasoning": true,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Read the synthetic models.json from the current workspace.",
+                  "reply": "CODEX_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_codex_bound_read","status":"in_progress","call_id":"call_codex_bound_read","name":"exec_command","arguments":""},"sequence_number":1},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_codex_bound_read","delta":"{\"cmd\":\"cat models.json\"}","sequence_number":2},
+                        {"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_codex_bound_read","arguments":"{\"cmd\":\"cat models.json\"}","sequence_number":3},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_codex_bound_read","status":"completed","call_id":"call_codex_bound_read","name":"exec_command","arguments":"{\"cmd\":\"cat models.json\"}"},"sequence_number":4},
+                        {"type":"response.completed","response":{"id":"resp_codex_tool","object":"response","created_at":1,"status":"completed","model":"gpt-5.5","output":[{"type":"function_call","id":"fc_codex_bound_read","status":"completed","call_id":"call_codex_bound_read","name":"exec_command","arguments":"{\"cmd\":\"cat models.json\"}"}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":5}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/3/type": "function_call",
+                        "/input/3/name": "exec_command",
+                        "/input/3/call_id": "call_codex_bound_read",
+                        "/input/4/type": "function_call_output",
+                        "/input/4/call_id": "call_codex_bound_read"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_codex_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_codex_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_codex_first","delta":"CODEX_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_codex_first","text":"CODEX_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_codex_first","part":{"type":"output_text","text":"CODEX_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_codex_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_codex_first","object":"response","created_at":1,"status":"completed","model":"gpt-5.5","output":[{"type":"message","id":"msg_codex_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session and reply with the second fixture marker.",
+                  "reply": "CODEX_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/3/type": "function_call",
+                        "/input/3/name": "exec_command",
+                        "/input/3/call_id": "call_codex_bound_read",
+                        "/input/4/type": "function_call_output",
+                        "/input/4/call_id": "call_codex_bound_read",
+                        "/input/5/content/0/text": "CODEX_BOUND_FIRST"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_codex_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_codex_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_codex_second","delta":"CODEX_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_codex_second","text":"CODEX_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_codex_second","part":{"type":"output_text","text":"CODEX_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_codex_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_codex_second","object":"response","created_at":1,"status":"completed","model":"gpt-5.5","output":[{"type":"message","id":"msg_codex_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "model_reasoning": true,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Read the synthetic models.json from the current workspace.",
+                  "reply": "CODEX_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_codex_bound_read","status":"in_progress","call_id":"call_codex_bound_read","name":"exec_command","arguments":""},"sequence_number":1},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_codex_bound_read","delta":"{\"cmd\":\"cat models.json\"}","sequence_number":2},
+                        {"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_codex_bound_read","arguments":"{\"cmd\":\"cat models.json\"}","sequence_number":3},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_codex_bound_read","status":"completed","call_id":"call_codex_bound_read","name":"exec_command","arguments":"{\"cmd\":\"cat models.json\"}"},"sequence_number":4},
+                        {"type":"response.completed","response":{"id":"resp_codex_tool","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"function_call","id":"fc_codex_bound_read","status":"completed","call_id":"call_codex_bound_read","name":"exec_command","arguments":"{\"cmd\":\"cat models.json\"}"}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":5}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/3/type": "function_call",
+                        "/input/3/name": "exec_command",
+                        "/input/3/call_id": "call_codex_bound_read",
+                        "/input/4/type": "function_call_output",
+                        "/input/4/call_id": "call_codex_bound_read"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_codex_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_codex_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_codex_first","delta":"CODEX_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_codex_first","text":"CODEX_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_codex_first","part":{"type":"output_text","text":"CODEX_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_codex_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_codex_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_codex_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session and reply with the second fixture marker.",
+                  "reply": "CODEX_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/3/type": "function_call",
+                        "/input/3/name": "exec_command",
+                        "/input/3/call_id": "call_codex_bound_read",
+                        "/input/4/type": "function_call_output",
+                        "/input/4/call_id": "call_codex_bound_read",
+                        "/input/5/content/0/text": "CODEX_BOUND_FIRST"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_codex_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_codex_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_codex_second","delta":"CODEX_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_codex_second","text":"CODEX_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_codex_second","part":{"type":"output_text","text":"CODEX_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_codex_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_codex_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_codex_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"CODEX_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_codex_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "codex-messages-fixture",
+            "client_protocol": "responses",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/codex-2.5.0-model-source-v2/node_modules/.bin/codex-acp",
+        "version": "2.5.0",
+        "sha256": "e0dfd526b28929c04500f2706e5b4fbfab9b3243eb4233463171985e54e1f263"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "gpt-5.5",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

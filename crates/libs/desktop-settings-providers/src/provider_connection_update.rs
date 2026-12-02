@@ -256,7 +256,19 @@ pub(super) fn update(
             modal.busy = false;
             match result {
                 Ok(methods) => {
-                    modal.selected_method = methods.first().map(|method| method.method_id.clone());
+                    modal.selected_method = state
+                        .connections
+                        .iter()
+                        .filter(|connection| {
+                            connection.provider_id == modal.provider_id
+                                && methods
+                                    .iter()
+                                    .any(|method| method.method_id == connection.method_id)
+                        })
+                        .min_by_key(|connection| !connection.selected)
+                        .map(|connection| &connection.method_id)
+                        .or_else(|| methods.first().map(|method| &method.method_id))
+                        .cloned();
                     modal.methods = methods;
                 }
                 Err(error) => state.connect_error = Some(error),

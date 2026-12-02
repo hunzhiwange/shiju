@@ -184,6 +184,39 @@ fn model_connections_desktop_open_loads_declared_methods() {
 }
 
 #[test]
+fn model_connections_desktop_defaults_to_an_existing_method_when_opened() {
+    const CHATGPT: &str = "chatgpt-token-sharing";
+    Fixture::with(|fixture| {
+        let chatgpt = summary("chatgpt-1", CHATGPT, false);
+        let unavailable = summary("retired-1", "retired", true);
+        let other_provider = json!({
+            "connection_id": "other-key", "provider_id": "other-provider",
+            "method_id": "api-key", "selected": true
+        });
+        for (connections, expected) in [
+            (json!([other_provider, unavailable, chatgpt]), CHATGPT),
+            (json!([chatgpt, summary("key-1", "api-key", true)]), "api-key"),
+        ] {
+            fixture.state.connections = serde_json::from_value(connections).unwrap();
+            let task = fixture.update(SettingsMessage::ProviderConnectOpen(PROVIDER.into())).0;
+            let pending = fixture.run(task);
+            fixture.exchange(
+                "GET /v1/provider/connection-methods",
+                json!([
+                    {"provider_id":PROVIDER,"method_id":"api-key","label":"API key","kind":"api_key"},
+                    {"provider_id":PROVIDER,"method_id":CHATGPT,"label":"Continue with ChatGPT","kind":"browser"}
+                ]),
+            );
+            drop(fixture.finish(pending));
+            let modal = fixture.state.connect_modal.as_ref().unwrap();
+            assert_eq!(modal.selected_method.as_deref(), Some(expected));
+            drop(fixture.update(SettingsMessage::ProviderConnectClose));
+            assert!(fixture.requests.try_recv().is_err());
+        }
+    });
+}
+
+#[test]
 fn model_connections_desktop_key_uses_gateway_and_refreshes_models_without_local_auth() {
     let path = crate::provider_models::auth_filepath();
     assert!(auth_file_store::get_from(&path, PROVIDER).is_none());

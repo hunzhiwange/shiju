@@ -9,6 +9,10 @@ mod claude_macos_tests;
 #[path = "claude_linux_tests.rs"]
 mod claude_linux_tests;
 
+#[cfg(all(test, target_os = "windows"))]
+#[path = "claude_windows_tests.rs"]
+mod claude_windows_tests;
+
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)
         .map_err(|_| anyhow::anyhow!("Claude relay endpoint is invalid"))?;

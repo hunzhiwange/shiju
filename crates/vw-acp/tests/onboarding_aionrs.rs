@@ -43,3 +43,42 @@ fn acp_linux_aionrs_rejects_non_version_arguments() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_aionrs_rejects_darwin_managed_environment_before_serving() {
+    let output = Command::new(env!("CARGO_BIN_EXE_aionrs-acp"))
+        .env("SHIJU_AIONRS_SANDBOX", "unused.sb")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        std::str::from_utf8(&output.stderr).unwrap().trim_end(),
+        "aionrs managed execution requires a reviewed Windows isolation transport"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_aionrs_unreviewed_install_and_launch_are_gated() {
+    use acp_agent_registry::{
+        builtin_agent_install_unavailable_reason, reviewed_agent_command, verify_windows_acp_launch,
+        windows_acp_model_sources,
+    };
+
+    let reason = builtin_agent_install_unavailable_reason("aionrs").unwrap();
+    assert_eq!(reason, "当前 Windows 架构暂无受审 ACP 托管制品");
+    assert_eq!(reviewed_agent_command("aionrs").unwrap(), None);
+    assert_eq!(windows_acp_model_sources("aionrs"), (false, false));
+    for session_model in [false, true] {
+        let error = verify_windows_acp_launch(
+            "aionrs",
+            env!("CARGO_BIN_EXE_aionrs-acp"),
+            &[],
+            session_model,
+        )
+        .unwrap_err();
+        assert_eq!(error, reason);
+    }
+}

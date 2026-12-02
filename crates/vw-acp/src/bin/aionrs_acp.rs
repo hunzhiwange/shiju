@@ -15,6 +15,11 @@ async fn main() {
             std::process::exit(2);
         }
     }
+    #[cfg(windows)]
+    if std::env::var_os("SHIJU_AIONRS_SANDBOX").is_some() {
+        eprintln!("aionrs managed execution requires a reviewed Windows isolation transport");
+        std::process::exit(1);
+    }
     if acp_server::server::serve_with_io(
         acp_server::aionrs::AionrsBackend::default(), tokio::io::stdin(), tokio::io::stdout(),
     ).await.is_err() {

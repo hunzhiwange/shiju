@@ -11,6 +11,10 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !cfg!(windows),
+        "aionrs managed execution requires a reviewed Windows isolation transport"
+    );
     let config = profile.config();
     let (managed, _) = acp_agent_registry::reviewed_agent_command("aionrs")
         .map_err(anyhow::Error::msg)?

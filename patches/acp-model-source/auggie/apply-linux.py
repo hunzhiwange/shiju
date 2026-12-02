@@ -1,8 +1,8 @@
-"""Patch the reviewed Auggie v2 bundle in a staged Linux installation."""
+"""Prepare the Linux restricted MCP candidate from a staged Auggie v2 bundle."""
 
+import argparse
 import hashlib
 from pathlib import Path
-import sys
 
 V2_DIGESTS = {
     "augment.mjs": "c8d0c76c7ef7eaa1a4837f7cda2eec3eeecd9d8bf28da2db9697993d98300ba9",
@@ -19,19 +19,27 @@ CALL_WITH_ID = (
 )
 
 
-def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: apply-linux.py <staged-auggie-package>")
-    package = Path(sys.argv[1]).resolve(strict=True)
+def apply(package):
+    package = package.resolve(strict=True)
+    files = {}
     for name, digest in V2_DIGESTS.items():
         path = package / name
-        if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError("Auggie Linux patch requires regular v2 files")
+        files[name] = path.read_bytes()
+        if hashlib.sha256(files[name]).hexdigest() != digest:
             raise RuntimeError("Auggie Linux patch requires the reviewed v2 files")
-    entry = package / "augment.mjs"
-    source = entry.read_text(encoding="utf-8")
-    if source.count(CALL) != 1:
+    source = files["augment.mjs"]
+    anchor = CALL.encode("ascii")
+    if source.count(anchor) != 1:
         raise RuntimeError("Auggie Linux MCP call anchor mismatch")
-    entry.write_text(source.replace(CALL, CALL_WITH_ID, 1), encoding="utf-8")
+    (package / "augment.mjs").write_bytes(source.replace(anchor, CALL_WITH_ID.encode("ascii"), 1))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", type=Path)
+    apply(parser.parse_args().package)
 
 
 if __name__ == "__main__":

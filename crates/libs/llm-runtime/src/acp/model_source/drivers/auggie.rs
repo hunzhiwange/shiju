@@ -2,6 +2,10 @@ use super::AcpLaunchProfile;
 use serde_json::json;
 use std::collections::HashMap;
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "auggie_linux_tests.rs"]
+mod linux_tests;
+
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)?;
     anyhow::ensure!(

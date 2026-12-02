@@ -31,6 +31,37 @@ MANAGED_DIR = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime"
 PATCH_DIR = ROOT / "patches/acp-model-source/auggie"
 
 
+def verify_package_entry(command, package, contract, *, original=False):
+    manifest = package / "package.json"
+    require(manifest.resolve(strict=True) == manifest and manifest.is_file(),
+            "Auggie package metadata is missing or redirected")
+    metadata = json.loads(manifest.read_text())
+    require(metadata["name"] == contract["package"] and metadata["version"] == contract["version"],
+            "unexpected Auggie package")
+    expected = contract["original"] if original else contract["files"]
+    files = {}
+    for name in expected:
+        path = package / name
+        require(path.resolve(strict=True) == path and path.is_file(),
+                "Auggie package file is missing or redirected")
+        files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    require(files == expected, "Auggie runtime digest mismatch")
+    entry = command.resolve(strict=True)
+    require(entry == package / contract["bin"] and os.access(entry, os.X_OK),
+            "unexpected Auggie executable target")
+    return entry, files
+
+
+def verify_version(entry, env):
+    try:
+        version = subprocess.run([str(entry), "--version"], env=env, stdin=subprocess.DEVNULL,
+                                 capture_output=True, timeout=15)
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError("Auggie version check timed out") from error
+    require(version.returncode == 0 and version.stdout.strip() == b"0.37.1 (commit e8d38687)",
+            "unexpected Auggie executable version")
+
+
 def launch(env):
     require((platform.system(), platform.machine()) in {
         ("Darwin", "arm64"), ("Linux", "x86_64"), ("Linux", "aarch64"),
@@ -55,20 +86,10 @@ def launch(env):
             except subprocess.TimeoutExpired as error:
                 raise AssertionError("Auggie reviewed runtime installation timed out") from error
             require(installed.returncode == 0, "Auggie reviewed runtime installation failed")
-    package = target / "node_modules" / contract["package"]
-    files = {name: hashlib.sha256((package / name).read_bytes()).hexdigest()
-             for name in contract["files"]}
-    require(files == contract["files"], "Auggie runtime digest mismatch")
+    package = target.resolve() / "node_modules" / contract["package"]
     entry = target / "node_modules/.bin/auggie"
-    require(entry.resolve() == (package / contract["bin"]).resolve(),
-            "unexpected Auggie executable target")
-    try:
-        version = subprocess.run([str(entry), "--version"], env=env,
-                                 capture_output=True, timeout=15)
-    except subprocess.TimeoutExpired as error:
-        raise AssertionError("Auggie version check timed out") from error
-    require(version.returncode == 0 and version.stdout.strip() == b"0.37.1 (commit e8d38687)",
-            "unexpected Auggie executable version")
+    verified, files = verify_package_entry(entry, package, contract)
+    verify_version(verified, env)
     return {"command": str(entry), "args": ["--acp"]}, {
         "version": contract["version"], "revision": REVISION, "sha256": files,
         "entry": contract["bin"], "model_endpoint": MODEL_ENDPOINT,

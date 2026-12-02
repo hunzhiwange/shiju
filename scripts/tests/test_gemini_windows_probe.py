@@ -1,6 +1,7 @@
 """Cover Gemini Windows candidate identity and the pending gateway contract."""
 
 import base64
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -24,7 +25,7 @@ def rejection(reason):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": []}),
+        json.dumps({"supported": False, "commands": [], "unavailable_reason": gemini.NO_ARTIFACT}),
         rejection(gemini.NO_ARTIFACT),
         json.dumps({"gemini": {"command": "", "args": []}}),
         json.dumps({"gemini": False}),
@@ -92,8 +93,11 @@ class GeminiWindowsProbeTests(unittest.TestCase):
 
     def test_rejects_fallback_or_unreviewed_selection(self):
         for index, reply, category in (
+            (0, '{"supported":false,"commands":[]}', "gemini_unreviewed_install_advertised"),
             (2, '{"gemini":{"command":"npx","args":["@google/gemini-cli@latest","--experimental-acp"]}}',
              "gemini_unreviewed_launch_advertised"),
+            (4, json.dumps(dict(json.loads(gateway_replies()[4]), verified_platform="Darwin arm64")),
+             "gemini_unreviewed_identity_advertised"),
             (6, "{}", "gemini_session_model_not_rejected"),
             (6, rejection("invalid provider"), "gemini_session_model_not_rejected"),
         ):
@@ -133,3 +137,67 @@ class GeminiWindowsProbeTests(unittest.TestCase):
                                      [("bundle/Gemini.js", b"alias")])
             with self.assertRaisesRegex(verifier.Failure, "^gemini_archive_member_invalid$"):
                 gemini.verify_npm(verifier, path, manifest, 0x8664)
+
+    def test_stock_switch_requires_artifacts_and_explicit_opt_in(self):
+        for env in ({gemini.STOCK_ENV: "1"},
+                    {gemini.STOCK_ENV: "true", gemini.ARCHIVES_ENV: "fixture"}):
+            with patch.dict("os.environ", env, clear=True):
+                context = make_context("x64", gateway_replies())
+                with self.assertRaisesRegex(verifier.Failure, "^gemini_stock_input_invalid$"):
+                    gemini.run(context)
+                context.request.assert_not_called()
+
+    def test_stages_verified_package_and_rejects_path_aliases_and_traversal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "gemini.tgz"
+            manifest = write_archive(path, "bundle/gemini.js", b"original",
+                                     [("bundle/chunk.js", b"dependency")])
+            runtime = root / "pkg"
+            gemini.verify_npm(verifier, path, manifest, 0x8664, destination=runtime)
+            self.assertEqual((runtime / "bundle/chunk.js").read_bytes(), b"dependency")
+
+            for index, (member, category) in enumerate((
+                ("Bundle/chunk.js", "gemini_stock_archive_path_alias"),
+                ("../outside.js", "gemini_stock_archive_path_invalid"),
+                ("bundle/COM1.js", "gemini_stock_archive_path_invalid"),
+            )):
+                manifest = write_archive(path, "bundle/gemini.js", b"original", [(member, b"unsafe")])
+                with self.subTest(member=member), self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
+                    gemini.verify_npm(verifier, path, manifest, 0x8664,
+                                      destination=root / f"pkg-{index}")
+            self.assertFalse((root / "outside.js").exists())
+
+    def test_stock_diagnostic_uses_private_node_and_unmodified_entry(self):
+        context = make_context("arm64", [json.dumps("authentication_required")])
+        commands = []
+
+        @contextmanager
+        def process(command, cwd, env, log, receipt):
+            commands.append(command)
+            if command[-1] == "--version":
+                log.write_text(gemini.VERSION + "\n", encoding="utf-8")
+                status = 0
+            else:
+                log.write_text("Unknown argument: shiju-model-source\n", encoding="utf-8")
+                status = 1
+            yield Mock(handle=8, **{"wait.return_value": status}), None
+            receipt["remaining_processes"] = 0
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            context.workspace = root / "private project"
+            env = {"HOME": directory, "SystemRoot": r"C:\Windows"}
+            candidate = {"entry": "bundle/gemini.js", "args": ["--experimental-acp"]}
+            with patch.object(verifier, "private_environment", return_value=env), \
+                    patch.object(verifier, "native_process", side_effect=process), \
+                    patch.object(verifier, "native_architecture", return_value="arm64"):
+                gemini.verify_stock(context, verifier, root, candidate)
+
+            command = [str(root / "node.exe"), str(root / "node_modules" / gemini.CLI / candidate["entry"])]
+            self.assertEqual(commands, [[*command, "--version"],
+                                        [*command, "--experimental-acp", "--shiju-model-source"]])
+            context.request.assert_called_once_with(gemini.STOCK_DIAGNOSTIC, {
+                "command": command[0], "args": [command[1], "--experimental-acp"], "env": env,
+            })
+            self.assertEqual(context._report["gemini_stock"]["initialize"], "authentication_required")

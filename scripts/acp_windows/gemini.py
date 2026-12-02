@@ -4,7 +4,8 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import shutil
 import struct
 import sys
 import tarfile
@@ -19,6 +20,8 @@ TARGETS = {"x64": ("x86_64", 0x8664), "arm64": ("aarch64", 0xAA64)}
 CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/gemini.json"
 PATCH_DIR = "patches/acp-model-source/gemini"
 ARCHIVES_ENV = "SHIJU_ACP_WINDOWS_GEMINI_ARTIFACTS"
+STOCK_ENV = "SHIJU_ACP_WINDOWS_GEMINI_STOCK"
+STOCK_DIAGNOSTIC = "/desktop/acp-diagnostic/gemini-stock-windows"
 INSTALL = f"/desktop/acp-install/{AGENT}"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
@@ -26,7 +29,7 @@ SOURCES = ("cli_local", "session_model")
 BLOCKER = "gemini_managed_npm_entry_unavailable"
 
 
-def verify_npm(verifier, path, artifact, machine):
+def verify_npm(verifier, path, artifact, machine, *, destination=None):
     check = verifier.check
     check(path.is_absolute() and path.is_file() and not verifier.linked(path),
           "gemini_candidate_file_invalid")
@@ -62,6 +65,59 @@ def verify_npm(verifier, path, artifact, machine):
                     flags, magic = struct.unpack_from("<HH", payload, offset + 22)
                     check(flags & 0x2002 == 0x2002 and magic == 0x20b, "gemini_conpty_pe_invalid")
                     check(actual_machine == machine, "gemini_conpty_wrong_architecture")
+            if destination is not None:
+                stage_package(check, archive, destination)
+
+
+def stage_package(check, archive, destination):
+    """Materialize the verified archive inside the probe-owned runtime."""
+    paths = {}
+    entries = set()
+    destination.mkdir(parents=True)
+    for member in archive.getmembers():
+        prefix, *parts = member.name.split("/")
+        check(prefix == "package" and (member.isfile() or member.isdir())
+              and (parts or member.isdir()), "gemini_stock_archive_path_invalid")
+        for index, part in enumerate(parts, 1):
+            check(part and part[-1] not in ". " and not PureWindowsPath(part).is_reserved()
+                  and not any(ch in '<>:"\\|?*' or ord(ch) < 32 for ch in part),
+                  "gemini_stock_archive_path_invalid")
+            spelling = tuple(parts[:index])
+            folded = tuple(item.casefold() for item in spelling)
+            check(paths.setdefault(folded, spelling) == spelling,
+                  "gemini_stock_archive_path_alias")
+        identity = tuple(parts)
+        check(identity not in entries, "gemini_stock_archive_path_alias")
+        entries.add(identity)
+        path = destination.joinpath(*parts)
+        if member.isdir():
+            path.mkdir(parents=True, exist_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(member) as source, path.open("xb") as target:
+                shutil.copyfileobj(source, target)
+
+
+def verify_node(verifier, binary, node, architecture):
+    verifier.check(binary.is_file() and not verifier.linked(binary), "gemini_candidate_file_invalid")
+    verifier.check(binary.stat().st_size == node["size"] and verifier.sha256(binary) == node["sha256"],
+                   "gemini_node_digest_mismatch")
+    verifier.check(verifier.pe_architecture(binary) == architecture, "gemini_node_wrong_architecture")
+
+
+def copy_candidate(verifier, source_path, destination, size):
+    check = verifier.check
+    check(source_path.is_file() and not verifier.linked(source_path)
+          and source_path.resolve() == source_path, "gemini_candidate_file_invalid")
+    with source_path.open("rb") as source, destination.open("xb") as target:
+        check(os.fstat(source.fileno()).st_size == size, "gemini_stock_input_size_mismatch")
+        remaining = size
+        while remaining:
+            block = source.read(min(remaining, 1024 * 1024))
+            check(block, "gemini_stock_input_size_mismatch")
+            target.write(block)
+            remaining -= len(block)
+        check(not source.read(1), "gemini_stock_input_size_mismatch")
 
 
 def inspect_candidate(context, verifier):
@@ -89,7 +145,8 @@ def inspect_candidate(context, verifier):
     patch_dir = verifier.ROOT / PATCH_DIR
     patch = candidate["history_patch"]
     reference = json.loads((patch_dir / "hashes.json").read_text(encoding="utf-8"))
-    check(verifier.sha256(patch_dir / f"gemini-cli-{VERSION}-history.patch") == patch["sha256"]
+    patch_bytes = (patch_dir / f"gemini-cli-{VERSION}-history.patch").read_bytes().replace(b"\r\n", b"\n")
+    check(hashlib.sha256(patch_bytes).hexdigest() == patch["sha256"]
           and candidate["entry"] in reference
           and any(pair["original"] != pair["patched"] for pair in reference.values())
           and patch["reference_outputs"] == {name: pair["patched"] for name, pair in reference.items()}
@@ -97,17 +154,33 @@ def inspect_candidate(context, verifier):
                   for name, pair in reference.items()), "gemini_patch_baseline_changed")
 
     archives = os.environ.get(ARCHIVES_ENV)
+    stock = os.environ.get(STOCK_ENV)
+    check(not stock or (stock == "1" and archives), "gemini_stock_input_invalid")
+    stock_root = None
     if archives:
         root = Path(archives)
         check(root.is_absolute() and root.is_dir() and root.resolve() == root
               and not verifier.linked(root), "gemini_candidate_directory_invalid")
         binary = root / "node.exe"
-        check(binary.is_file() and not verifier.linked(binary), "gemini_candidate_file_invalid")
-        check(binary.stat().st_size == node["size"] and verifier.sha256(binary) == node["sha256"],
-              "gemini_node_digest_mismatch")
-        check(verifier.pe_architecture(binary) == context.architecture, "gemini_node_wrong_architecture")
-        for artifact in packages.values():
-            verify_npm(verifier, root / artifact["url"].rsplit("/", 1)[1], artifact, machine)
+        if stock:
+            stock_root = context.root / "Gemini 原版"
+            stock_root.mkdir()
+            private_node = stock_root / "node.exe"
+            copy_candidate(verifier, binary, private_node, node["size"])
+            binary = private_node
+        verify_node(verifier, binary, node, context.architecture)
+        for name, artifact in packages.items():
+            input_archive = root / artifact["url"].rsplit("/", 1)[1]
+            destination = stock_root / "node_modules" / name if stock_root else None
+            if stock_root:
+                # Hash and extract a stable private copy, including files outside the member sample.
+                archive = stock_root / input_archive.name
+                copy_candidate(verifier, input_archive, archive, artifact["size"])
+            else:
+                archive = input_archive
+            verify_npm(verifier, archive, artifact, machine, destination=destination)
+            if stock_root:
+                archive.unlink()
 
     context._report["gemini_candidate"] = {
         "version": VERSION,
@@ -117,6 +190,54 @@ def inspect_candidate(context, verifier):
         "npm_sha256": {name: artifact["sha256"] for name, artifact in packages.items()},
         "history_patch_sha256": patch["sha256"],
     }
+    return (stock_root, candidate) if stock_root else None
+
+
+def verify_stock(context, verifier, root, candidate):
+    check = verifier.check
+    env = verifier.private_environment(root)
+    home = Path(env["HOME"])
+    settings = home / ".gemini"
+    settings.mkdir()
+    (settings / "settings.json").write_text(json.dumps({
+        "general": {"disableAutoUpdate": True},
+        "privacy": {"usageStatisticsEnabled": False},
+        "telemetry": {"enabled": False},
+        "advanced": {"ignoreLocalEnv": True},
+    }), encoding="utf-8")
+    env.update(
+        GEMINI_CLI_HOME=str(home),
+        GEMINI_CLI_SYSTEM_SETTINGS_PATH=str(root / "stock-system-settings.json"),
+        GEMINI_CLI_SYSTEM_DEFAULTS_PATH=str(root / "stock-system-defaults.json"),
+        GEMINI_CLI_TRUSTED_FOLDERS_PATH=str(root / "stock-trusted-folders.json"),
+        PATH=str(Path(env["SystemRoot"]) / "System32"),
+    )
+    command = [str(root / "node.exe"), str(root / "node_modules" / CLI / candidate["entry"])]
+    stock = context._report["gemini_stock"] = {"version_process": {}, "flag_process": {}}
+    for name, args in (("version", ["--version"]),
+                       ("flag", [*candidate["args"], "--shiju-model-source"])):
+        log = root / (name + ".log")
+        receipt = stock[name + "_process"]
+        with verifier.native_process([*command, *args], context.workspace, env, log, receipt) as (child, _):
+            check(verifier.native_architecture(child.handle) == context.architecture,
+                  "gemini_stock_process_wrong_architecture")
+            status = child.wait(timeout=25)
+        check(receipt.get("remaining_processes") == 0, "gemini_stock_cleanup_unverified")
+        output = log.read_text(encoding="utf-8", errors="replace")
+        if name == "version":
+            check(status == 0 and VERSION in (line.strip() for line in output.splitlines()),
+                  "gemini_stock_version_failed")
+            stock["version"] = VERSION
+        else:
+            check(status != 0 and any("unknown argument" in line.lower() and "shiju-model-source" in line
+                                      for line in output.splitlines()), "gemini_stock_managed_flag_not_rejected")
+            stock["managed_flag_rejected"] = True
+
+    status = json.loads(context.request(STOCK_DIAGNOSTIC, {
+        "command": command[0], "args": [command[1], *candidate["args"]], "env": env,
+    }))
+    check(status in ("connected", "authentication_required"), "gemini_stock_initialize_failed")
+    stock["initialize"] = status
 
 
 def require_rejection(context, check, route, method, reason, category, body=None):
@@ -132,9 +253,10 @@ def require_rejection(context, check, route, method, reason, category, body=None
 def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
-    inspect_candidate(context, verifier)
+    stock = inspect_candidate(context, verifier)
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
+    check(instructions["supported"] is False and instructions["commands"] == []
+          and instructions.get("unavailable_reason") == NO_ARTIFACT,
           "gemini_unreviewed_install_advertised")
     require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT, "gemini_install_not_rejected")
     default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
@@ -147,6 +269,8 @@ def run(context):
                 for source in SOURCES]
     check(options["connected"] is False and len(actual) == len(expected)
           and all(item in actual for item in expected), "gemini_unreviewed_model_source_advertised")
+    check(options.get("verified_cli_release") is None and options.get("verified_platform") is None,
+          "gemini_unreviewed_identity_advertised")
 
     route = f"/session/{context.new_session()}/acp-model-source" + context.query
     for source in SOURCES:
@@ -155,4 +279,6 @@ def run(context):
             selection["model"] = "gemini-fixture/gemini-windows"
         require_rejection(context, check, route, "PUT", NO_MODEL_SOURCE,
                           f"gemini_{source}_not_rejected", {"agent": AGENT, "selection": selection})
+    if stock is not None:
+        verify_stock(context, verifier, *stock)
     raise verifier.Failure(BLOCKER)

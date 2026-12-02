@@ -28,9 +28,13 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     let home = {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
         let root = profile.state_root.as_deref().unwrap_or(profile.directory());
+        #[cfg(target_os = "linux")]
+        super::super::profile::verify_linux_directory_tree(root)?;
+        #[cfg(not(target_os = "linux"))]
         anyhow::ensure!(root.is_absolute() && root.is_dir(), "invalid Amp state root");
         let reference = super::super::profile::launch_reference(profile.binding.identity())?;
         let reference = reference.strip_prefix("vw-session-model:").unwrap();
+        let mode_mask = if cfg!(target_os = "linux") { 0o7777 } else { 0o777 };
         let mut home = root.to_path_buf();
         for component in ["acp-amp-state", reference] {
             home.push(component);
@@ -43,7 +47,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             anyhow::ensure!(
                 metadata.is_dir()
                     && !metadata.file_type().is_symlink()
-                    && metadata.permissions().mode() & 0o777 == 0o700
+                    && metadata.permissions().mode() & mode_mask == 0o700
                     && metadata.uid() == unsafe { libc::geteuid() },
                 "insecure Amp state directory"
             );
@@ -73,6 +77,10 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.overlay_environment(env)?;
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "amp_acp_linux_tests.rs"]
+mod linux_tests;
 
 #[cfg(not(unix))]
 pub fn configure(_profile: &mut AcpLaunchProfile, _endpoint: &str) -> anyhow::Result<()> {

@@ -70,6 +70,11 @@ def launch(env):
                 raise AssertionError("Amp reviewed runtime installation timed out") from error
             require(install.returncode == 0, "Amp reviewed runtime installation failed")
 
+    return installed_runtime(runtime, env, contract["bin"], revision, files, linux=linux)
+
+
+def installed_runtime(runtime, env, entry, revision, files, *, linux):
+    """Validate a staged or gateway-installed copy before starting any probe."""
     modules = runtime / "node_modules"
     package = modules / "amp-acp"
     for name, version in (("amp-acp", VERSION), ("@sourcegraph/amp", ENGINE)):
@@ -86,12 +91,12 @@ def launch(env):
         require(actual == digest, "Amp reviewed artifact digest mismatch")
         hashes[name] = actual
     command = modules / ".bin/amp-acp"
-    require(command.resolve(strict=True) == package / contract["bin"],
+    require(command.resolve(strict=True) == package / entry,
             "Amp launch entry does not resolve to the reviewed adapter")
     node = subprocess.check_output(["node", "--version"], env=env, text=True, timeout=10).strip()
     return {"command": str(command), "args": []}, {
         "version": VERSION, "engine": ENGINE, "revision": revision, "node": node, "sha256": hashes,
-        "entry": contract["bin"], "model_endpoint": API_PATH + "/messages",
+        "entry": entry, "model_endpoint": API_PATH + "/messages",
     }
 
 

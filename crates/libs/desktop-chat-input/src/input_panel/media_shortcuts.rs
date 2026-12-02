@@ -22,7 +22,6 @@ const PROMPTS: [(&str, Icon, &str); 3] = [
     ("理解视频", Icon::Eye, "请分析我提供的视频："),
     ("识语音", Icon::FileText, "请转写我提供的音频或视频："),
 ];
-const MEDIA_ACTION_WIDTH: f32 = 96.0;
 const MEDIA_ACTION_HEIGHT: f32 = 58.0;
 const OPERATIONS_MENU_WIDTH: f32 = 620.0;
 
@@ -116,23 +115,20 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
 }
 
 fn media_actions(i18n: I18n) -> Element<'static, Message> {
-    let actions = row![
+    let operations = row![
         operation_item(i18n.__("生图"), Icon::Image, MediaOperation::ImageGenerate),
         operation_item(i18n.__("生视频"), Icon::ArrowRight, MediaOperation::VideoGenerate),
         operation_item(i18n.__("识图"), Icon::Eye, MediaOperation::ImageUnderstand),
     ]
-    .extend(PROMPTS.into_iter().map(|(label, icon, prompt)| {
-        media_action(i18n.__(label), icon, Message::MediaPromptSelected(i18n.__(prompt).into()))
-            .width(MEDIA_ACTION_WIDTH)
-            .into()
-    }))
     .spacing(3);
+    let prompts = row![]
+        .extend(PROMPTS.into_iter().map(|(label, icon, prompt)| {
+            media_action(i18n.__(label), icon, Message::MediaPromptSelected(i18n.__(prompt).into()))
+                .into()
+        }))
+        .spacing(3);
 
-    scrollable(actions)
-        .width(Length::Fill)
-        .height(Length::Shrink)
-        .direction(Direction::Horizontal(Scrollbar::new().width(4).scroller_width(4).spacing(7)))
-        .into()
+    column![operations, prompts].spacing(3).width(Length::Fill).into()
 }
 
 fn operation_item(label: &str, icon: Icon, operation: MediaOperation) -> Element<'_, Message> {
@@ -145,7 +141,7 @@ fn operation_item(label: &str, icon: Icon, operation: MediaOperation) -> Element
         .padding([8, 4])
         .style(|theme, status| styles::quick_message_button_style(theme, status, false))
         .on_press(Message::OpenMediaModelPicker(operation));
-    row![default, picker].width(MEDIA_ACTION_WIDTH).align_y(Alignment::Center).into()
+    row![default, picker].width(Length::Fill).align_y(Alignment::Center).into()
 }
 
 fn media_action(label: &str, icon: Icon, message: Message) -> button::Button<'_, Message> {

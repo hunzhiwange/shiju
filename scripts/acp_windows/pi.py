@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tarfile
 from urllib.error import HTTPError
 
 AGENT = "pi"
@@ -25,6 +26,24 @@ def verify_file(verifier, path, pin, kind):
     check(path.is_file() and not verifier.linked(path), f"pi_{kind}_not_regular_file")
     check(path.stat().st_size == pin["size"], f"pi_{kind}_size_mismatch")
     check(verifier.sha256(path) == pin["sha256"], f"pi_{kind}_digest_mismatch")
+
+
+def verify_package(verifier, archive, pin, kind, entry_digest):
+    verify_file(verifier, archive, {"size": pin["size"], "sha256": pin["archive_sha256"]}, kind)
+    check = verifier.check
+    entry_name = "package/" + pin["entry"]
+    metadata_name = "package/package.json"
+    with tarfile.open(archive, mode="r:gz") as source:
+        members = [member for member in source if member.name in (entry_name, metadata_name)]
+        check(len(members) == 2 and {member.name for member in members} == {entry_name, metadata_name}
+              and all(member.isfile() for member in members), f"pi_{kind}_archive_layout_mismatch")
+        with source.extractfile(metadata_name) as metadata_file:
+            metadata = json.load(metadata_file)
+        check((metadata.get("name"), metadata.get("version"), metadata.get("license"))
+              == (pin["package"], pin["version"], pin["license"]), f"pi_{kind}_identity_mismatch")
+        with source.extractfile(entry_name) as entry:
+            check(hashlib.sha256(entry.read()).hexdigest() == pin[entry_digest],
+                  f"pi_{kind}_entry_digest_mismatch")
 
 
 def inspect_candidate(context, verifier):
@@ -58,11 +77,10 @@ def inspect_candidate(context, verifier):
         directory = Path(local)
         check(directory.is_absolute() and directory.is_dir() and not verifier.linked(directory),
               "pi_invalid_input_directory")
-        for name in ("adapter", "engine"):
+        for name, digest in (("adapter", "upstream_entry_sha256"), ("engine", "entry_sha256")):
             pin = candidate[name]
             archive = directory / pin["archive_url"].rsplit("/", 1)[1]
-            verify_file(verifier, archive, {"size": pin["size"], "sha256": pin["archive_sha256"]},
-                        name)
+            verify_package(verifier, archive, pin, name, digest)
         exe = directory / "node.exe"
         verify_file(verifier, exe, node, "node")
         check(verifier.pe_architecture(exe) == arch, "pi_node_architecture_mismatch")
@@ -92,7 +110,8 @@ def require_rejection(context, check, route, method, reason, category, body=None
 
 def verify_gateway_gates(context, check):
     install = json.loads(context.request(INSTALL))
-    check(install["supported"] is False and install["commands"] == [],
+    check(install["supported"] is False and install["commands"] == []
+          and install.get("unavailable_reason") == NO_ARTIFACT,
           "pi_unreviewed_install_advertised")
     require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT, "pi_install_not_rejected")
     default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
@@ -106,6 +125,8 @@ def verify_gateway_gates(context, check):
                 for source in SOURCES]
     check(options["connected"] is False and len(actual) == len(expected)
           and all(item in actual for item in expected), "pi_unreviewed_model_source_advertised")
+    check(options.get("verified_cli_release") is None and options.get("verified_platform") is None,
+          "pi_unreviewed_identity_advertised")
     route = f"/session/{context.new_session()}/acp-model-source" + context.query
     for source in SOURCES:
         selection = {"source": source}

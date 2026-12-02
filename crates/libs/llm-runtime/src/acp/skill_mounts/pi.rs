@@ -45,7 +45,12 @@ pub(super) fn configure(
     config: &mut AcpAgentConfig,
     view: Option<&super::MountedSkills>,
 ) -> Result<(), super::Error> {
-    if config.env.contains_key(ROOT_ENV) || std::env::var_os(ROOT_ENV).is_some() {
+    if config
+        .env
+        .keys()
+        .any(|key| key == ROOT_ENV || (cfg!(windows) && key.eq_ignore_ascii_case(ROOT_ENV)))
+        || std::env::var_os(ROOT_ENV).is_some()
+    {
         return Err(super::super::acp_option_error("conflicting Pi skill directory environment"));
     }
     let root = if let Some(view) = view {

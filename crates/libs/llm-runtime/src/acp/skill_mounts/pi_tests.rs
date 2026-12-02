@@ -1,7 +1,24 @@
 #[test]
 fn acp_skill_mount_pi_accepts_reviewed_directory_contract() {
-    assert_eq!(super::super::validate("pi", true).is_ok(), !cfg!(target_os = "linux"));
+    assert_eq!(
+        super::super::validate("pi", true).is_ok(),
+        !cfg!(any(windows, target_os = "linux"))
+    );
     assert!(super::super::validate("pi", false).is_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_pi_skill_mount_rejects_selection_and_case_insensitive_override() {
+    let error = super::super::validate("pi", true).unwrap_err();
+    assert_eq!(error.to_string(), "acp option error: pi: no verified Windows skill directory mount");
+    let key = super::ROOT_ENV.to_ascii_lowercase();
+    let mut config = agent_config::schema::AcpAgentConfig::default();
+    config.env.insert(key.clone(), "fixture".into());
+    let error = super::super::configure_native_scanner("pi", &mut config, None).unwrap_err();
+    assert_eq!(error.to_string(), "acp option error: conflicting Pi skill directory environment");
+    assert_eq!(config.env.len(), 1);
+    assert_eq!(config.env[&key], "fixture");
 }
 
 #[test]

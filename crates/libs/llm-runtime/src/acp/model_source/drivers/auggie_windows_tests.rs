@@ -1,5 +1,45 @@
 use super::prepare_history_directory;
+use model_protocols::ModelProtocol;
+use model_types::ApiInfo;
 use std::{fs, path::PathBuf};
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource as Source, AcpModelSourceCapability as Capability,
+    AcpModelSourceRejectionReason as Reason,
+};
+
+#[test]
+fn windows_auggie_uses_chat_for_both_connection_contracts() {
+    for (adapter, url) in [
+        ("openai-compatible", "https://example.invalid/v1/chat/completions"),
+        ("openai-responses", "https://example.invalid/v1/responses"),
+    ] {
+        let api = ApiInfo {
+            id: "fixture-auggie-model".into(),
+            adapter: adapter.into(),
+            url: url.into(),
+            protocols: None,
+        };
+        assert_eq!(super::super::source_protocol("auggie", &api).unwrap(), ModelProtocol::Chat);
+    }
+}
+
+#[test]
+fn windows_auggie_keeps_both_model_sources_gated_while_runtime_is_pending() {
+    let capabilities = super::super::capabilities("auggie");
+    let args = ["--acp".into()];
+    for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
+        assert!(capabilities.contains(&Capability::Unsupported {
+            source,
+            reason: Reason::UnsupportedCli,
+        }));
+        assert_eq!(
+            acp_agent_registry::verify_windows_acp_launch("auggie", "auggie", &args, session_model)
+                .unwrap_err(),
+            "当前 Windows 架构暂无受审 ACP 托管制品"
+        );
+    }
+    assert_eq!(acp_agent_registry::reviewed_agent_command("auggie").unwrap(), None);
+}
 
 fn fixture() -> tempfile::TempDir {
     let local_app_data = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());

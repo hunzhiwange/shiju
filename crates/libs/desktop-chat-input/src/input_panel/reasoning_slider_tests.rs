@@ -1,5 +1,96 @@
 use super::*;
 
+#[test]
+fn highest_effort_is_independent_of_provider_order() {
+    use ReasoningEffortDto::{High, Low, Max, Xhigh};
+
+    for (options, highest) in [
+        (vec![None, Some(Max), Some(Xhigh), Some(High)], Some(1)),
+        (vec![None, Some(High), Some(Low)], Some(1)),
+        (vec![None, Some(Low)], Some(1)),
+        (vec![None, Some(ReasoningEffortDto::None)], None),
+    ] {
+        let mut slider = ReasoningSlider { selected: 0, options, identity: "model".into() };
+        for selected in 0..slider.options.len() {
+            slider.selected = selected;
+            assert_eq!(slider.is_highest_selected(), Some(selected) == highest);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn highest_effort_track_keeps_animating_with_a_stationary_thumb() {
+    use iced::advanced::renderer::Headless;
+    use iced::window::{Event as WindowEvent, RedrawRequest};
+    use iced::{Font, Pixels};
+
+    let mut renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .expect("headless renderer");
+    let mut slider = ReasoningSlider {
+        selected: 2,
+        options: vec![None, Some(ReasoningEffortDto::Low), Some(ReasoningEffortDto::High)],
+        identity: "model".into(),
+    };
+    let mut tree = tree::Tree::new(&slider as &dyn Widget<Message, Theme, iced::Renderer>);
+    let size = Size::new(320, 32);
+    let viewport = Rectangle::with_size(Size::new(size.width as f32, size.height as f32));
+    let node =
+        slider.layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, viewport.size()));
+    let theme = Theme::Dark;
+    let style = renderer::Style { text_color: theme.palette().text };
+    let now = Instant::now();
+    let mut frames = Vec::new();
+
+    for elapsed in [Duration::ZERO, Duration::from_secs(1), Duration::from_secs(2)] {
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        slider.update(
+            &mut tree,
+            &Event::Window(WindowEvent::RedrawRequested(now + elapsed)),
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut shell,
+            &viewport,
+        );
+        assert!(shell.is_empty());
+        assert_eq!(shell.redraw_request(), RedrawRequest::At(now + elapsed + GLOW_FRAME_INTERVAL));
+        slider.draw(
+            &tree,
+            &mut renderer,
+            &theme,
+            &style,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        frames.push(renderer.screenshot(size, 1.0, Color::TRANSPARENT));
+    }
+    let track_pixel = (6 * size.width as usize + 150) * 4;
+    assert_ne!(&frames[0][track_pixel..track_pixel + 4], &frames[1][track_pixel..track_pixel + 4]);
+    assert_ne!(&frames[1][track_pixel..track_pixel + 4], &frames[2][track_pixel..track_pixel + 4]);
+    assert_eq!(tree.state.downcast_ref::<State>().position, 2.0);
+
+    slider.selected = 1;
+    slider.diff(&mut tree);
+    let mut messages = Vec::new();
+    let mut shell = Shell::new(&mut messages);
+    slider.update(
+        &mut tree,
+        &Event::Window(WindowEvent::RedrawRequested(now + Duration::from_secs(3))),
+        Layout::new(&node),
+        mouse::Cursor::Unavailable,
+        &renderer,
+        &mut iced::advanced::clipboard::Null,
+        &mut shell,
+        &viewport,
+    );
+    assert_eq!(shell.redraw_request(), RedrawRequest::Wait);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn slider_renders_a_gradient_and_contrasting_ticks_in_both_themes() {
     use iced::advanced::renderer::Headless;

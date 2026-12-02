@@ -5,7 +5,7 @@ use desktop_i18n::I18n;
 use desktop_settings_providers::state::ProviderModelsSummary;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, row, text};
-use iced::{Alignment, Border, Element, Length, Theme};
+use iced::{Alignment, Border, Color, Element, Length, Theme};
 use vw_api_chat_identity::ReasoningEffortDto;
 
 use super::icons::icon_svg;
@@ -146,6 +146,17 @@ pub fn reasoning_effort_control(
         options: options.to_vec(),
         identity: format!("{session_id:?}:{model}:{options:?}"),
     };
+    let mut effort_label =
+        text(localized_reasoning_effort_label(i18n, current)).size(13).font(selector_label_font());
+    if control.is_highest_selected() {
+        effort_label = effort_label.style(|theme: &Theme| iced::widget::text::Style {
+            color: Some(if theme.extended_palette().is_dark {
+                Color::from_rgb8(196, 150, 255)
+            } else {
+                Color::from_rgb8(104, 43, 169)
+            }),
+        });
+    }
     let reset = Tooltip::new(
         button(container(icon_svg(Icon::ArrowCounterClockwise, 14.0)).center(24.0))
             .padding(0)
@@ -157,7 +168,7 @@ pub fn reasoning_effort_control(
     let heading = row![
         text(i18n.__("推理强度")).size(12).style(settings_muted_text_style),
         Space::new().width(Length::Fill),
-        text(localized_reasoning_effort_label(i18n, current)).size(13).font(selector_label_font()),
+        effort_label,
         reset,
     ]
     .spacing(8)

@@ -1,15 +1,21 @@
-//! 连续跟手、松手后缓动吸附的推理强度滑杆；动画状态仅保存在控件树中。
+//! 支持拖动吸附和最高档流光的推理强度滑杆。动画状态保存在控件树中。
+use std::f32::consts::TAU;
+
+use iced::advanced::Renderer as _;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, widget::tree};
 use iced::mouse;
 use iced::theme::palette;
 use iced::time::{Duration, Instant};
-use iced::{Border, Color, Degrees, Element, Event, Length, Point, Rectangle, Size, Theme, gradient};
+use iced::{
+    Border, Color, Degrees, Element, Event, Length, Point, Rectangle, Size, Theme, gradient,
+};
 use vw_api_chat_identity::ReasoningEffortDto;
 
 use super::super::reasoning_message::Message;
 use super::{HANDLE_RADIUS, SLIDER_HEIGHT, reasoning_effort_message};
 
 const SNAP_DURATION: Duration = Duration::from_millis(180);
+const GLOW_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 #[cfg(test)]
 #[path = "reasoning_slider_tests.rs"]
@@ -21,6 +27,11 @@ struct Snap {
     started: Instant,
 }
 
+struct TrackAnimation {
+    started: Instant,
+    elapsed: f32,
+}
+
 struct State {
     position: f32,
     committed: usize,
@@ -29,6 +40,7 @@ struct State {
     modifiers: iced::keyboard::Modifiers,
     touch: Option<iced::touch::Finger>,
     snap: Option<Snap>,
+    track_animation: Option<TrackAnimation>,
     identity: String,
 }
 
@@ -42,6 +54,7 @@ impl State {
             modifiers: iced::keyboard::Modifiers::default(),
             touch: None,
             snap: None,
+            track_animation: None,
             identity,
         }
     }
@@ -77,6 +90,16 @@ pub(super) struct ReasoningSlider {
 }
 
 impl ReasoningSlider {
+    pub(super) fn is_highest_selected(&self) -> bool {
+        use ReasoningEffortDto::{High, Low, Max, Medium, Minimal, Xhigh};
+
+        let selected = self.options.get(self.selected).copied().flatten();
+        [Max, Xhigh, High, Medium, Low, Minimal]
+            .into_iter()
+            .find(|effort| self.options.contains(&Some(*effort)))
+            .is_some_and(|highest| selected == Some(highest))
+    }
+
     fn maximum(&self) -> f32 {
         self.options.len().saturating_sub(1).max(1) as f32
     }
@@ -127,12 +150,21 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
         _renderer: &iced::Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
         if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
             state.animate(*now);
+            if self.is_highest_selected() && bounds.intersects(viewport) {
+                let animation = state
+                    .track_animation
+                    .get_or_insert(TrackAnimation { started: *now, elapsed: 0.0 });
+                animation.elapsed = now.saturating_duration_since(animation.started).as_secs_f32();
+                shell.request_redraw_at(*now + GLOW_FRAME_INTERVAL);
+            } else {
+                state.track_animation = None;
+            }
             if state.snap.is_some() {
                 shell.request_redraw();
             }
@@ -255,41 +287,45 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
         _cursor: mouse::Cursor,
         _viewport: &Rectangle,
     ) {
-        use iced::advanced::Renderer as _;
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
+        let highest = self.is_highest_selected();
         let center = Point::new(
             bounds.x
                 + HANDLE_RADIUS
                 + state.position / self.maximum() * (bounds.width - HANDLE_RADIUS * 2.0),
             bounds.center_y(),
         );
-        let quad = |bounds, radius: f32| renderer::Quad {
-            bounds,
-            border: Border { radius: radius.into(), ..Border::default() },
-            ..renderer::Quad::default()
-        };
         let track = Rectangle { y: center.y - 10.0, height: 20.0, ..bounds };
+        let track_radius = track.height / 2.0;
         let track_palette = theme.extended_palette().background.strong;
-        renderer.fill_quad(quad(track, 10.0), track_palette.color);
+        renderer.fill_quad(rounded_quad(track, track_radius), track_palette.color);
         if state.position > 0.0 {
             let fill_bounds = Rectangle { width: (center.x - track.x).max(track.height), ..track };
-            let start = Color::from_rgb8(32, 103, 216);
-            let end = Color::from_rgb8(132, 47, 185);
-            // 按填充宽度截取渐变，避免拖动时整段颜色随滑块拉伸。
-            let fill = gradient::Linear::new(Degrees(90.0))
-                .add_stop(0.0, start)
-                .add_stop(1.0, palette::mix(start, end, fill_bounds.width / track.width));
-            renderer.fill_quad(quad(fill_bounds, 10.0), fill);
+            if highest {
+                let elapsed =
+                    state.track_animation.as_ref().map_or(0.0, |animation| animation.elapsed);
+                draw_highest_effort_track(renderer, fill_bounds, elapsed);
+            } else {
+                let start = Color::from_rgb8(32, 103, 216);
+                let end = Color::from_rgb8(132, 47, 185);
+                // 按填充宽度截取渐变，避免拖动时整段颜色随滑块拉伸。
+                let fill = gradient::Linear::new(Degrees(90.0))
+                    .add_stop(0.0, start)
+                    .add_stop(1.0, palette::mix(start, end, fill_bounds.width / track.width));
+                renderer.fill_quad(rounded_quad(fill_bounds, track_radius), fill);
+            }
         }
         for index in 0..self.options.len() {
             let x = bounds.x
                 + HANDLE_RADIUS
                 + index as f32 / self.maximum() * (bounds.width - HANDLE_RADIUS * 2.0);
-            renderer.fill_quad(
-                quad(Rectangle::new(Point::new(x - 3.0, center.y - 3.0), Size::new(6.0, 6.0)), 3.0),
-                if x < center.x { Color::WHITE } else { track_palette.text },
-            );
+            let (radius, color) = match (x < center.x, highest) {
+                (true, true) => (1.5, Color::WHITE.scale_alpha(0.65)),
+                (true, false) => (3.0, Color::WHITE),
+                (false, _) => (3.0, track_palette.text),
+            };
+            renderer.fill_quad(dot(Point::new(x, center.y), radius), color);
         }
         renderer.fill_quad(
             renderer::Quad {
@@ -323,6 +359,73 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
         } else {
             mouse::Interaction::None
         }
+    }
+}
+
+fn rounded_quad(bounds: Rectangle, radius: f32) -> renderer::Quad {
+    renderer::Quad { bounds, border: Border::default().rounded(radius), ..Default::default() }
+}
+
+fn dot(center: Point, radius: f32) -> renderer::Quad {
+    rounded_quad(
+        Rectangle::new(
+            Point::new(center.x - radius, center.y - radius),
+            Size::new(radius * 2.0, radius * 2.0),
+        ),
+        radius,
+    )
+}
+
+fn draw_highest_effort_track(renderer: &mut iced::Renderer, bounds: Rectangle, elapsed: f32) {
+    let colors = [
+        Color::from_rgb8(64, 46, 153),
+        Color::from_rgb8(86, 46, 183),
+        Color::from_rgb8(111, 49, 193),
+        Color::from_rgb8(105, 46, 184),
+        Color::from_rgb8(77, 40, 163),
+    ];
+    let highlight = Color::from_rgb8(172, 108, 239);
+    let mut fill = gradient::Linear::new(Degrees(90.0));
+    for (index, color) in colors.into_iter().enumerate() {
+        let offset = index as f32 / (colors.len() - 1) as f32;
+        let wave = (0.5 + 0.5 * (TAU * (offset - 0.45 - elapsed * 0.18)).cos()).powi(2);
+        fill = fill.add_stop(offset, palette::mix(color, highlight, wave * 0.8));
+    }
+    let track_radius = bounds.height / 2.0;
+    renderer.fill_quad(rounded_quad(bounds, track_radius), fill);
+
+    // 星点只在胶囊的直线段内漂移，跨过两端时淡出再淡入。
+    let inset = track_radius + 2.0;
+    let width = bounds.width - 2.0 * inset;
+    if width <= 0.0 {
+        return;
+    }
+    let stars = [
+        (-3.5, 0.9),
+        (4.2, 1.1),
+        (-4.4, 0.7),
+        (2.7, 0.8),
+        (-2.9, 1.1),
+        (4.5, 0.8),
+        (-4.0, 1.2),
+        (3.1, 0.7),
+        (-2.5, 0.9),
+        (4.0, 1.2),
+        (-4.2, 0.7),
+        (3.0, 0.9),
+    ];
+    for (index, (y, radius)) in stars.into_iter().enumerate() {
+        let offset = (index as f32 + 0.5) / stars.len() as f32;
+        let phase = index as f32 * 2.4;
+        let speed = 0.041 + (index % 3) as f32 * 0.007;
+        let progress = (offset + elapsed * speed).fract();
+        let fade = (progress.min(1.0 - progress) * 10.0).min(1.0);
+        let alpha = (0.58 + 0.24 * (elapsed * 2.2 + phase).cos()) * fade;
+        let center = Point::new(
+            bounds.x + inset + progress * width,
+            bounds.center_y() + y + 1.4 * (elapsed * 1.4 + phase).sin(),
+        );
+        renderer.fill_quad(dot(center, radius), Color::from_rgb8(246, 232, 255).scale_alpha(alpha));
     }
 }
 

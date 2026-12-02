@@ -4,6 +4,7 @@
 //! 不改变任何运行时行为。
 
 use super::*;
+use desktop_task_model::TaskVersionField;
 
 async fn submit_agent_scheduler_bulk_command(
     project_path: &str,
@@ -31,6 +32,51 @@ async fn submit_agent_scheduler_bulk_command(
         "{action_label}失败：gateway 拒绝 {} 个命令，已接受 {} 个命令",
         response.rejected, response.accepted
     ))
+}
+
+pub(crate) async fn persist_bulk_catalog_via_gateway(
+    project_path: &str,
+    ids: &[String],
+    field: desktop_task_board::bulk::CatalogField,
+    id: String,
+    selected: bool,
+) -> Result<(), String> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerCommandKindDto, AgentSchedulerCommandPayloadDto,
+        AgentSchedulerTaskMetadataPatchDto,
+    };
+
+    use desktop_task_board::bulk::CatalogField;
+
+    let mut patch = AgentSchedulerTaskMetadataPatchDto::default();
+    let action = match field {
+        CatalogField::Labels => {
+            patch.label_changes.insert(id, selected);
+            "更新任务标签"
+        }
+        CatalogField::Versions(field) => {
+            let selection = vw_api_agent_scheduler::AgentSchedulerTaskReleaseSelection::Set {
+                release_id: id, selected,
+            };
+            set_version_selection(&mut patch, field, selection)
+        }
+        CatalogField::Modules => {
+            patch.module_changes.insert(id, selected);
+            "更新任务模块"
+        }
+    };
+    let commands = ids.iter().map(|task_id| {
+        desktop_task_board::bulk::agent_scheduler_command_request(
+            task_id,
+            AgentSchedulerCommandKindDto::UpdateMetadata,
+            Some(action.to_owned()),
+            AgentSchedulerCommandPayloadDto {
+                metadata_update: Some(patch.clone()),
+                ..Default::default()
+            },
+        )
+    }).collect();
+    submit_agent_scheduler_bulk_command(project_path, commands, action).await
 }
 
 pub(crate) async fn persist_updated_tasks_via_gateway(
@@ -69,6 +115,69 @@ pub(crate) async fn persist_task_labels_via_gateway(
     Ok(response.task.read_model.label_ids)
 }
 
+fn set_version_selection(
+    patch: &mut vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto,
+    field: TaskVersionField,
+    selection: vw_api_agent_scheduler::AgentSchedulerTaskReleaseSelection,
+) -> &'static str {
+    match field {
+        TaskVersionField::Affected => {
+            patch.affected_version_selection = Some(selection);
+            "更新任务影响版本"
+        }
+        TaskVersionField::Release => {
+            patch.release_selection = Some(selection);
+            "更新任务发布版本"
+        }
+    }
+}
+
+pub(crate) async fn persist_task_releases_via_gateway(
+    project_path: &str,
+    task_id: &str,
+    field: TaskVersionField,
+    selection: vw_api_agent_scheduler::AgentSchedulerTaskReleaseSelection,
+) -> Result<Vec<String>, String> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskMetadataPatchDto, AgentSchedulerTaskMetadataUpdateRequest,
+    };
+
+    let scope = resolve_task_board_scheduler_scope(project_path).await?;
+    let client = crate::app::config::gateway_client()?;
+    let mut patch = AgentSchedulerTaskMetadataPatchDto::default();
+    let action = set_version_selection(&mut patch, field, selection);
+    let response = client.agent_scheduler_update_task_metadata(
+        &scope,
+        task_id,
+        &AgentSchedulerTaskMetadataUpdateRequest { patch, reason: Some(action.into()) },
+    ).await?;
+    let model = response.task.read_model;
+    Ok(match field {
+        TaskVersionField::Affected => model.affected_version_ids,
+        TaskVersionField::Release => model.release_ids,
+    })
+}
+
+pub(crate) async fn persist_task_modules_via_gateway(
+    project_path: &str,
+    task_id: &str,
+    patch: vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto,
+) -> Result<Vec<String>, String> {
+    use vw_api_agent_scheduler::AgentSchedulerTaskMetadataUpdateRequest;
+
+    let scope = resolve_task_board_scheduler_scope(project_path).await?;
+    let client = crate::app::config::gateway_client()?;
+    let response = client.agent_scheduler_update_task_metadata(
+        &scope,
+        task_id,
+        &AgentSchedulerTaskMetadataUpdateRequest {
+            patch,
+            reason: Some("更新任务模块".into()),
+        },
+    ).await?;
+    Ok(response.task.read_model.module_ids)
+}
+
 pub(crate) async fn persist_task_property_via_gateway(
     project_path: &str,
     task_id: &str,
@@ -101,6 +210,40 @@ pub(crate) async fn delete_tasks_via_gateway(
 ) -> Result<(), String> {
     let commands = desktop_task_board::bulk::delete_tasks_commands(task_ids);
     submit_agent_scheduler_bulk_command(project_path, commands, "删除任务").await
+}
+
+pub(crate) async fn persist_task_flag_via_gateway(
+    project_path: &str,
+    ids: &[String],
+    flag: desktop_task_board::work_views::TaskFlag,
+    value: bool,
+) -> Result<(), String> {
+    use desktop_task_board::work_views::TaskFlag;
+    use vw_api_agent_scheduler::{AgentSchedulerCommandKindDto as Command, AgentSchedulerCommandPayloadDto};
+
+    let (command, payload, action) = match (flag, value) {
+        (TaskFlag::Resolution, resolved) => (
+            Command::UpdateMetadata,
+            AgentSchedulerCommandPayloadDto {
+                metadata_update: Some(AgentSchedulerTaskMetadataPatchDto {
+                    resolved: Some(resolved),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            flag.label(resolved),
+        ),
+        (TaskFlag::Archive, true) => (Command::Archive, Default::default(), "归档任务"),
+        (TaskFlag::Archive, false) => (
+            Command::Restore,
+            AgentSchedulerCommandPayloadDto { restore_archive_only: true, ..Default::default() },
+            "恢复任务",
+        ),
+    };
+    let commands = ids.iter().map(|id| desktop_task_board::bulk::agent_scheduler_command_request(
+        id, command, Some(action.to_owned()), payload.clone(),
+    )).collect();
+    submit_agent_scheduler_bulk_command(project_path, commands, action).await
 }
 
 pub(crate) async fn send_archive_commands_via_gateway(

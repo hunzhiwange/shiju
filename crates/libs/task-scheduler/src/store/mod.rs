@@ -15,10 +15,12 @@ use agent_database::GlobalDatabase;
 use agent_database::config::DatabaseProvider;
 
 pub mod artifacts;
+mod attachments;
 pub mod dependencies;
 pub mod events;
 pub mod logs;
 pub mod outbox;
+pub(crate) mod phases;
 mod postgres;
 pub mod resources;
 pub mod runs;

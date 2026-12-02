@@ -39,6 +39,18 @@ pub(super) fn muted_icon(theme: &Theme, _: svg::Status) -> svg::Style {
     svg::Style { color: Some(theme.palette().text.scale_alpha(0.72)) }
 }
 
+pub(super) fn create_button(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = rounded_action_btn_style(theme, status);
+    let accent = theme.palette().primary;
+    style.background = match status {
+        button::Status::Hovered => Some(accent.scale_alpha(0.12).into()),
+        button::Status::Pressed => Some(accent.scale_alpha(0.18).into()),
+        _ => None,
+    };
+    style.border = iced::border::rounded(8);
+    style
+}
+
 pub(super) fn quiet_action(theme: &Theme, status: button::Status) -> button::Style {
     let mut style = rounded_action_btn_style(theme, status);
     let ink = theme.palette().text;

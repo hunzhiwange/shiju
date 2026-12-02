@@ -245,6 +245,71 @@ fn reasoning_effort_metadata_rejects_unknown_value() {
 }
 
 #[test]
+fn task_module_changes_preserve_existing_assignments_and_reject_unavailable_modules() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskLabelDto, AgentSchedulerTaskModuleDto, TASK_LABEL_IDS_METADATA_KEY,
+        TASK_MODULE_IDS_METADATA_KEY,
+    };
+
+    let temp = tempfile::tempdir()?;
+    let store = AgentSchedulerStore::new();
+    store.initialize_project(temp.path())?;
+    let service = AgentTaskBoardService::new(&store);
+    let mut task = new_board_task("task-modules", "pending", AgentTaskStatus::Queued)?;
+    let task_id = task.id.clone();
+    let definition = |id: &str| AgentSchedulerTaskLabelDto {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        color: "#14B8A6".to_owned(),
+        description: String::new(),
+        archived: false,
+    };
+    store.edit_task_labels(temp.path(), |labels| {
+        labels.push(definition("bug"));
+        Ok(())
+    })?;
+    store.edit_task_modules(temp.path(), |modules| {
+        modules.extend(["backend", "frontend"].map(|id| AgentSchedulerTaskModuleDto {
+            definition: definition(id),
+            owner: None,
+        }));
+        Ok(())
+    })?;
+    task.metadata[TASK_LABEL_IDS_METADATA_KEY] = json!(["bug"]);
+    task.metadata[TASK_MODULE_IDS_METADATA_KEY] = json!(["backend"]);
+    store.create_task(temp.path(), task)?;
+    let change = |id: &str, selected: bool, now| {
+        service.update_metadata(
+            temp.path(),
+            &task_id,
+            AgentSchedulerTaskMetadataPatchDto {
+                module_changes: [(id.to_owned(), selected)].into(),
+                ..Default::default()
+            },
+            None,
+            TimestampMs(now),
+        )
+    };
+    change("frontend", true, 2)?;
+    change("frontend", true, 3)?;
+    assert!(change("other-project-module", true, 4).is_err());
+    let stored = store.load_task(temp.path(), &task_id)?.expect("stored task");
+    assert_eq!(stored.metadata[TASK_MODULE_IDS_METADATA_KEY], json!(["backend", "frontend"]));
+    assert_eq!(stored.metadata[TASK_LABEL_IDS_METADATA_KEY], json!(["bug"]));
+
+    store.edit_task_modules(temp.path(), |modules| {
+        let backend = modules.iter_mut().find(|module| module.definition.id == "backend").unwrap();
+        backend.definition.archived = true;
+        Ok(())
+    })?;
+    change("backend", false, 5)?;
+    assert!(change("backend", true, 6).is_err());
+    let stored = store.load_task(temp.path(), &task_id)?.expect("stored task");
+    assert_eq!(stored.metadata[TASK_MODULE_IDS_METADATA_KEY], json!(["frontend"]));
+    Ok(())
+}
+
+#[test]
 fn task_board_service_moves_archives_soft_deletes_and_restores_tasks() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let store = AgentSchedulerStore::new();
@@ -297,13 +362,30 @@ fn task_board_service_moves_archives_soft_deletes_and_restores_tasks() -> Result
     let archived = service
         .archive_task(temp.path(), &task_id, Some("done for now"), TimestampMs(30))?
         .expect("task should archive");
-    assert_eq!(archived.task.status, AgentTaskStatus::Archived);
-    assert_eq!(archived.task.metadata["task_board.status_key"], "archived");
-    assert_eq!(archived.task.metadata["task_board.previous_status_key"], "running");
-    assert!(archived.task.metadata.get("selected_worktree_path").is_none());
+    assert_eq!(archived.task.status, AgentTaskStatus::Running);
+    assert_eq!(archived.task.metadata["task_board.status_key"], "running");
+    assert_eq!(archived.task.metadata["task_board.archived"], true);
+    assert_eq!(
+        archived.task.metadata.get("selected_worktree_path"),
+        moved.task.metadata.get("selected_worktree_path"),
+    );
+    assert_eq!(archived.event.to_status_key.as_deref(), Some("running"));
+
+    let resolved = service
+        .update_metadata(
+            temp.path(),
+            &task_id,
+            AgentSchedulerTaskMetadataPatchDto { resolved: Some(true), ..Default::default() },
+            None,
+            TimestampMs(35),
+        )?
+        .expect("resolution should update");
+    assert_eq!(resolved.task.metadata[vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY], true);
+    assert_eq!(resolved.task.metadata["task_board.archived"], true);
+    assert_eq!(resolved.task.metadata["task_board.status_key"], "running");
 
     let restored = service
-        .restore_task(temp.path(), &task_id, Some("restore"), TimestampMs(40))?
+        .restore_task_checked(temp.path(), &task_id, Some("restore"), TimestampMs(40), true, None)?
         .expect("archived task should restore");
     assert_eq!(restored.task.status, AgentTaskStatus::Running);
     assert_eq!(restored.task.metadata["task_board.status_key"], "running");
@@ -313,6 +395,9 @@ fn task_board_service_moves_archives_soft_deletes_and_restores_tasks() -> Result
         .soft_delete_task(temp.path(), &task_id, None, TimestampMs(50))?
         .expect("task should soft delete");
     assert_eq!(deleted.task.metadata["task_board.deleted"], true);
+    assert!(
+        service.restore_task_checked(temp.path(), &task_id, None, TimestampMs(55), true, None).is_err()
+    );
 
     let restored = service
         .restore_task(temp.path(), &task_id, None, TimestampMs(60))?
@@ -381,5 +466,67 @@ fn task_board_service_imports_legacy_tasks_and_tracks_skipped_records() -> Resul
     assert_eq!(created.status, AgentTaskStatus::Submitted);
     assert_eq!(created.metadata["source"], "legacy");
     assert_eq!(created.metadata["prompt"], "ship it");
+    Ok(())
+}
+
+#[test]
+fn released_and_unreleased_versions_can_be_linked_to_the_same_task() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskLabelDto, AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseSelection,
+        AgentSchedulerTaskReleaseStatus, TASK_AFFECTED_VERSION_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY,
+    };
+
+    let project = tempfile::tempdir()?;
+    let store = AgentSchedulerStore::new();
+    store.initialize_project(project.path())?;
+    store.edit_task_releases(project.path(), |releases| {
+        releases.extend([
+            ("next", AgentSchedulerTaskReleaseStatus::Unreleased),
+            ("previous", AgentSchedulerTaskReleaseStatus::Released),
+        ].map(|(id, status)| AgentSchedulerTaskReleaseDto {
+            definition: AgentSchedulerTaskLabelDto {
+                id: id.to_owned(),
+                name: id.to_owned(),
+                color: "#14B8A6".to_owned(),
+                description: String::new(),
+                archived: false,
+            },
+            status,
+            owner: None,
+            start_date: None,
+            release_date: None,
+        }));
+        Ok(())
+    })?;
+    let mut task = new_board_task("task-releases", "pending", AgentTaskStatus::Queued)?;
+    let task_id = task.id.clone();
+    task.metadata[TASK_RELEASE_IDS_METADATA_KEY] = json!(["previous"]);
+    task.metadata[TASK_AFFECTED_VERSION_IDS_METADATA_KEY] = json!(["previous", "next"]);
+    store.create_task(project.path(), task)?;
+
+    let service = AgentTaskBoardService::new(&store);
+    let update = |patch| service.update_metadata(project.path(), &task_id, patch, None, TimestampMs(2));
+    let set = |release_id: &str| {
+        update(AgentSchedulerTaskMetadataPatchDto {
+            release_selection: Some(AgentSchedulerTaskReleaseSelection::Set {
+                release_id: release_id.to_owned(),
+                selected: true,
+            }),
+            ..Default::default()
+        })
+    };
+    set("next")?;
+    set("next")?;
+    assert!(set("other-project-release").is_err());
+
+    let stored = store.load_task(project.path(), &task_id)?.expect("stored task");
+    assert_eq!(stored.metadata[TASK_AFFECTED_VERSION_IDS_METADATA_KEY], json!(["next", "previous"]));
+    update(AgentSchedulerTaskMetadataPatchDto {
+        affected_version_selection: Some(AgentSchedulerTaskReleaseSelection::Clear),
+        ..Default::default()
+    })?;
+    let stored = store.load_task(project.path(), &task_id)?.expect("stored task after clearing affected versions");
+    assert_eq!(stored.metadata[TASK_AFFECTED_VERSION_IDS_METADATA_KEY], json!([]));
+    assert_eq!(stored.metadata[TASK_RELEASE_IDS_METADATA_KEY], json!(["next", "previous"]));
     Ok(())
 }

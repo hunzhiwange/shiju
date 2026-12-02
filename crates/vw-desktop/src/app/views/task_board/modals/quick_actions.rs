@@ -169,6 +169,7 @@ fn open(app: &mut App, project_path: String, task_id: String, action_id: Option<
     if !current(&dialog, app) {
         return domain::warning(app, "项目已切换，未打开快捷操作草稿");
     }
+    app.task_board.detail.toolbar = None;
 
     let state = &mut app.task_quick_actions.board;
     state.request = state.request.wrapping_add(1);
@@ -327,8 +328,23 @@ pub(crate) fn entry<'a>(app: &App, task_id: &str) -> Option<Element<'a, Message>
 }
 
 pub(in crate::app::views::task_board) fn sidebar_entries<'a>(
-    app: &'a App,
+    app: &App,
     task_id: &str,
+) -> (Option<usize>, Option<Element<'a, Message>>) {
+    catalog_entries(app, task_id, app.task_board.detail.quick_actions_collapsed)
+}
+
+pub(in crate::app::views::task_board) fn toolbar_entries<'a>(
+    app: &App,
+    task_id: &str,
+) -> Option<Element<'a, Message>> {
+    catalog_entries(app, task_id, false).1
+}
+
+fn catalog_entries<'a>(
+    app: &App,
+    task_id: &str,
+    collapsed: bool,
 ) -> (Option<usize>, Option<Element<'a, Message>>) {
     if !detail_open(app, task_id) {
         return (None, None);
@@ -341,7 +357,7 @@ pub(in crate::app::views::task_board) fn sidebar_entries<'a>(
     let Some(sidebar) = sidebar else {
         return (None, entry(app, task_id));
     };
-    if app.task_board.detail.quick_actions_collapsed {
+    if collapsed {
         let count = match &sidebar.actions {
             Some(Ok(actions)) if !actions.is_empty() => Some(actions.len()),
             _ => None,

@@ -154,7 +154,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     );
                 }
             }
-            if matches!(tab, SystemTab::TaskWorkflow | SystemTab::TaskLabels
+            if matches!(tab, SystemTab::TaskWorkflow | SystemTab::TaskLabels | SystemTab::TaskReleases | SystemTab::TaskModules
                 | SystemTab::TaskProperties | SystemTab::TaskQuickActions)
             {
                 crate::app::components::system_settings::task_settings::load(app, tab)

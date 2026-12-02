@@ -110,6 +110,9 @@ pub struct AgentTaskDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentSchedulerCreateTaskRequest {
     pub task_id: String,
+    /// Allocate a project task number and use `task_id` as the retry key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub generate_task_id: bool,
     pub title: String,
     pub kind: AgentTaskKindDto,
     #[serde(default, skip_serializing_if = "Option::is_none")]

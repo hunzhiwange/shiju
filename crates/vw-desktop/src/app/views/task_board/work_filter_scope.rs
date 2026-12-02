@@ -4,7 +4,7 @@ use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::work_views::{
-    WORK_DUE_DATES, WORK_RELATIONS, WorkScopeField, WorkScopeSelection,
+    TaskFlag, WORK_DUE_DATES, WORK_RELATIONS, WorkScopeField, WorkScopeSelection,
 };
 use desktop_task_model::{TASK_AGENT_MAIN, Task, normalize_task_acp_agent_input};
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
@@ -49,6 +49,8 @@ pub(super) fn field_icon(field: WorkScopeField) -> Icon {
         WorkScopeField::Project => Icon::FolderClosed,
         WorkScopeField::ProjectStatus => Icon::Circle,
         WorkScopeField::DueDate => Icon::Calendar,
+        WorkScopeField::Resolution => Icon::CheckCircle,
+        WorkScopeField::Archive => Icon::Box,
     }
 }
 
@@ -89,6 +91,10 @@ pub(super) fn value_matches(app: &App, i18n: I18n, field: WorkScopeField, query:
         WorkScopeField::Project => board.work_snapshot_project_id.as_deref().is_some_and(has),
         WorkScopeField::ProjectStatus => Progress::ALL.iter().any(|progress| has(progress.key())),
         WorkScopeField::DueDate => WORK_DUE_DATES.iter().any(|(id, _)| has(id)),
+        WorkScopeField::Resolution | WorkScopeField::Archive => {
+            let flag = TaskFlag::ALL.into_iter().find(|flag| flag.scope() == field).unwrap();
+            [true, false].into_iter().any(|value| has(flag.filter_key(value)))
+        }
     }
 }
 
@@ -123,6 +129,16 @@ pub(super) fn choices(
         }
     };
     match field {
+        WorkScopeField::Resolution | WorkScopeField::Archive => {
+            let flag = TaskFlag::ALL.into_iter().find(|flag| flag.scope() == field).unwrap();
+            return column([true, false].map(|value| {
+                preset_row(
+                    flag.filter_key(value),
+                    flag.label(value),
+                    icon_svg(field_icon(field), 14.0).style(icon_btn_svg_style).into(),
+                )
+            })).spacing(4).into();
+        }
         WorkScopeField::ProjectStatus => {
             return column(Progress::ALL.map(|progress| {
                 let (label, color) = progress_presentation(progress);
@@ -289,6 +305,12 @@ fn presentation(
                 .find(|progress| progress.key() == id)
                 .map_or(id, |progress| i18n.__(progress_presentation(progress).0));
             (label.to_owned(), Icon::Circle, Ungrouped)
+        }
+        WorkScopeField::Resolution | WorkScopeField::Archive => {
+            let flag = TaskFlag::ALL.into_iter().find(|flag| flag.scope() == field).unwrap();
+            let label = [true, false].into_iter().find(|&value| flag.filter_key(value) == id)
+                .map_or(id, |value| i18n.__(flag.label(value)));
+            (label.to_owned(), field_icon(field), Ungrouped)
         }
         WorkScopeField::DueDate => {
             let label = WORK_DUE_DATES

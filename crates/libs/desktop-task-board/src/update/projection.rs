@@ -104,9 +104,9 @@ fn apply_agent_scheduler_task_snapshot(
     snapshot: &vw_api_agent_scheduler::AgentSchedulerTaskBoardTaskDto,
 ) {
     let next_status = task_status_from_agent_scheduler_snapshot(snapshot);
-    if task.status != next_status {
-        task.set_status(next_status);
-    }
+    let status_changed = task.status != next_status;
+    // 任务快照只包含当前状态，历史改动由任务日志同步。
+    task.status = next_status;
 
     if let Some(title) = snapshot.read_model.title.as_ref().filter(|title| !title.trim().is_empty()) {
         task.description.clone_from(title);
@@ -140,7 +140,10 @@ fn apply_agent_scheduler_task_snapshot(
         .clone()
         .or_else(|| workspace.and_then(|workspace| workspace.branch.clone()));
 
-    let updated_at_ms = timestamp_ms_to_u64(snapshot.updated_at_ms);
+    let updated_at_ms = match timestamp_ms_to_u64(snapshot.updated_at_ms) {
+        0 if status_changed => runtime_time::now_ms(),
+        timestamp => timestamp,
+    };
     if updated_at_ms > 0 {
         task.updated_at_ms = updated_at_ms;
         task.last_active_at_ms = updated_at_ms;
@@ -162,13 +165,19 @@ fn apply_work_item_read_model(
 ) {
     task.assignee = read_model.assignee.clone().unwrap_or_default();
     task.created_by.clone_from(&read_model.created_by);
+    task.follower_ids.clone_from(&read_model.follower_ids);
     task.due_date.clone_from(&read_model.due_date);
     task.scheduled_at.clone_from(&read_model.scheduled_at);
     task.assigned_team.clone_from(&read_model.assigned_team);
     if let Some(created_at_ms) = read_model.created_at_ms {
         task.created_at_ms = timestamp_ms_to_u64(created_at_ms);
     }
+    task.resolved = read_model.resolved;
+    task.archived = read_model.archived;
     task.label_ids.clone_from(&read_model.label_ids);
+    task.module_ids.clone_from(&read_model.module_ids);
+    task.affected_version_ids.clone_from(&read_model.affected_version_ids);
+    task.release_ids.clone_from(&read_model.release_ids);
     task.properties.clone_from(&read_model.properties);
 }
 
@@ -197,7 +206,6 @@ pub fn task_from_agent_scheduler_snapshot(
         .to_string();
     task.logs.clear();
     apply_agent_scheduler_task_snapshot(&mut task, snapshot);
-    task.archived = task.status == TaskStatus::Archived;
     task
 }
 
@@ -254,9 +262,9 @@ pub fn apply_agent_scheduler_status(
     let mut updated_tasks = Vec::new();
     let mut updated_task_ids = Vec::new();
     let previous_tasks = std::mem::take(tasks);
-    let mut next_tasks = Vec::with_capacity(response.tasks.len());
+    let mut next_tasks = Vec::with_capacity(response.tasks.len() + response.read_model.archived_tasks.len());
 
-    for snapshot in &response.tasks {
+    for snapshot in response.tasks.iter().chain(&response.read_model.archived_tasks) {
         let task_id = snapshot.task_id.as_ref().to_string();
         if pending_persistence_task_ids.contains(&task_id)
             && let Some(mut task) = previous_tasks.iter().find(|task| task.id == task_id).cloned()
@@ -274,7 +282,6 @@ pub fn apply_agent_scheduler_status(
             .cloned()
             .unwrap_or_else(|| task_from_agent_scheduler_snapshot(snapshot));
         apply_agent_scheduler_task_snapshot(&mut task, snapshot);
-        task.archived = task.status == TaskStatus::Archived;
         updated_task_ids.push(task_id);
         updated_tasks.push(task.clone());
         next_tasks.push(task);
@@ -387,6 +394,6 @@ pub fn should_schedule_merge(
 ) -> bool {
     running
         && settings.workflow().is_some_and(|workflow| {
-            tasks.iter().any(|task| workflow.status_role(task.status) == Some(StatusRole::Merging))
+            tasks.iter().any(|task| !task.archived && workflow.status_role(task.status) == Some(StatusRole::Merging))
         })
 }

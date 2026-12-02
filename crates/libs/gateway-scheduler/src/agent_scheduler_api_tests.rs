@@ -158,6 +158,7 @@ async fn agent_scheduler_client_creates_tasks_with_native_scheduler_path() {
     )]);
     let request = AgentSchedulerCreateTaskRequest {
         task_id: "task/create".to_string(),
+        generate_task_id: false,
         title: "Create through Agent Scheduler".to_string(),
         kind: AgentTaskKindDto::Finite,
         status: Some(AgentTaskStatusDto::Queued),

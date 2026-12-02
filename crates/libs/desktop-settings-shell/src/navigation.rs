@@ -171,6 +171,8 @@ fn tab_icon(tab: SystemTab) -> Icon {
         SystemTab::Auth => Icon::ShieldLock,
         SystemTab::TaskWorkflow => Icon::GitBranch,
         SystemTab::TaskLabels => Icon::Capsule,
+        SystemTab::TaskReleases => Icon::Box,
+        SystemTab::TaskModules => Icon::Grid1x2,
         SystemTab::TaskProperties => Icon::ListUl,
         SystemTab::TaskQuickActions => Icon::HandIndex,
         SystemTab::ArchivedChats => Icon::ChatTextFill,

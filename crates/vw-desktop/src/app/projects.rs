@@ -228,24 +228,40 @@ impl App {
         self.task_quick_actions.board.close();
         self.workspace_state.project_is_git_repo = false;
         self.task_board.task_board_loading = false;
+        self.task_board.work_sidebar_opening_task = None;
         self.task_board.work_search = None;
         self.task_board.work_toolbar_menu = None;
         self.task_board.work_sidebar_menu = None;
         self.task_board.task_board_workflow_generation =
             crate::app::message::task_board::next_agent_scheduler_status_generation();
         self.task_board.task_labels.clear();
+        self.task_board.task_releases.clear();
+        self.task_board.task_modules.clear();
         self.task_board.task_properties.clear();
         self.task_board.task_properties_generation = self.task_board.task_board_workflow_generation;
         self.task_board.task_property_save_in_progress = None;
         self.task_board.task_board_draft.property_changes.clear();
         self.task_board.task_labels_generation = self.task_board.task_board_workflow_generation;
+        self.task_board.task_releases_generation = self.task_board.task_board_workflow_generation;
+        self.task_board.task_modules_generation = self.task_board.task_board_workflow_generation;
         self.task_board.task_label_save_in_progress = None;
+        self.task_board.task_release_save_in_progress = None;
+        self.task_board.task_module_save_in_progress = None;
         self.task_board.task_board_draft.label_ids = None;
+        self.task_board.task_board_draft.affected_version_ids = None;
+        self.task_board.task_board_draft.release_ids = None;
+        self.task_board.task_board_draft.module_ids = None;
         self.task_board.task_board_tasks.clear();
+        self.task_board.task_parent_ids.clear();
+        self.task_board.task_subtask_phases.clear();
+        self.task_board.blocked_subtask_phases.clear();
         self.task_board.blocked_task_dependencies.clear();
         self.task_board.task_board_tasks_pending_persistence.clear();
         self.task_board.task_board_selected_tasks.clear();
         self.task_board.task_board_bulk_active_status = None;
+        self.task_board.bulk_catalog_open = None;
+        self.task_board.bulk_catalog_query.clear();
+        self.task_board.bulk_catalog_pending = None;
         self.task_board.task_board_manual_merge_queue.clear();
         self.task_board.task_board_selected_task = None;
         self.task_board.task_board_viewing_logs = None;
@@ -439,6 +455,7 @@ impl App {
         }
 
         // 切换到该项目的终端状态
+        self.navigation_tabs.screen = Screen::Project;
         self.switch_project_terminal(previous_project_path, self.navigation_tabs.project_path.clone());
         let reap_task = crate::app::message::terminal::reap_retired_task(self);
         // 使离开前尚未完成的首次发送失效；重开同一项目保留已解析的身份。
@@ -455,7 +472,6 @@ impl App {
         self.git.git_worktree_options.clear();
         self.git.selected_git_worktree_directory = None;
         self.git.git_worktree_options_loading = false;
-        self.navigation_tabs.screen = Screen::Project;
         self.git.git_worktree_options_project_path = None;
         self.git.git_worktree_menu_open = false;
 

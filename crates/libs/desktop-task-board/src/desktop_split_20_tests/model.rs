@@ -85,6 +85,25 @@ async fn ui_refresh_35_model_search_groups_and_bulk_selection() {
     capture(&mut ui, &mut renderer, &theme, size, "model-groups", mouse::Cursor::Unavailable);
     let geometry = labels(&mut ui, &renderer);
     assert!(geometry.bounds("Other models").height > 0.0);
+    assert!(matches!(
+        click(&mut ui, &mut renderer, geometry.bounds("Fixture models").center()).as_slice(),
+        [SelectorMessage::ToggleInputModelProvider(id)] if id == "fixture"
+    ));
+    let cache = ui.into_cache();
+    app.model_settings.input_collapsed_provider_ids.insert("fixture".into());
+    let mut ui = UserInterface::build(
+        crate::model_selector::build_bulk_model_selector(app.view()),
+        Size::new(420.0, 480.0),
+        cache,
+        &mut renderer,
+    );
+    let geometry = labels(&mut ui, &renderer);
+    assert!(!geometry.text.iter().any(|(value, _)| value.starts_with("A ")));
+    assert!(geometry.bounds("Other model").height > 0.0);
+    assert!(matches!(
+        click(&mut ui, &mut renderer, geometry.bounds("Fixture models").center()).as_slice(),
+        [SelectorMessage::ToggleInputModelProvider(id)] if id == "fixture"
+    ));
     let search = geometry.input(i18n.__("搜索模型…"));
     assert!(click(&mut ui, &mut renderer, search.center()).is_empty());
     assert!(matches!(
@@ -118,6 +137,7 @@ async fn ui_refresh_35_model_search_groups_and_bulk_selection() {
     let (menu, _) = geometry.scroll("task_board_model_selector_scroll");
     assert!(menu.y + menu.height <= 480.0);
     let group = geometry.bounds("Fixture models");
+    assert!(click(&mut ui, &mut renderer, group.center()).is_empty());
     let row_y = group.y + group.height + 4.0 + 2.0 + 18.0;
     assert!(matches!(
         click(&mut ui, &mut renderer, Point::new(menu.x + menu.width - 24.0, row_y)).as_slice(),

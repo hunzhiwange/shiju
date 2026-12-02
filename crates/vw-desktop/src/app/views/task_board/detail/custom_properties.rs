@@ -18,7 +18,14 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskPropertyValue as Value,
 };
 
-pub(super) fn add(app: &App, i18n: I18n, enabled: bool) -> Element<'static, Message> {
+pub(super) fn visible<'a>(app: &'a App, task: &'a Task) -> impl Iterator<Item = &'a Property> {
+    app.task_board
+        .task_properties
+        .iter()
+        .filter(move |property| !property.archived || task.properties.contains_key(&property.id))
+}
+
+pub(super) fn add(app: &App, task: &Task, i18n: I18n, enabled: bool) -> Element<'static, Message> {
     ui::editor(
         app,
         Field::Properties,
@@ -26,26 +33,33 @@ pub(super) fn add(app: &App, i18n: I18n, enabled: bool) -> Element<'static, Mess
         enabled,
         213.0,
         || {
-            let items = column(properties::KINDS.into_iter().map(|kind| {
-                ui::choice(
-                    ui::value(ui::mark(Icon::Sliders), properties::kind_label(i18n, kind), false),
-                    false,
-                    Some(event(Event::CreateProperty(kind))),
-                )
-            }))
-            .spacing(2);
-            column![
-                ui::options(items, 323.0),
-                settings_divider(),
-                ui::choice(
-                    ui::value(ui::mark(Icon::Sliders), i18n.__("管理任务属性"), false),
-                    false,
-                    Some(Message::View(ViewMessage::OpenSystemSettingsTab(
-                        desktop_settings_shell::SystemTab::TaskProperties,
-                    ))),
-                ),
-            ]
-            .spacing(4)
+            let mut kinds = properties::KINDS
+                .into_iter()
+                .filter(|kind| !visible(app, task).any(|property| property.kind == *kind))
+                .peekable();
+            let mut menu = column![].spacing(4);
+            if kinds.peek().is_some() {
+                let items = column(kinds.map(|kind| {
+                    ui::choice(
+                        ui::value(
+                            ui::mark(Icon::Sliders),
+                            properties::kind_label(i18n, kind),
+                            false,
+                        ),
+                        false,
+                        Some(event(Event::CreateProperty(kind))),
+                    )
+                }))
+                .spacing(2);
+                menu = menu.push(ui::options(items, 323.0)).push(settings_divider());
+            }
+            menu.push(ui::choice(
+                ui::value(ui::mark(Icon::Sliders), i18n.__("管理任务属性"), false),
+                false,
+                Some(Message::View(ViewMessage::OpenSystemSettingsTab(
+                    desktop_settings_shell::SystemTab::TaskProperties,
+                ))),
+            ))
             .into()
         },
     )
@@ -103,6 +117,53 @@ fn pill<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .into()
 }
 
+fn member_pill<'a>(name: &str) -> Element<'a, Message> {
+    pill(row![
+        discussion::avatar_with_size(name, 16),
+        text(name.to_owned()).size(12).wrapping(text::Wrapping::WordOrGlyph),
+    ].spacing(4).align_y(Alignment::Center))
+}
+
+pub(super) fn followers<'a>(app: &'a App, task: &'a Task, i18n: I18n) -> Element<'a, Message> {
+    let board = &app.task_board;
+    let selected = board.task_followers(task);
+    let enabled = !task.deleted && board.detail.data.is_some() && !board.detail.write_pending();
+    let summary = if selected.is_empty() {
+        ui::value(ui::mark(Icon::Bell), i18n.__("添加关注人"), true)
+    } else {
+        row![pill(text(selected.len().to_string()).size(12))]
+            .extend(selected.iter().map(|id| member_pill(display_author(i18n, id))))
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .wrap()
+            .into()
+    };
+    ui::editor(app, Field::Followers, summary, enabled, 274.0, || {
+        let candidates = board.work_viewer_id.as_deref().into_iter()
+            .chain(task.created_by.as_deref())
+            .chain(board.detail.data.as_ref().and_then(|detail| detail.created_by.as_deref()))
+            .chain(board.task_board_tasks.iter().filter_map(|task| task.created_by.as_deref()))
+            .chain(board.task_board_tasks.iter().chain(std::iter::once(task)).filter_map(|task| {
+                let assignee = task.assignee.as_str();
+                (task.assigned_team.is_none()
+                    && assignee != "VibeWindow"
+                    && !app.agents_settings.entries.iter().any(|agent| assignee == agent.key || assignee == agent.label))
+                    .then_some(assignee)
+            }))
+            .chain(board.detail.data.iter().flat_map(|detail| {
+                detail.collaboration.comments.iter()
+                    .filter(|comment| !comment.deleted)
+                    .map(|comment| comment.author.as_str())
+            }));
+        member_picker(&board.detail.input, i18n, selected, candidates, enabled, None, |id| {
+            event(Event::SetFollower {
+                member_id: id.to_owned(),
+                following: !selected.iter().any(|member| member == id),
+            })
+        })
+    })
+}
+
 fn summary<'a>(i18n: I18n, property: &Property, value: Option<&Value>) -> Element<'a, Message> {
     match value {
         None => Space::new().height(16).into(),
@@ -134,22 +195,16 @@ fn summary<'a>(i18n: I18n, property: &Property, value: Option<&Value>) -> Elemen
             row(ids
                 .iter()
                 .map(|item| {
-                    let label =
-                        if kind == Kind::MultiMember { display_author(i18n, item) } else { item };
                     let line =
-                        text(label.to_owned()).size(12).wrapping(text::Wrapping::WordOrGlyph);
+                        || text(item.clone()).size(12).wrapping(text::Wrapping::WordOrGlyph);
                     match kind {
                         Kind::LinkList => pill(
-                            row![ui::mark(Icon::Link45Deg), line]
+                            row![ui::mark(Icon::Link45Deg), line()]
                                 .spacing(4)
                                 .align_y(Alignment::Center),
                         ),
-                        Kind::MultiMember => pill(
-                            row![discussion::avatar_with_size(label, 16), line]
-                                .spacing(4)
-                                .align_y(Alignment::Center),
-                        ),
-                        _ => pill(line),
+                        Kind::MultiMember => member_pill(display_author(i18n, item)),
+                        _ => pill(line()),
                     }
                 })
                 .collect::<Vec<_>>())
@@ -165,7 +220,7 @@ fn summary<'a>(i18n: I18n, property: &Property, value: Option<&Value>) -> Elemen
     }
 }
 
-fn picker<'a>(
+pub(super) fn picker<'a>(
     app: &'a App,
     task: &'a Task,
     i18n: I18n,
@@ -337,7 +392,7 @@ fn members<'a>(
     app: &'a App,
     i18n: I18n,
     kind: Kind,
-    current: Option<&Value>,
+    current: Option<&'a Value>,
     enabled: bool,
     change: impl Fn(Option<Value>) -> Message,
     unset: Element<'a, Message>,
@@ -348,26 +403,35 @@ fn members<'a>(
         Some(Value::MultiMember(ids)) => ids,
         _ => &[],
     };
-    let query = board.detail.input.trim();
-    let matches = query.to_lowercase();
-    let member_ids = board
-        .work_viewer_id
-        .as_deref()
-        .into_iter()
-        .chain(board.detail.data.as_ref().and_then(|task| task.created_by.as_deref()))
-        .chain(selected.iter().map(String::as_str))
-        .collect::<std::collections::BTreeSet<_>>();
-    let choose = |id: &str| {
+    let candidates = board.work_viewer_id.as_deref().into_iter()
+        .chain(board.detail.data.as_ref().and_then(|task| task.created_by.as_deref()));
+    member_picker(&board.detail.input, i18n, selected, candidates, enabled, Some(unset), |id| {
         if kind == Kind::MultiMember {
             change(toggle(selected, id).map(Value::MultiMember))
         } else {
             change(Some(Value::Member(id.to_owned())))
         }
-    };
-    let mut items = column![unset].spacing(2);
+    })
+}
+
+fn member_picker<'a>(
+    input_text: &str,
+    i18n: I18n,
+    selected: &'a [String],
+    candidates: impl Iterator<Item = &'a str>,
+    enabled: bool,
+    unset: Option<Element<'a, Message>>,
+    choose: impl Fn(&str) -> Message,
+) -> Element<'a, Message> {
+    let query = input_text.trim();
+    let search = query.to_lowercase();
+    let member_ids = candidates.chain(selected.iter().map(String::as_str))
+        .filter(|id| !id.is_empty())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut items = column(unset).spacing(2);
     for id in member_ids.into_iter().filter(|id| {
-        display_author(i18n, id).to_lowercase().contains(&matches)
-            || id.to_lowercase().contains(&matches)
+        display_author(i18n, id).to_lowercase().contains(&search)
+            || id.to_lowercase().contains(&search)
     }) {
         let name = display_author(i18n, id);
         items = items.push(ui::choice(
@@ -376,7 +440,7 @@ fn members<'a>(
             enabled.then(|| choose(id)),
         ));
     }
-    let input = settings_text_input(i18n.__("搜索成员"), &board.detail.input)
+    let input = settings_text_input(i18n.__("搜索成员"), input_text)
         .id(PROPERTY_INPUT_ID)
         .width(Length::Fill);
     let input = if enabled { input.on_input(|text| event(Event::FieldInput(text))) } else { input };

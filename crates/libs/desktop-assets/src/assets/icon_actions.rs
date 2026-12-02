@@ -159,6 +159,12 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         Icon::Check,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/check.svg")),
     );
+    m.insert(
+        Icon::CheckCircle,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/feather/check-circle.svg"
+        )),
+    );
 
     // 勾选正方形图标
     m.insert(

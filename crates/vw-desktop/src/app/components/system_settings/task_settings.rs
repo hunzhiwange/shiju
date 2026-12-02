@@ -15,6 +15,8 @@ use iced::{Alignment, Element, Length, Task};
 
 pub(in crate::app) mod catalog;
 pub(in crate::app) mod labels;
+pub(in crate::app) mod releases;
+pub(in crate::app) mod modules;
 pub(in crate::app) mod properties;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -38,6 +40,8 @@ pub(in crate::app) fn active_tab(app: &App) -> Option<SystemTab> {
             tab,
             SystemTab::TaskWorkflow
                 | SystemTab::TaskLabels
+                | SystemTab::TaskReleases
+                | SystemTab::TaskModules
                 | SystemTab::TaskProperties
                 | SystemTab::TaskQuickActions
         ))
@@ -51,13 +55,17 @@ pub(in crate::app) fn project_path(app: &App) -> Option<&str> {
             .filter(|selected| projects(app).any(|path| path == *selected))
             .or_else(|| projects(app).next())
     } else if app.task_board.task_board_create_modal_open
-        && app.task_board.create.editor == Some(desktop_task_board::creation::Field::PropertyDefinition)
+        && matches!(app.task_board.create.editor,
+            Some(desktop_task_board::creation::Field::PropertyDefinition
+                | desktop_task_board::creation::Field::ReleaseDefinition(_)))
     {
         app.task_board.create.project_path.as_deref()
     } else if matches!(
         app.task_board.detail.editor,
         Some(desktop_task_board::detail::Field::PropertyDefinition
-            | desktop_task_board::detail::Field::LabelDefinition)
+            | desktop_task_board::detail::Field::ReleaseDefinition(_)
+            | desktop_task_board::detail::Field::LabelDefinition
+            | desktop_task_board::detail::Field::ModuleDefinition)
     ) && app.navigation_tabs.project_path.as_deref() == Some(app.task_board.detail.project.as_str())
     {
         app.navigation_tabs.project_path.as_deref()
@@ -81,7 +89,8 @@ pub(in crate::app) fn select_project(app: &mut App, path: String) -> Task<Messag
 }
 
 fn saving_catalog(app: &App) -> bool {
-    let saving = app.task_label_settings.saving() || app.task_property_settings.saving();
+    let saving = app.task_release_settings.saving() || app.task_label_settings.saving() || app.task_module_settings.saving()
+        || app.task_property_settings.saving();
     #[cfg(not(target_arch = "wasm32"))]
     let saving = saving || app.task_quick_actions.settings.saving();
     saving
@@ -136,6 +145,8 @@ pub(in crate::app) fn load(app: &mut App, tab: SystemTab) -> Task<Message> {
             workflow_manager::update_app(app, WorkflowManagerMessage::RefreshLifecycles)
         }
         SystemTab::TaskLabels => labels::update(app, labels::Event::Refresh),
+        SystemTab::TaskReleases => releases::update(app, releases::Event::Open),
+        SystemTab::TaskModules => modules::update(app, modules::Event::Refresh),
         SystemTab::TaskProperties => properties::update(app, properties::Event::Refresh),
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::TaskQuickActions => quick_actions::load(app),
@@ -152,6 +163,8 @@ pub(super) fn view(app: &App, tab: SystemTab) -> Element<'_, Message> {
     }
     let content = match tab {
         SystemTab::TaskLabels => labels::view(app),
+        SystemTab::TaskReleases => releases::view(app),
+        SystemTab::TaskModules => modules::view(app),
         SystemTab::TaskProperties => properties::view(app),
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::TaskQuickActions => quick_actions::view(app),

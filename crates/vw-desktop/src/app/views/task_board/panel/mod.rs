@@ -78,6 +78,8 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
     use crate::app::components::system_settings_common::rounded_action_btn_style;
     use crate::app::message::TaskBoardMessage;
     use crate::app::state::TaskBoardDetailTab;
+    use desktop_task_board::detail::Field;
+    use desktop_task_model::TaskVersionField;
     use iced::widget::{button, column, row, text};
 
     let detail = app.task_board.task_board_viewing_logs.as_ref().filter(|task| {
@@ -86,8 +88,15 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
         if app.task_board.task_board_detail_tab == TaskBoardDetailTab::Logs {
             return None;
         }
+        let catalogs = [
+            Field::Labels,
+            Field::Versions(TaskVersionField::Affected),
+            Field::Versions(TaskVersionField::Release),
+            Field::Modules,
+        ].into_iter().map(|field| task_catalog(app, task, field));
         if over_detail {
-            return Some(column![task_labels(app, task)]
+            return Some(column![task_flags(app, task)]
+                .extend(catalogs)
                 .extend(super::properties::task_editor(app, task))
                 .spacing(12)
                 .into());
@@ -104,7 +113,8 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
         ].spacing(8);
         #[cfg(not(target_arch = "wasm32"))]
         let actions = actions.extend(super::modals::quick_actions::entry(app, &task.id));
-        Some(column![actions.wrap(), task_labels(app, task)]
+        Some(column![actions.wrap(), task_flags(app, task)]
+            .extend(catalogs)
             .extend(super::properties::task_editor(app, task))
             .spacing(12).into())
     });
@@ -119,7 +129,31 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
         detail,
     )
 }
-pub(super) fn task_labels<'a>(app: &'a App, task: &'a desktop_task_model::Task) -> iced::Element<'a, Message> {
+fn task_flags(app: &App, task: &desktop_task_model::Task) -> iced::Element<'static, Message> {
+    use crate::app::components::system_settings_common::settings_field_label;
+    use crate::app::message::TaskBoardMessage;
+    use desktop_task_board::{detail::Event, work_views::TaskFlag};
+    use iced::widget::{column, row};
+
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let enabled = !task.deleted && !app.task_board.detail.write_pending();
+    row(TaskFlag::ALL.map(|flag| {
+        column![
+            settings_field_label(i18n.__(flag.scope().label())),
+            super::detail::property_rows::task_flag_select(
+                i18n, flag, Some(flag.value(task)), enabled, move |value| {
+                    TaskBoardMessage::Detail(Event::SetTaskFlag(flag, value)).into()
+                },
+            ).width(118),
+        ].spacing(4).into()
+    })).spacing(8).wrap().into()
+}
+
+fn task_catalog<'a>(
+    app: &'a App,
+    task: &'a desktop_task_model::Task,
+    field: desktop_task_board::detail::Field,
+) -> iced::Element<'a, Message> {
     use crate::app::components::system_settings_common::*;
     use crate::app::message::TaskBoardMessage;
     use desktop_task_board::detail::Event;
@@ -127,12 +161,35 @@ pub(super) fn task_labels<'a>(app: &'a App, task: &'a desktop_task_model::Task) 
 
     let board = &app.task_board;
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    let editable = !task.archived
-        && !task.deleted
-        && !board.detail.write_pending()
-        && board.task_label_save_in_progress.is_none();
-    let ids = board.task_board_draft.label_ids.as_ref().unwrap_or(&task.label_ids);
-    let choices = board.task_labels.iter().filter_map(|label| {
+    if let desktop_task_board::detail::Field::Versions(version) = field {
+        let editable = !task.archived && !task.deleted && !board.detail.write_pending();
+        let clear = button(text(i18n.__("清空")).size(12))
+            .padding([6, 10]).style(rounded_action_btn_style)
+            .on_press_maybe((editable && !task.version_ids(version).is_empty() && board.task_release_save_in_progress.is_none())
+                .then_some(TaskBoardMessage::Detail(Event::ClearReleases(version)).into()));
+        return column![
+            row![settings_field_label(i18n.__(version.label())), clear].spacing(8).align_y(iced::Alignment::Center),
+            super::detail::property_rows::catalog_field(app, i18n, task, editable, field),
+        ].spacing(4).into();
+    }
+    let modules = field == desktop_task_board::detail::Field::Modules;
+    let (definitions, ids, pending, heading) = if modules {
+        (
+            board.task_modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
+            board.task_board_draft.module_ids.as_ref().unwrap_or(&task.module_ids),
+            board.task_module_save_in_progress,
+            "模块",
+        )
+    } else {
+        (
+            board.task_labels.iter().collect(),
+            board.task_board_draft.label_ids.as_ref().unwrap_or(&task.label_ids),
+            board.task_label_save_in_progress,
+            "标签",
+        )
+    };
+    let editable = !task.archived && !task.deleted && !board.detail.write_pending() && pending.is_none();
+    let choices = definitions.into_iter().filter_map(|label| {
         let selected = ids.contains(&label.id);
         if label.archived && !selected {
             return None;
@@ -146,20 +203,27 @@ pub(super) fn task_labels<'a>(app: &'a App, task: &'a desktop_task_model::Task) 
         let checkbox = checkbox(selected).label(label_text).style(settings_checkbox_style);
         let checkbox = if editable {
             checkbox.on_toggle(move |selected| {
-                TaskBoardMessage::Detail(Event::SetLabel { id: id.clone(), selected }).into()
+                TaskBoardMessage::Detail(if modules {
+                    Event::SetModule { id: id.clone(), selected }
+                } else {
+                    Event::SetLabel { id: id.clone(), selected }
+                }).into()
             })
         } else {
             checkbox
         };
-        Some(checkbox.into())
+        let color = crate::app::components::system_settings::task_settings::catalog::color_dot(
+            super::detail::property_rows::label_color(label), 9.0,
+        );
+        Some(row![color, checkbox].spacing(4).align_y(iced::Alignment::Center).into())
     }).collect::<Vec<iced::Element<'_, Message>>>();
     let clear = button(text(i18n.__("清空")).size(12))
         .padding([6, 10])
         .style(rounded_action_btn_style)
         .on_press_maybe((editable && !ids.is_empty()).then_some(
-            TaskBoardMessage::Detail(Event::ClearLabels).into(),
+            TaskBoardMessage::Detail(if modules { Event::ClearModules } else { Event::ClearLabels }).into(),
         ));
-    let header = row![settings_field_label(i18n.__("标签")), clear]
+    let header = row![settings_field_label(i18n.__(heading)), clear]
         .spacing(8).align_y(iced::Alignment::Center);
     column![
         header,

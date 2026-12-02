@@ -20,7 +20,10 @@ fn board_composes_host_bulk_selectors() {
 }
 
 use crate::app::message::TaskBoardMessage;
-use desktop_task_board::work_views::{BuiltinWorkView, SidebarWorkView};
+use desktop_task_board::work_views::{
+    BuiltinWorkView, SIDEBAR_TASK_PAGE_SIZE, SidebarProjectPreview, SidebarWorkView,
+    TaskBoardViewMode, WorkProjectTab,
+};
 fn dispatch(app: &mut App, message: TaskBoardMessage) {
     let _ = crate::app::message::task_board::update(app, message);
 }
@@ -88,8 +91,67 @@ fn work_sidebar_project_message_opens_work_and_clears_snapshot() {
     assert!(app.task_board.show_task_board);
     assert_eq!(app.navigation_tabs.screen, crate::app::Screen::TaskBoard);
     assert!(app.task_board.task_board_tasks.is_empty());
+    assert_eq!(app.task_board.work_project.as_ref().unwrap().tab, WorkProjectTab::Overview);
+    dispatch(&mut app, TaskBoardMessage::SelectWorkProjectTab(WorkProjectTab::Tasks));
+    assert_eq!(app.task_board.work_display_mode(), TaskBoardViewMode::Kanban);
+    assert!(!app.task_board.work_display_options().hide_empty_statuses);
+    dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::Table));
+    dispatch(&mut app, TaskBoardMessage::SelectWorkProjectTab(WorkProjectTab::Activity));
     dispatch(&mut app, TaskBoardMessage::OpenWorkProject("/missing-work-sidebar-project".into()));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(path.as_str()));
+    assert_eq!(app.task_board.work_project.as_ref().unwrap().tab, WorkProjectTab::Activity);
+    dispatch(&mut app, TaskBoardMessage::SelectWorkView(BuiltinWorkView::AllTasks));
+    assert!(app.task_board.work_project.is_none());
+    assert_eq!(app.task_board.work_display_mode(), TaskBoardViewMode::List);
+}
+
+#[test]
+fn project_previews_disclose_independently_and_discard_stale_results() {
+    let (mut app, _) = App::new();
+    let current = "/current-project".to_owned();
+    let other = "/another-project".to_owned();
+    app.navigation_tabs.project_path = Some(current.clone());
+    app.workspace_state.recent_projects = vec![current.clone(), other.clone()];
+    dispatch(&mut app, TaskBoardMessage::ToggleSidebarProject(current.clone()));
+    dispatch(&mut app, TaskBoardMessage::ToggleSidebarProject(other.clone()));
+    let Some(SidebarProjectPreview::Loading(first_request)) =
+        app.task_board.work_sidebar_projects[&other].preview.as_ref()
+    else {
+        panic!("expanding an inactive project should start a preview request");
+    };
+    let first_request = *first_request;
+    dispatch(&mut app, TaskBoardMessage::LoadMoreSidebarProjectTasks(other.clone()));
+    assert_eq!(app.task_board.work_sidebar_projects[&other].limit, SIDEBAR_TASK_PAGE_SIZE * 2);
+    assert_eq!(app.task_board.work_sidebar_projects[&current].limit, SIDEBAR_TASK_PAGE_SIZE);
+    dispatch(&mut app, TaskBoardMessage::ToggleSidebarProject(other.clone()));
+    dispatch(&mut app, TaskBoardMessage::ToggleSidebarProject(other.clone()));
+    dispatch(
+        &mut app,
+        TaskBoardMessage::SidebarProjectTasksLoaded {
+            project_path: other.clone(),
+            generation: first_request,
+            result: None,
+        },
+    );
+    assert!(matches!(
+        app.task_board.work_sidebar_projects[&other].preview.as_ref(),
+        Some(SidebarProjectPreview::Loading(request)) if *request != first_request
+    ));
+    assert_eq!(app.navigation_tabs.project_path, Some(current));
+}
+
+#[test]
+fn sidebar_create_preselects_its_project_without_navigating() {
+    let (mut app, _) = App::new();
+    let current = "/current-project".to_owned();
+    let other = "/another-project".to_owned();
+    app.navigation_tabs.screen = crate::app::Screen::TaskBoard;
+    app.navigation_tabs.project_path = Some(current.clone());
+    app.workspace_state.recent_projects = vec![current.clone(), other.clone()];
+    dispatch(&mut app, TaskBoardMessage::CreateTaskInProject(other.clone()));
+    assert!(app.task_board.task_board_create_modal_open);
+    assert_eq!(app.task_board.create.project_path, Some(other));
+    assert_eq!(app.navigation_tabs.project_path, Some(current));
 }
 
 #[test]

@@ -68,6 +68,9 @@ pub struct AgentSchedulerCommandPayloadDto {
     pub metadata_update: Option<AgentSchedulerTaskMetadataPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_import: Option<AgentSchedulerLegacyTaskImportDto>,
+    /// Restore the archive flag only. Soft-deleted tasks need a separate restore.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restore_archive_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<Value>,
 }
@@ -140,7 +143,19 @@ pub struct AgentSchedulerTaskMetadataPatchDto {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub metadata_remove_keys: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub label_changes: BTreeMap<String, bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub module_changes: BTreeMap<String, bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub affected_version_selection: Option<AgentSchedulerTaskReleaseSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_selection: Option<AgentSchedulerTaskReleaseSelection>,
     /// A null value removes only the property at that ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub property_changes: AgentSchedulerTaskPropertyChanges,
@@ -266,6 +281,8 @@ pub struct AgentSchedulerTaskBoardTaskDto {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follower_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
@@ -277,6 +294,8 @@ pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     pub scheduled_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask_phase: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assigned_team: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,8 +312,18 @@ pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     pub stage_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage_label: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resolved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub label_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub module_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_version_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub properties: AgentSchedulerTaskPropertyValues,
 }
@@ -303,6 +332,7 @@ pub struct AgentSchedulerTaskBoardTaskReadModelDto {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentSchedulerDispatchBlockerDto {
     ExplicitDependency { task_ids: Vec<String> },
+    SubtaskPhase { phase: u16, task_ids: Vec<String> },
 }
 
 impl AgentSchedulerTaskBoardTaskReadModelDto {
@@ -328,12 +358,18 @@ pub struct AgentSchedulerTaskBoardStatusResponse {
 pub struct AgentSchedulerTaskBoardSnapshotReadModelDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewer_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archived_tasks: Vec<AgentSchedulerTaskBoardTaskDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_progress: Option<AgentSchedulerProjectProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<TaskPoolWorkflowSnapshotDto>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<AgentSchedulerTaskLabelDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<AgentSchedulerTaskModuleDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub releases: Vec<AgentSchedulerTaskReleaseDto>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub properties: Vec<AgentSchedulerTaskPropertyDto>,
 }
@@ -501,6 +537,8 @@ pub enum AgentSchedulerTaskPropertyMutation {
     Archive { id: String },
 }
 
+pub const TASK_RESOLVED_METADATA_KEY: &str = "task_board.resolved";
+
 pub const TASK_LABEL_IDS_METADATA_KEY: &str = "task_board.label_ids";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -533,6 +571,110 @@ pub enum AgentSchedulerTaskLabelMutation {
     Archive {
         id: String,
     },
+}
+
+pub const TASK_MODULE_IDS_METADATA_KEY: &str = "task_board.module_ids";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskModuleDto {
+    #[serde(flatten)]
+    pub definition: AgentSchedulerTaskLabelDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AgentSchedulerTaskModuleMutation {
+    Create {
+        name: String,
+        color: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        owner: Option<String>,
+    },
+    Update {
+        id: String,
+        name: String,
+        color: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        owner: Option<String>,
+    },
+    Archive { id: String },
+}
+
+pub const TASK_AFFECTED_VERSION_IDS_METADATA_KEY: &str = "task_board.affected_version_ids";
+pub const TASK_RELEASE_IDS_METADATA_KEY: &str = "task_board.release_ids";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum AgentSchedulerTaskReleaseSelection {
+    Set { release_id: String, selected: bool },
+    Clear,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentSchedulerTaskReleaseStatus {
+    #[default]
+    Unreleased,
+    Released,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentSchedulerTaskReleaseFields {
+    pub name: String,
+    pub color: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    pub status: AgentSchedulerTaskReleaseStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_date: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskReleaseDto {
+    #[serde(flatten)]
+    pub definition: AgentSchedulerTaskLabelDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default)]
+    pub status: AgentSchedulerTaskReleaseStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskReleaseProgress {
+    pub unstarted: usize,
+    pub started: usize,
+    pub done: usize,
+    pub closed: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSchedulerTaskReleaseCatalog {
+    pub releases: Vec<AgentSchedulerTaskReleaseDto>,
+    pub progress: BTreeMap<String, AgentSchedulerTaskReleaseProgress>,
+    pub owners: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AgentSchedulerTaskReleaseMutation {
+    Create { #[serde(flatten)] fields: AgentSchedulerTaskReleaseFields },
+    Update { id: String, #[serde(flatten)] fields: AgentSchedulerTaskReleaseFields },
+    Archive { id: String },
 }
 
 /// 选用租户生命周期预设，要求当前已保存的快照仍与编辑时一致。

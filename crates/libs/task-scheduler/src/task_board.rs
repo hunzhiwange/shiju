@@ -6,7 +6,8 @@ use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_agent_scheduler::{
     AgentSchedulerCommandKindDto, AgentSchedulerLegacyTaskImportDto,
     AgentSchedulerMoveTaskPayloadDto, AgentSchedulerTaskMetadataPatchDto, AgentTaskStatusDto,
-    TASK_LABEL_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
+    AgentSchedulerTaskReleaseSelection, TASK_AFFECTED_VERSION_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY,
+    TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
 };
 use vw_api_transport::common::TimestampMs;
 use vw_api_task::{TaskPoolStatus, TaskPoolWorkflowSnapshotDto};
@@ -17,32 +18,31 @@ use crate::lifecycle_bridge::status_category_key;
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus};
 use crate::store::events::{AppendAgentEventRequest, StoredAgentEvent};
 use crate::store::logs::AppendAgentTaskLogRequest;
-use crate::store::tasks::{AgentTaskBoardUpdate, NewAgentTask, StoredAgentTask, validate_task_label_ids};
+use crate::store::tasks::{AgentTaskBoardUpdate, NewAgentTask, StoredAgentTask, validate_task_label_ids, validate_task_module_ids};
 use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 
 pub mod detail;
 
 const DEFAULT_IMPORT_MODEL: &str = "auto";
 
-/// 将原生任务映射为调度任务并持久化，必要时生成不冲突的新标识。
+/// 将原生任务映射为调度任务，分配项目任务编号并持久化。
 pub fn create_native_task(
     store: &AgentSchedulerStore,
     context: &(impl AgentSchedulerStorageContext + ?Sized),
-    mut task: task_types::Task,
+    task: task_types::Task,
 ) -> Result<task_types::Task> {
-    task.id = next_native_task_id(store, context, &task.id)?;
-    let task_id = TaskId::new(task.id.clone())?;
+    let request_id = uuid::Uuid::new_v4().to_string();
     let metadata = native_task_metadata(&task);
-    let created = store.create_task(
+    let (created, _) = store.create_task_with_numbering(
         context,
         NewAgentTask {
-            id: task_id.clone(),
+            id: TaskId::new(request_id.clone())?,
             title: native_task_title(&task),
             kind: AgentTaskKind::Finite,
             status: agent_status_from_status_key(task.status.to_string_key())
                 .unwrap_or(AgentTaskStatus::Queued),
-            spec_uri: format!("shared/tasks/{}/spec.md", task.id),
-            meta_uri: format!("shared/tasks/{}/meta.json", task.id),
+            spec_uri: format!("shared/tasks/{request_id}/spec.md"),
+            meta_uri: format!("shared/tasks/{request_id}/meta.json"),
             assigned_to: None,
             team_id: None,
             room_id: None,
@@ -56,7 +56,10 @@ pub fn create_native_task(
             metadata,
             created_at_ms: TimestampMs(i64::try_from(task.created_at_ms)?),
         },
+        None,
+        true,
     )?;
+    let task_id = created.id;
     store.update_task_board_task(
         context,
         &task_id,
@@ -111,28 +114,6 @@ pub fn list_native_tasks(
         .into_iter()
         .map(|stored| stored_native_task(store, context, stored))
         .collect()
-}
-
-fn next_native_task_id(
-    store: &AgentSchedulerStore,
-    context: &(impl AgentSchedulerStorageContext + ?Sized),
-    suggested: &str,
-) -> Result<String> {
-    let Some((prefix, sequence)) = suggested.rsplit_once('.') else {
-        bail!("native task id must contain a sequence: {suggested}");
-    };
-    let mut sequence = sequence
-        .parse::<u32>()
-        .with_context(|| format!("native task id has an invalid sequence: {suggested}"))?;
-    for _ in 0..=u16::MAX {
-        let candidate = format!("{prefix}.{sequence:04}");
-        let candidate_id = TaskId::new(candidate.clone())?;
-        if store.load_task(context, &candidate_id)?.is_none() {
-            return Ok(candidate);
-        }
-        sequence = sequence.checked_add(1).context("native task id sequence exhausted")?;
-    }
-    bail!("native task id sequence exhausted for prefix {prefix}")
 }
 
 fn native_task_title(task: &task_types::Task) -> String {
@@ -290,9 +271,24 @@ impl<'a> AgentTaskBoardService<'a> {
         reason: Option<&str>,
         now_ms: TimestampMs,
     ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
+        self.move_task_checked(project_path, task_id, payload, reason, now_ms, None)
+    }
+
+    pub fn move_task_checked(
+        &self,
+        project_path: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        payload: AgentSchedulerMoveTaskPayloadDto,
+        reason: Option<&str>,
+        now_ms: TimestampMs,
+        expected_parent: Option<&TaskId>,
+    ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
         let workflow = Some(crate::engine::dispatch::load_dispatch_workflow(self.store, project_path)?);
         let to_status_key = required_text(payload.to_status_key, "to_status_key")?;
         let outcome = self.store.edit_task_board_task(project_path, task_id, Default::default(), |current| {
+            if let Some(parent) = expected_parent {
+                detail::ensure_current_subtask(current, parent)?;
+            }
             let from = task_board_status_key(current);
             if let Some(expected) = payload.from_status_key.as_deref().and_then(non_empty_str)
                 && expected != from && to_status_key != from {
@@ -345,8 +341,7 @@ impl<'a> AgentTaskBoardService<'a> {
         let outcome = self.store.edit_task_board_task(context, task_id, Default::default(), |current| {
             anyhow::ensure!(current.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
                 && current.status == AgentTaskStatus::Running
-                && !metadata_bool(&current.metadata, "task_board.deleted")
-                && !metadata_bool(&current.metadata, "task_board.archived"), "run no longer owns this workflow step");
+                && !metadata_bool(&current.metadata, "task_board.deleted"), "run no longer owns this workflow step");
             anyhow::ensure!(task_board_status_key(current) == source, "workflow step changed before action");
             let mut metadata = object_metadata(current.metadata.clone())?;
             let status = apply_workflow_status(&workflow, &target, &mut metadata)?;
@@ -369,23 +364,72 @@ impl<'a> AgentTaskBoardService<'a> {
         now_ms: TimestampMs,
     ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
         let workflow = Some(crate::engine::dispatch::load_dispatch_workflow(self.store, project_path)?);
-        let labels = if patch.label_ids.as_ref().is_some_and(|ids| !ids.is_empty()) {
+        let labels = if patch.label_ids.as_ref().is_some_and(|ids| !ids.is_empty()) || !patch.label_changes.is_empty() {
             self.store.load_task_labels(project_path)?
         } else {
             Vec::new()
         };
+        let modules = if patch.module_ids.as_ref().is_some_and(|ids| !ids.is_empty()) || !patch.module_changes.is_empty() {
+            self.store.load_task_modules(project_path)?
+        } else {
+            Vec::new()
+        };
+        let version_changes = [
+            (TASK_AFFECTED_VERSION_IDS_METADATA_KEY, patch.affected_version_selection.take()),
+            (TASK_RELEASE_IDS_METADATA_KEY, patch.release_selection.take()),
+        ];
+        let releases = if version_changes.iter().any(|(_, selection)| {
+            matches!(selection, Some(AgentSchedulerTaskReleaseSelection::Set { selected: true, .. }))
+        }) {
+            self.store.load_task_releases(project_path)?
+        } else {
+            Vec::new()
+        };
         let property_changes = std::mem::take(&mut patch.property_changes);
+        anyhow::ensure!(patch.label_ids.is_none() || patch.label_changes.is_empty(), "provide label_ids or label_changes");
+        anyhow::ensure!(patch.module_ids.is_none() || patch.module_changes.is_empty(), "provide module_ids or module_changes");
         let outcome = self.store.edit_task_board_task(project_path, task_id, property_changes, |current| {
             let from_status_key = task_board_status_key(current);
             if workflow.is_some() && (patch.status.clone().is_some_and(|s| task_status_from_dto(s) != current.status)
                 || patch.workflow_id.is_some() || patch.status_category.is_some() || patch.agent.is_some() || patch.acp_agent.is_some()) {
                 bail!("use workflow step handoff to change execution routing or runtime state");
             }
+            if patch.resolved.is_some() {
+                anyhow::ensure!(!metadata_bool(&current.metadata, "task_board.deleted"), "task has been deleted");
+            }
             let title = optional_required_text(patch.title.clone(), "task title")?;
             let mut status = patch.status.clone().map(task_status_from_dto);
             let mut metadata = object_metadata(current.metadata.clone())?;
+            if !patch.label_changes.is_empty() || !patch.module_changes.is_empty() || patch.module_ids.is_some()
+                || version_changes.iter().any(|(_, selection)| selection.is_some())
+            {
+                anyhow::ensure!(
+                    current.status != AgentTaskStatus::Archived
+                        && !metadata_bool(&current.metadata, "task_board.deleted")
+                        && !metadata_bool(&current.metadata, "task_board.archived"),
+                    "task is no longer editable"
+                );
+            }
+            if !patch.label_changes.is_empty() {
+                patch.label_ids = Some(detail::apply_catalog_changes(
+                    &metadata, TASK_LABEL_IDS_METADATA_KEY, std::mem::take(&mut patch.label_changes),
+                ));
+            }
+            if !patch.module_changes.is_empty() {
+                patch.module_ids = Some(detail::apply_catalog_changes(
+                    &metadata, TASK_MODULE_IDS_METADATA_KEY, std::mem::take(&mut patch.module_changes),
+                ));
+            }
             if let Some(ids) = patch.label_ids.take() {
                 patch.label_ids = Some(validate_task_label_ids(ids, &labels, &current.metadata)?);
+            }
+            if let Some(ids) = patch.module_ids.take() {
+                patch.module_ids = Some(validate_task_module_ids(ids, &modules, &current.metadata)?);
+            }
+            for (key, selection) in version_changes {
+                if let Some(selection) = selection {
+                    detail::apply_release_selection(&mut metadata, key, selection, &releases)?;
+                }
             }
             apply_metadata_patch(&mut metadata, patch)?;
             if let Some(workflow) = workflow.as_ref() {
@@ -430,35 +474,41 @@ impl<'a> AgentTaskBoardService<'a> {
         reason: Option<&str>,
         now_ms: TimestampMs,
     ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
-        let Some(current) = self.store.load_task(project_path, task_id)? else {
-            return Ok(None);
-        };
+        self.archive_task_checked(project_path, task_id, reason, now_ms, None)
+    }
+
+    pub fn archive_task_checked(
+        &self,
+        project_path: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        reason: Option<&str>,
+        now_ms: TimestampMs,
+        expected_parent: Option<&TaskId>,
+    ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
+        let outcome = self.store.edit_task_board_task(project_path, task_id, Default::default(), |current| {
+            if let Some(parent) = expected_parent {
+                detail::ensure_current_subtask(current, parent)?;
+            }
+            anyhow::ensure!(!metadata_bool(&current.metadata, "task_board.deleted"), "task has been deleted");
+            let mut metadata = object_metadata(current.metadata.clone())?;
+            mark_task_archived(&mut metadata, now_ms);
+            Ok(AgentTaskBoardUpdate {
+                title: None,
+                status: None,
+                metadata: Value::Object(metadata),
+                updated_at_ms: now_ms,
+            })
+        })?;
+        let Some((current, updated)) = outcome else { return Ok(None) };
         let from_status_key = task_board_status_key(&current);
-        let mut metadata = object_metadata(current.metadata.clone())?;
-        metadata
-            .insert("task_board.previous_status_key".to_string(), json!(from_status_key.clone()));
-        metadata
-            .insert("task_board.previous_agent_status".to_string(), json!(current.status.as_str()));
-        metadata.insert("task_board.status_key".to_string(), json!("archived"));
-        metadata.insert("task_board.archived".to_string(), json!(true));
-        metadata.insert("task_board.archived_at_ms".to_string(), json!(now_ms.0));
-        clear_selected_worktree_metadata(&mut metadata);
-        let updated = self.update_task(
-            project_path,
-            &current,
-            None,
-            Some(AgentTaskStatus::Archived),
-            Value::Object(metadata),
-            now_ms,
-        )?;
         Ok(Some(self.audit_task_board_write(
             project_path,
             &current,
             updated,
             AgentSchedulerCommandKindDto::Archive,
             AgentEventKind::TaskArchived,
+            Some(from_status_key.clone()),
             Some(from_status_key),
-            Some("archived".to_string()),
             reason,
             now_ms,
         )?))
@@ -472,18 +522,35 @@ impl<'a> AgentTaskBoardService<'a> {
         reason: Option<&str>,
         now_ms: TimestampMs,
     ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
-        let Some(current) = self.store.load_task(project_path, task_id)? else {
-            return Ok(None);
-        };
+        self.soft_delete_task_checked(project_path, task_id, reason, now_ms, None)
+    }
+
+    pub fn soft_delete_task_checked(
+        &self,
+        project_path: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        reason: Option<&str>,
+        now_ms: TimestampMs,
+        expected_parent: Option<&TaskId>,
+    ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
+        let outcome = self.store.edit_task_board_task(project_path, task_id, Default::default(), |current| {
+            if let Some(parent) = expected_parent {
+                detail::ensure_current_subtask(current, parent)?;
+            }
+            let mut metadata = object_metadata(current.metadata.clone())?;
+            metadata.insert("task_board.previous_status_key".to_owned(), json!(task_board_status_key(current)));
+            metadata.insert("task_board.deleted".to_owned(), json!(true));
+            metadata.insert("task_board.deleted_at_ms".to_owned(), json!(now_ms.0));
+            clear_selected_worktree_metadata(&mut metadata);
+            Ok(AgentTaskBoardUpdate {
+                title: None,
+                status: None,
+                metadata: Value::Object(metadata),
+                updated_at_ms: now_ms,
+            })
+        })?;
+        let Some((current, updated)) = outcome else { return Ok(None) };
         let from_status_key = task_board_status_key(&current);
-        let mut metadata = object_metadata(current.metadata.clone())?;
-        metadata
-            .insert("task_board.previous_status_key".to_string(), json!(from_status_key.clone()));
-        metadata.insert("task_board.deleted".to_string(), json!(true));
-        metadata.insert("task_board.deleted_at_ms".to_string(), json!(now_ms.0));
-        clear_selected_worktree_metadata(&mut metadata);
-        let updated =
-            self.update_task(project_path, &current, None, None, Value::Object(metadata), now_ms)?;
         Ok(Some(self.audit_task_board_write(
             project_path,
             &current,
@@ -497,7 +564,7 @@ impl<'a> AgentTaskBoardService<'a> {
         )?))
     }
 
-    /// 将已归档任务恢复到工作流允许的目标状态。
+    /// 取消归档，并兼容旧版归档或软删除的数据。
     pub fn restore_task(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -505,39 +572,53 @@ impl<'a> AgentTaskBoardService<'a> {
         reason: Option<&str>,
         now_ms: TimestampMs,
     ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
-        let Some(current) = self.store.load_task(project_path, task_id)? else {
-            return Ok(None);
-        };
+        self.restore_task_checked(project_path, task_id, reason, now_ms, false, None)
+    }
+
+    pub fn restore_task_checked(
+        &self,
+        project_path: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        reason: Option<&str>,
+        now_ms: TimestampMs,
+        archive_only: bool,
+        expected_parent: Option<&TaskId>,
+    ) -> Result<Option<AgentTaskBoardWriteOutcome>> {
+        let outcome = self.store.edit_task_board_task(project_path, task_id, Default::default(), |current| {
+            if let Some(parent) = expected_parent {
+                detail::ensure_subtask_membership(current, parent)?;
+            }
+            if archive_only {
+                anyhow::ensure!(!metadata_bool(&current.metadata, "task_board.deleted"), "task has been deleted");
+                if !metadata_bool(&current.metadata, "task_board.archived") {
+                    return Ok(AgentTaskBoardUpdate {
+                        title: None,
+                        status: None,
+                        metadata: current.metadata.clone(),
+                        updated_at_ms: current.updated_at_ms,
+                    });
+                }
+            }
+            let mut metadata = object_metadata(current.metadata.clone())?;
+            metadata.remove("task_board.deleted");
+            metadata.remove("task_board.deleted_at_ms");
+            metadata.remove("task_board.archived");
+            metadata.remove("task_board.archived_at_ms");
+            let status = legacy_archive_workflow_status(current).map(|(status, key)| {
+                metadata.insert("task_board.status_key".to_owned(), json!(key));
+                status
+            });
+            metadata.remove("task_board.previous_status_key");
+            metadata.remove("task_board.previous_agent_status");
+            Ok(AgentTaskBoardUpdate {
+                title: None,
+                status,
+                metadata: Value::Object(metadata),
+                updated_at_ms: now_ms,
+            })
+        })?;
+        let Some((current, updated)) = outcome else { return Ok(None) };
         let from_status_key = task_board_status_key(&current);
-        let mut metadata = object_metadata(current.metadata.clone())?;
-        metadata.remove("task_board.deleted");
-        metadata.remove("task_board.deleted_at_ms");
-        metadata.remove("task_board.archived");
-        metadata.remove("task_board.archived_at_ms");
-        let restored_status_key = metadata
-            .get("task_board.previous_status_key")
-            .and_then(Value::as_str)
-            .and_then(non_empty_str)
-            .map(str::to_string);
-        if let Some(status_key) = restored_status_key.as_deref() {
-            metadata.insert("task_board.status_key".to_string(), json!(status_key));
-        }
-        let restored_status = metadata
-            .get("task_board.previous_agent_status")
-            .and_then(Value::as_str)
-            .and_then(|status| AgentTaskStatus::parse(status).ok());
-        metadata.remove("task_board.previous_status_key");
-        metadata.remove("task_board.previous_agent_status");
-        let status = (current.status == AgentTaskStatus::Archived)
-            .then_some(restored_status.unwrap_or(AgentTaskStatus::Queued));
-        let updated = self.update_task(
-            project_path,
-            &current,
-            None,
-            status,
-            Value::Object(metadata),
-            now_ms,
-        )?;
         let to_status_key = task_board_status_key(&updated);
         Ok(Some(self.audit_task_board_write(
             project_path,
@@ -639,26 +720,6 @@ impl<'a> AgentTaskBoardService<'a> {
         }
 
         Ok(AgentTaskBoardLegacyImportOutcome { imported, skipped, tasks: imported_tasks, events })
-    }
-
-    fn update_task(
-        &self,
-        project_path: &(impl AgentSchedulerStorageContext + ?Sized),
-        current: &StoredAgentTask,
-        title: Option<String>,
-        status: Option<AgentTaskStatus>,
-        metadata: Value,
-        now_ms: TimestampMs,
-    ) -> Result<StoredAgentTask> {
-        self.store
-            .update_task_board_task(
-                project_path,
-                &current.id,
-                AgentTaskBoardUpdate { title, status, metadata, updated_at_ms: now_ms },
-            )?
-            .with_context(|| {
-                format!("task disappeared during task board update: {}", current.id.as_str())
-            })
     }
 
     fn audit_task_board_write(
@@ -801,7 +862,10 @@ pub(super) fn apply_metadata_patch(
     set_metadata_string(metadata, "agent", patch.agent)?;
     set_metadata_string(metadata, "acp_agent", patch.acp_agent)?;
     set_reasoning_effort(metadata, patch.reasoning_effort)?;
-    set_metadata_string(metadata, "prompt", patch.prompt)?;
+    if let Some(prompt) = patch.prompt {
+        anyhow::ensure!(!prompt.trim().is_empty(), "prompt must not be empty");
+        metadata.insert("prompt".into(), json!(prompt));
+    }
     set_metadata_string(metadata, "last_error", patch.last_error)?;
     set_metadata_string(metadata, "pause_reason", patch.pause_reason)?;
     set_metadata_string(metadata, "merge_source_branch", patch.merge_source_branch)?;
@@ -844,10 +908,39 @@ pub(super) fn apply_metadata_patch(
         }
         metadata.remove(&key);
     }
+    if let Some(resolved) = patch.resolved {
+        metadata.insert(vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY.to_owned(), json!(resolved));
+    }
     if let Some(ids) = patch.label_ids {
         metadata.insert(TASK_LABEL_IDS_METADATA_KEY.to_owned(), json!(ids));
     }
+    if let Some(ids) = patch.module_ids {
+        metadata.insert(TASK_MODULE_IDS_METADATA_KEY.to_owned(), json!(ids));
+    }
     Ok(())
+}
+
+pub(crate) fn mark_task_archived(metadata: &mut Map<String, Value>, now_ms: TimestampMs) {
+    metadata.insert("task_board.archived".to_owned(), json!(true));
+    metadata.entry("task_board.archived_at_ms").or_insert(json!(now_ms.0));
+}
+
+/// 旧版归档命令曾覆盖任务状态，已有记录仍可显示并恢复原工作流步骤。
+pub fn legacy_archive_workflow_status(task: &StoredAgentTask) -> Option<(AgentTaskStatus, String)> {
+    if task.status != AgentTaskStatus::Archived {
+        return None;
+    }
+    let status = task.metadata.get("task_board.previous_agent_status")
+        .and_then(Value::as_str)
+        .and_then(|value| AgentTaskStatus::parse(value).ok())
+        .filter(|status| *status != AgentTaskStatus::Archived)
+        .unwrap_or(AgentTaskStatus::Queued);
+    let key = task.metadata.get("task_board.previous_status_key")
+        .and_then(Value::as_str)
+        .and_then(non_empty_str)
+        .filter(|key| *key != "archived")
+        .unwrap_or_else(|| legacy_task_board_status_key(status));
+    Some((status, key.to_owned()))
 }
 
 pub(super) fn new_task_from_legacy_import(

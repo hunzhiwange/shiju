@@ -40,6 +40,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let connection_changed = !same_connection(&old_endpoint, &endpoint);
     let preferences = if connection_changed || user_changed {
         app.subagents.clear();
+        app.task_board.work_sidebar_projects.clear();
+        app.task_board.work_sidebar_opening_task = None;
         #[cfg(not(target_arch = "wasm32"))]
         crate::app::cli_workbench::recovery::endpoint_changed(app);
         app.agents_settings.gateway_changed();
@@ -52,9 +54,9 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             archived,
             worktrees,
             app.reload_project_chat_preferences(true),
+            crate::app::project_order::ensure_loaded(app, endpoint.clone()),
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::workbench_projects::ensure_project_catalog(app),
-            crate::app::project_order::ensure_loaded(app, endpoint.clone()),
         ])
     } else {
         Task::none()

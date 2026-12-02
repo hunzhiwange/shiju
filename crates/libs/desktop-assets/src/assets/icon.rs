@@ -29,6 +29,7 @@ pub enum Icon {
     Globe,
     /// 无序列表图标
     ListUl,
+    Signpost,
     /// A–Z 排序图标
     SortAlphaDown,
     /// 链接图标
@@ -53,6 +54,8 @@ pub enum Icon {
     CheckSquare,
     /// 圆形图标
     Circle,
+    EmojiSmile,
+    Paperclip,
     /// 星形图标
     Star,
     /// 实心星形图标
@@ -207,6 +210,7 @@ pub enum Icon {
     ClipboardCheck,
     /// 勾选/完成图标
     Check,
+    CheckCircle,
     /// 问号圆圈/帮助图标
     QuestionCircle,
     /// 返回图标

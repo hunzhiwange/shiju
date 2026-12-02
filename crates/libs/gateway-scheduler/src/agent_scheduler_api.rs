@@ -1,5 +1,7 @@
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation, AgentSchedulerTaskPropertyDto,
+    AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
+    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
+    AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation, AgentSchedulerTaskPropertyDto,
     AgentSchedulerTaskPropertyMutation,
     AgentSchedulerBulkCommandRequest, AgentSchedulerBulkCommandResponse,
     AgentSchedulerCommandRequest, AgentSchedulerCommandResponse, AgentSchedulerCreateTaskRequest,
@@ -16,7 +18,14 @@ use vw_api_agent_scheduler::{
 };
 
 use super::GatewaySchedulerClient;
-use vw_api_agent_scheduler::{AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto};
+use vw_api_agent_scheduler::{
+    AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse,
+    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
+};
+#[cfg(not(target_arch = "wasm32"))]
+use vw_api_agent_scheduler::{
+    AgentSchedulerTaskAttachmentDto, MAX_TASK_ATTACHMENT_BYTES,
+};
 
 impl GatewaySchedulerClient {
     /// 创建或复用 Agent Scheduler 任务。
@@ -121,6 +130,40 @@ impl GatewaySchedulerClient {
         self.transport.post_json(&format!("{}/labels", agent_scheduler_project_path(scope)), &[], request).await
     }
 
+    pub async fn agent_scheduler_task_modules(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        self.transport.get_json(&format!("{}/modules", agent_scheduler_project_path(scope)), &[]).await
+    }
+
+    pub async fn agent_scheduler_mutate_task_modules(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        request: &AgentSchedulerTaskModuleMutation,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        self.transport.post_json(&format!("{}/modules", agent_scheduler_project_path(scope)), &[], request).await
+    }
+
+    pub async fn agent_scheduler_task_releases(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        self.transport.get_json(&format!("{}/releases", agent_scheduler_project_path(scope)), &[]).await
+    }
+
+    pub async fn agent_scheduler_mutate_task_releases(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        request: &AgentSchedulerTaskReleaseMutation,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        self.transport.post_json(&format!("{}/releases", agent_scheduler_project_path(scope)), &[], request).await
+    }
+
     pub async fn agent_scheduler_task_properties(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -169,6 +212,115 @@ impl GatewaySchedulerClient {
     ) -> Result<AgentSchedulerTaskDetailDto, String> {
         self.ensure_scheduler_tenant_scope(scope)?;
         self.transport.patch_json(&agent_scheduler_task_detail_path(scope, task_id), &[], change).await
+    }
+
+    pub async fn agent_scheduler_change_subtasks(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        parent_id: &str,
+        request: &AgentSchedulerSubtaskBatchRequest,
+    ) -> Result<AgentSchedulerSubtaskBatchResponse, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!("{}/tasks/{}/children", agent_scheduler_project_path(scope), encode_path_segment(parent_id));
+        self.transport.patch_json(&path, &[], request).await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn agent_scheduler_upload_task_attachment(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        task_id: &str,
+        name: &str,
+        content: Vec<u8>,
+    ) -> Result<AgentSchedulerTaskAttachmentDto, String> {
+        let size = content.len();
+        self.send_task_attachment(scope, task_id, name, content.into(), size).await
+    }
+
+    /// Reports bytes handed to the HTTP transport. A successful response confirms storage.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn agent_scheduler_upload_task_attachment_with_progress(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        task_id: &str,
+        name: &str,
+        content: Vec<u8>,
+        mut on_progress: impl FnMut(usize) + Send + 'static,
+    ) -> Result<AgentSchedulerTaskAttachmentDto, String> {
+        const CHUNK_SIZE: usize = 64 * 1024;
+        let content = bytes::Bytes::from(content);
+        let size = content.len();
+        let chunks = (0..size).step_by(CHUNK_SIZE).map(move |offset| {
+            let end = (offset + CHUNK_SIZE).min(size);
+            on_progress(end);
+            Ok::<_, std::convert::Infallible>(content.slice(offset..end))
+        });
+        let body = reqwest::Body::wrap_stream(futures_util::stream::iter(chunks));
+        self.send_task_attachment(scope, task_id, name, body, size).await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn send_task_attachment(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        task_id: &str,
+        name: &str,
+        content: reqwest::Body,
+        size: usize,
+    ) -> Result<AgentSchedulerTaskAttachmentDto, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = agent_scheduler_attachments_path(scope, task_id);
+        let endpoint = self.transport.endpoint();
+        let request = self
+            .transport
+            .native_transport()?
+            .post(format!("{}{path}", endpoint.base_url()))
+            .query(&[("name", name)])
+            .header("content-type", "application/octet-stream")
+            .header("content-length", size.to_string())
+            .body(content);
+        let response =
+            gateway_http::apply_request_context(request, endpoint).send().await.map_err(
+                |error| gateway_http::transport_error("POST", endpoint, &path, error.without_url()),
+            )?;
+        gateway_http::parse_json_response("POST", endpoint, &path, response).await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn agent_scheduler_download_task_attachment(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        task_id: &str,
+        attachment_id: &str,
+    ) -> Result<Vec<u8>, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!(
+            "{}/{}",
+            agent_scheduler_attachments_path(scope, task_id),
+            encode_path_segment(attachment_id),
+        );
+        let endpoint = self.transport.endpoint();
+        let request = self.transport.native_transport()?.get(format!("{}{path}", endpoint.base_url()));
+        let mut response = gateway_http::apply_request_context(request, endpoint)
+            .send()
+            .await
+            .map_err(|error| gateway_http::transport_error("GET", endpoint, &path, error))?;
+        if !response.status().is_success() {
+            return Err(gateway_http::response_error("GET", endpoint, &path, response).await);
+        }
+        if response.content_length().is_some_and(|length| length > MAX_TASK_ATTACHMENT_BYTES as u64) {
+            return Err("task attachment exceeds the size limit".into());
+        }
+        let mut content = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|error| {
+            gateway_http::transport_error("GET", endpoint, &path, error)
+        })? {
+            if chunk.len() > MAX_TASK_ATTACHMENT_BYTES - content.len() {
+                return Err("task attachment exceeds the size limit".into());
+            }
+            content.extend_from_slice(&chunk);
+        }
+        Ok(content)
     }
 
     /// 导入旧桌面任务到 Agent Scheduler。
@@ -298,6 +450,15 @@ fn agent_scheduler_task_metadata_path(scope: &AgentSchedulerScopeDto, task_id: &
 
 fn agent_scheduler_task_detail_path(scope: &AgentSchedulerScopeDto, task_id: &str) -> String {
     format!("{}/tasks/{}/detail", agent_scheduler_project_path(scope), encode_path_segment(task_id))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn agent_scheduler_attachments_path(scope: &AgentSchedulerScopeDto, task_id: &str) -> String {
+    format!(
+        "{}/tasks/{}/attachments",
+        agent_scheduler_project_path(scope),
+        encode_path_segment(task_id),
+    )
 }
 
 fn agent_scheduler_legacy_import_path(scope: &AgentSchedulerScopeDto) -> String {

@@ -21,7 +21,7 @@ use crate::store::tasks::{
     AgentTaskBoardUpdate, AgentTaskFilter, NewAgentTask, StoredAgentTask, TASK_PROPERTIES_META_KEY,
     apply_task_property_changes, bool_metadata_field, ensure_non_empty, parse_dag_value,
     parse_directory, parse_saved_workflow, preserve_task_board_fields, serialize_dag,
-    task_board_sort_key, task_kind_key, workflow_changed,
+    assign_task_number, task_board_sort_key, task_creation_key, task_kind_key, workflow_changed,
     workflow_task_conflicts,
 };
 
@@ -37,6 +37,7 @@ impl PostgresAgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         mut task: NewAgentTask,
         details: Option<AgentSchedulerTaskBoardCreateDetailsDto>,
+        generate_task_id: bool,
     ) -> Result<(StoredAgentTask, bool)> {
         agent_database::run_sync_database(|| {
             let scope = context.storage_scope()?;
@@ -45,12 +46,22 @@ impl PostgresAgentSchedulerStore {
             let mut transaction =
                 connection.transaction().context("begin PostgreSQL agent task create")?;
             super::lock_project_for_task_update(&mut transaction, &scope)?;
-            if let Some(stored) = load_task_with_client(&mut transaction, &scope, &task.id)? {
+            if let Some(key) = task_creation_key(&task.id, generate_task_id) {
+                if let Some(id) = load_meta(&mut transaction, &scope, &key)? {
+                    let stored = load_task_with_client(&mut transaction, &scope, &TaskId::new(id)?)?
+                        .context("numbered task from this creation request no longer exists")?;
+                    return Ok((stored, false));
+                }
+                let id = next_task_number(&mut transaction, project)?;
+                upsert_meta(&mut transaction, &scope, &key, id.as_str())?;
+                assign_task_number(&mut task, id);
+            } else if let Some(stored) = load_task_with_client(&mut transaction, &scope, &task.id)? {
                 return Ok((stored, false));
             }
+            let source = details.as_ref().and_then(|details| details.source_comment_id.clone());
             let (parent, children) =
                 prepare_creation(&mut task, details, |key| load_meta(&mut transaction, &scope, key))?;
-            let children = prepare_relations(&mut task, parent, children, |id| {
+            let children = prepare_relations(&mut task, parent, children, source, |id| {
                 load_task_for_update(&mut transaction, &scope, id)
             })?;
             let dag_json = serialize_dag(&task.dag)?;
@@ -117,6 +128,21 @@ impl PostgresAgentSchedulerStore {
         })
     }
 
+    pub(in crate::store) fn load_task_for_creation(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        key: &str,
+    ) -> Result<Option<StoredAgentTask>> {
+        agent_database::run_sync_database(|| {
+            let scope = context.storage_scope()?;
+            let mut connection = self.database.connect_postgres()?;
+            let Some(id) = load_meta(&mut *connection, &scope, key)? else {
+                return Ok(None);
+            };
+            load_task_with_client(&mut *connection, &scope, &TaskId::new(id)?)
+        })
+    }
+
     pub(in crate::store) fn load_task(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -154,6 +180,18 @@ impl PostgresAgentSchedulerStore {
         })
     }
 
+    pub(in crate::store) fn unfinished_subtask_phases(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+    ) -> Result<crate::store::phases::UnfinishedPhases> {
+        agent_database::run_sync_database(|| {
+            let scope = context.storage_scope()?;
+            crate::store::phases::postgres_unfinished_phases(
+                &mut *self.database.connect_postgres()?, &scope, None,
+            )
+        })
+    }
+
     pub(in crate::store) fn list_active_tasks(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -183,7 +221,8 @@ impl PostgresAgentSchedulerStore {
         let mut tasks = self.list_tasks_matching(
             context,
             filter,
-            " AND status NOT IN ('cancelled', 'archived')",
+            " AND (status NOT IN ('cancelled', 'archived')
+                   OR metadata_json::jsonb -> 'task_board.archived' = 'true'::jsonb)",
             "status, id",
         )?;
         tasks.retain(|task| !bool_metadata_field(&task.metadata, "task_board.deleted"));
@@ -196,7 +235,11 @@ impl PostgresAgentSchedulerStore {
         context: &(impl AgentSchedulerStorageContext + ?Sized),
         task_id: &TaskId,
         property_changes: AgentSchedulerTaskPropertyChanges,
-        edit: impl FnOnce(&StoredAgentTask) -> Result<AgentTaskBoardUpdate> + Send,
+        edit: impl FnOnce(
+            &StoredAgentTask,
+            &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
+        ) -> Result<AgentTaskBoardUpdate>
+        + Send,
     ) -> Result<Option<(StoredAgentTask, StoredAgentTask)>> {
         agent_database::run_sync_database(|| {
             let scope = context.storage_scope()?;
@@ -208,7 +251,8 @@ impl PostgresAgentSchedulerStore {
             let Some(current) = load_task_for_update(&mut transaction, &scope, task_id)? else {
                 return Ok(None);
             };
-            let mut update = edit(&current)?;
+            let mut update =
+                edit(&current, &mut |id| load_task_with_client(&mut transaction, &scope, id))?;
             if !property_changes.is_empty() {
                 let properties = parse_directory(load_meta(&mut transaction, &scope, TASK_PROPERTIES_META_KEY)?)?;
                 apply_task_property_changes(&mut update.metadata, &properties, property_changes)?;
@@ -548,6 +592,25 @@ impl PostgresAgentSchedulerStore {
         agent_database::run_sync_database(|| {
             load_meta(&mut *self.database.connect_postgres()?, scope, key)
         })
+    }
+}
+
+fn next_task_number(
+    conn: &mut impl GenericClient,
+    project: &vw_api_transport::ProjectScope,
+) -> Result<TaskId> {
+    use agent_project::store::task_numbers;
+
+    let prefix = task_numbers::read_postgres(conn, project)?;
+    loop {
+        let id = task_numbers::allocate_postgres(conn, project.tenant_scope(), prefix.as_deref())?;
+        let exists: bool = conn.query_one(
+            "SELECT EXISTS(SELECT 1 FROM scheduler_tasks WHERE platform_id = $1 AND company_id = $2 AND id = $3)",
+            &[&project.platform_id().as_ref(), &project.company_id().as_ref(), &id],
+        )?.try_get(0)?;
+        if !exists {
+            return TaskId::new(id);
+        }
     }
 }
 

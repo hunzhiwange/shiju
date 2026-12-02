@@ -137,8 +137,7 @@ impl DesktopRecordingGateway {
                     headers.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_string();
                 let response = if path.contains("projects/resolve") {
                     json!({"project": {"id":"project-test", "name":"test", "directory":body["directory"], "display_path":"test", "status":"ready", "created_at_ms":1,"updated_at_ms":1,"git":{"is_repo":false,"has_uncommitted_changes":false}}})
-                } else if path.ends_with("/work-plan") {
-                    json!({"child_task_ids":["desktop-task:plan:1"]})
+
                 } else if body.get("desired_capacity").is_some() {
                     json!({"idle_count":7,"target_idle_count":7})
                 } else if body.get("command").is_some() {

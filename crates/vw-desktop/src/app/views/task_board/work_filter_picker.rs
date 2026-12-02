@@ -1,3 +1,4 @@
+use desktop_task_model::TaskVersionField;
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_checkbox_style,
     settings_divider, settings_muted_text_style, settings_panel_style,
@@ -98,6 +99,10 @@ fn field_panel<'a>(app: &'a App, i18n: I18n, field: &WorkFilterField) -> Element
         column![scope_operator(app, i18n, *scope)]
     } else if matches!(field, WorkFilterField::Label) {
         column![label_operator(app, i18n)]
+    } else if let Some(version) = field.version_field() {
+        column![release_operator(app, i18n, version)]
+    } else if matches!(field, WorkFilterField::Module) {
+        column![module_operator(app, i18n)]
     } else {
         column![text(field_label(app, i18n, field)).size(14)]
     }.spacing(8);
@@ -131,6 +136,9 @@ pub(super) fn field_label(app: &App, i18n: I18n, field: &WorkFilterField) -> Str
         WorkFilterField::Date => i18n.__("日期"),
         WorkFilterField::Scope(scope) => i18n.__(scope.label()),
         WorkFilterField::Label => i18n.__("标签"),
+        WorkFilterField::AffectedVersion => i18n.__("影响版本"),
+        WorkFilterField::Release => i18n.__("发布"),
+        WorkFilterField::Module => i18n.__("模块"),
         WorkFilterField::Advanced => i18n.__("高级筛选"),
         WorkFilterField::Property(id) => app
             .task_board
@@ -156,7 +164,12 @@ pub(super) fn fields(app: &App) -> Vec<(WorkFilterField, Icon)> {
     });
     let other = [
         (WorkFilterField::Scope(WorkScopeField::ProjectStatus), Icon::Circle),
+        (WorkFilterField::Scope(WorkScopeField::Resolution), Icon::CheckCircle),
+        (WorkFilterField::Scope(WorkScopeField::Archive), Icon::Box),
         (WorkFilterField::Label, Icon::ListUl),
+        (WorkFilterField::AffectedVersion, Icon::Box),
+        (WorkFilterField::Release, Icon::Box),
+        (WorkFilterField::Module, Icon::Grid1x2),
         (WorkFilterField::Scope(WorkScopeField::DueDate), Icon::Calendar),
         (WorkFilterField::Agent, Icon::Robot),
     ];
@@ -233,6 +246,10 @@ fn value_matches(app: &App, i18n: I18n, field: &WorkFilterField, query: &str) ->
             || matches(i18n.__("自定义日期或范围")),
         WorkFilterField::Scope(scope) => super::work_filter_scope::value_matches(app, i18n, *scope, query),
         WorkFilterField::Label => board.task_labels.iter().any(|label| !label.archived && matches(&label.name)),
+        WorkFilterField::AffectedVersion | WorkFilterField::Release => board.task_releases.iter().any(|release| {
+            !release.definition.archived && matches(&release.definition.name)
+        }),
+        WorkFilterField::Module => board.task_modules.iter().any(|module| !module.definition.archived && matches(&module.definition.name)),
         WorkFilterField::Property(id) => matches(i18n.__("未设置"))
             || board.task_properties.iter().find(|property| &property.id == id)
                 .is_some_and(|property| property.options.iter().any(|option| matches(&option.name))),
@@ -253,7 +270,7 @@ pub(super) fn advanced_values<'a>(app: &'a App, i18n: I18n, field: &WorkFilterFi
     content.push(scroll_options(field_options(app, i18n, field, &query.trim().to_lowercase()), height)).into()
 }
 
-fn field_options<'a>(
+pub(super) fn field_options<'a>(
     app: &'a App,
     i18n: I18n,
     field: &WorkFilterField,
@@ -270,9 +287,32 @@ fn field_options<'a>(
         WorkFilterField::Priority => priority_choices(app, i18n),
         WorkFilterField::Date => super::work_filter_date::choices(board, i18n),
         WorkFilterField::Scope(scope) => super::work_filter_scope::choices(app, i18n, *scope, query),
-        WorkFilterField::Label => {
-            let options = board.task_labels.iter().filter_map(|label| {
-                let selected = board.work_label_ids.contains(&label.id);
+        WorkFilterField::Label | WorkFilterField::AffectedVersion | WorkFilterField::Release | WorkFilterField::Module => {
+            let version = field.version_field();
+            let status = match version {
+                Some(TaskVersionField::Affected) => board.work_affected_version_status,
+                _ => board.work_release_status,
+            };
+            let (definitions, ids) = if let Some(version) = version {
+                let ids = match version {
+                    TaskVersionField::Affected => &board.work_affected_version_ids,
+                    TaskVersionField::Release => &board.work_release_ids,
+                };
+                (
+                    board.task_releases.iter().filter(|release| release.status == status)
+                        .map(|release| &release.definition).collect::<Vec<_>>(),
+                    ids,
+                )
+            } else if *field == WorkFilterField::Module {
+                (
+                    board.task_modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
+                    &board.work_module_ids,
+                )
+            } else {
+                (board.task_labels.iter().collect(), &board.work_label_ids)
+            };
+            let options = definitions.into_iter().filter_map(|label| {
+                let selected = ids.contains(&label.id);
                 let name = if label.archived {
                     format!("{} · {}", label.name, i18n.__("已归档"))
                 } else {
@@ -290,10 +330,24 @@ fn field_options<'a>(
                 Some(filter_choice(
                     content.into(),
                     selected,
-                    TaskBoardMessage::ToggleWorkViewLabel(label.id.clone()),
+                    match version {
+                        Some(version) => TaskBoardMessage::ToggleWorkViewRelease(version, label.id.clone()),
+                        None if *field == WorkFilterField::Module => TaskBoardMessage::ToggleWorkViewModule(label.id.clone()),
+                        None => TaskBoardMessage::ToggleWorkViewLabel(label.id.clone()),
+                    },
                 ))
             });
-            option_list(i18n, options)
+            let options = option_list(i18n, options);
+            if let Some(version) = version {
+                column![
+                    desktop_task_board::board::release_tabs(i18n, version, status, |status| {
+                        TaskBoardMessage::PickWorkReleaseStatus(version, status).into()
+                    }),
+                    options,
+                ].spacing(5).into()
+            } else {
+                options
+            }
         }
         WorkFilterField::Property(id) => {
             board.task_properties.iter().find(|property| &property.id == id).map_or_else(
@@ -329,6 +383,18 @@ pub(super) fn scope_operator(app: &App, i18n: I18n, field: WorkScopeField) -> El
 
 pub(super) fn label_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
     operator(i18n, app.task_board.work_labels_excluded, TaskBoardMessage::SetWorkFilterLabelsExcluded)
+}
+
+pub(super) fn release_operator(app: &App, i18n: I18n, field: TaskVersionField) -> Element<'static, Message> {
+    let excluded = match field {
+        TaskVersionField::Affected => app.task_board.work_affected_versions_excluded,
+        TaskVersionField::Release => app.task_board.work_releases_excluded,
+    };
+    operator(i18n, excluded, |excluded| TaskBoardMessage::SetWorkFilterReleasesExcluded(field, excluded))
+}
+
+pub(super) fn module_operator(app: &App, i18n: I18n) -> Element<'static, Message> {
+    operator(i18n, app.task_board.work_modules_excluded, TaskBoardMessage::SetWorkFilterModulesExcluded)
 }
 
 fn operator(

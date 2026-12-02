@@ -65,24 +65,7 @@ pub(crate) fn next_agent_scheduler_status_generation() -> u64 {
 }
 
 pub(crate) fn sync_agent_scheduler_status(project_path: String) -> iced::Task<crate::app::Message> {
-    let result_project_path = project_path.clone();
-    let generation = next_agent_scheduler_status_generation();
-    iced::Task::perform(
-        async move {
-            let scope = resolve_task_board_scheduler_scope(&project_path).await?;
-            let client = crate::app::config::gateway_client()?;
-            gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
-                .agent_scheduler_status(&scope)
-                .await
-        },
-        move |result| {
-            crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerStatusLoaded {
-                project_path: result_project_path.clone(),
-                generation,
-                result,
-            })
-        },
-    )
+    sync_task_board_gateway_snapshot(project_path)
 }
 
 async fn load_agent_scheduler_logs(
@@ -168,13 +151,7 @@ pub(crate) fn sync_task_board_gateway_snapshot(
     let result_project_path = project_path.clone();
     let generation = next_agent_scheduler_status_generation();
     iced::Task::perform(
-        async move {
-            let scope = resolve_task_board_scheduler_scope(&project_path).await?;
-            let client = crate::app::config::gateway_client()?;
-            gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
-                .agent_scheduler_status(&scope)
-                .await
-        },
+        async move { load_task_board_snapshot(&project_path).await },
         move |result| {
             crate::app::Message::TaskBoard(TaskBoardMessage::AgentSchedulerStatusLoaded {
                 project_path: result_project_path.clone(),
@@ -185,17 +162,28 @@ pub(crate) fn sync_task_board_gateway_snapshot(
     )
 }
 
-pub(crate) async fn create_task_via_agent_scheduler(
-    project_path: String,
-    task: Task,
-    workflow_id: String,
-) -> Result<Task, String> {
-    let request = agent_scheduler_create_task_request(&task, &workflow_id);
-    let scope = resolve_task_board_scheduler_scope(&project_path).await?;
+pub(crate) async fn load_task_board_snapshot(
+    project_path: &str,
+) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskBoardStatusResponse, String> {
+    let scope = resolve_task_board_scheduler_scope(project_path).await?;
     let client = crate::app::config::gateway_client()?;
     gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+        .agent_scheduler_status(&scope)
+        .await
+}
+
+pub(crate) async fn create_task_via_agent_scheduler(
+    project_path: String,
+    mut task: Task,
+    workflow_id: String,
+) -> Result<Task, String> {
+    let request = agent_scheduler_new_task_request(&task, &workflow_id);
+    let scope = resolve_task_board_scheduler_scope(&project_path).await?;
+    let client = crate::app::config::gateway_client()?;
+    let created = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
         .agent_scheduler_create_task(&scope, &request)
         .await?;
+    task.id = created.task_id;
     Ok(task)
 }
 

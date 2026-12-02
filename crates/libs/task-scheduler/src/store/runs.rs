@@ -113,10 +113,11 @@ impl AgentSchedulerStore {
         let (platform_id, company_id, project_id) = scope_params(&scope);
         let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let Some(task_status) = load_task_status(&tx, context, &request.task_id)? else {
+        let Some(task) = load_task_with_conn(&tx, context, &request.task_id)? else {
             return Ok(None);
         };
-        if !task_status_allows_run(task_status)
+        if !task_status_allows_run(task.status)
+            || super::tasks::bool_metadata_field(&task.metadata, "task_board.archived")
             || active_run_exists(&tx, context, &request.task_id)?
             || has_unsatisfied_dependencies(&tx, context, &request.task_id)?
         {
@@ -124,7 +125,10 @@ impl AgentSchedulerStore {
         }
 
 
-        let mut metadata = load_task_with_conn(&tx, context, &request.task_id)?.context("claimed task disappeared")?.metadata;
+        if super::phases::sqlite_phase_blocked(&tx, &scope, &task.metadata)? {
+            return Ok(None);
+        }
+        let mut metadata = task.metadata;
         metadata["task_board.active_run_id"] = serde_json::json!(request.run_id.as_str());
         tx.execute("UPDATE scheduler_tasks SET metadata_json = ?1 WHERE platform_id = ?2 AND company_id = ?3 AND project_id = ?4 AND id = ?5",
             params![serde_json::to_string(&metadata)?, platform_id, company_id, project_id, request.task_id.as_str()])?;
@@ -197,6 +201,9 @@ impl AgentSchedulerStore {
             || active_run_exists(&tx, context, &request.task_id)?
             || has_unsatisfied_dependencies(&tx, context, &request.task_id)?
         {
+            return Ok(None);
+        }
+        if super::phases::sqlite_phase_blocked(&tx, &scope, &task.metadata)? {
             return Ok(None);
         }
         let workflow = effective_dispatch_workflow(load_workflow_with_conn(&tx, &scope)?)?;
@@ -397,28 +404,6 @@ fn validate_lease_times(
         bail!("run lease expiry must not be before lease acquisition time");
     }
     Ok(())
-}
-
-fn load_task_status(
-    conn: &Connection,
-    context: &(impl AgentSchedulerStorageContext + ?Sized),
-    task_id: &TaskId,
-) -> Result<Option<AgentTaskStatus>> {
-    let scope = context.storage_scope()?;
-    let (platform_id, company_id, project_id) = scope_params(&scope);
-    let status_key = conn
-        .query_row(
-            "SELECT status FROM scheduler_tasks
-             WHERE platform_id = ?1 AND company_id = ?2 AND project_id = ?3 AND id = ?4",
-            params![platform_id, company_id, project_id, task_id.as_str()],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .with_context(|| format!("load task status for run claim: {}", task_id.as_str()))?;
-    status_key
-        .map(|status| AgentTaskStatus::parse(&status))
-        .transpose()
-        .with_context(|| format!("parse task status for run claim: {}", task_id.as_str()))
 }
 
 // Keep the slot occupied until both the execution state and its lease have ended.

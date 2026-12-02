@@ -8,7 +8,8 @@ use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title};
 use desktop_task_board::work_views::{
-    BuiltinWorkView, SIDEBAR_TASK_PAGE_SIZE, SidebarWorkView, WorkSidebarMenu, WorkToolbarMenu,
+    BuiltinWorkView, SIDEBAR_TASK_PAGE_SIZE, SidebarProjectPreview, SidebarProjectTask,
+    SidebarWorkView, WorkSidebarMenu, WorkToolbarMenu,
 };
 use desktop_task_model::Task;
 use desktop_ui_controls::{
@@ -19,6 +20,7 @@ use desktop_ui_controls::{
 };
 use iced::widget::{Space, button, column, container, mouse_area, row, rule, scrollable, text};
 use iced::{Alignment, Element, Font, Length, Padding};
+use std::cmp::Reverse;
 
 const VIEWS: [(BuiltinWorkView, Icon); 4] = [
     (BuiltinWorkView::MyTasks, Icon::PersonCircle),
@@ -35,7 +37,34 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
         desktop_task_model::task_workflow_by_id(desktop_task_model::DEFAULT_TASK_WORKFLOW_ID)
     });
     let personal_ids = board.personal_tasks.get(project).map(Vec::as_slice).unwrap_or_default();
-    let mut content = column![view_section(app, i18n)].spacing(3);
+    let located = board
+        .detail
+        .locate_in_sidebar
+        .then_some(board.task_board_viewing_logs.as_ref())
+        .flatten()
+        .filter(|task| !task.deleted);
+    let located_pin = located.filter(|task| board.pinned_tasks.contains(&task.id));
+    let mut content = column![].spacing(3);
+    if let Some(task) = located.filter(|_| located_pin.is_none()) {
+        content = content.push(task_entry(app, project, task));
+    }
+    let other_pins = board.task_board_tasks.iter().filter(|task| {
+        !task.deleted
+            && board.pinned_tasks.contains(&task.id)
+            && located_pin.is_none_or(|located| located.id != task.id)
+    });
+    let mut pinned = located_pin.into_iter().chain(other_pins).peekable();
+    if pinned.peek().is_some() {
+        let pins = pinned.map(|task| {
+            task_entry(app, project, task)
+                .height(32)
+                .padding([7.0, PANEL_INSET - SCROLL_INSET])
+                .into()
+        });
+        let group = column![section(i18n.__("固定"))].spacing(2).extend(pins);
+        content = content.push(container(group).padding(Padding::ZERO.bottom(10)));
+    }
+    content = content.push(view_section(app, i18n));
     for (view, icon) in VIEWS {
         let key = SidebarWorkView::Builtin(view);
         if board.hidden_work_sidebar_views.contains(&key) {
@@ -43,7 +72,7 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
         }
         let tasks = board.task_board_tasks.iter().filter(|task| {
             workflow.as_ref().is_some_and(|workflow| {
-                view.matches(task, workflow, personal_ids, board.work_task_subscribed(&task.id))
+                view.matches(task, workflow, personal_ids, board.work_task_subscribed(task))
             })
         });
         content = content.push(view_group(
@@ -51,7 +80,7 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
             key,
             i18n.__(view.label()),
             icon,
-            board.work_view == view && board.selected_work_view.is_none(),
+            board.work_project.is_none() && board.work_view == view && board.selected_work_view.is_none(),
             TaskBoardMessage::SelectWorkView(view),
             tasks,
         ));
@@ -68,7 +97,7 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
         for view in saved {
             let tasks = board.task_board_tasks.iter().filter(|task| {
                 workflow.as_ref().is_some_and(|workflow| {
-                    let context = board.work_filter_context(&task.id, super::configured_work_agent(app, task));
+                    let context = board.work_filter_context(task, super::configured_work_agent(app, task));
                     view.matches(task, workflow, context)
                 })
             });
@@ -83,25 +112,17 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
             ));
         }
     }
+    let current = app.navigation_tabs.project_path.as_deref();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let (header, rows) = super::project::managed_list(app, super::project::PROJECT_LIST, current);
+        content = content.push(header).push(rows);
+    }
+    #[cfg(target_arch = "wasm32")]
     if !app.workspace_state.recent_projects.is_empty() {
-        content = content.push(section(i18n.__("项目")));
-        let labels = desktop_workspace::projects::recent_project_labels(
-            &app.workspace_state.recent_projects,
-            &app.workspace_state.recent_projects_meta,
-        );
-        for (path, label) in app.workspace_state.recent_projects.iter().zip(labels) {
-            let current = path == project;
-            content = content.push(
-                button(row_label(Icon::FolderClosed, label, 13.0))
-                    .height(30)
-                    .padding([5, 11])
-                    .style(move |theme, status| {
-                        super::style::navigation_button(theme, status, current)
-                    })
-                    .width(Length::Fill)
-                    .on_press(TaskBoardMessage::OpenWorkProject(path.clone()).into()),
-            );
-        }
+        content = content
+            .push(section(i18n.__("项目")))
+            .push(super::project::navigation_rows(app, current, false));
     }
     let heading = container(
         text(i18n.__("工作"))
@@ -117,20 +138,28 @@ pub(super) fn view(app: &App, width: f32) -> Element<'_, Message> {
         left: SCROLL_INSET,
         right: SCROLL_INSET,
     }))
+    .id(super::WORK_SIDEBAR_SCROLL_ID)
     .direction(scrollable::Direction::Vertical(
         scrollable::Scrollbar::new().width(4).scroller_width(4),
     ))
     .width(Length::Fill)
     .height(Length::Fill);
-    row![
-        container(column![heading, settings_divider(), scroll])
+    let sidebar = row![
+        container(column![heading, scroll])
             .width(width)
             .height(Length::Fill)
             .style(super::style::sidebar_surface),
         container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style),
     ]
     .height(Length::Fill)
-    .into()
+    .into();
+    #[cfg(not(target_arch = "wasm32"))]
+    let sidebar = crate::app::components::workbench_sidebar::with_project_menu(
+        app,
+        super::project::PROJECT_LIST,
+        sidebar,
+    );
+    sidebar
 }
 
 fn view_group<'a>(
@@ -221,25 +250,13 @@ fn view_group<'a>(
     let remaining = tasks.len().saturating_sub(limit);
     let project = app.navigation_tabs.project_path.as_deref().unwrap_or("");
     for task in tasks.into_iter().take(limit) {
-        let current = board.task_board_editing_task_id.as_ref() == Some(&task.id);
-        let item = button(
-            row![task_status_marker(task.status), SingleLineLabel::new(task_title(task), 13.0)]
-                .spacing(8)
-                .align_y(Alignment::Center),
-        )
-        .padding([4, 8])
-        .style(move |theme, status| super::style::navigation_button(theme, status, current))
-        .width(Length::Fill)
-        .on_press(
-            TaskBoardMessage::OpenTaskDetail {
-                project_path: project.to_owned(),
-                task_id: task.id.clone(),
-            }
-            .into(),
-        );
-        items = items.push(with_context(app, key.clone(), Some(&task.id), item.into(), || {
-            super::modals::build_context_menu(i18n, task.clone())
-        }));
+        items = items.push(with_context(
+            app,
+            key.clone(),
+            Some(&task.id),
+            task_entry(app, project, task).into(),
+            || super::modals::build_context_menu(i18n, task.clone()),
+        ));
     }
     if remaining > 0 {
         let label = format!("{}  {remaining}", i18n.__("加载更多"));
@@ -249,7 +266,141 @@ fn view_group<'a>(
             TaskBoardMessage::LoadMoreSidebarWorkTasks(key),
         ));
     }
-    let branch = row![
+    column![header, task_branch(items)].spacing(2).into()
+}
+
+pub(super) fn project_group<'a>(
+    app: &App,
+    path: &str,
+    name: &str,
+    selected: bool,
+    project_link: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let board = &app.task_board;
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let project = board.work_sidebar_projects.get(path);
+    let expanded = project.is_some();
+    let disclosure = super::detail::discussion::with_tooltip(
+        icon_button(
+            if expanded { Icon::ChevronDown } else { Icon::ChevronRight },
+            TaskBoardMessage::ToggleSidebarProject(path.to_owned()),
+        ),
+        i18n.__(if expanded { "收起" } else { "展开" }),
+    );
+    let hint = i18n
+        .format("在 %s 中新建任务", &[name.into()])
+        .expect("valid project task creation tooltip");
+    let create = iced::widget::tooltip(
+        icon_button(Icon::Plus, TaskBoardMessage::CreateTaskInProject(path.to_owned())),
+        text(hint).size(12),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(6)
+    .padding(7)
+    .style(desktop_ui_controls::tooltip::tooltip_dark_style);
+    let header = container(row![disclosure, project_link, create].align_y(Alignment::Center))
+        .width(Length::Fill)
+        .padding([0, 4])
+        .style(move |theme| super::style::sidebar_view_surface(theme, selected, false));
+    let Some(project) = project else { return header.into() };
+
+    let (tasks, remaining) = if selected {
+        let mut tasks: Vec<_> =
+            board.task_board_tasks.iter().filter(|task| !task.deleted && !task.archived).collect();
+        tasks.sort_by_key(|task| Reverse((task.updated_at_ms, task.created_at_ms)));
+        let remaining = tasks.len().saturating_sub(project.limit);
+        let tasks = tasks
+            .into_iter()
+            .take(project.limit)
+            .map(|task| {
+                let unread = board.work_prefs_project.as_deref() == Some(path)
+                    && board.work_task_unread(&task.id);
+                SidebarProjectTask::from_task(task, unread)
+            })
+            .collect::<Vec<_>>();
+        (tasks, remaining)
+    } else if let Some(SidebarProjectPreview::Ready(tasks)) = &project.preview {
+        (
+            tasks.iter().take(project.limit).cloned().collect(),
+            tasks.len().saturating_sub(project.limit),
+        )
+    } else {
+        (Vec::new(), 0)
+    };
+
+    let mut items = column![].spacing(1).width(Length::Fill);
+    if tasks.is_empty() {
+        if matches!(project.preview.as_ref(), Some(SidebarProjectPreview::Failed)) {
+            items = items.push(menu_action(
+                Icon::ArrowClockwise,
+                i18n.__("任务加载失败，重试"),
+                TaskBoardMessage::ReloadSidebarProjectTasks(path.to_owned()),
+            ));
+        } else {
+            let loading = if selected {
+                board.task_board_loading
+            } else {
+                !matches!(project.preview.as_ref(), Some(SidebarProjectPreview::Ready(_)))
+            };
+            let label = i18n.__(if loading { "正在加载任务…" } else { "无任务" });
+            items = items.push(
+                container(text(label).size(12).style(settings_muted_text_style)).padding([4, 8]),
+            );
+        }
+    }
+    for task in tasks {
+        let current = selected && board.task_board_editing_task_id.as_ref() == Some(&task.id);
+        items = items.push(project_task_entry(i18n, path, task, current));
+    }
+    if remaining > 0 {
+        items = items.push(menu_action(
+            Icon::ChevronDown,
+            format!("{}  {remaining}", i18n.__("加载更多")),
+            TaskBoardMessage::LoadMoreSidebarProjectTasks(path.to_owned()),
+        ));
+    }
+    column![header, task_branch(items)].spacing(2).into()
+}
+
+fn project_task_entry(
+    i18n: I18n,
+    path: &str,
+    task: SidebarProjectTask,
+    selected: bool,
+) -> Element<'static, Message> {
+    let unread: Element<'_, Message> = if task.unread {
+        let dot = container(Space::new().width(7).height(7)).style(|theme: &iced::Theme| {
+            container::Style {
+                background: Some(theme.palette().primary.into()),
+                border: iced::border::rounded(3.5),
+                ..Default::default()
+            }
+        });
+        super::detail::discussion::with_tooltip(dot, i18n.__("未读"))
+    } else {
+        Space::new().width(7).into()
+    };
+    button(
+        row![task_status_marker(task.status), SingleLineLabel::new(task.title, 13.0), unread]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    )
+    .height(26)
+    .padding([4, 8])
+    .style(move |theme, status| super::style::navigation_button(theme, status, selected))
+    .width(Length::Fill)
+    .on_press(
+        TaskBoardMessage::OpenSidebarProjectTask {
+            project_path: path.to_owned(),
+            task_id: task.id,
+        }
+        .into(),
+    )
+    .into()
+}
+
+fn task_branch<'a>(items: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    row![
         rule::vertical(1).style(|theme: &iced::Theme| rule::Style {
             color: theme.palette().text.scale_alpha(0.10),
             ..rule::default(theme)
@@ -258,8 +409,27 @@ fn view_group<'a>(
     ]
     .height(Length::Shrink)
     .spacing(7)
-    .padding(Padding::ZERO.left(17));
-    column![header, branch].spacing(2).into()
+    .padding(Padding::ZERO.left(17))
+    .into()
+}
+
+fn task_entry<'a>(app: &App, project: &str, task: &Task) -> button::Button<'a, Message> {
+    let current = app.task_board.task_board_editing_task_id.as_ref() == Some(&task.id);
+    button(
+        row![task_status_marker(task.status), SingleLineLabel::new(task_title(task), 13.0)]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    )
+    .padding([4, 8])
+    .style(move |theme, status| super::style::navigation_button(theme, status, current))
+    .width(Length::Fill)
+    .on_press(
+        TaskBoardMessage::OpenTaskDetail {
+            project_path: project.to_owned(),
+            task_id: task.id.clone(),
+        }
+        .into(),
+    )
 }
 
 fn with_context<'a>(

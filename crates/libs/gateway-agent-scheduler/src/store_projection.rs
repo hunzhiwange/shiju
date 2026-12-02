@@ -266,21 +266,30 @@ pub(super) fn task_board_task_to_dto(
     let last_error = run
         .and_then(|run| run.error_message.as_deref().and_then(non_empty_str).map(str::to_string))
         .or_else(|| string_field(metadata, "last_error"));
-    let status_key = task_board_status_key(task.status, metadata).to_string();
+    let (status, status_key) = if task_is_archived(&task) {
+        task_scheduler::task_board::legacy_archive_workflow_status(&task)
+    } else {
+        None
+    }.unwrap_or_else(|| (task.status, task_board_status_key(task.status, metadata)));
     let read_model = task_board_task_read_model(&task, metadata, &status_key);
 
     Ok(AgentSchedulerTaskBoardTaskDto {
         project_id: project_id.into(),
         task_id: task.id.as_str().into(),
         status_key,
-        status: Some(task_status_to_dto(task.status)),
+        status: Some(task_status_to_dto(status)),
         priority: u32_field(metadata, "priority").unwrap_or_default(),
         order_no: i64_field(metadata, "order_no").unwrap_or_default(),
         model: string_field(metadata, "model").unwrap_or_default(),
         agent: string_field(metadata, "agent"),
         acp_agent: string_field(metadata, "acp_agent"),
         reasoning_effort: reasoning_effort_field(metadata)?,
-        prompt: string_field(metadata, "prompt").unwrap_or_else(|| task.title.clone()),
+        prompt: metadata
+            .get("prompt")
+            .and_then(Value::as_str)
+            .filter(|prompt| !prompt.trim().is_empty())
+            .unwrap_or(&task.title)
+            .to_owned(),
         retry_count: run.map_or(0, |run| run.attempt.saturating_sub(1)),
         run_id: run.map(|run| run.id.as_str().to_string()),
         run_stage: run.and_then(|run| run_stage_from_run_status(run.status).map(str::to_string)),
@@ -310,6 +319,10 @@ pub(super) fn task_board_task_read_model(
             .map(|team| team.as_str().to_owned()),
         assignee,
         created_by: string_field(metadata, task_scheduler::task_board::detail::CREATOR_KEY),
+        follower_ids: metadata.get(task_scheduler::task_board::detail::COLLABORATION_KEY)
+            .and_then(|collaboration| collaboration.get("follower_ids"))
+            .and_then(Value::as_array)
+            .map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
         created_at_ms: Some(task.created_at_ms),
         due_date: metadata.get(task_scheduler::task_board::detail::COLLABORATION_KEY)
             .and_then(|collaboration| string_field(collaboration, "due_date")),
@@ -318,6 +331,7 @@ pub(super) fn task_board_task_read_model(
             .flatten()
             .map(str::to_owned),
         parent_task_id: task_scheduler::task_board::detail::parent_task_id(metadata).map(str::to_owned),
+        subtask_phase: task_scheduler::task_board::detail::subtask_phase(metadata),
         dispatch_blocker: None,
         title: Some(task.title.clone()),
         workflow_id: string_field(metadata, "task_board.workflow_id"),
@@ -326,7 +340,22 @@ pub(super) fn task_board_task_read_model(
         stage_id: string_field(metadata, "task_board.stage_id")
             .or_else(|| Some(status_key.to_string())),
         stage_label: string_field(metadata, "task_board.stage_label"),
+        resolved: bool_field(metadata, vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY).unwrap_or_default(),
+        archived: task_is_archived(task),
         label_ids: metadata.get(TASK_LABEL_IDS_METADATA_KEY)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect(),
+        module_ids: metadata.get(TASK_MODULE_IDS_METADATA_KEY)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect(),
+        affected_version_ids: string_array_field(metadata, vw_api_agent_scheduler::TASK_AFFECTED_VERSION_IDS_METADATA_KEY),
+        release_ids: metadata.get(TASK_RELEASE_IDS_METADATA_KEY)
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
@@ -502,6 +531,17 @@ pub(super) fn project_wake_response(
     }
 }
 
+pub(super) fn task_is_archived(task: &StoredAgentTask) -> bool {
+    bool_field(&task.metadata, "task_board.archived") == Some(true)
+}
+
+pub(super) fn phased_subtask_has_closed_status(task: &StoredAgentTask) -> bool {
+    task_scheduler::task_board::detail::subtask_phase(&task.metadata).is_some()
+        && (matches!(task.status, AgentTaskStatus::Completed | AgentTaskStatus::Cancelled | AgentTaskStatus::Archived)
+            || task.metadata.get("task_board.deleted").and_then(Value::as_bool) == Some(true)
+            || task_is_archived(task))
+}
+
 pub(super) fn dispatch_blocker_to_dto(blocker: DispatchBlocker) -> AgentSchedulerDispatchBlockerDto {
     let ids = |task_ids: Vec<TaskId>| {
         task_ids.into_iter().map(|id| id.as_str().to_owned()).collect()
@@ -509,6 +549,9 @@ pub(super) fn dispatch_blocker_to_dto(blocker: DispatchBlocker) -> AgentSchedule
     match blocker {
         DispatchBlocker::ExplicitDependency { task_ids } => {
             AgentSchedulerDispatchBlockerDto::ExplicitDependency { task_ids: ids(task_ids) }
+        }
+        DispatchBlocker::SubtaskPhase { phase, task_ids } => {
+            AgentSchedulerDispatchBlockerDto::SubtaskPhase { phase, task_ids: ids(task_ids) }
         }
     }
 }

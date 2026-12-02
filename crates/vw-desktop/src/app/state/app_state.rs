@@ -269,6 +269,8 @@ pub struct App {
     pub(crate) shiju_app_preview: Option<crate::app::shiju_apps::preview::Preview>,
     pub(in crate::app) task_property_settings: crate::app::components::system_settings::task_settings::properties::State,
     pub(in crate::app) task_label_settings: crate::app::components::system_settings::task_settings::labels::State,
+    pub(in crate::app) task_release_settings: crate::app::components::system_settings::task_settings::releases::State,
+    pub(in crate::app) task_module_settings: crate::app::components::system_settings::task_settings::modules::State,
     pub(in crate::app) task_settings_project: Option<String>,
     /// 工作流管理面板状态
     pub workflow_manager: crate::app::views::workflow_manager::WorkflowManagerState,

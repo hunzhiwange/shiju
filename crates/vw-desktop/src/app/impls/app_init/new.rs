@@ -390,6 +390,8 @@ impl App {
                 state
             },
             task_label_settings: Default::default(),
+            task_release_settings: Default::default(),
+            task_module_settings: Default::default(),
             task_property_settings: Default::default(),
             task_settings_project: None,
             workflow_manager: crate::app::views::workflow_manager::WorkflowManagerState::default(),

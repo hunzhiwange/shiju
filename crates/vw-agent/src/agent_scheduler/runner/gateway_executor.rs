@@ -66,9 +66,10 @@ impl GatewayChatStreamClient for RealGatewayChatStreamClient {
         workspace_path: String,
         body: GatewayChatStreamRequest,
         cancellation: tokio_util::sync::CancellationToken,
+        observe_payload: GatewayPayloadObserver<'a>,
     ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
         Box::pin(crate::session::ui_store::with_tenant_scope(tenant, async move {
-            self.collect_with_observer(workspace_path, body, cancellation, Box::new(|_| {}))
+            self.collect_with_observer(workspace_path, body, cancellation, observe_payload)
                 .await
         }))
     }

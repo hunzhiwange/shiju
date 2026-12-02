@@ -1,5 +1,22 @@
 use desktop_task_model::{Task, TaskStatus, normalize_task_model_input};
 use std::collections::HashSet;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogField {
+    Labels,
+    Versions(desktop_task_model::TaskVersionField),
+    Modules,
+}
+
+impl CatalogField {
+    pub fn task_ids(self, task: &Task) -> &[String] {
+        match self {
+            Self::Labels => &task.label_ids,
+            Self::Versions(field) => task.version_ids(field),
+            Self::Modules => &task.module_ids,
+        }
+    }
+}
+
 pub fn visible_task_ids_for_status(tasks: &[Task], status: TaskStatus) -> Vec<String> {
     tasks
         .iter()
@@ -20,7 +37,7 @@ pub fn selected_task_ids_for_status(
 pub fn prune_bulk_selection(tasks: &[Task], selected: &mut HashSet<String>) {
     let valid_ids = tasks
         .iter()
-        .filter(|task| !task.deleted && !task.archived)
+        .filter(|task| !task.deleted)
         .map(|task| task.id.as_str())
         .collect::<std::collections::HashSet<_>>();
     selected.retain(|task_id| valid_ids.contains(task_id.as_str()));
@@ -108,6 +125,7 @@ mod bulk_tests;
 
 pub fn task_metadata_patch_for_gateway(task: &Task) -> vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto {
     vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto {
+        resolved: None,
         title: Some(crate::board::task_title(task).chars().take(120).collect()),
         status_key: None,
         status: None,
@@ -133,6 +151,11 @@ pub fn task_metadata_patch_for_gateway(task: &Task) -> vw_api_agent_scheduler::A
         })),
         metadata_remove_keys: Vec::new(),
         label_ids: None,
+        module_ids: None,
+        affected_version_selection: None,
+        release_selection: None,
+        label_changes: Default::default(),
+        module_changes: Default::default(),
         property_changes: Default::default(),
     }
 }

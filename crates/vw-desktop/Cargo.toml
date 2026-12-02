@@ -273,16 +273,18 @@ audio-capture = { path = "../libs/audio-capture" }
 audio-playback = { path = "../libs/audio-playback" }
 voice-recordings = { path = "../libs/voice-recordings" }
 arboard = "3.4"
+axum = { version = "0.8.8", default-features = false, features = ["http1", "tokio"] }
 cpal = { version = "0.18.2", default-features = false }
 auto-launch = "0.6"
 tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
 git2 = { version = "0.21.0", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
 # Pin the shutdown fix: older builds panic when the terminal channel closes.
 iced_term = { path = "../../vendor/iced_term" }
+mime_guess = "2.0.5"
 open = "5"
 reqwest = { version = "0.13", default-features = false, features = ["multipart", "stream", "socks", "blocking", "json", "rustls"] }
 tempfile = "3"
-tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
+tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1"

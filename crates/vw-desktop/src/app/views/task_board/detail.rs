@@ -1,7 +1,7 @@
 use super::style::{HEADER_HEIGHT, PANEL_INSET, SCROLL_INSET, muted_icon, quiet_action};
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
-    settings_divider, settings_error_banner, settings_modal_card, settings_modal_header,
+    settings_divider, settings_modal_card, settings_modal_header,
     settings_muted_text_style, settings_text_input,
 };
 use crate::app::i18n::I18n;
@@ -10,14 +10,17 @@ use crate::app::state::TaskBoardDetailTab;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title};
-use desktop_task_board::detail::{ATTACHMENT_INPUT_ID, Event, Field, SidebarSection};
-use desktop_task_board::helpers::{execution::truncate_for_ui, logs::localized_log_message};
-use desktop_task_model::{Task, TaskStatus, TaskWorkflow};
+use desktop_task_board::detail::subtasks::editable;
+use desktop_task_board::detail::{ActivityTab, Event, Field, SidebarSection, TITLE_INPUT_ID};
+use desktop_task_model::{Task, TaskStatus, TaskVersionField, TaskWorkflow};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
-use desktop_ui_controls::system_settings_common::settings_divider_style;
+use desktop_ui_controls::system_settings_common::{
+    danger_action_btn_style, settings_divider_style,
+};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::widget::{
     Column, Space, Svg, Text, button, column, container, keyed_column, responsive, row, scrollable,
-    table, text,
+    table, text, tooltip,
 };
 use iced::{Alignment, Border, Element, Font, Length, Padding, Theme};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -25,6 +28,12 @@ use vw_api_agent_scheduler::AgentSchedulerTaskPropertyDto;
 
 #[path = "detail/discussion.rs"]
 pub(super) mod discussion;
+
+#[path = "detail/prompt.rs"]
+mod prompt;
+
+#[path = "detail/activity.rs"]
+pub(super) mod activity;
 
 #[path = "detail/property_rows.rs"]
 pub(super) mod property_rows;
@@ -34,6 +43,24 @@ pub(super) mod custom_properties;
 
 #[path = "detail/sidebar.rs"]
 mod sidebar;
+
+#[path = "detail/toolbar.rs"]
+mod toolbar;
+
+#[path = "detail/reactions.rs"]
+mod reactions;
+
+#[path = "detail/attachments.rs"]
+mod attachments;
+
+#[path = "detail/subtasks.rs"]
+mod subtasks;
+
+#[path = "detail/issue_links.rs"]
+mod issue_links;
+
+#[path = "detail/time_tracking.rs"]
+mod time_tracking;
 
 const PROPERTIES_WIDTH: f32 = 280.0;
 const PROPERTY_VALUE_INSET: f32 = 7.0;
@@ -54,7 +81,10 @@ pub(super) fn view<'a>(app: &'a App, task: &'a Task) -> Element<'a, Message> {
 
 fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
+    let state = &app.task_board.detail;
+    let parent_id = state.data.as_ref().and_then(|detail| detail.parent_task_id.as_deref());
     let workflow = app.task_board.task_board_settings.workflow();
+    let show_properties = !app.task_board.detail_sidebar.collapsed;
     let project = app.navigation_tabs.project_path.as_deref().unwrap_or("");
     let project_name = if project.is_empty() {
         i18n.__("项目").to_owned()
@@ -64,32 +94,56 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             project,
         )
     };
-    let project_label = container(
-        row![icon(Icon::FolderClosed), SingleLineLabel::new(project_name.clone(), 13.0)]
-            .spacing(8)
-            .align_y(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .style(|theme| container::Style {
-        text_color: settings_muted_text_style(theme).color,
-        ..Default::default()
+    let title = task_title(task);
+    let task_label = numbered_title(&task.id, &title);
+    let breadcrumb_project = project_name.clone();
+    let breadcrumb = responsive(move |size| {
+        row![
+            property_rows::project_marker(app, Some(project), &breadcrumb_project),
+            container(SingleLineLabel::new(breadcrumb_project.clone(), 13.0).shrink())
+                .max_width((size.width * 0.4).min(220.0))
+                .style(|theme| container::Style {
+                    text_color: settings_muted_text_style(theme).color,
+                    ..Default::default()
+                }),
+            icon(Icon::ChevronRight),
+            SingleLineLabel::new(task_label.clone(), 13.0)
+                .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .clip(true)
+        .into()
     })
-    .clip(true);
-    let mut header = row![
-        action(Icon::ArrowLeft, i18n.__("返回"), TaskBoardMessage::CloseTaskLogs),
-        project_label,
-    ];
-    if app.task_board.work_viewer_id.is_some() {
-        let subscribed = app.task_board.work_task_subscribed(&task.id);
-        header = header.push(action(
-            Icon::Eye,
-            i18n.__(if subscribed { "取消订阅" } else { "订阅任务" }),
-            TaskBoardMessage::ToggleWorkSubscription(task.id.clone()),
-        ));
-    }
-    let header = header
+    .height(Length::Shrink);
+    let back = tooltip(
+        button(icon_svg(Icon::ArrowLeft, 16.0).style(muted_icon))
+            .padding(8)
+            .style(quiet_action)
+            .on_press(TaskBoardMessage::CloseTaskLogs.into()),
+        text(i18n.__("返回")).size(12),
+        tooltip::Position::Bottom,
+    )
+    .gap(6)
+    .padding(7)
+    .style(tooltip_dark_style);
+    let header = row![back, breadcrumb]
         .push(toolbar_action(Icon::ArrowRepeat, i18n.__("刷新")).on_press_maybe(
             (!app.task_board.detail.write_pending()).then_some(event(Event::Reload)),
+        ))
+        .push(toolbar::menu(app, i18n, task, workflow.as_ref()))
+        .push(discussion::with_tooltip(
+            button(icon_svg(Icon::LayoutSidebarReverse, 17.0).style(muted_icon))
+                .padding(8)
+                .style(move |theme, status| {
+                    let mut style = quiet_action(theme, status);
+                    if show_properties && status == button::Status::Active {
+                        style.background = Some(theme.palette().text.scale_alpha(0.07).into());
+                    }
+                    style
+                })
+                .on_press(event(Event::ToggleSidebar)),
+            i18n.__(if show_properties { "隐藏属性栏" } else { "显示属性栏" }),
         ))
         .spacing(6)
         .align_y(Alignment::Center);
@@ -100,35 +154,31 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
         .align_y(Alignment::Center)
         .style(super::style::sidebar_surface);
 
-    let identity = row![
-        task_status_marker(task.status),
-        muted(&task.id).wrapping(text::Wrapping::WordOrGlyph),
+    let mut title = column![
+        heading(title, if wide { 30 } else { 25 })
+            .line_height(1.2)
+            .wrapping(text::Wrapping::WordOrGlyph),
     ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    let mut content = column![
-        column![
-            identity,
-            heading(task_title(task), if wide { 30 } else { 25 })
-                .line_height(1.2)
-                .wrapping(text::Wrapping::WordOrGlyph),
-        ]
-        .spacing(8),
-    ]
-    .spacing(22)
-    .width(Length::Fill);
-    if !task.prompt.trim().is_empty() {
-        content = content.push(
-            column![
-                heading(i18n.__("任务需求"), 15),
-                text(task.prompt.trim())
-                    .size(14)
-                    .line_height(1.55)
-                    .wrapping(text::Wrapping::WordOrGlyph),
-            ]
-            .spacing(8),
-        );
+    .spacing(8);
+    if let Some(parent) = parent_id {
+        title = title.push(parent_summary(app, i18n, parent, workflow.as_ref()));
     }
+    let mut content = column![title].spacing(22).width(Length::Fill);
+    if let Some(original) =
+        state.data.as_ref().and_then(|detail| detail.duplicate_of_task_id.as_deref())
+    {
+        let relation = row![
+            container(muted(i18n.__("原任务"))).padding([0, 7]),
+            related_task(app, original, Icon::Link45Deg),
+        ]
+        .align_y(Alignment::Center);
+        content = content.push(container(relation).style(surface).max_width(380));
+    }
+    let tools = reactions::view(app, i18n, task);
+    let files = attachments::view(state, i18n, !task.archived && !task.deleted);
+    content = content.push(
+        column![prompt::view(app, i18n, task)].spacing(8).extend(tools).extend(files),
+    );
     let reason = match task.status {
         TaskStatus::Failed => task.last_error.as_deref(),
         TaskStatus::Paused => task.pause_reason.as_deref(),
@@ -149,30 +199,35 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             .style(surface),
         );
     }
+    if let Some(&phase) = app.task_board.blocked_subtask_phases.get(&task.id) {
+        content = content.push(muted(super::phases::waiting(i18n, phase)).size(13));
+    }
     if let Some(dependencies) = app.task_board.blocked_task_dependencies.get(&task.id) {
         let label = i18n
             .format("等待任务依赖 · %s", &[dependencies.join("、").into()])
             .expect("valid dependency message");
         content = content.push(text(label).size(13).wrapping(text::Wrapping::WordOrGlyph));
     }
+    if let Some(detail) = &state.data {
+        content = content.push(subtasks::view(app, i18n, task, &detail.child_task_ids, workflow.as_ref()));
+    }
+    content = content.push(issue_links::view(app, i18n, task, workflow.as_ref()));
     content = content.push(
         column![
             settings_divider(),
-            activity(app, i18n, task),
-            discussion::comments(app, i18n, task)
+            activity::view(app, i18n, task, workflow.as_ref()),
         ]
         .spacing(14)
         .width(Length::Fill),
     );
 
-    let properties_header = sidebar::header(app, i18n);
-    let sidebar = sidebar_body(app, task, project, project_name, workflow);
+    let properties = show_properties.then(|| {
+        (sidebar::header(app, i18n), sidebar_body(app, task, project, project_name, workflow))
+    });
     let composer = discussion::composer(app, i18n, task);
     let page: Element<'_, Message> = if wide {
-        row![
+        let mut body = row![
             column![
-                header,
-                settings_divider(),
                 scroll(content_lane(content, [28.0, CONTENT_INSET])),
                 container(content_lane(
                     composer,
@@ -183,35 +238,44 @@ fn layout<'a>(app: &'a App, task: &'a Task, wide: bool) -> Element<'a, Message> 
             ]
             .width(Length::Fill)
             .height(Length::Fill),
-            container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style),
-            container(column![
-                container(properties_header)
-                    .height(HEADER_HEIGHT)
-                    .align_y(Alignment::Center)
-                    .padding([0.0, PANEL_INSET]),
-                settings_divider(),
-                scroll(container(sidebar).padding([14.0, PANEL_INSET - SCROLL_INSET])),
-            ])
-            .width(PROPERTIES_WIDTH)
-            .height(Length::Fill)
-            .style(super::style::sidebar_surface),
-        ]
-        .height(Length::Fill)
-        .into()
+        ];
+        if let Some((properties_header, sidebar)) = properties {
+            body = body
+                .push(
+                    container(Space::new())
+                        .width(1)
+                        .height(Length::Fill)
+                        .style(settings_divider_style),
+                )
+                .push(
+                    container(column![
+                        container(properties_header)
+                            .height(HEADER_HEIGHT)
+                            .align_y(Alignment::Center)
+                            .padding([0.0, PANEL_INSET]),
+                        settings_divider(),
+                        scroll(container(sidebar).padding([14.0, PANEL_INSET - SCROLL_INSET])),
+                    ])
+                    .width(PROPERTIES_WIDTH)
+                    .height(Length::Fill)
+                    .style(super::style::sidebar_surface),
+                );
+        }
+        body.height(Length::Fill).into()
     } else {
-        let content = content
-            .push(composer)
-            .push(column![settings_divider(), properties_header, sidebar].spacing(14));
-        column![
-            header,
-            settings_divider(),
-            scroll(content_lane(content, [20.0, PANEL_INSET - SCROLL_INSET])),
-        ]
-        .height(Length::Fill)
-        .into()
+        let mut content = content.push(composer);
+        if let Some((properties_header, sidebar)) = properties {
+            content =
+                content.push(column![settings_divider(), properties_header, sidebar].spacing(14));
+        }
+        scroll(content_lane(content, [20.0, PANEL_INSET - SCROLL_INSET])).into()
     };
 
-    container(page).width(Length::Fill).height(Length::Fill).clip(true).into()
+    container(column![header, settings_divider(), page])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .clip(true)
+        .into()
 }
 
 fn content_lane<'a>(
@@ -276,62 +340,6 @@ fn event(message: Event) -> Message {
     TaskBoardMessage::Detail(message).into()
 }
 
-fn activity<'a>(app: &'a App, i18n: I18n, task: &'a Task) -> Element<'a, Message> {
-    let state = &app.task_board.detail;
-    let toggle = if state.activity_expanded { Icon::ChevronDown } else { Icon::ChevronRight };
-    let mut entries = column![
-        row![
-            heading(i18n.__("动态"), 16).width(Length::Fill),
-            button(
-                row![
-                    icon(toggle),
-                    muted(i18n.__("状态与执行动态")).wrapping(text::Wrapping::WordOrGlyph),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-            )
-            .style(quiet_action)
-            .padding([5, 8])
-            .on_press(event(Event::ToggleActivity)),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    ]
-    .spacing(10);
-    if state.activity_expanded {
-        let log_entries = task.logs.iter().rev().take(30).map(|entry| {
-            let lead = entry
-                .status_to
-                .map_or_else(|| Element::from(icon(Icon::Journals)), task_status_marker);
-            row![
-                lead,
-                text(truncate_for_ui(&localized_log_message(i18n, entry), 1000))
-                    .size(13)
-                    .width(Length::Fill)
-                    .wrapping(text::Wrapping::WordOrGlyph),
-                muted(time(entry.timestamp_ms)),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into()
-        });
-        let created_at = state.data.as_ref().map_or(task.created_at_ms, |detail| {
-            u64::try_from(detail.created_at_ms.0).unwrap_or_default()
-        });
-        let timeline = column(log_entries).spacing(9).push(
-            row![
-                icon(Icon::Clock),
-                text(i18n.__("任务创建")).size(13).width(Length::Fill),
-                muted(time(created_at))
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        );
-        entries = entries.push(container(timeline).padding(12).width(Length::Fill).style(surface));
-    }
-    entries.into()
-}
-
 pub(super) fn display_author<'a>(i18n: I18n, id: &'a str) -> &'a str {
     if id == vw_api_transport::id::DEFAULT_USER_ID { i18n.__("本地用户") } else { id }
 }
@@ -369,16 +377,25 @@ fn property_grid<'a>(
     #[derive(Clone, Copy)]
     enum PropertyRow<'a> {
         Assignee,
+        Followers,
         Project,
         Workflow,
+        Phase(&'a str, Option<u16>),
         Priority,
         Model,
         Date(Field, Option<&'a str>),
+        Flag(desktop_task_board::work_views::TaskFlag),
         Labels,
+        Versions(TaskVersionField),
+        Modules,
         Custom(&'a AgentSchedulerTaskPropertyDto),
     }
 
     let data = app.task_board.detail.data.as_ref();
+    let phase = data.and_then(|detail| {
+        let parent = detail.parent_task_id.as_deref()?;
+        Some((i18n.__("阶段"), PropertyRow::Phase(parent, detail.subtask_phase)))
+    });
     let assignee = data.and_then(|detail| detail.assignee.as_deref()).unwrap_or(&task.assignee);
     let priority = data.and_then(|detail| detail.priority).unwrap_or(task.priority);
     let active = !task.archived
@@ -398,10 +415,10 @@ fn property_grid<'a>(
         let title_cell = |label: &str| {
             container(muted(label).wrapping(text::Wrapping::WordOrGlyph)).max_width(label_limit)
         };
-        let readonly =
-            |icon, name: String| container(value(mark(icon), name, false)).padding([5, 7]);
+        let readonly = |marker, name: String| container(value(marker, name, false)).padding([5, 7]);
         let builtin = [
             (i18n.__("负责人"), PropertyRow::Assignee),
+            (i18n.__("关注人"), PropertyRow::Followers),
             (i18n.__("项目"), PropertyRow::Project),
             (i18n.__("工作流"), PropertyRow::Workflow),
             (i18n.__("优先级"), PropertyRow::Priority),
@@ -420,13 +437,14 @@ fn property_grid<'a>(
                     data.and_then(|detail| detail.collaboration.due_date.as_deref()),
                 ),
             ),
+            (i18n.__("解决结果"), PropertyRow::Flag(desktop_task_board::work_views::TaskFlag::Resolution)),
+            (i18n.__("是否归档"), PropertyRow::Flag(desktop_task_board::work_views::TaskFlag::Archive)),
             (i18n.__("标签"), PropertyRow::Labels),
+            (i18n.__(TaskVersionField::Affected.label()), PropertyRow::Versions(TaskVersionField::Affected)),
+            (i18n.__(TaskVersionField::Release.label()), PropertyRow::Versions(TaskVersionField::Release)),
+            (i18n.__("模块"), PropertyRow::Modules),
         ];
-        let custom = app
-            .task_board
-            .task_properties
-            .iter()
-            .filter(|property| !property.archived || task.properties.contains_key(&property.id))
+        let custom = custom_properties::visible(app, task)
             .map(|property| (property.name.as_str(), PropertyRow::Custom(property)));
         let columns = [
             table::column(title_cell(i18n.__("状态")), |(label, _)| title_cell(label))
@@ -438,9 +456,16 @@ fn property_grid<'a>(
                         PropertyRow::Assignee => {
                             property_rows::assignee(app, i18n, assignee, editable)
                         }
-                        PropertyRow::Project => {
-                            readonly(Icon::FolderClosed, project_name.clone()).into()
-                        }
+                        PropertyRow::Followers => custom_properties::followers(app, task, i18n),
+                        PropertyRow::Project => readonly(
+                            property_rows::project_marker(
+                                app,
+                                app.navigation_tabs.project_path.as_deref(),
+                                &project_name,
+                            ),
+                            project_name.clone(),
+                        )
+                        .into(),
                         PropertyRow::Workflow => {
                             let name = workflow.as_ref().map_or_else(
                                 || "—".into(),
@@ -454,11 +479,18 @@ fn property_grid<'a>(
                                 false,
                             )
                         }
+                        PropertyRow::Phase(parent, phase) => phase_property(
+                            app,
+                            i18n,
+                            parent,
+                            phase,
+                            editable && task.status != TaskStatus::Running,
+                        ),
                         PropertyRow::Priority => {
                             property_rows::priority(app, i18n, priority, editable)
                         }
                         PropertyRow::Model => readonly(
-                            Icon::Robot,
+                            mark(Icon::Robot),
                             desktop_task_board::model_selector::model_display_label(
                                 i18n,
                                 &task.model,
@@ -474,7 +506,16 @@ fn property_grid<'a>(
                             editable && data.is_some(),
                             active,
                         ),
-                        PropertyRow::Labels => property_rows::labels(app, i18n, task, editable),
+                        PropertyRow::Flag(flag) => property_rows::task_flag_select(
+                            i18n,
+                            flag,
+                            Some(flag.value(task)),
+                            !task.deleted && !app.task_board.detail.write_pending(),
+                            move |value| event(Event::SetTaskFlag(flag, value)),
+                        ).width(112).into(),
+                        PropertyRow::Labels => property_rows::catalog_field(app, i18n, task, editable, Field::Labels),
+                        PropertyRow::Versions(field) => property_rows::catalog_field(app, i18n, task, editable, Field::Versions(field)),
+                        PropertyRow::Modules => property_rows::catalog_field(app, i18n, task, editable, Field::Modules),
                         PropertyRow::Custom(property) => {
                             custom_properties::editor(app, task, i18n, property, editable)
                         }
@@ -486,7 +527,7 @@ fn property_grid<'a>(
             .align_y(Alignment::Center),
         ];
         container(
-            table(columns, builtin.into_iter().chain(custom))
+            table(columns, builtin.into_iter().chain(phase).chain(custom))
                 .padding_x(CELL_PADDING_X)
                 .padding_y(1.5)
                 .separator(0),
@@ -516,7 +557,7 @@ fn sidebar_body<'a>(
         sidebar = sidebar.push(
             column![
                 property_grid(app, task, i18n, project_name, workflow, editable),
-                custom_properties::add(app, i18n, editable),
+                custom_properties::add(app, task, i18n, editable),
             ]
             .spacing(3),
         );
@@ -583,7 +624,7 @@ fn sidebar_body<'a>(
         action(
             Icon::ChevronRight,
             i18n.__("查看执行过程"),
-            TaskBoardMessage::Detail(Event::ShowExecution)
+            TaskBoardMessage::Detail(Event::SelectActivityTab(ActivityTab::Activity))
         ),
     ]
     .spacing(6);
@@ -629,6 +670,7 @@ fn sidebar_body<'a>(
     let mut sections = [
         (SidebarSection::QuickActions, Some(actions)),
         (SidebarSection::PullRequests, Some(pull_requests)),
+        (SidebarSection::TimeTracking, Some(time_tracking::section(i18n, state, editable))),
         (SidebarSection::Execution, Some(execution)),
         (SidebarSection::Details, Some(details)),
     ];
@@ -651,7 +693,100 @@ fn sidebar_body<'a>(
     sidebar
 }
 
-fn related_task<'a>(app: &App, project: &str, id: &str, icon: Icon) -> Element<'a, Message> {
+fn numbered_title(id: &str, title: &str) -> String {
+    if title == id { id.to_owned() } else { format!("{id} {title}") }
+}
+
+fn parent_summary<'a>(
+    app: &'a App,
+    i18n: I18n,
+    parent_id: &'a str,
+    workflow: Option<&TaskWorkflow>,
+) -> Element<'a, Message> {
+    let board = &app.task_board;
+    let enabled = !board.detail.write_pending();
+    let parent = board.task_board_tasks.iter().find(|task| task.id == parent_id);
+    let label = parent.map_or_else(
+        || parent_id.to_owned(),
+        |parent| numbered_title(parent_id, &task_title(parent)),
+    );
+    let (done, total) = board
+        .task_board_tasks
+        .iter()
+        .filter(|candidate| {
+            editable(candidate)
+                && board.task_parent_ids.get(&candidate.id).is_some_and(|id| id == parent_id)
+        })
+        .fold((0, 0), |(done, total), candidate| {
+            (done + usize::from(subtasks::completed(candidate, workflow)), total + 1)
+        });
+
+    responsive(move |size| {
+        let status: Element<'_, Message> = parent.map_or_else(
+            || icon(Icon::ArrowUp).into(),
+            |parent| task_status_marker(parent.status),
+        );
+        let details = row![
+            status,
+            container(SingleLineLabel::new(label.clone(), 13.0).shrink())
+                .max_width((size.width * 0.52).min(400.0)),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        let link = button(details)
+            .padding([4, 6])
+            .style(quiet_action)
+            .on_press_maybe(enabled.then(|| event(Event::OpenRelated(parent_id.to_owned()))));
+        row![
+            muted(i18n.__("属于父任务")).size(13).wrapping(text::Wrapping::None),
+            discussion::with_tooltip(link, i18n.__("打开父任务")),
+        ]
+        .extend((total > 0).then(|| subtasks::progress_badge(done, total)))
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .clip(true)
+        .into()
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
+fn phase_property<'a>(
+    app: &App,
+    i18n: I18n,
+    parent_id: &str,
+    phase: Option<u16>,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let board = &app.task_board;
+    let state = &board.detail;
+    let open = state.phase_picker_open && enabled;
+    let control = property_rows::trigger(
+        property_rows::value(icon(Icon::Signpost), super::phases::label(i18n, phase), phase.is_none()),
+        enabled.then(|| event(Event::ShowSubtaskPhase(!open))),
+        open,
+    );
+    if open {
+        let highest = board
+            .task_parent_ids
+            .iter()
+            .filter(|(_, parent)| parent.as_str() == parent_id)
+            .filter_map(|(id, _)| board.task_subtask_phases.get(id).copied())
+            .max()
+            .unwrap_or_default();
+        property_rows::picker_popup(
+            control,
+            super::phases::options(i18n, phase, highest, |phase| event(Event::SetSubtaskPhase(phase))),
+            184.0,
+            event(Event::ShowSubtaskPhase(false)),
+            false,
+        )
+    } else {
+        control
+    }
+}
+
+fn related_task<'a>(app: &App, id: &str, icon: Icon) -> Element<'a, Message> {
     let task = app.task_board.task_board_tasks.iter().find(|task| task.id == id);
     property_rows::trigger(
         property_rows::value(
@@ -659,10 +794,7 @@ fn related_task<'a>(app: &App, project: &str, id: &str, icon: Icon) -> Element<'
             task.map_or_else(|| id.to_owned(), task_title),
             false,
         ),
-        task.map(|_| TaskBoardMessage::OpenTaskDetail {
-            project_path: project.to_owned(),
-            task_id: id.to_owned(),
-        }.into()),
+        (!app.task_board.detail.write_pending()).then(|| event(Event::OpenRelated(id.to_owned()))),
         false,
     )
 }
@@ -673,8 +805,7 @@ pub(super) fn with_field_modal<'a>(
 ) -> Element<'a, Message> {
     use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_with_escape;
     let state = &app.task_board.detail;
-    let Some((field, task)) = state.editor.zip(app.task_board.task_board_viewing_logs.as_ref())
-    else {
+    let Some(task) = app.task_board.task_board_viewing_logs.as_ref() else {
         return base;
     };
     if state.task_id != task.id
@@ -684,10 +815,24 @@ pub(super) fn with_field_modal<'a>(
         return base;
     }
     let i18n = I18n::new(app.general_settings.desktop_locale);
+    if state.deleting_comment.is_some() && !task.archived && !task.deleted {
+        return discussion::delete_modal(state, i18n, base);
+    }
+    if state.subtasks.menu == Some(desktop_task_board::detail::subtasks::Menu::Delete) {
+        return subtasks::delete_modal(app, i18n, base);
+    }
+    if let Some(draft) = &state.issue_link_draft {
+        return issue_links::modal(app, i18n, task, draft, base);
+    }
+    if let Some(editor) = &state.time_tracking_editor {
+        return time_tracking::modal(app, i18n, task, editor, base);
+    }
+    let Some(field) = state.editor else { return base };
     let close = event(Event::EditField(None));
     let (title, placeholder) = match field {
+        Field::Title => ("重命名任务", "任务标题"),
+        Field::Delete => ("删除任务", ""),
         Field::PullRequest => ("关联 PR", "粘贴 PR 链接"),
-        Field::Attachment => ("添加附件链接", "粘贴链接"),
         Field::PropertyDefinition => {
             return crate::app::components::system_settings::task_settings::properties::overlay(
                 app, base,
@@ -698,33 +843,78 @@ pub(super) fn with_field_modal<'a>(
                 app, base,
             );
         }
+        Field::ReleaseDefinition(_) => {
+            return crate::app::components::system_settings::task_settings::releases::overlay(app, base);
+        }
+        Field::ModuleDefinition => {
+            return crate::app::components::system_settings::task_settings::modules::overlay(
+                app, base,
+            );
+        }
         _ => return base,
     };
     let header =
         settings_modal_header(heading(i18n.__(title), 17), settings_close_button(close.clone()));
     let card = match field {
-        Field::Attachment => {
-            let valid = crate::app::message::task_board::attachment_link(&state.input).is_some();
+        Field::Title => {
+            let pending = state.write_pending();
+            let valid = !state.input.trim().is_empty();
+            let save = event(Event::SaveField);
             let mut input = settings_text_input(i18n.__(placeholder), &state.input)
-                .id(ATTACHMENT_INPUT_ID)
-                .width(Length::Fill)
-                .on_input(|value| event(Event::FieldInput(value)));
-            if valid {
-                input = input.on_submit(event(Event::AddAttachment));
+                .id(TITLE_INPUT_ID)
+                .width(Length::Fill);
+            if !pending {
+                input = input.on_input(|value| event(Event::FieldInput(value)));
+                if valid {
+                    input = input.on_submit(save.clone());
+                }
             }
-            let mut body = column![header, input].spacing(12);
-            if !valid && !state.input.trim().is_empty() {
-                body =
-                    body.push(settings_error_banner(i18n.__("请输入有效的 HTTP 或 HTTPS 链接。")));
-            }
-            settings_modal_card(body.push(row![
-                    Space::new().width(Length::Fill),
-                    button(text(i18n.__("添加")).size(13))
-                        .padding([7, 12])
-                        .style(primary_action_btn_style)
-                        .on_press_maybe(valid.then_some(event(Event::AddAttachment)))
-                ]))
+            settings_modal_card(
+                column![
+                    header,
+                    input,
+                    row![
+                        Space::new().width(Length::Fill),
+                        button(text(i18n.__("取消")).size(13))
+                            .padding([7, 12])
+                            .style(rounded_action_btn_style)
+                            .on_press_maybe((!pending).then(|| close.clone())),
+                        button(text(i18n.__("保存")).size(13))
+                            .padding([7, 12])
+                            .style(primary_action_btn_style)
+                            .on_press_maybe((!pending && valid).then_some(save)),
+                    ]
+                    .spacing(8),
+                ]
+                .spacing(14),
+            )
         }
+        Field::Delete => settings_modal_card(
+            column![
+                column![
+                    heading(i18n.__(title), 17),
+                    muted(i18n.__("删除后，任务和评论将从看板移除。恢复任务后可重新查看。"))
+                        .size(14)
+                        .line_height(1.45)
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                ]
+                .spacing(8),
+                settings_divider(),
+                row![
+                    Space::new().width(Length::Fill),
+                    button(text(i18n.__("取消")).size(13))
+                        .padding([7, 12])
+                        .style(rounded_action_btn_style)
+                        .on_press(close.clone()),
+                    button(text(i18n.__("删除")).size(13))
+                        .padding([7, 12])
+                        .style(danger_action_btn_style)
+                        .on_press(event(Event::ConfirmDelete)),
+                ]
+                .spacing(8),
+            ]
+            .spacing(14),
+        ),
         _ => {
             let pending = state.write_pending();
             let valid = !state.input.trim().is_empty();

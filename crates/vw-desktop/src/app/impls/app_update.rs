@@ -462,6 +462,13 @@ impl App {
                 crate::app::components::system_settings::task_settings::labels::update(self, event)
             }
 
+            Message::TaskReleaseSettings(event) => {
+                crate::app::components::system_settings::task_settings::releases::update(self, event)
+            }
+            Message::TaskModuleSettings(event) => {
+                crate::app::components::system_settings::task_settings::modules::update(self, event)
+            }
+
             // 终端相关消息
             #[cfg(not(target_arch = "wasm32"))]
             Message::Terminal(

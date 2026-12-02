@@ -2,8 +2,8 @@
 use crate::app::components::system_settings_common::*;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
-use desktop_task_board::work_views::WorkScopeField;
-use iced::widget::{TextInput, button, checkbox, column, container, row, scrollable, text};
+use desktop_task_board::work_views::{WorkFilterField, WorkScopeField};
+use iced::widget::{TextInput, button, column, container, row, scrollable, text};
 use iced::{Element, Length};
 
 pub(super) fn field<'a>(label: &str, value: &str, index: u8) -> TextInput<'a, Message> {
@@ -48,6 +48,23 @@ pub fn view(app: &App) -> Element<'_, Message> {
             row(labels.map(desktop_task_board::board::task_label_badge)).spacing(4).wrap()
         );
     }
+    for ids in [&board.work_filter.affected_version_ids, &board.work_filter.release_ids] {
+        if ids.is_empty() {
+            continue;
+        }
+        let releases = board.task_releases.iter().map(|release| &release.definition)
+            .filter(|release| ids.contains(&release.id));
+        content = content.push(
+            row(releases.map(desktop_task_board::board::task_label_badge)).spacing(4).wrap()
+        );
+    }
+    if !board.work_filter.module_ids.is_empty() {
+        let modules = board.task_modules.iter().map(|module| &module.definition)
+            .filter(|module| board.work_filter.module_ids.contains(&module.id));
+        content = content.push(
+            row(modules.map(desktop_task_board::board::task_label_badge)).spacing(4).wrap()
+        );
+    }
     if !board.work_filter.properties.is_empty() || !board.work_filter.unset_properties.is_empty() {
         content = content.push(super::properties::filter_summary(app));
     }
@@ -73,7 +90,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         if board.selected_work_view.is_none() {
             fields = fields.push(field(i18n.__("视图名称"), &board.work_view_name, 0));
         }
-        for scope in [WorkScopeField::ProjectStatus, WorkScopeField::DueDate] {
+        for scope in [WorkScopeField::ProjectStatus, WorkScopeField::DueDate, WorkScopeField::Resolution, WorkScopeField::Archive] {
             fields = fields
                 .push(settings_field_label(i18n.__(scope.label())))
                 .push(container(column![
@@ -81,24 +98,30 @@ pub fn view(app: &App) -> Element<'_, Message> {
                     super::work_filter_scope::choices(app, i18n, scope, ""),
                 ].spacing(5)).max_width(256));
         }
-        let choices = board.task_labels.iter().filter_map(|label| {
-            let selected = board.work_label_ids.contains(&label.id);
-            if label.archived && !selected {
-                return None;
+        for (title, field) in [
+            ("标签", WorkFilterField::Label),
+            ("影响版本", WorkFilterField::AffectedVersion),
+            ("发布", WorkFilterField::Release),
+            ("模块", WorkFilterField::Module),
+        ] {
+            let available = match field {
+                WorkFilterField::AffectedVersion | WorkFilterField::Release => !board.task_releases.is_empty(),
+                WorkFilterField::Module => !board.task_modules.is_empty(),
+                _ => !board.task_labels.is_empty(),
+            };
+            if !available {
+                continue;
             }
-            let id = label.id.clone();
-            Some(
-                checkbox(selected)
-                    .label(&label.name)
-                    .style(settings_checkbox_style)
-                    .on_toggle(move |_| Message::TaskBoard(TaskBoardMessage::ToggleWorkViewLabel(id.clone())))
-                    .into(),
-            )
-        }).collect::<Vec<Element<'_, Message>>>();
-        if !choices.is_empty() {
-            fields = fields.push(settings_field_label(i18n.__("标签")))
-                .push(container(super::work_filter_picker::label_operator(app, i18n)).max_width(256))
-                .push(row(choices).spacing(8).wrap());
+            let operator = if let Some(version) = field.version_field() {
+                super::work_filter_picker::release_operator(app, i18n, version)
+            } else if field == WorkFilterField::Module {
+                super::work_filter_picker::module_operator(app, i18n)
+            } else {
+                super::work_filter_picker::label_operator(app, i18n)
+            };
+            fields = fields.push(settings_field_label(i18n.__(title)))
+                .push(container(operator).max_width(256))
+                .push(container(super::work_filter_picker::field_options(app, i18n, &field, "")).max_width(256));
         }
         if !board.task_properties.is_empty()
             || !board.work_property_values.is_empty()

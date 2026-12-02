@@ -1,9 +1,9 @@
 //! Task-board state ownership and initial values, independent of the desktop App.
 use crate::message::{TaskBoardDetailTab, TaskBoardSettingsModalTab};
 use crate::work_views::{
-    SidebarWorkView, WorkDateCalendar, WorkDateField, WorkDateRange, WorkDisplay, WorkFilterField,
+    SidebarProject, SidebarWorkView, WorkDateCalendar, WorkDateField, WorkDateRange, WorkDisplay, WorkFilterField,
     WorkAdvancedFilterDraft, WorkFilterContext, WorkPriorityLevel, WorkScopeField, WorkScopeSelection, WorkSidebarMenu,
-    WorkToolbarMenu,
+    WorkProjectView, WorkToolbarMenu,
 };
 use iced::widget::{Id, text_editor};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -15,6 +15,10 @@ pub struct State {
     pub detail: crate::detail::State,
     pub create: crate::creation::State,
     pub detail_sidebar: crate::detail::SidebarPreferences,
+    pub subtask_display: crate::detail::subtasks::DisplayPreferences,
+    pub task_parent_ids: HashMap<String, String>,
+    pub task_subtask_phases: HashMap<String, u16>,
+    pub blocked_subtask_phases: HashMap<String, u16>,
     pub blocked_task_dependencies: HashMap<String, Vec<String>>,
     pub saved_work_views: Vec<crate::work_views::SavedWorkView>,
     pub selected_work_view: Option<String>,
@@ -39,10 +43,19 @@ pub struct State {
     pub work_snapshot_project_id: Option<String>,
     pub work_project_progress: Option<vw_api_agent_scheduler::AgentSchedulerProjectProgress>,
     pub work_viewer_id: Option<String>,
+    pub recent_assignees: Vec<String>,
     pub work_subscriptions: BTreeMap<String, BTreeSet<String>>,
     pub work_agent_input: String,
     pub work_label_ids: Vec<String>,
+    pub work_affected_version_ids: Vec<String>,
+    pub work_affected_versions_excluded: bool,
+    pub work_affected_version_status: vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus,
+    pub work_release_ids: Vec<String>,
+    pub work_releases_excluded: bool,
+    pub work_release_status: vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus,
+    pub work_module_ids: Vec<String>,
     pub work_labels_excluded: bool,
+    pub work_modules_excluded: bool,
     pub work_property_values: vw_api_agent_scheduler::AgentSchedulerTaskPropertyValues,
     pub work_unset_properties: BTreeSet<String>,
     pub task_properties: Vec<vw_api_agent_scheduler::AgentSchedulerTaskPropertyDto>,
@@ -51,8 +64,16 @@ pub struct State {
     pub task_labels: Vec<vw_api_agent_scheduler::AgentSchedulerTaskLabelDto>,
     pub task_labels_generation: u64,
     pub task_label_save_in_progress: Option<u64>,
+    pub task_releases: Vec<vw_api_agent_scheduler::AgentSchedulerTaskReleaseDto>,
+    pub task_releases_generation: u64,
+    pub task_release_save_in_progress: Option<u64>,
+    pub task_modules: Vec<vw_api_agent_scheduler::AgentSchedulerTaskModuleDto>,
+    pub task_modules_generation: u64,
+    pub task_module_save_in_progress: Option<u64>,
     pub work_view: crate::work_views::BuiltinWorkView,
+    pub work_project: Option<WorkProjectView>,
     pub personal_tasks: HashMap<String, Vec<String>>,
+    pub pinned_tasks: std::collections::BTreeSet<String>,
     /// 是否显示任务看板
     pub show_task_board: bool,
     /// 任务看板是否正在加载
@@ -72,6 +93,8 @@ pub struct State {
     pub work_sidebar_view_expansion: HashMap<SidebarWorkView, bool>,
     pub work_sidebar_show_counts: bool,
     pub work_sidebar_task_limits: HashMap<SidebarWorkView, usize>,
+    pub work_sidebar_projects: HashMap<String, SidebarProject>,
+    pub work_sidebar_opening_task: Option<(String, String)>,
     pub work_sidebar_menu: Option<WorkSidebarMenu>,
     pub work_search: Option<String>,
     pub collapsed_work_groups: HashSet<crate::work_views::WorkDisplayGroup>,
@@ -92,6 +115,10 @@ pub struct State {
     pub task_board_selected_tasks: HashSet<String>,
     /// 当前启用批量操作的任务状态列
     pub task_board_bulk_active_status: Option<desktop_task_model::models::TaskStatus>,
+    pub bulk_catalog_open: Option<crate::bulk::CatalogField>,
+    pub bulk_release_status: vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus,
+    pub bulk_catalog_query: String,
+    pub bulk_catalog_pending: Option<u64>,
     /// 任务看板批量设置优先级输入
     pub task_board_bulk_priority_input: String,
     /// 任务看板批量设置模型输入
@@ -226,6 +253,10 @@ impl State {
             work_prefs_project: None,
             detail: Default::default(),
             detail_sidebar: Default::default(),
+            subtask_display: Default::default(),
+            task_parent_ids: HashMap::new(),
+            task_subtask_phases: HashMap::new(),
+            blocked_subtask_phases: HashMap::new(),
             blocked_task_dependencies: HashMap::new(),
             saved_work_views: Vec::new(),
             selected_work_view: None,
@@ -250,10 +281,19 @@ impl State {
             work_snapshot_project_id: None,
             work_project_progress: None,
             work_viewer_id: None,
+            recent_assignees: Vec::new(),
             work_subscriptions: BTreeMap::new(),
             work_agent_input: String::new(),
             work_label_ids: Vec::new(),
+            work_affected_version_ids: Vec::new(),
+            work_affected_versions_excluded: false,
+            work_affected_version_status: desktop_task_model::TaskVersionField::Affected.initial_status(),
+            work_release_ids: Vec::new(),
+            work_releases_excluded: false,
+            work_release_status: Default::default(),
+            work_module_ids: Vec::new(),
             work_labels_excluded: false,
+            work_modules_excluded: false,
             work_property_values: Default::default(),
             work_unset_properties: BTreeSet::new(),
             task_properties: Vec::new(),
@@ -262,8 +302,16 @@ impl State {
             task_labels: Vec::new(),
             task_labels_generation: 0,
             task_label_save_in_progress: None,
+            task_releases: Vec::new(),
+            task_releases_generation: 0,
+            task_release_save_in_progress: None,
+            task_modules: Vec::new(),
+            task_modules_generation: 0,
+            task_module_save_in_progress: None,
             work_view: crate::work_views::BuiltinWorkView::AllTasks,
+            work_project: None,
             personal_tasks: HashMap::new(),
+            pinned_tasks: Default::default(),
             show_task_board: false,
             task_board_loading: false,
             task_board_workflow_generation: 0,
@@ -280,6 +328,8 @@ impl State {
             work_sidebar_view_expansion: HashMap::new(),
             work_sidebar_show_counts: true,
             work_sidebar_task_limits: HashMap::new(),
+            work_sidebar_projects: HashMap::new(),
+            work_sidebar_opening_task: None,
             work_sidebar_menu: None,
             work_search: None,
             collapsed_work_groups: HashSet::new(),
@@ -301,6 +351,10 @@ impl State {
             task_board_last_acp_agent: acp_agent.clone(),
             task_board_selected_tasks: std::collections::HashSet::new(),
             task_board_bulk_active_status: None,
+            bulk_catalog_open: None,
+            bulk_release_status: Default::default(),
+            bulk_catalog_query: String::new(),
+            bulk_catalog_pending: None,
             task_board_bulk_priority_input: "999".to_string(),
             task_board_bulk_model_input: "auto".to_string(),
             task_board_bulk_agent: desktop_task_model::models::TASK_AGENT_MAIN.to_string(),
@@ -391,6 +445,11 @@ impl State {
 
 impl State {
     pub fn apply_preferences(&mut self, cfg: &serde_json::Value) {
+        if let Some(preferences) = cfg.get(crate::detail::subtasks::DISPLAY_PREFS_KEY)
+            && let Ok(preferences) = serde_json::from_value(preferences.clone())
+        {
+            self.subtask_display = preferences;
+        }
         for (key, setting) in [
             ("task_board_worktree_pixel_office", &mut self.task_board_worktree_pixel_office),
             (
@@ -408,12 +467,20 @@ impl State {
 }
 
 impl State {
+    pub fn work_display_mode(&self) -> TaskBoardViewMode {
+        self.work_project.as_ref().map_or(self.task_board_view_mode, |project| project.mode)
+    }
+
+    pub fn work_display_options(&self) -> WorkDisplay {
+        self.work_project.as_ref().map_or(self.work_display, |project| project.display)
+    }
+
     pub fn work_task_visible(&self, project: &str, task: &desktop_task_model::Task, configured_agent: bool) -> bool {
         self.work_task_matches(project, self.work_view, task)
             && self.task_board_settings.workflow()
                 .or_else(|| desktop_task_model::task_workflow_by_id(desktop_task_model::DEFAULT_TASK_WORKFLOW_ID))
                 .is_some_and(|workflow| {
-                    self.work_filter.matches(task, &workflow, self.work_filter_context(&task.id, configured_agent))
+                    self.work_filter.matches(task, &workflow, self.work_filter_context(task, configured_agent))
                 })
     }
 
@@ -421,20 +488,28 @@ impl State {
         !self.work_read_task_ids.contains(id)
     }
 
-    pub fn work_task_subscribed(&self, id: &str) -> bool {
+    pub fn task_followers<'a>(&'a self, task: &'a desktop_task_model::Task) -> &'a [String] {
+        if let Some(followers) = task.follower_ids.as_deref() {
+            return followers;
+        }
         self.work_viewer_id.as_ref()
-            .and_then(|viewer| self.work_subscriptions.get(viewer))
-            .is_some_and(|ids| ids.contains(id))
+            .filter(|viewer| self.work_subscriptions.get(*viewer).is_some_and(|ids| ids.contains(&task.id)))
+            .map(std::slice::from_ref)
+            .unwrap_or_default()
     }
 
-    pub fn work_filter_context(&self, id: &str, configured_agent: bool) -> WorkFilterContext<'_> {
+    pub fn work_task_subscribed(&self, task: &desktop_task_model::Task) -> bool {
+        self.work_viewer_id.as_ref().is_some_and(|viewer| self.task_followers(task).contains(viewer))
+    }
+
+    pub fn work_filter_context(&self, task: &desktop_task_model::Task, configured_agent: bool) -> WorkFilterContext<'_> {
         WorkFilterContext {
-            unread: self.work_task_unread(id),
+            unread: self.work_task_unread(&task.id),
             project_id: self.work_snapshot_project_id.as_deref(),
             project_progress: self.work_project_progress,
             viewer_id: self.work_viewer_id.as_deref(),
             configured_agent,
-            subscribed: self.work_task_subscribed(id),
+            subscribed: self.work_task_subscribed(task),
         }
     }
 
@@ -443,7 +518,7 @@ impl State {
             .or_else(|| desktop_task_model::task_workflow_by_id(desktop_task_model::DEFAULT_TASK_WORKFLOW_ID));
         let personal = self.personal_tasks.get(project).map(Vec::as_slice).unwrap_or_default();
         workflow.is_some_and(|workflow| {
-            view.matches(task, &workflow, personal, self.work_task_subscribed(&task.id))
+            view.matches_scope(task, &workflow, personal, self.work_task_subscribed(task))
         })
     }
 
@@ -472,7 +547,15 @@ impl State {
         self.work_scope_selections.clear();
         self.work_agent_input.clear();
         self.work_label_ids.clear();
+        self.work_affected_version_ids.clear();
+        self.work_affected_versions_excluded = false;
+        self.work_affected_version_status = desktop_task_model::TaskVersionField::Affected.initial_status();
+        self.work_release_ids.clear();
+        self.work_releases_excluded = false;
+        self.work_release_status = Default::default();
+        self.work_module_ids.clear();
         self.work_labels_excluded = false;
+        self.work_modules_excluded = false;
         self.work_property_values.clear();
         self.work_unset_properties.clear();
         self.work_search = None;

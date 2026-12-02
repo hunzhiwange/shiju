@@ -1,20 +1,35 @@
 use super::{
-    attachment_link, next_agent_scheduler_status_generation, persist_task_labels_via_gateway,
-    resolve_task_board_scheduler_scope, sync_task_board_gateway_snapshot,
+    attachment_link, load_task_board_snapshot, next_agent_scheduler_status_generation, persist_task_flag_via_gateway,
+    persist_task_releases_via_gateway, persist_task_labels_via_gateway, persist_task_modules_via_gateway, resolve_task_board_scheduler_scope,
+    sync_task_board_gateway_snapshot,
 };
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
+use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::{
-    ATTACHMENT_INPUT_ID, COMMENT_EDITOR_ID, Event, Field, Operation, PROPERTY_INPUT_ID,
-    PropertySubmission, SIDEBAR_PREFS_KEY, State,
+    COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft, CommentTarget, Event, Field, Operation,
+    PROMPT_EDITOR_ID, PROPERTY_INPUT_ID, PromptDraft, PropertySubmission, can_manage_comment,
+    REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
+    State, TITLE_INPUT_ID, ToolbarPage,
 };
 use iced::Task;
-use iced::widget::text_editor;
+use iced::widget::{markdown, text_editor};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskPropertyKind as PropertyKind,
-    AgentSchedulerTaskPropertyValue as PropertyValue,
+    AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as IssueLink,
+    AgentSchedulerTaskMetadataPatchDto, AgentSchedulerTaskMetadataUpdateRequest,
+    AgentSchedulerTaskPropertyKind as PropertyKind, AgentSchedulerTaskPropertyValue as PropertyValue,
     AgentSchedulerTaskReplyDelivery, AgentSchedulerTaskReplyMode,
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "detail/attachments.rs"]
+mod attachments;
+#[path = "detail/issue_links.rs"]
+mod issue_links;
+#[path = "detail/subtasks.rs"]
+mod subtasks;
+#[path = "detail/time_tracking.rs"]
+mod time_tracking;
 
 pub(super) fn open(app: &mut App) -> Task<Message> {
     app.task_board.detail = State::default();
@@ -26,10 +41,32 @@ pub(super) fn open(app: &mut App) -> Task<Message> {
     };
     app.task_board.detail.project.clone_from(project);
     app.task_board.detail.task_id.clone_from(&task.id);
+    app.task_board.detail.prompt_markdown.update(&task.prompt);
     request(app, Operation::Load, None)
 }
 
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
+    let event = match event {
+        Event::TaskFlagSaved { project_path, request, result } => {
+            if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
+                return Task::none();
+            }
+            let state = &mut app.task_board.detail;
+            let polling = if state.request == Some((request, Operation::SaveTaskFlag)) {
+                state.request = None;
+                poll_replies(state)
+            } else {
+                Task::none()
+            };
+            app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+            let feedback = match result {
+                Ok(()) => Task::none(),
+                Err(error) => app.show_error_toast(error),
+            };
+            return Task::batch([polling, feedback, sync_task_board_gateway_snapshot(project_path)]);
+        }
+        event => event,
+    };
     let state = &mut app.task_board.detail;
     let Some(task) = app.task_board.task_board_viewing_logs.as_ref().filter(|task| {
         task.id == state.task_id
@@ -38,18 +75,664 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         return Task::none();
     };
     match event {
+        Event::TimeTracking(event) => {
+            let editable = !task.archived && !task.deleted;
+            return time_tracking::update(app, event, editable);
+        }
+        Event::StartPromptEdit
+            if state.prompt_draft.is_none() && !state.write_pending() && !task.archived && !task.deleted =>
+        {
+            state.prompt_draft = Some(PromptDraft {
+                body: text_editor::Content::with_text(&task.prompt),
+                preview: None,
+            });
+            return iced::widget::operation::focus(PROMPT_EDITOR_ID);
+        }
+        Event::EditPrompt(action) if !state.write_pending() && !task.archived && !task.deleted => {
+            if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
+                draft.body.perform(action);
+            }
+        }
+        Event::PreviewPrompt(preview) if !state.write_pending() && !task.archived && !task.deleted => {
+            if let Some(draft) = &mut state.prompt_draft {
+                draft.preview = preview.then(|| markdown::parse(&draft.body.text()).collect());
+                if !preview {
+                    return iced::widget::operation::focus(PROMPT_EDITOR_ID);
+                }
+            }
+        }
+        Event::CancelPromptEdit if !state.write_pending() => state.prompt_draft = None,
+        Event::SavePrompt if !state.write_pending() && !task.archived && !task.deleted => {
+            if let Some(draft) = &state.prompt_draft {
+                let prompt = draft.body.text();
+                if prompt == task.prompt {
+                    state.prompt_draft = None;
+                } else if !prompt.trim().is_empty() {
+                    return save_prompt(app, prompt);
+                }
+            }
+        }
+        Event::PromptSaved { request, result }
+            if state.request == Some((request, Operation::SavePrompt)) =>
+        {
+            state.request = None;
+            state.reply_poll_generation = request;
+            let poll = poll_replies(state);
+            let prompt = match result {
+                Ok(prompt) => prompt,
+                Err(error) => return Task::batch([poll, app.show_error_toast(error)]),
+            };
+            state.prompt_draft = None;
+            state.prompt_markdown.update(&prompt);
+            let project = state.project.clone();
+            if let Some(task) = app.task_board.task_board_tasks.iter_mut().find(|task| task.id == state.task_id) {
+                task.prompt.clone_from(&prompt);
+            }
+            if let Some(task) = &mut app.task_board.task_board_viewing_logs {
+                task.prompt = prompt;
+            }
+            app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+            return Task::batch([poll, sync_task_board_gateway_snapshot(project)]);
+        }
+        Event::IssueLinks(event) => {
+            let editable = !task.archived && !task.deleted;
+            return issue_links::update(app, event, editable);
+        }
+        Event::Subtasks(event) => return subtasks::update(app, event),
+        Event::OpenRelated(task_id)
+            if !state.write_pending() && state.data.as_ref().is_some_and(|detail| {
+                detail.parent_task_id.as_ref() == Some(&task_id)
+                    || detail.child_task_ids.contains(&task_id)
+                    || detail.duplicate_of_task_id.as_ref() == Some(&task_id)
+                    || detail.collaboration.issue_links.iter().any(|link| {
+                        matches!(link, IssueLink::Task { task_id: id } if id == &task_id)
+                    })
+                    || app.task_board.task_board_tasks.iter().any(|child| {
+                        child.id == task_id
+                            && archived_child_of(child, &state.task_id, &app.task_board.task_parent_ids)
+                    })
+            }) =>
+        {
+            let project_path = state.project.clone();
+            if app.task_board.task_board_tasks.iter().any(|task| task.id == task_id && !task.deleted) {
+                return super::update(app, TaskBoardMessage::OpenTaskDetail { project_path, task_id });
+            }
+            let request = next_agent_scheduler_status_generation();
+            state.request = Some((request, Operation::OpenRelated));
+            return Task::perform(
+                async move { load_task_board_snapshot(&project_path).await.map(Box::new) },
+                move |result| TaskBoardMessage::Detail(Event::RelatedLoaded {
+                    request, task_id: task_id.clone(), result,
+                }).into(),
+            );
+        }
+        Event::RelatedLoaded { request, task_id, result }
+            if state.request == Some((request, Operation::OpenRelated)) =>
+        {
+            state.request = None;
+            state.reply_poll_generation = request;
+            let project_path = state.project.clone();
+            let source = state.task_id.clone();
+            let snapshot = match result {
+                Ok(snapshot) => *snapshot,
+                Err(error) => {
+                    let poll = poll_replies(state);
+                    return Task::batch([poll, app.show_error_toast(error)]);
+                }
+            };
+            let refresh = super::update(app, TaskBoardMessage::AgentSchedulerStatusLoaded {
+                project_path: project_path.clone(),
+                generation: request,
+                result: Ok(snapshot),
+            });
+            let state = &app.task_board.detail;
+            if state.task_id != source || state.project != project_path {
+                return refresh;
+            }
+            if app.task_board.task_board_tasks.iter().any(|task| task.id == task_id && !task.deleted) {
+                let open = super::update(app, TaskBoardMessage::OpenTaskDetail { project_path, task_id });
+                return Task::batch([refresh, open]);
+            }
+            let poll = poll_replies(state);
+            return Task::batch([
+                refresh,
+                poll,
+                app.show_localized_toast(crate::app::state::ToastKind::Error, "关联任务已不可用", vec![]),
+            ]);
+        }
+        Event::ShowReactionPicker { target, show: false } => {
+            if state.reaction_picker.as_ref().is_some_and(|picker| picker.target == target) {
+                state.reaction_picker = None;
+            }
+        }
+        Event::ShowReactionPicker { target, show: true }
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.reaction_target_exists(&target) =>
+        {
+            state.toolbar = None;
+            state.thread_menu = None;
+            state.attachment_menu = None;
+            state.reply_menu_target = None;
+            state.reaction_picker = Some(ReactionPicker { target, ..Default::default() });
+        }
+        Event::ExpandReactionPicker => {
+            if let Some(picker) = &mut state.reaction_picker {
+                picker.expanded = true;
+                return iced::widget::operation::focus(REACTION_SEARCH_ID);
+            }
+        }
+        Event::FilterReactions(query) => {
+            if let Some(picker) = state.reaction_picker.as_mut().filter(|picker| picker.expanded) {
+                picker.query = query;
+                return iced::widget::operation::snap_to(
+                    REACTION_SCROLL_ID,
+                    iced::widget::scrollable::RelativeOffset::START,
+                );
+            }
+        }
+        Event::SelectReactionGroup(group) => {
+            if let Some(picker) = state.reaction_picker.as_mut().filter(|picker| picker.expanded) {
+                picker.group = group;
+                picker.query.clear();
+                return iced::widget::operation::snap_to(
+                    REACTION_SCROLL_ID,
+                    iced::widget::scrollable::RelativeOffset::START,
+                );
+            }
+        }
+        Event::SetReaction { target, emoji, reacted }
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.reaction_target_exists(&target) =>
+        {
+            state.reaction_picker = None;
+            let change = match target {
+                ReactionTarget::Task => Change::SetReaction { emoji, reacted },
+                ReactionTarget::Comment(id) => Change::SetCommentReaction { id, emoji, reacted },
+            };
+            return request(app, Operation::SetReaction, Some(change));
+        }
+        Event::ShowThreadMenu { id, show: false } => {
+            if state.thread_menu.as_ref() == Some(&id) {
+                state.thread_menu = None;
+            }
+        }
+        Event::ShowThreadMenu { id, show: true }
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.comment(&id).is_some_and(|comment| !comment.deleted) =>
+        {
+            state.reaction_picker = None;
+            state.attachment_menu = None;
+            state.reply_menu_target = None;
+            state.toolbar = None;
+            state.thread_menu = Some(id);
+        }
+        Event::StartCommentEdit(id)
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.comment_edit.is_none() =>
+        {
+            let Some(comment) = state.comment(&id).filter(|comment| can_manage_comment(comment))
+            else {
+                return Task::none();
+            };
+            state.comment_edit = Some(CommentEditDraft {
+                original_body: comment.body.clone(),
+                editor: text_editor::Content::with_text(&comment.body),
+                id,
+            });
+            state.thread_menu = None;
+            return iced::widget::operation::focus(COMMENT_EDIT_INPUT_ID);
+        }
+        Event::CommentEditAction(action)
+            if !state.write_pending() && !task.archived && !task.deleted =>
+        {
+            if let Some(draft) = state.comment_edit.as_mut() {
+                draft.editor.perform(action);
+            }
+        }
+        Event::CancelCommentEdit if !state.write_pending() => state.comment_edit = None,
+        Event::SaveCommentEdit if !state.write_pending() && !task.archived && !task.deleted => {
+            let Some(draft) = state.comment_edit.as_ref() else { return Task::none() };
+            if !state
+                .comment(&draft.id)
+                .is_some_and(|comment| can_manage_comment(comment) && draft.can_save(comment))
+            {
+                return Task::none();
+            }
+            let change = Change::EditComment {
+                id: draft.id.clone(),
+                body: draft.editor.text(),
+                expected_body: draft.original_body.clone(),
+            };
+            return request(app, Operation::EditComment, Some(change));
+        }
+        Event::AskDeleteComment(id)
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.comment(&id).is_some_and(can_manage_comment) =>
+        {
+            state.thread_menu = None;
+            state.reaction_picker = None;
+            state.attachment_menu = None;
+            state.reply_menu_target = None;
+            state.deleting_comment = Some(id);
+        }
+        Event::CancelDeleteComment if !state.write_pending() => state.deleting_comment = None,
+        Event::ConfirmDeleteComment
+            if !state.write_pending() && !task.archived && !task.deleted =>
+        {
+            let Some(id) = state
+                .deleting_comment
+                .clone()
+                .filter(|id| state.comment(id).is_some_and(can_manage_comment))
+            else {
+                return Task::none();
+            };
+            return request(app, Operation::DeleteComment, Some(Change::DeleteComment { id }));
+        }
+        Event::CreateSubtaskFromComment(id)
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && !app.task_board.task_board_create_modal_open =>
+        {
+            let Some(comment) = state.comment(&id).filter(|comment| !comment.deleted) else {
+                return Task::none();
+            };
+            let source = desktop_task_board::creation::CommentSource {
+                comment_id: id,
+                parent_title: desktop_task_board::board::task_title(task),
+                parent_description: task.prompt.clone(),
+                author: comment.author.clone(),
+                body: comment.body.clone(),
+                links: comment.attachments.clone(),
+                file_names: state
+                    .data
+                    .iter()
+                    .flat_map(|detail| detail.attachments.iter())
+                    .filter(|file| comment.file_ids.contains(&file.id))
+                    .map(|file| file.name.clone())
+                    .collect(),
+                expanded: false,
+            };
+            let parent = task.id.clone();
+            state.thread_menu = None;
+            let open = super::update_with_parent(app, TaskBoardMessage::CreateTask, Some(parent));
+            if app.task_board.task_board_create_modal_open {
+                app.task_board.create.comment_source = Some(source);
+            }
+            return open;
+        }
+        Event::ToggleThread(id) => {
+            let Some(root) = state.comment(&id).filter(|comment| comment.reply_to.is_none()) else {
+                return Task::none();
+            };
+            let threads = if root.resolved_at_ms.is_some() {
+                &mut state.expanded_resolved_threads
+            } else {
+                &mut state.collapsed_comment_threads
+            };
+            if !threads.remove(&id) {
+                threads.insert(id);
+            }
+            state.thread_menu = None;
+            state.reaction_picker = None;
+            state.attachment_menu = None;
+            state.reply_menu_target = None;
+        }
+        Event::SetThreadResolved { id, resolved }
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.comment(&id).is_some_and(|comment| comment.reply_to.is_none()) =>
+        {
+            state.thread_menu = None;
+            state.reply_menu_target = None;
+            return request(
+                app,
+                Operation::SetThreadResolved,
+                Some(Change::SetThreadResolved { id, resolved }),
+            );
+        }
+        Event::ToggleReplyExecution(id)
+            if state
+                .comment(&id)
+                .and_then(|comment| comment.agent_turn.as_ref())
+                .and_then(|turn| turn.execution.as_ref())
+                .is_some_and(|execution| !execution.steps.is_empty()) =>
+        {
+            if !state.expanded_reply_executions.remove(&id) {
+                state.expanded_reply_executions.insert(id);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::PickAttachment(target)
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.data.is_some()
+                && target.as_ref().is_none_or(|target| state.comment_target_exists(target)) =>
+        {
+            let remaining = state.data.as_ref().map_or(0, |detail| {
+                vw_api_agent_scheduler::MAX_TASK_ATTACHMENTS
+                    .saturating_sub(detail.attachments.len())
+            });
+            if remaining == 0 {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "每个任务最多添加 10 个附件",
+                    vec![],
+                );
+            }
+            state.toolbar = None;
+            state.reaction_picker = None;
+            state.thread_menu = None;
+            state.reply_menu_target = None;
+            let request = next_agent_scheduler_status_generation();
+            state.request = Some((request, Operation::UploadAttachment));
+            let project = state.project.clone();
+            let task = state.task_id.clone();
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            return attachments::upload(project, task, target, remaining, request, i18n);
+        }
+        Event::AttachmentUploadProgress { request, progress }
+            if state.request == Some((request, Operation::UploadAttachment)) =>
+        {
+            state.attachment_upload = Some(progress);
+        }
+        Event::AttachmentUploadFinished { request, target, result }
+            if state.request == Some((request, Operation::UploadAttachment)) =>
+        {
+            use crate::app::state::ToastKind;
+
+            state.request = None;
+            state.attachment_upload = None;
+            state.reply_poll_generation = request;
+            let result = match result {
+                Ok(result) => result,
+                Err(error) => {
+                    let poll = poll_replies(state);
+                    return Task::batch([poll, app.show_error_toast(error)]);
+                }
+            };
+            let uploaded = result.uploaded.len();
+            let editor = target
+                .filter(|target| uploaded > 0 && state.comment_target_exists(target))
+                .map(|target| {
+                    let editor = target.editor_id();
+                    let draft = state.comment_drafts.entry(target).or_default();
+                    draft.file_ids.extend(result.uploaded.iter().map(|file| file.id.clone()));
+                    draft.comment_id = None;
+                    editor
+                });
+            if let Some(detail) = &mut state.data {
+                detail.attachments.extend(result.uploaded);
+            }
+            let poll = poll_replies(state);
+            let toast = match result.failures.first() {
+                Some(error) => app.show_localized_toast(
+                    if uploaded == 0 { ToastKind::Error } else { ToastKind::Warning },
+                    "附件上传完成，成功 %u 个，失败 %u 个。%s",
+                    vec![uploaded.into(), result.failures.len().into(), error.clone().into()],
+                ),
+                None if uploaded > 0 && editor.is_none() => app.show_localized_toast(
+                    ToastKind::Success,
+                    "已上传 %u 个附件",
+                    vec![uploaded.into()],
+                ),
+                None => Task::none(),
+            };
+            let focus = editor.map_or_else(Task::none, iced::widget::operation::focus);
+            return Task::batch([poll, toast, focus]);
+        }
+        Event::AttachmentMenu { target, show } => {
+            if show && state.data.as_ref().is_some_and(|detail| detail.attachments.iter().any(|file| file.id == target.id)) {
+                state.thread_menu = None;
+                state.reaction_picker = None;
+                state.attachment_menu = Some(target);
+            } else if state.attachment_menu.as_ref() == Some(&target) {
+                state.attachment_menu = None;
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::OpenTaskAttachment { id, preview } => {
+            let Some(attachment) = state.data.as_ref().and_then(|detail| {
+                detail.attachments.iter().find(|attachment| attachment.id == id).cloned()
+            }) else {
+                return Task::none();
+            };
+            state.attachment_menu = None;
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            if preview {
+                return Task::perform(
+                    attachments::preview(state.project.clone(), state.task_id.clone(), attachment, i18n),
+                    |result| TaskBoardMessage::Detail(Event::TaskAttachmentPreviewed(result)).into(),
+                );
+            }
+            return Task::perform(
+                attachments::download(state.project.clone(), state.task_id.clone(), attachment, i18n),
+                |result| TaskBoardMessage::Detail(Event::TaskAttachmentDownloaded(result)).into(),
+            );
+        }
+        Event::TaskAttachmentDownloaded(result) => {
+            return match result {
+                Ok(true) => app.show_localized_toast(
+                    crate::app::state::ToastKind::Success,
+                    "已保存附件",
+                    vec![],
+                ),
+                Ok(false) => Task::none(),
+                Err(error) => app.show_error_toast(error),
+            };
+        }
+        Event::TaskAttachmentPreviewed(result) => {
+            return result.err().map_or_else(Task::none, |error| app.show_error_toast(error));
+        }
+        Event::DeleteTaskAttachment(id)
+            if !task.archived
+                && !task.deleted
+                && !state.write_pending()
+                && state.data.as_ref().is_some_and(|detail| detail.attachments.iter().any(|file| file.id == id)) =>
+        {
+            state.attachment_menu = None;
+            return request(app, Operation::DeleteAttachment, Some(Change::DeleteAttachment { id }));
+        }
+        Event::DismissToolbarSubmenu(page)
+            if state.toolbar == Some(page) && page != ToolbarPage::Actions =>
+        {
+            return update(app, Event::ShowToolbar(Some(ToolbarPage::Actions)));
+        }
+        Event::ShowToolbar(page)
+            if !state.write_pending()
+                && state.toolbar != page
+                && (state.toolbar.is_some() || page == Some(ToolbarPage::Actions)) =>
+        {
+            state.toolbar = page;
+            state.thread_menu = None;
+            state.editor = None;
+            state.reply_menu_target = None;
+            state.reaction_picker = None;
+            state.input.clear();
+            match page {
+                Some(ToolbarPage::Property(field)) => {
+                    return update(app, Event::EditField(Some(field)));
+                }
+                Some(ToolbarPage::Parent | ToolbarPage::Child | ToolbarPage::Duplicate) => {
+                    return iced::widget::operation::focus(PROPERTY_INPUT_ID);
+                }
+                _ => {}
+            }
+        }
+        Event::ToggleSidebar => {
+            state.phase_picker_open = false;
+            if matches!(state.toolbar, Some(ToolbarPage::Property(_))) {
+                state.toolbar = None;
+            }
+            if state.editor == Some(Field::Sidebar)
+                || !state.write_pending()
+                    && !matches!(
+                        state.editor,
+                        Some(Field::Title | Field::Delete | Field::PullRequest)
+                    )
+            {
+                state.editor = None;
+                state.input.clear();
+                state.sidebar_drag = None;
+            }
+            app.task_board.detail_sidebar.collapsed = !app.task_board.detail_sidebar.collapsed;
+            return persist_sidebar(app);
+        }
+        Event::CreateSubtask if !state.write_pending() && !task.archived && !task.deleted => {
+            state.toolbar = None;
+            state.subtasks.menu = None;
+            let parent = task.id.clone();
+            return super::update_with_parent(app, TaskBoardMessage::CreateTask, Some(parent));
+        }
+        Event::CopyWorkDirectory => {
+            state.toolbar = None;
+            let path = task
+                .selected_worktree_path
+                .as_deref()
+                .into_iter()
+                .chain(std::iter::once(state.project.as_str()))
+                .map(std::path::Path::new)
+                .find(|path| path.is_absolute() && path.is_dir());
+            if let Some(path) = path {
+                return iced::clipboard::write(path.to_string_lossy().into_owned());
+            }
+            return app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "没有可复制的本地工作目录",
+                vec![],
+            );
+        }
+        Event::LocateInSidebar => {
+            state.toolbar = None;
+            state.locate_in_sidebar = true;
+            return iced::widget::operation::snap_to(
+                crate::app::views::task_board::WORK_SIDEBAR_SCROLL_ID,
+                iced::widget::scrollable::RelativeOffset::START,
+            );
+        }
+        Event::ShowSubtaskPhase(show) => {
+            state.phase_picker_open = show && !state.write_pending()
+                && !task.archived && !task.deleted
+                && state.data.as_ref().is_some_and(|data| data.parent_task_id.is_some());
+        }
+        Event::SetSubtaskPhase(phase)
+            if state.phase_picker_open && !state.write_pending() && !task.archived && !task.deleted
+                && state.data.as_ref().is_some_and(|data| data.parent_task_id.is_some()) =>
+        {
+            state.phase_picker_open = false;
+            if state.data.as_ref().and_then(|data| data.subtask_phase) != phase {
+                return request(app, Operation::SetSubtaskPhase, Some(Change::SetSubtaskPhase { phase }));
+            }
+        }
+        Event::SetFollower { member_id, following }
+            if !state.write_pending() && !task.deleted && state.data.is_some() =>
+        {
+            let member_id = member_id.trim();
+            if member_id.is_empty() {
+                return Task::none();
+            }
+            let keep_viewer_following = state.data.as_ref()
+                .is_some_and(|detail| detail.collaboration.follower_ids.is_none())
+                && app.task_board.work_viewer_id.as_ref()
+                    .and_then(|viewer| app.task_board.work_subscriptions.get(viewer))
+                    .is_some_and(|ids| ids.contains(&task.id));
+            state.input.clear();
+            return request(app, Operation::SaveFollowers, Some(Change::SetFollower {
+                member_id: member_id.to_owned(),
+                following,
+                keep_viewer_following,
+            }));
+        }
+        Event::SetParent(parent_task_id)
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.data.is_some() =>
+        {
+            return request(app, Operation::SaveField, Some(Change::SetParent { parent_task_id }));
+        }
+        Event::SetDuplicateOf(original_task_id)
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.data.is_some() =>
+        {
+            return request(
+                app,
+                Operation::SaveField,
+                Some(Change::SetDuplicateOf { original_task_id }),
+            );
+        }
+        Event::AddChild(child)
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && state.data.is_some() =>
+        {
+            let parent_task_id = Some(task.id.clone());
+            return request_to(
+                app,
+                Operation::SaveField,
+                Some(Change::SetParent { parent_task_id }),
+                Some(child),
+            );
+        }
+        Event::ConfirmDelete
+            if state.editor == Some(Field::Delete) && !state.write_pending() && !task.deleted =>
+        {
+            let task_id = task.id.clone();
+            state.editor = None;
+            return super::update(app, TaskBoardMessage::TaskDeleted(task_id));
+        }
+        Event::Renamed { request, result }
+            if state.request == Some((request, Operation::Rename)) =>
+        {
+            state.request = None;
+            state.reply_poll_generation = request;
+            let poll = poll_replies(state);
+            let title = match result {
+                Ok(title) => title,
+                Err(error) => return Task::batch([poll, app.show_error_toast(error)]),
+            };
+            state.editor = None;
+            state.input.clear();
+            let project = state.project.clone();
+            let id = state.task_id.as_str();
+            if let Some(task) =
+                app.task_board.task_board_tasks.iter_mut().find(|task| task.id == id)
+            {
+                task.description.clone_from(&title);
+            }
+            if let Some(task) = &mut app.task_board.task_board_viewing_logs {
+                task.description = title;
+            }
+            return Task::batch([poll, sync_task_board_gateway_snapshot(project)]);
+        }
         Event::Loaded { request: id, result } => {
             let Some((_, operation)) = state.request.filter(|(pending, _)| *pending == id) else {
                 return Task::none();
             };
             state.request = None;
+            let submitted_target = state.posting_comment.take();
             state.reply_poll_generation = id;
             let data = match result {
                 Ok(data) => data,
                 Err(_) if operation == Operation::PollReplies => return poll_replies(state),
                 Err(error) => {
                     state.load_failed = operation == Operation::Load && state.data.is_none();
-                    if operation == Operation::PostComment {
+                    if matches!(operation, Operation::PostComment | Operation::EditComment | Operation::DeleteComment) {
                         return Task::batch([
                             app.show_error_toast(error),
                             request(app, Operation::PollReplies, None),
@@ -60,35 +743,124 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             };
             state.load_failed = false;
-            let posted = operation == Operation::PostComment
-                || state.comment_id.as_ref().is_some_and(|id| {
-                    data.collaboration.comments.iter().any(|comment| &comment.id == id)
-                });
+            if matches!(operation, Operation::SaveTimeTracking | Operation::SaveWorkLog) {
+                state.time_tracking_editor = None;
+            }
+            if operation == Operation::AddIssueLink {
+                state.issue_link_draft = None;
+            }
+            if operation == Operation::EditComment {
+                state.comment_edit = None;
+            }
+            if operation == Operation::DeleteComment {
+                state.deleting_comment = None;
+            }
+            let comment_available = |id: &str| {
+                data.collaboration
+                    .comments
+                    .iter()
+                    .any(|comment| comment.id == id && !comment.deleted)
+            };
+            if state.comment_edit.as_ref().is_some_and(|draft| !comment_available(&draft.id)) {
+                state.comment_edit = None;
+            }
+            if state.deleting_comment.as_ref().is_some_and(|id| !comment_available(id)) {
+                state.deleting_comment = None;
+            }
+            state.collapsed_comment_threads.retain(|id| {
+                data.collaboration.comments.iter().any(|comment| {
+                    &comment.id == id
+                        && comment.reply_to.is_none()
+                        && comment.resolved_at_ms.is_none()
+                })
+            });
+            state.expanded_resolved_threads.retain(|id| {
+                data.collaboration.comments.iter().any(|comment| {
+                    &comment.id == id && comment.resolved_at_ms.is_some()
+                })
+            });
+            let child_visible = |id: &String| {
+                data.child_task_ids.contains(id)
+                    || app.task_board.task_board_tasks.iter().any(|child| {
+                        &child.id == id
+                            && archived_child_of(child, &state.task_id, &app.task_board.task_parent_ids)
+                    })
+            };
+            state.subtasks.selected.retain(&child_visible);
+            if state.subtasks.hovered_row.as_ref().is_some_and(|id| !child_visible(id))
+            {
+                state.subtasks.hovered_row = None;
+            }
+            if let Some(target) = submitted_target {
+                state.comment_drafts.remove(&target);
+            }
+            let has_file = |id: &String| data.attachments.iter().any(|file| &file.id == id);
+            if state.attachment_menu.as_ref().is_some_and(|target| !has_file(&target.id)) {
+                state.attachment_menu = None;
+            }
+            for draft in state.comment_drafts.values_mut() {
+                let previous_count = draft.file_ids.len();
+                draft.file_ids.retain(has_file);
+                if draft.file_ids.len() != previous_count {
+                    draft.comment_id = None;
+                }
+            }
+            state.comment_drafts.retain(|_, draft| {
+                draft.comment_id.as_ref().is_none_or(|id| {
+                    !data.collaboration.comments.iter().any(|comment| &comment.id == id)
+                })
+            });
+            if state
+                .reply_menu_target
+                .as_ref()
+                .is_some_and(|target| !state.comment_drafts.contains_key(target))
+            {
+                state.reply_menu_target = None;
+            }
             if state.data.as_ref().and_then(|detail| detail.reply_agent.as_ref())
                 != data.reply_agent.as_ref()
             {
-                state.reply_mode = None;
-                state.restart_turn_id = None;
-                state.reply_menu_open = false;
-                state.comment_id = None;
+                for draft in state.comment_drafts.values_mut() {
+                    draft.reply_mode = None;
+                    draft.restart_turn_id = None;
+                }
+                state.reply_menu_target = None;
+            }
+            if operation == Operation::SaveField
+                && state.editor == Some(Field::Assignee)
+                && let Some(assignee) = data.assignee.as_ref().filter(|id| !id.is_empty())
+            {
+                let recent = &mut app.task_board.recent_assignees;
+                recent.retain(|id| id != assignee);
+                recent.insert(0, assignee.clone());
+                recent.truncate(5);
+            }
+            let relations_changed = state.data.as_ref().is_some_and(|previous| {
+                previous.parent_task_id != data.parent_task_id
+                    || previous.child_task_ids != data.child_task_ids
+            });
+            let follower_ids = &data.collaboration.follower_ids;
+            if let Some(task) = app.task_board.task_board_tasks.iter_mut().find(|task| task.id == state.task_id) {
+                task.follower_ids.clone_from(follower_ids);
+            }
+            if let Some(task) = app.task_board.task_board_viewing_logs.as_mut().filter(|task| task.id == state.task_id) {
+                task.follower_ids.clone_from(follower_ids);
             }
             state.data = Some(data);
-            if posted {
-                state.comment = text_editor::Content::new();
-                state.comment_id = None;
-                state.reply_to = None;
-                state.attachments.clear();
-                state.comment_expanded = false;
-                state.reply_mode = None;
-                state.restart_turn_id = None;
-                state.reply_menu_open = false;
+            if operation == Operation::SaveFollowers {
+                app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+                return Task::batch([poll_replies(state), sync_task_board_gateway_snapshot(state.project.clone())]);
+            }
+            if operation == Operation::SetSubtaskPhase {
+                return Task::batch([poll_replies(state), sync_task_board_gateway_snapshot(state.project.clone())]);
             }
             if operation == Operation::SaveField {
-                let board_field = matches!(
+                let board_field = relations_changed || matches!(
                     state.editor,
                     Some(Field::Assignee | Field::Priority | Field::DueDate)
                 );
                 state.editor = None;
+                state.toolbar = None;
                 state.input.clear();
                 if board_field {
                     let path = state.project.clone();
@@ -100,7 +872,20 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                     ]);
                 }
             }
-            return poll_replies(state);
+            let poll = poll_replies(state);
+            let confirmation = match operation {
+                Operation::EditComment => "评论已保存",
+                Operation::DeleteComment => "评论已删除",
+                Operation::AddIssueLink => "链接已添加",
+                Operation::RemoveIssueLink => "链接已移除",
+                Operation::SaveTimeTracking => "时间追踪已保存",
+                Operation::SaveWorkLog => "工作日志已保存",
+                _ => return poll,
+            };
+            return Task::batch([
+                poll,
+                app.show_localized_toast(crate::app::state::ToastKind::Success, confirmation, vec![]),
+            ]);
         }
         Event::Reload if !state.write_pending() => {
             let logs = super::sync_agent_scheduler_logs_for_project_path(
@@ -116,101 +901,108 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         {
             return request(app, Operation::PollReplies, None);
         }
-        Event::ExpandComment if state.data.is_some() && !task.archived && !task.deleted => {
-            state.comment_expanded = true;
-            return iced::widget::operation::focus(COMMENT_EDITOR_ID);
-        }
-        Event::CollapseComment
-            if !posting(state)
-                && state.comment.text().trim().is_empty()
-                && state.attachments.is_empty() =>
+        Event::ExpandComment(target)
+            if !task.archived && !task.deleted && state.comment_target_exists(&target) =>
         {
-            state.comment_expanded = false;
-            state.reply_to = None;
-            state.reply_mode = None;
-            state.restart_turn_id = None;
-            state.reply_menu_open = false;
-            state.comment_id = None;
+            state.thread_menu = None;
+            let editor_id = target.editor_id();
+            state.comment_drafts.entry(target).or_default();
+            return iced::widget::operation::focus(editor_id);
         }
-        Event::EditComment(action) if state.comment_expanded && !posting(state) => {
-            if action.is_edit() {
-                state.comment_id = None;
+        Event::CollapseComment(target)
+            if state.comment_drafts.get(&target).is_some_and(CommentDraft::is_empty) =>
+        {
+            state.comment_drafts.remove(&target);
+            if state.reply_menu_target.as_ref() == Some(&target) {
+                state.reply_menu_target = None;
             }
-            state.comment.perform(action);
         }
-        Event::ReplyTo(id) if !posting(state) && !task.archived && !task.deleted => {
-            if state.reply_to != id {
-                state.comment_id = None;
-                state.reply_to = id;
+        Event::EditComment(target, action)
+            if !task.archived
+                && !task.deleted
+                && state.posting_comment.as_ref() != Some(&target) =>
+        {
+            if let Some(draft) = state.comment_drafts.get_mut(&target) {
+                if action.is_edit() {
+                    draft.comment_id = None;
+                }
+                draft.body.perform(action);
             }
-            state.comment_expanded = true;
-            return iced::widget::operation::focus(COMMENT_EDITOR_ID);
         }
-        Event::ToggleReplyMenu
-            if !posting(state)
+        Event::RemoveCommentAttachment(target, file_id) if !state.write_pending() => {
+            if let Some(draft) = state.comment_drafts.get_mut(&target)
+                && let Some(index) = draft.file_ids.iter().position(|id| id == &file_id)
+            {
+                draft.file_ids.remove(index);
+                draft.comment_id = None;
+            }
+        }
+        Event::ToggleReplyMenu(target)
+            if !task.archived
+                && !task.deleted
+                && state.posting_comment.as_ref() != Some(&target)
+                && state.comment_target_exists(&target)
+                && state.comment_drafts.contains_key(&target)
                 && state.data.as_ref().is_some_and(|detail| detail.reply_agent.is_some()) =>
         {
-            state.reply_menu_open = !state.reply_menu_open;
+            state.reply_menu_target =
+                (state.reply_menu_target.as_ref() != Some(&target)).then_some(target);
         }
-        Event::CloseReplyMenu => state.reply_menu_open = false,
-        Event::SelectReplyMode(mode) if !posting(state) => {
-            if mode.is_none_or(|mode| state.reply_mode_allowed(mode)) {
-                state.reply_menu_open = false;
-                let restart_turn_id = state
-                    .data
-                    .as_ref()
-                    .filter(|_| mode == Some(AgentSchedulerTaskReplyMode::Restart))
-                    .and_then(|detail| detail.reply_active_turn_id.clone());
-                if state.reply_mode != mode || state.restart_turn_id != restart_turn_id {
-                    state.comment_id = None;
-                    state.reply_mode = mode;
-                    state.restart_turn_id = restart_turn_id;
-                }
-            }
-        }
-        Event::AddAttachment if state.editor == Some(Field::Attachment) && !posting(state) => {
-            if let Some(link) =
-                attachment_link(&state.input).filter(|_| state.attachments.len() < 5)
+        Event::CloseReplyMenu => state.reply_menu_target = None,
+        Event::SelectReplyMode(target, mode)
+            if state.reply_menu_target.as_ref() == Some(&target)
+                && mode.is_none_or(|mode| state.reply_mode_allowed(mode)) =>
+        {
+            state.reply_menu_target = None;
+            let restart_turn_id = state
+                .data
+                .as_ref()
+                .filter(|_| mode == Some(AgentSchedulerTaskReplyMode::Restart))
+                .and_then(|detail| detail.reply_active_turn_id.clone());
+            if let Some(draft) = state.comment_drafts.get_mut(&target)
+                && (draft.reply_mode != mode || draft.restart_turn_id != restart_turn_id)
             {
-                if !state.attachments.contains(&link) {
-                    state.attachments.push(link);
-                    state.comment_id = None;
-                }
-                state.editor = None;
-                state.input.clear();
-                return iced::widget::operation::focus(COMMENT_EDITOR_ID);
+                draft.comment_id = None;
+                draft.reply_mode = mode;
+                draft.restart_turn_id = restart_turn_id;
             }
         }
-        Event::RemoveAttachment(index) if !posting(state) && index < state.attachments.len() => {
-            state.attachments.remove(index);
-            state.comment_id = None;
-        }
-        Event::PostComment if state.can_post() && !task.archived && !task.deleted => {
-            let body = state.comment.text();
-            let id = match &state.comment_id {
+        Event::PostComment(target)
+            if !task.archived
+                && !task.deleted
+                && state.comment_target_exists(&target)
+                && state.comment_drafts.get(&target).is_some_and(|draft| state.can_post(draft)) =>
+        {
+            let Some(draft) = state.comment_drafts.get_mut(&target) else { return Task::none() };
+            let id = match &draft.comment_id {
                 Some(id) => id.clone(),
                 None => match ordered_id::ascending(ordered_id::Prefix::Message, None) {
                     Ok(id) => id,
                     Err(error) => return app.show_error_toast(error.to_string()),
                 },
             };
-            state.comment_id = Some(id.clone());
-            let delivery = state
+            draft.comment_id = Some(id.clone());
+            let delivery = draft
                 .reply_mode
                 .zip(state.data.as_ref().and_then(|detail| detail.reply_agent.clone()))
                 .map(|(mode, agent)| AgentSchedulerTaskReplyDelivery {
                     agent,
                     mode,
-                    active_turn_id: state.restart_turn_id.clone(),
+                    active_turn_id: draft.restart_turn_id.clone(),
                 });
-            state.reply_menu_open = false;
             let change = Change::Comment {
                 id,
-                reply_to: state.reply_to.clone(),
-                body,
-                attachments: state.attachments.clone(),
+                reply_to: match &target {
+                    CommentTarget::Task => None,
+                    CommentTarget::Reply(parent) => Some(parent.clone()),
+                },
+                body: draft.body.text(),
+                attachments: Vec::new(),
+                file_ids: draft.file_ids.clone(),
                 delivery,
             };
+            state.reply_menu_target = None;
+            state.posting_comment = Some(target);
             return request(app, Operation::PostComment, Some(change));
         }
         Event::StopReply(id) if !state.write_pending() => {
@@ -229,6 +1021,15 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             state.input.clear();
             state.property_id = None;
             state.sidebar_drag = None;
+        }
+        Event::EditField(Some(Field::Followers))
+            if !state.write_pending() && !task.deleted && state.data.is_some() =>
+        {
+            state.editor = Some(Field::Followers);
+            state.toolbar = None;
+            state.input.clear();
+            state.property_id = None;
+            return iced::widget::operation::focus(PROPERTY_INPUT_ID);
         }
         Event::EditField(Some(Field::Sidebar)) => {
             state.editor = Some(Field::Sidebar);
@@ -257,20 +1058,41 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.task_board.detail_sidebar = Default::default();
             return persist_sidebar(app);
         }
-        Event::EditField(Some(Field::Attachment))
-            if !state.write_pending()
-                && state.data.is_some()
-                && !task.archived
-                && !task.deleted
-                && state.attachments.len() < 5 =>
-        {
-            state.comment_expanded = true;
-            state.reply_menu_open = false;
-            state.editor = Some(Field::Attachment);
-            state.input.clear();
-            return iced::widget::operation::focus(ATTACHMENT_INPUT_ID);
+        Event::SetTaskFlag(flag, value) if !state.write_pending() && !task.deleted => {
+            close_property_picker(state);
+            state.toolbar = None;
+            if flag.value(task) == value {
+                return Task::none();
+            }
+            let request = next_agent_scheduler_status_generation();
+            state.request = Some((request, Operation::SaveTaskFlag));
+            let project_path = state.project.clone();
+            let reply_project = project_path.clone();
+            let ids = [task.id.clone()];
+            return Task::perform(
+                async move { persist_task_flag_via_gateway(&project_path, &ids, flag, value).await },
+                move |result| TaskBoardMessage::Detail(Event::TaskFlagSaved {
+                    project_path: reply_project.clone(), request, result,
+                }).into(),
+            );
         }
-        Event::EditField(Some(Field::Attachment)) => {}
+        Event::EditField(Some(Field::Title))
+            if !state.write_pending() && !task.archived && !task.deleted =>
+        {
+            state.toolbar = None;
+            state.editor = Some(Field::Title);
+            state.input = if task.description.trim().is_empty() {
+                desktop_task_board::board::task_title(task)
+            } else {
+                task.description.trim().to_owned()
+            };
+            return iced::widget::operation::focus(TITLE_INPUT_ID)
+                .chain(iced::widget::operation::select_all(TITLE_INPUT_ID));
+        }
+        Event::EditField(Some(Field::Delete)) if !state.write_pending() && !task.deleted => {
+            state.toolbar = None;
+            state.editor = Some(Field::Delete);
+        }
         Event::EditField(field) if !state.write_pending() && !task.archived && !task.deleted => {
             let data = state.data.as_ref();
             state.input = match field {
@@ -286,11 +1108,14 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 _ => String::new(),
             };
             state.editor = field;
+            if let Some(Field::Versions(version_field)) = field {
+                state.release_status = version_field.initial_status();
+            }
             state.property_id = None;
             state.calendar_month = state.input.parse().ok();
             if matches!(
                 field,
-                Some(Field::Status | Field::Assignee | Field::Priority | Field::Labels)
+                Some(Field::Status | Field::Assignee | Field::Priority | Field::Labels | Field::Versions(_) | Field::Modules)
             ) {
                 return iced::widget::operation::focus(PROPERTY_INPUT_ID);
             }
@@ -376,6 +1201,14 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         {
             return save_labels(app, Vec::new());
         }
+        Event::ClearModules
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && !task.module_ids.is_empty() =>
+        {
+            return save_modules(app, Vec::new(), None);
+        }
         Event::LabelCreated { task_id, label_id }
             if state.editor == Some(Field::LabelDefinition)
                 && task.id == task_id
@@ -385,6 +1218,87 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             state.editor = Some(Field::Labels);
             state.input.clear();
             let save = update(app, Event::SetLabel { id: label_id, selected: true });
+            return Task::batch([save, iced::widget::operation::focus(PROPERTY_INPUT_ID)]);
+        }
+        Event::PickReleaseStatus(status) if matches!(state.editor, Some(Field::Versions(_))) => {
+            state.release_status = status;
+        }
+        Event::CreateRelease
+            if matches!(state.editor, Some(Field::Versions(_))) && !state.write_pending()
+                && !task.archived && !task.deleted && app.task_board.task_release_save_in_progress.is_none() =>
+        {
+            use crate::app::components::system_settings::task_settings::releases;
+            if releases::can_create(&app.task_board.task_releases, &state.input) {
+                let name = state.input.trim().to_owned();
+                let task_id = task.id.clone();
+                let Some(Field::Versions(field)) = state.editor else { return Task::none() };
+                state.editor = Some(Field::ReleaseDefinition(field));
+                return releases::update(app, releases::Event::NewForTask { name, task_id });
+            }
+        }
+        Event::ReleaseCreated { task_id, release_id, field } if task.id == task_id => {
+            return update(app, Event::SetRelease { field, id: release_id, selected: true });
+        }
+        Event::SetRelease { field, id, selected }
+            if !state.write_pending() && !task.archived && !task.deleted
+                && task.version_ids(field).contains(&id) != selected =>
+        {
+            if selected && !app.task_board.task_releases.iter().any(|release| {
+                release.definition.id == id && !release.definition.archived
+            }) {
+                return Task::none();
+            }
+            return save_releases(app, field, vw_api_agent_scheduler::AgentSchedulerTaskReleaseSelection::Set {
+                release_id: id, selected,
+            });
+        }
+        Event::ClearReleases(field) if !state.write_pending() && !task.archived && !task.deleted
+            && !task.version_ids(field).is_empty() =>
+        {
+            return save_releases(app, field, vw_api_agent_scheduler::AgentSchedulerTaskReleaseSelection::Clear);
+        }
+        Event::CreateModule
+            if state.editor == Some(Field::Modules)
+                && !state.write_pending()
+                && app.task_board.task_module_save_in_progress.is_none()
+                && !task.archived
+                && !task.deleted =>
+        {
+            use crate::app::components::system_settings::task_settings::modules;
+            let name = state.input.trim().to_owned();
+            if !name.is_empty() {
+                let task_id = task.id.clone();
+                state.editor = Some(Field::ModuleDefinition);
+                return modules::update(app, modules::Event::NewForTask { name, task_id });
+            }
+        }
+        Event::SetModule { id, selected }
+            if !state.write_pending()
+                && !task.archived
+                && !task.deleted
+                && task.module_ids.contains(&id) != selected =>
+        {
+            let mut module_ids = task.module_ids.clone();
+            if selected {
+                if !app.task_board.task_modules.iter().any(|module| module.definition.id == id && !module.definition.archived)
+                {
+                    return Task::none();
+                }
+                module_ids.push(id.clone());
+            } else {
+                module_ids.retain(|module_id| module_id != &id);
+            }
+            return save_modules(app, module_ids, Some((id, selected)));
+        }
+        Event::ModuleCreated { task_id, module_id }
+            if state.editor == Some(Field::ModuleDefinition)
+                && task.id == task_id
+                && !task.archived
+                && !task.deleted =>
+        {
+            state.editor = Some(Field::Modules);
+            state.input.clear();
+            let save = update(app, Event::SetModule { id: module_id, selected: true });
             return Task::batch([save, iced::widget::operation::focus(PROPERTY_INPUT_ID)]);
         }
         Event::PickProperty { field_id, value } => {
@@ -465,16 +1379,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::ShiftCalendar(offset)
             if matches!(state.editor, Some(Field::StartDate | Field::DueDate | Field::Custom)) =>
         {
-            use chrono::{Datelike, Local, Months};
-            let date = state.calendar_month.unwrap_or_else(|| Local::now().date_naive());
-            let month = date.with_day(1).unwrap_or(date);
-            let step = Months::new(offset.unsigned_abs());
-            state.calendar_month = if offset < 0 {
-                month.checked_sub_months(step)
-            } else {
-                month.checked_add_months(step)
-            }
-            .or(Some(month));
+            shift_calendar(state, offset);
         }
         Event::PickStatus(new_status)
             if state.editor == Some(Field::Status)
@@ -483,12 +1388,20 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 && !task.deleted =>
         {
             state.editor = None;
+            state.toolbar = None;
             state.input.clear();
             return Task::done(
                 TaskBoardMessage::TaskStatusChanged { task_id: task.id.clone(), new_status }.into(),
             );
         }
-        Event::FieldInput(value) if !state.write_pending() && state.editor.is_some() => {
+        Event::FieldInput(value)
+            if !state.write_pending()
+                && (state.editor.is_some()
+                    || matches!(
+                        state.toolbar,
+                        Some(ToolbarPage::Parent | ToolbarPage::Child | ToolbarPage::Duplicate)
+                    )) =>
+        {
             state.input = value;
         }
         Event::SaveField | Event::ClearField | Event::PickField(_, _)
@@ -503,6 +1416,10 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             let clearing = matches!(event, Event::ClearField);
             let value = state.input.trim();
             let change = match state.editor {
+                Some(Field::Title) if !clearing && !value.is_empty() => {
+                    let title = value.to_owned();
+                    return rename(app, title);
+                }
                 Some(Field::Assignee) => Change::SetAssignee {
                     assignee: if clearing { String::new() } else { value.to_owned() },
                 },
@@ -540,6 +1457,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                         | Field::StartDate
                         | Field::DueDate
                         | Field::Labels
+                        | Field::Versions(_)
+                        | Field::Modules
                         | Field::Properties
                         | Field::Custom
                 )
@@ -548,6 +1467,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             }
             state.properties_collapsed = !state.properties_collapsed;
+            state.phase_picker_open = false;
             if state.properties_collapsed && picker_open {
                 return update(app, Event::EditField(None));
             }
@@ -556,8 +1476,18 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             state.quick_actions_collapsed = !state.quick_actions_collapsed;
         }
         Event::ToggleDetails => state.details_collapsed = !state.details_collapsed,
-        Event::ToggleActivity => state.activity_expanded = !state.activity_expanded,
-        Event::ShowExecution => state.activity_expanded = true,
+        Event::SelectActivityTab(tab) => {
+            if state.activity_tab != tab {
+                state.activity_tab = tab;
+                state.thread_menu = None;
+                state.reaction_picker = None;
+                state.attachment_menu = None;
+                state.reply_menu_target = None;
+            }
+        }
+        Event::SetActivityNewestFirst(newest_first) => {
+            state.activity_newest_first = Some(newest_first);
+        }
         Event::ToggleRun(id) => {
             state.expanded_run = (state.expanded_run.as_ref() != Some(&id)).then_some(id);
         }
@@ -622,6 +1552,34 @@ fn persist_sidebar(app: &mut App) -> Task<Message> {
     app.save_desktop_preference(SIDEBAR_PREFS_KEY, serde_json::json!(app.task_board.detail_sidebar))
 }
 
+fn save_releases(
+    app: &mut App,
+    field: desktop_task_model::TaskVersionField,
+    selection: vw_api_agent_scheduler::AgentSchedulerTaskReleaseSelection,
+) -> Task<Message> {
+    let board = &mut app.task_board;
+    if board.task_release_save_in_progress.is_some() {
+        return Task::none();
+    }
+    let project_path = board.detail.project.clone();
+    let task_id = board.detail.task_id.clone();
+    let generation = next_agent_scheduler_status_generation();
+    board.task_release_save_in_progress = Some(generation);
+
+    let result_path = project_path.clone();
+    let result_task_id = task_id.clone();
+    Task::perform(
+        async move { persist_task_releases_via_gateway(&project_path, &task_id, field, selection).await },
+        move |result| TaskBoardMessage::EditingTaskReleasesSaved {
+            field,
+            project_path: result_path.clone(),
+            task_id: result_task_id.clone(),
+            generation,
+            result,
+        }.into(),
+    )
+}
+
 fn save_labels(app: &mut App, label_ids: Vec<String>) -> Task<Message> {
     let board = &mut app.task_board;
     if board.task_label_save_in_progress.is_some() {
@@ -649,8 +1607,46 @@ fn save_labels(app: &mut App, label_ids: Vec<String>) -> Task<Message> {
     )
 }
 
-fn posting(state: &State) -> bool {
-    state.request.is_some_and(|(_, operation)| operation == Operation::PostComment)
+fn save_modules(
+    app: &mut App,
+    module_ids: Vec<String>,
+    change: Option<(String, bool)>,
+) -> Task<Message> {
+    use vw_api_agent_scheduler::AgentSchedulerTaskMetadataPatchDto;
+    let board = &mut app.task_board;
+    if board.task_module_save_in_progress.is_some() {
+        return Task::none();
+    }
+    let project_path = board.detail.project.clone();
+    let task_id = board.detail.task_id.clone();
+    let generation = next_agent_scheduler_status_generation();
+    let patch = match change {
+        Some(change) => AgentSchedulerTaskMetadataPatchDto {
+            module_changes: [change].into(),
+            ..Default::default()
+        },
+        None => AgentSchedulerTaskMetadataPatchDto {
+            module_ids: Some(Vec::new()),
+            ..Default::default()
+        },
+    };
+    board.task_board_draft.module_ids = Some(module_ids);
+    board.task_module_save_in_progress = Some(generation);
+
+    let result_path = project_path.clone();
+    let result_task_id = task_id.clone();
+    Task::perform(
+        async move { persist_task_modules_via_gateway(&project_path, &task_id, patch).await },
+        move |result| {
+            TaskBoardMessage::EditingTaskModulesSaved {
+                project_path: result_path.clone(),
+                task_id: result_task_id.clone(),
+                generation,
+                result,
+            }
+            .into()
+        },
+    )
 }
 
 fn poll_replies(state: &State) -> Task<Message> {
@@ -663,7 +1659,28 @@ fn poll_replies(state: &State) -> Task<Message> {
     )
 }
 
+fn shift_calendar(state: &mut State, offset: i32) {
+    use chrono::{Datelike, Local, Months};
+    let date = state.calendar_month.unwrap_or_else(|| Local::now().date_naive());
+    let month = date.with_day(1).unwrap_or(date);
+    let step = Months::new(offset.unsigned_abs());
+    state.calendar_month = if offset < 0 {
+        month.checked_sub_months(step)
+    } else {
+        month.checked_add_months(step)
+    }.or(Some(month));
+}
+
 fn request(app: &mut App, operation: Operation, change: Option<Change>) -> Task<Message> {
+    request_to(app, operation, change, None)
+}
+
+fn request_to(
+    app: &mut App,
+    operation: Operation,
+    change: Option<Change>,
+    target: Option<String>,
+) -> Task<Message> {
     let state = &mut app.task_board.detail;
     let request = next_agent_scheduler_status_generation();
     state.request = Some((request, operation));
@@ -675,11 +1692,74 @@ fn request(app: &mut App, operation: Operation, change: Option<Change>) -> Task<
             let client = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone());
             match change {
                 Some(change) => {
-                    client.agent_scheduler_change_task_detail(&scope, &task_id, &change).await
+                    let id = target.as_deref().unwrap_or(&task_id);
+                    let detail =
+                        client.agent_scheduler_change_task_detail(&scope, id, &change).await?;
+                    if target.is_some() {
+                        client.agent_scheduler_task_detail(&scope, &task_id).await
+                    } else {
+                        Ok(detail)
+                    }
                 }
                 None => client.agent_scheduler_task_detail(&scope, &task_id).await,
             }
         },
         move |result| TaskBoardMessage::Detail(Event::Loaded { request, result }).into(),
+    )
+}
+
+fn save_prompt(app: &mut App, prompt: String) -> Task<Message> {
+    let state = &mut app.task_board.detail;
+    let request = next_agent_scheduler_status_generation();
+    state.request = Some((request, Operation::SavePrompt));
+    let (path, task_id) = (state.project.clone(), state.task_id.clone());
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            let result = client
+                .agent_scheduler_update_task_metadata(
+                    &scope,
+                    &task_id,
+                    &AgentSchedulerTaskMetadataUpdateRequest {
+                        patch: AgentSchedulerTaskMetadataPatchDto {
+                            prompt: Some(prompt),
+                            ..Default::default()
+                        },
+                        reason: None,
+                    },
+                )
+                .await?;
+            Ok(result.task.prompt)
+        },
+        move |result| TaskBoardMessage::Detail(Event::PromptSaved { request, result }).into(),
+    )
+}
+
+fn rename(app: &mut App, title: String) -> Task<Message> {
+    let state = &mut app.task_board.detail;
+    let request = next_agent_scheduler_status_generation();
+    state.request = Some((request, Operation::Rename));
+    let (path, task_id) = (state.project.clone(), state.task_id.clone());
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            let result = client
+                .agent_scheduler_update_task_metadata(
+                    &scope,
+                    &task_id,
+                    &AgentSchedulerTaskMetadataUpdateRequest {
+                        patch: AgentSchedulerTaskMetadataPatchDto {
+                            title: Some(title.clone()),
+                            ..Default::default()
+                        },
+                        reason: None,
+                    },
+                )
+                .await?;
+            Ok(result.task.read_model.title.unwrap_or(title))
+        },
+        move |result| TaskBoardMessage::Detail(Event::Renamed { request, result }).into(),
     )
 }

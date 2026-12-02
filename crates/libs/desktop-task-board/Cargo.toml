@@ -16,7 +16,7 @@ desktop-assets = { path = "../desktop-assets" }
 desktop-i18n = { path = "../desktop-i18n" }
 desktop-settings-providers = { path = "../desktop-settings-providers" }
 config-ui = { path = "../config-ui" }
-iced = { version = "0.14", features = ["image", "svg", "advanced"] }
+iced = { version = "0.14", features = ["image", "svg", "advanced", "markdown"] }
 once_cell = "1"
 serde = { version = "1", features = ["derive"] }
 web-time = "1"

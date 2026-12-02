@@ -1056,6 +1056,298 @@ fn for_each_task_store_provider(
     postgres_fixture.cleanup()
 }
 
+#[test]
+fn numbered_task_creation_is_sequential_and_retries_reuse_the_number() -> Result<()> {
+    for_each_task_store_provider(|store, context| {
+        let mut legacy = finite_task("T20261203.0001")?;
+        legacy.title = "Legacy task".to_string();
+        store.create_task(context, legacy)?;
+        store.create_task(context, finite_task("ISSUE-1")?)?;
+        let request = || {
+            let mut task = finite_task("client-request")?;
+            task.spec_uri = "task-board/client-request/spec.md".to_string();
+            Ok::<_, anyhow::Error>(task)
+        };
+
+        let (first, created) = store.create_task_with_numbering(context, request()?, None, true)?;
+        assert!(created);
+        assert_eq!(first.id.as_str(), "ISSUE-2");
+        assert_eq!(first.spec_uri, "task-board/ISSUE-2/spec.md");
+
+        let (retried, created) = store.create_task_with_numbering(context, request()?, None, true)?;
+        assert!(!created);
+        assert_eq!(retried.id, first.id);
+        let (second, created) = store.create_task_with_numbering(
+            context, finite_task("another-request")?, None, true,
+        )?;
+        assert!(created);
+        assert_eq!(second.id.as_str(), "ISSUE-3");
+        assert!(store.load_task(context, &TaskId::new("T20261203.0001")?)?.is_some());
+        Ok(())
+    })
+}
+
+#[test]
+fn task_attachments_keep_binary_content_scoped_to_the_task() -> Result<()> {
+    use vw_api_agent_scheduler::{AgentSchedulerTaskAttachmentDto, MAX_TASK_ATTACHMENTS};
+
+    for_each_task_store_provider(|store, context| {
+        let task_id = TaskId::new("task-with-attachment")?;
+        let other_id = TaskId::new("other-task")?;
+        store.create_task(context, finite_task(task_id.as_str())?)?;
+        store.create_task(context, finite_task(other_id.as_str())?)?;
+
+        let content = [0, 255, 12, 0];
+        let mut attachment = AgentSchedulerTaskAttachmentDto {
+            id: "attachment-0".into(),
+            name: "附件.bin".into(),
+            size_bytes: content.len() as i64,
+        };
+        assert!(store.write_task_attachment(context, &task_id, &attachment, &content, TimestampMs(10))?);
+        assert_eq!(store.list_task_attachments(context, &task_id)?, vec![attachment.clone()]);
+        assert_eq!(store.read_task_attachment(context, &task_id, &attachment.id)?, Some(content.to_vec()));
+        assert!(store.read_task_attachment(context, &other_id, &attachment.id)?.is_none());
+
+        for number in 1..MAX_TASK_ATTACHMENTS {
+            attachment.id = format!("attachment-{number}");
+            assert!(store.write_task_attachment(context, &task_id, &attachment, &content, TimestampMs(11))?);
+        }
+        attachment.id = "over-limit".into();
+        assert!(!store.write_task_attachment(context, &task_id, &attachment, &content, TimestampMs(12))?);
+        assert_eq!(store.list_task_attachments(context, &task_id)?.len(), MAX_TASK_ATTACHMENTS);
+
+        store.edit_task_board_task(context, &task_id, Default::default(), |task| {
+            let mut metadata = task.metadata.clone();
+            metadata["task_board.deleted"] = json!(true);
+            Ok(AgentTaskBoardUpdate {
+                title: None,
+                status: None,
+                metadata,
+                updated_at_ms: task.updated_at_ms,
+            })
+        })?;
+        assert!(store.read_task_attachment(context, &task_id, "attachment-0")?.is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn issue_links_store_scoped_tasks_and_safe_web_urls() -> Result<()> {
+    use crate::task_board::AgentTaskBoardService;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as Link,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let source = TaskId::new("issue-link-source")?;
+        let target = TaskId::new("issue-link-target")?;
+        for id in [&source, &target] {
+            store.create_task(context, finite_task(id.as_str())?)?;
+        }
+        let service = AgentTaskBoardService::new(store);
+        let save = |change| {
+            service.change_task_detail(context, &source, "member", change, None, TimestampMs(11))
+        };
+        let links = || {
+            service
+                .task_detail(context, &source)
+                .map(|detail| detail.unwrap().collaboration.issue_links)
+        };
+        let task = |id: &str| Link::Task { task_id: id.into() };
+        let web = |url: &str| Link::Web {
+            url: url.into(),
+            title: "发布说明".into(),
+            note: "第二版".into(),
+        };
+        assert!(links()?.is_empty());
+        assert!(save(Change::AddIssueLink { link: task(source.as_str()) }).is_err());
+        assert!(save(Change::AddIssueLink { link: task("missing") }).is_err());
+        for url in ["file:///tmp/note", "javascript:alert(1)", "https://user@example.com"] {
+            assert!(save(Change::AddIssueLink { link: web(url) }).is_err());
+        }
+        assert!(links()?.is_empty());
+
+        let related = task(target.as_str());
+        let webpage = web("https://example.com/");
+        save(Change::AddIssueLink { link: related.clone() })?;
+        save(Change::AddIssueLink { link: web("  https://example.com  ") })?;
+        save(Change::AddIssueLink { link: webpage.clone() })?;
+        assert_eq!(links()?, vec![related, webpage.clone()]);
+
+        save(Change::RemoveIssueLink { link: webpage.clone() })?;
+        save(Change::RemoveIssueLink { link: webpage })?;
+        assert_eq!(links()?, vec![task(target.as_str())]);
+        Ok(())
+    })
+}
+
+#[test]
+fn task_work_log_persists_in_existing_collaboration() -> Result<()> {
+    use crate::task_board::AgentTaskBoardService;
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskRemainingAdjustment as Adjustment,
+        AgentSchedulerTaskWorkLogChange as LogChange,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let task = TaskId::new("work-log-task")?;
+        store.create_task(context, finite_task(task.as_str())?)?;
+        let service = AgentTaskBoardService::new(store);
+        let author = context.scope().project_scope().user_id().as_ref();
+        let start = TimestampMs(1_700_000_000_000);
+        let end = TimestampMs(start.0 + 60 * 60 * 1000);
+        let save = |change| service.change_task_detail(context, &task, author, change, None, end);
+
+        let detail = service.task_detail(context, &task)?.unwrap();
+        assert!(detail.collaboration.time_tracking.is_empty());
+        save(Change::SetTimeTracking {
+            expected_revision: 0,
+            started_at_ms: Some(start),
+            ended_at_ms: Some(end),
+            estimate_minutes: Some(120),
+            remaining_minutes_override: None,
+        })?;
+        save(Change::SaveWorkLog {
+            log: LogChange {
+                id: "work-1".into(),
+                expected_revision: None,
+                started_at_ms: start,
+                spent_minutes: 60,
+                description: "实现任务".into(),
+                remaining: Adjustment::Auto,
+            },
+        })?;
+        save(Change::SetDueDate { date: Some("2026-12-03".into()) })?;
+        let tracking = service.task_detail(context, &task)?.unwrap().collaboration.time_tracking;
+        assert_eq!(tracking.started_at_ms, Some(start));
+        assert_eq!(tracking.ended_at_ms, Some(end));
+        assert_eq!(tracking.spent_minutes(), 60);
+        assert_eq!(tracking.remaining_minutes(), Some(60));
+        assert_eq!(tracking.work_logs.len(), 1);
+        assert!(tracking.work_logs[0].can_manage);
+        Ok(())
+    })
+}
+
+#[test]
+fn task_comments_link_scoped_files_and_preserve_them_on_retry() -> Result<()> {
+    use crate::task_board::AgentTaskBoardService;
+    use vw_api_agent_scheduler::{AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskDetailChange};
+
+    for_each_task_store_provider(|store, context| {
+        let task = TaskId::new("task-with-comment-files")?;
+        let other = TaskId::new("task-without-comment-files")?;
+        for id in [&task, &other] {
+            store.create_task(context, finite_task(id.as_str())?)?;
+        }
+        let file = AgentSchedulerTaskAttachmentDto {
+            id: "comment-file".into(),
+            name: "file.txt".into(),
+            size_bytes: 1,
+        };
+        assert!(store.write_task_attachment(context, &task, &file, b"x", TimestampMs(10))?);
+
+        let change = |id: &str, reply_to: Option<&str>| AgentSchedulerTaskDetailChange::Comment {
+            id: id.to_owned(),
+            reply_to: reply_to.map(str::to_owned),
+            body: String::new(),
+            attachments: Vec::new(),
+            file_ids: vec![file.id.clone()],
+            delivery: None,
+        };
+        let service = AgentTaskBoardService::new(store);
+        let save = |task: &TaskId, change| {
+            service.change_task_detail(context, task, "member", change, None, TimestampMs(11))
+        };
+
+        assert!(save(&other, change("invalid", None)).is_err());
+        assert!(save(&task, change("comment", None))?.unwrap().1);
+        assert!(save(&task, change("reply", Some("comment")))?.unwrap().1);
+        let (detail, inserted) = save(&task, change("reply", Some("comment")))?.unwrap();
+        assert!(!inserted);
+        assert_eq!(detail.attachments, vec![file.clone()]);
+        assert_eq!(detail.collaboration.comments.len(), 2);
+        for comment in &detail.collaboration.comments {
+            assert_eq!(comment.file_ids, vec![file.id.clone()]);
+        }
+
+        let delete = || AgentSchedulerTaskDetailChange::DeleteAttachment { id: file.id.clone() };
+        save(&other, delete())?;
+        assert_eq!(store.read_task_attachment(context, &task, &file.id)?, Some(b"x".to_vec()));
+        let (detail, _) = save(&task, delete())?.unwrap();
+        assert!(detail.attachments.is_empty());
+        assert!(detail.collaboration.comments.iter().all(|comment| comment.file_ids.is_empty()));
+        assert!(store.read_task_attachment(context, &task, &file.id)?.is_none());
+        assert!(save(&task, delete())?.is_some());
+        Ok(())
+    })
+}
+
+#[test]
+fn subtask_batch_edit_rejects_a_child_that_has_moved_to_another_parent() -> Result<()> {
+    use crate::task_board::AgentTaskBoardService;
+    use vw_api_agent_scheduler::{AgentSchedulerSubtaskChange, AgentSchedulerTaskDetailChange};
+
+    for_each_task_store_provider(|store, context| {
+        let parent = TaskId::new("batch-parent")?;
+        let next_parent = TaskId::new("batch-next-parent")?;
+        let child = TaskId::new("batch-child")?;
+        for id in [&parent, &next_parent, &child] {
+            store.create_task(context, finite_task(id.as_str())?)?;
+        }
+        let service = AgentTaskBoardService::new(store);
+        let set_parent = |parent: &TaskId| {
+            service.change_task_detail(
+                context,
+                &child,
+                "member",
+                AgentSchedulerTaskDetailChange::SetParent {
+                    parent_task_id: Some(parent.as_str().to_owned()),
+                },
+                None,
+                TimestampMs(100),
+            )
+        };
+        set_parent(&parent)?;
+        service.change_subtask(
+            context, &parent, &child,
+            AgentSchedulerSubtaskChange::Priority { priority: 250 },
+            TimestampMs(101),
+        )?;
+        set_parent(&next_parent)?;
+        assert!(service.change_subtask(
+            context, &parent, &child,
+            AgentSchedulerSubtaskChange::Priority { priority: 750 },
+            TimestampMs(102),
+        ).is_err());
+
+        let detail = service.task_detail(context, &child)?.expect("child exists");
+        assert_eq!(detail.priority, Some(250));
+        assert_eq!(detail.parent_task_id.as_deref(), Some(next_parent.as_str()));
+
+        let archived = service
+            .archive_task_checked(context, &child, None, TimestampMs(103), Some(&next_parent))?
+            .expect("child archives");
+        assert!(service
+            .restore_task_checked(context, &child, None, TimestampMs(104), true, Some(&parent))
+            .is_err());
+        for resolved in [true, false] {
+            service.change_subtask(
+                context, &next_parent, &child,
+                AgentSchedulerSubtaskChange::Resolved { resolved },
+                TimestampMs(105),
+            )?;
+        }
+        let restored = service
+            .restore_task_checked(context, &child, None, TimestampMs(106), true, Some(&next_parent))?
+            .expect("child restores");
+        assert_eq!(restored.task.status, archived.task.status);
+        assert!(restored.task.metadata.get("task_board.archived").is_none());
+        assert_eq!(restored.task.metadata[vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY], false);
+        Ok(())
+    })
+}
+
 fn scheduler_store_fixture(
     database: GlobalDatabase,
     project_path: &Path,
@@ -1144,8 +1436,11 @@ fn task_board_creation_keeps_properties_and_hierarchy_atomic_on_both_backends() 
                 start_date: Some("2026-12-02".into()),
                 due_date: Some("2026-12-03".into()),
                 parent_task_id: Some("top".into()),
+                source_comment_id: None,
+                subtask_phase: None,
                 child_task_ids: vec!["child".into()],
                 properties: [("verified".into(), Some(AgentSchedulerTaskPropertyValue::Checkbox(true)))].into(),
+                ..Default::default()
             }),
         )?;
         assert!(created);
@@ -1186,6 +1481,372 @@ fn task_board_creation_keeps_properties_and_hierarchy_atomic_on_both_backends() 
             service.task_detail(context, &child.id)?.expect("child task").parent_task_id.as_deref(),
             Some("middle")
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn task_duplicate_relation_round_trips_and_rejects_cycles() -> Result<()> {
+    use vw_api_agent_scheduler::AgentSchedulerTaskDetailChange::SetDuplicateOf;
+
+    for_each_task_store_provider(|store, context| {
+        let source = store.create_task(context, finite_task("duplicate")?)?;
+        let original = store.create_task(context, finite_task("original")?)?;
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let set_original = |id: &TaskId, original_task_id: Option<String>| {
+            service.change_task_detail(
+                context,
+                id,
+                "tester",
+                SetDuplicateOf { original_task_id },
+                None,
+                TimestampMs(10),
+            )
+        };
+        set_original(&source.id, Some(original.id.as_str().to_owned()))?;
+        assert_eq!(
+            service.task_detail(context, &source.id)?.unwrap().duplicate_of_task_id.as_deref(),
+            Some(original.id.as_str())
+        );
+        assert_eq!(store.load_task(context, &source.id)?.unwrap().status, source.status);
+        assert!(set_original(&original.id, Some(source.id.as_str().to_owned())).is_err());
+        assert!(set_original(&original.id, Some("missing".into())).is_err());
+        assert!(
+            service.task_detail(context, &original.id)?.unwrap().duplicate_of_task_id.is_none()
+        );
+
+        set_original(&source.id, None)?;
+        assert!(service.task_detail(context, &source.id)?.unwrap().duplicate_of_task_id.is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn task_followers_preserve_existing_members_and_distinguish_an_empty_list() -> Result<()> {
+    use vw_api_agent_scheduler::AgentSchedulerTaskDetailChange::SetFollower;
+
+    for_each_task_store_provider(|store, context| {
+        let task = store.create_task(context, finite_task("followers")?)?;
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let viewer = context.scope().project_scope().user_id().as_ref();
+        let set = |member_id: &str, following, keep_viewer_following| {
+            service.change_task_detail(
+                context,
+                &task.id,
+                viewer,
+                SetFollower { member_id: member_id.to_owned(), following, keep_viewer_following },
+                None,
+                TimestampMs(10),
+            )
+        };
+        let followers = || -> Result<_> {
+            Ok(service.task_detail(context, &task.id)?.expect("task detail").collaboration.follower_ids)
+        };
+
+        assert_eq!(followers()?, None);
+        set("colleague", true, true)?;
+        set("colleague", true, false)?;
+        assert_eq!(followers()?, Some(vec![viewer.to_owned(), "colleague".to_owned()]));
+
+        set(viewer, false, false)?;
+        set("colleague", false, true)?;
+        assert_eq!(followers()?, Some(Vec::new()));
+        Ok(())
+    })
+}
+
+#[test]
+fn task_reactions_are_idempotent_and_scoped_to_the_actor() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskDetailChange::SetReaction, AgentSchedulerTaskReactionDto,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let task = store.create_task(context, finite_task("reactions")?)?;
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let viewer = context.scope().project_scope().user_id().as_ref();
+        let set = |author: &str, emoji: &str, reacted| {
+            service.change_task_detail(
+                context,
+                &task.id,
+                author,
+                SetReaction { emoji: emoji.to_owned(), reacted },
+                None,
+                TimestampMs(10),
+            )
+        };
+        set(viewer, "👍", true)?;
+        set(viewer, "👍", true)?;
+        set("another-reactor", "👍", true)?;
+        let reactions = || -> Result<_> {
+            Ok(service.task_detail(context, &task.id)?.expect("task detail").reactions)
+        };
+        assert_eq!(
+            reactions()?,
+            vec![AgentSchedulerTaskReactionDto { emoji: "👍".into(), count: 2, reacted: true }]
+        );
+        assert!(set(viewer, "plain text", true).is_err());
+        set(viewer, "👍", false)?;
+        set(viewer, "👍", false)?;
+        assert_eq!(
+            reactions()?,
+            vec![AgentSchedulerTaskReactionDto { emoji: "👍".into(), count: 1, reacted: false }]
+        );
+        set("another-reactor", "👍", false)?;
+        assert!(reactions()?.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn comment_reactions_and_resolution_persist_on_their_own_thread() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskReactionDto,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let task = store.create_task(context, finite_task("task-comment-resolve")?)?;
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let viewer = context.scope().project_scope().user_id().as_ref();
+        let save = |author, change, now| {
+            service.change_task_detail(context, &task.id, author, change, None, TimestampMs(now))
+        };
+        let comment = |id: &str, reply_to: Option<&str>| Change::Comment {
+            id: id.to_owned(),
+            reply_to: reply_to.map(str::to_owned),
+            body: id.to_owned(),
+            attachments: Vec::new(),
+            file_ids: Vec::new(),
+            delivery: None,
+        };
+        let react = |id: &str, reacted| Change::SetCommentReaction {
+            id: id.to_owned(),
+            emoji: "👍".into(),
+            reacted,
+        };
+        let resolve = |id: &str, resolved| Change::SetThreadResolved { id: id.to_owned(), resolved };
+        save(viewer, comment("root", None), 10)?;
+        save(viewer, comment("reply", Some("root")), 11)?;
+        save(viewer, comment("other", None), 12)?;
+
+        save(viewer, react("reply", true), 13)?;
+        save(viewer, react("reply", true), 14)?;
+        save("another-reactor", react("reply", true), 15)?;
+        assert!(save(viewer, react("missing", true), 16).is_err());
+        assert!(save(viewer, resolve("reply", true), 17).is_err());
+        save(viewer, resolve("root", true), 18)?;
+        save(viewer, resolve("root", true), 19)?;
+        assert!(!save(viewer, comment("reply", Some("root")), 20)?.unwrap().1);
+        assert!(save(viewer, comment("late", Some("root")), 21).is_err());
+
+        let detail = service.task_detail(context, &task.id)?.expect("task detail");
+        let [root, reply, other] = detail.collaboration.comments.as_slice() else {
+            panic!("expected two root comments and a reply");
+        };
+        assert_eq!(root.resolved_at_ms, Some(TimestampMs(18)));
+        assert!(root.reactions.is_empty());
+        assert!(other.resolved_at_ms.is_none());
+        assert!(detail.reactions.is_empty());
+        assert_eq!(
+            reply.reactions,
+            vec![AgentSchedulerTaskReactionDto { emoji: "👍".into(), count: 2, reacted: true }]
+        );
+
+        let (detail, _) = save(viewer, react("reply", false), 22)?.unwrap();
+        assert_eq!(
+            detail.collaboration.comments[1].reactions,
+            vec![AgentSchedulerTaskReactionDto { emoji: "👍".into(), count: 1, reacted: false }]
+        );
+        save(viewer, resolve("root", false), 23)?;
+        assert!(save(viewer, comment("late", Some("root")), 24)?.unwrap().1);
+        Ok(())
+    })
+}
+
+#[test]
+fn editing_and_deleting_comments_enforces_ownership_and_preserves_replies() -> Result<()> {
+    use vw_api_agent_scheduler::AgentSchedulerTaskDetailChange as Change;
+
+    for_each_task_store_provider(|store, context| {
+        let task = store.create_task(context, finite_task("edit-comments")?)?;
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let viewer = context.scope().project_scope().user_id().as_ref();
+        let save = |author, change| {
+            service.change_task_detail(context, &task.id, author, change, None, TimestampMs(10))
+        };
+        let post = |id: &str, parent: Option<&str>| Change::Comment {
+            id: id.into(),
+            reply_to: parent.map(str::to_owned),
+            body: id.into(),
+            attachments: Vec::new(),
+            file_ids: Vec::new(),
+            delivery: None,
+        };
+        let edit = |expected: &str| Change::EditComment {
+            id: "root".into(),
+            expected_body: expected.into(),
+            body: "updated".into(),
+        };
+        let delete = || Change::DeleteComment { id: "root".into() };
+
+        save(viewer, post("root", None))?;
+        let (detail, _) = save("other-member", post("reply", Some("root")))?.unwrap();
+        assert!(detail.collaboration.comments[0].can_manage);
+        assert!(!detail.collaboration.comments[1].can_manage);
+        assert!(save("other-member", edit("root")).is_err());
+        assert!(save("other-member", delete()).is_err());
+        assert!(save(viewer, edit("stale")).is_err());
+
+        let (detail, _) = save(viewer, edit("root"))?.unwrap();
+        assert_eq!(detail.collaboration.comments[0].body, "updated");
+        assert_eq!(detail.collaboration.comments[0].edited_at_ms, Some(TimestampMs(10)));
+        save(viewer, edit("root"))?;
+
+        let (detail, _) = save(viewer, delete())?.unwrap();
+        let comments = &detail.collaboration.comments;
+        assert!(comments[0].deleted);
+        assert!(comments[0].author.is_empty());
+        assert!(comments[0].body.is_empty());
+        assert_eq!(comments[1].body, "reply");
+        assert_eq!(comments[1].reply_to.as_deref(), Some("root"));
+        assert!(save(viewer, post("root", None)).is_err());
+        save(viewer, delete())?;
+        Ok(())
+    })
+}
+
+#[test]
+fn creating_subtask_reads_comment_context_from_the_validated_parent() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskDetailChange as Change,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let mut parent = finite_task("comment-source-parent")?;
+        parent.metadata = json!({"prompt": "parent requirements"});
+        let parent = store.create_task(context, parent)?;
+        let other = store.create_task(context, finite_task("comment-other-parent")?)?;
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let viewer = context.scope().project_scope().user_id().as_ref();
+        service.change_task_detail(
+            context,
+            &parent.id,
+            viewer,
+            Change::Comment {
+                id: "source".into(),
+                reply_to: None,
+                body: "source findings".into(),
+                attachments: Vec::new(),
+                file_ids: Vec::new(),
+                delivery: None,
+            },
+            None,
+            TimestampMs(10),
+        )?;
+
+        let mut child = finite_task("child-from-comment")?;
+        child.metadata = json!({"prompt": "follow up"});
+        let details = |id: &TaskId| AgentSchedulerTaskBoardCreateDetailsDto {
+            parent_task_id: Some(id.as_str().into()),
+            source_comment_id: Some("source".into()),
+            ..Default::default()
+        };
+        assert!(
+            store
+                .create_task_with_board_details(context, child.clone(), Some(details(&other.id)))
+                .is_err()
+        );
+        assert!(store.load_task(context, &child.id)?.is_none());
+        let (task, created) =
+            store.create_task_with_board_details(context, child, Some(details(&parent.id)))?;
+        assert!(created);
+        let prompt = task.metadata["prompt"].as_str().expect("child prompt");
+        assert!(prompt.starts_with("follow up"));
+        assert!(prompt.contains("parent requirements"));
+        assert!(prompt.contains("source findings"));
+        assert_eq!(task.metadata["task_board.comment_source"]["comment_id"], "source");
+        assert_eq!(
+            store.list_child_task_ids(context, &parent.id)?,
+            vec![task.id.as_str().to_owned()]
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn subtask_phases_gate_both_claim_paths_until_lower_runs_finish() -> Result<()> {
+    use crate::engine::dispatch::{DispatchBlocker, DispatchReadinessSnapshot, ready_queued_finite_task};
+    use crate::store::runs::{AgentRunFinishStatus, ClaimReadyTaskRunRequest};
+    use vw_api_agent_scheduler::AgentSchedulerTaskBoardCreateDetailsDto;
+
+    for_each_task_store_provider(|store, context| {
+        let parent = store.create_task(context, finite_task("phase-parent")?)?;
+        let other_parent = store.create_task(context, finite_task("phase-other-parent")?)?;
+        let child = |id: &str, parent: &TaskId, phase, status| -> Result<_> {
+            let mut task = finite_task(id)?;
+            task.status = status;
+            let details = AgentSchedulerTaskBoardCreateDetailsDto {
+                parent_task_id: Some(parent.as_str().to_owned()),
+                subtask_phase: phase,
+                ..Default::default()
+            };
+            Ok(store.create_task_with_board_details(context, task, Some(details))?.0)
+        };
+        let early = child("phase-early", &parent.id, Some(1), AgentTaskStatus::Assigned)?;
+        let peer = child("phase-peer", &parent.id, Some(1), AgentTaskStatus::Assigned)?;
+        let later = child("phase-later", &parent.id, Some(4), AgentTaskStatus::Queued)?;
+        let last = child("phase-last", &parent.id, Some(5), AgentTaskStatus::Assigned)?;
+        let independent = child("phase-independent", &other_parent.id, Some(5), AgentTaskStatus::Assigned)?;
+        let unphased = child("phase-none", &parent.id, None, AgentTaskStatus::Assigned)?;
+        let now = TimestampMs(1_783_000_100_100);
+        let claim = |task: &TaskId| {
+            store.claim_task_run(context, ClaimTaskRunRequest {
+                run_id: RunId::new(format!("run-{}", task.as_str()))?,
+                task_id: task.clone(),
+                lease_acquired_at_ms: now,
+                lease_expires_at_ms: None,
+            })
+        };
+        let claim_later = || store.claim_ready_task_run(context, ClaimReadyTaskRunRequest {
+            run_id: RunId::new("run-phase-later")?,
+            task_id: later.id.clone(),
+            lease_acquired_at_ms: now,
+            lease_expires_at_ms: None,
+        });
+        let mark_done = |task: &TaskId| -> Result<()> {
+            store.edit_task_board_task(context, task, Default::default(), |current| {
+                Ok(AgentTaskBoardUpdate {
+                    title: None,
+                    status: Some(AgentTaskStatus::Completed),
+                    metadata: current.metadata.clone(),
+                    updated_at_ms: now,
+                })
+            })?.expect("phased task");
+            Ok(())
+        };
+
+        let early_run = claim(&early.id)?.expect("phase 1 can run");
+        let peer_run = claim(&peer.id)?.expect("same phase can run in parallel");
+        assert!(claim(&independent.id)?.is_some());
+        assert!(claim(&unphased.id)?.is_some());
+        assert!(claim(&last.id)?.is_none());
+        assert!(claim_later()?.is_none());
+        assert!(ready_queued_finite_task(store, context, Some(&later.id))?.is_none());
+        assert_eq!(
+            DispatchReadinessSnapshot::load(store, context)?.blocker_for(&later)?,
+            Some(DispatchBlocker::SubtaskPhase {
+                phase: 1,
+                task_ids: vec![early.id.clone(), peer.id.clone()],
+            })
+        );
+
+        mark_done(&early.id)?;
+        mark_done(&peer.id)?;
+        store.finish_run(context, &early_run.id, AgentRunFinishStatus::Succeeded, now, None)?;
+        assert!(claim_later()?.is_none(), "a lower-phase lease still holds the barrier");
+        store.finish_run(context, &peer_run.id, AgentRunFinishStatus::Succeeded, now, None)?;
+        assert!(claim_later()?.is_some());
+        assert!(claim(&last.id)?.is_none());
         Ok(())
     })
 }

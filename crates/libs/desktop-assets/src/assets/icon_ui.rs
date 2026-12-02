@@ -4,6 +4,24 @@ use std::collections::HashMap;
 
 pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
     m.insert(
+        Icon::Paperclip,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/feather/paperclip.svg"
+        )),
+    );
+    m.insert(
+        Icon::Signpost,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/signpost.svg"
+        )),
+    );
+    m.insert(
+        Icon::EmojiSmile,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/emoji-smile.svg"
+        )),
+    );
+    m.insert(
         Icon::BarChartFill,
         svg::Handle::from_memory(include_bytes!(
             "../../../../../assets/icons/bootstrap/bar-chart-fill.svg"

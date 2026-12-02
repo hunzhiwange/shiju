@@ -126,6 +126,7 @@ impl AgentSchedulerGateway for MinimalGateway {
 fn create_task_request(task_id: &str) -> AgentSchedulerCreateTaskRequest {
     AgentSchedulerCreateTaskRequest {
         task_id: task_id.to_string(),
+        generate_task_id: false,
         title: "Create through gateway".to_string(),
         kind: AgentTaskKindDto::Finite,
         status: Some(AgentTaskStatusDto::Queued),

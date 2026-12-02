@@ -2,6 +2,7 @@
 use super::TaskBoardMessage;
 use crate::app::{App, Message};
 use chrono::{Datelike, Local, Months};
+use desktop_task_model::TaskVersionField;
 use desktop_task_board::work_views::{
     BuiltinWorkView, ExecutionAgent, SavedWorkView, SidebarWorkView, WorkDateCalendar,
     WorkDateFilter, WorkDateRange, WorkPriorityLevel, WorkToolbarMenu, WorkViewFilter,
@@ -15,6 +16,8 @@ use std::path::Path;
 struct ProjectPrefs {
     views: Vec<SavedWorkView>,
     personal_task_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pinned_task_ids: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     read_task_ids: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -32,6 +35,7 @@ impl ProjectPrefs {
         Self {
             views: board.saved_work_views.clone(),
             personal_task_ids: board.personal_tasks.get(project).cloned().unwrap_or_default(),
+            pinned_task_ids: board.pinned_tasks.clone(),
             read_task_ids: board.work_read_task_ids.clone(),
             subscriptions: board.work_subscriptions.clone(),
             hidden_sidebar_views: board.hidden_work_sidebar_views.clone(),
@@ -59,6 +63,19 @@ fn read(path: &Path) -> Result<Preferences, desktop_i18n::workflow::Feedback> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Preferences::new()),
         Err(e) => Err(desktop_i18n::workflow::Feedback::new("读取工作视图失败：%s", vec![e.to_string()])),
     }
+}
+
+pub(super) fn project_read_task_ids(project: &str) -> Option<BTreeSet<String>> {
+    let dirs = crate::app::project_dirs()?;
+    let mut preferences = read(&dirs.config_dir().join("work_views.json")).ok()?;
+    Some(preferences.remove(&project_identity(project)).unwrap_or_default().read_task_ids)
+}
+
+fn project_identity(project: &str) -> String {
+    std::fs::canonicalize(project)
+        .unwrap_or_else(|_| project.into())
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn save(path: &Path, project: &str, prefs: ProjectPrefs) -> Result<(), desktop_i18n::workflow::Feedback> {
@@ -117,10 +134,7 @@ pub(super) fn mark_task_read(app: &mut App, id: &str) -> iced::Task<Message> {
     let Some(dirs) = crate::app::project_dirs() else {
         return iced::Task::none();
     };
-    let identity = std::fs::canonicalize(project)
-        .unwrap_or_else(|_| project.into())
-        .to_string_lossy()
-        .into_owned();
+    let identity = project_identity(project);
     let mut prefs = ProjectPrefs::current(app, project);
     prefs.read_task_ids.insert(id.to_owned());
     match save(&dirs.config_dir().join("work_views.json"), &identity, prefs) {
@@ -141,7 +155,15 @@ pub(super) fn load_filter_draft(
     board.work_filter_agent_running = filter.agent_running;
     board.work_unread_only = filter.unread_only;
     board.work_label_ids.clone_from(&filter.label_ids);
+    board.work_affected_version_ids.clone_from(&filter.affected_version_ids);
+    board.work_affected_versions_excluded = filter.affected_versions_excluded;
+    board.work_affected_version_status = TaskVersionField::Affected.initial_status();
+    board.work_release_ids.clone_from(&filter.release_ids);
+    board.work_releases_excluded = filter.releases_excluded;
+    board.work_release_status = Default::default();
+    board.work_module_ids.clone_from(&filter.module_ids);
     board.work_labels_excluded = filter.labels_excluded;
+    board.work_modules_excluded = filter.modules_excluded;
     board.work_property_values.clone_from(&filter.properties);
     board.work_unset_properties.clone_from(&filter.unset_properties);
     board.work_min_input = filter.priority_min.map(|n| n.to_string()).unwrap_or_default();
@@ -253,7 +275,13 @@ pub(in crate::app) fn filter(app: &App) -> Result<WorkViewFilter, desktop_i18n::
             .collect(),
         agents,
         label_ids: board.work_label_ids.clone(),
+        affected_version_ids: board.work_affected_version_ids.clone(),
+        affected_versions_excluded: !board.work_affected_version_ids.is_empty() && board.work_affected_versions_excluded,
+        release_ids: board.work_release_ids.clone(),
+        releases_excluded: !board.work_release_ids.is_empty() && board.work_releases_excluded,
+        module_ids: board.work_module_ids.clone(),
         labels_excluded: !board.work_label_ids.is_empty() && board.work_labels_excluded,
+        modules_excluded: !board.work_module_ids.is_empty() && board.work_modules_excluded,
         properties,
         unset_properties: board.work_unset_properties.clone(),
         advanced: board.work_filter.advanced.clone(),
@@ -267,10 +295,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
         None => return Some(app.show_localized_toast(crate::app::state::ToastKind::Error, "无法定位工作视图配置目录", vec![])),
     };
     // 文件内以规范路径标识项目；界面标记仍以导航路径索引。
-    let identity = std::fs::canonicalize(&project)
-        .unwrap_or_else(|_| project.clone().into())
-        .to_string_lossy()
-        .into_owned();
+    let identity = project_identity(&project);
     if app.task_board.work_prefs_project.as_ref() != Some(&project) {
         app.task_board.switch_work_view(desktop_task_board::work_views::BuiltinWorkView::AllTasks);
         app.task_board.work_editor_open = false;
@@ -281,10 +306,12 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
         app.task_board.work_sidebar_view_expansion.clear();
         app.task_board.work_sidebar_task_limits.clear();
         app.task_board.personal_tasks.remove(&project);
+        app.task_board.pinned_tasks.clear();
         app.task_board.work_read_task_ids.clear();
         app.task_board.work_snapshot_project_id = None;
         app.task_board.work_project_progress = None;
         app.task_board.work_viewer_id = None;
+        app.task_board.recent_assignees.clear();
         app.task_board.work_subscriptions.clear();
         app.task_board.work_prefs_project = Some(project.clone());
         match read(&path) {
@@ -297,6 +324,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 app.task_board.hidden_work_sidebar_views = prefs.hidden_sidebar_views;
                 app.task_board.work_sidebar_show_counts = prefs.sidebar_show_counts;
                 app.task_board.personal_tasks.insert(project.clone(), prefs.personal_task_ids);
+                app.task_board.pinned_tasks = prefs.pinned_task_ids;
                 app.task_board.work_read_task_ids = prefs.read_task_ids;
                 app.task_board.work_subscriptions = prefs.subscriptions;
             }
@@ -402,6 +430,35 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             TaskBoardMessage::SetWorkFilterLabelsExcluded(excluded) => {
                 app.task_board.work_labels_excluded = *excluded;
             }
+            TaskBoardMessage::ToggleWorkViewRelease(field, id) => {
+                let board = &mut app.task_board;
+                let ids = match field {
+                    TaskVersionField::Affected => &mut board.work_affected_version_ids,
+                    TaskVersionField::Release => &mut board.work_release_ids,
+                };
+                if ids.contains(id) {
+                    ids.retain(|selected| selected != id);
+                } else if board.task_releases.iter().any(|release| {
+                    !release.definition.archived && &release.definition.id == id
+                }) {
+                    ids.push(id.clone());
+                }
+            }
+            TaskBoardMessage::SetWorkFilterReleasesExcluded(field, excluded) => match field {
+                TaskVersionField::Affected => app.task_board.work_affected_versions_excluded = *excluded,
+                TaskVersionField::Release => app.task_board.work_releases_excluded = *excluded,
+            },
+            TaskBoardMessage::ToggleWorkViewModule(id) => {
+                let board = &mut app.task_board;
+                if board.work_module_ids.contains(id) {
+                    board.work_module_ids.retain(|selected| selected != id);
+                } else if board.task_modules.iter().any(|module| !module.definition.archived && &module.definition.id == id) {
+                    board.work_module_ids.push(id.clone());
+                }
+            }
+            TaskBoardMessage::SetWorkFilterModulesExcluded(excluded) => {
+                app.task_board.work_modules_excluded = *excluded;
+            }
             TaskBoardMessage::WorkViewPropertyChanged(id, value) => {
                 let values = &mut app.task_board.work_property_values;
                 if let Some(value) = value {
@@ -469,6 +526,10 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             TaskBoardMessage::ToggleWorkScopeValue(field, value) => {
                 let selection = app.task_board.work_scope_selections.entry(*field).or_default();
                 if !selection.values.remove(value) {
+                    use desktop_task_board::work_views::WorkScopeField;
+                    if matches!(field, WorkScopeField::Resolution | WorkScopeField::Archive) {
+                        selection.values.clear();
+                    }
                     selection.values.insert(value.clone());
                 }
             }
@@ -586,6 +647,24 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 app.task_board
                     .switch_work_view(desktop_task_board::work_views::BuiltinWorkView::AllTasks);
             }
+            TaskBoardMessage::TogglePinnedTask(id) => {
+                if !app
+                    .task_board
+                    .task_board_tasks
+                    .iter()
+                    .any(|task| &task.id == id && !task.deleted)
+                {
+                    return Ok(());
+                }
+                let mut prefs = ProjectPrefs::current(app, &project);
+                if !prefs.pinned_task_ids.remove(id) {
+                    prefs.pinned_task_ids.insert(id.clone());
+                }
+                let pinned = prefs.pinned_task_ids.clone();
+                save(&path, &identity, prefs)?;
+                app.task_board.pinned_tasks = pinned;
+                app.task_board.detail.toolbar = None;
+            }
             TaskBoardMessage::TogglePersonalTask(id) => {
                 let mut prefs = ProjectPrefs::current(app, &project);
                 let ids = &mut prefs.personal_task_ids;
@@ -598,27 +677,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 save(&path, &identity, prefs)?;
                 app.task_board.personal_tasks.insert(project, personal_task_ids);
                 app.task_board.task_board_selected_tasks.remove(id);
-            }
-            TaskBoardMessage::ToggleWorkSubscription(id) => {
-                let board = &app.task_board;
-                let Some(viewer) = board.work_viewer_id.as_ref() else {
-                    return Ok(());
-                };
-                if !board.task_board_tasks.iter().any(|task| &task.id == id && !task.deleted) {
-                    return Ok(());
-                }
-                let mut prefs = ProjectPrefs::current(app, &project);
-                let ids = prefs.subscriptions.entry(viewer.clone()).or_default();
-                if !ids.remove(id) {
-                    ids.insert(id.clone());
-                }
-                if ids.is_empty() {
-                    prefs.subscriptions.remove(viewer);
-                }
-                let subscriptions = prefs.subscriptions.clone();
-                save(&path, &identity, prefs)?;
-                app.task_board.work_subscriptions = subscriptions;
-                app.task_board.work_sidebar_menu = None;
             }
             _ => return Ok(()),
         }
@@ -637,7 +695,11 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             | TaskBoardMessage::SetSidebarWorkViewVisible(..)
             | TaskBoardMessage::WorkViewFieldChanged(..)
             | TaskBoardMessage::ToggleWorkViewLabel(_)
+            | TaskBoardMessage::ToggleWorkViewRelease(..)
+            | TaskBoardMessage::SetWorkFilterReleasesExcluded(..)
+            | TaskBoardMessage::ToggleWorkViewModule(_)
             | TaskBoardMessage::SetWorkFilterLabelsExcluded(_)
+            | TaskBoardMessage::SetWorkFilterModulesExcluded(_)
             | TaskBoardMessage::WorkViewPropertyChanged(..)
             | TaskBoardMessage::ToggleWorkFilterUnsetProperty(_)
             | TaskBoardMessage::ApplyWorkFilter
@@ -655,7 +717,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             | TaskBoardMessage::ApplyWorkFilterCalendar
             | TaskBoardMessage::ToggleWorkScopeValue(..)
             | TaskBoardMessage::SetWorkScopeExcluded(..)
-            | TaskBoardMessage::ToggleWorkSubscription(_)
             | TaskBoardMessage::RemoveWorkFilter(_)
             | TaskBoardMessage::SaveAppliedWorkFilter
             | TaskBoardMessage::ClearWorkFilter
@@ -663,6 +724,7 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
             | TaskBoardMessage::SaveWorkView(_)
             | TaskBoardMessage::DeleteWorkView
             | TaskBoardMessage::TogglePersonalTask(_)
+            | TaskBoardMessage::TogglePinnedTask(_)
     );
     if let Err(error) = result {
         return Some(app.show_message_toast(crate::app::state::ToastKind::Error, error.message()));

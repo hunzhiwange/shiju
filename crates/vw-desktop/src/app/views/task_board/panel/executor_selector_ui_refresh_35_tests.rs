@@ -9,6 +9,8 @@ fn ui_refresh_35_model_search_groups_and_bulk_selection_host_messages() {
     let map = super::super::model_selector::map;
     assert!(matches!(map(SelectorMessage::ModelQueryChanged("fixturex".into())),
         Message::Settings(SettingsMessage::ModelQueryChanged(value)) if value == "fixturex"));
+    assert!(matches!(map(SelectorMessage::ToggleInputModelProvider("fixture".into())),
+        Message::View(ViewMessage::ToggleInputModelProvider(id)) if id == "fixture"));
     assert!(
         matches!(map(SelectorMessage::OpenModelDetail("fixture".into(), "saved-model".into())),
         Message::View(ViewMessage::OpenSystemSettingsModelDetail(provider, model)) if provider == "fixture" && model == "saved-model")

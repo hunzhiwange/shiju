@@ -8,6 +8,11 @@ license = "MIT"
 gateway-http = { path = "../gateway-http" }
 vw-api-agent-scheduler = { path = "../api-agent-scheduler" }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.13", default-features = false, features = ["stream"] }
+
 [dev-dependencies]
 gateway-endpoint = { path = "../gateway-endpoint" }
 vw-api-transport = { path = "../api-transport" }

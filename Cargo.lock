@@ -4704,6 +4704,8 @@ dependencies = [
  "serde_json",
  "task-types",
  "vw-agent",
+ "vw-api-agent-scheduler",
+ "vw-api-transport",
 ]
 
 [[package]]
@@ -7107,8 +7109,8 @@ dependencies = [
  "runtime-time",
  "serde",
  "serde_json",
- "time",
  "tracing",
+ "uuid",
  "vw-api-agent-scheduler",
  "vw-api-chat-identity",
  "vw-api-task",
@@ -9592,8 +9594,11 @@ dependencies = [
 name = "gateway-scheduler"
 version = "0.7.10"
 dependencies = [
+ "bytes",
+ "futures-util",
  "gateway-endpoint",
  "gateway-http",
+ "reqwest 0.13.4",
  "serde_json",
  "tokio",
  "vw-api-agent-scheduler",
@@ -18155,6 +18160,7 @@ dependencies = [
  "tool-context",
  "tracing",
  "url",
+ "uuid",
  "vw-api-acp-model",
  "vw-api-agent-scheduler",
  "vw-api-chat",
@@ -21260,6 +21266,7 @@ dependencies = [
  "auth-file-store",
  "auth-types",
  "auto-launch",
+ "axum",
  "base64 0.23.1",
  "block2 0.6.2",
  "build-identity",
@@ -21416,6 +21423,7 @@ dependencies = [
  "local-app-auth",
  "mac-usernotifications",
  "message-types",
+ "mime_guess",
  "model-catalog-types",
  "model-reasoning",
  "model-state",

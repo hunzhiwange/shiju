@@ -1,5 +1,7 @@
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation, AgentSchedulerTaskPropertyDto,
+    AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
+    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
+    AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation, AgentSchedulerTaskPropertyDto,
     AgentSchedulerTaskPropertyMutation,
     AgentSchedulerBulkCommandRequest, AgentSchedulerBulkCommandResponse,
     AgentSchedulerCommandRequest, AgentSchedulerCommandResponse, AgentSchedulerCreateTaskRequest,
@@ -92,6 +94,40 @@ impl GatewayClient {
     ) -> Result<Vec<AgentSchedulerTaskLabelDto>, String> {
         gateway_scheduler::GatewaySchedulerClient::new(self.transport().clone())
             .agent_scheduler_mutate_task_labels(scope, request).await
+    }
+
+    pub async fn agent_scheduler_task_modules(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, String> {
+        gateway_scheduler::GatewaySchedulerClient::new(self.transport().clone())
+            .agent_scheduler_task_modules(scope).await
+    }
+
+    pub async fn agent_scheduler_mutate_task_modules(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        request: &AgentSchedulerTaskModuleMutation,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, String> {
+        gateway_scheduler::GatewaySchedulerClient::new(self.transport().clone())
+            .agent_scheduler_mutate_task_modules(scope, request).await
+    }
+
+    pub async fn agent_scheduler_task_releases(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, String> {
+        gateway_scheduler::GatewaySchedulerClient::new(self.transport().clone())
+            .agent_scheduler_task_releases(scope).await
+    }
+
+    pub async fn agent_scheduler_mutate_task_releases(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        request: &AgentSchedulerTaskReleaseMutation,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, String> {
+        gateway_scheduler::GatewaySchedulerClient::new(self.transport().clone())
+            .agent_scheduler_mutate_task_releases(scope, request).await
     }
 
     pub async fn agent_scheduler_task_properties(

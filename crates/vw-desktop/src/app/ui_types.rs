@@ -83,6 +83,8 @@ pub enum Message {
     ProjectWorktrees(desktop_settings_workspace::messages::WorktreeSettingsMessage),
     TaskSettingsProjectSelected(String),
     TaskLabelSettings(crate::app::components::system_settings::task_settings::labels::Event),
+    TaskReleaseSettings(crate::app::components::system_settings::task_settings::releases::Event),
+    TaskModuleSettings(crate::app::components::system_settings::task_settings::modules::Event),
     TaskPropertySettings(crate::app::components::system_settings::task_settings::properties::Event),
     Terminal(message::TerminalMessage),
     Git(message::GitMessage),

@@ -111,6 +111,15 @@ pub fn agent_scheduler_create_task_request(
     create_task_request_with_workflow(task, workflow_id, workflow.as_ref())
 }
 
+pub fn agent_scheduler_new_task_request(
+    task: &Task,
+    workflow_id: &str,
+) -> vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
+    let mut request = agent_scheduler_create_task_request(task, workflow_id);
+    request.generate_task_id = true;
+    request
+}
+
 fn create_task_request_with_workflow(
     task: &Task,
     workflow_id: &str,
@@ -147,6 +156,7 @@ fn create_task_request_with_workflow(
     });
     vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
         task_id: task_id.clone(),
+        generate_task_id: false,
         title: task_title_for_agent_scheduler(task),
         kind: vw_api_agent_scheduler::AgentTaskKindDto::Finite,
         status: None,

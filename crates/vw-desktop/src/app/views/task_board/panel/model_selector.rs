@@ -28,6 +28,7 @@ pub(super) fn map(message: SelectorMessage) -> Message {
         SelectorMessage::UpdateEditingTaskModel(v) => Message::TaskBoard(TaskBoardMessage::UpdateEditingTaskModel(v)),
         SelectorMessage::BulkModelSelected(v) => Message::TaskBoard(TaskBoardMessage::BulkModelSelected(v)),
         SelectorMessage::ModelQueryChanged(v) => Message::Settings(SettingsMessage::ModelQueryChanged(v)),
+        SelectorMessage::ToggleInputModelProvider(id) => Message::View(ViewMessage::ToggleInputModelProvider(id)),
         SelectorMessage::OpenModelDetail(p, m) => Message::View(ViewMessage::OpenSystemSettingsModelDetail(p,m)),
         SelectorMessage::OpenModels => Message::View(ViewMessage::OpenSystemSettingsTab(crate::app::components::system_settings::SystemTab::Models)),
         SelectorMessage::OpenProviders => Message::View(ViewMessage::OpenSystemSettingsTab(crate::app::components::system_settings::SystemTab::Providers)),

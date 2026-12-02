@@ -107,7 +107,7 @@ pub struct ModelSettingsState {
     pub saving: bool,
     /// 当前展开的提供者模型分组；默认全部折叠
     pub expanded_provider_ids: std::collections::HashSet<String>,
-    /// 输入面板模型选择器中已折叠的提供商，独立于系统设置分组。
+    /// 会话与任务池模型选择器共享的供应商折叠偏好。
     pub input_collapsed_provider_ids: std::collections::BTreeSet<String>,
     /// 搜索查询
     pub query: String,

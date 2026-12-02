@@ -1,16 +1,20 @@
 //! 本地项目任务的创建、读取与 JSON 输出。
 
+use std::path::Path;
+
 use anyhow::{Context, Result, bail};
 use cli_command_schema::{self as cli, TaskCommands};
-use vw_agent::agent_scheduler::domain::TaskId;
+use vw_agent::agent_scheduler::domain::{AgentSchedulerContext, TaskId};
 use vw_agent::agent_scheduler::store::AgentSchedulerStore;
 use vw_agent::agent_scheduler::task_board::{
     create_native_task, list_native_tasks, load_native_task,
 };
 use task_types::{Task, TaskExecutorBackend, TaskStatus};
+use vw_api_agent_scheduler::AgentSchedulerScope;
+use vw_api_transport::ProjectScope;
 
 /// 执行本地项目任务命令。
-pub fn handle_command(project_dir: &str, task_command: TaskCommands) -> Result<()> {
+pub async fn handle_command(project_dir: &str, task_command: TaskCommands) -> Result<()> {
     // 解析项目目录路径
     let project_path = resolve_project_dir(project_dir)?;
     match task_command {
@@ -79,9 +83,10 @@ pub fn handle_command(project_dir: &str, task_command: TaskCommands) -> Result<(
                 }
             }
             // 创建任务并打印结果
+            let context = scheduler_context(&project_path).await?;
             let scheduler = AgentSchedulerStore::new();
             let created =
-                create_native_task(&scheduler, std::path::Path::new(&project_path), task)
+                create_native_task(&scheduler, &context, task)
                     .with_context(|| {
                     format!("Failed to create task in {}", project_path.as_str())
                 })?;
@@ -93,11 +98,8 @@ pub fn handle_command(project_dir: &str, task_command: TaskCommands) -> Result<(
             if let Some(task_id) = id {
                 let scheduler = AgentSchedulerStore::new();
                 let task_id_value = TaskId::new(task_id.trim())?;
-                let task = load_native_task(
-                    &scheduler,
-                    std::path::Path::new(&project_path),
-                    &task_id_value,
-                )?
+                let context = scheduler_context(&project_path).await?;
+                let task = load_native_task(&scheduler, &context, &task_id_value)?
                 .with_context(|| {
                     format!(
                         "Task not found in {} with id {}",
@@ -120,9 +122,9 @@ pub fn handle_command(project_dir: &str, task_command: TaskCommands) -> Result<(
                 .transpose()?;
 
             // 加载所有任务并应用过滤器
+            let context = scheduler_context(&project_path).await?;
             let scheduler = AgentSchedulerStore::new();
-            let mut tasks =
-                list_native_tasks(&scheduler, std::path::Path::new(&project_path))?;
+            let mut tasks = list_native_tasks(&scheduler, &context)?;
             tasks.retain(|task| {
                 let status_ok = status_filter.is_none_or(|s| task.status == s);
                 let archived_ok = include_archived || !task.archived;
@@ -142,6 +144,22 @@ pub fn handle_command(project_dir: &str, task_command: TaskCommands) -> Result<(
             print_tasks_json(&tasks)
         }
     }
+}
+
+async fn scheduler_context(path: &str) -> Result<AgentSchedulerContext> {
+    let tenant = vw_agent::session::ui_store::current_tenant_scope();
+    let directory = Path::new(path);
+    let registered = vw_agent::project::list(&tenant).await?.into_iter().find(|project| {
+        std::iter::once(&project.worktree).chain(&project.sandboxes).any(|root| {
+            Path::new(root).canonicalize().is_ok_and(|root| root == directory)
+        })
+    });
+    let project = match registered {
+        Some(project) => project,
+        None => vw_agent::project::from_directory(&tenant, directory).await?.0,
+    };
+    let scope = ProjectScope::new(tenant, project.id.into())?;
+    AgentSchedulerContext::new(AgentSchedulerScope::new(scope), directory)
 }
 
 /// 解析并验证项目目录路径

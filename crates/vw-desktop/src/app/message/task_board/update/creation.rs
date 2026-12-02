@@ -2,7 +2,7 @@ use super::{
     MAIN_AGENT_KEY, next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
     sync_task_board_gateway_snapshot,
 };
-use crate::app::components::system_settings::task_settings::{catalog, properties};
+use crate::app::components::system_settings::task_settings::{catalog, properties, releases};
 use crate::app::message::{TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message};
 use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
@@ -10,14 +10,15 @@ use desktop_settings_shell::SystemTab;
 use desktop_task_board::creation::{Event, Field, INPUT_ID, ScheduleDraft};
 use desktop_task_board::update::{forms, projection};
 use desktop_task_board::{draft, helpers};
+use desktop_task_model::TaskVersionField;
 use desktop_task_model::workflow::TaskPoolWorkflowStepHandoffDto;
 use iced::Task;
 use iced::widget::{operation, text_editor};
 use vw_api_agent_scheduler::{
     AgentSchedulerCreateTaskRequest, AgentSchedulerTaskBoardCreateDetailsDto,
-    AgentSchedulerTaskLabelMutation, AgentSchedulerTaskPropertyKind as Kind,
+    AgentSchedulerTaskLabelMutation, AgentSchedulerTaskModuleMutation, AgentSchedulerTaskPropertyKind as Kind,
     AgentSchedulerTaskPropertyValue as Value, TASK_BOARD_CREATE_DETAILS_METADATA_KEY,
-    TASK_LABEL_IDS_METADATA_KEY,
+    TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY,
 };
 
 fn message(event: Event) -> Message {
@@ -49,7 +50,17 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                         settings.apply_workflow_snapshot(snapshot.read_model.workflow);
                     }
                     state.labels = snapshot.read_model.labels;
+                    state.releases = snapshot.read_model.releases;
+                    state.modules = snapshot.read_model.modules;
                     state.properties = snapshot.read_model.properties;
+                    state.highest_child_phase.clear();
+                    for task in &snapshot.tasks {
+                        let model = &task.read_model;
+                        if let (Some(parent), Some(phase)) = (&model.parent_task_id, model.subtask_phase) {
+                            let top = state.highest_child_phase.entry(parent.clone()).or_default();
+                            *top = (*top).max(phase);
+                        }
+                    }
                     state.candidate_tasks = snapshot
                         .tasks
                         .iter()
@@ -84,9 +95,54 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             return Task::none();
         }
+        Event::ModuleCreated { generation, name, result }
+            if state.module_request == Some(generation) =>
+        {
+            state.module_request = None;
+            match result {
+                Ok(modules) => {
+                    if let Some(module) =
+                        modules.iter().find(|module| module.definition.name == name && !module.definition.archived)
+                    {
+                        let ids = board.task_board_draft.module_ids.get_or_insert_with(Vec::new);
+                        if !ids.contains(&module.definition.id) {
+                            ids.push(module.definition.id.clone());
+                        }
+                    }
+                    if app.navigation_tabs.project_path.as_deref() == state.project_path.as_deref() {
+                        board.task_modules.clone_from(&modules);
+                        board.task_modules_generation = next_agent_scheduler_status_generation();
+                    }
+                    state.modules = modules;
+                    if state.editor == Some(Field::Modules) && state.input.trim() == name {
+                        state.input.clear();
+                    }
+                }
+                Err(error) => return app.show_error_toast(error),
+            }
+            return Task::none();
+        }
         _ if state.submitting || board.task_board_is_import_mode => return Task::none(),
+        Event::ToggleCommentSource => {
+            if let Some(source) = &mut state.comment_source {
+                source.expanded = !source.expanded;
+            }
+        }
+        Event::ToggleExecutionSettings => {
+            state.execution_settings_open = !state.execution_settings_open;
+            board.task_board_executor_popover = false;
+            board.task_board_model_popover = false;
+        }
+        Event::EditField(Some(Field::Project | Field::Parent))
+        | Event::PickProject(_)
+        | Event::SetParent(_) if state.creating_subtask => {
+            return Task::none();
+        }
         Event::EditField(field) => {
             state.editor = field;
+            if let Some(Field::Versions(version_field)) = field {
+                state.release_status = version_field.initial_status();
+            }
             state.input.clear();
             state.property_id = None;
             state.calendar_month = match field {
@@ -103,6 +159,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                     Field::Status
                         | Field::Assignee
                         | Field::Labels
+                        | Field::Versions(_)
+                        | Field::Modules
                         | Field::Project
                         | Field::Parent
                         | Field::Children
@@ -148,6 +206,13 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             board.task_board_draft.assignee = assignee;
             state.editor = None;
         }
+        Event::SetTaskFlag(flag, value) => {
+            match flag {
+                desktop_task_board::work_views::TaskFlag::Resolution => state.resolved = value,
+                desktop_task_board::work_views::TaskFlag::Archive => state.archived = value,
+            }
+            state.editor = None;
+        }
         Event::ToggleLabel(id)
             if state.labels.iter().any(|label| label.id == id && !label.archived) =>
         {
@@ -158,8 +223,40 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 ids.push(id);
             }
         }
+        Event::ToggleRelease(field, id)
+            if state.releases.iter().any(|release| release.definition.id == id && !release.definition.archived) =>
+        {
+            let ids = board.task_board_draft.version_ids_mut(field).get_or_insert_with(Vec::new);
+            if let Some(index) = ids.iter().position(|existing| existing == &id) {
+                ids.remove(index);
+            } else {
+                ids.push(id);
+            }
+        }
+        Event::PickReleaseStatus(status) => state.release_status = status,
+        Event::CreateRelease if matches!(state.editor, Some(Field::Versions(_)))
+            && releases::can_create(&state.releases, &state.input) =>
+        {
+            let name = state.input.trim().to_owned();
+            let Some(Field::Versions(field)) = state.editor else { return Task::none() };
+            state.editor = Some(Field::ReleaseDefinition(field));
+            return releases::update(app, releases::Event::NewForDraft { name });
+        }
+        Event::ManageReleases => return manage_catalog(app, SystemTab::TaskReleases),
         Event::CreateLabel => return create_label(app),
         Event::ManageLabels => return manage_catalog(app, SystemTab::TaskLabels),
+        Event::ToggleModule(id)
+            if state.modules.iter().any(|module| module.definition.id == id && !module.definition.archived) =>
+        {
+            let ids = board.task_board_draft.module_ids.get_or_insert_with(Vec::new);
+            if let Some(index) = ids.iter().position(|existing| existing == &id) {
+                ids.remove(index);
+            } else {
+                ids.push(id);
+            }
+        }
+        Event::CreateModule => return create_module(app),
+        Event::ManageModules => return manage_catalog(app, SystemTab::TaskModules),
         Event::ManageProperties => return manage_catalog(app, SystemTab::TaskProperties),
         Event::SetDate(field, date) => {
             let value = date.map(|date| date.to_string());
@@ -182,7 +279,17 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                     && state.candidate_tasks.iter().any(|task| task.id == *id)
             }) =>
         {
+            if state.parent_id != parent {
+                state.subtask_phase = None;
+            }
             state.parent_id = parent;
+            state.editor = None;
+        }
+        Event::PickSubtaskPhase(phase)
+            if state.editor == Some(Field::SubtaskPhase) && state.parent_id.is_some()
+                && phase.is_none_or(|phase| phase > 0) =>
+        {
+            state.subtask_phase = phase;
             state.editor = None;
         }
         Event::ToggleChild(id)
@@ -287,15 +394,23 @@ fn pick_project(app: &mut App, path: String) -> Task<Message> {
     ));
     state.status = None;
     state.parent_id = None;
+    state.subtask_phase = None;
+    state.highest_child_phase.clear();
     state.child_ids.clear();
     state.candidate_tasks.clear();
     state.labels.clear();
+    state.modules.clear();
+    state.releases.clear();
     state.properties.clear();
     state.property_id = None;
     state.label_request = None;
+    state.module_request = None;
     state.error = None;
     state.retry_request = None;
     board.task_board_draft.label_ids = None;
+    board.task_board_draft.affected_version_ids = None;
+    board.task_board_draft.release_ids = None;
+    board.task_board_draft.module_ids = None;
     board.task_board_draft.property_changes.clear();
     load_project(app, path)
 }
@@ -346,6 +461,34 @@ fn create_label(app: &mut App) -> Task<Message> {
     )
 }
 
+fn create_module(app: &mut App) -> Task<Message> {
+    let state = &mut app.task_board.create;
+    let name = state.input.trim().to_owned();
+    let Some(path) = state
+        .project_path
+        .clone()
+        .filter(|_| state.module_request.is_none() && !state.candidates_loading && !name.is_empty())
+    else {
+        return Task::none();
+    };
+    let generation = next_agent_scheduler_status_generation();
+    state.module_request = Some(generation);
+    let mutation = AgentSchedulerTaskModuleMutation::Create {
+        name: name.clone(),
+        color: catalog::DEFAULT_COLOR.to_owned(),
+        description: String::new(),
+        owner: None,
+    };
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            client.agent_scheduler_mutate_task_modules(&scope, &mutation).await
+        },
+        move |result| message(Event::ModuleCreated { generation, name: name.clone(), result }),
+    )
+}
+
 fn manage_catalog(app: &mut App, tab: SystemTab) -> Task<Message> {
     let Some(path) = app.task_board.create.project_path.clone() else {
         return Task::none();
@@ -362,6 +505,7 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         || state.submitting
         || state.candidates_loading
         || state.label_request.is_some()
+        || state.module_request.is_some()
         || state.candidates_error.is_some()
     {
         return Task::none();
@@ -428,16 +572,28 @@ pub(super) fn submit(app: &mut App) -> Task<Message> {
         draft::set_task_executor_selection(&mut task, None);
     }
     let mut request =
-        helpers::execution::agent_scheduler_create_task_request(&task, &settings.workflow_id);
+        helpers::execution::agent_scheduler_new_task_request(&task, &settings.workflow_id);
     request.title.clone_from(&task.description);
     request.metadata["task_board.status_key"] = serde_json::json!(status.key);
     if let Some(ids) = board.task_board_draft.label_ids.as_ref() {
         request.metadata[TASK_LABEL_IDS_METADATA_KEY] = serde_json::json!(ids);
     }
+    for field in TaskVersionField::ALL {
+        if let Some(ids) = board.task_board_draft.version_ids(field) {
+            request.metadata[field.metadata_key()] = serde_json::json!(ids);
+        }
+    }
+    if let Some(ids) = board.task_board_draft.module_ids.as_ref() {
+        request.metadata[TASK_MODULE_IDS_METADATA_KEY] = serde_json::json!(ids);
+    }
     let details = AgentSchedulerTaskBoardCreateDetailsDto {
+        resolved: state.resolved,
+        archived: state.archived,
         start_date: state.start_date.clone(),
         due_date: state.due_date.clone(),
         parent_task_id: state.parent_id.clone(),
+        subtask_phase: state.subtask_phase,
+        source_comment_id: state.comment_source.as_ref().map(|source| source.comment_id.clone()),
         child_task_ids: state.child_ids.clone(),
         properties: board.task_board_draft.property_changes.clone(),
     };
@@ -486,11 +642,10 @@ fn finish(app: &mut App) -> Task<Message> {
     let board = &mut app.task_board;
     let project = board.create.project_path.clone();
     let current = project.as_ref() == app.navigation_tabs.project_path.as_ref();
-    let refresh = project
-        .clone()
-        .filter(|_| current)
-        .map(sync_task_board_gateway_snapshot)
-        .unwrap_or_else(Task::none);
+    let refresh_parent = current
+        && board.create.parent_id.as_ref().is_some_and(|parent| {
+            board.task_board_viewing_logs.as_ref().is_some_and(|task| &task.id == parent)
+        });
     let next = if board.task_board_close_after_create {
         board.task_board_create_modal_open = false;
         board.create = Default::default();
@@ -507,14 +662,31 @@ fn finish(app: &mut App) -> Task<Message> {
             board.task_board_draft.prompt.clear();
             board.task_board_prompt_editor = text_editor::Content::new();
         }
-        board.create.parent_id = None;
+        if !board.create.creating_subtask {
+            board.create.parent_id = None;
+            board.create.subtask_phase = None;
+        }
         board.create.child_ids.clear();
         board.create.schedule = None;
         board.create.retry_request = None;
-        let reload = project.map(|path| load_project(app, path)).unwrap_or_else(Task::none);
+        let reload =
+            project.clone().map(|path| load_project(app, path)).unwrap_or_else(Task::none);
         Task::batch([reload, operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID)])
     };
     let feedback =
         app.show_localized_toast(crate::app::state::ToastKind::Success, "任务已创建", vec![]);
-    Task::batch([refresh, next, feedback])
+    let parent = if refresh_parent {
+        app.task_board.detail.subtasks.collapsed = false;
+        super::detail_update::update(app, desktop_task_board::detail::Event::Reload)
+    } else {
+        Task::none()
+    };
+    let refresh = project.map_or_else(Task::none, |path| {
+        if current {
+            sync_task_board_gateway_snapshot(path)
+        } else {
+            super::sidebar_projects::refresh(app, path)
+        }
+    });
+    Task::batch([refresh, next, feedback, parent])
 }

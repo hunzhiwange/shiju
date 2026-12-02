@@ -130,6 +130,11 @@ impl PostgresAgentSchedulerStore {
             }
 
             let mut metadata: serde_json::Value = serde_json::from_str(&task_status.try_get::<_, String>(1)?)?;
+            if crate::store::tasks::bool_metadata_field(&metadata, "task_board.archived")
+                || crate::store::phases::postgres_phase_blocked(&mut transaction, &scope, &metadata)?
+            {
+                return Ok(None);
+            }
             metadata["task_board.active_run_id"] = serde_json::json!(request.run_id.as_str());
             transaction.execute("UPDATE scheduler_tasks SET metadata_json = $1 WHERE platform_id = $2 AND company_id = $3 AND project_id = $4 AND id = $5",
                 &[&serde_json::to_string(&metadata)?, &project.platform_id().as_ref(), &project.company_id().as_ref(),
@@ -217,6 +222,9 @@ impl PostgresAgentSchedulerStore {
                 || active_run_exists(&mut transaction, &scope, &request.task_id)?
                 || has_unsatisfied_dependencies(&mut transaction, &scope, &request.task_id)?
             {
+                return Ok(None);
+            }
+            if crate::store::phases::postgres_phase_blocked(&mut transaction, &scope, &task.metadata)? {
                 return Ok(None);
             }
             let workflow =

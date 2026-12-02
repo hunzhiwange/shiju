@@ -485,6 +485,8 @@ impl App {
         BoardView {
             task_visible: None,
             task_labels: &[],
+            task_releases: &[],
+            task_modules: &[],
             task_board_settings: &self.task_board_settings,
             task_board_tasks: &self.task_board_tasks,
             task_board_selected_tasks: &self.task_board_selected_tasks,
@@ -503,6 +505,7 @@ impl App {
                 agent: Rc::new(|| iced::widget::Space::new().into()),
                 executor: Rc::new(|| iced::widget::Space::new().into()),
                 reasoning_effort: Rc::new(|| None),
+                bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
                 context_menu: Rc::new(|_| iced::widget::Space::new().into()),
             },
         }

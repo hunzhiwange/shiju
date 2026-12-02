@@ -13,8 +13,10 @@ use tokio::sync::Mutex as AsyncMutex;
 use vw_api_agent_scheduler::{
     AgentSchedulerDispatchBlockerDto, AgentSchedulerDispatchedRunDto,
     AgentSchedulerSelectWorkflowRequest, AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
+    AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
+    AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation,
     AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyMutation,
-    AgentSchedulerTaskPropertyOption, TASK_LABEL_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
+    AgentSchedulerTaskPropertyOption, TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
 };
 use vw_api_chat_identity::ReasoningEffortDto;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
@@ -450,7 +452,10 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 .soft_delete_task(project_path, task_id, request.reason.as_deref(), now_ms)
                 .map_err(map_task_board_error)?,
             AgentSchedulerCommandKindDto::Restore => service
-                .restore_task(project_path, task_id, request.reason.as_deref(), now_ms)
+                .restore_task_checked(
+                    project_path, task_id, request.reason.as_deref(), now_ms,
+                    request.payload.restore_archive_only, None,
+                )
                 .map_err(map_task_board_error)?,
             AgentSchedulerCommandKindDto::ImportLegacyTask => {
                 let legacy = request.payload.legacy_import.ok_or_else(|| {
@@ -494,7 +499,11 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             }
         }
         .ok_or_else(|| ApiError::not_found("task not found"))?;
-        if outcome.task.status == AgentTaskStatus::Queued { self.wake_after_handoff(project_path)?; }
+        if (outcome.task.status == AgentTaskStatus::Queued && !task_is_archived(&outcome.task))
+            || phased_subtask_has_closed_status(&outcome.task)
+        {
+            self.wake_after_handoff(project_path)?;
+        }
         let task = task_board_task_to_dto_with_latest_run(
             &self.store,
             project_id,

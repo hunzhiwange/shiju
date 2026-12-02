@@ -11,7 +11,8 @@ use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use crate::message::TaskBoardMessage;
-use desktop_task_model::{Task, TaskStatus};
+use desktop_task_model::{Task, TaskStatus, TaskVersionField};
+use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseStatus};
 
 
 use super::common::{
@@ -23,6 +24,8 @@ pub struct BoardView<'a, M> {
     pub task_visible: Option<std::rc::Rc<dyn Fn(&Task) -> bool + 'a>>,
     pub task_board_settings: &'a desktop_task_model::TaskBoardSettings,
     pub task_labels: &'a [vw_api_agent_scheduler::AgentSchedulerTaskLabelDto],
+    pub task_releases: &'a [AgentSchedulerTaskReleaseDto],
+    pub task_modules: &'a [vw_api_agent_scheduler::AgentSchedulerTaskModuleDto],
     pub task_board_tasks: &'a Vec<Task>,
     pub task_board_selected_tasks: &'a std::collections::HashSet<String>,
     pub task_board_bulk_active_status: Option<TaskStatus>,
@@ -92,6 +95,7 @@ pub struct BoardSlots<'a, M> {
     pub agent: std::rc::Rc<dyn Fn() -> Element<'a, M> + 'a>,
     pub executor: std::rc::Rc<dyn Fn() -> Element<'a, M> + 'a>,
     pub reasoning_effort: std::rc::Rc<dyn Fn() -> Option<Element<'a, M>> + 'a>,
+    pub bulk_catalog: std::rc::Rc<dyn Fn(TaskStatus) -> Element<'a, M> + 'a>,
     pub context_menu: std::rc::Rc<dyn Fn(Task) -> Element<'a, M> + 'a>,
 }
 mod display;
@@ -183,6 +187,22 @@ fn kanban_columns<M: Clone + From<TaskBoardMessage>>(app: &BoardView<'_, M>) -> 
         .collect()
 }
 
+fn columns_with_archived<M: Clone + From<TaskBoardMessage>>(
+    app: &BoardView<'_, M>,
+    tasks: &[&Task],
+) -> Vec<KanbanColumn> {
+    let mut columns = kanban_columns(app);
+    for task in tasks.iter().filter(|task| task.archived) {
+        if !columns.iter().any(|column| column.status == task.status) {
+            columns.push(KanbanColumn {
+                status: task.status,
+                label: task_status_label(app, task.status),
+            });
+        }
+    }
+    columns
+}
+
 fn task_status_label<M: Clone + From<TaskBoardMessage>>(app: &BoardView<'_, M>, status: TaskStatus) -> String {
     {
         let source = app.task_board_settings.workflow()
@@ -219,7 +239,7 @@ fn kanban_board<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     let now_ms = now_ms();
     let mut columns = row![].spacing(12).height(Length::Fill);
     let mut has_columns = false;
-    for column in kanban_columns(app) {
+    for column in columns_with_archived(app, sorted_tasks.unwrap_or_default()) {
         let tasks = column_tasks(app, column.status, sorted_tasks);
         if !hide_empty || !tasks.is_empty() || app.task_board_dragging.is_some() {
             has_columns = true;
@@ -267,12 +287,12 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     allow_reorder: bool,
 ) -> Element<'a, M> {
     let count = tasks.len();
-    let selected_count =
-        tasks.iter().filter(|task| app.task_board_selected_tasks.contains(&task.id)).count();
-    let bulk_actions_visible = bulk_actions_supported(status);
+    let selected = || tasks.iter().filter(|task| app.task_board_selected_tasks.contains(&task.id));
+    let selected_count = selected().count();
+    let editable_selection = bulk_actions_supported(status) && selected().any(|task| !task.archived);
     let bulk_mode_active = app.task_board_bulk_active_status == Some(status);
 
-    let bulk_toggle_button: Element<'a, M> = if bulk_actions_visible {
+    let bulk_toggle_button: Element<'a, M> = {
         let icon_color = move |theme: &Theme, _| svg::Style {
             color: Some(if bulk_mode_active {
                 Color::WHITE
@@ -296,8 +316,6 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         })
         .on_press(M::from(TaskBoardMessage::ToggleBulkSelectionMode(status)))
         .into()
-    } else {
-        Space::new().width(Length::Shrink).into()
     };
 
     let selected_summary: Element<'a, M> = if bulk_mode_active {
@@ -344,7 +362,9 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         header = header.push(Space::new().height(6.0)).push(selection_actions);
     }
 
-    if bulk_mode_active && selected_count > 0 {
+    if bulk_mode_active && selected_count > 0 && !editable_selection {
+        header = header.push(Space::new().height(6.0)).push((app.slots.bulk_catalog)(status));
+    } else if bulk_mode_active && selected_count > 0 {
         let priority_actions = row![
             text_input(
                 desktop_i18n::I18n::new(app.desktop_locale).__("优先级"),
@@ -508,6 +528,7 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         .spacing(6)
         .align_y(Alignment::Center);
         header = header.push(Space::new().height(6.0)).push(action_row);
+        header = header.push(Space::new().height(6.0)).push((app.slots.bulk_catalog)(status));
 
         let move_targets = kanban_columns(app).into_iter()
             .map(|column| column.status)
@@ -551,7 +572,7 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             )
             .push(Space::new().height(4.0))
             .push(move_rows);
-    } else if bulk_mode_active {
+    } else if bulk_mode_active && status != TaskStatus::Archived {
         header = header.push(Space::new().height(8.0)).push(
             text(
                 desktop_i18n::I18n::new(app.desktop_locale)
@@ -579,7 +600,7 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             .center_x(Length::Fill)
             .padding([18, 0]));
     }
-    let allow_insert = is_dragging_active && allow_reorder;
+    let allow_insert = status != TaskStatus::Archived && is_dragging_active && allow_reorder;
     let mut insert_index = 0usize;
     tasks_col = tasks_col.push(build_drop_slot(status, insert_index, allow_insert));
     for task in &tasks {
@@ -595,8 +616,10 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             now_ms,
         );
         tasks_col = tasks_col.push(card);
-        insert_index = insert_index.saturating_add(1);
-        tasks_col = tasks_col.push(build_drop_slot(status, insert_index, allow_insert));
+        if !task.archived {
+            insert_index = insert_index.saturating_add(1);
+            tasks_col = tasks_col.push(build_drop_slot(status, insert_index, allow_insert));
+        }
     }
 
     let right_inset =
@@ -611,7 +634,7 @@ fn status_column<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     .width(Length::Fill)
     .padding(iced::Padding { top: 0.0, right: right_inset, bottom: 0.0, left: 0.0 });
 
-    let is_drop_target = app.task_board_dragging.as_ref()
+    let is_drop_target = status != TaskStatus::Archived && app.task_board_dragging.as_ref()
         .is_some_and(|(_, source)| allow_reorder || *source != status);
 
     let col_container = container(
@@ -667,6 +690,50 @@ fn build_drop_slot<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     } else {
         mouse_area.into()
     }
+}
+
+pub fn release_status_label(status: AgentSchedulerTaskReleaseStatus) -> &'static str {
+    match status {
+        AgentSchedulerTaskReleaseStatus::Unreleased => "未发布",
+        AgentSchedulerTaskReleaseStatus::Released => "已发布",
+    }
+}
+
+pub fn release_tabs<'a, M: Clone + 'a>(
+    i18n: desktop_i18n::I18n,
+    field: TaskVersionField,
+    active: AgentSchedulerTaskReleaseStatus,
+    on_pick: impl Fn(AgentSchedulerTaskReleaseStatus) -> M,
+) -> iced::widget::Row<'a, M> {
+    use desktop_ui_controls::system_settings_common::styles::settings_segment_button_style;
+    use AgentSchedulerTaskReleaseStatus::{Released, Unreleased};
+
+    let statuses = match field {
+        TaskVersionField::Affected => [Released, Unreleased],
+        TaskVersionField::Release => [Unreleased, Released],
+    };
+    row(statuses.into_iter().map(|status| {
+        button(text(i18n.__(release_status_label(status))).size(12))
+            .padding([5, 8])
+            .style(move |theme, appearance| settings_segment_button_style(theme, appearance, active == status))
+            .on_press(on_pick(status))
+            .into()
+    })).spacing(4)
+}
+
+pub fn task_flag_badge<'a, M: 'a>(
+    i18n: desktop_i18n::I18n,
+    flag: crate::work_views::TaskFlag,
+    task: &Task,
+) -> Element<'a, M> {
+    container(text(i18n.__(flag.label(flag.value(task)))).size(11))
+        .padding([2, 6])
+        .style(|theme: &Theme| container::Style {
+            background: Some(theme.palette().text.scale_alpha(0.07).into()),
+            border: Border { radius: 6.0.into(), ..Default::default() },
+            ..Default::default()
+        })
+        .into()
 }
 
 pub fn task_label_badge<'a, M: 'a>(
@@ -820,9 +887,26 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     .spacing(2)
     .width(Length::Fill);
 
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let labels = app.task_labels.iter().filter(|label| task.label_ids.contains(&label.id));
-    if !task.label_ids.is_empty() {
-        content_col = content_col.push(row(labels.map(task_label_badge)).spacing(4).wrap());
+    content_col = content_col.push(
+        row(crate::work_views::TaskFlag::ALL.map(|flag| task_flag_badge(i18n, flag, task)))
+            .extend(labels.map(task_label_badge))
+            .spacing(4)
+            .wrap(),
+    );
+    for field in TaskVersionField::ALL {
+        let ids = task.version_ids(field);
+        if !ids.is_empty() {
+            let releases = app.task_releases.iter().map(|release| &release.definition)
+                .filter(|release| ids.contains(&release.id));
+            content_col = content_col.push(row(releases.map(task_label_badge)).spacing(4).wrap());
+        }
+    }
+    if !task.module_ids.is_empty() {
+        let modules = app.task_modules.iter().map(|module| &module.definition)
+            .filter(|module| task.module_ids.contains(&module.id));
+        content_col = content_col.push(row(modules.map(task_label_badge)).spacing(4).wrap());
     }
 
     if task.retry_count > 0 {
@@ -936,6 +1020,13 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             }
         });
 
+    if task.archived {
+        return button(card)
+            .padding(0)
+            .style(button::text)
+            .on_press(M::from(TaskBoardMessage::EditTask(task.id.clone())))
+            .into();
+    }
     let mut mouse_area = iced::widget::mouse_area(card).on_press(M::from(
         TaskBoardMessage::DragPending {
             task_id: task.id.clone(),

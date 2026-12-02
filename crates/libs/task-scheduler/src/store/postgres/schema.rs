@@ -198,6 +198,23 @@ CREATE TABLE IF NOT EXISTS scheduler_task_artifacts (
         REFERENCES scheduler_runs(platform_id, company_id, project_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS scheduler_task_attachments (
+    platform_id TEXT NOT NULL,
+    company_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    size_bytes BIGINT NOT NULL,
+    content BYTEA NOT NULL,
+    created_at_ms BIGINT NOT NULL,
+    PRIMARY KEY (platform_id, company_id, project_id, task_id, id),
+    FOREIGN KEY (platform_id, company_id, project_id)
+        REFERENCES projects(platform_id, company_id, project_id) ON DELETE RESTRICT,
+    FOREIGN KEY (platform_id, company_id, project_id, task_id)
+        REFERENCES scheduler_tasks(platform_id, company_id, project_id, id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS scheduler_run_workspaces (
     platform_id TEXT NOT NULL,
     company_id TEXT NOT NULL,
@@ -281,6 +298,8 @@ CREATE TABLE IF NOT EXISTS scheduler_resource_leases (
         REFERENCES projects(platform_id, company_id, project_id) ON DELETE RESTRICT
 );
 
+CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_tenant_id
+    ON scheduler_tasks(platform_id, company_id, id);
 CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_status
 ON scheduler_tasks(platform_id, company_id, project_id, status, id);
 CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_assignee

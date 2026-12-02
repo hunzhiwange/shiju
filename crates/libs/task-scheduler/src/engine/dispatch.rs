@@ -8,6 +8,7 @@ use crate::domain::TaskId;
 use crate::lifecycle_bridge::builtin_task_workflow_snapshot;
 use crate::lifecycle_bridge::{LifecycleBridge, LifecycleDispatchEligibility};
 use crate::state_machine::{AgentTaskKind, AgentTaskStatus};
+use crate::store::phases::UnfinishedPhases;
 use crate::store::tasks::{AgentTaskFilter, StoredAgentTask, bool_metadata_field, task_dispatch_sort_key};
 use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 use crate::task_graph::{TaskGraph, TaskGraphReadiness};
@@ -108,12 +109,14 @@ pub fn legacy_dispatch_status_key(status: AgentTaskStatus) -> &'static str {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispatchBlocker {
     ExplicitDependency { task_ids: Vec<TaskId> },
+    SubtaskPhase { phase: u16, task_ids: Vec<TaskId> },
 }
 
 /// Read model for explaining what blocks new dispatches of queued tasks.
 pub struct DispatchReadinessSnapshot {
     workflow: TaskPoolWorkflowSnapshotDto,
     graph: TaskGraph,
+    unfinished_phases: UnfinishedPhases,
 }
 
 impl DispatchReadinessSnapshot {
@@ -124,10 +127,15 @@ impl DispatchReadinessSnapshot {
         Ok(Self {
             workflow: load_dispatch_workflow(store, context)?,
             graph: store.load_task_graph(context)?,
+            unfinished_phases: store.unfinished_subtask_phases(context)?,
         })
     }
 
-    pub fn blocker_for(&self, task_id: &TaskId) -> Result<Option<DispatchBlocker>> {
+    pub fn blocker_for(&self, task: &StoredAgentTask) -> Result<Option<DispatchBlocker>> {
+        if let Some((phase, task_ids)) = self.unfinished_phases.earlier_than(&task.metadata) {
+            return Ok(Some(DispatchBlocker::SubtaskPhase { phase, task_ids: task_ids.to_vec() }));
+        }
+        let task_id = &task.id;
         if !self.graph.dependencies().iter().any(|edge| &edge.successor == task_id) {
             return Ok(None);
         }
@@ -157,7 +165,7 @@ pub fn ready_queued_finite_task(
     for task in tasks {
         if task.kind != AgentTaskKind::Finite
             || !task_lifecycle_allows_dispatch(project_path, &task, &snapshot.workflow)
-            || snapshot.blocker_for(&task.id)?.is_some()
+            || snapshot.blocker_for(&task)?.is_some()
         {
             continue;
         }

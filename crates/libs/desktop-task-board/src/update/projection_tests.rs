@@ -100,6 +100,7 @@ fn workflow_step_refresh_applies_member_handoff_and_terminal_category() {
     let mut executor = desktop_task_executor::executor::state::TaskExecutorState::default();
     apply_agent_scheduler_status(&mut tasks, &Default::default(), &mut executor, value);
     assert_eq!(tasks[0].status, TaskStatus::Custom("ops-human"));
+    assert!(tasks[0].logs.is_empty());
     assert_eq!(tasks[0].assignee, "login-user");
     assert_eq!(tasks[0].created_by.as_deref(), Some("creator"));
     assert_eq!(tasks[0].created_at_ms, 123);
@@ -110,6 +111,7 @@ fn workflow_step_refresh_applies_member_handoff_and_terminal_category() {
     value.tasks[0].status = Some(vw_api_agent_scheduler::AgentTaskStatusDto::Completed);
     apply_agent_scheduler_status(&mut tasks, &Default::default(), &mut executor, value);
     assert_eq!(tasks[0].status, TaskStatus::Custom("ops-done"));
+    assert!(tasks[0].logs.is_empty());
     assert!(tasks[0].assignee.is_empty());
     assert!(tasks[0].due_date.is_none());
 }

@@ -3,9 +3,15 @@
 use anyhow::Result;
 use gateway_types::ApiError;
 use task_scheduler_core::domain::AgentSchedulerContext;
-use vw_api_agent_scheduler::{AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation, AgentSchedulerTaskPropertyDto,
+    AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse,
+    AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
+    MAX_TASK_ATTACHMENT_BYTES,
+};
+use vw_api_agent_scheduler::{
+    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
+    AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
+    AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation, AgentSchedulerTaskPropertyDto,
     AgentSchedulerTaskPropertyMutation,
 };
 use vw_api_agent_scheduler::AgentSchedulerOutboxDrainResponse as AgentSchedulerProjectOutboxDrainResponse;
@@ -39,8 +45,9 @@ use vw_api_agent_scheduler::{
 use crate::types::*;
 use std::convert::Infallible;
 use std::sync::Arc;
-use axum::extract::{Extension, Path as AxumPath, Query};
-use axum::response::{Sse, sse::{Event, KeepAlive}};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Extension, Path as AxumPath, Query};
+use axum::response::{IntoResponse, Response, Sse, sse::{Event, KeepAlive}};
 use axum::routing::{patch, post};
 use axum::{Json, Router};
 use futures_util::stream;
@@ -76,6 +83,16 @@ where
                 .post(agent_scheduler_project_mutate_labels),
         )
         .route(
+            "/agent-scheduler/projects/{project_id}/modules",
+            axum::routing::get(agent_scheduler_project_modules)
+                .post(agent_scheduler_project_mutate_modules),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/releases",
+            axum::routing::get(agent_scheduler_project_releases)
+                .post(agent_scheduler_project_mutate_releases),
+        )
+        .route(
             "/agent-scheduler/projects/{project_id}/properties",
             axum::routing::get(agent_scheduler_project_properties)
                 .post(agent_scheduler_project_mutate_properties),
@@ -98,6 +115,18 @@ where
             "/agent-scheduler/projects/{project_id}/tasks/{task_id}/detail",
             axum::routing::get(agent_scheduler_project_task_detail)
                 .patch(agent_scheduler_project_change_task_detail),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/tasks/{task_id}/children",
+            patch(change_subtasks),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/tasks/{task_id}/attachments",
+            post(upload_task_attachment).layer(DefaultBodyLimit::max(MAX_TASK_ATTACHMENT_BYTES)),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/tasks/{task_id}/attachments/{attachment_id}",
+            axum::routing::get(download_task_attachment),
         )
         .route(
             "/agent-scheduler/projects/{project_id}/legacy-import",
@@ -183,6 +212,44 @@ async fn agent_scheduler_project_mutate_labels(
 ) -> Result<Json<Vec<AgentSchedulerTaskLabelDto>>, ApiError> {
     let context = resolve_project_context(tenant, &project_id).await?;
     gateway.mutate_task_labels(context, body).await.map(Json)
+}
+
+async fn agent_scheduler_project_modules(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+) -> Result<Json<Vec<AgentSchedulerTaskModuleDto>>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.task_modules(context).await.map(Json)
+}
+
+async fn agent_scheduler_project_mutate_modules(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Json(body): Json<AgentSchedulerTaskModuleMutation>,
+) -> Result<Json<Vec<AgentSchedulerTaskModuleDto>>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.mutate_task_modules(context, body).await.map(Json)
+}
+
+async fn agent_scheduler_project_releases(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+) -> Result<Json<AgentSchedulerTaskReleaseCatalog>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.task_releases(context).await.map(Json)
+}
+
+async fn agent_scheduler_project_mutate_releases(
+    AxumPath(project_id): AxumPath<String>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Json(body): Json<AgentSchedulerTaskReleaseMutation>,
+) -> Result<Json<AgentSchedulerTaskReleaseCatalog>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.mutate_task_releases(context, body).await.map(Json)
 }
 
 async fn agent_scheduler_project_properties(
@@ -271,6 +338,50 @@ async fn agent_scheduler_project_change_task_detail(
 ) -> Result<Json<AgentSchedulerTaskDetailDto>, ApiError> {
     let context = resolve_project_context(tenant, &project_id).await?;
     gateway.change_task_detail(context, task_id, change).await.map(Json)
+}
+
+async fn change_subtasks(
+    AxumPath((project_id, parent_id)): AxumPath<(String, String)>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Json(request): Json<AgentSchedulerSubtaskBatchRequest>,
+) -> Result<Json<AgentSchedulerSubtaskBatchResponse>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.change_subtasks(context, parent_id, request).await.map(Json)
+}
+
+#[derive(serde::Deserialize)]
+struct TaskAttachmentName {
+    name: String,
+}
+
+async fn upload_task_attachment(
+    AxumPath((project_id, task_id)): AxumPath<(String, String)>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Query(attachment): Query<TaskAttachmentName>,
+    content: Bytes,
+) -> Result<Json<AgentSchedulerTaskAttachmentDto>, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    gateway.upload_task_attachment(context, task_id, attachment.name, content).await.map(Json)
+}
+
+async fn download_task_attachment(
+    AxumPath((project_id, task_id, attachment_id)): AxumPath<(String, String, String)>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+) -> Result<Response, ApiError> {
+    let context = resolve_project_context(tenant, &project_id).await?;
+    let content = gateway.download_task_attachment(context, task_id, attachment_id).await?;
+    Ok((
+        [
+            ("content-type", "application/octet-stream"),
+            ("content-disposition", "attachment"),
+            ("cache-control", "no-store"),
+            ("x-content-type-options", "nosniff"),
+        ],
+        content,
+    ).into_response())
 }
 
 async fn agent_scheduler_project_legacy_import(

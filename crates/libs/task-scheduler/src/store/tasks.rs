@@ -8,10 +8,11 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params, 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskLabelDto,
+    AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskLabelDto, AgentSchedulerTaskModuleDto,
+    AgentSchedulerTaskReleaseDto,
     AgentSchedulerTaskPropertyChanges, AgentSchedulerTaskPropertyDto,
     AgentSchedulerTaskPropertyKind, AgentSchedulerTaskPropertyValue, AgentSchedulerTaskPropertyValues,
-    TASK_LABEL_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
+    TASK_AFFECTED_VERSION_IDS_METADATA_KEY, TASK_LABEL_IDS_METADATA_KEY, TASK_MODULE_IDS_METADATA_KEY, TASK_RELEASE_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
 };
 use vw_api_transport::common::TimestampMs;
 use vw_api_task::{TaskPoolWorkflowSnapshotDto};
@@ -29,6 +30,7 @@ use super::{
 
 pub(super) mod create_details;
 pub use create_details::TaskBoardCreateInputError;
+pub(crate) use create_details::set_parent;
 use create_details::{prepare_creation, prepare_relations};
 
 const TASK_COLUMNS: &str = "id, kind, status, title, spec_uri, meta_uri, assigned_to, team_id, \
@@ -36,9 +38,28 @@ room_id, project_room_id, delegated_to_team, schedule, timezone, next_scheduled_
 last_executed_at, dag_json, metadata_json, created_at_ms, updated_at_ms";
 const TASK_BOARD_WORKFLOW_META_KEY: &str = "task_board.workflow";
 const TASK_LABELS_META_KEY: &str = "task_board.labels";
+const TASK_RELEASES_META_KEY: &str = "task_board.releases";
+const TASK_MODULES_META_KEY: &str = "task_board.modules";
 pub(super) const TASK_PROPERTIES_META_KEY: &str = "task_board.properties";
 
 pub use task_scheduler_core::task_records::{NewAgentTask, StoredAgentTask, AgentTaskDagNode};
+
+pub(super) fn task_creation_key(id: &TaskId, generate_task_id: bool) -> Option<String> {
+    generate_task_id.then(|| format!("task_creation:{}", id.as_str()))
+}
+
+pub(super) fn assign_task_number(task: &mut NewAgentTask, id: TaskId) {
+    let request_id = task.id.as_str();
+    for root in ["task-board", "shared/tasks"] {
+        if task.spec_uri == format!("{root}/{request_id}/spec.md") {
+            task.spec_uri = format!("{root}/{}/spec.md", id.as_str());
+        }
+        if task.meta_uri == format!("{root}/{request_id}/meta.json") {
+            task.meta_uri = format!("{root}/{}/meta.json", id.as_str());
+        }
+    }
+    task.id = id;
+}
 
 #[derive(Debug, Clone, Default)]
 /// 任务列表查询条件；所有已设置条件按“且”组合。
@@ -167,32 +188,87 @@ impl AgentSchedulerStore {
     pub fn create_task_with_board_details(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
+        task: NewAgentTask,
+        details: Option<AgentSchedulerTaskBoardCreateDetailsDto>,
+    ) -> Result<(StoredAgentTask, bool)> {
+        self.create_task_with_numbering(context, task, details, false)
+    }
+
+    pub fn load_task_for_creation(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        request_id: &TaskId,
+        generate_task_id: bool,
+    ) -> Result<Option<StoredAgentTask>> {
+        let Some(key) = task_creation_key(request_id, generate_task_id) else {
+            return self.load_task(context, request_id);
+        };
+        if let Some(store) = postgres_provider(self, context)? {
+            return store.load_task_for_creation(context, &key);
+        }
+        let conn = open_initialized_connection(self, context)?;
+        let scope = context.storage_scope()?;
+        let Some(id) = load_meta(&conn, &scope, &key)? else {
+            return Ok(None);
+        };
+        load_task_with_conn(&conn, context, &TaskId::new(id)?)
+    }
+
+    pub fn create_task_with_numbering(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
         mut task: NewAgentTask,
         details: Option<AgentSchedulerTaskBoardCreateDetailsDto>,
+        generate_task_id: bool,
     ) -> Result<(StoredAgentTask, bool)> {
         validate_new_task(&task)?;
         if task.metadata.get(crate::task_board::detail::COLLABORATION_KEY).is_some() {
             bail!("use the task detail API to change collaboration data");
         }
+        if task.metadata.get(vw_api_agent_scheduler::TASK_RESOLVED_METADATA_KEY).is_some() {
+            bail!("use task board create details to set the resolution");
+        }
         if task.metadata.get(TASK_PROPERTY_VALUES_METADATA_KEY).is_some() {
             bail!("use property_changes to set task properties");
+        }
+        if task.metadata.get(crate::task_board::detail::SUBTASK_PHASE_KEY).is_some() {
+            bail!("use task board create details to set a subtask phase");
         }
         if task.metadata.get(crate::task_board::detail::PARENT_TASK_KEY).is_some() {
             bail!("use task board create details to set task relationships");
         }
+        if task.metadata.get(crate::task_board::detail::DUPLICATE_OF_TASK_KEY).is_some() {
+            bail!("use the task detail API to mark duplicates");
+        }
+        if task.metadata.get(crate::task_board::detail::COMMENT_SOURCE_KEY).is_some() {
+            bail!("use the task board create details to set a comment source");
+        }
+        if task.metadata.get(crate::task_board::detail::REACTIONS_KEY).is_some() {
+            bail!("use the task detail API to set reactions");
+        }
         if let Some(store) = postgres_provider(self, context)? {
-            return store.create_task(context, task, details);
+            return store.create_task(context, task, details, generate_task_id);
         }
         let scope = context.storage_scope()?;
         let (platform_id, company_id, project_id) = scope_params(&scope);
         let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(stored) = load_task_with_conn(&tx, context, &task.id)? {
+        if let Some(key) = task_creation_key(&task.id, generate_task_id) {
+            if let Some(id) = load_meta(&tx, &scope, &key)? {
+                let stored = load_task_with_conn(&tx, context, &TaskId::new(id)?)?
+                    .context("numbered task from this creation request no longer exists")?;
+                return Ok((stored, false));
+            }
+            let id = next_task_number(&tx, scope.project_scope())?;
+            upsert_meta(&tx, &scope, &key, id.as_str())?;
+            assign_task_number(&mut task, id);
+        } else if let Some(stored) = load_task_with_conn(&tx, context, &task.id)? {
             return Ok((stored, false));
         }
+        let source = details.as_ref().and_then(|details| details.source_comment_id.clone());
         let (parent, children) =
             prepare_creation(&mut task, details, |key| load_meta(&tx, &scope, key))?;
-        let children = prepare_relations(&mut task, parent, children, |id| {
+        let children = prepare_relations(&mut task, parent, children, source, |id| {
             load_task_with_conn(&tx, context, id)
         })?;
         let dag_json = serialize_dag(&task.dag)?;
@@ -383,7 +459,8 @@ impl AgentSchedulerStore {
             "SELECT {TASK_COLUMNS}
              FROM scheduler_tasks
              WHERE platform_id = ? AND company_id = ? AND project_id = ?
-               AND status NOT IN ('cancelled', 'archived')"
+               AND (status NOT IN ('cancelled', 'archived')
+                    OR json_type(metadata_json, '$.\"task_board.archived\"') = 'true')"
         );
         let mut bind_values =
             vec![platform_id.to_string(), company_id.to_string(), project_id.to_string()];
@@ -420,8 +497,7 @@ impl AgentSchedulerStore {
         let outcome = self.edit_task_board_task(context, task_id, Default::default(), |current| {
             let owned = current.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
                 && super::runs::task_status_allows_run(current.status)
-                && !bool_metadata_field(&current.metadata, "task_board.deleted")
-                && !bool_metadata_field(&current.metadata, "task_board.archived");
+                && !bool_metadata_field(&current.metadata, "task_board.deleted");
             let mut metadata = current.metadata.clone();
             if owned {
                 metadata.as_object_mut().context("task metadata must be an object")?.extend(metadata_patch);
@@ -434,8 +510,7 @@ impl AgentSchedulerStore {
         })?;
         Ok(outcome.is_some_and(|(current, _)| current.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
             && super::runs::task_status_allows_run(current.status)
-            && !bool_metadata_field(&current.metadata, "task_board.deleted")
-            && !bool_metadata_field(&current.metadata, "task_board.archived")))
+            && !bool_metadata_field(&current.metadata, "task_board.deleted")))
     }
 
     pub fn update_task_board_task(
@@ -460,6 +535,22 @@ impl AgentSchedulerStore {
         property_changes: AgentSchedulerTaskPropertyChanges,
         edit: impl FnOnce(&StoredAgentTask) -> Result<AgentTaskBoardUpdate> + Send,
     ) -> Result<Option<(StoredAgentTask, StoredAgentTask)>> {
+        self.edit_task_board_task_with_lookup(context, task_id, property_changes, |task, _| {
+            edit(task)
+        })
+    }
+
+    pub(crate) fn edit_task_board_task_with_lookup(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+        property_changes: AgentSchedulerTaskPropertyChanges,
+        edit: impl FnOnce(
+            &StoredAgentTask,
+            &mut dyn FnMut(&TaskId) -> Result<Option<StoredAgentTask>>,
+        ) -> Result<AgentTaskBoardUpdate>
+        + Send,
+    ) -> Result<Option<(StoredAgentTask, StoredAgentTask)>> {
         if let Some(store) = postgres_provider(self, context)? {
             return store.edit_task_board_task(context, task_id, property_changes, edit);
         }
@@ -470,7 +561,7 @@ impl AgentSchedulerStore {
         let Some(current) = load_task_with_conn(&tx, context, task_id)? else {
             return Ok(None);
         };
-        let mut update = edit(&current)?;
+        let mut update = edit(&current, &mut |id| load_task_with_conn(&tx, context, id))?;
         if !property_changes.is_empty() {
             let properties = parse_directory(load_meta(&tx, &scope, TASK_PROPERTIES_META_KEY)?)?;
             apply_task_property_changes(&mut update.metadata, &properties, property_changes)?;
@@ -689,6 +780,36 @@ impl AgentSchedulerStore {
         self.edit_task_directory(context, TASK_LABELS_META_KEY, edit)
     }
 
+    pub fn load_task_modules(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>> {
+        self.load_task_directory(context, TASK_MODULES_META_KEY)
+    }
+
+    pub fn edit_task_modules(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        edit: impl FnOnce(&mut Vec<AgentSchedulerTaskModuleDto>) -> Result<()> + Send,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>> {
+        self.edit_task_directory(context, TASK_MODULES_META_KEY, edit)
+    }
+
+    pub fn load_task_releases(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+    ) -> Result<Vec<AgentSchedulerTaskReleaseDto>> {
+        self.load_task_directory(context, TASK_RELEASES_META_KEY)
+    }
+
+    pub fn edit_task_releases(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        edit: impl FnOnce(&mut Vec<AgentSchedulerTaskReleaseDto>) -> Result<()> + Send,
+    ) -> Result<Vec<AgentSchedulerTaskReleaseDto>> {
+        self.edit_task_directory(context, TASK_RELEASES_META_KEY, edit)
+    }
+
     pub fn load_task_properties(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -859,20 +980,55 @@ fn validate_task_property_link(link: &mut String) -> Result<()> {
 }
 
 pub(crate) fn validate_task_label_ids(
-    mut ids: Vec<String>,
+    ids: Vec<String>,
     labels: &[AgentSchedulerTaskLabelDto],
     current: &Value,
 ) -> Result<Vec<String>> {
+    validate_task_catalog_ids(ids, labels.iter(), current.get(TASK_LABEL_IDS_METADATA_KEY), "label")
+}
+
+pub(crate) fn validate_task_module_ids(
+    ids: Vec<String>,
+    modules: &[AgentSchedulerTaskModuleDto],
+    current: &Value,
+) -> Result<Vec<String>> {
+    validate_task_catalog_ids(
+        ids,
+        modules.iter().map(|module| &module.definition),
+        current.get(TASK_MODULE_IDS_METADATA_KEY),
+        "module",
+    )
+}
+
+pub(crate) fn validate_task_release_ids(
+    ids: Vec<String>,
+    releases: &[AgentSchedulerTaskReleaseDto],
+    current: Option<&Value>,
+) -> Result<Vec<String>> {
+    validate_task_catalog_ids(
+        ids,
+        releases.iter().map(|release| &release.definition),
+        current,
+        "release",
+    )
+}
+
+fn validate_task_catalog_ids<'a>(
+    mut ids: Vec<String>,
+    definitions: impl Iterator<Item = &'a AgentSchedulerTaskLabelDto> + Clone,
+    current: Option<&Value>,
+    field: &str,
+) -> Result<Vec<String>> {
     ids.sort_unstable();
     ids.dedup();
-    let current = current.get(TASK_LABEL_IDS_METADATA_KEY).and_then(Value::as_array);
+    let current = current.and_then(Value::as_array);
     for id in &ids {
-        let label = labels.iter().find(|label| &label.id == id)
-            .with_context(|| format!("task label does not belong to this project: {id}"))?;
-        if label.archived && !current.is_some_and(|ids| {
+        let definition = definitions.clone().find(|definition| &definition.id == id)
+            .with_context(|| format!("task {field} does not belong to this project: {id}"))?;
+        if definition.archived && !current.is_some_and(|ids| {
             ids.iter().any(|existing| existing.as_str() == Some(id.as_str()))
         }) {
-            bail!("task label is archived: {id}");
+            bail!("task {field} is archived: {id}");
         }
     }
     Ok(ids)
@@ -892,10 +1048,17 @@ pub(super) fn preserve_runtime_step(current: &Value, metadata: &mut Value) -> Re
 pub(super) fn preserve_task_board_fields(current: &Value, metadata: &mut Value) {
     for key in [
         TASK_LABEL_IDS_METADATA_KEY,
+        TASK_MODULE_IDS_METADATA_KEY,
+        TASK_RELEASE_IDS_METADATA_KEY,
+        TASK_AFFECTED_VERSION_IDS_METADATA_KEY,
         TASK_PROPERTY_VALUES_METADATA_KEY,
         crate::task_board::detail::COLLABORATION_KEY,
         crate::task_board::detail::CREATOR_KEY,
         crate::task_board::detail::PARENT_TASK_KEY,
+        crate::task_board::detail::SUBTASK_PHASE_KEY,
+        crate::task_board::detail::DUPLICATE_OF_TASK_KEY,
+        crate::task_board::detail::REACTIONS_KEY,
+        crate::task_board::detail::COMMENT_SOURCE_KEY,
         "assignee",
     ] {
         if let Some(value) = current.get(key) {
@@ -954,6 +1117,26 @@ fn load_meta(
         params![platform_id, company_id, project_id, key],
         |row| row.get(0),
     ).optional()?)
+}
+
+fn next_task_number(
+    conn: &Connection,
+    project: &vw_api_transport::ProjectScope,
+) -> Result<TaskId> {
+    use agent_project::store::task_numbers;
+
+    let prefix = task_numbers::read_sqlite(conn, project)?;
+    loop {
+        let id = task_numbers::allocate_sqlite(conn, project.tenant_scope(), prefix.as_deref())?;
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scheduler_tasks WHERE platform_id = ?1 AND company_id = ?2 AND id = ?3)",
+            params![project.platform_id().as_ref(), project.company_id().as_ref(), id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return TaskId::new(id);
+        }
+    }
 }
 
 pub(super) fn parse_saved_workflow(value: Option<String>) -> Result<Option<TaskPoolWorkflowSnapshotDto>> {

@@ -165,6 +165,8 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         | SystemTab::General
         | SystemTab::TaskWorkflow
         | SystemTab::TaskLabels
+        | SystemTab::TaskReleases
+        | SystemTab::TaskModules
         | SystemTab::TaskProperties
         | SystemTab::TaskQuickActions
         | SystemTab::ArchivedChats
@@ -192,6 +194,8 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         SystemTab::Editor => crate::app::components::system_settings_editor::view(app),
         SystemTab::TaskWorkflow
         | SystemTab::TaskLabels
+        | SystemTab::TaskReleases
+        | SystemTab::TaskModules
         | SystemTab::TaskProperties
         | SystemTab::TaskQuickActions => task_settings::view(app, active_tab),
         SystemTab::ArchivedChats => super::system_settings_archived_chats::view(app),
@@ -446,6 +450,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
     }
     if active_tab == SystemTab::TaskLabels {
         dialog = task_settings::labels::overlay(app, dialog);
+    }
+    if active_tab == SystemTab::TaskReleases {
+        dialog = task_settings::releases::overlay(app, dialog);
+    }
+    if active_tab == SystemTab::TaskModules {
+        dialog = task_settings::modules::overlay(app, dialog);
     }
     if active_tab == SystemTab::TaskProperties {
         dialog = task_settings::properties::overlay(app, dialog);

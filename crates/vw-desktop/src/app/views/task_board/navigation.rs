@@ -1,6 +1,4 @@
-use crate::app::components::system_settings_common::{
-    icon_svg, primary_action_btn_style, settings_divider,
-};
+use crate::app::components::system_settings_common::{icon_svg, settings_divider};
 use crate::app::i18n::I18n;
 use crate::app::message::{ProjectMessage, TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message};
@@ -93,13 +91,11 @@ fn entry(
     if primary {
         let enabled = message.is_some();
         glyph = glyph.style(move |theme, _| iced::widget::svg::Style {
-            color: Some(
-                primary_action_btn_style(
-                    theme,
-                    if enabled { button::Status::Active } else { button::Status::Disabled },
-                )
-                .text_color,
-            ),
+            color: Some(if enabled {
+                theme.palette().primary
+            } else {
+                super::style::create_button(theme, button::Status::Disabled).text_color
+            }),
         });
     } else {
         glyph = glyph.style(super::style::muted_icon);
@@ -115,9 +111,7 @@ fn entry(
     .padding([6, 3])
     .style(move |theme, status| {
         if primary {
-            let mut style = primary_action_btn_style(theme, status);
-            style.border = style.border.rounded(8);
-            style
+            super::style::create_button(theme, status)
         } else {
             super::style::navigation_button(theme, status, selected)
         }

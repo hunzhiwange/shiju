@@ -164,7 +164,7 @@ fn condition_row<'a>(
         message(Action::SetField(field_path.clone(), choice.value))
     })
     .width(Length::FillPortion(4));
-    let labels = if condition.field == WorkFilterField::Label {
+    let labels = if matches!(condition.field, WorkFilterField::Label | WorkFilterField::AffectedVersion | WorkFilterField::Release | WorkFilterField::Module) {
         ["包含任一", "不包含任一"]
     } else {
         ["是", "不是"]

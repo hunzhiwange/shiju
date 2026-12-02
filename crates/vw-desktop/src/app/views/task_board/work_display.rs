@@ -31,6 +31,14 @@ fn toolbar_icon(icon: Icon, size: f32) -> Svg<'static> {
 }
 
 pub(super) fn view(app: &App, compact: bool) -> Element<'_, Message> {
+    layout(app, compact, false)
+}
+
+pub(super) fn project_tasks(app: &App) -> Element<'_, Message> {
+    layout(app, false, true)
+}
+
+fn layout(app: &App, compact: bool, project: bool) -> Element<'_, Message> {
     let board = &app.task_board;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let saved_view = board
@@ -53,7 +61,6 @@ pub(super) fn view(app: &App, compact: bool) -> Element<'_, Message> {
             .align_y(Alignment::Center),
         || super::control::build_control_buttons(app),
     );
-    let title = view_title(app, i18n, saved_view);
     let mut toolbar_actions = row![].spacing(6).align_y(Alignment::Center);
     if board.work_editor_open {
         toolbar_actions = toolbar_actions.push(
@@ -64,8 +71,8 @@ pub(super) fn view(app: &App, compact: bool) -> Element<'_, Message> {
         );
     }
     let actions = toolbar_actions.push(display).push(actions);
-    let modes = MODES.into_iter().map(|(mode, label, icon)| {
-        let selected = mode == board.task_board_view_mode;
+    let modes = row(MODES.into_iter().map(|(mode, label, icon)| {
+        let selected = mode == board.work_display_mode();
         button(
             row![toolbar_icon(icon, 14.0), text(i18n.__(label)).size(13)]
                 .spacing(6)
@@ -75,20 +82,33 @@ pub(super) fn view(app: &App, compact: bool) -> Element<'_, Message> {
         .style(move |theme, status| super::style::navigation_button(theme, status, selected))
         .on_press(TaskBoardMessage::SelectWorkDisplayMode(mode).into())
         .into()
-    });
-    let mut toolbar = if compact {
-        column![title, super::work_sidebar::compact_views(app, i18n), actions.wrap()]
-    } else if board.work_view_name_editing {
-        column![title, actions.wrap()]
+    })).spacing(4).align_y(Alignment::Center);
+    let (toolbar, modes) = if project {
+        (column![modes.push(actions).wrap().vertical_spacing(6)], None)
     } else {
-        column![row![title, actions].spacing(8).align_y(Alignment::Center)]
+        let title = view_title(app, i18n, saved_view);
+        let toolbar = if compact {
+            column![title, super::work_sidebar::compact_views(app, i18n), actions.wrap()]
+        } else if board.work_view_name_editing {
+            column![title, actions.wrap()]
+        } else {
+            column![row![title, actions].spacing(8).align_y(Alignment::Center)]
+        };
+        (toolbar, Some(modes))
+    };
+    let mut toolbar = toolbar.spacing(12);
+    if compact
+        && (cfg!(not(target_arch = "wasm32")) || !app.workspace_state.recent_projects.is_empty())
+    {
+        toolbar = toolbar.push(super::project::picker(app, None));
     }
-    .spacing(12);
     if !board.work_editor_open {
         let add = filter_menu(app, i18n);
         toolbar = toolbar.push(super::work_filter_bar::view(app, i18n, saved_view, add));
     }
-    let toolbar = toolbar.push(row(modes).spacing(4).wrap());
+    if let Some(modes) = modes {
+        toolbar = toolbar.push(modes.wrap());
+    }
     let mut content =
         column![container(toolbar).padding([12, 18]).width(Length::Fill), settings_divider(),]
             .width(Length::Fill)
@@ -259,8 +279,8 @@ fn segment<'a>(label: &'a str, selected: bool, message: TaskBoardMessage) -> Ele
 
 fn options(app: &App, i18n: I18n) -> Element<'_, Message> {
     let board = &app.task_board;
-    let mode = board.task_board_view_mode;
-    let display = board.work_display;
+    let mode = board.work_display_mode();
+    let display = board.work_display_options();
     let sort = [
         (WorkSort::Created, "创建时间"),
         (WorkSort::Updated, "更新时间"),

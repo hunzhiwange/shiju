@@ -167,6 +167,29 @@ pub(super) fn value_summary(
             };
             Some(excluded_label(value, filter.labels_excluded))
         }
+        WorkFilterField::AffectedVersion | WorkFilterField::Release => {
+            let (ids, excluded) = if *field == WorkFilterField::AffectedVersion {
+                (&filter.affected_version_ids, filter.affected_versions_excluded)
+            } else {
+                (&filter.release_ids, filter.releases_excluded)
+            };
+            let value = match ids.as_slice() {
+                [] => return None,
+                [id] => app.task_board.task_releases.iter().map(|release| &release.definition)
+                    .find(|release| &release.id == id).map_or_else(|| id.clone(), |release| release.name.clone()),
+                ids => count(i18n, "已选 %u 项", ids.len()),
+            };
+            Some(excluded_label(value, excluded))
+        }
+        WorkFilterField::Module => {
+            let value = match filter.module_ids.as_slice() {
+                [] => return None,
+                [id] => app.task_board.task_modules.iter().map(|module| &module.definition).find(|module| &module.id == id)
+                    .map_or_else(|| id.clone(), |module| module.name.clone()),
+                ids => count(i18n, "已选 %u 项", ids.len()),
+            };
+            Some(excluded_label(value, filter.modules_excluded))
+        }
         WorkFilterField::Property(id) => {
             let property = app.task_board.task_properties.iter().find(|property| &property.id == id);
             let value = filter.properties.get(id);

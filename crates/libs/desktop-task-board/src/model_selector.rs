@@ -16,6 +16,7 @@ pub enum SelectorMessage {
     ToggleModelPopover, ToggleBulkModelPopover, CloseModelPopover, CloseBulkModelPopover,
     ModelSelected(String), UpdateEditingTaskModel(String), BulkModelSelected(String),
     ModelQueryChanged(String), OpenModelDetail(String, String), OpenModels, OpenProviders,
+    ToggleInputModelProvider(String),
 }
 // 任务看板模型选择器视图，集中处理草稿、编辑和批量任务的模型选择入口。
 
@@ -25,15 +26,17 @@ use iced::widget::{
     Space, button, column, container, mouse_area, row, scrollable, stack, text,
     tooltip::{Position as TooltipPosition, Tooltip},
 };
-use iced::{Alignment, Color, Element, Length, Theme};
+use iced::{Alignment, Element, Length, Theme};
 
 use desktop_assets::assets::{self, Icon};
 use desktop_chat_input::input_panel::model_views::model_toggle_button;
+use desktop_ui_controls::icons::{icon_svg, themed_svg_handle};
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::system_settings_common::{
     SettingsSelectLabel, settings_muted_text_style, settings_text_input,
     settings_toggle,
 };
+use desktop_ui_controls::tooltip::{ModelCapabilities, model_tooltip_content};
 use self::SelectorMessage as Message;
 use self::SelectorMessage as TaskBoardMessage;
 use desktop_task_model::{TASK_MODEL_ACP_NATIVE, TASK_MODEL_AUTO, normalize_task_model_input};
@@ -324,22 +327,32 @@ fn build_model_popover<'a>(
             if models.is_empty() {
                 continue;
             }
-            models.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            any_models = true;
+            let collapsed =
+                query.is_empty() && app.model_settings.input_collapsed_provider_ids.contains(&p.id);
 
             let header = row![
-                svg::Svg::<iced::Theme>::new(provider_logo_handle(&p.id))
-                    .width(Length::Fixed(16.0))
-                    .height(Length::Fixed(16.0))
-                    .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) }),
-                text(p.name.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph),
-                container(text("")).width(Length::Fill),
+                icon_svg(if collapsed { Icon::ChevronRight } else { Icon::ChevronDown }, 14.0),
+                themed_svg_handle(provider_logo_handle(&p.id), 16.0),
+                text(&p.name).size(13).width(Length::Fill).wrapping(text::Wrapping::WordOrGlyph),
             ]
             .spacing(8)
             .align_y(Alignment::Center);
 
-            model_list = model_list.push(container(header).padding([4, 0]));
-            any_models = true;
+            model_list = model_list.push(
+                button(header)
+                    .padding([4, 0])
+                    .width(Length::Fill)
+                    .style(|theme, status| selector_option_style(theme, status, false))
+                    .on_press_maybe(query.is_empty().then(|| {
+                        Message::ToggleInputModelProvider(p.id.clone())
+                    })),
+            );
+            if collapsed {
+                continue;
+            }
 
+            models.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
             for m in models {
                 let provider_id = p.id.clone();
                 let model_id = m.id.clone();
@@ -395,47 +408,21 @@ fn build_model_popover<'a>(
                         .padding([0, 6])
                 ];
 
-                let model_tip = container(
-                    column![
-                        text(m.name.clone()).size(12).wrapping(text::Wrapping::WordOrGlyph).style(
-                            |_t: &Theme| {
-                                iced::widget::text::Style { color: Some(Color::WHITE) }
-                            }
-                        ),
-                        text(format!("{} / {}", p.name, p.id))
-                            .size(11)
-                            .wrapping(iced::widget::text::Wrapping::Word)
-                            .style(|_t: &Theme| iced::widget::text::Style {
-                                color: Some(Color::WHITE.scale_alpha(0.72)),
-                            }),
-                        text(
-                            desktop_i18n::I18n::new(app.desktop_locale)
-                                .format(
-                                    "工具 %s · 图片输入 %s · 上下文限制 %u",
-                                    &[
-                                        if m.toolcall { "✓" } else { "✕" }.into(),
-                                        if m.attachment { "✓" } else { "✕" }.into(),
-                                        m.context_limit.into()
-                                    ]
-                                )
-                                .expect("valid model capabilities template")
-                        )
-                        .size(11)
-                        .wrapping(iced::widget::text::Wrapping::Word)
-                        .style(|_t: &Theme| iced::widget::text::Style {
-                            color: Some(Color::from_rgb8(255, 225, 80)),
-                        }),
-                    ]
-                    .spacing(2),
-                )
-                .style(tooltip_dark_style)
-                .padding([6, 8])
-                .width(Length::Fixed(240.0));
+                let model_tip = model_tooltip_content(
+                    i18n,
+                    m.name.clone(),
+                    format!("{} / {}", p.name, p.id),
+                    ModelCapabilities {
+                        toolcall: m.toolcall,
+                        attachment: m.attachment,
+                        context_limit: m.context_limit,
+                    },
+                    tooltip_dark_style,
+                );
 
                 let item = Tooltip::new(select_btn, model_tip, TooltipPosition::Right).gap(8);
 
                 model_list = model_list.push(item);
-                any_models = true;
             }
         }
 

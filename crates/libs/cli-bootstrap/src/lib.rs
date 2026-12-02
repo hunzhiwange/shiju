@@ -340,7 +340,7 @@ pub async fn run() -> Result<()> {
 
         // 处理 Task 命令：任务管理
         Commands::Task { project_dir, task_command } => {
-            cli_task_commands::handle_command(&project_dir, task_command)
+            cli_task_commands::handle_command(&project_dir, task_command).await
         }
 
         /*

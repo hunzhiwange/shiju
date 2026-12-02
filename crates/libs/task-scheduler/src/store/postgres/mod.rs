@@ -7,6 +7,7 @@ use vw_api_agent_scheduler::AgentSchedulerScope;
 use agent_database::GlobalDatabase;
 
 mod artifacts;
+mod attachments;
 mod dependencies;
 mod events;
 mod logs;

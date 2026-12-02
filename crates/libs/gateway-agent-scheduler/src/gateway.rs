@@ -4,9 +4,14 @@ use anyhow::Result;
 use async_trait::async_trait;
 use gateway_types::ApiError;
 use task_scheduler_core::domain::AgentSchedulerContext;
-use vw_api_agent_scheduler::{AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation, AgentSchedulerTaskPropertyDto,
+    AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse,
+    AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto,
+};
+use vw_api_agent_scheduler::{
+    AgentSchedulerTaskLabelDto, AgentSchedulerTaskLabelMutation,
+    AgentSchedulerTaskReleaseCatalog, AgentSchedulerTaskReleaseMutation,
+    AgentSchedulerTaskModuleDto, AgentSchedulerTaskModuleMutation, AgentSchedulerTaskPropertyDto,
     AgentSchedulerTaskPropertyMutation,
 };
 use vw_api_agent_scheduler::{
@@ -132,6 +137,36 @@ pub trait AgentSchedulerGateway: Send + Sync {
         Err(ApiError::not_implemented("agent scheduler task labels are not configured"))
     }
 
+    async fn task_modules(
+        &self,
+        _context: AgentSchedulerContext,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, ApiError> {
+        Err(ApiError::not_implemented("agent scheduler task modules are not configured"))
+    }
+
+    async fn mutate_task_modules(
+        &self,
+        _context: AgentSchedulerContext,
+        _request: AgentSchedulerTaskModuleMutation,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, ApiError> {
+        Err(ApiError::not_implemented("agent scheduler task modules are not configured"))
+    }
+
+    async fn task_releases(
+        &self,
+        _context: AgentSchedulerContext,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, ApiError> {
+        Err(ApiError::not_implemented("agent scheduler task releases are not configured"))
+    }
+
+    async fn mutate_task_releases(
+        &self,
+        _context: AgentSchedulerContext,
+        _request: AgentSchedulerTaskReleaseMutation,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, ApiError> {
+        Err(ApiError::not_implemented("agent scheduler task releases are not configured"))
+    }
+
     async fn task_properties(
         &self,
         _context: AgentSchedulerContext,
@@ -199,6 +234,34 @@ pub trait AgentSchedulerGateway: Send + Sync {
         _change: AgentSchedulerTaskDetailChange,
     ) -> Result<AgentSchedulerTaskDetailDto, ApiError> {
         Err(ApiError::internal("agent scheduler task detail gateway is not configured"))
+    }
+
+    async fn change_subtasks(
+        &self,
+        _context: AgentSchedulerContext,
+        _parent_id: String,
+        _request: AgentSchedulerSubtaskBatchRequest,
+    ) -> Result<AgentSchedulerSubtaskBatchResponse, ApiError> {
+        Err(ApiError::internal("agent scheduler subtask editing is not configured"))
+    }
+
+    async fn upload_task_attachment(
+        &self,
+        _context: AgentSchedulerContext,
+        _task_id: String,
+        _name: String,
+        _content: axum::body::Bytes,
+    ) -> Result<AgentSchedulerTaskAttachmentDto, ApiError> {
+        Err(ApiError::internal("agent scheduler task attachment gateway is not configured"))
+    }
+
+    async fn download_task_attachment(
+        &self,
+        _context: AgentSchedulerContext,
+        _task_id: String,
+        _attachment_id: String,
+    ) -> Result<Vec<u8>, ApiError> {
+        Err(ApiError::internal("agent scheduler task attachment gateway is not configured"))
     }
 
     async fn import_legacy_tasks(

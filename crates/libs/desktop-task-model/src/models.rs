@@ -6,8 +6,6 @@ use crate::workflow::{TaskStateMachine, TaskTransitionError, TaskTransitionInten
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
-use time::OffsetDateTime;
 use vw_api_chat_identity::ReasoningEffortDto;
 
 /// 公开的 TASK_MODEL_AUTO 常量，集中保存该模块复用的稳定取值。
@@ -20,7 +18,6 @@ pub const CLAUDE_DEFAULT_MODEL_ALIAS: &str = "default";
 pub const CLAUDE_SUPPORTED_MODEL_ALIASES: &[&str] =
     &[CLAUDE_DEFAULT_MODEL_ALIAS, "sonnet", "opus", "haiku"];
 
-static LAST_TASK_ID_MILLIS: AtomicU64 = AtomicU64::new(0);
 
 /// 公开的 normalize_task_model_input 函数。
 ///
@@ -448,24 +445,8 @@ fn now_ms() -> u64 {
     runtime_time::now_ms()
 }
 
-fn format_task_date_from_ms(ms: u64) -> String {
-    let secs = (ms / 1000) as i64;
-    let dt = OffsetDateTime::from_unix_timestamp(secs).unwrap_or(OffsetDateTime::UNIX_EPOCH);
-    let month: u8 = dt.month().into();
-    format!("{:04}{:02}{:02}", dt.year(), month, dt.day())
-}
-
 fn generate_task_id() -> String {
-    let current_ms = now_ms();
-    let ms = LAST_TASK_ID_MILLIS
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
-            Some(current_ms.max(previous.saturating_add(1)))
-        })
-        .map(|previous| current_ms.max(previous.saturating_add(1)))
-        .unwrap_or(current_ms);
-    let date = format_task_date_from_ms(ms);
-    let seq = (ms % 10000) as u32;
-    format!("T{}.{:04}", date, seq)
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// 公开的 TaskLogEntry 结构体，承载该模块边界内传递的结构化状态。
@@ -507,18 +488,67 @@ impl TaskLogEntry {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskVersionField {
+    Affected,
+    Release,
+}
+
+impl TaskVersionField {
+    pub const ALL: [Self; 2] = [Self::Affected, Self::Release];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Affected => "影响版本",
+            Self::Release => "发布",
+        }
+    }
+
+    pub fn add_label(self) -> &'static str {
+        match self {
+            Self::Affected => "添加影响版本",
+            Self::Release => "添加发布版本",
+        }
+    }
+
+    pub fn initial_status(self) -> vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus {
+        use vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus::{Released, Unreleased};
+        match self {
+            Self::Affected => Released,
+            Self::Release => Unreleased,
+        }
+    }
+
+    pub fn metadata_key(self) -> &'static str {
+        match self {
+            Self::Affected => vw_api_agent_scheduler::TASK_AFFECTED_VERSION_IDS_METADATA_KEY,
+            Self::Release => vw_api_agent_scheduler::TASK_RELEASE_IDS_METADATA_KEY,
+        }
+    }
+}
+
 /// 公开的 Task 结构体，承载该模块边界内传递的结构化状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resolved: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub label_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub module_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_version_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub properties: vw_api_agent_scheduler::AgentSchedulerTaskPropertyValues,
     pub priority: u32,
     pub assignee: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follower_ids: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -571,11 +601,16 @@ impl Default for Task {
     fn default() -> Self {
         Self {
             id: generate_task_id(),
+            resolved: false,
             label_ids: Vec::new(),
+            module_ids: Vec::new(),
+            affected_version_ids: Vec::new(),
+            release_ids: Vec::new(),
             properties: Default::default(),
             priority: 999,
             assignee: "VibeWindow".to_string(),
             created_by: None,
+            follower_ids: None,
             due_date: None,
             scheduled_at: None,
             assigned_team: None,
@@ -609,6 +644,20 @@ impl Default for Task {
 }
 
 impl Task {
+    pub fn version_ids(&self, field: TaskVersionField) -> &[String] {
+        match field {
+            TaskVersionField::Affected => &self.affected_version_ids,
+            TaskVersionField::Release => &self.release_ids,
+        }
+    }
+
+    pub fn version_ids_mut(&mut self, field: TaskVersionField) -> &mut Vec<String> {
+        match field {
+            TaskVersionField::Affected => &mut self.affected_version_ids,
+            TaskVersionField::Release => &mut self.release_ids,
+        }
+    }
+
     /// 公开的 new 函数。
     ///
     /// 参数由调用方提供，返回值表达该步骤的计算结果；遇到不可恢复的外部状态时通过现有返回类型向上层传播错误或空结果。
@@ -616,11 +665,16 @@ impl Task {
         let now = now_ms();
         Self {
             id: generate_task_id(),
+            resolved: false,
             label_ids: Vec::new(),
+            module_ids: Vec::new(),
+            affected_version_ids: Vec::new(),
+            release_ids: Vec::new(),
             properties: Default::default(),
             priority,
             assignee: "VibeWindow".to_string(),
             created_by: None,
+            follower_ids: None,
             due_date: None,
             scheduled_at: None,
             assigned_team: None,
@@ -987,6 +1041,9 @@ fn default_task_workflow_id() -> String {
 #[derive(Debug, Clone)]
 pub struct TaskDraft {
     pub label_ids: Option<Vec<String>>,
+    pub module_ids: Option<Vec<String>>,
+    pub affected_version_ids: Option<Vec<String>>,
+    pub release_ids: Option<Vec<String>>,
     pub property_changes: vw_api_agent_scheduler::AgentSchedulerTaskPropertyChanges,
     pub priority: String,
     pub assignee: String,
@@ -999,10 +1056,29 @@ pub struct TaskDraft {
     pub auto_promote_delay_seconds: String,
 }
 
+impl TaskDraft {
+    pub fn version_ids(&self, field: TaskVersionField) -> Option<&[String]> {
+        match field {
+            TaskVersionField::Affected => self.affected_version_ids.as_deref(),
+            TaskVersionField::Release => self.release_ids.as_deref(),
+        }
+    }
+
+    pub fn version_ids_mut(&mut self, field: TaskVersionField) -> &mut Option<Vec<String>> {
+        match field {
+            TaskVersionField::Affected => &mut self.affected_version_ids,
+            TaskVersionField::Release => &mut self.release_ids,
+        }
+    }
+}
+
 impl Default for TaskDraft {
     fn default() -> Self {
         Self {
             label_ids: None,
+            module_ids: None,
+            affected_version_ids: None,
+            release_ids: None,
             property_changes: Default::default(),
             priority: "999".to_string(),
             assignee: "VibeWindow".to_string(),

@@ -1,7 +1,7 @@
 //! 从当前项目任务快照派生的只读工作视图，不参与存储和调度。
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 use desktop_task_model::{
-    StatusRole, TASK_AGENT_MAIN, Task, TaskWorkflow, normalize_task_acp_agent_input,
+    StatusRole, TASK_AGENT_MAIN, Task, TaskStatus, TaskVersionField, TaskWorkflow, normalize_task_acp_agent_input,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +16,21 @@ pub enum TaskBoardViewMode {
     Swimlane,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorkProjectTab {
+    #[default]
+    Overview,
+    Tasks,
+    Activity,
+}
+
+#[derive(Default)]
+pub struct WorkProjectView {
+    pub tab: WorkProjectTab,
+    pub mode: TaskBoardViewMode,
+    pub display: WorkDisplay,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkToolbarMenu {
     Display,
@@ -24,6 +39,7 @@ pub enum WorkToolbarMenu {
     ViewActions,
     Filter,
     AdvancedFilter,
+    Projects,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,9 +53,11 @@ pub enum WorkFilterField {
     Date,
     Scope(WorkScopeField),
     Label,
+    AffectedVersion,
+    Release,
+    Module,
     Property(String),
     Advanced,
-    Projects,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -95,7 +113,7 @@ impl WorkFilterGroup {
         for node in &self.children {
             let matched = match node {
                 WorkFilterNode::Condition(condition) if condition.rule != WorkViewFilter::default() => {
-                    Some(condition.rule.matches(task, workflow, context) != condition.excluded)
+                    Some(condition.rule.matches_fields(task, workflow, context) != condition.excluded)
                 }
                 WorkFilterNode::Condition(_) => None,
                 WorkFilterNode::Group(group) => group.matches(task, workflow, context),
@@ -122,6 +140,8 @@ pub struct WorkAdvancedFilterDraft {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkScopeField {
+    Resolution,
+    Archive,
     Assignee,
     Creator,
     Relation,
@@ -139,6 +159,50 @@ impl WorkScopeField {
             Self::Project => "项目",
             Self::ProjectStatus => "项目状态",
             Self::DueDate => "截止日期",
+            Self::Resolution => "解决结果",
+            Self::Archive => "是否归档",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskFlag {
+    Resolution,
+    Archive,
+}
+
+impl TaskFlag {
+    pub const ALL: [Self; 2] = [Self::Resolution, Self::Archive];
+
+    pub fn scope(self) -> WorkScopeField {
+        match self {
+            Self::Resolution => WorkScopeField::Resolution,
+            Self::Archive => WorkScopeField::Archive,
+        }
+    }
+
+    pub fn value(self, task: &Task) -> bool {
+        match self {
+            Self::Resolution => task.resolved,
+            Self::Archive => task.archived,
+        }
+    }
+
+    pub fn filter_key(self, value: bool) -> &'static str {
+        match (self, value) {
+            (Self::Resolution, true) => "resolved",
+            (Self::Resolution, false) => "unresolved",
+            (Self::Archive, true) => "archived",
+            (Self::Archive, false) => "unarchived",
+        }
+    }
+
+    pub fn label(self, value: bool) -> &'static str {
+        match (self, value) {
+            (Self::Resolution, true) => "已解决",
+            (Self::Resolution, false) => "未解决",
+            (Self::Archive, true) => "已归档",
+            (Self::Archive, false) => "未归档",
         }
     }
 }
@@ -188,6 +252,8 @@ impl WorkScopeSelection {
             return true;
         }
         let matched = match field {
+            WorkScopeField::Resolution => self.values.contains(TaskFlag::Resolution.filter_key(task.resolved)),
+            WorkScopeField::Archive => self.values.contains(TaskFlag::Archive.filter_key(task.archived)),
             WorkScopeField::Assignee => self.values.contains(task.assignee.trim()),
             WorkScopeField::Creator => {
                 task.created_by.as_deref().is_some_and(|creator| self.values.contains(creator))
@@ -340,18 +406,69 @@ pub struct WorkDateCalendar {
 }
 
 impl WorkFilterField {
+    pub fn version_field(&self) -> Option<TaskVersionField> {
+        match self {
+            Self::AffectedVersion => Some(TaskVersionField::Affected),
+            Self::Release => Some(TaskVersionField::Release),
+            _ => None,
+        }
+    }
+
     pub fn has_search(&self) -> bool {
         matches!(
             self,
             Self::Status
                 | Self::Agent
                 | Self::Label
+                | Self::AffectedVersion
+                | Self::Release
+                | Self::Module
                 | Self::Scope(WorkScopeField::Assignee | WorkScopeField::Creator | WorkScopeField::Project)
         )
     }
 }
 
 pub const SIDEBAR_TASK_PAGE_SIZE: usize = 5;
+
+pub struct SidebarProject {
+    pub limit: usize,
+    pub preview: Option<SidebarProjectPreview>,
+}
+
+impl Default for SidebarProject {
+    fn default() -> Self {
+        Self { limit: SIDEBAR_TASK_PAGE_SIZE, preview: None }
+    }
+}
+
+pub enum SidebarProjectPreview {
+    Loading(u64),
+    Ready(Vec<SidebarProjectTask>),
+    Failed,
+}
+
+#[derive(Debug, Clone)]
+pub struct SidebarProjectTask {
+    pub id: String,
+    pub title: String,
+    pub status: TaskStatus,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+    pub unread: bool,
+}
+
+impl SidebarProjectTask {
+    pub fn from_task(task: &Task, unread: bool) -> Self {
+        Self {
+            id: task.id.clone(),
+            title: crate::board::task_title(task),
+            status: task.status,
+            created_at_ms: task.created_at_ms,
+            updated_at_ms: task.updated_at_ms,
+            unread,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -445,7 +562,17 @@ impl BuiltinWorkView {
         personal_task_ids: &[String],
         subscribed: bool,
     ) -> bool {
-        if task.archived || task.deleted {
+        !task.archived && self.matches_scope(task, workflow, personal_task_ids, subscribed)
+    }
+
+    pub(crate) fn matches_scope(
+        self,
+        task: &Task,
+        workflow: &TaskWorkflow,
+        personal_task_ids: &[String],
+        subscribed: bool,
+    ) -> bool {
+        if task.deleted {
             return false;
         }
         match self {
@@ -510,6 +637,18 @@ pub struct WorkViewFilter {
     pub label_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub labels_excluded: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_version_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub affected_versions_excluded: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub release_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub releases_excluded: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub module_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub modules_excluded: bool,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub properties: vw_api_agent_scheduler::AgentSchedulerTaskPropertyValues,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -520,8 +659,11 @@ pub struct WorkViewFilter {
 
 impl WorkViewFilter {
     pub fn matches(&self, task: &Task, workflow: &TaskWorkflow, context: WorkFilterContext<'_>) -> bool {
-        !task.archived
-            && !task.deleted
+        (!task.archived || self.includes_archived()) && self.matches_fields(task, workflow, context)
+    }
+
+    fn matches_fields(&self, task: &Task, workflow: &TaskWorkflow, context: WorkFilterContext<'_>) -> bool {
+        !task.deleted
             && (self.status_keys.is_empty()
                 || (workflow.status_definition(task.status)
                     .is_some_and(|definition| self.status_keys.contains(&definition.key))
@@ -542,6 +684,12 @@ impl WorkViewFilter {
             && (self.agents.is_empty() || self.agents.iter().any(|agent| agent.matches(task)))
             && (self.label_ids.is_empty()
                 || (self.label_ids.iter().any(|id| task.label_ids.contains(id)) != self.labels_excluded))
+            && (self.affected_version_ids.is_empty()
+                || (self.affected_version_ids.iter().any(|id| task.affected_version_ids.contains(id)) != self.affected_versions_excluded))
+            && (self.release_ids.is_empty()
+                || (self.release_ids.iter().any(|id| task.release_ids.contains(id)) != self.releases_excluded))
+            && (self.module_ids.is_empty()
+                || (self.module_ids.iter().any(|id| task.module_ids.contains(id)) != self.modules_excluded))
             && self.unset_properties.iter().all(|id| {
                 self.properties.contains_key(id) || !task.properties.contains_key(id)
             })
@@ -557,6 +705,18 @@ impl WorkViewFilter {
                 }
             })
             && self.advanced.as_ref().and_then(|group| group.matches(task, workflow, context)).unwrap_or(true)
+    }
+
+    pub fn includes_archived(&self) -> bool {
+        fn has_archive_filter(group: &WorkFilterGroup) -> bool {
+            group.children.iter().any(|node| match node {
+                WorkFilterNode::Condition(condition) => condition.rule.includes_archived(),
+                WorkFilterNode::Group(group) => has_archive_filter(group),
+            })
+        }
+
+        self.scopes.get(&WorkScopeField::Archive).is_some_and(|selection| !selection.values.is_empty())
+            || self.advanced.as_ref().is_some_and(has_archive_filter)
     }
 
     pub fn remove(&mut self, field: &WorkFilterField) {
@@ -581,6 +741,18 @@ impl WorkViewFilter {
             WorkFilterField::Label => {
                 self.label_ids.clear();
                 self.labels_excluded = false;
+            }
+            WorkFilterField::AffectedVersion => {
+                self.affected_version_ids.clear();
+                self.affected_versions_excluded = false;
+            }
+            WorkFilterField::Release => {
+                self.release_ids.clear();
+                self.releases_excluded = false;
+            }
+            WorkFilterField::Module => {
+                self.module_ids.clear();
+                self.modules_excluded = false;
             }
             WorkFilterField::Property(id) => {
                 self.properties.remove(id);

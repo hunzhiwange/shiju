@@ -233,6 +233,8 @@ fn board(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
     crate::board::build_kanban_board(&crate::board::BoardView {
         task_visible: None,
         task_labels: &[],
+        task_releases: &[],
+        task_modules: &[],
         task_board_settings: &app.task_board_settings,
         task_board_tasks: &app.task_board_tasks,
         task_board_selected_tasks: &app.task_board_selected_tasks,
@@ -265,6 +267,7 @@ fn board(app: &PanelFixture) -> iced::Element<'_, crate::panel::PanelMessage> {
                     .map(M::TaskBoard)
             }),
             reasoning_effort: Rc::new(|| None),
+            bulk_catalog: std::rc::Rc::new(|_| iced::widget::Space::new().into()),
             context_menu: Rc::new(move |task| {
                 crate::modals::build_context_menu(desktop_i18n::I18n::new(app.desktop_locale), task)
                     .map(M::TaskBoard)

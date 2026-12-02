@@ -1,10 +1,10 @@
 use super::{
-    BoardView, build_task_card, kanban_board, kanban_columns, now_ms, sort_task_cards,
-    schedule_marker, task_status_marker, task_title, with_task_menu,
+    BoardView, build_task_card, columns_with_archived, kanban_board, kanban_columns, now_ms, sort_task_cards,
+    schedule_marker, task_flag_badge, task_status_marker, task_title, with_task_menu,
 };
 use crate::message::TaskBoardMessage;
 use crate::work_views::{
-    LaneGrouping, TaskBoardViewMode, WorkDisplay, WorkDisplayGroup, WorkSort,
+    LaneGrouping, TaskBoardViewMode, TaskFlag, WorkDisplay, WorkDisplayGroup, WorkSort,
 };
 use desktop_i18n::{I18n, chat_time::format_chat_time_label};
 use desktop_task_model::{TASK_AGENT_MAIN, Task, TaskStatus, normalize_task_acp_agent_input};
@@ -37,8 +37,8 @@ pub fn build_work_display<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         .iter()
         .filter(|task| {
             !task.deleted
-                && !task.archived
-                && status_keys.contains(&task.status)
+                && (status_keys.contains(&task.status)
+                    || (task.archived && app.task_visible.is_some()))
                 && app.task_visible.as_ref().is_none_or(|visible| visible(task))
         })
         .collect::<Vec<_>>();
@@ -180,7 +180,7 @@ fn rows_view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     table: bool,
 ) -> Element<'a, M> {
     let i18n = I18n::new(app.desktop_locale);
-    let columns = kanban_columns(app);
+    let columns = columns_with_archived(app, tasks);
     let labels = columns
         .iter()
         .map(|column| {
@@ -238,6 +238,8 @@ fn rows_view<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             cell(heading("状态"), 3, true),
             cell(heading("优先级"), 2, true),
             cell(heading("负责人"), 3, true),
+            cell(heading(TaskFlag::Resolution.scope().label()), 3, true),
+            cell(heading(TaskFlag::Archive.scope().label()), 3, true),
             cell(heading("更新时间"), 4, true),
         ])
         .padding([0, 7]),
@@ -263,6 +265,7 @@ fn append_rows<'a, M: Clone + From<TaskBoardMessage> + 'a>(
             .extend(schedule_marker(task, I18n::new(app.desktop_locale)))
             .spacing(6)
             .align_y(Alignment::Center);
+        let i18n = I18n::new(app.desktop_locale);
         let id =
             text(&task.id).size(11).wrapping(text::Wrapping::None).style(settings_muted_text_style);
         let content: Element<'_, M> = if table {
@@ -284,6 +287,8 @@ fn append_rows<'a, M: Clone + From<TaskBoardMessage> + 'a>(
                 cell(status_field(task.status, labels[&task.status].clone(), false), 3, false),
                 cell(text(format!("P{}", task.priority)).size(12), 2, false),
                 cell(text(assignee).size(12).wrapping(text::Wrapping::None), 3, false),
+                cell(task_flag_badge(i18n, TaskFlag::Resolution, task), 3, false),
+                cell(task_flag_badge(i18n, TaskFlag::Archive, task), 3, false),
                 cell(text(updated).size(12).wrapping(text::Wrapping::None), 4, false),
             ]
             .into()
@@ -295,6 +300,8 @@ fn append_rows<'a, M: Clone + From<TaskBoardMessage> + 'a>(
                 container(text(assignee).size(12).wrapping(text::Wrapping::None))
                     .width(88)
                     .clip(true),
+                task_flag_badge(i18n, TaskFlag::Resolution, task),
+                task_flag_badge(i18n, TaskFlag::Archive, task),
             ]
             .spacing(10)
             .padding([10, 11])
@@ -319,8 +326,11 @@ fn append_rows<'a, M: Clone + From<TaskBoardMessage> + 'a>(
                 style
             })
             .on_press(M::from(TaskBoardMessage::EditTask(task.id.clone())));
-        body =
-            body.push(with_task_menu(app, task, row.into(), app.task_board_context_menu.as_ref()));
+        body = body.push(if task.archived {
+            row.into()
+        } else {
+            with_task_menu(app, task, row.into(), app.task_board_context_menu.as_ref())
+        });
     }
     body
 }
@@ -358,7 +368,7 @@ fn swimlanes<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         return empty(app.desktop_locale);
     }
     let i18n = I18n::new(app.desktop_locale);
-    let statuses = kanban_columns(app);
+    let statuses = columns_with_archived(app, tasks);
     let mut lanes = BTreeMap::<_, Vec<_>>::new();
     let mut counts = HashMap::<_, usize>::new();
     for &task in tasks {
@@ -421,7 +431,7 @@ fn swimlanes<'a, M: Clone + From<TaskBoardMessage> + 'a>(
         let mut cells = row![].spacing(COLUMN_GAP);
         for column in &columns {
             let status = column.status;
-            let target = dragging_lane.as_ref() == Some(&id)
+            let target = status != TaskStatus::Archived && dragging_lane.as_ref() == Some(&id)
                 && dragging.is_some_and(|(_, from)| *from != status);
             let mut cards = column![].spacing(7).width(Length::Fill);
             let mut has_cards = false;

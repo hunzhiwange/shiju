@@ -1,9 +1,13 @@
 //! Store-backed scheduler gateway API actions.
 use super::*;
+use std::collections::BTreeSet;
+use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
 use task_scheduler::store::tasks::TaskBoardCreateInputError;
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskDetailChange,
-    AgentSchedulerTaskDetailDto, TASK_BOARD_CREATE_DETAILS_METADATA_KEY,
+    AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskBatchResponse, AgentSchedulerSubtaskChange,
+    AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskBoardCreateDetailsDto,
+    AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto, MAX_TASK_ATTACHMENT_BYTES,
+    MAX_TASK_ATTACHMENTS, TASK_BOARD_CREATE_DETAILS_METADATA_KEY, valid_task_attachment_name,
 };
 #[async_trait]
 impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentSchedulerGateway<H> {
@@ -21,6 +25,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
     ) -> Result<AgentSchedulerCreateTaskResponse, ApiError> {
         let dispatch_lock = self.project_dispatch_lock(&context);
         let _dispatch_guard = dispatch_lock.lock().await;
+        let generate_task_id = request.generate_task_id;
         let mut task = new_task_from_request(request)?;
         let details = task.metadata.as_object_mut()
             .and_then(|metadata| metadata.remove(TASK_BOARD_CREATE_DETAILS_METADATA_KEY))
@@ -29,7 +34,8 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .map_err(|error| ApiError::bad_request(format!("invalid task board create details: {error}")))?;
         let task_id = task.id.clone();
         let existed =
-            self.store.load_task(&context, &task_id).map_err(map_scheduler_error)?.is_some();
+            self.store.load_task_for_creation(&context, &task_id, generate_task_id)
+                .map_err(map_scheduler_error)?.is_some();
         if !existed {
             if task.metadata.is_null() {
                 task.metadata = json!({});
@@ -50,7 +56,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             task.status = task_scheduler::task_board::apply_workflow_status(&workflow, &key, metadata).map_err(map_bad_request)?;
             task_scheduler::scheduler::one_shot::validate_new(&task).map_err(map_bad_request)?;
         }
-        let (stored, created) = self.store.create_task_with_board_details(&context, task, details)
+        let (stored, created) = self.store.create_task_with_numbering(&context, task, details, generate_task_id)
             .map_err(|error| {
                 if error.is::<TaskBoardCreateInputError>() {
                     map_bad_request(error)
@@ -60,7 +66,9 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             })?;
         if created {
             append_task_created_event(&self.store, &context, &stored)?;
-            if stored.status == AgentTaskStatus::Queued { self.wake_after_handoff(&context)?; }
+            if stored.status == AgentTaskStatus::Queued && !task_is_archived(&stored) {
+                self.wake_after_handoff(&context)?;
+            }
         }
 
         Ok(AgentSchedulerCreateTaskResponse {
@@ -79,6 +87,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .list_active_tasks(&project_path, AgentTaskFilter::default())
             .map_err(map_scheduler_error)?
             .into_iter()
+            .filter(|task| !task_is_archived(task))
             .map(task_to_dto)
             .collect();
         Ok(AgentSchedulerTasksResponse { tasks })
@@ -319,6 +328,58 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .map_err(|error| error.downcast::<ApiError>().unwrap_or_else(map_scheduler_error))
     }
 
+    async fn task_modules(
+        &self,
+        context: AgentSchedulerContext,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, ApiError> {
+        self.store.initialize_project(&context).map_err(map_scheduler_error)?;
+        self.store.load_task_modules(&context).map_err(map_scheduler_error)
+    }
+
+    async fn mutate_task_modules(
+        &self,
+        context: AgentSchedulerContext,
+        request: AgentSchedulerTaskModuleMutation,
+    ) -> Result<Vec<AgentSchedulerTaskModuleDto>, ApiError> {
+        let dispatch_lock = self.project_dispatch_lock(&context);
+        let _dispatch_guard = dispatch_lock.lock().await;
+        self.store.initialize_project(&context).map_err(map_scheduler_error)?;
+        self.store
+            .edit_task_modules(&context, |modules| {
+                mutate_module_directory(modules, request).map_err(anyhow::Error::new)
+            })
+            .map_err(|error| error.downcast::<ApiError>().unwrap_or_else(map_scheduler_error))
+    }
+
+    async fn task_releases(
+        &self,
+        context: AgentSchedulerContext,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, ApiError> {
+        let dispatch_lock = self.project_dispatch_lock(&context);
+        let _dispatch_guard = dispatch_lock.lock().await;
+        self.store.initialize_project(&context).map_err(map_scheduler_error)?;
+        let releases = self.store.load_task_releases(&context).map_err(map_scheduler_error)?;
+        let tasks = self.store.list_tasks(&context, AgentTaskFilter::default()).map_err(map_scheduler_error)?;
+        Ok(release_catalog(&context, releases, &tasks))
+    }
+
+    async fn mutate_task_releases(
+        &self,
+        context: AgentSchedulerContext,
+        request: AgentSchedulerTaskReleaseMutation,
+    ) -> Result<AgentSchedulerTaskReleaseCatalog, ApiError> {
+        let dispatch_lock = self.project_dispatch_lock(&context);
+        let _dispatch_guard = dispatch_lock.lock().await;
+        self.store.initialize_project(&context).map_err(map_scheduler_error)?;
+        let tasks = self.store.list_tasks(&context, AgentTaskFilter::default()).map_err(map_scheduler_error)?;
+        let releases = self.store
+            .edit_task_releases(&context, |releases| {
+                mutate_release_directory(releases, request).map_err(anyhow::Error::new)
+            })
+            .map_err(|error| error.downcast::<ApiError>().unwrap_or_else(map_scheduler_error))?;
+        Ok(release_catalog(&context, releases, &tasks))
+    }
+
     async fn task_properties(
         &self,
         context: AgentSchedulerContext,
@@ -353,10 +414,12 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let workflow = load_dispatch_workflow(&self.store, &project_path).map_err(map_scheduler_error)?;
         let readiness = DispatchReadinessSnapshot::load(&self.store, &project_path)
             .map_err(map_scheduler_error)?;
-        let tasks = self
-            .store
+        let (archived, active): (Vec<_>, Vec<_>) = self.store
             .list_task_board_tasks(&project_path, AgentTaskFilter::default())
             .map_err(map_scheduler_error)?
+            .into_iter()
+            .partition(task_is_archived);
+        let tasks = active
             .into_iter()
             .map(|task| {
                 let status_key = task_scheduler::task_board::task_board_status_key(&task);
@@ -365,7 +428,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 let blocker = if task.kind == AgentTaskKind::Finite
                     && matches!(task.status, AgentTaskStatus::Draft | AgentTaskStatus::Queued | AgentTaskStatus::Blocked)
                 {
-                    readiness.blocker_for(&task.id).map_err(map_scheduler_error)?
+                    readiness.blocker_for(&task).map_err(map_scheduler_error)?
                 } else {
                     None
                 };
@@ -393,14 +456,20 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                     ..Default::default()
                 },
             ).map_err(map_scheduler_error)?.iter()
-                .any(|task| bool_field(&task.metadata, "task_board.deleted") != Some(true));
+                .any(|task| !task_is_archived(task) && bool_field(&task.metadata, "task_board.deleted") != Some(true));
+        let archived_tasks = archived.into_iter()
+            .map(|task| task_board_task_to_dto(&self.store, &project_id, &project_path, task, None))
+            .collect::<Result<Vec<_>, ApiError>>()?;
         Ok(AgentSchedulerTaskBoardStatusResponse {
             project_id: project_id.into(),
             read_model: AgentSchedulerTaskBoardSnapshotReadModelDto {
                 viewer_id: Some(project_path.scope().project_scope().user_id().as_ref().to_owned()),
                 project_progress: Some(task_board_project_progress(&tasks, has_cancelled_tasks)),
+                archived_tasks,
                 workflow: Some(workflow),
                 labels: self.store.load_task_labels(&project_path).map_err(map_scheduler_error)?,
+                releases: self.store.load_task_releases(&project_path).map_err(map_scheduler_error)?,
+                modules: self.store.load_task_modules(&project_path).map_err(map_scheduler_error)?,
                 properties: self.store.load_task_properties(&project_path).map_err(map_scheduler_error)?,
             },
             tasks,
@@ -465,7 +534,11 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             )
             .map_err(map_task_board_error)?
             .ok_or_else(|| ApiError::not_found("task not found"))?;
-        if outcome.task.status == AgentTaskStatus::Queued { self.wake_after_handoff(&project_path)?; }
+        if (outcome.task.status == AgentTaskStatus::Queued && !task_is_archived(&outcome.task))
+            || phased_subtask_has_closed_status(&outcome.task)
+        {
+            self.wake_after_handoff(&project_path)?;
+        }
         let task = task_board_task_to_dto_with_latest_run(
             &self.store,
             &project_id,
@@ -501,7 +574,159 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let id = TaskId::new(task_id).map_err(map_bad_request)?;
         let lock = self.project_dispatch_lock(&context);
         let _guard = lock.lock().await;
-        self.save_detail_change(context, id, change)
+        let phase_changed = match &change {
+            AgentSchedulerTaskDetailChange::SetSubtaskPhase { .. } => true,
+            AgentSchedulerTaskDetailChange::SetParent { .. } => self.store
+                .load_task(&context, &id).map_err(map_scheduler_error)?
+                .is_some_and(|task| task_scheduler::task_board::detail::subtask_phase(&task.metadata).is_some()),
+            _ => false,
+        };
+        let detail = self.save_detail_change(context.clone(), id, change)?;
+        if phase_changed {
+            self.wake_after_handoff(&context)?;
+        }
+        Ok(detail)
+    }
+
+    async fn change_subtasks(
+        &self,
+        context: AgentSchedulerContext,
+        parent_id: String,
+        request: AgentSchedulerSubtaskBatchRequest,
+    ) -> Result<AgentSchedulerSubtaskBatchResponse, ApiError> {
+        use AgentSchedulerSubtaskChange as Change;
+
+        let parent_id = TaskId::new(parent_id).map_err(map_bad_request)?;
+        let mut ids = request.task_ids.into_iter()
+            .map(TaskId::new)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_bad_request)?;
+        ids.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
+        ids.dedup();
+        if let Change::Parent { parent_task_id: Some(target) } = &request.change {
+            let target = TaskId::new(target.clone()).map_err(map_bad_request)?;
+            if ids.contains(&target) {
+                return Err(ApiError::bad_request("a selected task cannot be the new parent"));
+            }
+        }
+        let lock = self.project_dispatch_lock(&context);
+        let _guard = lock.lock().await;
+        let Some(parent) = self.store.load_task(&context, &parent_id).map_err(map_scheduler_error)?
+        else {
+            return Err(ApiError::not_found("parent task not found"));
+        };
+        if parent.status == AgentTaskStatus::Archived
+            || ["task_board.deleted", "task_board.archived"].into_iter()
+                .any(|key| parent.metadata.get(key).and_then(serde_json::Value::as_bool) == Some(true))
+        {
+            return Err(ApiError::bad_request("parent task is no longer editable"));
+        }
+        let service = AgentTaskBoardService::new(&self.store);
+        if let Change::Status { status_key } = &request.change {
+            let workflow = load_dispatch_workflow(&self.store, &context).map_err(map_scheduler_error)?;
+            self.validate_step_handoff(&context, status_key, &workflow).await?;
+        }
+        let mut result = AgentSchedulerSubtaskBatchResponse { updated: Vec::new(), failed: Default::default() };
+        let mut wake = false;
+        for id in ids {
+            let now = current_timestamp_ms();
+            let outcome = (|| {
+                let outcome = match &request.change {
+                    Change::Status { status_key } => service.move_task_checked(
+                        &context, &id,
+                        vw_api_agent_scheduler::AgentSchedulerMoveTaskPayloadDto {
+                            from_status_key: None,
+                            to_status_key: status_key.clone(),
+                            to_status: None,
+                            order_no: None,
+                        },
+                        None, now, Some(&parent_id),
+                    ),
+                    Change::Archive => service.archive_task_checked(
+                        &context, &id, None, now, Some(&parent_id),
+                    ),
+                    Change::Restore => service.restore_task_checked(
+                        &context, &id, None, now, true, Some(&parent_id),
+                    ),
+                    Change::Delete => service.soft_delete_task_checked(
+                        &context, &id, None, now, Some(&parent_id),
+                    ),
+                    change => return service.change_subtask(
+                        &context, &parent_id, &id, change.clone(), now,
+                    ).map_err(map_task_board_error),
+                }.map_err(map_task_board_error)?
+                    .ok_or_else(|| ApiError::not_found("task not found"))?;
+                wake |= (matches!(request.change, Change::Status { .. } | Change::Restore)
+                    && outcome.task.status == AgentTaskStatus::Queued)
+                    || phased_subtask_has_closed_status(&outcome.task);
+                Ok(())
+            })();
+            match outcome {
+                Ok(()) => result.updated.push(id.as_str().to_owned()),
+                Err(error) => { result.failed.insert(id.as_str().to_owned(), error.message); }
+            }
+        }
+        if wake {
+            self.wake_after_handoff(&context)?;
+        }
+        Ok(result)
+    }
+
+    async fn upload_task_attachment(
+        &self,
+        context: AgentSchedulerContext,
+        task_id: String,
+        name: String,
+        content: axum::body::Bytes,
+    ) -> Result<AgentSchedulerTaskAttachmentDto, ApiError> {
+        let task_id = TaskId::new(task_id).map_err(map_bad_request)?;
+        if !valid_task_attachment_name(&name) {
+            return Err(ApiError::bad_request("invalid attachment filename"));
+        }
+        if content.len() > MAX_TASK_ATTACHMENT_BYTES {
+            return Err(ApiError::bad_request("task attachments may be at most 8 MiB"));
+        }
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            let attachment = AgentSchedulerTaskAttachmentDto {
+                id: uuid::Uuid::new_v4().to_string(),
+                name,
+                size_bytes: content.len() as i64,
+            };
+            let added = store
+                .write_task_attachment(
+                    &context, &task_id, &attachment, &content, current_timestamp_ms(),
+                )
+                .map_err(map_scheduler_error)?;
+            if !added {
+                return Err(ApiError::bad_request(format!(
+                    "task must be active and have fewer than {MAX_TASK_ATTACHMENTS} attachments"
+                )));
+            }
+            Ok(attachment)
+        })
+        .await
+        .map_err(|_| ApiError::internal("task attachment upload failed"))?
+    }
+
+    async fn download_task_attachment(
+        &self,
+        context: AgentSchedulerContext,
+        task_id: String,
+        attachment_id: String,
+    ) -> Result<Vec<u8>, ApiError> {
+        let task_id = TaskId::new(task_id).map_err(map_bad_request)?;
+        let attachment_id = uuid::Uuid::parse_str(&attachment_id)
+            .map_err(|_| ApiError::not_found("task attachment not found"))?;
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            store
+                .read_task_attachment(&context, &task_id, &attachment_id.to_string())
+                .map_err(map_scheduler_error)?
+                .ok_or_else(|| ApiError::not_found("task attachment not found"))
+        })
+        .await
+        .map_err(|_| ApiError::internal("task attachment download failed"))?
     }
 
     async fn import_legacy_tasks(
@@ -709,6 +934,178 @@ fn mutate_label_directory(
             description: description.unwrap_or_default(),
             archived: false,
         });
+    }
+    Ok(())
+}
+
+fn mutate_module_directory(
+    modules: &mut Vec<AgentSchedulerTaskModuleDto>,
+    request: AgentSchedulerTaskModuleMutation,
+) -> Result<(), ApiError> {
+    use AgentSchedulerTaskModuleMutation::{Archive, Create, Update};
+
+    let (id, name, color, description, owner) = match request {
+        Create { name, color, description, owner } => (None, name, color, description, owner),
+        Update { id, name, color, description, owner } => (Some(id), name, color, description, owner),
+        Archive { id } => {
+            find_module(modules, &id)?.definition.archived = true;
+            return Ok(());
+        }
+    };
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ApiError::bad_request("task module name must not be empty"));
+    }
+    let normalized = name.to_lowercase();
+    if modules.iter().any(|module| {
+        Some(&module.definition.id) != id.as_ref() && module.definition.name.to_lowercase() == normalized
+    }) {
+        return Err(ApiError::conflict("task module name already exists"));
+    }
+    let color = validate_catalog_color(color, "task module")?;
+    let owner = owner.as_deref()
+        .map(task_scheduler::task_board::detail::validate_assignee)
+        .transpose()
+        .map_err(|error| ApiError::bad_request(error.to_string()))?
+        .filter(|owner| !owner.is_empty())
+        .map(str::to_owned);
+    let description = description.trim().to_owned();
+    if let Some(id) = id {
+        let module = find_module(modules, &id)?;
+        module.definition.name = name.to_owned();
+        module.definition.color = color;
+        module.definition.description = description;
+        module.owner = owner;
+    } else {
+        modules.push(AgentSchedulerTaskModuleDto {
+            definition: AgentSchedulerTaskLabelDto {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: name.to_owned(),
+                color,
+                description,
+                archived: false,
+            },
+            owner,
+        });
+    }
+    Ok(())
+}
+
+fn find_module<'a>(
+    modules: &'a mut [AgentSchedulerTaskModuleDto],
+    id: &str,
+) -> Result<&'a mut AgentSchedulerTaskModuleDto, ApiError> {
+    modules.iter_mut().find(|module| module.definition.id == id)
+        .ok_or_else(|| ApiError::not_found("task module not found"))
+}
+
+fn release_catalog(
+    context: &AgentSchedulerContext,
+    releases: Vec<AgentSchedulerTaskReleaseDto>,
+    tasks: &[StoredAgentTask],
+) -> AgentSchedulerTaskReleaseCatalog {
+    use vw_api_task::TaskPoolWorkflowStatusCategoryDto as Category;
+    use AgentTaskStatus as Status;
+
+    let mut owners = BTreeSet::from([context.scope().project_scope().user_id().as_ref().to_owned()]);
+    owners.extend(releases.iter().filter_map(|release| release.owner.clone()));
+    let mut progress = releases.iter()
+        .map(|release| (release.definition.id.clone(), AgentSchedulerTaskReleaseProgress::default()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for task in tasks {
+        if bool_field(&task.metadata, "task_board.deleted") == Some(true) {
+            continue;
+        }
+        for key in ["assignee", task_scheduler::task_board::detail::CREATOR_KEY] {
+            owners.extend(string_field(&task.metadata, key).filter(|owner| !owner.trim().is_empty()));
+        }
+        let Some(ids) = task.metadata.get(TASK_RELEASE_IDS_METADATA_KEY).and_then(Value::as_array) else {
+            continue;
+        };
+        let status = if task.status == Status::Archived {
+            task.metadata.get("task_board.previous_agent_status").and_then(Value::as_str)
+                .and_then(|status| Status::parse(status).ok()).unwrap_or(task.status)
+        } else {
+            task.status
+        };
+        let category = task_board_status_category_from_metadata(&task.metadata).unwrap_or(match status {
+            Status::Completed => Category::Done,
+            Status::Cancelled | Status::Archived => Category::Closed,
+            Status::Draft | Status::Queued => Category::Unstarted,
+            _ => Category::Started,
+        });
+        for id in ids.iter().filter_map(Value::as_str) {
+            if let Some(progress) = progress.get_mut(id) {
+                match category {
+                    Category::Unstarted => progress.unstarted += 1,
+                    Category::Started => progress.started += 1,
+                    Category::Done => progress.done += 1,
+                    Category::Closed => progress.closed += 1,
+                }
+            }
+        }
+    }
+    AgentSchedulerTaskReleaseCatalog { releases, progress, owners: owners.into_iter().collect() }
+}
+
+fn mutate_release_directory(
+    releases: &mut Vec<AgentSchedulerTaskReleaseDto>,
+    request: AgentSchedulerTaskReleaseMutation,
+) -> Result<(), ApiError> {
+    use AgentSchedulerTaskReleaseMutation::{Archive, Create, Update};
+    use task_scheduler::task_board::detail::{validate_assignee, validate_date};
+
+    let (id, fields) = match request {
+        Create { fields } => (None, fields),
+        Update { id, fields } => (Some(id), fields),
+        Archive { id } => {
+            let release = releases.iter_mut().find(|release| release.definition.id == id)
+                .ok_or_else(|| ApiError::not_found("task release not found"))?;
+            release.definition.archived = true;
+            return Ok(());
+        }
+    };
+    let name = fields.name.trim();
+    if name.is_empty() {
+        return Err(ApiError::bad_request("task release name must not be empty"));
+    }
+    let normalized = name.to_lowercase();
+    if releases.iter().any(|release| {
+        id.as_ref() != Some(&release.definition.id) && release.definition.name.to_lowercase() == normalized
+    }) {
+        return Err(ApiError::conflict("task release name already exists"));
+    }
+    let color = validate_catalog_color(fields.color, "task release")?;
+    let owner = fields.owner.as_deref().map(validate_assignee).transpose().map_err(map_bad_request)?
+        .filter(|owner| !owner.is_empty()).map(str::to_owned);
+    let start_date = validate_date(fields.start_date).map_err(map_bad_request)?;
+    let release_date = validate_date(fields.release_date).map_err(map_bad_request)?;
+    if matches!((&start_date, &release_date), (Some(start), Some(end)) if start > end) {
+        return Err(ApiError::bad_request("task release date must be on or after its start date"));
+    }
+
+    let existing = id.map(|id| {
+        releases.iter_mut().find(|release| release.definition.id == id && !release.definition.archived)
+            .ok_or_else(|| ApiError::not_found("task release not found"))
+    }).transpose()?;
+    let release = AgentSchedulerTaskReleaseDto {
+        definition: AgentSchedulerTaskLabelDto {
+            id: existing.as_ref().map(|release| release.definition.id.clone())
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+            name: name.to_owned(),
+            color,
+            description: fields.description.trim().to_owned(),
+            archived: false,
+        },
+        owner,
+        status: fields.status,
+        start_date,
+        release_date,
+    };
+    if let Some(existing) = existing {
+        *existing = release;
+    } else {
+        releases.push(release);
     }
     Ok(())
 }

@@ -1,12 +1,26 @@
-use iced::widget::text_editor;
+use std::collections::{HashMap, HashSet};
+
+use iced::widget::{Id, markdown, text_editor};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskAgentTurnStatus, AgentSchedulerTaskDetailDto, AgentSchedulerTaskReplyMode,
-    AgentSchedulerTaskReplySession,
+    AgentSchedulerTaskAgentTurnStatus, AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCommentDto,
+    AgentSchedulerTaskDetailDto, AgentSchedulerTaskReplyMode, AgentSchedulerTaskReplySession,
 };
 
-pub const COMMENT_EDITOR_ID: &str = "task-detail-comment";
-pub const ATTACHMENT_INPUT_ID: &str = "task-detail-attachment";
+#[path = "detail/issue_links.rs"]
+pub mod issue_links;
+
+#[path = "detail/subtasks.rs"]
+pub mod subtasks;
+
+#[path = "detail/time_tracking.rs"]
+pub mod time_tracking;
+
 pub const PROPERTY_INPUT_ID: &str = "task-detail-property";
+pub const TITLE_INPUT_ID: &str = "task-detail-title";
+pub const PROMPT_EDITOR_ID: &str = "task-detail-prompt";
+pub const COMMENT_EDIT_INPUT_ID: &str = "task-detail-comment-edit";
+pub const REACTION_SEARCH_ID: &str = "task-detail-reaction-search";
+pub const REACTION_SCROLL_ID: &str = "task-detail-reaction-scroll";
 pub const SIDEBAR_PREFS_KEY: &str = "task_detail_sidebar";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -15,18 +29,20 @@ pub enum SidebarSection {
     QuickActions,
     PullRequests,
     Execution,
+    TimeTracking,
     Details,
 }
 
 impl SidebarSection {
-    pub const ALL: [Self; 4] =
-        [Self::QuickActions, Self::PullRequests, Self::Execution, Self::Details];
+    pub const ALL: [Self; 5] =
+        [Self::QuickActions, Self::PullRequests, Self::TimeTracking, Self::Execution, Self::Details];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::QuickActions => "快捷操作",
             Self::PullRequests => "Pull Request",
             Self::Execution => "执行日志",
+            Self::TimeTracking => "时间追踪",
             Self::Details => "详情",
         }
     }
@@ -37,6 +53,8 @@ impl SidebarSection {
 pub struct SidebarPreferences {
     order: Vec<SidebarSection>,
     hidden: Vec<SidebarSection>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
 }
 
 impl SidebarPreferences {
@@ -77,8 +95,11 @@ impl SidebarPreferences {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    Title,
+    Delete,
     Status,
     Assignee,
+    Followers,
     Priority,
     StartDate,
     DueDate,
@@ -87,33 +108,132 @@ pub enum Field {
     Custom,
     PropertyDefinition,
     LabelDefinition,
+    ReleaseDefinition(desktop_task_model::TaskVersionField),
+    ModuleDefinition,
     Sidebar,
     Labels,
-    Attachment,
+    Versions(desktop_task_model::TaskVersionField),
+    Modules,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolbarPage {
+    Actions,
+    Property(Field),
+    QuickActions,
+    Relations,
+    Parent,
+    Child,
+    Duplicate,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ActivityTab {
+    #[default]
+    All,
+    Notes,
+    WorkLog,
+    Changes,
+    Activity,
 }
 
 #[derive(Debug, Clone)]
 pub enum Event {
+    TimeTracking(time_tracking::Event),
+    IssueLinks(issue_links::Event),
+    Subtasks(subtasks::Event),
+    StartPromptEdit,
+    EditPrompt(text_editor::Action),
+    PreviewPrompt(bool),
+    CancelPromptEdit,
+    SavePrompt,
+    PromptSaved { request: u64, result: Result<String, String> },
+    OpenRelated(String),
+    RelatedLoaded {
+        request: u64,
+        task_id: String,
+        result: Result<Box<vw_api_agent_scheduler::AgentSchedulerTaskBoardStatusResponse>, String>,
+    },
+    ShowReactionPicker { target: ReactionTarget, show: bool },
+    ExpandReactionPicker,
+    FilterReactions(String),
+    SelectReactionGroup(Option<usize>),
+    SetReaction {
+        target: ReactionTarget,
+        emoji: String,
+        reacted: bool,
+    },
+    ShowThreadMenu { id: String, show: bool },
+    StartCommentEdit(String),
+    CommentEditAction(text_editor::Action),
+    CancelCommentEdit,
+    SaveCommentEdit,
+    AskDeleteComment(String),
+    CancelDeleteComment,
+    ConfirmDeleteComment,
+    CreateSubtaskFromComment(String),
+    ToggleThread(String),
+    SetThreadResolved { id: String, resolved: bool },
+    ToggleReplyExecution(String),
+    PickAttachment(Option<CommentTarget>),
+    AttachmentUploadProgress {
+        request: u64,
+        progress: AttachmentUploadProgress,
+    },
+    AttachmentUploadFinished {
+        request: u64,
+        target: Option<CommentTarget>,
+        result: Result<AttachmentUploadResult, String>,
+    },
+    RemoveCommentAttachment(CommentTarget, String),
+    AttachmentMenu { target: AttachmentMenuTarget, show: bool },
+    OpenTaskAttachment { id: String, preview: bool },
+    TaskAttachmentDownloaded(Result<bool, String>),
+    TaskAttachmentPreviewed(Result<(), String>),
+    DeleteTaskAttachment(String),
+    ShowToolbar(Option<ToolbarPage>),
+    DismissToolbarSubmenu(ToolbarPage),
+    ToggleSidebar,
+    CreateSubtask,
+    CopyWorkDirectory,
+    LocateInSidebar,
+    SetParent(Option<String>),
+    SetFollower { member_id: String, following: bool },
+    ShowSubtaskPhase(bool),
+    SetSubtaskPhase(Option<u16>),
+    AddChild(String),
+    SetDuplicateOf(Option<String>),
+    ConfirmDelete,
+    Renamed {
+        request: u64,
+        result: Result<String, String>,
+    },
     Reload,
     PollReplies(u64),
-    ExpandComment,
-    CollapseComment,
-    EditComment(text_editor::Action),
-    ReplyTo(Option<String>),
-    PostComment,
+    ExpandComment(CommentTarget),
+    CollapseComment(CommentTarget),
+    EditComment(CommentTarget, text_editor::Action),
+    PostComment(CommentTarget),
     StopReply(String),
-    ToggleReplyMenu,
+    ToggleReplyMenu(CommentTarget),
     CloseReplyMenu,
-    SelectReplyMode(Option<AgentSchedulerTaskReplyMode>),
-    AddAttachment,
-    RemoveAttachment(usize),
+    SelectReplyMode(CommentTarget, Option<AgentSchedulerTaskReplyMode>),
     EditField(Option<Field>),
     EditProperty(String),
     CreateProperty(vw_api_agent_scheduler::AgentSchedulerTaskPropertyKind),
     CreateLabel,
     LabelCreated { task_id: String, label_id: String },
     SetLabel { id: String, selected: bool },
+    CreateModule,
+    ModuleCreated { task_id: String, module_id: String },
+    SetModule { id: String, selected: bool },
     ClearLabels,
+    ClearModules,
+    CreateRelease,
+    ReleaseCreated { task_id: String, release_id: String, field: desktop_task_model::TaskVersionField },
+    PickReleaseStatus(vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus),
+    SetRelease { field: desktop_task_model::TaskVersionField, id: String, selected: bool },
+    ClearReleases(desktop_task_model::TaskVersionField),
     PickProperty {
         field_id: String,
         value: Option<vw_api_agent_scheduler::AgentSchedulerTaskPropertyValue>,
@@ -124,6 +244,8 @@ pub enum Event {
     FieldInput(String),
     PickField(Field, String),
     PickStatus(desktop_task_model::TaskStatus),
+    SetTaskFlag(crate::work_views::TaskFlag, bool),
+    TaskFlagSaved { project_path: String, request: u64, result: Result<(), String> },
     ShiftCalendar(i32),
     DragSidebarSection(SidebarSection),
     DropSidebarSection(SidebarSection),
@@ -137,8 +259,8 @@ pub enum Event {
     ToggleProperties,
     ToggleQuickActions,
     ToggleDetails,
-    ToggleActivity,
-    ShowExecution,
+    SelectActivityTab(ActivityTab),
+    SetActivityNewestFirst(bool),
     ToggleRun(String),
     Loaded { request: u64, result: Result<AgentSchedulerTaskDetailDto, String> },
 }
@@ -152,30 +274,185 @@ pub enum PropertySubmission {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
+    SaveTimeTracking,
+    SaveWorkLog,
+    OpenRelated,
+    ChangeSubtasks,
+    AssignSubtask,
     Load,
     PollReplies,
     PostComment,
     StopReply,
     SaveField,
+    SaveFollowers,
+    SaveTaskFlag,
+    Rename,
+    SavePrompt,
+    SetReaction,
+    SetThreadResolved,
+    SetSubtaskPhase,
+    EditComment,
+    DeleteComment,
+    UploadAttachment,
+    DeleteAttachment,
+    AddIssueLink,
+    RemoveIssueLink,
     Unlink,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum CommentTarget {
+    Task,
+    Reply(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct AttachmentUploadProgress {
+    pub target: Option<CommentTarget>,
+    pub name: String,
+    pub file_index: usize,
+    pub file_count: usize,
+    pub sent_bytes: usize,
+    pub total_bytes: usize,
+    pub bytes_per_second: f64,
+    pub average_bytes_per_second: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AttachmentUploadResult {
+    pub uploaded: Vec<AgentSchedulerTaskAttachmentDto>,
+    pub failures: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttachmentLocation {
+    Task,
+    Draft(CommentTarget),
+    Comment(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentMenuTarget {
+    pub id: String,
+    pub location: AttachmentLocation,
+}
+
+impl CommentTarget {
+    pub fn editor_id(&self) -> Id {
+        match self {
+            Self::Task => Id::new("task-detail-comment"),
+            Self::Reply(id) => format!("task-detail-reply-{id}").into(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct CommentDraft {
+    pub body: text_editor::Content,
+    pub comment_id: Option<String>,
+    pub file_ids: Vec<String>,
+    pub reply_mode: Option<AgentSchedulerTaskReplyMode>,
+    pub restart_turn_id: Option<String>,
+}
+
+pub struct CommentEditDraft {
+    pub id: String,
+    pub original_body: String,
+    pub editor: text_editor::Content,
+}
+
+impl CommentEditDraft {
+    pub fn can_save(&self, comment: &AgentSchedulerTaskCommentDto) -> bool {
+        let body = self.editor.text();
+        let body = body.trim();
+        self.original_body == comment.body
+            && body != self.original_body
+            && body.chars().count() <= 4000
+            && (!body.is_empty() || !comment.attachments.is_empty() || !comment.file_ids.is_empty())
+    }
+}
+
+pub fn can_manage_comment(comment: &AgentSchedulerTaskCommentDto) -> bool {
+    comment.can_manage
+        && !comment.deleted
+        && !comment.agent_turn.as_ref().is_some_and(|turn| {
+            matches!(
+                turn.status,
+                AgentSchedulerTaskAgentTurnStatus::Queued
+                    | AgentSchedulerTaskAgentTurnStatus::Running
+            )
+        })
+}
+
+#[derive(Default)]
+pub struct ReactionPicker {
+    pub target: ReactionTarget,
+    pub expanded: bool,
+    pub query: String,
+    pub group: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ReactionTarget {
+    #[default]
+    Task,
+    Comment(String),
+}
+
+impl CommentDraft {
+    pub fn is_empty(&self) -> bool {
+        self.file_ids.is_empty() && self.body.text().trim().is_empty()
+    }
+}
+
+pub struct PromptDraft {
+    pub body: text_editor::Content,
+    pub preview: Option<Vec<markdown::Item>>,
+}
+
+#[derive(Default)]
+pub struct PromptMarkdown {
+    source: String,
+    pub items: Vec<markdown::Item>,
+}
+
+impl PromptMarkdown {
+    pub fn update(&mut self, source: &str) {
+        if self.source != source {
+            self.items = markdown::parse(source).collect();
+            source.clone_into(&mut self.source);
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct State {
+    pub time_tracking_editor: Option<time_tracking::Editor>,
+    pub release_status: vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus,
+    pub subtasks: subtasks::State,
     pub project: String,
     pub task_id: String,
+    pub prompt_markdown: PromptMarkdown,
+    pub prompt_draft: Option<PromptDraft>,
     pub data: Option<AgentSchedulerTaskDetailDto>,
+    pub issue_link_draft: Option<issue_links::Draft>,
     pub request: Option<(u64, Operation)>,
     pub load_failed: bool,
     pub reply_poll_generation: u64,
-    pub comment_expanded: bool,
-    pub comment: text_editor::Content,
-    pub comment_id: Option<String>,
-    pub reply_to: Option<String>,
-    pub attachments: Vec<String>,
-    pub reply_menu_open: bool,
-    pub reply_mode: Option<AgentSchedulerTaskReplyMode>,
-    pub restart_turn_id: Option<String>,
+    pub comment_drafts: HashMap<CommentTarget, CommentDraft>,
+    pub attachment_menu: Option<AttachmentMenuTarget>,
+    pub attachment_upload: Option<AttachmentUploadProgress>,
+    pub posting_comment: Option<CommentTarget>,
+    pub reply_menu_target: Option<CommentTarget>,
+    pub thread_menu: Option<String>,
+    pub comment_edit: Option<CommentEditDraft>,
+    pub deleting_comment: Option<String>,
+    pub collapsed_comment_threads: HashSet<String>,
+    pub expanded_resolved_threads: HashSet<String>,
+    pub expanded_reply_executions: HashSet<String>,
+    pub toolbar: Option<ToolbarPage>,
+    pub reaction_picker: Option<ReactionPicker>,
+    pub locate_in_sidebar: bool,
     pub editor: Option<Field>,
     pub property_id: Option<String>,
     pub calendar_month: Option<chrono::NaiveDate>,
@@ -185,7 +462,9 @@ pub struct State {
     pub properties_collapsed: bool,
     pub quick_actions_collapsed: bool,
     pub details_collapsed: bool,
-    pub activity_expanded: bool,
+    pub activity_tab: ActivityTab,
+    pub activity_newest_first: Option<bool>,
+    pub phase_picker_open: bool,
     pub expanded_run: Option<String>,
 }
 
@@ -220,20 +499,40 @@ impl State {
         })
     }
 
-    pub fn can_post(&self) -> bool {
-        let body = self.comment.text();
-        self.data.is_some()
-            && !self.write_pending()
-            && (!body.trim().is_empty() || !self.attachments.is_empty())
-            && body.trim().chars().count() <= 4000
-            && self.reply_selection_current()
+    pub fn comment_target_exists(&self, target: &CommentTarget) -> bool {
+        match target {
+            CommentTarget::Task => self.data.is_some(),
+            CommentTarget::Reply(id) => self.comment(id).is_some_and(|comment| {
+                comment.reply_to.is_none() && comment.resolved_at_ms.is_none()
+            }),
+        }
     }
 
-    pub fn reply_selection_current(&self) -> bool {
-        self.reply_mode.is_none_or(|mode| self.reply_mode_allowed(mode))
-            && (self.reply_mode != Some(AgentSchedulerTaskReplyMode::Restart)
+    pub fn comment(&self, id: &str) -> Option<&AgentSchedulerTaskCommentDto> {
+        self.data.as_ref()?.collaboration.comments.iter().find(|comment| comment.id == id)
+    }
+
+    pub fn reaction_target_exists(&self, target: &ReactionTarget) -> bool {
+        match target {
+            ReactionTarget::Task => self.data.is_some(),
+            ReactionTarget::Comment(id) => self.comment(id).is_some_and(|comment| !comment.deleted),
+        }
+    }
+
+    pub fn can_post(&self, draft: &CommentDraft) -> bool {
+        let body = draft.body.text();
+        self.data.is_some()
+            && !self.write_pending()
+            && (!body.trim().is_empty() || !draft.file_ids.is_empty())
+            && body.trim().chars().count() <= 4000
+            && self.reply_selection_current(draft)
+    }
+
+    pub fn reply_selection_current(&self, draft: &CommentDraft) -> bool {
+        draft.reply_mode.is_none_or(|mode| self.reply_mode_allowed(mode))
+            && (draft.reply_mode != Some(AgentSchedulerTaskReplyMode::Restart)
                 || self.data.as_ref().and_then(|detail| detail.reply_active_turn_id.as_ref())
-                    == self.restart_turn_id.as_ref())
+                    == draft.restart_turn_id.as_ref())
     }
 
     pub fn write_pending(&self) -> bool {

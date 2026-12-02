@@ -99,8 +99,8 @@ fn clear_selected_task_ids_only_removes_requested_ids() {
 }
 
 #[test]
-fn prune_bulk_selection_removes_missing_deleted_and_archived_ids() {
-        let mut selected_ids = std::collections::HashSet::new();
+fn prune_bulk_selection_retains_archived_tasks_and_removes_missing_or_deleted_tasks() {
+    let mut selected_ids = std::collections::HashSet::new();
     let pending = task("T-pending", TaskStatus::Pending);
     let running = task("T-running", TaskStatus::Running);
     let mut deleted = task("T-deleted", TaskStatus::Pending);
@@ -118,9 +118,10 @@ fn prune_bulk_selection_removes_missing_deleted_and_archived_ids() {
 
     super::prune_bulk_selection(&tasks, &mut selected_ids);
 
-    assert_eq!(selected_ids.len(), 2);
+    assert_eq!(selected_ids.len(), 3);
     assert!(selected_ids.contains("T-pending"));
     assert!(selected_ids.contains("T-running"));
+    assert!(selected_ids.contains("T-archived"));
 }
 
 #[test]

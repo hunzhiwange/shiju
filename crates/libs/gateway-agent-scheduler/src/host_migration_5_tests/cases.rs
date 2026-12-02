@@ -91,6 +91,7 @@ async fn agent_scheduler_api_creates_task_and_wakes_dispatch_engine() {
         &gateway,
         AgentSchedulerCreateTaskRequest {
             task_id: "task-api-1".to_string(),
+            generate_task_id: false,
             title: "Implement API route".to_string(),
             kind: AgentTaskKindDto::Finite,
             status: Some(AgentTaskStatusDto::Queued),
@@ -1376,12 +1377,14 @@ async fn agent_scheduler_gateway_task_board_updates_moves_and_soft_deletes_task(
     let app = router_with_gateway::<()>(Arc::new(gateway)).with_state(());
     let metadata_uri =
         format!("/agent-scheduler/projects/{project_id}/tasks/task-board-write/metadata");
+    let prompt = "  ## 验收标准\n\n- **保留 Markdown**\n\n```text\n  输出\n```\n\n";
     let patch = AgentSchedulerTaskMetadataUpdateRequest {
         patch: AgentSchedulerTaskMetadataPatchDto {
             title: Some("Edited board task".to_string()),
             status_key: Some("review".to_string()),
             priority: Some(3),
             order_no: Some(2),
+            prompt: Some(prompt.to_owned()),
             workflow_id: Some("dev_lifecycle".to_string()),
             status_category: Some(TaskPoolWorkflowStatusCategoryDto::Started),
             metadata_merge: Some(json!({"custom_field": "kept"})),
@@ -1405,6 +1408,7 @@ async fn agent_scheduler_gateway_task_board_updates_moves_and_soft_deletes_task(
     assert_eq!(response.status(), StatusCode::OK);
     let body = response_json(response).await;
     assert_eq!(body["task"]["status_key"], "review");
+    assert_eq!(body["task"]["prompt"], prompt);
     assert_eq!(body["task"]["priority"], 3);
     assert_eq!(body["task"]["read_model"]["workflow_id"], "dev_lifecycle");
     assert_eq!(body["task"]["read_model"]["status_role"], "review");
@@ -1442,6 +1446,7 @@ async fn agent_scheduler_gateway_task_board_updates_moves_and_soft_deletes_task(
     let body = response_json(response).await;
     assert_eq!(body["task"]["status"], "submitted");
     assert_eq!(body["task"]["status_key"], "code_complete");
+    assert_eq!(body["task"]["prompt"], prompt);
     assert_eq!(body["event"]["from_status_key"], "review");
     assert_eq!(body["event"]["to_status_key"], "code_complete");
 
@@ -1559,6 +1564,10 @@ async fn agent_scheduler_gateway_task_board_bulk_archives_and_deletes_tasks() {
 
     let snapshot = get_json(app, &format!("/agent-scheduler/projects/{project_id}/tasks")).await;
     assert!(snapshot["tasks"].as_array().expect("tasks").is_empty());
+    let archived = &snapshot["read_model"]["archived_tasks"][0];
+    assert_eq!(archived["task_id"], "task-bulk-archive");
+    assert_eq!(archived["status_key"], "backlog");
+    assert_eq!(archived["read_model"]["archived"], true);
 }
 
 #[tokio::test]
@@ -2126,6 +2135,7 @@ async fn scheduler_task_board_command_payload_errors_are_reported_before_store_m
 pub(super) fn create_task_request(task_id: &str) -> AgentSchedulerCreateTaskRequest {
     AgentSchedulerCreateTaskRequest {
         task_id: task_id.to_string(),
+        generate_task_id: false,
         title: "Create through gateway".to_string(),
         kind: AgentTaskKindDto::Finite,
         status: Some(AgentTaskStatusDto::Queued),

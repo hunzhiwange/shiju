@@ -83,6 +83,7 @@ pub trait GatewayChatStreamClient: std::fmt::Debug + Send + Sync {
         _workspace_path: String,
         _body: GatewayChatStreamRequest,
         _cancellation: tokio_util::sync::CancellationToken,
+        _observe_payload: GatewayPayloadObserver<'a>,
     ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
         Box::pin(async { bail!("task reply sessions are unavailable") })
     }

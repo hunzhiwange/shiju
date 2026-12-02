@@ -165,3 +165,18 @@ fn autohand_selected_model_uses_chat_protocol() {
     .unwrap();
     assert_eq!(source_protocol("autohand", &api).unwrap(), model_protocols::ModelProtocol::Chat);
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_autohand_keeps_chat_wire_protocol_for_responses_connections() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai-responses".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        source_protocol("autohand", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
+}

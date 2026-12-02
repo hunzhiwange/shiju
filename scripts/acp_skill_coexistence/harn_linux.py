@@ -22,30 +22,40 @@ from verify_acp_skill_coexistence import (
 )
 
 
-def staged_runtime(env):
+def staged_runtime(env, source=None, runtime=None):
     contract = json.loads((ROOT / "patches/acp-model-source/harn/linux.json").read_text())
     target = f"{platform.machine()}-unknown-linux-gnu"
     require(platform.system() == "Linux" and target in contract["targets"], "unreviewed Harn target")
-    source = Path(os.environ["SHIJU_ACP_HARN_RUNTIME"]).resolve(strict=True)
-    runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / contract["directory"]
-    runtime.mkdir(parents=True, mode=0o700)
-    receipt = json.loads((source / "build-receipt.json").read_text())
-    for field in ("version", "source_sha256", "patch_sha256"):
+    if source is None:
+        source = Path(os.environ["SHIJU_ACP_HARN_RUNTIME"])
+    if runtime is None:
+        runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / contract["directory"]
+    require(source.is_dir() and not source.is_symlink(), "invalid Harn candidate directory")
+    receipt_path = source / "build-receipt.json"
+    require(receipt_path.is_file() and not receipt_path.is_symlink(), "invalid Harn receipt path")
+    receipt_bytes = receipt_path.read_bytes()
+    receipt = json.loads(receipt_bytes)
+    for field in ("version", "source_revision", "source_sha256", "patch_sha256",
+                  "launcher_patch_sha256", "rust_toolchain"):
         require(receipt[field] == contract[field], f"unexpected Harn {field}")
     require(receipt["target"] == target, "unexpected Harn receipt target")
+    runtime.mkdir(parents=True, mode=0o700)
     for name, digest in {**contract["files"], "harn-native": receipt["engine_sha256"]}.items():
-        shutil.copy2(source / name, runtime / name)
+        original = source / name
+        require(original.is_file() and not original.is_symlink(), f"invalid Harn {name} path")
+        staged = runtime / name
+        shutil.copyfile(original, staged)
         checksum = hashlib.sha256()
-        with (runtime / name).open("rb") as stream:
+        with staged.open("rb") as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b""):
                 checksum.update(block)
         require(checksum.hexdigest() == digest, f"Harn {name} checksum mismatch")
-    shutil.copyfile(source / "build-receipt.json", runtime / "build-receipt.json")
+        staged.chmod(0o700 if name in ("harn", "harn-native") else 0o600)
+    (runtime / "build-receipt.json").write_bytes(receipt_bytes)
     print(json.dumps({"target": target, "entry": str(runtime / "harn"),
                       "engine_sha256": receipt["engine_sha256"], "source": "session_model",
                       "protocol": "Chat", "version": receipt["version"]}), flush=True)
     return runtime / "harn"
-
 
 
 class WriteProbe(harn.Probe):

@@ -7,6 +7,7 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    super::super::validate_linux_session_model_target("harn")?;
     anyhow::ensure!(!cfg!(windows), "Harn has no reviewed Windows managed launch");
     anyhow::ensure!(
         profile.config().args.is_empty(),
@@ -90,3 +91,7 @@ pub fn configure(
     profile.session_model_id = Some(format!("{provider}/{}", profile.model_alias));
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "harn_linux_tests.rs"]
+mod linux_tests;

@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -15,7 +16,8 @@ from acp_windows import nova
 import verify_acp_windows as verifier
 
 
-def make_context(architecture, *, command="", session_model_rejected=True):
+def make_context(architecture, *, command="", session_model_rejected=True,
+                 unavailable_reason=nova.NO_ARTIFACT):
     def rejection(reason):
         return HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": reason}).encode()))
 
@@ -24,7 +26,7 @@ def make_context(architecture, *, command="", session_model_rejected=True):
     context.query = "?directory=fixture"
     context.new_session = Mock(return_value="fixture")
     context.request = Mock(side_effect=[
-        json.dumps({"supported": False, "commands": []}),
+        json.dumps({"supported": False, "commands": [], "unavailable_reason": unavailable_reason}),
         rejection(nova.NO_ARTIFACT),
         json.dumps({"nova": {"command": command, "args": []}}),
         json.dumps({"nova": False}),
@@ -70,13 +72,62 @@ class NovaWindowsProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(verifier.Failure, "^nova_session_model_not_rejected$"):
             nova.run(context)
 
+    def test_install_capability_reports_the_actual_blocker(self):
+        context = make_context("arm64", unavailable_reason=None)
+        with self.assertRaisesRegex(verifier.Failure, "^nova_install_capability_reason_mismatch$"):
+            nova.run(context)
+        self.assertEqual(context.request.call_count, 1)
+
     def test_candidate_hash_mismatch_rejects_same_size_replacement(self):
-        data = b"nova fixture"
-        candidate = {"size": len(data), "archive_sha256": hashlib.sha256(data).hexdigest()}
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory).resolve() / "nova.tgz"
-            archive.write_bytes(data)
+            candidate = self.write_archive(archive)
             nova.check_candidate(verifier, archive, candidate)
-            archive.write_bytes(data[:-1] + b"!")
+            data = archive.read_bytes()
+            archive.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
             with self.assertRaisesRegex(verifier.Failure, "^nova_candidate_digest_mismatch$"):
                 nova.check_candidate(verifier, archive, candidate)
+
+    def test_candidate_checks_member_digest_after_outer_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory).resolve() / "nova.tgz"
+            candidate = self.write_archive(archive)
+            candidate["bundle_sha256"] = hashlib.sha256(b"different bundle").hexdigest()
+            with self.assertRaisesRegex(verifier.Failure, "^nova_candidate_member_digest_mismatch$"):
+                nova.check_candidate(verifier, archive, candidate)
+
+    def test_candidate_rejects_link_or_duplicate_member(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory).resolve() / "nova.tgz"
+            for invalid_member in ("link", "duplicate"):
+                with self.subTest(invalid_member=invalid_member):
+                    candidate = self.write_archive(archive, invalid_member=invalid_member)
+                    with self.assertRaisesRegex(verifier.Failure, "^nova_candidate_member_not_regular$"):
+                        nova.check_candidate(verifier, archive, candidate)
+
+    @staticmethod
+    def write_archive(path, *, invalid_member=None):
+        entry = "scripts/bin-wrapper.mjs"
+        wrapper = b"wrapper fixture"
+        bundle = b"bundle fixture"
+        with tarfile.open(path, "w:gz") as archive:
+            member = tarfile.TarInfo(f"package/{entry}")
+            if invalid_member == "link":
+                member.type = tarfile.SYMTYPE
+                member.linkname = "../dist/cli.js"
+                archive.addfile(member)
+            else:
+                member.size = len(wrapper)
+                archive.addfile(member, io.BytesIO(wrapper))
+                if invalid_member == "duplicate":
+                    archive.addfile(member, io.BytesIO(wrapper))
+            member = tarfile.TarInfo("package/dist/cli.js")
+            member.size = len(bundle)
+            archive.addfile(member, io.BytesIO(bundle))
+        return {
+            "size": path.stat().st_size,
+            "archive_sha256": verifier.sha256(path),
+            "entry": entry,
+            "entry_sha256": hashlib.sha256(wrapper).hexdigest(),
+            "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
+        }

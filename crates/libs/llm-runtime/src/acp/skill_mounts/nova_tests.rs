@@ -23,6 +23,14 @@ impl SkillLease for TestView {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_nova_reports_missing_reviewed_skill_mount() {
+    assert!(super::super::validate("nova", false).is_ok());
+    let error = super::super::validate("nova", true).unwrap_err();
+    assert!(error.to_string().contains("nova: no verified Windows skill directory mount"));
+}
+
 #[test]
 fn acp_skill_coexistence_nova_gates_only_selected_skills() {
     let mut config = AcpAgentConfig {

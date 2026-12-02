@@ -20,9 +20,11 @@
 
 ## 快速实施与待回归
 
-探针可用 `SHIJU_ACP_WINDOWS_NOVA_ARCHIVE` 指向本地固定归档的绝对路径，核对长度和摘要。随后查询网关安装、默认命令、已安装目录和模型来源，并检查安装与两种模型来源选择的拒绝。若门禁符合预期，深度探针仍预期退出 1，分类为 `nova_reviewed_windows_npm_runtime_unavailable`。
+复查共享工作区后，Windows 安装分派仍只有独立 ZIP/PE 和 GLM 专用兼容入口。GLM 的 Node 发现依赖网关 PATH，仅在 `GlmCompat` 分支调用。Nova Linux 投影响应修订 `97c3477094` 仍走 Linux 专用路径。Nova 双架构仍需受审的 Node 与固定依赖、共享安装接线，以及受供应商许可的会话扩展方案。
 
-已补 Rust 驱动和注册门禁用例及 Python 探针用例。本轮未运行 Cargo、单元测试、打包或原生探针。x64 与 ARM64 原生回环及真实模型轮次均为 0，未观测 Windows 启动身份、协商、工具审批、终态或回收。
+探针可用 `SHIJU_ACP_WINDOWS_NOVA_ARCHIVE` 指向已有归档的绝对路径。核对长度、归档摘要和两个唯一普通成员的摘要，直接读取归档成员。随后查询网关安装、默认命令、已安装目录和模型来源，并检查安装与两种模型来源选择的拒绝。安装 GET 的 `unavailable_reason` 与 POST 拒绝原因须一致。若门禁符合预期，深度探针仍预期退出 1，分类为 `nova_reviewed_windows_npm_runtime_unavailable`。
+
+已补 Rust 驱动、注册及技能门禁用例和 Python 探针用例。复查沿用此前的固定包证据。Cargo、单元测试、打包及原生探针仍待统一执行。x64 与 ARM64 原生回环及真实模型轮次均为 0，未观测 Windows 启动身份、协商、工具审批、终态或回收。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_nova_windows_probe.py

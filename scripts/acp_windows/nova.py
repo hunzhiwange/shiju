@@ -1,9 +1,11 @@
 """Verify the fixed Nova npm candidate and the production Windows launch gates."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import sys
+import tarfile
 from urllib.error import HTTPError
 
 AGENT = "nova"
@@ -33,6 +35,20 @@ def check_candidate(verifier, path, candidate):
           "nova_candidate_not_regular_file")
     check(path.stat().st_size == candidate["size"], "nova_candidate_size_mismatch")
     check(verifier.sha256(path) == candidate["archive_sha256"], "nova_candidate_digest_mismatch")
+    expected = {
+        f"package/{candidate['entry']}": candidate["entry_sha256"],
+        "package/dist/cli.js": candidate["bundle_sha256"],
+    }
+    with tarfile.open(path, mode="r:gz") as archive:
+        members = archive.getmembers()
+        for name, expected_digest in expected.items():
+            matches = [member for member in members if member.name == name]
+            check(len(matches) == 1 and matches[0].isreg(), "nova_candidate_member_not_regular")
+            digest = hashlib.sha256()
+            with archive.extractfile(matches[0]) as source:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(block)
+            check(digest.hexdigest() == expected_digest, "nova_candidate_member_digest_mismatch")
 
 
 def run(context):
@@ -57,11 +73,15 @@ def run(context):
         context._report["nova_candidate"] = {
             "version": VERSION,
             "archive_sha256": candidate["archive_sha256"],
+            "entry_sha256": candidate["entry_sha256"],
+            "bundle_sha256": candidate["bundle_sha256"],
         }
 
     instructions = json.loads(context.request(INSTALL))
     check(instructions["supported"] is False and instructions["commands"] == [],
           "nova_unreviewed_install_advertised")
+    check(instructions.get("unavailable_reason") == NO_ARTIFACT,
+          "nova_install_capability_reason_mismatch")
     reject(context, check, INSTALL, "POST", NO_ARTIFACT, "nova_install_not_rejected")
 
     spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]

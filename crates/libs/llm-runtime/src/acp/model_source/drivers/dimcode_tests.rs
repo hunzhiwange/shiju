@@ -10,6 +10,23 @@ fn dimcode_selected_model_uses_chat_protocol() {
     assert_eq!(verified_release("dimcode"), Some("0.5.28"));
 }
 
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn dimcode_macos_intel_limits_model_sources_to_cli_local() {
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceCapability as Capability,
+        AcpModelSourceRejectionReason as Reason,
+    };
+
+    assert_eq!(
+        capabilities("dimcode"),
+        vec![
+            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli },
+            Capability::Supported { source: Source::CliLocal },
+        ]
+    );
+}
+
 #[cfg(unix)]
 fn profile() -> AcpLaunchProfile {
     let mut profile = AcpLaunchProfile::new(

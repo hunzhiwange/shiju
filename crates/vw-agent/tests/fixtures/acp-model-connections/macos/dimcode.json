@@ -1,0 +1,98 @@
+{
+  "platform": "macos",
+  "key": "dimcode",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/dimcode-0.5.28-model-source-v3/dim",
+        "version": "0.5.28",
+        "sha256": "3bdc0e2ab4b04cfe366a0df3b5c997ae594816466d3a556e75176d3d9d14ebec"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "selected-model",
+            "model_output_limit": 16384,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/selected-model",
+              "turns": [
+                {
+                  "prompt": "Read",
+                  "reply": "DIMCODE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-dimcode-read","object":"chat.completion.chunk","created":1,"model":"selected-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_dimcode_bound_read","type":"function","function":{"name":"read","arguments":"{\"path\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-dimcode-read","object":"chat.completion.chunk","created":1,"model":"selected-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_dimcode_bound_read",
+                        "name": "read",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-dimcode-first","object":"chat.completion.chunk","created":1,"model":"selected-model","choices":[{"index":0,"delta":{"role":"assistant","content":"DIMCODE_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-dimcode-first","object":"chat.completion.chunk","created":1,"model":"selected-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Again",
+                  "reply": "DIMCODE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_dimcode_bound_read",
+                        "name": "read",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-dimcode-second","object":"chat.completion.chunk","created":1,"model":"selected-model","choices":[{"index":0,"delta":{"role":"assistant","content":"DIMCODE_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-dimcode-second","object":"chat.completion.chunk","created":1,"model":"selected-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-dimcode-cancel","object":"chat.completion.chunk","created":1,"model":"selected-model","choices":[{"index":0,"delta":{"role":"assistant","content":"DIMCODE_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

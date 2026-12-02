@@ -13,14 +13,14 @@
 
 1. **生产安装是首个断点。** `managed_runtime/windows.rs::NativeArtifact::validate` 要求兼容路径的版本号，现有白名单拒绝 `+`。`managed_runtime/install.py::install_windows_native` 只处理 ZIP，供应商提供带顶层目录的 TAR.GZ，包中还有含空格的文件名。最小修复是在冻结的共享安装入口支持显式归档格式和固定前缀，允许经验证的版本分隔符及经审计的普通文件名。只复制各架构固定清单中的普通文件，继续拒绝链接、重解析点、Windows 保留名、路径穿越及大小写冲突。保持私有暂存、完整文件摘要、主入口 PE 校验与原子发布。按架构补冷装、取消、重试、重启发现、幂等、缺配套及篡改拒绝，并验证 MSI 启动的网关能定位 `cortex.exe acp serve`。先核对原版入口的签名、授权登录与 ACP 握手，再决定 `cli_local`。
 2. **原版协议已有静态断点。** 两个 PE 的嵌入脚本里，`newSession` 用 `cwd`、调用方会话 ID、连接名建会话，并把 `_meta` 交给 `openSession`，未消费 `mcpServers`。两者都包含 `clientTools` 的注册锚点。Mach-O 的 `apply.py` 和 `launcher.py` 依赖 Mach-O SEA 布局和 `sandbox-exec`，`mcp_bridge.py` 还使用 Unix 进程会话回收。隔离方向是复用任务 9 的 LPAC、Job 和私有 stdio，以宿主中继模型请求和经核准的工具访问。受审的 PE 入口或等效组合要绑定本次工作区、账户、模型与会话，限制可见的原生工具和注册的 MCP 工具，保留逐次审批和撤销后的禁用。两架构需各自实测授权外文件访问、进程创建和出站网络被拒绝，崩溃/取消后进程及状态回收。具备等效隔离前，驱动在写入私有模型配置前拒绝 Windows。 [官方 ACP 入口](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code-acp) · [Darwin MCP 基线](../mcp-acceptance/cortex-code.md)
-3. **共享私有状态、挂载与回读。** `model_source/profile.rs::AcpLaunchProfile::new_for_agent` 的 Windows DACL 构造目前只允许 GLM，`skill_mounts/mod.rs::validate` 和 Cortex 的专用技能发布只允许 Darwin 路径。复用私有 DACL 与重解析点约束，将已选技能限定在经授权的工作区，只向该会话发布，恢复时重新校验现行选集。将 `controls.rs::annotate_model_source` 中根据版本映射到 `Darwin arm64` 的逻辑改为从已核实的运行时身份回读平台。 [Darwin 技能基线](../skill-coexistence/cortex-code.md)
-4. **原生实测与探针。** 公共 `Context.coexistence` 固定使用 SSE，Cortex 的受审桥使用显式 stdio。复用公共基线、挂载、撤除和拒绝四轮，补按实际传输校验的 stdio 只读夹具。挂载时核对官方 Read 与登记 MCP 的不同结果各以原调用 ID 进入模型续轮，并检查同名工具选择、cwd/会话绑定、拒绝和撤权零调用。另核对取消、超时、实际 `load`/`resume`、原会话 ID、网关重启恢复、SSE 重连及 Job 回收。回环与真实授权模型分别取证。
+3. **共享私有状态、挂载与回读。** `model_source/profile.rs::AcpLaunchProfile::new_for_agent` 的 Windows DACL 构造仍只允许 GLM。Cortex 的技能校验与发布仍限定 Darwin。复用私有 DACL 与重解析点约束，将已选技能限定在经授权的工作区，只向该会话发布，恢复时重新校验现行选集。第 53 卡已让 `controls.rs::annotate_model_source` 在 Windows 省略验收版本与平台，逐 key 回读仍须来自已核实的运行时。 [Darwin 技能基线](../skill-coexistence/cortex-code.md) · [共享接线回执](packaging.md#共享接线与证据缺口)
+4. **原生实测与探针。** 第 53 卡已提供 `Context.coexistence(transport="stdio")` 及按实际传输校验的下游审计。受审 Windows Cortex 入口接通后，复用基线、挂载、撤除和拒绝四轮。挂载时核对官方 Read 与登记 MCP 的不同结果各以原调用 ID 进入模型续轮，并检查同名工具选择、cwd/会话绑定、拒绝和撤权零调用。另核对取消、超时、实际 `load`/`resume`、原会话 ID、网关重启恢复、SSE 重连及 Job 回收。回环与真实授权模型分别取证。
 
 ## 快速实施与待回归
 
-探针先校验可选的同架构供应商归档绝对路径 `SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE`，再通过生产网关检查安装提示和拒绝原因、空启动规格、两个模型来源的广告与实际选择拒绝。负向对照达到预期时，深度验证仍应退出 1，首个断点为 `cortex_code_managed_vendor_tar_install_unavailable`。
+探针先校验可选的同架构供应商归档绝对路径 `SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE`。归档 SHA-256 一致后，以只读流检查固定目录中的普通文件 `cortex-version.txt` 与 `cortex.exe`，拒绝重名、链接、缺项与主入口摘要不一致。生产网关检查安装提示与拒绝原因、空启动规格、未发现运行时、验收版本与平台的省略，以及两个模型来源的广告与实际选择拒绝。负向对照达到预期时，深度验证仍应退出 1，首个断点为 `cortex_code_managed_vendor_tar_install_unavailable`。
 
-已编写两个 Rust 用例和四个 Python 用例。本轮未运行 Cargo、单元测试、打包或原生探针。x64 与 ARM64 原生执行用例、回环和真实模型轮次均为 0，协商、终态、调用及回收未观测。
+复核共享提交 `f1695da496` 后，生产安装仍需支持固定 TAR.GZ 与含 `+` 的版本目录，并提供双架构配套文件清单。LPAC 的离线 stdio 入口缺少适用于 Cortex 的工作区、模型及 MCP 代理接线。本轮沿用既有发行证据，未重新下载归档。共编写两个 Rust 用例和六个 Python 用例，未运行 Cargo、单元测试、打包或原生探针。x64 与 ARM64 原生执行用例、回环和真实模型轮次均为 0，协商、终态、调用及回收未观测。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_cortex_code_windows_probe.py

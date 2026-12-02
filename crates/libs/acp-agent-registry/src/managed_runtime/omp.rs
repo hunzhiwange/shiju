@@ -25,9 +25,9 @@ struct Artifact {
 }
 
 pub(super) fn verify(directory: &Path) -> Result<PathBuf, String> {
-    let target = match std::env::consts::ARCH {
-        "x86_64" => "x86_64-unknown-linux-gnu",
-        "aarch64" => "aarch64-unknown-linux-gnu",
+    let (target, machine) = match (cfg!(target_env = "gnu"), std::env::consts::ARCH) {
+        (true, "x86_64") => ("x86_64-unknown-linux-gnu", 62),
+        (true, "aarch64") => ("aarch64-unknown-linux-gnu", 183),
         _ => return Err("Unsupported managed OMP Linux architecture".into()),
     };
     let manifest: Manifest =
@@ -49,9 +49,13 @@ pub(super) fn verify(directory: &Path) -> Result<PathBuf, String> {
     }
     let mut file =
         File::open(&entry).map_err(|_| "Cannot open OMP Linux executable")?.take(artifact.size + 1);
+    let mut header = [0; 20];
+    file.read_exact(&mut header).map_err(|_| "Cannot read OMP Linux ELF header")?;
+    verify_elf_header(&header, machine)?;
     let mut digest = Sha256::new();
+    digest.update(header);
     let mut buffer = [0; 64 * 1024];
-    let mut size = 0;
+    let mut size = header.len() as u64;
     loop {
         let count = file.read(&mut buffer).map_err(|_| "Cannot hash OMP Linux executable")?;
         if count == 0 {
@@ -65,3 +69,17 @@ pub(super) fn verify(directory: &Path) -> Result<PathBuf, String> {
     }
     Ok(entry)
 }
+
+fn verify_elf_header(header: &[u8; 20], machine: u16) -> Result<(), String> {
+    // ELFCLASS64, ELFDATA2LSB and EV_CURRENT precede the target machine field.
+    if header[..7] != *b"\x7fELF\x02\x01\x01"
+        || u16::from_le_bytes([header[18], header[19]]) != machine
+    {
+        return Err("Invalid reviewed OMP Linux ELF architecture".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "omp_linux_tests.rs"]
+mod tests;

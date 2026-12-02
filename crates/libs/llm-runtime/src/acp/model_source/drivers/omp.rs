@@ -5,6 +5,8 @@ use serde_json::json;
 use std::{collections::HashMap, path::Path};
 
 const PROVIDER: &str = "shiju-session";
+const LINUX_SANDBOX_UNAVAILABLE: &str =
+    "OMP managed model source requires Linux equivalents for its process and MCP sandboxes";
 pub(super) const WINDOWS_SANDBOX_UNAVAILABLE: &str =
     "OMP managed model source requires a Windows sandbox with a private model and MCP relay";
 
@@ -16,7 +18,7 @@ pub fn configure(
     anyhow::ensure!(!cfg!(windows), "{WINDOWS_SANDBOX_UNAVAILABLE}");
     anyhow::ensure!(
         !cfg!(target_os = "linux"),
-        "OMP managed model source requires Linux equivalents for its process and MCP sandboxes"
+        "{LINUX_SANDBOX_UNAVAILABLE}"
     );
     let launch = profile.config();
     anyhow::ensure!(
@@ -117,3 +119,7 @@ pub fn configure(
     profile.session_model_id = Some(format!("{PROVIDER}/{}", profile.model_alias));
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "omp_linux_tests.rs"]
+mod linux_tests;

@@ -24,14 +24,21 @@ NATIVE_DIR = ".omp/skills"
 VERSION = "18.22.0"
 REVISION = f"omp-{VERSION}-model-source-v1"
 MCP_TOOL = "mcp__coexistence_read_probe"
+NPM_ARGS = ["-y", f"@oh-my-pi/pi-coding-agent@{VERSION}", "acp"]
+
+
+def linux_artifact(machine):
+    require(machine in ("x86_64", "aarch64"), "unreviewed OMP Linux architecture")
+    contract = json.loads((ROOT / "patches/acp-model-source/omp/linux.json").read_text())
+    require((contract["version"], contract["bin"], contract["args"]) == (VERSION, "omp", ["acp"]),
+            "unexpected OMP Linux contract version or entry")
+    return contract, contract["targets"][f"{machine}-unknown-linux-gnu"]
 
 
 def launch(env):
     system, machine = platform.system(), platform.machine()
-    if system == "Linux" and machine in ("x86_64", "aarch64"):
-        manifest = ROOT / "patches/acp-model-source/omp/linux.json"
-        contract = json.loads(manifest.read_text())
-        artifact = contract["targets"][f"{machine}-unknown-linux-gnu"]
+    if system == "Linux":
+        contract, artifact = linux_artifact(machine)
         platform_name = "linux-x64" if machine == "x86_64" else "linux-arm64"
         expected_digest = artifact["sha256"]
         revision = f"omp-{VERSION}-linux-cli-{machine}"
@@ -49,6 +56,8 @@ def launch(env):
     config = Path(os.environ.get("VIBEWINDOW_CONFIG_DIR", Path.home() / ".local/share/shiju"))
     source = Path(os.environ.get("ACP_OMP_REVIEWED_BIN", config / "acp-runtime" / revision / "omp"))
     require(source.is_file(), "reviewed OMP executable unavailable")
+    if system == "Linux":
+        require(source.stat().st_size == artifact["size"], "OMP executable size mismatch")
     entry = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / revision / "omp"
     entry.parent.mkdir(parents=True, mode=0o700)
     shutil.copy2(source, entry)

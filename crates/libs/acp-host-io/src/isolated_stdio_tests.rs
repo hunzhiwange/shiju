@@ -59,6 +59,21 @@ async fn acp_linux_restricted_stdio_relay_uses_fixed_target_and_closes_active_st
 #[test]
 #[ignore = "launched only inside the restricted stdio acceptance sandbox"]
 fn restricted_stdio_fixture() {
+    assert_eq!(std::thread::spawn(|| 42).join().unwrap(), 42);
+    let child = unsafe { libc::fork() };
+    if child == 0 {
+        unsafe { libc::_exit(1) };
+    }
+    assert_eq!(child, -1);
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+    assert_eq!(
+        std::process::Command::new("/app/entry")
+            .arg("--list")
+            .status()
+            .unwrap_err()
+            .raw_os_error(),
+        Some(libc::EPERM)
+    );
     assert_eq!(std::env::current_dir().unwrap(), Path::new("/tmp/work"));
     assert_eq!(std::env::var_os("HOME").unwrap(), "/tmp/home");
     assert!(std::env::var_os("HTTP_PROXY").is_none());
@@ -115,6 +130,7 @@ async fn acp_linux_restricted_stdio_enforces_mounts_and_blocks_offline_network()
         config: Some(&config),
         skills: Some(&skills),
         state: Some(&state),
+        threads_only: true,
         ..RestrictedStdioPaths::new(&work)
     })
     .unwrap();

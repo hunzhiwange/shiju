@@ -115,6 +115,9 @@ pub struct RestrictedStdioPaths<'a> {
     pub libraries: Option<&'a Path>,
     pub model_socket: Option<&'a Path>,
     pub mcp_socket: Option<&'a Path>,
+    /// Allow new threads but deny creating a new process. The entry can still
+    /// replace its own image with another executable visible inside the sandbox.
+    pub threads_only: bool,
 }
 
 impl<'a> RestrictedStdioPaths<'a> {
@@ -129,6 +132,7 @@ impl<'a> RestrictedStdioPaths<'a> {
             libraries: None,
             model_socket: None,
             mcp_socket: None,
+            threads_only: false,
         }
     }
 }
@@ -153,6 +157,7 @@ struct RestrictedMount {
 struct RestrictedMounts {
     mounts: Vec<RestrictedMount>,
     has_relay: bool,
+    threads_only: bool,
 }
 
 impl RestrictedMounts {
@@ -230,7 +235,7 @@ impl RestrictedMounts {
                 mounts.push(RestrictedMount { source, destination: destination.into(), writable: false });
             }
         }
-        Ok(Self { mounts, has_relay })
+        Ok(Self { mounts, has_relay, threads_only: paths.threads_only })
     }
 }
 
@@ -275,7 +280,10 @@ fn stdio_command(
             "isolated stdio requires a trusted non-setuid Bubblewrap",
         ));
     }
-    let filter = stdio_filter(relay.is_some() || restricted.as_ref().is_some_and(|paths| paths.has_relay))?;
+    let filter = stdio_filter(
+        relay.is_some() || restricted.as_ref().is_some_and(|paths| paths.has_relay),
+        restricted.as_ref().is_some_and(|paths| paths.threads_only),
+    )?;
     let entry_fd = entry.as_raw_fd();
     let filter_fd = filter.as_raw_fd();
     let relay_fd = relay.as_ref().map(AsRawFd::as_raw_fd);
@@ -661,7 +669,7 @@ fn trusted_library(path: &Path) -> bool {
     })
 }
 
-fn stdio_filter(unix_relay: bool) -> io::Result<File> {
+fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
     // Linux audit ABI identifiers for the two supported little-endian 64-bit targets.
     #[cfg(target_arch = "x86_64")]
     const AUDIT_ARCH: u32 = 0xc000_003e;
@@ -690,6 +698,23 @@ fn stdio_filter(unix_relay: bool) -> io::Result<File> {
         // x32 uses the same audit architecture with bit 30 set on syscalls.
         emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 0, 1, 1 << 30);
         emit(ret, 0, 0, kill);
+    }
+    if threads_only {
+        // clone3 passes its flags behind a pointer which classic seccomp
+        // cannot inspect. ENOSYS makes libc fall back to legacy clone.
+        emit(equal, 0, 1, libc::SYS_clone3 as u32);
+        emit(ret, 0, 0, libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32);
+        #[cfg(target_arch = "x86_64")]
+        for syscall in [libc::SYS_fork, libc::SYS_vfork] {
+            emit(equal, 0, 1, syscall as u32);
+            emit(ret, 0, 0, deny);
+        }
+        // The flags are the first argument on both supported ABIs.
+        emit(equal, 0, 4, libc::SYS_clone as u32);
+        emit(load, 0, 0, 16);
+        emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 1, 0, libc::CLONE_THREAD as u32);
+        emit(ret, 0, 0, deny);
+        emit(ret, 0, 0, libc::SECCOMP_RET_ALLOW);
     }
     if unix_relay {
         // seccomp_data.args starts at byte 16. For this ABI the low 32 bits

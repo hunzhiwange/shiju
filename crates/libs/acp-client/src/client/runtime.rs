@@ -61,6 +61,7 @@ impl AcpClient {
         // These engines initialize project state before their first session/new RPC.
         let ProcessHandles { mut child, stderr_task } =
             if self.managed_corust()
+                || (cfg!(target_os = "linux") && self.auggie_sandbox.is_some())
                 || matches!(self.agent_name.as_str(), "codebuddy" | "nova" | "poolside")
                 || (matches!(self.agent_name.as_str(), "stakpak" | "cursor")
                     && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"))

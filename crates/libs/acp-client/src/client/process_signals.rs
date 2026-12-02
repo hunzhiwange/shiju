@@ -8,8 +8,68 @@ use std::process::Command as StdCommand;
 #[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
 pub(crate) type AgentChild = Child;
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub(crate) struct AgentChild {
+    process: Option<Child>,
+    auggie: Option<super::auggie_sandbox::AuggieProcessLease>,
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+impl AgentChild {
+    pub(super) fn ordinary(process: Child) -> Self {
+        Self { process: Some(process), auggie: None }
+    }
+
+    pub(super) fn with_auggie(process: Child, lease: super::auggie_sandbox::AuggieProcessLease) -> Self {
+        Self { process: Some(process), auggie: Some(lease) }
+    }
+
+    pub(super) async fn shutdown_auggie(&mut self) {
+        if let Some(lease) = self.auggie.take() {
+            lease.shutdown().await;
+        }
+    }
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+impl std::ops::Deref for AgentChild {
+    type Target = Child;
+
+    fn deref(&self) -> &Self::Target {
+        self.process.as_ref().expect("live ACP child handle")
+    }
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+impl std::ops::DerefMut for AgentChild {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.process.as_mut().expect("live ACP child handle")
+    }
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+impl Drop for AgentChild {
+    fn drop(&mut self) {
+        if let Some(lease) = self.auggie.take()
+            && let Some(mut process) = self.process.take()
+        {
+            if let Some(pid) = process.id() {
+                // The Bubblewrap supervisor owns this session and PID namespace.
+                unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
+                let _ = process.start_kill();
+            }
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move {
+                    let _ = process.wait().await;
+                    lease.shutdown().await;
+                });
+            }
+        }
+    }
+}
 
 #[cfg(windows)]
 pub(crate) struct AgentChild {

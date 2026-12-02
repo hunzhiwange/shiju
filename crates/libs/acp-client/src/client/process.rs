@@ -14,7 +14,9 @@ pub(super) fn spawn_agent_process(
         let process = job.spawn(command)?;
         Ok(AgentChild { job, process })
     }
-    #[cfg(not(windows))]
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    return command.spawn().map(AgentChild::ordinary);
+    #[cfg(all(not(windows), not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))))]
     command.spawn()
 }
 
@@ -126,6 +128,25 @@ impl AcpClient {
 
         if let Some(sandbox) = &self.vtcode_linux_sandbox {
             return self.spawn_vtcode_linux(sandbox);
+        }
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        if let Some(sandbox) = &self.auggie_sandbox {
+            self.launch_args()?;
+            let workspace = sandbox.workspace.canonicalize().map_err(AcpError::Spawn)?;
+            if !self.desktop_workspace.as_ref()
+                .and_then(|root| root.canonicalize().ok())
+                .is_some_and(|root| workspace.starts_with(root))
+                || directory.is_some_and(|cwd| cwd.canonicalize().as_ref().ok() != Some(&workspace))
+                || !self.mcp_servers.is_empty()
+                || self.config.env.keys().any(|key| key != "VW_ACP_LAUNCH_REFERENCE")
+            {
+                return Err(AcpError::Initialize("Invalid Linux Auggie staging or launch scope".into()));
+            }
+            // The prepared command sets up its own session and pipes. Do not
+            // apply the generic argv, environment or setsid hook to it.
+            let (mut command, lease) = sandbox.linux_command(self.config.command.trim())?;
+            let child = command.spawn().map_err(AcpError::Spawn)?;
+            return Ok(ProcessHandles { child: AgentChild::with_auggie(child, lease), stderr_task: None });
         }
 
         let requires_review = matches!(self.agent_name.as_str(), "deepagents" | "sigit" | "amp-acp");
@@ -707,7 +728,7 @@ impl AcpClient {
             .map_err(AcpError::Spawn)?;
             // The supervisor creates its own session before applying isolation.
             command.stderr(Stdio::null()).kill_on_drop(true);
-            let child = command.spawn().map_err(AcpError::Spawn)?;
+            let child = spawn_agent_process(&mut command).map_err(AcpError::Spawn)?;
             return Ok(ProcessHandles { child, stderr_task: None });
         }
         #[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
@@ -719,7 +740,7 @@ impl AcpClient {
 
     pub(super) fn protocol_workspace<'a>(&self, workspace: &'a Path) -> &'a Path {
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if self.vtcode_linux_sandbox.is_some() {
+        if self.vtcode_linux_sandbox.is_some() || self.auggie_sandbox.is_some() {
             return Path::new(acp_host_io::isolated_stdio::ISOLATED_UNIX_RELAY_WORKSPACE);
         }
         workspace
@@ -742,13 +763,15 @@ impl AcpClient {
                 .map_err(AcpError::Initialize)?;
         }
         if self.auggie_sandbox.is_some()
-            && (!cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && (!(cfg!(all(target_os = "macos", target_arch = "aarch64"))
+                || cfg!(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))
                 || self.agent_name != "auggie"
                 || !self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
                 || self.desktop_workspace.is_none()
                 || self.full_access
                 || self.permission_mode != PermissionMode::ApproveReads
-                || self.config.args.first().is_none_or(|arg| arg != "--acp"))
+                || self.config.args.first().is_none_or(|arg| arg != "--acp")
+                || (cfg!(target_os = "linux") && self.config.args != ["--acp"]))
         {
             return Err(AcpError::Initialize("Invalid restricted Auggie launch".into()));
         }
@@ -1031,6 +1054,8 @@ impl AcpClient {
             cleanup_targets.extend(process_cleanup_targets(process_id));
             cleanup_process_targets(cleanup_targets).await;
         }
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        child.shutdown_auggie().await;
 
         status
     }

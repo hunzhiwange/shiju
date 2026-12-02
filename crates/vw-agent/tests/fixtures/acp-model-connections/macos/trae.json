@@ -1,0 +1,141 @@
+{
+  "platform": "macos",
+  "key": "trae",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/trae-0.121.3-model-source-v1/traecli",
+        "version": "0.121.3",
+        "sha256": "de3bb2e987468cfc57023dbf64b8e990ef7228a4253b6f7f0e5e50201d3f1f1c"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-trae-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-trae-model",
+              "turns": [
+                {
+                  "prompt": "Activate the trae-bound-probe skill.",
+                  "reply": "TRAE_CHAT_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-trae-skill","object":"chat.completion.chunk","created":1,"model":"fixture-trae-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_trae_bound_skill","type":"function","function":{"name":"Skill","arguments":"{\"skill\":\"trae-bound-probe\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-trae-skill","object":"chat.completion.chunk","created":1,"model":"fixture-trae-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-trae-first","object":"chat.completion.chunk","created":1,"model":"fixture-trae-model","choices":[{"index":0,"delta":{"role":"assistant","content":"TRAE_CHAT_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-trae-first","object":"chat.completion.chunk","created":1,"model":"fixture-trae-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_trae_bound_skill",
+                        "name": "Skill",
+                        "contains": "TRAE_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session using the preceding tool result.",
+                  "reply": "TRAE_CHAT_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-trae-second","object":"chat.completion.chunk","created":1,"model":"fixture-trae-model","choices":[{"index":0,"delta":{"role":"assistant","content":"TRAE_CHAT_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-trae-second","object":"chat.completion.chunk","created":1,"model":"fixture-trae-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_trae_bound_skill",
+                        "name": "Skill",
+                        "contains": "TRAE_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep the fixture response open for cancellation.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-trae-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-trae-model","choices":[{"index":0,"delta":{"role":"assistant","content":"TRAE_CHAT_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            },
+            "model_temperature": true,
+            "model_output_limit": 4096
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": null,
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-trae-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

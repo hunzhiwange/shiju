@@ -148,6 +148,7 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
                     | "kiro"
                     | "openclaw"
                     | "qoder"
+                    | "trae"
                     | "vibe",
                 "x86_64-apple-darwin",
             ) = (&spec.scenario, key, host.as_str())
@@ -313,7 +314,10 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
         return stage.join("workspace");
     }
 
-    if matches!((platform, key), ("macos", "cursor" | "gemini" | "kilocode" | "kiro" | "qoder")) {
+    if matches!(
+        (platform, key),
+        ("macos", "cursor" | "gemini" | "kilocode" | "kiro" | "qoder" | "trae")
+    ) {
         return stage.join("workspace");
     }
     // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
@@ -466,6 +470,15 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        if (platform, key) == ("macos", "trae") && native == "aarch64-apple-darwin" {
+            let skill = home.join(".agents/skills/trae-bound-probe");
+            fs::create_dir_all(&skill).expect("prepare TRAE native skill directory");
+            fs::write(
+                skill.join("SKILL.md"),
+                "---\nname: trae-bound-probe\ndescription: Synthetic TRAE regression skill\n---\nTRAE_BOUND_TOOL_RESULT\n",
+            )
+            .expect("prepare TRAE native skill probe");
+        }
         if (platform, key) == ("macos", "openclaw") && native == "aarch64-apple-darwin" {
             fs::write(
                 workspace.join("openclaw-bound-probe.txt"),

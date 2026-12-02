@@ -2,9 +2,25 @@
 fn acp_skill_mount_codebuddy_accepts_reviewed_directory_contract() {
     assert_eq!(
         super::super::validate("codebuddy", true).is_ok(),
-        !cfg!(target_os = "linux")
+        !cfg!(any(target_os = "linux", windows))
     );
     assert!(super::super::validate("codebuddy", false).is_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_codebuddy_rejects_case_insensitive_skill_and_bundle_overrides() {
+    for key in [
+        "shiju_codebuddy_skill_root",
+        "codebuddy_force_headless_bundle",
+        "codebuddy_force_lite_wb_bundle",
+    ] {
+        let mut config = agent_config::schema::AcpAgentConfig::default();
+        config.env.insert(key.into(), "fixture".into());
+        let original = config.env.clone();
+        assert!(super::configure(&mut config, None).is_err());
+        assert_eq!(config.env, original);
+    }
 }
 
 #[test]

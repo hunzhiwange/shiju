@@ -1,0 +1,2 @@
+apply.py text eol=lf
+patch.json text eol=lf

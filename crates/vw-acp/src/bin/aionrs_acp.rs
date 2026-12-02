@@ -16,7 +16,20 @@ async fn main() {
         }
     }
     #[cfg(windows)]
-    if std::env::var_os("SHIJU_AIONRS_SANDBOX").is_some() {
+    // A partial managed binding must not fall through to the unrestricted CLI.
+    if [
+        "SHIJU_AIONRS_SANDBOX",
+        "SHIJU_AIONRS_MCP",
+        "SHIJU_AIONRS_MCP_TOKEN",
+        "SHIJU_AIONRS_STATE",
+        "SHIJU_AIONRS_SKILL_ROOT",
+        "SHIJU_AIONRS_WORKSPACE",
+        "SHIJU_AIONRS_WRITE_ROOT",
+        "SHIJU_AIONRS_READ_ONLY_SKILLS",
+    ]
+    .iter()
+    .any(|key| std::env::var_os(key).is_some())
+    {
         eprintln!("aionrs managed execution requires a reviewed Windows isolation transport");
         std::process::exit(1);
     }

@@ -47,17 +47,50 @@ fn acp_linux_aionrs_rejects_non_version_arguments() {
 
 #[cfg(windows)]
 #[test]
-fn windows_aionrs_rejects_darwin_managed_environment_before_serving() {
+fn windows_aionrs_rejects_partial_managed_environment_before_serving() {
+    for key in [
+        "SHIJU_AIONRS_SANDBOX",
+        "SHIJU_AIONRS_MCP",
+        "SHIJU_AIONRS_MCP_TOKEN",
+        "SHIJU_AIONRS_STATE",
+        "SHIJU_AIONRS_SKILL_ROOT",
+        "SHIJU_AIONRS_WORKSPACE",
+        "SHIJU_AIONRS_WRITE_ROOT",
+        "SHIJU_AIONRS_READ_ONLY_SKILLS",
+    ] {
+        for value in ["", "unused"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_aionrs-acp"))
+                .env_clear()
+                .env(key, value)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{key}={value:?}");
+            assert!(output.stdout.is_empty(), "{key}={value:?}");
+            assert_eq!(
+                std::str::from_utf8(&output.stderr).unwrap().trim_end(),
+                "aionrs managed execution requires a reviewed Windows isolation transport",
+                "{key}={value:?}",
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_aionrs_version_remains_available_with_managed_environment() {
     let output = Command::new(env!("CARGO_BIN_EXE_aionrs-acp"))
+        .env_clear()
         .env("SHIJU_AIONRS_SANDBOX", "unused.sb")
+        .env("SHIJU_AIONRS_MCP_TOKEN", "unused")
+        .arg("--version")
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert!(output.status.success());
     assert_eq!(
-        std::str::from_utf8(&output.stderr).unwrap().trim_end(),
-        "aionrs managed execution requires a reviewed Windows isolation transport"
+        std::str::from_utf8(&output.stdout).unwrap().trim_end(),
+        concat!("aionrs-acp ", env!("CARGO_PKG_VERSION")),
     );
+    assert!(output.stderr.is_empty());
 }
 
 #[cfg(windows)]

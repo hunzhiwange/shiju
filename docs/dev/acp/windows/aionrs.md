@@ -13,7 +13,7 @@
 
 ## 任务 53 共享接线与验证缺口
 
-- 首个生产断点位于 `managed_runtime/windows/aionrs.json` 的双架构待定合约。生产安装需要按架构固定的 HTTPS ZIP 和文件摘要。构建并审计配套的 `aionrs-acp.exe` 与 `aionrs.exe`，将两者固定在同一个运行目录中。Windows 受管桥需从自身受审路径选择带 `.exe` 的引擎并核对 JSON Stream 握手，生产入口需覆盖冷装、已装、错架构、缺文件和篡改。工作流当前仅在 Darwin ARM64 将该桥列入打包清单，Windows 需核对配套安装与发放位置。
+- 首个生产断点位于 `managed_runtime/windows/aionrs.json` 的双架构待定合约。生产安装需要按架构固定的 HTTPS ZIP 和文件摘要。构建并审计配套的 `aionrs-acp.exe` 与 `aionrs.exe`，将两者固定在同一个运行目录中。Windows 受管桥需从自身受审路径选择带 `.exe` 的引擎并核对 JSON Stream 握手，生产入口需覆盖冷装、已装、错架构、缺文件和篡改。工作流已有 Darwin ARM64 桥打包与 Linux 包入口，仍缺 Windows 配套桥和引擎的安装与发放位置。
 - 当前下一个断点位于 `acp-server/src/aionrs/process.rs` 和 `mcp.rs`。受管进程调用 `sandbox-exec`，需要直接读取工作区与技能、写私有状态以及连接回环模型端口。第 9 卡的 AppContainer 入口限制这些访问，并提供私有 stdio。最小兼容方向是让受审引擎经该通道请求宿主执行模型转发和已审批的文件操作，宿主保留工作区和私有状态的授权边界。MCP 服务也需有单独的受控启动和访问边界。需证实未授权路径、进程创建和网络均被拒绝，取消及异常退出后 Job 成员回收。
 - `model-relay-http/src/aionrs_mcp.rs` 的非 Unix `exchange` 返回 404，Windows 运行时也在 `skill_mounts/mod.rs` 拒绝适配器挂载。要启用 Windows 受管模型和挂载，应在共享中继和桥两端接同一受控 IPC，保留消息长度、超时、挂载索引及会话绑定，按会话凭据、工具、参数和原调用 ID 消费一次性批准。技能从网关的已验证选集提供给只读扫描器，恢复时重新验证当前选集。双架构分别补 Read 和 MCP 的原 ID 续轮、跨会话拒绝、重连、撤除、拒绝零调用、真实服务及回收观测。证据齐全后再更新合约能力。
 - 公共验证器从 CLI 启动时在 `__main__` 定义 `Failure`。探针若重新导入 `verify_acp_windows`，异常类型不同，`record_failure` 会丢失具体类别。当前探针从创建 `Context` 的模块取 `check`。共享入口可由 `Context` 暴露同一个失败辅助方法，并补 CLI 子进程调用的回归用例。
@@ -31,3 +31,13 @@ py -3 -m unittest discover -s scripts/tests -p test_aionrs_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_aionrs windows_aionrs_
 py -3 scripts/verify_acp_windows.py --agent aionrs --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 ```
+
+## 2026-12-03 接续实施
+
+已复查当前共享工作区及隔离入口。Windows `spawn_isolated_stdio` 已提供 LPAC、私有标准句柄和 Job 生命周期，但 AionRS 的 `Process` 仍使用普通子进程、Darwin 沙箱策略与 Unix MCP broker；模型中继的非 Unix `exchange` 仍返回 404。共享宿主入口可用不等于引擎已实现宿主模型与文件请求协议。双架构制品合约继续保持 `pending`，本轮未重新查询上游发行，也未构建制品。
+
+本 key 可独立修复的断点是桥只以 `SHIJU_AIONRS_SANDBOX` 判定 Windows 受管请求。若只带 MCP、状态、技能或工作区等部分绑定，原入口会进入非受管 ACP 服务。现在八个 AionRS 专用受管变量任一存在（包括空值）均在服务启动之前明确拒绝；通用模型供应商变量仍沿用原有本地模式。`--version` 继续可用于诊断。
+
+独占 `onboarding_aionrs` 已编写部分绑定的逐变量拒绝用例（八个变量、空值与非空值共十六种输入）和受管环境下的版本诊断正例；加上原有安装门禁，共三个 `windows_aionrs_` 测试函数待统一回归。本轮未运行 Cargo、单元测试、打包或实机验收，没有新增运行通过证据。
+
+仍为实施阻塞。已评估复用现有隔离入口、直接移植 Darwin 配置和仅增加 `.exe` 引擎后缀：现有引擎依赖工作区读取、私有状态写入和回环网络，直接替换启动器或后缀无法在 LPAC 边界内维持这些能力；不采用非隔离回退。按公共文件归属，任务 53 需补共享 `acp-server` 引擎启动与宿主模型/文件/MCP 通道及明确的协议契约；本卡再据此实现固定源码的 Windows 引擎协议补丁。解除阻塞还需两种架构的受审桥与引擎 ZIP、摘要及原生验证环境；本轮不具备打包和实机验收授权。收到可用协议与制品后，再接通本 key 驱动、技能投影和双架构合约，执行上列定向命令。

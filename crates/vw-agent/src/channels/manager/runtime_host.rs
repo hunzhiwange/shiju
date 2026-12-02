@@ -117,7 +117,11 @@ impl channel_runtime::command_host::CommandHost for RuntimeHost {
     fn create_task(&self, project: &str, priority: u32, model: Option<&str>, prompt: &str) -> std::io::Result<String> {
         let mut task = crate::app::task::Task::new(priority);
         task.prompt = prompt.into(); if let Some(model) = model { task.model = model.into(); }
-        crate::app::task::create_task(project, task).map(|task| task.id)
+        #[cfg(not(target_arch = "wasm32"))]
+        let result = crate::app::task::create_task_for_tenant(&self.command_tenant(), project, task);
+        #[cfg(target_arch = "wasm32")]
+        let result = crate::app::task::create_task(project, task);
+        result.map(|task| task.id)
     }
 }
 

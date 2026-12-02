@@ -134,6 +134,9 @@ pub struct CommandsUpdateDto {
 pub struct UpdateProjectRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Set the project's task prefix once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_prefix: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_worktree_id: Option<WorktreeId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -146,6 +149,8 @@ pub struct UpdateProjectRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GetProjectResponse {
     pub project: ProjectDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_prefix: Option<String>,
     /// Persisted icon overrides. Older gateways may omit this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<IconUpdateDto>,

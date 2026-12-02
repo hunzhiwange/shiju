@@ -18,6 +18,10 @@ pub struct Editor {
     pub project_edit_tab: ProjectEditTab,
     /// 项目编辑名称输入
     pub project_edit_name: String,
+    pub project_edit_task_prefix: String,
+    pub project_edit_task_prefix_target: Option<(String, vw_api_project::ProjectScopeDto)>,
+    pub project_edit_task_prefix_saving: bool,
+    pub project_edit_task_prefix_error: Option<String>,
     /// 项目图标标识符
     pub project_edit_icon: String,
     /// 项目图标是否被悬停
@@ -71,6 +75,10 @@ impl Default for Editor {
             project_edit_path: None,
             project_edit_tab: ProjectEditTab::General,
             project_edit_name: String::new(),
+            project_edit_task_prefix: String::new(),
+            project_edit_task_prefix_target: None,
+            project_edit_task_prefix_saving: false,
+            project_edit_task_prefix_error: None,
             project_edit_icon: String::new(),
             project_edit_icon_hovered: false,
             project_edit_icon_color: String::new(),
@@ -110,6 +118,7 @@ pub enum Event {
     ProjectEditOpened(String),
     ProjectEditTabSelected(ProjectEditTab),
     ProjectEditNameChanged(String),
+    ProjectEditTaskPrefixChanged(String),
     ProjectEditIconChanged(String),
     ProjectEditIconHovered(bool),
     ProjectEditIconPickFile,

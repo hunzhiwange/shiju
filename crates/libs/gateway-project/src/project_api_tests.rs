@@ -168,6 +168,7 @@ async fn project_update_uses_patch_semantics() {
 
     let request = UpdateProjectRequest {
         name: Some("renamed".to_string()),
+        task_prefix: None,
         active_worktree_id: None,
         icon: None,
         commands: None,

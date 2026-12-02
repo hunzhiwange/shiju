@@ -412,6 +412,14 @@ pub async fn get(scope: &ProjectScope) -> Result<Option<Info>, Error> {
 ///
 /// 当目标项目不存在或存储更新失败时返回错误。
 pub async fn update(scope: &ProjectScope, input: UpdateInput) -> Result<Info, Error> {
+    update_with_task_prefix(scope, input, None).await
+}
+
+pub async fn update_with_task_prefix(
+    scope: &ProjectScope,
+    input: UpdateInput,
+    task_prefix: Option<String>,
+) -> Result<Info, Error> {
     if input.project_id != scope.project_id().as_ref() {
         return Err(anyhow::anyhow!("project update id must match project scope").into());
     }
@@ -419,7 +427,7 @@ pub async fn update(scope: &ProjectScope, input: UpdateInput) -> Result<Info, Er
     let updated = run_storage_operation(move || {
         let store = super::runtime_store()?;
         store
-            .mutate(&scope, |draft| {
+            .mutate_with_task_prefix(&scope, task_prefix.as_deref(), |draft| {
                 if !is_builtin_workspace_project(Path::new(&draft.worktree))
                     && let Some(name) = input.name
                 {

@@ -57,6 +57,7 @@ pub mod event {
 
 pub use core::{
     add_sandbox, from_directory, get, list, remove_sandbox, sandboxes, set_initialized, update,
+    update_with_task_prefix,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use core::builtin_workspace_project_dir;

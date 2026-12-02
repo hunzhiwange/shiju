@@ -165,6 +165,13 @@ pub fn handle(app: &mut State<'_>, message: Event) -> Vec<Effect> {
             app.editor.project_edit_name = name;
             Vec::new()
         }
+        Event::ProjectEditTaskPrefixChanged(prefix) => {
+            if app.editor.project_edit_task_prefix_target.is_some() {
+                app.editor.project_edit_task_prefix = prefix.to_ascii_uppercase();
+                app.editor.project_edit_task_prefix_error = None;
+            }
+            Vec::new()
+        }
         Event::ProjectEditIconChanged(icon) => {
             app.editor.project_edit_icon = icon;
             app.editor.project_edit_icon_hovered = false;

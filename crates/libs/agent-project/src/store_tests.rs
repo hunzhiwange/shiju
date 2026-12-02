@@ -120,6 +120,55 @@ fn project_store_round_trip(store: &ProjectStore) -> Result<()> {
 }
 
 #[test]
+fn task_prefix_is_write_once_and_unique_within_a_tenant() -> Result<()> {
+    for_each_project_store_provider(|store| {
+        let tenant = TenantScope::default();
+        let other_tenant = TenantScope::new("prefix-platform", "prefix-company")?;
+        let first = project_scope(&tenant, "prefix-first")?;
+        let second = project_scope(&tenant, "prefix-second")?;
+        let other = project_scope(&other_tenant, "prefix-first")?;
+        let first_dir = tempfile::tempdir()?;
+        let second_dir = tempfile::tempdir()?;
+        let other_dir = tempfile::tempdir()?;
+        for (scope, directory, name) in [
+            (&first, first_dir.path(), "First"),
+            (&second, second_dir.path(), "Second"),
+            (&other, other_dir.path(), "Other"),
+        ] {
+            store.create(scope.tenant_scope(), &full_info(
+                scope.project_id().as_ref(),
+                &directory.to_string_lossy(),
+                name,
+            ))?;
+        }
+
+        assert_eq!(store.task_prefix(&first)?, None);
+        assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "ISSUE-1");
+        store.mutate_with_task_prefix(&first, Some(" dhb "), |_| {})?;
+        assert_eq!(store.task_prefix(&first)?.as_deref(), Some("DHB"));
+        store.mutate_with_task_prefix(&first, Some("DHB"), |_| {})?;
+        for invalid in ["", "TRACK"] {
+            assert!(store.mutate_with_task_prefix(&first, Some(invalid), |_| {}).is_err());
+        }
+        for invalid in ["DHB", "ISSUE", "TRACK-1"] {
+            assert!(store.mutate_with_task_prefix(&second, Some(invalid), |project| {
+                project.name = None;
+            }).is_err());
+        }
+        assert_eq!(store.task_prefix(&second)?, None);
+        assert_eq!(store.get(&second)?.unwrap().name.as_deref(), Some("Second"));
+        assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "DHB-1");
+        assert_eq!(store.next_task_number_for_directory(&tenant, second_dir.path())?, "ISSUE-2");
+        assert_eq!(store.next_task_number_for_directory(&tenant, first_dir.path())?, "DHB-2");
+
+        store.mutate_with_task_prefix(&other, Some("DHB"), |_| {})?;
+        assert_eq!(store.task_prefix(&other)?.as_deref(), Some("DHB"));
+        assert_eq!(store.next_task_number_for_directory(&other_tenant, other_dir.path())?, "DHB-1");
+        Ok(())
+    })
+}
+
+#[test]
 fn project_store_import_and_mutate_roll_back_on_conflict() -> Result<()> {
     for_each_project_store_provider(project_store_transaction_rollbacks)?;
     Ok(())

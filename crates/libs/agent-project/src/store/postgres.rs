@@ -15,6 +15,7 @@ use super::{
     from_sql_timestamp, parse_vcs, serialize_optional_json, serialize_vcs, to_sql_timestamp,
     validate_matching_info,
 };
+use super::task_numbers;
 use agent_database::GlobalDatabase;
 
 const PROJECTS_SCHEMA: &str = r#"
@@ -96,6 +97,7 @@ impl PostgresProjectStore {
             transaction
                 .batch_execute(PROJECTS_SCHEMA)
                 .context("initialize PostgreSQL projects schema")?;
+            transaction.batch_execute(task_numbers::TASK_NUMBER_SCHEMA)?;
             Ok(())
         })?;
         Ok(Self { database })
@@ -230,6 +232,7 @@ impl PostgresProjectStore {
     pub(super) fn mutate(
         &self,
         scope: &ProjectScope,
+        task_prefix: Option<&str>,
         mutate: impl FnOnce(&mut Info),
     ) -> Result<Option<Info>> {
         let mut connection = self.database.connect_postgres()?;
@@ -246,6 +249,15 @@ impl PostgresProjectStore {
             transaction.commit().context("commit empty PostgreSQL project mutation")?;
             return Ok(None);
         };
+        if let Some(value) = task_prefix {
+            match task_numbers::normalize_task_prefix(value)? {
+                Some(prefix) => task_numbers::set_postgres(&mut transaction, scope, &prefix)?,
+                None if task_numbers::read_postgres(&mut transaction, scope)?.is_some() => {
+                    bail!("the project task prefix cannot be changed");
+                }
+                None => {}
+            }
+        }
         mutate(&mut project);
         validate_matching_info(scope, &project)?;
         if !update_project(&mut transaction, scope, &project)? {
@@ -253,6 +265,23 @@ impl PostgresProjectStore {
         }
         transaction.commit().context("commit PostgreSQL project mutation")?;
         Ok(Some(project))
+    }
+
+    pub(super) fn task_prefix(&self, scope: &ProjectScope) -> Result<Option<String>> {
+        agent_database::run_sync_database(|| {
+            task_numbers::read_postgres(&mut *self.database.connect_postgres()?, scope)
+        })
+    }
+
+    pub(super) fn next_task_number(&self, tenant: &TenantScope, scope: Option<&ProjectScope>) -> Result<String> {
+        agent_database::run_sync_database(|| {
+            let mut connection = self.database.connect_postgres()?;
+            let mut transaction = connection.transaction()?;
+            let prefix = scope.map(|scope| task_numbers::read_postgres(&mut transaction, scope)).transpose()?.flatten();
+            let id = task_numbers::allocate_postgres(&mut transaction, tenant, prefix.as_deref())?;
+            transaction.commit()?;
+            Ok(id)
+        })
     }
 }
 

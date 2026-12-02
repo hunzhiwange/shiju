@@ -13,6 +13,7 @@ fn map(message: domain::Message) -> Message {
             Event::ProjectEditOpened(value) => ProjectMessage::ProjectEditOpened(value),
             Event::ProjectEditTabSelected(value) => ProjectMessage::ProjectEditTabSelected(value),
             Event::ProjectEditNameChanged(value) => ProjectMessage::ProjectEditNameChanged(value),
+            Event::ProjectEditTaskPrefixChanged(value) => ProjectMessage::ProjectEditTaskPrefixChanged(value),
             Event::ProjectEditIconChanged(value) => ProjectMessage::ProjectEditIconChanged(value),
             Event::ProjectEditIconHovered(value) => ProjectMessage::ProjectEditIconHovered(value),
             Event::ProjectEditIconPickFile => ProjectMessage::ProjectEditIconPickFile,

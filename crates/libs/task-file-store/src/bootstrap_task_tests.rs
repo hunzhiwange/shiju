@@ -5,6 +5,7 @@ use super::{
     Task, claim_pending_gateway_execution_task, create_task, finish_gateway_execution_task,
     load_pending_gateway_execution_tasks,
 };
+use vw_api_chat_identity::ReasoningEffortDto;
 
 #[test]
 fn task_new_uses_stable_bootstrap_defaults() {
@@ -25,6 +26,7 @@ fn create_task_persists_task_pool_item() {
         id: "id-1".to_string(),
         priority: 999,
         model: "model-a".to_string(),
+        reasoning_effort: None,
         agent: Some("main".to_string()),
         acp_agent: None,
         prompt: "do work".to_string(),
@@ -33,7 +35,7 @@ fn create_task_persists_task_pool_item() {
     let created = create_task(temp.path().to_str().expect("utf-8 temp path"), task.clone())
         .expect("task creation should succeed");
 
-    assert!(created.id.starts_with('T'));
+    assert!(created.id.starts_with("ISSUE-"));
     assert_eq!(created.model, task.model);
     assert_eq!(created.prompt, task.prompt);
 }
@@ -49,6 +51,7 @@ fn create_task_normalizes_blank_fields_and_allocates_sequences() {
             id: "ignored".to_string(),
             priority: 7,
             model: "   ".to_string(),
+            reasoning_effort: None,
             agent: Some("   ".to_string()),
             acp_agent: Some(" acp-main ".to_string()),
             prompt: "first".to_string(),
@@ -61,6 +64,7 @@ fn create_task_normalizes_blank_fields_and_allocates_sequences() {
             id: "ignored-2".to_string(),
             priority: 8,
             model: " model-b ".to_string(),
+            reasoning_effort: None,
             agent: None,
             acp_agent: Some(" ".to_string()),
             prompt: "second".to_string(),
@@ -68,8 +72,8 @@ fn create_task_normalizes_blank_fields_and_allocates_sequences() {
     )
     .expect("second task should be created");
 
-    assert!(first.id.ends_with(".0001"));
-    assert!(second.id.ends_with(".0002"));
+    let sequence = |id: &str| id.strip_prefix("ISSUE-").unwrap().parse::<u64>().unwrap();
+    assert!(sequence(&second.id) > sequence(&first.id));
     assert_eq!(first.model, "auto");
     assert_eq!(first.agent.as_deref(), Some("main"));
     assert_eq!(first.acp_agent.as_deref(), Some("acp-main"));
@@ -153,6 +157,7 @@ fn create_pending_task(temp: &tempfile::TempDir, prompt: &str) -> Task {
             id: "ignored".to_string(),
             priority: 1,
             model: "model-a".to_string(),
+            reasoning_effort: Some(ReasoningEffortDto::High),
             agent: Some("main".to_string()),
             acp_agent: None,
             prompt: prompt.to_string(),
@@ -183,11 +188,13 @@ fn gateway_task_load_claim_and_finish_success_update_persisted_state() {
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].id, task.id);
     assert_eq!(loaded[0].prompt, "execute this");
+    assert_eq!(loaded[0].reasoning_effort, task.reasoning_effort);
 
     let claimed = claim_pending_gateway_execution_task(project, &task.id)
         .expect("claim should succeed")
         .expect("pending task should be claimed");
     assert_eq!(claimed.id, task.id);
+    assert_eq!(claimed.reasoning_effort, task.reasoning_effort);
     assert!(claim_pending_gateway_execution_task(project, &task.id).unwrap().is_none());
 
     finish_gateway_execution_task(project, &task.id, Ok("  completed output  ".to_string()))

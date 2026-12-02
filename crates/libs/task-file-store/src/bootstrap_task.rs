@@ -3,13 +3,14 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::{File, OpenOptions};
 use std::io;
+use vw_api_chat_identity::ReasoningEffortDto;
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
 #[cfg(not(target_arch = "wasm32"))]
-use chrono::{Datelike, Utc};
+use chrono::Utc;
 #[cfg(not(target_arch = "wasm32"))]
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -28,6 +29,7 @@ pub struct Task {
     pub priority: u32,
     /// 执行任务时使用的模型标识。
     pub model: String,
+    pub reasoning_effort: Option<ReasoningEffortDto>,
     /// 委托代理配置 key。
     pub agent: Option<String>,
     /// ACP 智能体 key。
@@ -41,6 +43,7 @@ pub struct Task {
 pub struct GatewayTaskExecutionRecord {
     pub id: String,
     pub model: String,
+    pub reasoning_effort: Option<ReasoningEffortDto>,
     pub agent: Option<String>,
     pub acp_agent: Option<String>,
     pub prompt: String,
@@ -61,6 +64,7 @@ impl Task {
             id: "bootstrap-task".to_string(),
             priority: _priority,
             model: "auto".to_string(),
+            reasoning_effort: None,
             agent: Some("main".to_string()),
             acp_agent: None,
             prompt: String::new(),
@@ -93,7 +97,16 @@ pub fn create_task(_project_path: &str, task: Task) -> std::io::Result<Task> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn create_task(project_path: &str, mut task: Task) -> std::io::Result<Task> {
+pub fn create_task(project_path: &str, task: Task) -> std::io::Result<Task> {
+    create_task_for_tenant(&agent_project::default_tenant_scope(), project_path, task)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_task_for_tenant(
+    tenant: &vw_api_transport::TenantScope,
+    project_path: &str,
+    mut task: Task,
+) -> io::Result<Task> {
     let task_dir = task_dir(project_path);
     std::fs::create_dir_all(&task_dir)?;
     let _guard = IndexFileLockGuard::acquire(&task_dir.join("_index.lock"))?;
@@ -113,28 +126,34 @@ pub fn create_task(project_path: &str, mut task: Task) -> std::io::Result<Task> 
     }
 
     let now = Utc::now();
-    let date = format!("{:04}{:02}{:02}", now.year(), now.month(), now.day());
-    let next_seq = next_task_sequence(&tx, &date)?;
-    let task_id = format!("T{date}.{next_seq:04}");
     let status_key = "pool";
     let order_no = next_order_no(&tx, status_key)?;
     let now_ms = now.timestamp_millis().max(0);
     let model = normalize_model(&task.model);
+    let reasoning_effort = task
+        .reasoning_effort
+        .map(|value| serde_json::to_string(&value))
+        .transpose()
+        .map_err(io::Error::other)?;
     let agent = trimmed_optional(task.agent.clone()).or_else(|| Some("main".to_string()));
     let acp_agent = trimmed_optional(task.acp_agent.clone());
 
+    let task_id = agent_project::runtime_store()
+        .map_err(io::Error::other)?
+        .next_task_number_for_directory(tenant, Path::new(project_path))
+        .map_err(io::Error::other)?;
     tx.execute(
-        "INSERT OR REPLACE INTO tasks (
+        "INSERT INTO tasks (
             id, priority, assignee, model, agent, acp_agent, description, prompt, status_key,
             created_at_ms, updated_at_ms, order_no, deleted, archived,
             auto_promote_delay_ms, last_error, pause_reason, retry_count, last_active_at_ms,
             execution_started_at_ms, last_execution_duration_ms, merge_source_branch,
-            merge_target_branch, selected_worktree_path
+            merge_target_branch, selected_worktree_path, reasoning_effort
         ) VALUES (
             ?1, ?2, 'VibeWindow', ?3, ?4, ?5, '', ?6, ?7,
             ?8, ?9, ?10, 0, 0,
             NULL, NULL, NULL, 0, ?11,
-            NULL, NULL, NULL, NULL, NULL
+            NULL, NULL, NULL, NULL, NULL, ?12
         )",
         params![
             task_id,
@@ -148,25 +167,14 @@ pub fn create_task(project_path: &str, mut task: Task) -> std::io::Result<Task> 
             now_ms,
             order_no,
             now_ms,
+            reasoning_effort,
         ],
     )
     .map_err(sqlite_to_io_error)?;
     tx.execute(
-        "INSERT OR REPLACE INTO task_index_entries (task_id, status_key, order_no)
+        "INSERT INTO task_index_entries (task_id, status_key, order_no)
          VALUES (?1, ?2, ?3)",
         params![task_id, status_key, order_no],
-    )
-    .map_err(sqlite_to_io_error)?;
-    tx.execute(
-        "INSERT OR REPLACE INTO task_index_meta (key, value)
-         VALUES ('last_task_date', ?1)",
-        params![date],
-    )
-    .map_err(sqlite_to_io_error)?;
-    tx.execute(
-        "INSERT OR REPLACE INTO task_index_meta (key, value)
-         VALUES ('last_task_seq', ?1)",
-        params![next_seq.to_string()],
     )
     .map_err(sqlite_to_io_error)?;
     tx.execute(
@@ -198,21 +206,13 @@ pub fn load_pending_gateway_execution_tasks(
     let conn = open_task_connection(&task_dir)?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, model, agent, acp_agent, prompt
+            "SELECT id, model, agent, acp_agent, prompt, reasoning_effort
              FROM tasks
              WHERE status_key = 'pending' AND deleted = 0 AND archived = 0",
         )
         .map_err(sqlite_to_io_error)?;
     let rows = stmt
-        .query_map([], |row| {
-            Ok(GatewayTaskExecutionRecord {
-                id: row.get(0)?,
-                model: row.get(1)?,
-                agent: row.get(2)?,
-                acp_agent: row.get(3)?,
-                prompt: row.get(4)?,
-            })
-        })
+        .query_map([], map_gateway_execution_record)
         .map_err(sqlite_to_io_error)?;
 
     let mut out = Vec::new();
@@ -362,7 +362,7 @@ fn task_dir(project_path: &str) -> PathBuf {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn open_task_connection(task_dir: &Path) -> io::Result<Connection> {
-    let conn = Connection::open(task_dir.join("_index.sqlite3")).map_err(sqlite_to_io_error)?;
+    let mut conn = Connection::open(task_dir.join("_index.sqlite3")).map_err(sqlite_to_io_error)?;
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
@@ -402,7 +402,8 @@ fn open_task_connection(task_dir: &Path) -> io::Result<Connection> {
              last_execution_duration_ms INTEGER,
              merge_source_branch TEXT,
              merge_target_branch TEXT,
-             selected_worktree_path TEXT
+             selected_worktree_path TEXT,
+             reasoning_effort TEXT
          );
          CREATE INDEX IF NOT EXISTS idx_tasks_status_order
          ON tasks(status_key, order_no, id);
@@ -419,52 +420,22 @@ fn open_task_connection(task_dir: &Path) -> io::Result<Connection> {
          ON task_logs(task_id, seq_no);",
     )
     .map_err(sqlite_to_io_error)?;
-    Ok(conn)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn next_task_sequence(tx: &Transaction<'_>, date: &str) -> io::Result<u32> {
-    let meta_seq = tx
-        .query_row("SELECT value FROM task_index_meta WHERE key = 'last_task_seq'", [], |row| {
-            row.get::<_, String>(0)
-        })
-        .optional()
-        .map_err(sqlite_to_io_error)?
-        .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or(0);
-    let meta_date = tx
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sqlite_to_io_error)?;
+    let has_reasoning_effort: bool = tx
         .query_row(
-            "SELECT value FROM task_index_meta WHERE key = 'last_task_date'",
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tasks') WHERE name = 'reasoning_effort')",
             [],
-            |row| row.get::<_, String>(0),
+            |row| row.get(0),
         )
-        .optional()
         .map_err(sqlite_to_io_error)?;
-    let meta_seq = if meta_date.as_deref() == Some(date) { meta_seq } else { 0 };
-    let max_seq = max_sequence_for_date(tx, date)?;
-    Ok(meta_seq.max(max_seq).saturating_add(1))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn max_sequence_for_date(tx: &Transaction<'_>, date: &str) -> io::Result<u32> {
-    let like = format!("T{date}.%");
-    let mut stmt =
-        tx.prepare("SELECT id FROM tasks WHERE id LIKE ?1").map_err(sqlite_to_io_error)?;
-    let rows = stmt
-        .query_map(params![like], |row| row.get::<_, String>(0))
-        .map_err(sqlite_to_io_error)?;
-    let mut max_seq = 0;
-    for row in rows {
-        let task_id = row.map_err(sqlite_to_io_error)?;
-        if let Some(seq) = task_id
-            .strip_prefix(&format!("T{date}."))
-            .filter(|value| value.len() == 4)
-            .and_then(|value| value.parse::<u32>().ok())
-        {
-            max_seq = max_seq.max(seq);
-        }
+    if !has_reasoning_effort {
+        tx.execute_batch("ALTER TABLE tasks ADD COLUMN reasoning_effort TEXT")
+            .map_err(sqlite_to_io_error)?;
     }
-    Ok(max_seq)
+    tx.commit().map_err(sqlite_to_io_error)?;
+    Ok(conn)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -501,22 +472,37 @@ fn load_pending_task_with_tx(
     task_id: &str,
 ) -> io::Result<Option<GatewayTaskExecutionRecord>> {
     tx.query_row(
-        "SELECT id, model, agent, acp_agent, prompt
+        "SELECT id, model, agent, acp_agent, prompt, reasoning_effort
          FROM tasks
          WHERE id = ?1 AND status_key = 'pending' AND deleted = 0 AND archived = 0",
         params![task_id],
-        |row| {
-            Ok(GatewayTaskExecutionRecord {
-                id: row.get(0)?,
-                model: row.get(1)?,
-                agent: row.get(2)?,
-                acp_agent: row.get(3)?,
-                prompt: row.get(4)?,
-            })
-        },
+        map_gateway_execution_record,
     )
     .optional()
     .map_err(sqlite_to_io_error)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn map_gateway_execution_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<GatewayTaskExecutionRecord> {
+    let reasoning_effort = row
+        .get::<_, Option<String>>(5)?
+        .map(|raw| serde_json::from_str(&raw))
+        .transpose()
+        .map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                5,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?;
+    Ok(GatewayTaskExecutionRecord {
+        id: row.get(0)?,
+        model: row.get(1)?,
+        agent: row.get(2)?,
+        acp_agent: row.get(3)?,
+        prompt: row.get(4)?,
+        reasoning_effort,
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -2,10 +2,12 @@
 use crate::app::{App, Message};
 use crate::app::message::project::ProjectMessage;
 use crate::app::projects::save_recent_projects_meta_background;
-use desktop_workspace::project_message::edit::{self, Event, Effect, State};
+use desktop_workspace::project_message::edit::{self, Effect, Event, ProjectEditTab, State};
 use crate::app::message::task_board::next_agent_scheduler_status_generation;
 use crate::app::views::workflow_manager::{load_project_workflow, select_project_workflow};
 use vw_api_agent_scheduler::AgentSchedulerSelectWorkflowRequest;
+use vw_api_project::{ProjectScopeDto, ResolveProjectRequest, UpdateProjectRequest};
+
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     #[cfg(not(target_arch = "wasm32"))]
     let saved = matches!(&message, ProjectMessage::ProjectEditRuntimeSaved(Ok(())));
@@ -17,8 +19,57 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
     } else {
         None
     };
-    let mut workflow_task = iced::Task::none();
+    if app.project_editor.project_edit_task_prefix_saving
+        && !matches!(&message, ProjectMessage::ProjectEditTaskPrefixSaved(..) | ProjectMessage::ProjectEditWorkflowLoaded(..))
+    {
+        return None;
+    }
+    let mut load_task = iced::Task::none();
     let event = match message {
+        ProjectMessage::ProjectEditTaskPrefixLoaded(generation, result) => {
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            let editor = &mut app.project_editor;
+            if editor.project_edit_workflow_generation == generation && editor.project_edit_path.is_some() {
+                match result {
+                    Ok((origin, scope, prefix)) => {
+                        editor.project_edit_task_prefix_target =
+                            prefix.is_none().then_some((origin, scope));
+                        editor.project_edit_task_prefix = prefix.unwrap_or_default();
+                    }
+                    Err(_) => editor.project_edit_task_prefix_error =
+                        Some(i18n.__("读取任务前缀失败，请重新打开项目编辑器。").to_string()),
+                }
+            }
+            return Some(iced::Task::none());
+        }
+        ProjectMessage::ProjectEditTaskPrefixSaved(generation, result) => {
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            let editor = &mut app.project_editor;
+            if editor.project_edit_workflow_generation != generation || !editor.project_edit_task_prefix_saving {
+                return Some(iced::Task::none());
+            }
+            editor.project_edit_task_prefix_saving = false;
+            match result {
+                Ok(prefix) => {
+                    editor.project_edit_task_prefix = prefix;
+                    editor.project_edit_task_prefix_target = None;
+                    return handle(app, ProjectMessage::ProjectEditSaved);
+                }
+                Err(error) => {
+                    editor.project_edit_tab = ProjectEditTab::General;
+                    let key = if error.contains("already in use") {
+                        "此任务前缀已被其他项目使用。"
+                    } else if error.contains("cannot be changed") {
+                        editor.project_edit_task_prefix_target = None;
+                        "此项目的任务前缀已设置，请重新打开项目编辑器。"
+                    } else {
+                        "保存任务前缀失败，请重试。"
+                    };
+                    editor.project_edit_task_prefix_error = Some(i18n.__(key).to_string());
+                    return Some(iced::Task::none());
+                }
+            }
+        }
         ProjectMessage::ProjectEditWorkflowLoaded(generation, result) => {
             let editor = &mut app.project_editor;
             if editor.project_edit_workflow_generation != generation || editor.project_edit_path.is_none() {
@@ -62,6 +113,14 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 )),
             }
         }
+        ProjectMessage::ProjectEditSaved
+            if app.project_editor.project_edit_task_prefix_target.is_some()
+                && !app.project_editor.project_edit_task_prefix.trim().is_empty()
+                && app.project_editor.project_edit_path.is_some()
+                && !app.project_editor.project_edit_workflow_saving =>
+        {
+            return Some(save_task_prefix(app));
+        }
         ProjectMessage::ProjectEditSaved if app.project_editor.project_edit_workflow_dirty => {
             let editor = &mut app.project_editor;
             let (Some(path), Some(expected_workflow)) =
@@ -93,6 +152,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Event::ProjectToolsMenuClosed
         }
         ProjectMessage::ProjectEditOpened(path) => {
+            app.project_order.management_menu_anchor = None;
             let editor = &mut app.project_editor;
             if editor.project_edit_workflow_saving {
                 return Some(iced::Task::none());
@@ -100,16 +160,33 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             editor.project_edit_workflow_generation = editor.project_edit_workflow_generation.wrapping_add(1);
             editor.project_edit_workflow_baseline = None;
             editor.project_edit_workflow_dirty = false;
+            editor.project_edit_task_prefix.clear();
+            editor.project_edit_task_prefix_target = None;
+            editor.project_edit_task_prefix_error = None;
             let generation = editor.project_edit_workflow_generation;
             let workflow_path = path.clone();
-            workflow_task = iced::Task::perform(
-                async move { load_project_workflow(&workflow_path).await },
-                move |result| Message::Project(ProjectMessage::ProjectEditWorkflowLoaded(generation, result)),
-            );
+            let prefix_path = path.clone();
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            load_task = iced::Task::batch([
+                iced::Task::perform(
+                    async move { load_project_workflow(&workflow_path).await },
+                    move |result| Message::Project(ProjectMessage::ProjectEditWorkflowLoaded(generation, result)),
+                ),
+                iced::Task::perform(
+                    async move {
+                        let origin = endpoint.base_url();
+                        let (client, scope) = project_client(endpoint, &prefix_path).await?;
+                        let detail = client.project_get(&scope).await?;
+                        Ok((origin, scope, detail.task_prefix))
+                    },
+                    move |result| Message::Project(ProjectMessage::ProjectEditTaskPrefixLoaded(generation, result)),
+                ),
+            ]);
             Event::ProjectEditOpened(path)
         }
         ProjectMessage::ProjectEditTabSelected(value) => Event::ProjectEditTabSelected(value),
         ProjectMessage::ProjectEditNameChanged(value) => Event::ProjectEditNameChanged(value),
+        ProjectMessage::ProjectEditTaskPrefixChanged(value) => Event::ProjectEditTaskPrefixChanged(value),
         ProjectMessage::ProjectEditIconChanged(value) => Event::ProjectEditIconChanged(value),
         ProjectMessage::ProjectEditIconHovered(value) => Event::ProjectEditIconHovered(value),
         ProjectMessage::ProjectEditIconPickFile => Event::ProjectEditIconPickFile,
@@ -152,7 +229,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             editor.project_edit_workflow_dirty = true;
             Event::ProjectEditWorkflowIdChanged(value)
         }
-            app.project_order.management_menu_anchor = None;
         ProjectMessage::ProjectEditSaved => {
             let editor = &mut app.project_editor;
             if editor.project_edit_path.is_some()
@@ -167,6 +243,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         ProjectMessage::ProjectEditRuntimeSaved(value) => Event::ProjectEditRuntimeSaved(value),
         ProjectMessage::ProjectEditCanceled => Event::ProjectEditCanceled,
         ProjectMessage::ProjectCopyPathPressed(path) => {
+            app.project_order.management_menu_anchor = None;
             app.workspace_state.project_tools_menu_path = None;
             app.navigation_mode.work_current_project_menu = None;
             return Some(iced::clipboard::write(path));
@@ -202,7 +279,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         task_board_settings: &mut app.task_board.task_board_settings,
         work_current_project_menu: &mut app.navigation_mode.work_current_project_menu,
     }, event);
-    let mut tasks = vec![workflow_task];
+    let mut tasks = vec![load_task];
     for effect in effects {
         match effect {
             Effect::PickIcon => tasks.push(iced::Task::perform(async {
@@ -258,12 +335,11 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 let icon = (previous_icon.as_ref() != Some(&(icon.clone(), icon_color.clone())))
                     .then_some(vw_api_project::IconUpdateDto { override_icon: icon, color: icon_color });
                 tasks.push(iced::Task::perform(async move {
-                    let client = crate::app::gateway_client()?;
-                    let project = crate::app::message::project::helpers::resolve_gateway_project(&path).await?;
-                    let scope = desktop_session::session_gateway::active_project_scope(crate::app::config::gateway_client_endpoint(), project.id.clone())?;
-            app.project_order.management_menu_anchor = None;
-                    gateway_project::GatewayProjectClient::new(client.transport().clone()).project_update(&scope, &vw_api_project::UpdateProjectRequest {
+                    let (client, scope) =
+                        project_client(crate::app::config::gateway_client_endpoint(), &path).await?;
+                    client.project_update(&scope, &UpdateProjectRequest {
                         name: Some(name), active_worktree_id: None,
+                        task_prefix: None,
                         icon,
                         commands: Some(vw_api_project::CommandsUpdateDto { start: start_command }),
                     }).await.map(|_| ())
@@ -277,6 +353,57 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
     }
     Some(iced::Task::batch(tasks))
 }
+
+async fn project_client(
+    endpoint: gateway_endpoint::GatewayEndpoint,
+    path: &str,
+) -> Result<(gateway_project::GatewayProjectClient, ProjectScopeDto), String> {
+    let tenant = endpoint.tenant_scope().clone();
+    let client = vw_gateway_client::GatewayClient::new(endpoint)?;
+    let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let resolved = client.project_resolve(
+        &tenant,
+        &ResolveProjectRequest { directory: path.to_string(), create_if_missing: true },
+    ).await?;
+    let scope = ProjectScopeDto::new(tenant, resolved.project.id).map_err(|error| error.to_string())?;
+    Ok((client, scope))
+}
+
+fn save_task_prefix(app: &mut App) -> iced::Task<Message> {
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let editor = &mut app.project_editor;
+    let Some((origin, scope)) = editor.project_edit_task_prefix_target.clone() else {
+        return iced::Task::none();
+    };
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    if endpoint.base_url() != origin || endpoint.tenant_scope() != scope.tenant_scope() {
+        editor.project_edit_tab = ProjectEditTab::General;
+        editor.project_edit_task_prefix_target = None;
+        editor.project_edit_task_prefix_error =
+            Some(i18n.__("读取任务前缀失败，请重新打开项目编辑器。").to_string());
+        return iced::Task::none();
+    }
+    let prefix = editor.project_edit_task_prefix.trim();
+    if prefix == "ISSUE" || !prefix.bytes().all(|byte| byte.is_ascii_uppercase()) {
+        editor.project_edit_tab = ProjectEditTab::General;
+        editor.project_edit_task_prefix_error = Some(i18n.__("请输入英文字母。ISSUE 为系统保留前缀。").to_string());
+        return iced::Task::none();
+    }
+    let request = UpdateProjectRequest { task_prefix: Some(prefix.to_string()), ..Default::default() };
+    editor.project_edit_task_prefix_saving = true;
+    editor.project_edit_task_prefix_error = None;
+    let generation = editor.project_edit_workflow_generation;
+    iced::Task::perform(
+        async move {
+            let client = vw_gateway_client::GatewayClient::new(endpoint)?;
+            let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
+            client.project_update(&scope, &request).await?
+                .task_prefix.ok_or_else(|| "gateway did not save the task prefix".to_string())
+        },
+        move |result| Message::Project(ProjectMessage::ProjectEditTaskPrefixSaved(generation, result)),
+    )
+}
+
 #[cfg(test)]
 #[path = "edit_tests.rs"]
 mod edit_tests;

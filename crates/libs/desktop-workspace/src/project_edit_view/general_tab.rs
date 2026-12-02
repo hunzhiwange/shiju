@@ -248,6 +248,35 @@ pub(super) fn general_tab<'a>(app: &View<'a>, path: &'a str) -> Element<'a, Mess
                     }
                 }),
                 settings_divider(),
+                column![
+                    settings_field_label(i18n.__("任务前缀")),
+                    {
+                        let editor = app.project_editor;
+                        let input = settings_text_input("ISSUE", &editor.project_edit_task_prefix);
+                        if editor.project_edit_task_prefix_target.is_some() && !editor.project_edit_task_prefix_saving {
+                            input.on_input(|value| Message::Project(ProjectMessage::ProjectEditTaskPrefixChanged(value)))
+                        } else {
+                            input
+                        }
+                    },
+                    text(app.project_editor.project_edit_task_prefix_error.as_deref().unwrap_or_else(|| {
+                        let editor = app.project_editor;
+                        if editor.project_edit_task_prefix_target.is_none()
+                            && !editor.project_edit_task_prefix.is_empty()
+                        {
+                            i18n.__("任务前缀已保存，无法更改。")
+                        } else {
+                            i18n.__("可留空，默认使用 ISSUE。仅支持英文字母，保存后不可更改。")
+                        }
+                    }))
+                    .size(12)
+                    .style(settings_muted_text_style)
+                    .width(Length::Fill)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                ]
+                .width(Length::Fill)
+                .spacing(6),
+                settings_divider(),
                 icon_row,
                 settings_divider(),
                 settings_responsive_row(i18n.__("图标颜色"), "", move || icon_color_controls(

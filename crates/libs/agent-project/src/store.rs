@@ -19,6 +19,7 @@ use agent_database::GlobalDatabase;
 use agent_database::config::DatabaseProvider;
 
 mod postgres;
+pub mod task_numbers;
 
 use postgres::PostgresProjectStore;
 
@@ -110,6 +111,7 @@ impl ProjectStore {
                     connection
                         .execute_batch(PROJECTS_SCHEMA)
                         .context("initialize SQLite projects schema")?;
+                    connection.execute_batch(task_numbers::TASK_NUMBER_SCHEMA)?;
                     Ok(())
                 })?;
                 ProjectStoreProvider::Sqlite(database)
@@ -290,9 +292,18 @@ impl ProjectStore {
         scope: &ProjectScope,
         mutate: impl FnOnce(&mut Info),
     ) -> Result<Option<Info>> {
+        self.mutate_with_task_prefix(scope, None, mutate)
+    }
+
+    pub(crate) fn mutate_with_task_prefix(
+        &self,
+        scope: &ProjectScope,
+        task_prefix: Option<&str>,
+        mutate: impl FnOnce(&mut Info),
+    ) -> Result<Option<Info>> {
         match &self.provider {
-            ProjectStoreProvider::Sqlite(database) => mutate_sqlite(database, scope, mutate),
-            ProjectStoreProvider::Postgres(store) => store.mutate(scope, mutate),
+            ProjectStoreProvider::Sqlite(database) => mutate_sqlite(database, scope, task_prefix, mutate),
+            ProjectStoreProvider::Postgres(store) => store.mutate(scope, task_prefix, mutate),
         }
     }
 }
@@ -361,6 +372,7 @@ fn import_exact_registry_sqlite(
 fn mutate_sqlite(
     database: &GlobalDatabase,
     scope: &ProjectScope,
+    task_prefix: Option<&str>,
     mutate: impl FnOnce(&mut Info),
 ) -> Result<Option<Info>> {
     database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
@@ -377,6 +389,15 @@ fn mutate_sqlite(
         let Some(mut project) = project else {
             return Ok(None);
         };
+        if let Some(value) = task_prefix {
+            match task_numbers::normalize_task_prefix(value)? {
+                Some(prefix) => task_numbers::set_sqlite(transaction, scope, &prefix)?,
+                None if task_numbers::read_sqlite(transaction, scope)?.is_some() => {
+                    bail!("the project task prefix cannot be changed");
+                }
+                None => {}
+            }
+        }
         mutate(&mut project);
         validate_matching_info(scope, &project)?;
         transaction.execute(

@@ -244,6 +244,7 @@ async fn project_get_and_update_round_trip_storage() {
         local_project_path(id.clone()),
         Json(UpdateProjectRequest {
             name: Some("Updated".to_string()),
+            task_prefix: Some("dhb".to_string()),
             active_worktree_id: None,
             icon: Some(vw_api_project::IconUpdateDto {
                 override_icon: Some("rocket".to_string()),
@@ -258,6 +259,7 @@ async fn project_get_and_update_round_trip_storage() {
     .expect("project should update");
 
     assert_eq!(response.project.name, "Updated");
+    assert_eq!(response.task_prefix.as_deref(), Some("DHB"));
     remove_project(&id);
 }
 

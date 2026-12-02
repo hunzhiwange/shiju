@@ -444,10 +444,22 @@ pub async fn project_get_v1(
         .commands
         .as_ref()
         .map(|c| vw_api_project::CommandsUpdateDto { start: c.start.clone() });
-    let project = agent_database::run_isolated(move || map_project(&info, host))
-        .await
-        .map_err(|error| ApiError::internal(error.to_string()))?;
-    Ok(Json(GetProjectResponse { project, icon, commands }))
+    let (project, task_prefix) = project_details(scope, info, host).await?;
+    Ok(Json(GetProjectResponse { project, task_prefix, icon, commands }))
+}
+
+async fn project_details(
+    scope: ProjectScope,
+    info: project::Info,
+    host: ProjectHost,
+) -> Result<(ProjectDto, Option<String>), ApiError> {
+    agent_database::run_isolated(move || {
+        let task_prefix = project::runtime_store()?.task_prefix(&scope).map_err(project::Error::from)?;
+        Ok::<_, project::Error>((map_project(&info, host), task_prefix))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))?
+    .map_err(|error| ApiError::internal(error.to_string()))
 }
 
 pub async fn project_update_v1(
@@ -457,7 +469,7 @@ pub async fn project_update_v1(
     Json(body): Json<UpdateProjectRequest>,
 ) -> Result<Json<GetProjectResponse>, ApiError> {
     let scope = project_scope(tenant, project_id.clone())?;
-    let updated = project::update(
+    let updated = project::update_with_task_prefix(
         &scope,
         project::UpdateInput {
             project_id,
@@ -469,6 +481,7 @@ pub async fn project_update_v1(
             }),
             commands: body.commands.map(|dto| project::CommandsUpdate { start: Some(dto.start) }),
         },
+        body.task_prefix,
     )
     .await
     .map_err(|e| ApiError::bad_request(e.to_string()))?;
@@ -477,10 +490,8 @@ pub async fn project_update_v1(
         .commands
         .as_ref()
         .map(|c| vw_api_project::CommandsUpdateDto { start: c.start.clone() });
-    let project = agent_database::run_isolated(move || map_project(&updated, host))
-        .await
-        .map_err(|error| ApiError::internal(error.to_string()))?;
-    Ok(Json(GetProjectResponse { project, icon, commands }))
+    let (project, task_prefix) = project_details(scope, updated, host).await?;
+    Ok(Json(GetProjectResponse { project, task_prefix, icon, commands }))
 }
 
 pub async fn project_worktrees_v1(

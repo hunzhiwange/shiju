@@ -20,16 +20,16 @@ ARM64 源码路线还需解决 Windows 必需依赖的原生构建。3.0.4 强�
 
 1. **安装与发现。** `managed_runtime/windows.rs::relative_file` 拒绝官方 ZIP 中的 `_internal/setuptools/_vendor/jaraco/text/Lorem ipsum.txt`，`NativeArtifact::validate` 的可选引擎只接受 `.exe`，Vibe 的 ACP 引擎是 `_native.pyd`。x64 原版对照保留完整冻结树，由现有 ZIP 通道验证全树摘要。最小共享改动是允许组件内部空格并继续拒绝首尾空格、设备名、路径跳转和大小写别名，按 PE DLL 规则校验引擎架构。先以标准用户私有目录预检 `--version`、协议发现及供应商登录，核实原版权限行为再决定是否发布 `cli_local`。
 2. **受管版本。** Windows wheel 路线需要任务 7 的安装器增加固定 Python 3.12 与 uv 的绝对原生路径及版本/摘要约束，固定依赖 wheel 全树和哈希，禁止依赖 PATH、隐式版本解析和全局更新。核验并归一化目标 CRLF，严格匹配补丁输入和输出。优先从固定源码构建带补丁的原生可搬移 ZIP，复用现有私有暂存、全树验证与原子发布。若交付 venv，调用最终路径的私有解释器并以隔离模式直接调用固定入口，验证移动到最终位置及超过 260 字符后的启动、清理、无全局回退。受管版保留默认程序化搜索和工具执行、原生审批回调及租户政策。GNU 的审批补丁和历史 v2 直挂实验只作对照。[程序化路径基线](../skill-coexistence/vibe.md)
-3. **会话权限和状态。** `model_source/profile.rs::new_for_agent` 的 Windows 私有目录目前只允许 GLM。Vibe 驱动已经写入 `VIBE_HOME`、回环令牌和 `--session-model-config`。任务 53 应为已核验的 Windows Vibe 接到共享 DACL 路径，继续拒绝自定义启动标志和未核验命令，核验启动参数与模型回读。跨进程 `load` 若需要持久供应商状态，按租户、用户和会话分离目录，回环令牌保留在本次启动。继续使用 `vibe_access.rs` 的授权和撤权规则。 `acp/controls.rs::annotate_model_source` 目前将版本说明固定为 Darwin arm64，开放能力前改为实际已核验的架构和版本。
+3. **会话权限和状态。** `model_source/profile.rs::new_for_agent` 的 Windows 私有目录目前只允许 GLM。Vibe 驱动已经写入 `VIBE_HOME`、回环令牌和 `--session-model-config`。现有供应商补丁在读取绑定文件时依赖 `os.O_NOFOLLOW`、`os.getuid()` 和 Unix 权限位，也用 `os.getuid()` 计算历史目录。Windows 需由共享宿主为已核验的 Vibe 创建并核验私有配置与稳定历史目录，提供 Windows 侧的所有者、DACL、重解析点和文件身份检查，再与供应商绑定补丁接线。历史按现有启动引用隔离，回环令牌保留在本次启动。继续拒绝自定义启动标志和未核验命令，核对实际模型及跨进程 `load`，并保留 `vibe_access.rs` 的授权和撤权规则。 `acp/controls.rs::annotate_model_source` 目前将版本说明固定为 Darwin arm64，开放能力前改为实际已核验的架构和版本。
 4. **技能与真实工具。** `skill_mounts/mod.rs::validate` 目前拒绝 Windows 选择技能。仅对已校验的 Vibe 扫描器开放现有 `SHIJU_VIBE_SKILL_ROOT`，保留原生同名优先级和禁用规则。公共 `Context.coexistence` 固定 SSE，Vibe 原生历史对照使用 stdio，任务 53 应复用审计过的 Windows stdio 夹具。基线、挂载、撤除、拒绝及新进程 `session/load` 逐轮检查模型目录和原始调用 ID，确认原生读取及 MCP 结果进入下一次模型请求，拒绝时下游零执行，撤除后不可发现旧挂载。补做无登录/过期、同 ID 续聊、并发租户、按权限切换、停止、崩溃、取消、超时、网关重启及 Job 回收。按原生架构分别记录报告终态和有效用例数。
 
 ## 统一回归
 
-可选的 `SHIJU_ACP_WINDOWS_VIBE_ARCHIVES` 指向本架构官方归档的绝对目录。x64 校验 ZIP 与 wheel 的归档和关键文件摘要及 PE 架构，ARM64 校验源码归档摘要。探针随后检查生产入口拒绝与选模能力，并以本架构的首个阻塞类别结束。共享接线后补充实际安装、协议与生命周期断言。
+可选的 `SHIJU_ACP_WINDOWS_VIBE_ARCHIVES` 指向本架构现有官方归档的绝对目录。x64 校验 ZIP 与 wheel 的归档和关键文件摘要及 PE 架构，ARM64 校验源码归档摘要。探针检查生产安装入口的拒绝原因、发现及选模能力。提供 x64 归档时，探针还在私有目录展开原版 ZIP，用 Windows Job 核对原版的进程架构、版本、受管选模参数拒绝和子进程回收，并走网关命令诊断检查 ACP 初始化。探针为此对照设置私有 `VIBE_HOME`，关闭遥测和系统钥匙串。报告只保留状态、架构和退出码，握手证据仅限 `connected` 或 `authentication_required`。探针仍以本架构的阻塞类别结束。共享接线后补充受管安装、会话权限、工具及恢复断言。
 
 ```powershell
 py -3 scripts/verify_acp_windows.py --agent vibe --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 py -3 -m unittest discover -s scripts/tests -p test_vibe_windows_probe.py
 ```
 
-本轮静态核对官方制品并编写探针和单测。Cargo、单元测试、打包和 Windows 实机均未运行。两架构的原生回环与真实模型均运行 0 项，协议、终态与清理无本轮运行证据。
+已静态核对官方制品并补写原版诊断及单测。复查共享工作区时，安装器的 ZIP 路径与 PE 门禁、私有状态与技能能力门禁仍存在，也未找到新的本 key 原生制品入口。Cargo、单元测试、打包和 Windows 实机均未运行。两架构的原生回环与真实模型均运行 0 项，协议、终态与清理待取证。

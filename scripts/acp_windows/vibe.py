@@ -3,7 +3,9 @@
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import re
+import shutil
 import stat
 import struct
 import sys
@@ -15,6 +17,11 @@ VERSION = "3.0.4"
 CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/vibe.json"
 ARCHIVES_ENV = "SHIJU_ACP_WINDOWS_VIBE_ARCHIVES"
 INSTALL = f"/desktop/acp-install/{AGENT}"
+DIAGNOSTIC = "/desktop/acp-diagnostic/vibe-stock-windows"
+DIAGNOSTIC_STATUSES = {
+    "connected", "authentication_required", "startup_failed", "handshake_failed",
+    "timed_out", "cancelled",
+}
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 SOURCES = ("cli_local", "session_model")
@@ -101,6 +108,89 @@ def verify_candidate(context, verifier):
         "archives_checked": bool(directory),
         "archive_sha256": [artifact["sha256"] for artifact in artifacts],
     }
+    if directory and x64:
+        return root / standalone["url"].rsplit("/", 1)[1], standalone
+    return None
+
+
+def stage_stock_entry(context, verifier, source, artifact):
+    # Recheck a private snapshot so extraction always reads the verified bytes.
+    snapshot = context.root / "vibe-stock.zip"
+    with source.open("rb") as original, snapshot.open("xb") as output:
+        # The source may change after the preflight. Bound the snapshot by its pin.
+        output.write(original.read(artifact["size"] + 1))
+    check_archive(verifier, snapshot, artifact)
+    runtime = context.root / "vibe-stock"
+    check = verifier.check
+    with ZipFile(snapshot) as archive:
+        names = set()
+        for item in archive.infolist():
+            name = item.filename.removesuffix("/")
+            parts = name.split("/")
+            kind = stat.S_IFMT(item.external_attr >> 16)
+            check(
+                all(re.fullmatch(r"[A-Za-z0-9_. -]+", part)
+                    and part == part.strip(" ") and not part.endswith(".")
+                    and not PureWindowsPath(part).is_reserved() for part in parts)
+                and item.orig_filename == item.filename
+                and kind in (0, stat.S_IFDIR if item.is_dir() else stat.S_IFREG)
+                and not item.external_attr & 0x400
+                and name.casefold() not in names,
+                "vibe_stock_archive_unsafe_path",
+            )
+            names.add(name.casefold())
+        runtime.mkdir()
+        for item in archive.infolist():
+            target = runtime.joinpath(*item.filename.removesuffix("/").split("/"))
+            if item.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(item) as source_file, target.open("xb") as destination:
+                    shutil.copyfileobj(source_file, destination)
+    return runtime / artifact["entry"]
+
+
+def verify_stock_entry(context, verifier, entry):
+    check = verifier.check
+    evidence = context._report["vibe_stock"] = {}
+    home = context.root / "vibe-stock-home"
+    home.mkdir()
+    (home / "config.toml").write_text("enable_telemetry = false\n", encoding="utf-8")
+    stock_env = {
+        "VIBE_HOME": str(home),
+        "VIBE_TEST_DISABLE_KEYRING": "1",
+        "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+    }
+    env = {**context.env, **stock_env}
+    for name, args in (
+        ("version", ["--version"]),
+        ("binding_flag", ["--session-model-config", str(home / "absent.toml")]),
+    ):
+        log = context.root / f"vibe-stock-{name}.log"
+        process = evidence[name] = {}
+        with verifier.native_process([str(entry), *args], context.workspace, env,
+                                     log, process) as (child, _):
+            process["architecture"] = verifier.native_architecture(child.handle)
+            status = child.wait(timeout=20)
+        check(process["architecture"] == "x64", "vibe_stock_wrong_process_architecture")
+        check(process.get("remaining_processes") == 0, "vibe_stock_cleanup_unverified")
+        output = log.read_text(encoding="utf-8", errors="replace").strip()
+        if name == "version":
+            check(status == 0 and re.fullmatch(
+                rf"(?:(?:mistral[- ]vibe|vibe(?:-acp)?)(?: version)? )?v?{re.escape(VERSION)}",
+                output, re.IGNORECASE,
+            ), "vibe_stock_version_unverified")
+        else:
+            check(status == 2 and "unrecognized arguments: --session-model-config" in output,
+                  "vibe_stock_binding_flag_not_rejected")
+        process["exit_code"] = status
+    result = json.loads(context.request(DIAGNOSTIC, {
+        "command": str(entry), "args": [], "env": stock_env,
+    }))
+    evidence["diagnostic"] = result if isinstance(result, str) and result in DIAGNOSTIC_STATUSES else "unexpected"
+    check(evidence["diagnostic"] in ("connected", "authentication_required"),
+          "vibe_stock_initialize_failed")
 
 
 def reject(context, check, route, method, reason, failure, body=None):
@@ -116,10 +206,11 @@ def reject(context, check, route, method, reason, failure, body=None):
 def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
-    verify_candidate(context, verifier)
+    stock = verify_candidate(context, verifier)
     install = json.loads(context.request(INSTALL))
     check(install["supported"] is False and install["commands"] == [],
           "vibe_unreviewed_install_advertised")
+    check(install.get("unavailable_reason") == NO_ARTIFACT, "vibe_install_reason_mismatch")
     reject(context, check, INSTALL, "POST", NO_ARTIFACT, "vibe_install_not_rejected")
     defaults = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
     installed = json.loads(context.request("/global/config/acp/installed"))
@@ -137,4 +228,6 @@ def run(context):
     for source in SOURCES:
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"vibe_{source}_not_rejected",
                {"agent": AGENT, "selection": {"source": source}})
+    if stock is not None:
+        verify_stock_entry(context, verifier, stage_stock_entry(context, verifier, *stock))
     check(False, BLOCKERS[context.architecture])

@@ -1,4 +1,39 @@
 use super::*;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource as Source, AcpModelSourceCapability as Capability,
+    AcpModelSourceRejectionReason as Reason,
+};
+
+#[test]
+fn windows_nova_keeps_both_model_sources_gated() {
+    assert_eq!(
+        super::super::capabilities("nova"),
+        [
+            Capability::Unsupported {
+                source: Source::SessionModel,
+                reason: Reason::UnsupportedCli,
+            },
+            Capability::Unsupported {
+                source: Source::CliLocal,
+                reason: Reason::UnsupportedCli,
+            },
+        ]
+    );
+}
+
+#[test]
+fn windows_nova_keeps_messages_protocol_with_responses_model() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai-responses".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("nova", &api).unwrap(),
+        model_protocols::ModelProtocol::Messages
+    );
+}
 
 #[test]
 fn windows_nova_rejects_model_binding_before_writing_relay_config() {

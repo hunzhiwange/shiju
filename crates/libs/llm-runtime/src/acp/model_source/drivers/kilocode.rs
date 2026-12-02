@@ -25,6 +25,9 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         );
     }
     let config = profile.config();
+    #[cfg(windows)]
+    verify_windows_launch(config)?;
+    #[cfg(not(windows))]
     anyhow::ensure!(
         matches!(
             Path::new(&config.command).file_name().and_then(|s| s.to_str()),
@@ -32,6 +35,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         ),
         "Kilocode requires its verified native executable"
     );
+    #[cfg(not(windows))]
     anyhow::ensure!(
         (config.args == ["acp"] || config.args == ["acp", "--pure"]),
         "Kilocode requires the native ACP entry"
@@ -43,6 +47,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
                 || key.starts_with("KILO_")
                 || key.starts_with("OPENCODE_")
                 || key.starts_with("XDG_")
+                || (cfg!(windows) && key == "PROGRAMDATA")
                 || matches!(
                     key.as_str(),
                     "NODE_OPTIONS"
@@ -64,8 +69,10 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     ] {
         reject_managed_configuration(Path::new(path))?;
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     reject_managed_configuration(Path::new("/etc/kilo"))?;
+    #[cfg(windows)]
+    reject_managed_configuration(&windows_managed_configuration(std::env::var_os("ProgramData"))?)?;
     #[cfg(target_os = "macos")]
     match std::fs::read_dir("/Library/Managed Preferences") {
         Ok(entries) => {
@@ -82,6 +89,9 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     let mut env = HashMap::new();
     for key in ["XDG_CONFIG_HOME", "XDG_CACHE_HOME"] {
         let path = profile.directory().join(key);
+        #[cfg(windows)]
+        private_directory(&path)?;
+        #[cfg(not(windows))]
         std::fs::create_dir(&path)?;
         env.insert(key.to_owned(), path.to_string_lossy().into_owned());
     }
@@ -125,18 +135,46 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     env.insert("KILO_DISABLE_MODELS_FETCH".into(), "1".into());
     env.insert("NODE_OPTIONS".into(), String::new());
     env.insert("BUN_OPTIONS".into(), String::new());
-    for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]
-    {
+    for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
         env.insert(key.into(), String::new());
     }
     env.insert("NO_PROXY".into(), "127.0.0.1,localhost".into());
-    env.insert("no_proxy".into(), "127.0.0.1,localhost".into());
+    #[cfg(not(windows))]
+    {
+        for key in ["http_proxy", "https_proxy", "all_proxy"] {
+            env.insert(key.into(), String::new());
+        }
+        env.insert("no_proxy".into(), "127.0.0.1,localhost".into());
+    }
     let pure = profile.config().args.len() == 2;
     profile.overlay_environment(env)?;
     if !pure {
         profile.append_arguments(&["--pure".into()])?;
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn verify_windows_launch(config: &agent_config::schema::AcpAgentConfig) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        config.args == ["acp", "--pure"],
+        "Kilocode requires the native ACP entry in pure mode"
+    );
+    acp_agent_registry::verify_windows_acp_launch("kilocode", &config.command, &config.args, true)
+        .map_err(anyhow::Error::msg)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn windows_managed_configuration(
+    program_data: Option<std::ffi::OsString>,
+) -> anyhow::Result<std::path::PathBuf> {
+    let root = program_data
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\ProgramData"));
+    anyhow::ensure!(root.is_absolute(), "Kilocode administrator configuration cannot be verified");
+    Ok(root.join("kilo"))
 }
 
 pub fn reject_managed_configuration(path: &Path) -> anyhow::Result<()> {
@@ -168,6 +206,12 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
         );
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    return super::super::windows_private_dir::create_or_verify(path);
+    #[cfg(not(any(unix, windows)))]
     anyhow::bail!("Kilocode private state ACL verification unavailable")
 }
+
+#[cfg(all(test, windows))]
+#[path = "kilocode_windows_tests.rs"]
+mod windows_tests;

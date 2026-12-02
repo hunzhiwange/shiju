@@ -91,7 +91,8 @@ struct Request {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ChatToolResult {
-    call_id: String,
+    // Some native adapters assign their own IDs when replaying the model's tool call.
+    call_id: Option<String>,
     name: String,
     contains: String,
 }
@@ -101,22 +102,24 @@ impl ChatToolResult {
         let Some(messages) = body["messages"].as_array() else {
             return false;
         };
-        let Some(call_index) = messages.iter().position(|message| {
-            message["role"] == "assistant"
-                && message["tool_calls"].as_array().is_some_and(|calls| {
-                    calls.iter().any(|call| {
-                        call["id"] == self.call_id && call["function"]["name"] == self.name
-                    })
-                })
-        }) else {
-            return false;
-        };
-        messages[call_index + 1..].iter().any(|message| {
-            message["role"] == "tool"
-                && message["tool_call_id"] == self.call_id
-                && message["content"]
+        messages.iter().enumerate().any(|(index, result)| {
+            let Some(id) = result["tool_call_id"].as_str() else {
+                return false;
+            };
+            result["role"] == "tool"
+                && !id.trim().is_empty()
+                && self.call_id.as_deref().is_none_or(|expected| id == expected)
+                && result["content"]
                     .as_str()
                     .is_some_and(|content| content.contains(self.contains.as_str()))
+                && messages[..index].iter().any(|message| {
+                    message["role"] == "assistant"
+                        && message["tool_calls"].as_array().is_some_and(|calls| {
+                            calls.iter().any(|call| {
+                                call["id"] == id && call["function"]["name"] == self.name
+                            })
+                        })
+                })
         })
     }
 }
@@ -200,7 +203,7 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
                             })
                             || request.chat_tool_result.as_ref().is_some_and(|tool| {
                                 case.upstream_protocol != ModelProtocol::Chat
-                                    || tool.call_id.trim().is_empty()
+                                    || tool.call_id.as_ref().is_some_and(|id| id.trim().is_empty())
                                     || tool.name.trim().is_empty()
                                     || tool.contains.trim().is_empty()
                             })
@@ -857,6 +860,18 @@ fn assert_chat_tool_result_contract() {
         {"role":"tool","tool_call_id":"fixture-call","content":"1: file marker"}
     ]});
     assert_eq!(inspect(&case, &uri, &headers, &body, Some(&request)), VALID);
+    let native_ids: Request = serde_json::from_value(json!({
+        "chat_tool_result": {"name":"read","contains":"file marker"},
+        "frames": ["[DONE]"]
+    }))
+    .unwrap();
+    let mut rewritten = body.clone();
+    rewritten["messages"][2]["tool_calls"][0]["id"] = "droid-native".into();
+    rewritten["messages"][3]["tool_call_id"] = "droid-native".into();
+    assert!(!inspect(&case, &uri, &headers, &rewritten, Some(&request)).fields);
+    assert_eq!(inspect(&case, &uri, &headers, &rewritten, Some(&native_ids)), VALID);
+    rewritten["messages"].as_array_mut().unwrap().swap(2, 3);
+    assert!(!inspect(&case, &uri, &headers, &rewritten, Some(&native_ids)).fields);
     for (pointer, replacement) in [
         ("/messages/2/tool_calls/0/function/name", "write"),
         ("/messages/3/tool_call_id", "other-call"),
@@ -865,5 +880,6 @@ fn assert_chat_tool_result_contract() {
         let mut wrong = body.clone();
         *wrong.pointer_mut(pointer).unwrap() = replacement.into();
         assert!(!inspect(&case, &uri, &headers, &wrong, Some(&request)).fields);
+        assert!(!inspect(&case, &uri, &headers, &wrong, Some(&native_ids)).fields);
     }
 }

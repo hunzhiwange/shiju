@@ -17,6 +17,9 @@ mod deepagents_macos;
 #[path = "acp_bound_gemini_macos.rs"]
 mod gemini_macos;
 
+#[path = "acp_bound_droid_macos.rs"]
+mod droid_macos;
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "acp_bound_nova_macos.rs"]
 mod nova_macos;
@@ -126,7 +129,7 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
             return Err("host belongs to a different platform");
         }
         let Some(runtime) = &spec.runtime else {
-            if let (Scenario::Bound { cases }, "vibe" | "gemini", "x86_64-apple-darwin") =
+            if let (Scenario::Bound { cases }, "droid" | "vibe" | "gemini", "x86_64-apple-darwin") =
                 (&spec.scenario, key, host.as_str())
             {
                 suite::validate_selection_rejections(cases)?;
@@ -289,7 +292,10 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
     // Corust and Cortex also reject HOME. Keep Nova's consent and the staged
     // Hermes runtime outside their fixture workspaces.
     if platform == "macos"
-        && matches!(key, "auggie" | "corust-agent" | "cortex-code" | "deepagents" | "hermes" | "nova")
+        && matches!(
+            key,
+            "auggie" | "corust-agent" | "cortex-code" | "deepagents" | "droid" | "hermes" | "nova"
+        )
     {
         return stage.join("workspace");
     }
@@ -301,10 +307,15 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     let mut bytes =
         fs::read(&path).unwrap_or_else(|error| panic!("card fixture {}: {error}", path.display()));
     let deepagents = (platform, key) == ("macos", "deepagents");
+    let droid = (platform, key) == ("macos", "droid");
     let child_case = std::env::var_os(CHILD_CASE);
     if deepagents && child_case.is_some() {
         bytes = deepagents_macos::resolve_tool_path(&bytes, &std::env::current_dir().unwrap())
             .expect("resolve the isolated DeepAgents fixture tool path");
+    }
+    if droid && child_case.is_some() && cfg!(target_arch = "aarch64") {
+        bytes = droid_macos::resolve_tool_path(&bytes, &std::env::current_dir().unwrap())
+            .expect("resolve the isolated Droid fixture tool path");
     }
     let mut card = parse_card(&bytes, platform, key).expect("ACP connection fixture");
     let native = native_host().expect("a native release target is required");
@@ -417,6 +428,9 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         }
         if deepagents {
             deepagents_macos::prepare(&workspace).expect("prepare the DeepAgents workspace probe");
+        }
+        if droid && native == "aarch64-apple-darwin" {
+            droid_macos::prepare(&workspace).expect("prepare the Droid workspace probe");
         }
         if native == "aarch64-apple-darwin" && key == "auggie" {
             fs::write(workspace.join("auggie-bound-probe.txt"), b"AUGGIE_BOUND_TOOL_RESULT\n")

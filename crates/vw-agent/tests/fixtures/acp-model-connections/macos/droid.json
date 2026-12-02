@@ -1,0 +1,137 @@
+{
+  "platform": "macos",
+  "key": "droid",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/droid-1.9.0-model-source-v2/droid",
+        "version": "1.9.0",
+        "sha256": "0858a4f7411b0159780246598fc6170a17d695556e4da66ab939bff82b58050b"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-droid-chat",
+            "model_reasoning": true,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Read droid-bound-probe.txt and report the fixture result.",
+                  "reply": "DROID_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-droid-read","object":"chat.completion.chunk","created":1,"model":"fixture-droid-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_droid_fixture_read","type":"function","function":{"name":"Read","arguments":"{\"file_path\":\"__DROID_BOUND_READ_PATH__\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-droid-read","object":"chat.completion.chunk","created":1,"model":"fixture-droid-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "name": "Read",
+                        "contains": "DROID_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-droid-first","object":"chat.completion.chunk","created":1,"model":"fixture-droid-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"DROID_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-droid-first","object":"chat.completion.chunk","created":1,"model":"fixture-droid-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and return the second fixture marker.",
+                  "reply": "DROID_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "name": "Read",
+                        "contains": "DROID_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-droid-second","object":"chat.completion.chunk","created":1,"model":"fixture-droid-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"DROID_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-droid-second","object":"chat.completion.chunk","created":1,"model":"fixture-droid-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-droid-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-droid-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"DROID_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-droid-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

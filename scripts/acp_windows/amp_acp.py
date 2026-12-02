@@ -99,7 +99,8 @@ def run(context):
     inspect_candidate(context, verifier)
 
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
+    check(instructions["supported"] is False and instructions["commands"] == []
+          and instructions.get("unavailable_reason") == NO_ARTIFACT,
           "amp_unreviewed_install_advertised")
     reject(context, check, INSTALL, "POST", NO_ARTIFACT, "amp_unreviewed_install_rejection")
     spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
@@ -113,10 +114,21 @@ def run(context):
     actual = options["model_source_capabilities"]
     check(options["connected"] is False and len(actual) == len(expected)
           and all(item in actual for item in expected), "amp_unreviewed_model_source_advertised")
+    check(options.get("verified_cli_release") is None and options.get("verified_platform") is None,
+          "amp_unverified_platform_metadata_advertised")
 
     session = context.new_session()
     route = f"/session/{session}/acp-model-source" + context.query
+    options_route = f"/session/{session}/acp-options" + context.query
+    rejected_sources = context._report["amp_candidate"]["rejected_sources"] = []
     for source in MODEL_SOURCES:
+        selection = {"source": source}
+        if source == "session_model":
+            selection["model"] = "amp-fixture/selected-model"
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"amp_{source}_not_rejected",
-               {"agent": AGENT, "selection": {"source": source}})
+               {"agent": AGENT, "selection": selection})
+        rejected_sources.append(source)
+    session_options = json.loads(context.request(options_route))
+    check(session_options["connected"] is False and session_options.get("selected_model") is None,
+          "amp_rejected_selection_persisted")
     check(False, "amp_windows_managed_npm_install_unavailable")

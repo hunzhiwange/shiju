@@ -14,9 +14,11 @@ CALL_WITH_ID = (
     'if(process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1"){'
     'if(!JSON.parse(process.env.SHIJU_AUGGIE_MCP_TOOLS??"[]").includes(r)'
     '||typeof n!=="string"||!n)throw new Error("Auggie MCP call has no managed identity");'
-    'params._meta={"shiju.auggie.toolCallId":n}}'
+    'params._meta={"shijuCallId":n}}'
     "return s.callTool(params,t.laxCallToolResultSchema,A)};"
 )
+FETCH = "await fetch(new URL('v1/chat/completions',c.endpoint),"
+UNIX_FETCH = "await shijuUnixRelayFetch(new URL('v1/chat/completions',c.endpoint),"
 
 
 def apply(package):
@@ -33,6 +35,21 @@ def apply(package):
     anchor = CALL.encode("ascii")
     if source.count(anchor) != 1:
         raise RuntimeError("Auggie Linux MCP call anchor mismatch")
+    bridge = files["session-model.mjs"]
+    fetch = FETCH.encode("ascii")
+    if bridge.count(fetch) != 1:
+        raise RuntimeError("Auggie Linux model transport anchor mismatch")
+    assets = {}
+    for name in ("linux-http.mjs", "linux-launch.mjs"):
+        path = package / name
+        if path.exists() or path.is_symlink():
+            raise RuntimeError("Auggie Linux transport destination already exists")
+        assets[name] = Path(__file__).with_name(name).read_bytes()
+    for name, data in assets.items():
+        (package / name).write_bytes(data)
+    (package / "session-model.mjs").write_bytes(
+        b"import { relayFetch as shijuUnixRelayFetch } from './linux-http.mjs';\n"
+        + bridge.replace(fetch, UNIX_FETCH.encode("ascii"), 1))
     (package / "augment.mjs").write_bytes(source.replace(anchor, CALL_WITH_ID.encode("ascii"), 1))
 
 

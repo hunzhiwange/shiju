@@ -6,10 +6,12 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -79,12 +81,40 @@ def stage_native(payload, package, contract):
     manifest = json.loads(contents["package.json"])
     if (manifest.get("name"), manifest.get("version")) != (contract["package"], contract["version"]):
         raise ValueError("Unexpected Auggie archive package")
-    package.mkdir(parents=True, mode=0o700)
-    for name, content in contents.items():
-        (package / name).write_bytes(content)
+    # A failed write must not leave a discoverable, partial package. Reuse only
+    # an exact previous staging result; never repair an operator-modified cache.
+    if package.exists() or package.is_symlink():
+        if (package.is_symlink() or not package.is_dir()
+                or {path.name for path in package.iterdir()} != set(contents)
+                or any((package / name).is_symlink() or not (package / name).is_file()
+                       or (package / name).read_bytes() != content
+                       for name, content in contents.items())
+                or not os.access(package / contract["bin"], os.X_OK)):
+            raise ValueError("Auggie staged package differs from verified archive")
+        return package / contract["bin"]
+    package.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(prefix=".auggie-stage-", dir=package.parent) as directory:
+        staged = Path(directory) / "package"
+        staged.mkdir(mode=0o700)
+        for name, content in contents.items():
+            (staged / name).write_bytes(content)
+        (staged / contract["bin"]).chmod(0o700)
+        staged.rename(package)
     entry = package / contract["bin"]
-    entry.chmod(0o700)
     return entry
+
+
+def supported_node(env):
+    node = shutil.which("node", path=env["PATH"])
+    if node is None:
+        return False
+    try:
+        result = subprocess.run([node, "--version"], env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    version = re.fullmatch(rb"v(\d+)\.\d+\.\d+", result.stdout.strip())
+    return result.returncode == 0 and version is not None and int(version[1]) >= 20
 
 
 def prepare_candidate(entry, context, contract):
@@ -99,7 +129,7 @@ def prepare_candidate(entry, context, contract):
 
 def check_native_discovery(context, bin_dir, contract):
     phase = "launch"
-    if shutil.which("node", path=context.env["PATH"]) is None:
+    if not supported_node(context.env):
         return "runtime_unavailable"
     version = contract["version"]
     url = f"https://registry.npmjs.org/@augmentcode/auggie/-/auggie-{version}.tgz"

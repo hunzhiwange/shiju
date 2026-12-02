@@ -6,6 +6,7 @@ import importlib.util
 from io import BytesIO
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -58,6 +59,73 @@ class StagingTests(unittest.TestCase):
                 acceptance.stage_native(payload + b"modified", package, contract)
             self.assertFalse(package.exists())
 
+    def test_repeated_staging_reuses_only_the_complete_verified_package(self):
+        payload, contract, _ = self.archive()
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "package"
+            first = acceptance.stage_native(payload, package, contract)
+            identity = first.stat().st_ino
+            self.assertEqual(acceptance.stage_native(payload, package, contract), first)
+            self.assertEqual(first.stat().st_ino, identity)
+            extra = package / "unexpected.mjs"
+            extra.write_bytes(b"unexpected")
+            with self.assertRaisesRegex(ValueError, "differs from verified archive"):
+                acceptance.stage_native(payload, package, contract)
+            extra.unlink()
+            first.write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "differs from verified archive"):
+                acceptance.stage_native(payload, package, contract)
+            self.assertEqual(first.read_bytes(), b"modified")
+
+    def test_interrupted_staging_leaves_no_package_and_can_retry(self):
+        payload, contract, content = self.archive()
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "package"
+            write = Path.write_bytes
+
+            def interrupted_write(path, data):
+                if path.name == contract["bin"]:
+                    raise OSError("disk full")
+                return write(path, data)
+
+            with patch.object(Path, "write_bytes", interrupted_write):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    acceptance.stage_native(payload, package, contract)
+            self.assertFalse(package.exists())
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.assertEqual(acceptance.stage_native(payload, package, contract).read_bytes(), content)
+
+    def test_rejects_redirected_or_incomplete_cache_without_repair(self):
+        payload, contract, _ = self.archive()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "package"
+            package.symlink_to(root / "missing", target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "differs from verified archive"):
+                acceptance.stage_native(payload, package, contract)
+            self.assertTrue(package.is_symlink())
+            package.unlink()
+            entry = acceptance.stage_native(payload, package, contract)
+            entry.unlink()
+            with self.assertRaisesRegex(ValueError, "differs from verified archive"):
+                acceptance.stage_native(payload, package, contract)
+            self.assertFalse(entry.exists())
+
+    def test_rejects_redirected_file_and_missing_execute_permission(self):
+        payload, contract, _ = self.archive()
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "package"
+            entry = acceptance.stage_native(payload, package, contract)
+            entry.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "differs from verified archive"):
+                acceptance.stage_native(payload, package, contract)
+            entry.chmod(0o700)
+            outside = package.parent / "outside"
+            entry.rename(outside)
+            entry.symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "differs from verified archive"):
+                acceptance.stage_native(payload, package, contract)
+
     def test_rejects_a_link_even_with_a_matching_archive_digest(self):
         payload, contract, _ = self.archive(symlink=True)
         with tempfile.TemporaryDirectory() as directory:
@@ -79,6 +147,34 @@ class StagingTests(unittest.TestCase):
         context.rejection.assert_called_once_with("installation", True)
 
 
+class NodeRuntimeTests(unittest.TestCase):
+    def test_requires_a_successful_stable_node_20_or_newer_version(self):
+        env = {"PATH": "/fixture/bin"}
+        for version, status, expected in [
+            (b"v20.0.0\n", 0, True), (b"v22.12.0\n", 0, True),
+            (b"v18.20.0\n", 0, False), (b"v20.0.0-rc.1\n", 0, False),
+            (b"v22.0.0\n", 1, False), (b"unexpected", 0, False),
+        ]:
+            with self.subTest(version=version, status=status), \
+                    patch.object(acceptance.shutil, "which", return_value="/fixture/bin/node"), \
+                    patch.object(acceptance.subprocess, "run", return_value=
+                                 subprocess.CompletedProcess([], status, version, b"")) as run:
+                self.assertEqual(acceptance.supported_node(env), expected)
+                self.assertEqual(run.call_args.args[0], ["/fixture/bin/node", "--version"])
+                self.assertEqual(run.call_args.kwargs["env"], env)
+
+    def test_missing_or_unusable_runtime_is_an_explicit_gap(self):
+        with patch.object(acceptance.shutil, "which", return_value=None), \
+                patch.object(acceptance.subprocess, "run") as run:
+            self.assertFalse(acceptance.supported_node({"PATH": ""}))
+            run.assert_not_called()
+        for error in [OSError("unavailable"), subprocess.TimeoutExpired("node", 10)]:
+            with self.subTest(error=type(error).__name__), \
+                    patch.object(acceptance.shutil, "which", return_value="/fixture/bin/node"), \
+                    patch.object(acceptance.subprocess, "run", side_effect=error):
+                self.assertFalse(acceptance.supported_node({"PATH": "/fixture/bin"}))
+
+
 class PatchTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -89,7 +185,8 @@ class PatchTests(unittest.TestCase):
         self.anchor = linux_patch.CALL.encode("ascii")
         self.original = b"#!/usr/bin/env node\r\n" + self.anchor + b"\r\n"
         self.entry.write_bytes(self.original)
-        self.bridge.write_bytes(b"model bridge\n")
+        self.bridge_source = b"model bridge\n" + linux_patch.FETCH.encode("ascii")
+        self.bridge.write_bytes(self.bridge_source)
 
     def hashes(self):
         return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -101,8 +198,14 @@ class PatchTests(unittest.TestCase):
         patched = self.entry.read_bytes()
         self.assertEqual(patched, self.original.replace(self.anchor, linux_patch.CALL_WITH_ID.encode("ascii")))
         self.assertIn(b'process.platform==="linux"&&process.env.SHIJU_AUGGIE_RESTRICTED==="1"', patched)
-        self.assertIn(b'"shiju.auggie.toolCallId":n', patched)
-        self.assertEqual(self.bridge.read_bytes(), b"model bridge\n")
+        self.assertIn(b'"shijuCallId":n', patched)
+        self.assertNotIn(b'"shiju.auggie.toolCallId"', patched)
+        self.assertIn(linux_patch.UNIX_FETCH.encode("ascii"), self.bridge.read_bytes())
+        self.assertNotIn(linux_patch.FETCH.encode("ascii"), self.bridge.read_bytes())
+        self.assertEqual((self.package / "linux-http.mjs").read_bytes(),
+                         (auggie.PATCH_DIR / "linux-http.mjs").read_bytes())
+        self.assertEqual((self.package / "linux-launch.mjs").read_bytes(),
+                         (auggie.PATCH_DIR / "linux-launch.mjs").read_bytes())
 
     def test_wrong_bridge_does_not_change_entry(self):
         with patch.object(linux_patch, "V2_DIGESTS", self.hashes()):
@@ -118,6 +221,32 @@ class PatchTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "anchor mismatch"):
                 linux_patch.apply(self.package)
         self.assertEqual(self.entry.read_bytes(), duplicate)
+
+    def test_missing_or_ambiguous_transport_anchor_does_not_publish_patch(self):
+        for source in [b"no fetch", self.bridge_source * 2]:
+            with self.subTest(source=source):
+                self.bridge.write_bytes(source)
+                with patch.object(linux_patch, "V2_DIGESTS", self.hashes()):
+                    with self.assertRaisesRegex(RuntimeError, "transport anchor mismatch"):
+                        linux_patch.apply(self.package)
+                self.assertEqual(self.entry.read_bytes(), self.original)
+                self.assertEqual(self.bridge.read_bytes(), source)
+                self.assertFalse((self.package / "linux-http.mjs").exists())
+
+    def test_redirected_transport_destination_does_not_modify_external_file(self):
+        outside = self.package / "outside.mjs"
+        outside.write_bytes(b"outside")
+        for name in ["linux-http.mjs", "linux-launch.mjs"]:
+            with self.subTest(name=name):
+                destination = self.package / name
+                destination.symlink_to(outside)
+                with patch.object(linux_patch, "V2_DIGESTS", self.hashes()):
+                    with self.assertRaisesRegex(RuntimeError, "destination already exists"):
+                        linux_patch.apply(self.package)
+                self.assertEqual(outside.read_bytes(), b"outside")
+                self.assertEqual(self.entry.read_bytes(), self.original)
+                self.assertEqual(self.bridge.read_bytes(), self.bridge_source)
+                destination.unlink()
 
     def test_native_discovery_requires_the_original_entry(self):
         self.entry.chmod(0o700)

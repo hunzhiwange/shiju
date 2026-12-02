@@ -5,10 +5,10 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         .model_api
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("Snow requires selected model transport metadata"))?;
-    let request_method = match api.adapter.as_str() {
+    let request_method = match api.adapter.trim() {
         "openai-responses" => "responses",
         "openai" | "openai-compatible" => {
-            let url = reqwest::Url::parse(&api.url)
+            let url = reqwest::Url::parse(api.url.trim())
                 .map_err(|_| anyhow::anyhow!("Snow selected model endpoint is invalid"))?;
             if url.path().trim_end_matches('/').ends_with("/responses") {
                 "responses"

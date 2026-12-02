@@ -88,3 +88,54 @@ fn acp_model_source_snow_selects_native_protocol_without_changing_upstream_crede
     assert!(configure(&mut profile, "http://127.0.0.1:12345").is_err());
     assert!(!profile.directory().join("config.json").exists());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn acp_model_source_snow_launch_matches_protocol_selection_for_padded_metadata() {
+    use model_protocols::ModelProtocol;
+
+    for (adapter, url, protocol, method) in [
+        (
+            " openai-compatible ",
+            " https://example.invalid/v1 ",
+            ModelProtocol::Chat,
+            "chat",
+        ),
+        (
+            " openai-compatible ",
+            " https://example.invalid/v1/responses/ ",
+            ModelProtocol::Responses,
+            "responses",
+        ),
+    ] {
+        let mut profile = profile(&Default::default());
+        profile.model_supports_temperature = protocol == ModelProtocol::Chat;
+        let api = profile.model_api.as_mut().unwrap();
+        api.adapter = adapter.into();
+        api.url = url.into();
+        assert_eq!(super::super::source_protocol("snow", api).unwrap(), protocol);
+        configure(&mut profile, "http://127.0.0.1:12345").unwrap();
+        let value: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(profile.directory().join("config.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(value["snowcfg"]["requestMethod"], method);
+    }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn acp_macos_snow_intel_keeps_only_cli_local() {
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceCapability as Capability,
+        AcpModelSourceRejectionReason as Reason,
+    };
+
+    assert_eq!(
+        super::super::capabilities("snow"),
+        vec![
+            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli },
+            Capability::Supported { source: Source::CliLocal },
+        ]
+    );
+}

@@ -1,0 +1,212 @@
+{
+  "platform": "macos",
+  "key": "snow",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/snow-0.9.14-model-source-v4/node_modules/snow-ai/bundle/cli.mjs",
+        "version": "0.9.14",
+        "sha256": "b3fb29de76fe1e89ab229b0954bca728589948940e2f203d0ca7ab56ea8702dd"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "snow-bound-fixture",
+            "model_temperature": true,
+            "model_output_limit": 4096,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Query the current sub-agent sessions without starting a sub-agent.",
+                  "reply": "SNOW_CHAT_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/max_tokens": 4096
+                      },
+                      "frames": [
+                        {"id": "chatcmpl-snow-query", "object": "chat.completion.chunk", "created": 1, "model": "snow-bound-fixture", "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_snow_bound_query", "type": "function", "function": {"name": "subagent-agent_session_query", "arguments": "{}"}}]}, "finish_reason": null}]},
+                        {"id": "chatcmpl-snow-query", "object": "chat.completion.chunk", "created": 1, "model": "snow-bound-fixture", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/max_tokens": 4096
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_snow_bound_query",
+                        "name": "subagent-agent_session_query",
+                        "contains": "\"total\":0"
+                      },
+                      "frames": [
+                        {"id": "chatcmpl-snow-first", "object": "chat.completion.chunk", "created": 1, "model": "snow-bound-fixture", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "SNOW_CHAT_FIRST"}, "finish_reason": null}]},
+                        {"id": "chatcmpl-snow-first", "object": "chat.completion.chunk", "created": 1, "model": "snow-bound-fixture", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session.",
+                  "reply": "SNOW_CHAT_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/max_tokens": 4096
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_snow_bound_query",
+                        "name": "subagent-agent_session_query",
+                        "contains": "\"total\":0"
+                      },
+                      "frames": [
+                        {"id": "chatcmpl-snow-second", "object": "chat.completion.chunk", "created": 1, "model": "snow-bound-fixture", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "SNOW_CHAT_SECOND"}, "finish_reason": null}]},
+                        {"id": "chatcmpl-snow-second", "object": "chat.completion.chunk", "created": 1, "model": "snow-bound-fixture", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this fixture response open for cancellation.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/max_tokens": 4096
+                      },
+                      "frames": [
+                        {"id": "chatcmpl-snow-cancel", "object": "chat.completion.chunk", "created": 1, "model": "snow-bound-fixture", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "SNOW_CHAT_PENDING"}, "finish_reason": null}]}
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "model_reasoning": true,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Query the current sub-agent sessions without starting a sub-agent.",
+                  "reply": "SNOW_RESPONSES_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type": "response.created", "response": {"id": "resp_snow_query", "object": "response", "created_at": 1, "model": "gpt-6.1-sol", "status": "in_progress", "output": []}, "sequence_number": 0},
+                        {"type": "response.output_item.added", "output_index": 0, "item": {"type": "function_call", "id": "fc_snow_query", "status": "in_progress", "call_id": "call_snow_bound_query", "name": "subagent-agent_session_query", "arguments": ""}, "sequence_number": 1},
+                        {"type": "response.function_call_arguments.delta", "output_index": 0, "item_id": "fc_snow_query", "delta": "{}", "sequence_number": 2},
+                        {"type": "response.function_call_arguments.done", "output_index": 0, "item_id": "fc_snow_query", "arguments": "{}", "sequence_number": 3},
+                        {"type": "response.output_item.done", "output_index": 0, "item": {"type": "function_call", "id": "fc_snow_query", "status": "completed", "call_id": "call_snow_bound_query", "name": "subagent-agent_session_query", "arguments": "{}"}, "sequence_number": 4},
+                        {"type": "response.completed", "response": {"id": "resp_snow_query", "object": "response", "created_at": 1, "model": "gpt-6.1-sol", "status": "completed", "output": [{"type": "function_call", "id": "fc_snow_query", "status": "completed", "call_id": "call_snow_bound_query", "name": "subagent-agent_session_query", "arguments": "{}"}], "usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}, "sequence_number": 5}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/1/type": "function_call",
+                        "/input/1/call_id": "call_snow_bound_query",
+                        "/input/1/name": "subagent-agent_session_query",
+                        "/input/2/type": "function_call_output",
+                        "/input/2/call_id": "call_snow_bound_query",
+                        "/input/2/output": "{\"success\":true,\"total\":0,\"sessions\":[]}"
+                      },
+                      "frames": [
+                        {"type": "response.created", "response": {"id": "resp_snow_first", "object": "response", "created_at": 1, "model": "gpt-6.1-sol", "status": "in_progress", "output": []}, "sequence_number": 0},
+                        {"type": "response.output_item.added", "output_index": 0, "item": {"type": "message", "id": "msg_snow_first", "role": "assistant", "status": "in_progress", "content": []}, "sequence_number": 1},
+                        {"type": "response.content_part.added", "output_index": 0, "content_index": 0, "item_id": "msg_snow_first", "part": {"type": "output_text", "text": "", "annotations": []}, "sequence_number": 2},
+                        {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "item_id": "msg_snow_first", "delta": "SNOW_RESPONSES_FIRST", "sequence_number": 3},
+                        {"type": "response.output_text.done", "output_index": 0, "content_index": 0, "item_id": "msg_snow_first", "text": "SNOW_RESPONSES_FIRST", "sequence_number": 4},
+                        {"type": "response.content_part.done", "output_index": 0, "content_index": 0, "item_id": "msg_snow_first", "part": {"type": "output_text", "text": "SNOW_RESPONSES_FIRST", "annotations": []}, "sequence_number": 5},
+                        {"type": "response.output_item.done", "output_index": 0, "item": {"type": "message", "id": "msg_snow_first", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "SNOW_RESPONSES_FIRST", "annotations": []}]}, "sequence_number": 6},
+                        {"type": "response.completed", "response": {"id": "resp_snow_first", "object": "response", "created_at": 1, "model": "gpt-6.1-sol", "status": "completed", "output": [{"type": "message", "id": "msg_snow_first", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "SNOW_RESPONSES_FIRST", "annotations": []}]}], "usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}, "sequence_number": 7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session.",
+                  "reply": "SNOW_RESPONSES_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/1/type": "function_call",
+                        "/input/1/call_id": "call_snow_bound_query",
+                        "/input/1/name": "subagent-agent_session_query",
+                        "/input/2/type": "function_call_output",
+                        "/input/2/call_id": "call_snow_bound_query",
+                        "/input/2/output": "{\"success\":true,\"total\":0,\"sessions\":[]}",
+                        "/input/3/content/0/text": "SNOW_RESPONSES_FIRST"
+                      },
+                      "frames": [
+                        {"type": "response.created", "response": {"id": "resp_snow_second", "object": "response", "created_at": 1, "model": "gpt-6.1-sol", "status": "in_progress", "output": []}, "sequence_number": 0},
+                        {"type": "response.output_item.added", "output_index": 0, "item": {"type": "message", "id": "msg_snow_second", "role": "assistant", "status": "in_progress", "content": []}, "sequence_number": 1},
+                        {"type": "response.content_part.added", "output_index": 0, "content_index": 0, "item_id": "msg_snow_second", "part": {"type": "output_text", "text": "", "annotations": []}, "sequence_number": 2},
+                        {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "item_id": "msg_snow_second", "delta": "SNOW_RESPONSES_SECOND", "sequence_number": 3},
+                        {"type": "response.output_text.done", "output_index": 0, "content_index": 0, "item_id": "msg_snow_second", "text": "SNOW_RESPONSES_SECOND", "sequence_number": 4},
+                        {"type": "response.content_part.done", "output_index": 0, "content_index": 0, "item_id": "msg_snow_second", "part": {"type": "output_text", "text": "SNOW_RESPONSES_SECOND", "annotations": []}, "sequence_number": 5},
+                        {"type": "response.output_item.done", "output_index": 0, "item": {"type": "message", "id": "msg_snow_second", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "SNOW_RESPONSES_SECOND", "annotations": []}]}, "sequence_number": 6},
+                        {"type": "response.completed", "response": {"id": "resp_snow_second", "object": "response", "created_at": 1, "model": "gpt-6.1-sol", "status": "completed", "output": [{"type": "message", "id": "msg_snow_second", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "SNOW_RESPONSES_SECOND", "annotations": []}]}], "usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}}, "sequence_number": 7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this fixture response open for cancellation.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type": "response.created", "response": {"id": "resp_snow_cancel", "object": "response", "created_at": 1, "model": "gpt-6.1-sol", "status": "in_progress", "output": []}}
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "snow-without-temperature",
+            "model_temperature": false,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "chat",
+              "error": "Snow Chat requires a model supporting temperature"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,9 +1,218 @@
 {
   "key": "openclaw",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "executable": "bin/node.exe",
+      "args": [
+        "node_modules/openclaw/openclaw.mjs",
+        "acp"
+      ],
+      "npm": {
+        "package": "openclaw",
+        "version": "2026.10.10",
+        "url": "https://registry.npmjs.org/openclaw/-/openclaw-2026.10.10.tgz",
+        "size": 112779504,
+        "sha256": "e811c18281812a409e29a681ada7faf7100560020e144fbdf18889fab2c7cf06",
+        "files": {
+          "dist/windows-security-helper.exe": {
+            "sha256": "ac615d318e8dea28108393df10c248709adf3542040704bb30d0d3d88b1874c4",
+            "machine": "0x14c"
+          },
+          "dist/mcp-stdio-transport-Dlawzoy1.mjs": {
+            "sha256": "19c700d0ce90f8db22bd0738b3936faf12523558f30f74010efcbd707d02302c"
+          },
+          "openclaw.mjs": {
+            "sha256": "469e60c9f60b615ff71c985a54238ee532a8f949866d76aebe7d6e4bc7219902"
+          },
+          "dist/server-D2T0Amp5.mjs": {
+            "sha256": "cd5be386083fa9f337d5a2545b917d3b7f70c18240e2bd3e9cabecd99ef0a62d"
+          },
+          "dist/workspace-skill-sources-DqAcMM_z.mjs": {
+            "sha256": "e6e10026a85afc294f3abe0bf2ce34731f2d9fe56ab84df5b568e6e7b75d56da"
+          }
+        }
+      },
+      "node": {
+        "package": "node-win-x64",
+        "version": "24.22.3",
+        "url": "https://registry.npmjs.org/node-win-x64/-/node-win-x64-24.22.3.tgz",
+        "size": 35994942,
+        "sha256": "e284d488d0c7ed4cac1661a5af10a034e42a112689b329f4d0e2551e868462fd",
+        "files": {
+          "bin/node.exe": {
+            "sha256": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
+            "machine": "0x8664"
+          }
+        }
+      },
+      "native_dependencies": [
+        {
+          "package": "@openclaw/fs-safe-win32-x64-msvc",
+          "version": "0.26.5",
+          "url": "https://registry.npmjs.org/@openclaw/fs-safe-win32-x64-msvc/-/fs-safe-win32-x64-msvc-0.26.5.tgz",
+          "size": 806379,
+          "sha256": "d899a2e274ead2a27b27a800424dba9513257c30f4e97b6a836c8e7e1b90525f",
+          "files": {
+            "fs-safe-native.node": {
+              "sha256": "ac134c9b6634ca14044436d4136f20a030b3bc7ee85c3738fd0fbe76fc8a7f87",
+              "machine": "0x8664"
+            }
+          }
+        },
+        {
+          "package": "@openclaw/proc-safe-win32-x64-msvc",
+          "version": "0.4.2",
+          "url": "https://registry.npmjs.org/@openclaw/proc-safe-win32-x64-msvc/-/proc-safe-win32-x64-msvc-0.4.2.tgz",
+          "size": 207012,
+          "sha256": "1fb9d9937d97ef5a251f1be198f8a02e9e9a99ebe7c99eb279a78c1794574cbf",
+          "files": {
+            "proc-safe-native.node": {
+              "sha256": "82a1e12aa3f254184a0f2e04fcb94b609695f806c40e09e653a91aca763c36bb",
+              "machine": "0x8664"
+            }
+          }
+        },
+        {
+          "package": "@lydell/node-pty-win32-x64",
+          "version": "1.2.0-beta.15",
+          "url": "https://registry.npmjs.org/@lydell/node-pty-win32-x64/-/node-pty-win32-x64-1.2.0-beta.15.tgz",
+          "size": 3050071,
+          "sha256": "57c2713368cf50dab4e311436439dd2a221a734674b5b17f9284e13420a6412a",
+          "files": {
+            "prebuilds/win32-x64/conpty/conpty.dll": {
+              "sha256": "3319b484b80bb53d1f4d0a9eb0ea60fd0f61da69db7280ca43b84215f19245ff",
+              "machine": "0x8664"
+            },
+            "prebuilds/win32-x64/conpty/OpenConsole.exe": {
+              "sha256": "7f68c840226505004215c0b82d4e502c24b5bc3f4b93c4baaaa19bd679c0def8",
+              "machine": "0x8664"
+            },
+            "prebuilds/win32-x64/conpty_console_list.node": {
+              "sha256": "d46800643f90fc56b9fd67398f04a04a871521de0e825211c8382d187859d3ed",
+              "machine": "0x8664"
+            },
+            "prebuilds/win32-x64/conpty.node": {
+              "sha256": "ec2fd8545c30e051ee3fa17d26127f7e615919814879c7f746cf4c80845226e0",
+              "machine": "0x8664"
+            }
+          }
+        },
+        {
+          "package": "sqlite-vec-windows-x64",
+          "version": "0.1.9",
+          "url": "https://registry.npmjs.org/sqlite-vec-windows-x64/-/sqlite-vec-windows-x64-0.1.9.tgz",
+          "size": 143554,
+          "sha256": "d1ecef6e86cb0a7db8718800a667802e54069cf8db71ce23f6f8867fc42511e3",
+          "files": {
+            "vec0.dll": {
+              "sha256": "fcf98662a7ad9dce394b96a88f91032047823831b951c76636787c312a6476e6",
+              "machine": "0x8664"
+            }
+          }
+        }
+      ]
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "executable": "bin/node.exe",
+      "args": [
+        "node_modules/openclaw/openclaw.mjs",
+        "acp"
+      ],
+      "npm": {
+        "package": "openclaw",
+        "version": "2026.10.10",
+        "url": "https://registry.npmjs.org/openclaw/-/openclaw-2026.10.10.tgz",
+        "size": 112779504,
+        "sha256": "e811c18281812a409e29a681ada7faf7100560020e144fbdf18889fab2c7cf06",
+        "files": {
+          "dist/windows-security-helper.exe": {
+            "sha256": "ac615d318e8dea28108393df10c248709adf3542040704bb30d0d3d88b1874c4",
+            "machine": "0x14c"
+          },
+          "dist/mcp-stdio-transport-Dlawzoy1.mjs": {
+            "sha256": "19c700d0ce90f8db22bd0738b3936faf12523558f30f74010efcbd707d02302c"
+          },
+          "openclaw.mjs": {
+            "sha256": "469e60c9f60b615ff71c985a54238ee532a8f949866d76aebe7d6e4bc7219902"
+          },
+          "dist/server-D2T0Amp5.mjs": {
+            "sha256": "cd5be386083fa9f337d5a2545b917d3b7f70c18240e2bd3e9cabecd99ef0a62d"
+          },
+          "dist/workspace-skill-sources-DqAcMM_z.mjs": {
+            "sha256": "e6e10026a85afc294f3abe0bf2ce34731f2d9fe56ab84df5b568e6e7b75d56da"
+          }
+        }
+      },
+      "node": {
+        "package": "node-win-arm64",
+        "version": "24.22.3",
+        "url": "https://registry.npmjs.org/node-win-arm64/-/node-win-arm64-24.22.3.tgz",
+        "size": 32055051,
+        "sha256": "e26c9aa40bde11b2344a48e867aa8cf67acaf34d7f13c2a430761ebc45977d37",
+        "files": {
+          "bin/node.exe": {
+            "sha256": "172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644",
+            "machine": "0xaa64"
+          }
+        }
+      },
+      "native_dependencies": [
+        {
+          "package": "@openclaw/fs-safe-win32-arm64-msvc",
+          "version": "0.26.5",
+          "url": "https://registry.npmjs.org/@openclaw/fs-safe-win32-arm64-msvc/-/fs-safe-win32-arm64-msvc-0.26.5.tgz",
+          "size": 763935,
+          "sha256": "4774d798c121524d2725e8387bc343963ac3fe01f8611f092c26229bb9843afe",
+          "files": {
+            "fs-safe-native.node": {
+              "sha256": "78377ba184767159f68a3142766b41a39cd68fb9c7be511e531ba218adb60e01",
+              "machine": "0xaa64"
+            }
+          }
+        },
+        {
+          "package": "@openclaw/proc-safe-win32-arm64-msvc",
+          "version": "0.4.2",
+          "url": "https://registry.npmjs.org/@openclaw/proc-safe-win32-arm64-msvc/-/proc-safe-win32-arm64-msvc-0.4.2.tgz",
+          "size": 195822,
+          "sha256": "a2c6603762aaf745e1fa67d5a429809693f00f977c1c51c1fdf0f9b1565e80f8",
+          "files": {
+            "proc-safe-native.node": {
+              "sha256": "01e1ed9a2451adaa7114cdcbca10556935e99b51850e831d39fd64514c1750cb",
+              "machine": "0xaa64"
+            }
+          }
+        },
+        {
+          "package": "@lydell/node-pty-win32-arm64",
+          "version": "1.2.0-beta.15",
+          "url": "https://registry.npmjs.org/@lydell/node-pty-win32-arm64/-/node-pty-win32-arm64-1.2.0-beta.15.tgz",
+          "size": 2799118,
+          "sha256": "cb13623dd6e531bc0460bab22a9391efdf15d2e07a82a54aa52297b70c6a7fc0",
+          "files": {
+            "prebuilds/win32-arm64/conpty/conpty.dll": {
+              "sha256": "b3a9f975c51d5b9b96d290bf784e990e3f85203b063c21614457353f566266ff",
+              "machine": "0xaa64"
+            },
+            "prebuilds/win32-arm64/conpty/OpenConsole.exe": {
+              "sha256": "7fa560be0c9b6c81db5d1b855a4a6e0f3ee5a2ea75d36eebb3ae44443b8d4866",
+              "machine": "0xaa64"
+            },
+            "prebuilds/win32-arm64/conpty_console_list.node": {
+              "sha256": "327cf47db8b524a75813c98871037bc60f0a08660e75635897aed957a059b690",
+              "machine": "0xaa64"
+            },
+            "prebuilds/win32-arm64/conpty.node": {
+              "sha256": "6da15dc84b864bb4630d95faef97da5f323a078b53d73f395b5efd6f7952c3e0",
+              "machine": "0xaa64"
+            }
+          }
+        }
+      ]
+    }
   }
 }

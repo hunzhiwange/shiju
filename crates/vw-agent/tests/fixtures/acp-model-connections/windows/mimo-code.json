@@ -1,0 +1,76 @@
+{
+  "platform": "windows",
+  "key": "mimo-code",
+  "hosts": {
+    "x86_64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/mimo-code-0.1.17-x86_64/mimo.exe",
+        "version": "0.1.17",
+        "sha256": "6660d301a5d934f6c87ea5039a2a5bf52fe8e088c6c66c40c0ca50c86f575650"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "mimo-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/mimo-code-0.1.17-aarch64/mimo.exe",
+        "version": "0.1.17",
+        "sha256": "3a0c7826b3156193daff3f8bad90c1c3802fcd7646ab63ed4ecc1a3be884b1e4"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "mimo-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

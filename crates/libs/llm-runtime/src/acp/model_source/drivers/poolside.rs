@@ -51,3 +51,7 @@ mod windows_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "poolside_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "poolside_macos_tests.rs"]
+mod macos_tests;

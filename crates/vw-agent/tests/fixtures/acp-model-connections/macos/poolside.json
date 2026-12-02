@@ -1,0 +1,209 @@
+{
+  "platform": "macos",
+  "key": "poolside",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/poolside-1.0.16-model-source-v3/pool",
+        "version": "1.0.16",
+        "sha256": "7aacfe58ead97965dc8ccff880c22c59c16a0327ba2a973b3712bc9ba90516e6"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "poolside-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Reply with the first fixture marker.",
+                  "reply": "POOLSIDE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-poolside-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "poolside-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "POOLSIDE_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-poolside-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "poolside-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Read models.json in the workspace, then reply with the second fixture marker.",
+                  "reply": "POOLSIDE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-poolside-read",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "poolside-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                  {
+                                    "index": 0,
+                                    "id": "call_poolside_bound_read",
+                                    "type": "function",
+                                    "function": {
+                                      "name": "read",
+                                      "arguments": "{\"path\":\"models.json\"}"
+                                    }
+                                  }
+                                ]
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-poolside-read",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "poolside-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "tool_calls"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/4/tool_calls/0/id": "call_poolside_bound_read",
+                        "/messages/4/tool_calls/0/function/name": "read",
+                        "/messages/5/role": "tool",
+                        "/messages/5/tool_call_id": "call_poolside_bound_read"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-poolside-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "poolside-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "POOLSIDE_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-poolside-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "poolside-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this model request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-poolside-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "poolside-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "POOLSIDE_BOUND_PENDING"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

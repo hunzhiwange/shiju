@@ -64,6 +64,16 @@ pub(crate) fn intercept(app: &mut App, message: &Message) -> bool {
     ) || (matches!(message, Message::View(ViewMessage::NavigateHistory(..)))
         && (app.navigation_panels.show_system_settings
             || app.navigation_tabs.screen == crate::app::Screen::ThirdPartyAgents));
+    #[cfg(not(target_arch = "wasm32"))]
+    let leaving = leaving
+        || ((app.navigation_panels.show_system_settings
+            || app.navigation_tabs.screen == crate::app::Screen::ThirdPartyAgents)
+            && matches!(
+                message,
+                Message::WorkbenchProjects(crate::app::workbench_projects::Event::SwitchSurface(
+                    _, crate::app::project_switcher::Destination::ProjectTerminal
+                ))
+            ));
     let busy=busy(app);
    let draft=app.app_providers.form.is_some()||app.app_providers.editor.is_some();
    desktop_provider_apps::message::leave::intercept(&mut app.app_providers.leave,message,edits,leaving,busy,draft)

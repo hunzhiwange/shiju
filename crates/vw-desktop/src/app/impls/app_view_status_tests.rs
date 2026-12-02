@@ -207,7 +207,7 @@ async fn status_bar_uses_reserved_height() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread")]
-async fn status_bar_keeps_notification_at_trailing_edge() {
+async fn status_bar_exposes_terminal_beside_notification() {
     let renderer =
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
@@ -219,31 +219,44 @@ async fn status_bar_keeps_notification_at_trailing_edge() {
     let node = status_bar.as_widget_mut().layout(&mut tree, &renderer, &limits);
     let row =
         Layout::new(&node).children().next().expect("status bar container should contain a row");
-    let notification =
-        row.children().last().expect("notification should remain at the trailing edge").bounds();
-    let cursor = mouse::Cursor::Available(notification.center());
-    let mut clipboard = clipboard::Null;
-    let mut messages = Vec::new();
+    let children: Vec<_> = row.children().collect();
+    let notification = children.last().expect("notification should remain at the trailing edge");
+    let terminal = &children[children.len() - 2];
+    let mut click = |bounds: Rectangle| {
+        let cursor = mouse::Cursor::Available(bounds.center());
+        let mut clipboard = clipboard::Null;
+        let mut messages = Vec::new();
 
-    for event in [
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-    ] {
-        let mut shell = Shell::new(&mut messages);
-        status_bar.as_widget_mut().update(
-            &mut tree,
-            &event,
-            Layout::new(&node),
-            cursor,
-            &renderer,
-            &mut clipboard,
-            &mut shell,
-            &Rectangle::INFINITE,
-        );
-    }
+        for event in [
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ] {
+            let mut shell = Shell::new(&mut messages);
+            status_bar.as_widget_mut().update(
+                &mut tree,
+                &event,
+                Layout::new(&node),
+                cursor,
+                &renderer,
+                &mut clipboard,
+                &mut shell,
+                &Rectangle::INFINITE,
+            );
+        }
+        messages
+    };
 
-    assert!(messages.into_iter().any(|message| {
+    assert!(click(notification.bounds()).into_iter().any(|message| {
         matches!(message, Message::Notification(NotificationMessage::ToggleExpanded))
+    }));
+    assert!(click(terminal.bounds()).into_iter().any(|message| {
+        matches!(
+            message,
+            Message::WorkbenchProjects(crate::app::workbench_projects::Event::SwitchSurface(
+                crate::app::Screen::Home,
+                crate::app::project_switcher::Destination::ProjectTerminal
+            ))
+        )
     }));
 }
 

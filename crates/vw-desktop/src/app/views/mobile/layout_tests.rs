@@ -4,6 +4,8 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, layout, mouse, renderer, widget::Tree};
 use iced::{Font, Pixels, Rectangle, Size, Theme};
 
+const BOTTOM_TAB_COUNT: usize = if cfg!(target_arch = "wasm32") { 4 } else { 5 };
+
 #[tokio::test(flavor = "multi_thread")]
 #[cfg(not(target_arch = "wasm32"))]
 async fn mobile_layout_switch_draws_compactly_in_both_themes() {
@@ -138,37 +140,43 @@ async fn mobile_bottom_navigation_draws_equal_tabs_and_opens_projects() {
                     &layout::Limits::new(Size::ZERO, viewport.size()),
                 );
                 let tabs = node.children()[0].children();
-                assert_eq!(tabs.len(), 4);
+                assert_eq!(tabs.len(), BOTTOM_TAB_COUNT);
+                let tab_width = width / BOTTOM_TAB_COUNT as f32;
                 for tab in tabs {
-                    assert!((tab.size().width - width / 4.0).abs() < 1.0);
+                    assert!((tab.size().width - tab_width).abs() < 1.0);
                 }
-                let cursor =
-                    mouse::Cursor::Available(Point::new(width * 0.375, node.size().height / 2.0));
+                let cursor_at = |index: usize| mouse::Cursor::Available(Point::new(
+                    tab_width * (index as f32 + 0.5), node.size().height / 2.0,
+                ));
                 element.as_widget().draw(
                     &tree,
                     &mut renderer,
                     &theme,
                     &renderer::Style::default(),
                     Layout::new(&node),
-                    cursor,
+                    cursor_at(1),
                     &viewport,
                 );
-                let mut messages = Vec::new();
-                for event in [
-                    mouse::Event::ButtonPressed(mouse::Button::Left),
-                    mouse::Event::ButtonReleased(mouse::Button::Left),
-                ] {
-                    element.as_widget_mut().update(
-                        &mut tree,
-                        &Event::Mouse(event),
-                        Layout::new(&node),
-                        cursor,
-                        &renderer,
-                        &mut clipboard::Null,
-                        &mut Shell::new(&mut messages),
-                        &viewport,
-                    );
-                }
+                let mut click_tab = |index| {
+                    let mut messages = Vec::new();
+                    for event in [
+                        mouse::Event::ButtonPressed(mouse::Button::Left),
+                        mouse::Event::ButtonReleased(mouse::Button::Left),
+                    ] {
+                        element.as_widget_mut().update(
+                            &mut tree,
+                            &Event::Mouse(event),
+                            Layout::new(&node),
+                            cursor_at(index),
+                            &renderer,
+                            &mut clipboard::Null,
+                            &mut Shell::new(&mut messages),
+                            &viewport,
+                        );
+                    }
+                    messages
+                };
+                let messages = click_tab(1);
                 if drawer {
                     assert!(messages.is_empty(), "selected project tab stays open");
                 } else {
@@ -177,6 +185,13 @@ async fn mobile_bottom_navigation_draws_equal_tabs_and_opens_projects() {
                         [Message::View(ViewMessage::MobileDrawerToggled)]
                     ));
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                assert!(matches!(
+                    click_tab(2).as_slice(),
+                    [Message::WorkbenchProjects(crate::app::workbench_projects::Event::SwitchSurface(
+                        _, crate::app::project_switcher::Destination::ProjectTerminal
+                    ))]
+                ));
             }
         }
     }
@@ -199,7 +214,7 @@ async fn mobile_bottom_bar_reaches_page_edges_on_all_tabs() {
             && (bounds.y + bounds.height - size.height).abs() < 0.1
             && (60.0..90.0).contains(&bounds.height)
             && children.len() == 1
-            && children[0].children().count() == 4
+            && children[0].children().count() == BOTTOM_TAB_COUNT
         {
             return true;
         }

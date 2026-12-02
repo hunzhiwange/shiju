@@ -136,47 +136,57 @@ fn bottom_navigation(app: &App) -> Element<'_, Message> {
     let mine = app.mobile_layout.mine_open;
     let project = !mine && app.mobile_layout.drawer_open;
     let settings = !mine && !project && app.navigation_panels.show_system_settings;
-    container(
-        row![
-            bottom_tab(
-                get_icon(Icon::ChatTextFill),
-                i18n.__("会话"),
-                ViewMessage::MobileChat,
-                !mine
-                    && !project
-                    && !settings
-                    && !matches!(app.navigation_tabs.screen, Screen::Cron | Screen::Projects | Screen::AgentManagement(_))
-            ),
-            bottom_tab(
-                get_icon(Icon::FolderClosed),
-                i18n.__("项目"),
-                ViewMessage::MobileDrawerToggled,
-                project
-            ),
-            bottom_tab(
-                get_icon(Icon::Gear),
-                i18n.__("设置"),
-                ViewMessage::MobileSettings,
-                settings
-            ),
-            bottom_tab(mine::person_icon(), i18n.__("我的"), ViewMessage::MobileMine, mine),
-        ]
+    let tabs = row![
+        bottom_tab(
+            get_icon(Icon::ChatTextFill),
+            i18n.__("会话"),
+            Message::View(ViewMessage::MobileChat),
+            !mine
+                && !project
+                && !settings
+                && !matches!(app.navigation_tabs.screen, Screen::Cron | Screen::Projects | Screen::AgentManagement(_))
+        ),
+        bottom_tab(
+            get_icon(Icon::FolderClosed),
+            i18n.__("项目"),
+            Message::View(ViewMessage::MobileDrawerToggled),
+            project
+        ),
+    ];
+    #[cfg(not(target_arch = "wasm32"))]
+    let tabs = tabs.push(bottom_tab(
+        get_icon(Icon::Terminal),
+        i18n.__("项目终端"),
+        crate::app::project_switcher::terminal_entry_message(app),
+        false,
+    ));
+    let tabs = tabs
+        .push(bottom_tab(
+            get_icon(Icon::Gear),
+            i18n.__("设置"),
+            Message::View(ViewMessage::MobileSettings),
+            settings,
+        ))
+        .push(bottom_tab(
+            mine::person_icon(),
+            i18n.__("我的"),
+            Message::View(ViewMessage::MobileMine),
+            mine,
+        ));
+    container(tabs.width(Length::Fill).align_y(iced::Alignment::Center))
+        .padding(iced::Padding { top: 8.0, right: 0.0, bottom: 12.0, left: 0.0 })
         .width(Length::Fill)
-        .align_y(iced::Alignment::Center),
-    )
-    .padding(iced::Padding { top: 8.0, right: 0.0, bottom: 12.0, left: 0.0 })
-    .width(Length::Fill)
-    .style(|theme: &iced::Theme| container::Style {
-        background: Some(theme.extended_palette().background.weak.color.into()),
-        ..Default::default()
-    })
-    .into()
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(theme.extended_palette().background.weak.color.into()),
+            ..Default::default()
+        })
+        .into()
 }
 
 fn bottom_tab(
     icon: iced::widget::svg::Handle,
     label: &'static str,
-    message: ViewMessage,
+    message: Message,
     selected: bool,
 ) -> Element<'static, Message> {
     use iced::widget::{button, svg};
@@ -210,7 +220,7 @@ fn bottom_tab(
             }
         });
     // 当前项目页重复点击保持打开，避免底部标签像抽屉开关一样关闭页面。
-    if selected { button.into() } else { button.on_press(Message::View(message)).into() }
+    if selected { button.into() } else { button.on_press(message).into() }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

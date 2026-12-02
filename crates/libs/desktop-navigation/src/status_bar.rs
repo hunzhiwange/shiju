@@ -87,6 +87,7 @@ pub fn view<'a, M: 'a>(
     quota: Option<Element<'a, M>>,
     update: Option<Element<'a, M>>,
     lsp_content: Element<'a, M>,
+    project_terminal: Element<'a, M>,
     notification: Element<'a, M>,
 ) -> Element<'a, M> {
     let content = iced::widget::row![account]
@@ -94,6 +95,7 @@ pub fn view<'a, M: 'a>(
         .extend(update)
         .push(lsp_content)
         .push(iced::widget::Space::new().width(iced::Length::Fill))
+        .push(project_terminal)
         .push(notification)
         .align_y(iced::Alignment::Center)
         .spacing(10);

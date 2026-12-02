@@ -46,26 +46,30 @@ impl Destination {
 }
 
 fn available(app: &App) -> bool {
+    !app.navigation_panels.show_system_settings
+        && app.input_feedback.error_message.is_none()
+        && surface_idle(app)
+}
+
+fn surface_idle(app: &App) -> bool {
     let terminal_idle = || {
         !app.terminal_ssh.has_dialog()
             && app.terminal.group_rename.is_none()
             && app.terminal.tabs.iter().all(|tab| tab.edit_title.is_none())
     };
-    !app.navigation_panels.show_system_settings
-        && app.input_feedback.error_message.is_none()
-        && match app.navigation_tabs.screen {
-            Screen::CliWorkbench => !app.cli_workbench.has_dialog(),
-            Screen::AppTerminal => !app.app_terminal.has_dialog(),
-            Screen::ProjectTerminal => terminal_idle(),
-            Screen::Project => {
-                app.workspace_state.new_session_picker_project.is_none()
-                    && !app.current_session_runtime_ref().is_some_and(|runtime| {
-                        runtime.acp_options_state.open && runtime.acp_agent.is_some()
-                    })
-                    && (!cli_workbench::terminal_panel_visible(app) || terminal_idle())
-            }
-            _ => true,
+    match app.navigation_tabs.screen {
+        Screen::CliWorkbench => !app.cli_workbench.has_dialog(),
+        Screen::AppTerminal => !app.app_terminal.has_dialog(),
+        Screen::ProjectTerminal => terminal_idle(),
+        Screen::Project => {
+            app.workspace_state.new_session_picker_project.is_none()
+                && !app.current_session_runtime_ref().is_some_and(|runtime| {
+                    runtime.acp_options_state.open && runtime.acp_agent.is_some()
+                })
+                && (!cli_workbench::terminal_panel_visible(app) || terminal_idle())
         }
+        _ => true,
+    }
 }
 
 fn source_directory(app: &App) -> Option<&str> {
@@ -90,7 +94,16 @@ pub(super) fn close_if_hidden(app: &mut App) {
 
 pub(super) fn navigate(app: &mut App, source: Screen, target: Destination) -> iced::Task<Message> {
     app.workbench_projects.switcher_screen = None;
-    if source != app.navigation_tabs.screen || source == target.screen() || !available(app) {
+    let settings = app.navigation_panels.show_system_settings;
+    if source != app.navigation_tabs.screen || (source == target.screen() && !settings) {
+        return iced::Task::none();
+    }
+    let permitted = if matches!(target, Destination::ProjectTerminal) {
+        settings || surface_idle(app)
+    } else {
+        available(app)
+    };
+    if !permitted {
         return iced::Task::none();
     }
     let directory = source_directory(app).map(str::to_owned);
@@ -111,6 +124,13 @@ pub(super) fn navigate(app: &mut App, source: Screen, target: Destination) -> ic
         }
         (_, None) => iced::Task::none(),
     }
+}
+
+pub(super) fn terminal_entry_message(app: &App) -> Message {
+    Message::WorkbenchProjects(Event::SwitchSurface(
+        app.navigation_tabs.screen,
+        Destination::ProjectTerminal,
+    ))
 }
 
 fn terminal_directory_available(app: &App, directory: &str) -> bool {
@@ -139,6 +159,7 @@ pub(super) fn open_project_terminal(
     tabs.active_tab_id = Some(TERMINAL_TAB_ID.into());
     tabs.screen = Screen::ProjectTerminal;
     app.session_state.session_view_cache.navigation_generation += 1;
+    app.navigation_panels.show_system_settings = false;
     app.navigation_panels.close_menu();
     activate_terminal(app, directory)
 }

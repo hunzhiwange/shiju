@@ -29,9 +29,33 @@ pub(super) fn status_bar(app: &App) -> Element<'_, Message> {
         crate::app::components::account_status::monthly_quota(app),
         update,
         lsp_content,
+        #[cfg(not(target_arch = "wasm32"))]
+        project_terminal_button(app),
         notification,
     )
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+fn project_terminal_button(app: &App) -> Element<'static, Message> {
+    use crate::app::{Screen, i18n::I18n, project_switcher};
+    use desktop_assets::assets::Icon;
+    use desktop_ui_controls::system_settings_common::{icon_svg, rounded_action_btn_style};
+    use iced::widget::{button, row, text};
+
+    let label = I18n::new(app.general_settings.desktop_locale).__("项目终端");
+    let icon = icon_svg(Icon::Terminal, 14.0).style(|theme: &iced::Theme, _| {
+        iced::widget::svg::Style { color: Some(theme.palette().text) }
+    });
+    let active = app.navigation_tabs.screen == Screen::ProjectTerminal
+        && !app.navigation_panels.show_system_settings;
+    button(row![icon, text(label).size(12)].spacing(5).align_y(iced::Alignment::Center))
+        .height(24)
+        .padding([1, 8])
+        .style(rounded_action_btn_style)
+        .on_press_maybe((!active).then(|| project_switcher::terminal_entry_message(app)))
+        .into()
+}
+
 #[cfg(test)]
 #[path = "app_view_status_tests.rs"]
 mod app_view_status_tests;

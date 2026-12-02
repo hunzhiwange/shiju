@@ -199,7 +199,6 @@ impl App {
         // 构建状态栏组件
         let status_bar: Element<'_, Message> = app_view_status::status_bar(self);
 
-        // 当系统设置打开时，仅保留顶部菜单栏，其余区域全部由设置面板占满
         #[cfg(not(target_arch = "wasm32"))]
         let workbench_active = matches!(self.navigation_tabs.screen, Screen::CliWorkbench | Screen::AppTerminal | Screen::GitWorkbench | Screen::ProjectTerminal)
             || (self.navigation_tabs.screen == Screen::Project && self.terminal.is_fullscreen);
@@ -214,7 +213,10 @@ impl App {
         let main_view: Element<'_, Message> = if mobile_shell {
             views::mobile::narrow_view(self)
         } else if self.navigation_panels.show_system_settings {
-            iced::widget::column![top, components::system_settings::view(self)]
+            let settings = iced::widget::column![top, components::system_settings::view(self)];
+            #[cfg(not(target_arch = "wasm32"))]
+            let settings = settings.push(status_bar);
+            settings
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill)
                 .into()

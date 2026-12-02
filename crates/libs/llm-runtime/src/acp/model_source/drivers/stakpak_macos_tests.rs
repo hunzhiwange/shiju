@@ -32,13 +32,15 @@ fn acp_macos_stakpak_rejects_unreviewed_launch_before_writing_relay_credentials(
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn acp_macos_stakpak_intel_keeps_only_cli_local() {
+    use crate::acp::source_selection::validate_source_capability;
     use vw_api_acp_model::acp_model_source::{
         AcpModelSource as Source, AcpModelSourceCapability as Capability,
         AcpModelSourceRejectionReason as Reason,
     };
 
+    let capabilities = super::super::capabilities("stakpak");
     assert_eq!(
-        super::super::capabilities("stakpak"),
+        capabilities,
         [
             Capability::Unsupported {
                 source: Source::SessionModel,
@@ -47,4 +49,9 @@ fn acp_macos_stakpak_intel_keeps_only_cli_local() {
             Capability::Supported { source: Source::CliLocal },
         ],
     );
+    assert_eq!(
+        validate_source_capability(&capabilities, Source::SessionModel),
+        Err(Reason::UnsupportedCli)
+    );
+    assert_eq!(validate_source_capability(&capabilities, Source::CliLocal), Ok(()));
 }

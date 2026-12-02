@@ -148,6 +148,13 @@ impl Projection {
         use agent_client_protocol::{HttpHeader, McpServerHttp};
         let owner = self.linux_owners.values().next();
         let glm = matches!(owner, Some(LinuxMcpOwner::Glm(_)));
+        let auggie = matches!(owner, Some(LinuxMcpOwner::Auggie));
+        if auggie {
+            anyhow::ensure!(
+                endpoint == "http://127.0.0.1:1",
+                "Auggie MCP requires the logical Unix relay origin"
+            );
+        }
         if matches!(owner, Some(LinuxMcpOwner::IFlow(_) | LinuxMcpOwner::Glm(_))) {
             let address = endpoint.strip_prefix("http://")
                 .and_then(|value| value.parse::<std::net::SocketAddr>().ok())
@@ -170,11 +177,15 @@ impl Projection {
             review_current(&launch, current.as_ref())
                 && access.expires().is_none_or(|expires| Instant::now() < expires)
                 && input.is_object() && catalog.iter().any(|tool| tool == name)
+                && (!auggie || valid())
                 && {
                     let launch = launch.clone();
+                    let access = access.clone();
                     let current = current.clone();
                     approvals.issue(name, call_id, input, Box::new(move || {
-                        review_current(&launch, current.as_ref()) && valid()
+                        review_current(&launch, current.as_ref())
+                            && (!auggie || access.expires().is_none_or(|expires| Instant::now() < expires))
+                            && valid()
                     }))
                 }
         });
@@ -218,6 +229,7 @@ pub(super) enum LinuxMcpOwner {
     VtCode,
     IFlow(LinuxMcpSource),
     Glm(LinuxMcpSource),
+    Auggie,
 }
 
 impl LinuxMcpOwner {
@@ -227,6 +239,7 @@ impl LinuxMcpOwner {
             Self::VtCode => "vtcode",
             Self::IFlow(_) => "iflow",
             Self::Glm(_) => "glm-acp-agent",
+            Self::Auggie => "auggie",
         }
     }
 }
@@ -312,6 +325,10 @@ async fn prepare_linux_stdio_batch(
             anyhow::ensure!(
                 launch.identity().session.rsplit_once(':').is_some_and(|(_, owner)| owner == pin.owner.backend()),
                 "Linux MCP projection belongs to another adapter"
+            );
+            anyhow::ensure!(
+                pin.owner != LinuxMcpOwner::Auggie || current.is_some(),
+                "Auggie Linux MCP requires a live session review"
             );
             let policy = pin.policy;
             anyhow::ensure!(
@@ -407,9 +424,20 @@ fn linux_tool_name(owner: LinuxMcpOwner, service: &str, name: &str) -> anyhow::R
     if matches!(owner, LinuxMcpOwner::Glm(_)) {
         return llm_runtime::acp::model_source::drivers::glm_acp_agent::projected_mcp_tool_name(service, name);
     }
+    if owner == LinuxMcpOwner::Auggie {
+        anyhow::ensure!(valid_name(name), "Invalid Auggie MCP tool name");
+        return Ok(auggie_tool_name(service, name));
+    }
     let public = format!("mcp__{service}__{name}");
     anyhow::ensure!(valid_name(name) && public.len() <= 64, "Invalid Linux ACP tool name");
     Ok(public)
+}
+
+fn auggie_tool_name(service: &str, name: &str) -> String {
+    // Auggie reports the truncated tool_server alias in its ACP approval title.
+    let mut alias = format!("{name}_{service}");
+    alias.truncate(64);
+    format!("mcp__auggie__{alias}")
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -619,10 +647,7 @@ pub(super) async fn prepare(
             let public = if droid {
                 acp_client::droid_mcp_identity(&definition.name, &name)
             } else if auggie {
-                // Match Auggie's tool_server identity and reject collisions below.
-                let mut alias = format!("{name}_{}", definition.name);
-                alias.truncate(64);
-                format!("mcp__auggie__{alias}")
+                auggie_tool_name(&definition.name, &name)
             } else if hermes {
                 format!("mcp__{}__{name}", definition.name).replace('-', "_")
             } else if vtcode || autohand {
@@ -789,7 +814,11 @@ async fn dispatch(server: &Server, approval: Option<&VtcodeApproval>, request: R
         }),
         "tools/list" => json!({"tools": server.catalog.values().collect::<Vec<_>>()}),
         "tools/call" => {
-            let mut params: CallToolRequestParam = serde_json::from_value(message["params"].clone())
+            let mut tool_params = message["params"].clone();
+            if let Some(fields) = tool_params.as_object_mut() {
+                fields.remove("_meta");
+            }
+            let mut params: CallToolRequestParam = serde_json::from_value(tool_params)
                 .map_err(|_| StatusCode::BAD_REQUEST)?;
             if !server.catalog.contains_key(params.name.as_ref()) {
                 return Ok(Json(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"Tool is outside the session catalog"}})).into_response());

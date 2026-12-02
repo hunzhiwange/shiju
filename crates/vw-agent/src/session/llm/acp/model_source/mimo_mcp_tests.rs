@@ -257,6 +257,7 @@ async fn acp_platform_approval_glm_v5_rejects_overlong_and_duplicate_catalog() {
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, source: Option<&str>) {
     use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const ROUTE: &str = "/shiju-vtcode-mcp/selected";
     let dir = tempfile::tempdir().unwrap();
@@ -273,6 +274,14 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
         executable: &executable, sha256, args: &args, policy: &policy,
     };
     let launch = binding(&format!("first:{backend}"));
+    let approved_tool = if owner == LinuxMcpOwner::Auggie {
+        "mcp__auggie__echo_selected"
+    } else {
+        "mcp__selected__echo"
+    };
+    let review_active = Arc::new(AtomicBool::new(true));
+    let check = review_active.clone();
+    let current: ReviewValidity = Arc::new(move || check.load(Ordering::SeqCst));
     let mut declaration = McpServerStdio::new("selected", &executable).args(args.clone());
     declaration.meta = Some(Map::from_iter([("shiju.iflow.mcp-v4".into(), json!("forged"))]));
     let selected = AcpMcpServer::Stdio(declaration);
@@ -281,14 +290,25 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     let must_not_launch = |_: &FsPath, _: &[String]| -> anyhow::Result<Command> {
         panic!("unapproved discovery reached process preparation")
     };
-    for rejected in [vec![], vec![implicit], vec![altered], vec![selected.clone(), selected.clone()]] {
-        assert!(prepare_linux_stdio_with(&rejected, pin(digest), binding(&format!("rejected:{backend}")), must_not_launch).await.is_err());
+    if owner == LinuxMcpOwner::Auggie {
+        assert!(prepare_linux_stdio_with(
+            std::slice::from_ref(&selected), pin(digest),
+            binding("no-review:auggie"), must_not_launch,
+        ).await.is_err());
     }
-    assert!(prepare_linux_stdio_with(
-        std::slice::from_ref(&selected), pin([0; 32]), binding(&format!("invalid-pin:{backend}")), must_not_launch,
+    for rejected in [vec![], vec![implicit], vec![altered], vec![selected.clone(), selected.clone()]] {
+        assert!(prepare_linux_stdio_batch(
+            &rejected, &[pin(digest)], binding(&format!("rejected:{backend}")),
+            Some(current.clone()), must_not_launch,
+        ).await.is_err());
+    }
+    assert!(prepare_linux_stdio_batch(
+        std::slice::from_ref(&selected), &[pin([0; 32])], binding(&format!("invalid-pin:{backend}")),
+        Some(current.clone()), must_not_launch,
     ).await.is_err());
-    assert!(prepare_linux_stdio_with(
-        std::slice::from_ref(&selected), pin(digest), binding("first:other"), must_not_launch,
+    assert!(prepare_linux_stdio_batch(
+        std::slice::from_ref(&selected), &[pin(digest)], binding("first:other"),
+        Some(current.clone()), must_not_launch,
     ).await.is_err());
     let revoked = binding(&format!("revoked:{backend}"));
     revoked.revoke();
@@ -297,7 +317,8 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     ).await.is_err());
     assert!(!discovery.exists());
 
-    let projection = prepare_linux_stdio_with(&[selected], pin(digest), launch.clone(), |staged, args| {
+    let projection = prepare_linux_stdio_batch(
+        &[selected], &[pin(digest)], launch.clone(), Some(current), |staged, args| {
         // Only the test replaces the OS sandbox command. Catalog discovery and
         // the mounted peer execute the real stdio protocol and router.
         assert_ne!(staged, executable.as_path());
@@ -329,7 +350,7 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     let call = json!({"name": "echo", "arguments": input, "_meta": {"shijuCallId": "owned-call"}});
     assert_eq!(post(&projection, ROUTE, token, "tools/call", call.clone()).await.0, StatusCode::FORBIDDEN);
     assert!(!execution.exists());
-    if source.is_some() || matches!(owner, LinuxMcpOwner::Glm(_)) {
+    if source.is_some() || matches!(owner, LinuxMcpOwner::Glm(_) | LinuxMcpOwner::Auggie) {
         for endpoint in ["https://127.0.0.1:1", "http://192.0.2.1:1", "http://127.0.0.1:1/", "http://127.0.0.1:80"] {
             assert!(projection.approval_config(endpoint).is_err());
         }
@@ -337,27 +358,51 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
     if matches!(owner, LinuxMcpOwner::Glm(_)) {
         assert!(projection.approval_config("http://[::1]:1").is_err());
     }
+    if owner == LinuxMcpOwner::Auggie {
+        assert!(projection.approval_config("http://127.0.0.1:34789").is_err());
+    }
     let (servers, issue) = projection.approval_config("http://127.0.0.1:1").unwrap();
     let [AcpMcpServer::Http(server)] = servers.as_slice() else { panic!("expected one HTTP projection") };
     assert_eq!(server.url, "http://127.0.0.1:1/shiju-vtcode-mcp/selected");
     assert_eq!(server.meta.as_ref().and_then(|meta| meta.get("shiju.iflow.mcp-v4")).and_then(Value::as_str), source);
     assert!(!issue("mcp__project__echo", "owned-call", &input, Box::new(|| true)));
     assert!(!issue("image_analysis", "owned-call", &input, Box::new(|| true)));
-    assert!(issue("mcp__selected__echo", "owned-call", &input, Box::new(|| true)));
+    assert!(issue(approved_tool, "owned-call", &input, Box::new(|| true)));
+    assert!(!issue(approved_tool, "owned-call", &input, Box::new(|| true)));
     let mut wrong_id = call.clone();
     wrong_id["_meta"]["shijuCallId"] = json!("other-call");
     let mut wrong_args = call.clone();
     wrong_args["arguments"]["values"][2] = json!("1");
-    for invalid in [wrong_id, wrong_args] {
+    let mut missing_id = call.clone();
+    missing_id.as_object_mut().unwrap().remove("_meta");
+    for invalid in [wrong_id, wrong_args, missing_id] {
         assert_eq!(post(&projection, ROUTE, token, "tools/call", invalid).await.0, StatusCode::FORBIDDEN);
     }
     assert!(!execution.exists());
     assert_eq!(post(&projection, ROUTE, token, "tools/call", call.clone()).await.0, StatusCode::OK);
     assert_eq!(post(&projection, ROUTE, token, "tools/call", call.clone()).await.0, StatusCode::FORBIDDEN);
-    launch.revoke();
-    assert!(!issue("mcp__selected__echo", "owned-call", &input, Box::new(|| true)));
+    if owner == LinuxMcpOwner::Auggie {
+        let prompt = tokio_util::sync::CancellationToken::new();
+        let valid = prompt.clone();
+        let attempt = |id| json!({"name": "echo", "arguments": input, "_meta": {"shijuCallId": id}});
+        assert!(issue(approved_tool, "cancelled", &input, Box::new(move || !valid.is_cancelled())));
+        prompt.cancel();
+        assert_eq!(post(&projection, ROUTE, token, "tools/call", attempt("cancelled")).await.0, StatusCode::FORBIDDEN);
+        assert!(issue(approved_tool, "revoked", &input, Box::new(|| true)));
+        review_active.store(false, Ordering::SeqCst);
+        assert_eq!(post(&projection, ROUTE, token, "tools/call", attempt("revoked")).await.0, StatusCode::UNAUTHORIZED);
+    } else {
+        launch.revoke();
+    }
+    assert!(!issue(approved_tool, "owned-call", &input, Box::new(|| true)));
     assert_eq!(post(&projection, ROUTE, token, "tools/call", call).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(std::fs::read_to_string(execution).unwrap(), "executed\n");
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[tokio::test]
+async fn acp_platform_approval_auggie_linux_consumes_only_the_current_call() {
+    assert_reviewed_linux_projection(LinuxMcpOwner::Auggie, "auggie", None).await;
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]

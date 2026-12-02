@@ -190,6 +190,8 @@ async fn prepare_with_mounts(
 type ReviewValidity = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+/// Auggie callers must attach this projection to their private Unix relay.
+/// The gateway's normal launch path remains gated on the reviewed adapter and launcher.
 async fn prepare_reviewed_mcp_batch(
     agent: &str,
     servers: &[acp_types::AcpMcpServer],
@@ -199,6 +201,18 @@ async fn prepare_reviewed_mcp_batch(
     use crate::agent_apps::mcp::acp_mount::{ReviewedStdioSource, reviewed_linux_stdio_list};
     use mimo_mcp::{LinuxMcpOwner, LinuxMcpSource, ReviewedLinuxStdio};
 
+    let policy_key = match agent {
+        "iflow" => "shiju.iflow.toolPolicy",
+        "glm-acp-agent" => "shiju.glm.toolPolicy",
+        "auggie" => {
+            anyhow::ensure!(
+                crate::tools::current_tool_use_context().is_some(),
+                "Auggie Linux MCP requires an authenticated turn"
+            );
+            "shiju.auggie.toolPolicy"
+        }
+        _ => anyhow::bail!("Unsupported adapter for reviewed Linux MCP"),
+    };
     let selected = reviewed_linux_stdio_list(
         binding.clone(), std::path::Path::new(directory), servers,
     ).await?;
@@ -207,7 +221,6 @@ async fn prepare_reviewed_mcp_batch(
         return Ok((None, None));
     };
     let current = first.current.clone();
-    let policy_key = if agent == "iflow" { "shiju.iflow.toolPolicy" } else { "shiju.glm.toolPolicy" };
     let policies = selected.iter().map(|selection| {
         let acp_types::AcpMcpServer::Stdio(service) = &selection.server else {
             anyhow::bail!("Managed Linux MCP requires reviewed stdio services");
@@ -216,8 +229,8 @@ async fn prepare_reviewed_mcp_batch(
         if selection.source == ReviewedStdioSource::Project {
             let narrowing = service.meta.as_ref().and_then(|meta| meta.get(policy_key));
             anyhow::ensure!(
-                agent != "iflow" || narrowing.is_some(),
-                "Managed iFlow Linux MCP requires a host-selected tool policy"
+                agent == "glm-acp-agent" || narrowing.is_some(),
+                "Managed Linux MCP requires a host-selected tool policy"
             );
             if let Some(narrowing) = narrowing {
                 policy.allowed_tools = serde_json::from_value(narrowing["allow"].clone())?;
@@ -241,7 +254,11 @@ async fn prepare_reviewed_mcp_batch(
             ReviewedStdioSource::Mounted => LinuxMcpSource::Mounted,
         };
         ReviewedLinuxStdio {
-            owner: if agent == "iflow" { LinuxMcpOwner::IFlow(source) } else { LinuxMcpOwner::Glm(source) },
+            owner: match agent {
+                "auggie" => LinuxMcpOwner::Auggie,
+                "iflow" => LinuxMcpOwner::IFlow(source),
+                _ => LinuxMcpOwner::Glm(source),
+            },
             executable: selection.review.executable(),
             sha256: selection.review.sha256(),
             args: selection.review.args(),

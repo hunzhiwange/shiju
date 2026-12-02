@@ -56,7 +56,7 @@ def check_sources(context, query, session):
     context.check("cli_local", {"source": "cli_local", "status": "supported"} in sources)
     route = f"/session/{session}/acp-model-source" + query
     rejected(context, phase, route, {"agent": AGENT, "selection": {"source": phase}},
-             "no verified entry point for the selected model source", method="PUT")
+             "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体", method="PUT")
     selected = request_json(context, "cli_local", route,
                             {"agent": AGENT, "selection": {"source": "cli_local"}}, method="PUT")
     context.check("cli_local", selected["selected_model"] == {"source": "cli_local"})

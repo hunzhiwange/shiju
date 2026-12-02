@@ -47,3 +47,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 #[cfg(all(test, windows))]
 #[path = "poolside_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "poolside_linux_tests.rs"]
+mod linux_tests;

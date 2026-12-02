@@ -29,6 +29,13 @@ MCP_TOOL = "coexistence__read_probe"
 LINUX_CONTRACT = ROOT / "patches/acp-model-source/poolside/linux.json"
 
 
+def linux_artifact(machine):
+    release = json.loads(LINUX_CONTRACT.read_text())
+    artifact = release["artifacts"].get(f"{machine}-unknown-linux-gnu")
+    require(artifact is not None and release["version"] == VERSION, "unreviewed Linux Poolside target")
+    return release, artifact
+
+
 def linux_docker_socket():
     socket = Path(os.environ.get("ACP_POOLSIDE_DOCKER_SOCKET", ""))
     require(socket.is_absolute() and socket.is_socket(),
@@ -89,29 +96,30 @@ def launch(env):
 
 def launch_linux(env):
     machine = platform.machine()
-    release = json.loads(LINUX_CONTRACT.read_text())
-    artifact = release["artifacts"].get(f"{machine}-unknown-linux-gnu")
-    require(artifact is not None and release["version"] == VERSION, "unreviewed Linux Poolside target")
+    release, artifact = linux_artifact(machine)
     require(os.geteuid() != 0, "run the Poolside gateway fixture as a non-root user")
     socket = linux_docker_socket()
     info = docker("info", "--format", "{{.OSType}}/{{.Architecture}}")
     require(info.returncode == 0 and info.stdout.strip() in {f"linux/{machine}", artifact["docker_platform"]},
             "Poolside requires an isolated Docker daemon of the target architecture")
+    security = docker("info", "--format", "{{json .SecurityOptions}}")
+    require(security.returncode == 0 and "name=rootless" in (json.loads(security.stdout) or []),
+            "Poolside requires a dedicated rootless Docker daemon")
 
     configured = os.environ.get("ACP_POOLSIDE_REVIEWED_DIR")
     require(configured and Path(configured).is_absolute(),
             "set ACP_POOLSIDE_REVIEWED_DIR to the private Linux managed install")
+    require(not Path(configured).is_symlink(), "Poolside Linux runtime cannot be a link")
     source = Path(configured).resolve(strict=True)
     require(source.name == release["runtime_dir"], "unexpected Poolside Linux managed installation")
     runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / source.name
     runtime.parent.mkdir(mode=0o700)
-    shutil.copytree(source, runtime, symlinks=True)
-    native = runtime / "pool-native"
-    require(native.is_file() and not native.is_symlink(), "Poolside native binary missing")
-    native_digest = hashlib.sha256(native.read_bytes()).hexdigest()
-    require(native_digest == artifact["native_sha256"], "Poolside Linux native digest mismatch")
+    digests = candidate_digests(source, artifact)
+    runtime.mkdir(mode=0o700)
+    for name in digests:
+        shutil.copy2(source / name, runtime / name, follow_symlinks=False)
+    require(candidate_digests(runtime, artifact) == digests, "Poolside candidate changed during staging")
     command = runtime / "pool"
-    require(command.is_file() and not command.is_symlink(), "Poolside managed launcher missing")
 
     link = Path(env["HOME"]) / ".docker/run/docker.sock"
     link.parent.mkdir(parents=True, mode=0o700)
@@ -119,9 +127,51 @@ def launch_linux(env):
     # The gateway still resolves and verifies the entire installed runtime.
     return {"command": str(command), "args": ["acp"]}, {
         "version": VERSION, "platform": artifact["docker_platform"], "revision": source.name,
-        "entry": command.name, "native_sha256": native_digest,
+        "entry": command.name, "native_sha256": digests["pool-native"], "files": digests,
         "model_protocol": release["model_protocol"],
     }
+
+
+def candidate_digests(directory, artifact):
+    assets = LINUX_CONTRACT.parent
+    expected = {"pool-native": artifact["native_sha256"]}
+    for name, source in {
+        "pool": assets / "launcher.py",
+        "mcp_bridge.py": assets / "mcp_bridge.py",
+        "shiju-stdio.py": assets.parent / "cortex-code/mcp_bridge.py",
+    }.items():
+        expected[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+    require({path.name for path in directory.iterdir()} == expected.keys(),
+            "unexpected Poolside candidate files")
+    for name, digest in expected.items():
+        path = directory / name
+        require(not path.is_symlink() and path.is_file()
+                and hashlib.sha256(path.read_bytes()).hexdigest() == digest,
+                "Poolside Linux candidate digest mismatch")
+        if name in {"pool", "pool-native"}:
+            require(os.access(path, os.X_OK), "Poolside candidate entry is not executable")
+    return expected
+
+
+def validate_linux_binds(mounts, required, socket):
+    for path in required:
+        bindings = [mount for mount in mounts if mount.get("Source") == str(path)]
+        require(len(bindings) == 1 and bindings[0].get("Type") == "bind"
+                and bindings[0].get("Destination") == str(path) and bindings[0].get("RW") is False,
+                "Poolside container lost a read-only same-path bind")
+    for mount in mounts:
+        destination = Path(mount["Destination"])
+        require(mount.get("RW") is False or not any(
+            path.is_relative_to(destination) or destination.is_relative_to(path) for path in required
+        ), "Poolside sandbox exposed a writable alias of the protected paths")
+        if mount.get("Type") != "bind":
+            continue
+        source = Path(mount["Source"]).resolve()
+        require(not source.is_socket() and not socket.is_relative_to(source),
+                "Poolside tool container received a host socket")
+        require(mount.get("RW") is False or not any(
+            path.is_relative_to(source) or source.is_relative_to(path) for path in required
+        ), "Poolside sandbox exposed a writable alias of the protected paths")
 
 
 def linux_container_binds(workspace, projected_skills):
@@ -129,25 +179,23 @@ def linux_container_binds(workspace, projected_skills):
     require(containers.returncode == 0, "could not list live Poolside containers")
     required = [workspace] if projected_skills is None else [workspace, projected_skills]
     sandbox_image = json.loads(LINUX_CONTRACT.read_text())["sandbox_image"]
+    socket = linux_docker_socket()
+    observed = False
     for container in containers.stdout.splitlines():
         details = docker("inspect", "--type", "container",
-                         "--format", "{{json .Config.Image}}\n{{json .Mounts}}", container)
+                         "--format", "{{json .Config.Image}}\n{{json .HostConfig.Privileged}}\n{{json .Mounts}}",
+                         container)
         if details.returncode != 0:
             continue
-        image, mounts = map(json.loads, details.stdout.splitlines())
+        image, privileged, mounts = map(json.loads, details.stdout.splitlines())
         if not any(mount.get("Source") == str(workspace) for mount in mounts):
             continue
         require(image in {sandbox_image, f"docker.io/library/{sandbox_image}"},
                 "Poolside sandbox did not select the fixed image")
-        for path in required:
-            bindings = [mount for mount in mounts if mount.get("Source") == str(path)]
-            require(len(bindings) == 1 and bindings[0].get("Type") == "bind"
-                    and bindings[0].get("Destination") == str(path) and bindings[0].get("RW") is False,
-                    "Poolside container lost a read-only same-path bind")
-        require(not any(Path(mount.get("Source", "/")).is_socket() for mount in mounts),
-                "Poolside tool container received a host socket")
-        return
-    raise AssertionError("Poolside Docker sandbox missing a live workspace bind")
+        require(privileged is False, "Poolside sandbox started privileged")
+        validate_linux_binds(mounts, required, socket)
+        observed = True
+    require(observed, "Poolside Docker sandbox missing a live workspace bind")
 
 
 @contextmanager
@@ -160,14 +208,18 @@ def mcp_server(workspace, attachment, audit):
             # exact bind source of this probe's private workspace.
             containers = docker("ps", "-aq")
             require(containers.returncode == 0, "could not list Poolside probe containers")
+            leftovers = 0
             for container in containers.stdout.splitlines():
                 details = docker("inspect", "--format", "{{json .Mounts}}", container)
                 if details.returncode == 0 and any(
-                    Path(mount["Source"]).resolve() == workspace
+                    mount.get("Type") == "bind" and Path(mount["Source"]).resolve() == workspace
                     for mount in json.loads(details.stdout)
                 ):
+                    leftovers += 1
                     require(docker("rm", "-f", container).returncode == 0,
                             "could not remove a Poolside probe container")
+            if platform.system() == "Linux":
+                require(leftovers == 0, "Poolside leaked containers after gateway shutdown")
 
 
 def prepare_workspace(workspace):

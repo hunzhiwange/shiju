@@ -1,8 +1,7 @@
-use vw_acp::built_in_agent_specs;
-
+#[cfg(not(windows))]
 #[test]
 fn acp_onboarding_junie_registry_contract() {
-    let specs = built_in_agent_specs();
+    let specs = vw_acp::built_in_agent_specs();
     let spec = specs.get("junie").expect("Junie must be registered");
     assert_eq!(spec.display_name, "Junie");
     assert_eq!(
@@ -14,6 +13,36 @@ fn acp_onboarding_junie_registry_contract() {
     assert_eq!(spec.args, ["--acp=true"]);
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_junie_rejects_install_and_launch_until_the_archive_layout_is_supported() {
+    use acp_agent_registry::{
+        builtin_agent_install_supported, install_builtin_agent, manual_install_commands,
+        verify_windows_acp_launch, windows_acp_model_sources,
+    };
+
+    let specs = vw_acp::built_in_agent_specs();
+    let spec = specs.get("junie").expect("Junie must be registered");
+    assert_eq!(spec.display_name, "Junie");
+    assert!(spec.command.is_empty() && spec.args.is_empty());
+    assert!(!builtin_agent_install_supported("junie"));
+    assert!(manual_install_commands("junie").is_empty());
+    let reason = "当前 Windows 架构暂无受审 ACP 托管制品";
+    assert_eq!(install_builtin_agent("junie").await.unwrap_err(), reason);
+    assert_eq!(windows_acp_model_sources("junie"), (false, false));
+    for session_model in [false, true] {
+        let error = verify_windows_acp_launch(
+            "junie",
+            r"C:\fixture\junie.exe",
+            &["--acp=true".into()],
+            session_model,
+        )
+        .unwrap_err();
+        assert_eq!(error, reason);
+    }
+}
+
+#[cfg(not(windows))]
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};
     let directory = tempfile::tempdir().unwrap();
@@ -122,11 +151,13 @@ for line in sys.stdin:
     }
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_junie_session_lifecycle() {
     run_peer(false).await;
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_junie_permission_denial() {
     run_peer(true).await;

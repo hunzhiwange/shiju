@@ -7,6 +7,10 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !cfg!(windows),
+        "Junie session_model requires reviewed Windows isolation for the ACP and MCP processes"
+    );
     // Linux needs equivalents for both the private native launcher and the
     // confined stdio process used by the same-port MCP bridge.
     anyhow::ensure!(
@@ -39,3 +43,7 @@ pub fn configure(
     profile.session_model_id = Some("v1:6:custom:custom:shiju".into());
     Ok(())
 }
+
+#[cfg(all(test, windows))]
+#[path = "junie_windows_tests.rs"]
+mod windows_tests;

@@ -21,12 +21,6 @@ impl std::fmt::Display for UsagePriceError {
 impl std::error::Error for UsagePriceError {}
 
 impl GatewayUsagePriceClient {
-    pub async fn usage_billing_defaults(&self) -> Result<BillingDefaults, UsagePriceError> {
-        self.usage_price_request(reqwest::Method::GET, &["prices", "billing-defaults"], None).await
-    }
-    pub async fn usage_save_billing_defaults(&self, defaults: &BillingDefaults) -> Result<BillingDefaults, UsagePriceError> {
-        self.usage_price_request(reqwest::Method::PUT, &["prices", "billing-defaults"], Some(json!(defaults))).await
-    }
     pub async fn usage_pricing_storage(&self, open: bool) -> Result<UsagePricingStorage, UsagePriceError> {
         if open { self.usage_price_request(reqwest::Method::POST, &["prices", "storage", "open"], None).await }
         else { self.usage_price_request(reqwest::Method::GET, &["prices", "storage"], None).await }

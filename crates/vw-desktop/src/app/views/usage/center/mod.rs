@@ -54,17 +54,6 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
     let navigation = match navigation {
         Some(desktop_usage::center::scan::Navigation::Display) => update(app, Event::Display(display::Event::Open)),
         Some(desktop_usage::center::scan::Navigation::Pricing) => update(app, Event::Pricing(pricing::Event::Open)),
-        Some(desktop_usage::center::scan::Navigation::Routing) => {
-            let navigation = crate::app::components::third_party_settings::navigate(
-                app,
-                desktop_ui_controls::settings_navigation::ThirdPartyPage::Settings,
-            );
-            if app.navigation_tabs.screen == Screen::ThirdPartyAgents {
-                navigation
-            } else {
-                Task::batch([navigation, Task::done(Message::View(ViewMessage::OpenThirdPartyAgents))])
-            }
-        }
         None => Task::none(),
     };
     Task::batch([

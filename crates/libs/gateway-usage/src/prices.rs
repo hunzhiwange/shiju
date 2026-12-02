@@ -26,7 +26,6 @@ pub(super) fn router(host: crate::Host) -> Router {
         .route("/usage/prices", get(list).post(create))
         .route("/usage/prices/{id}", axum::routing::put(replace).delete(delete))
         .route("/usage/prices/import", post(import))
-        .route("/usage/prices/billing-defaults", get(billing).put(save_billing))
         .route("/usage/prices/storage", get(storage_info))
         .route("/usage/prices/storage/open", post(open_storage))
         .route("/usage/models-dev/candidates", get(candidates))
@@ -67,13 +66,12 @@ struct DisplayBody {
     #[serde(default)] manual_rates: BTreeMap<String,f64>,
 }
 #[derive(Clone, Copy)]
-enum Read { Prices, Config, Display, Billing }
+enum Read { Prices, Config, Display }
 async fn read(p: Policy,t: TenantScope,h: HeaderMap,kind: Read) -> Response {
     tokio::task::spawn_blocking(move || {
         let o = authorize(&p,t,&h,false)?;
         let c = connection(p.1)?;
         match kind {
-            Read::Billing => output(u::pricing::load_billing_defaults(&c,&o.scope,&o.target_host).map_err(domain)?),
             Read::Prices => output(u::pricing::list_model_pricing(&c,&o.scope,&o.target_host).map_err(domain)?),
             Read::Config => output(u::models_sync::get_models_sync_config(&c,&o.scope,&o.target_host).map_err(domain)?),
             Read::Display => {
@@ -87,16 +85,14 @@ macro_rules! read_handler { ($name:ident,$kind:ident) => {
     async fn $name(Extension(p): Extension<Policy>,Extension(t): Extension<TenantScope>,h: HeaderMap) -> Response { read(p,t,h,Read::$kind).await }
 }; }
 read_handler!(list,Prices);
-read_handler!(billing,Billing);
 read_handler!(config,Config);
 read_handler!(display,Display);
-enum Write { Billing(u::pricing::BillingDefaults), Price(u::pricing::ModelPricingInfo,Option<String>), Delete(String), Import(ImportBody), Config(u::models_sync::ModelsDevSyncConfig), Display(DisplayBody) }
+enum Write { Price(u::pricing::ModelPricingInfo,Option<String>), Delete(String), Import(ImportBody), Config(u::models_sync::ModelsDevSyncConfig), Display(DisplayBody) }
 async fn write(p: Policy,t: TenantScope,h: HeaderMap,kind: Write) -> Response {
     tokio::task::spawn_blocking(move || {
         let o = authorize(&p,t,&h,true)?;
         let mut c = connection(p.1)?;
         match kind {
-            Write::Billing(defaults) => output(u::pricing::save_billing_defaults(&mut c,&o.scope,&o.target_host,defaults).map_err(domain)?),
             Write::Price(price,id) => {
                 if id.is_some_and(|id| id != price.model_id.as_ref()) { return Err(StatusCode::BAD_REQUEST); }
                 output(u::pricing::save_model_pricing(&mut c,&o.scope,&o.target_host,price).map_err(domain)?)
@@ -178,7 +174,6 @@ async fn sync_request(p: Policy, t: TenantScope, h: HeaderMap, force: bool) -> R
     Ok((StatusCode::ACCEPTED,Json(json!({"task_id":id,"status":"queued"}))))
 }
 
-async fn save_billing(Extension(p): Extension<Policy>,Extension(t): Extension<TenantScope>,h: HeaderMap,Json(r): Json<u::pricing::BillingDefaults>) -> Response { write(p,t,h,Write::Billing(r)).await }
 
 async fn storage_info(Extension(p): Extension<Policy>,Extension(t): Extension<TenantScope>,h: HeaderMap) -> Response { storage_action(p,t,h,false).await }
 async fn open_storage(Extension(p): Extension<Policy>,Extension(t): Extension<TenantScope>,h: HeaderMap) -> Response { storage_action(p,t,h,true).await }

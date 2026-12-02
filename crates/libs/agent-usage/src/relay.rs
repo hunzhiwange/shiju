@@ -44,8 +44,8 @@ impl RequestUsage {
         })?;
         let id = uuid::Uuid::new_v4().to_string();
         let identity = UsageSourceIdentity { target_host: host, app: app.clone(),
-            instance_id: "routing".into(), kind: UsageSourceKind::Relay,
-            file_identity: "routing".into(), native_session_id: session.clone(), native_request_id: id.clone() };
+            instance_id: "model-relay".into(), kind: UsageSourceKind::Relay,
+            file_identity: "model-relay".into(), native_session_id: session.clone(), native_request_id: id.clone() };
         let record = UsageRecord {
             id: id.clone(), started_at_unix_seconds: UsageUnixSeconds(runtime_time::unix_seconds()),
             provider: provider.map_or(UsageProvider::Unknown, |provider_id| UsageProvider::Known { provider_id }),
@@ -61,16 +61,6 @@ impl RequestUsage {
         Ok(Self { database, scope, identity, value: Some(StoredUsageRecord { record,
             status_code: None, failure: None }), started: Instant::now(), protocol,
             observer, pending: Vec::new(), sse: false, invalid: false })
-    }
-
-    pub fn unknown_provider(&mut self) {
-        if let Some(value) = &mut self.value { value.record.provider = UsageProvider::Unknown; }
-    }
-
-    pub fn attribute_provider(&mut self, provider_id: String) {
-        if let Some(value) = &mut self.value {
-            value.record.provider = UsageProvider::Known { provider_id };
-        }
     }
 
     pub fn fail(&mut self, status: axum::http::StatusCode) {
@@ -149,7 +139,7 @@ impl RequestUsage {
             store::save_usage_record(&mut connection, &self.scope, &self.identity, &value)?;
             Ok(())
         });
-        if result.is_err() { tracing::error!("routing usage persistence failed"); }
+        if result.is_err() { tracing::error!("model relay usage persistence failed"); }
     }
 
     pub fn response(mut self, response: Response) -> Response {

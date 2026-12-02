@@ -7,7 +7,7 @@ use desktop_ui_controls::{
     text_editor_context_menu::TextContextEffect,
 };
 use iced::{Task, widget::text_editor};
-use gateway_usage_price::{ModelPricingInfo, StoredModelPricing, BillingDefaults, BillingModelSource, UsagePricingStorage};
+use gateway_usage_price::{ModelPricingInfo, StoredModelPricing, UsagePricingStorage};
 
 #[derive(Default)]
 pub struct State {
@@ -27,9 +27,6 @@ pub struct State {
     models: crate::models::State,
     files_open: bool,
     page: usize,
-    billing: Option<BillingDefaults>,
-    billing_draft: Option<BillingDefaults>,
-    billing_busy: bool,
     storage: Option<UsagePricingStorage>,
     storage_busy: bool,
 }
@@ -43,8 +40,6 @@ pub enum Event {
     Help(TextContextEffect),
     None,
     Models(crate::models::Event), Files, CloseFiles, CancelDelete, Page(usize),
-    BillingEdit, BillingCancel, BillingField(String, BillingModelSource), BillingSave,
-    BillingLoaded(u64, Identity, Result<BillingDefaults, String>),
     StorageOpen, StorageReload,
     StorageLoaded(u64, Identity, Result<UsagePricingStorage, String>),
     Open, Close, Reload, RefreshPrices, New, Edit(usize), CancelEdit,
@@ -111,68 +106,34 @@ pub fn update(state: &mut State, current: Option<Identity>, visible: bool, clien
             if refresh { return Task::batch([task, update(state, current, visible, client, Event::RefreshPrices)]); }
             return task;
         }
-        Event::BillingLoaded(ticket, id, result) => {
-            if !state.open || state.sequence != ticket || current.as_ref() != Some(&id) || state.scope.as_ref() != Some(&id) { return Task::none(); }
-            state.billing_busy = false;
-            match result {
-                Ok(value) => {
-                    state.billing = Some(value);
-                    if state.billing_draft.take().is_some() {
-                        return Task::done(Outcome::Success("计费默认配置已保存".into()));
-                    }
-                }
-                Err(error) => state.error = Some(error),
-            }
-        }
         Event::StorageLoaded(ticket, id, result) => {
             if !state.open || state.sequence != ticket || current.as_ref() != Some(&id) || state.scope.as_ref() != Some(&id) { return Task::none(); }
             state.storage_busy = false;
             match result { Ok(value) => state.storage = Some(value), Err(error) => state.error = Some(error) }
         }
-        Event::BillingEdit if !state.billing_busy && !state.busy => {
-            state.error = None;
-            state.billing_draft = state.billing.clone();
-        }
-        Event::BillingCancel if !state.billing_busy => {
-            state.billing_draft = None;
-            state.error = None;
-        }
-        Event::BillingField(app, source) if !state.billing_busy && !state.busy => {
-            if let Some(draft) = &mut state.billing_draft && let Some(value) = draft.get_mut(&app) { *value = source; }
-        }
-        Event::BillingSave | Event::Files | Event::StorageOpen | Event::StorageReload => {
-            let billing = matches!(event, Event::BillingSave);
-            if state.busy || billing && state.billing_busy || !billing && state.storage_busy { return Task::none(); }
+        Event::Files | Event::StorageOpen | Event::StorageReload => {
+            if state.busy || state.storage_busy { return Task::none(); }
             if matches!(event, Event::Files) { state.files_open = !state.files_open; if !state.files_open { return Task::none(); } }
             let Some(id) = current.filter(|id| state.open && state.scope.as_ref() == Some(id)) else { state.error = Some("项目或主机已切换，请重新加载".into()); return Task::none(); };
             let ticket = state.sequence;
-            let draft = state.billing_draft.clone();
-            if billing && draft.is_none() { return Task::none(); }
-            if billing { state.billing_busy = true; } else { state.storage_busy = true; }
+            state.storage_busy = true;
             state.error = None;
             let open = matches!(event, Event::StorageOpen);
             return Task::perform(async move {
                 let client = client.map(|client| gateway_usage_price::GatewayUsagePriceClient::new(client.transport().clone()));
-                if billing {
-                    let result = async { client?.usage_save_billing_defaults(&draft.ok_or("请先编辑计费配置")?).await.map_err(|error| error.to_string()) }.await;
-                    Event::BillingLoaded(ticket, id, result)
-                } else {
-                    let result = async { client?.usage_pricing_storage(open).await.map_err(|error| error.to_string()) }.await;
-                    Event::StorageLoaded(ticket, id, result)
-                }
+                let result = async { client?.usage_pricing_storage(open).await.map_err(|error| error.to_string()) }.await;
+                Event::StorageLoaded(ticket, id, result)
             }, message);
         }
-        Event::BillingEdit | Event::BillingCancel | Event::BillingField(..) => {},
         Event::CloseFiles => state.files_open = false,
         Event::CancelDelete => state.pending_delete = None,
         Event::Page(page) => state.page = page.min(state.prices.len().saturating_sub(1) / 20),
         Event::Feedback(..) | Event::Help(_) | Event::None => {},
-        Event::Close if !state.busy && !state.billing_busy && !state.storage_busy => { state.close(); }
+        Event::Close if !state.busy && !state.storage_busy => { state.close(); }
         Event::Open | Event::Reload | Event::RefreshPrices => {
-            if matches!(event, Event::Reload) && (state.billing_busy || state.storage_busy) { return Task::none(); }
+            if matches!(event, Event::Reload) && state.storage_busy { return Task::none(); }
             if state.busy { return Task::none(); }
             let load_models = matches!(event, Event::Open);
-            let load_billing = !matches!(event, Event::RefreshPrices);
             state.open = true;
             let Some(scope) = current else { state.error = Some("网关不可用，请检查连接".into()); return Task::none(); };
             if state.scope.as_ref() != Some(&scope) {
@@ -180,7 +141,7 @@ pub fn update(state: &mut State, current: Option<Identity>, visible: bool, clien
                 state.pending_delete = None;
                 state.page = 0;
                 state.models.close();
-                state.billing = None; state.billing_draft = None; state.storage = None; state.billing_busy = false; state.storage_busy = false;
+                state.storage = None; state.storage_busy = false;
                 state.prices.clear();
                 state.import = text_editor::Content::new();
                 state.import_view = None;
@@ -188,28 +149,20 @@ pub fn update(state: &mut State, current: Option<Identity>, visible: bool, clien
                 state.files_open = false;
             }
             state.scope = Some(scope.clone());
-            if load_billing { state.sequence = state.sequence.wrapping_add(1); }
+            if !matches!(event, Event::RefreshPrices) { state.sequence = state.sequence.wrapping_add(1); }
             let ticket = state.sequence;
             state.busy = true;
             state.error = None;
 
             let models = if load_models { crate::models::update_with_client(&mut state.models, Some(scope.clone()), client.clone(), crate::models::Event::Open)
                 .map(|event| message(Event::Models(event))) } else { Task::none() };
-            if load_billing { state.billing_busy = true; }
-            let billing_client = client.clone();
-            let billing_scope = scope.clone();
-            let billing = if load_billing { Task::perform(async move {
-                let id = billing_scope;
-                let result = async { gateway_usage_price::GatewayUsagePriceClient::new(billing_client?.transport().clone()).usage_billing_defaults().await.map_err(|error| error.to_string()) }.await;
-                Event::BillingLoaded(ticket, id, result)
-            }, message) } else { Task::none() };
             let prices = Task::perform(async move {
                 let result = async {
                     gateway_usage_price::GatewayUsagePriceClient::new(client?.transport().clone()).usage_prices().await.map_err(|e| e.to_string())
                 }.await;
                 (scope, result)
             }, move |(scope, result)| message(Event::Loaded(ticket, scope, result)));
-            return Task::batch([models, prices, billing]);
+            return Task::batch([models, prices]);
         }
         Event::Loaded(ticket, scope, result) => {
             if state.open && state.sequence == ticket && state.scope.as_ref() == Some(&scope) {
@@ -288,7 +241,7 @@ pub fn update(state: &mut State, current: Option<Identity>, visible: bool, clien
         Event::ImportEdit(action) => state.import.perform(action),
         Event::Delete(id) => { state.pending_delete = Some(id); return Task::none(); }
         Event::Save | Event::ConfirmDelete(_) | Event::Import => {
-            if state.billing_busy || state.storage_busy { return Task::none(); }
+            if state.storage_busy { return Task::none(); }
             let operation = match event {
                 Event::Save => match state.editor.clone() {
                     Some(price) => validate(&price).map(|()| Write::Save(price, state.creating)),

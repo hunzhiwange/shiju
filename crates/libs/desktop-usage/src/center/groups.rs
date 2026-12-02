@@ -261,8 +261,8 @@ fn compare(a: &GroupStats, b: &GroupStats, sort: Sort) -> std::cmp::Ordering {
     };
     if sort.descending { order.reverse() } else { order }
 }
-const SPEED_HELP: &str = "输出 token 总数除以生成时间总和，不是逐条平均，免得短请求把数字带歪。只算经路由服务、输出不少于 100 token 的请求。带 ≈ 的是按会话日志估算的（含首字等待，只估输出不少于 200 token 的请求），这一行没有路由数据时才显示。";
-const FIRST_HELP: &str = "从路由服务收到请求，到上游开始输出的时间。取这一行所有请求的中位数，不会被个别排队、冷启动的慢请求拉高。只算经路由服务、成功的流式请求；超过 30 天、已并入日汇总的请求不计。带 ≈ 的是按会话日志推出来的（偏高，只有部分请求推得出），这一行没有路由数据时才显示。";
+const SPEED_HELP: &str = "生成速度以输出 token 总数除以生成时间总和。带 ≈ 的数值来自会话日志估算，包含首字等待。";
+const FIRST_HELP: &str = "首字延迟取请求开始到首次输出所用时间的中位数。带 ≈ 的数值来自会话日志估算。";
 fn performance_label(value: Option<super::metrics::PerformanceValue>, first: bool) -> String {
     value.map_or_else(
         || "—".into(),

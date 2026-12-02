@@ -82,7 +82,7 @@ pub struct ScopeOption {
 const SOURCES: [(&str, Option<UsageSourceKind>); 4] = [
     ("全部来源", None),
     ("原生日志", Some(UsageSourceKind::Native)),
-    ("路由", Some(UsageSourceKind::Relay)),
+    ("模型中继", Some(UsageSourceKind::Relay)),
     ("识矩", Some(UsageSourceKind::Shiju)),
 ];
 

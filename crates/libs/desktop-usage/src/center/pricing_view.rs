@@ -1,4 +1,4 @@
-use super::{BillingModelSource, Event, ImportView, ModelPricingInfo, Outcome, State, message};
+use super::{Event, ImportView, ModelPricingInfo, Outcome, State, message};
 use crate::{Identity, models};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
@@ -51,7 +51,6 @@ pub fn overlay<'a, M: Clone + 'static>(
     let enabled = state.scope.is_some()
         && state.scope == current
         && !state.busy
-        && !state.billing_busy
         && !state.storage_busy;
     let (title, back, body, footer) = if let Some(import) = state.import_view {
         let (body, footer) = import_view(i18n, state, import, enabled);
@@ -68,7 +67,7 @@ pub fn overlay<'a, M: Clone + 'static>(
         (i18n.__("定价"), Event::Close, price_list(state, enabled, i18n), None)
     };
 
-    let can_go_back = !state.busy && !state.billing_busy && !state.storage_busy;
+    let can_go_back = !state.busy && !state.storage_busy;
     let mut header = column![
         settings_modal_header(
             row![
@@ -91,7 +90,6 @@ pub fn overlay<'a, M: Clone + 'static>(
     let card = settings_modal_layout(header, body, footer).width(1060).height(730);
     let panel =
         settings_modal_overlay(Some(base), map(message(back)), Element::from(card).map(map));
-    let panel = billing_overlay(i18n, state, panel, map);
     models::picker(&state.models, panel, move |event| map(message(Event::Models(event))))
 }
 
@@ -186,7 +184,7 @@ fn price_list(state: &State, enabled: bool, i18n: I18n) -> Element<'_, Message> 
             table = table.push(container(confirm).padding([7, 12])).push(rule::horizontal(1));
         }
     }
-    let mut body = column![sync, billing_card(i18n, state, enabled), controls, table].spacing(14);
+    let mut body = column![sync, controls, table].spacing(14);
     if state.prices.len() > 20 {
         let page = row![
             action(i18n.__("上一页"), Event::Page(state.page.saturating_sub(1)), enabled && state.page > 0),
@@ -343,105 +341,4 @@ fn import_view(i18n: desktop_i18n::I18n,
         }
     }
     (body.into(), container(footer).align_right(Length::Fill).into())
-}
-
-fn billing_card(i18n: desktop_i18n::I18n, state: &State, enabled: bool) -> Element<'_, Message> {
-    let summary = state.billing.as_ref().map_or_else(
-        || if state.billing_busy { i18n.__("正在读取计费规则…") } else { i18n.__("计费规则不可用") }.to_owned(),
-        |saved| {
-            if saved.values().all(|source| *source == BillingModelSource::Response) {
-                i18n.__("按返回模型计价").into()
-            } else if saved.values().all(|source| *source == BillingModelSource::Request) {
-                i18n.__("按请求模型计价").into()
-            } else {
-                i18n.__("按应用配置计价模型").into()
-            }
-        },
-    );
-    container(
-        row![
-            column![text(i18n.__("计费默认配置")).size(16), text(summary).size(12).style(text::secondary)]
-                .spacing(4)
-                .width(Length::Fill),
-            action(i18n.__("修改"), Event::BillingEdit, enabled && state.billing.is_some()),
-        ]
-        .spacing(10)
-        .align_y(iced::Alignment::Center),
-    )
-    .padding([12, 14])
-    .width(Length::Fill)
-    .style(super::super::view::panel_style)
-    .into()
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct BillingChoice(BillingModelSource);
-
-impl std::fmt::Display for BillingChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.0 {
-            BillingModelSource::Response => "返回模型",
-            BillingModelSource::Request => "请求模型",
-        })
-    }
-}
-
-fn billing_overlay<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
-    state: &'a State,
-    panel: Element<'a, M>,
-    map: fn(Message) -> M,
-) -> Element<'a, M> {
-    let Some(draft) = &state.billing_draft else { return panel };
-    let enabled = !state.busy && !state.billing_busy;
-    let mut body = column![
-        text(i18n.__("按请求模型或返回模型匹配定价，仅对后续本地路由请求生效。"))
-            .size(13)
-            .style(text::secondary)
-    ]
-    .spacing(10);
-    if let Some(error) = &state.error {
-        body = body.push(settings_error_banner(error));
-    }
-    for (app, label) in [
-        ("claude", "Claude Code"),
-        ("codex", "Codex"),
-        ("gemini", "Gemini CLI"),
-        ("grokbuild", "Grok Build"),
-    ] {
-        let Some(source) = draft.get(app) else { continue };
-        let select = settings_select(
-            [BillingModelSource::Response, BillingModelSource::Request].map(BillingChoice),
-            Some(BillingChoice(*source)),
-            move |choice| message(Event::BillingField(app.into(), choice.0)),
-        )
-        .format_labels(|choice| i18n.__(&choice.to_string()).to_owned())
-        .width(152)
-        .disabled(!enabled);
-        body = body
-            .push(
-                row![
-                    provider_logo_svg(app, 18.0),
-                    text(label).size(14).width(Length::Fill),
-                    select
-                ]
-                .spacing(10)
-                .align_y(iced::Alignment::Center),
-            )
-            .push(rule::horizontal(1));
-    }
-    let close = message(Event::BillingCancel);
-    let header =
-        settings_modal_header(text(i18n.__("计费默认配置")).size(20), settings_close_button(close.clone()));
-    let changed = state.billing.as_ref().is_some_and(|saved| saved != draft);
-    let footer = container(
-        row![
-            action(i18n.__("取消"), Event::BillingCancel, enabled),
-            action(i18n.__("保存配置"), Event::BillingSave, enabled && changed)
-                .style(primary_action_btn_style),
-        ]
-        .spacing(8),
-    )
-    .align_right(Length::Fill);
-    let dialog = settings_modal_layout(header, body, Some(footer.into())).width(510).height(390);
-    settings_modal_overlay(Some(panel), map(close), Element::from(dialog).map(map))
 }

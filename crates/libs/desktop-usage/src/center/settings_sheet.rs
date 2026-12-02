@@ -125,22 +125,7 @@ fn scan_controls(i18n: desktop_i18n::I18n, state: &State, ready: bool) -> Elemen
             );
         }
     }
-    let routing = row![
-        column![
-            text(i18n.__("记录请求用量")).size(15),
-            text(i18n.__("在本地路由设置中查看记录状态。")).size(12).style(text::secondary),
-        ]
-        .spacing(4)
-        .width(Length::Fill),
-        action(i18n.__("路由设置 ›"), Event::Navigate(Navigation::Routing), ready),
-    ]
-    .spacing(12)
-    .align_y(iced::Alignment::Center);
-    let mut body = column![
-        container(scanning).padding([14, 0]),
-        rule::horizontal(1),
-        container(routing).padding([14, 0]),
-    ];
+    let mut body = column![container(scanning).padding([14, 0])];
     if state.error.is_some() {
         body = body.push(
             container(

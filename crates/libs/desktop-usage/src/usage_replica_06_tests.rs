@@ -31,11 +31,11 @@ fn usage_replica_06_unscoped_sync_never_starts_work() {
 }
 
 #[test]
-fn usage_replica_06_navigation_closes_sheet_without_cancelling_job() {
+fn usage_replica_06_navigation_preserves_sheet_and_job() {
     let mut state = State { open: true, job: Some(snapshot("Running")), ..State::default() };
-    let _task = update(&mut state, None, Err("unused transport".into()), Event::Navigate(Navigation::Routing));
-    assert!(!state.open);
-    assert!(matches!(take_navigation(&mut state), Some(Navigation::Routing)));
+    let _task = update(&mut state, None, Err("unused transport".into()), Event::Navigate(Navigation::Display));
+    assert!(state.open);
+    assert!(matches!(take_navigation(&mut state), Some(Navigation::Display)));
     assert!(take_navigation(&mut state).is_none());
     assert!(!terminal(state.job.as_ref().unwrap()));
 }

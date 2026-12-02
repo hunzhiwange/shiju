@@ -765,7 +765,7 @@ macOS 网关在配置了 `SHIJU_AGENT_APPS_ACCESS_FILE` 时运行刷新循环。
 
 ## 任务 46 提供脚本设置 API
 
-四个入口复用已授权项目、主机、应用、供应商和账号选择。查询参数包含 `projectId`、`targetHostId`、`appId`、`providerId` 以及可选的 `accountId`。账号设置另查实际供应商绑定。模板读取沿用 `usage_read`，返回模板标识及未展开的内置脚本源码。设置读取独立要求 `usage_settings_read`，返回脱敏设置对象或 `null`。读取模板和设置均不出站。 [上游模板与选择](../../../../crates/vw-agent-apps/upstream/src/components/UsageScriptModal.tsx#L493-L533) · [本地路由](../../../../crates/vw-agent/src/gateway/api/handlers/agent_apps/apps_usage_script.rs)
+四个入口复用已授权项目、主机、应用、供应商和账号选择。查询参数包含 `projectId`、`targetHostId`、`appId`、`providerId` 以及可选的 `accountId`。账号设置另查实际供应商绑定。模板读取沿用 `usage_read`，返回模板标识及未展开的内置脚本源码。设置读取独立要求 `usage_settings_read`，返回脱敏设置对象或 `null`。读取模板和设置均不出站。 [上游模板与选择](../../../../crates/vw-agent-apps/upstream/src/components/UsageScriptModal.tsx#L493-L533) · [用量脚本接口](../../../../crates/libs/gateway-agent-apps/src/apps_usage_script.rs)
 
 `PUT /v1/apps/usage/settings` 以 `{selection, settings}` 提交，返回 204。保存复用已有的 0–1440 分钟校验和按范围原子替换。策略的 `usage_settings_write` 使用 `{resource, api_key_ref?}`，其中 `resource` 与 `usage_read` 的单条授权结构相同。可选 UUID 仅指向同一资源的托管供应商 API Key；保存引用时必须与策略条目匹配。设置记录存放模板、开关、刷新间隔、显示方式和获准引用。 [上游保存规则](../../../../crates/vw-agent-apps/upstream/src/components/UsageScriptModal.tsx#L448-L577) · [设置存储](../../../../crates/vw-agent/src/agent_apps/usage_settings.rs) · [授权策略](../../../../crates/vw-agent/src/gateway/api/handlers/agent_apps/access.rs)
 

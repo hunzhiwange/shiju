@@ -50,7 +50,7 @@ pub enum Event {
 }
 /// The center/host drains this intent and opens its existing settings destination.
 #[derive(Clone, Copy, Debug)]
-pub enum Navigation { Routing, Display, Pricing }
+pub enum Navigation { Display, Pricing }
 pub fn take_navigation(state: &mut State) -> Option<Navigation> { state.navigation.take() }
 #[derive(Clone, Debug)]
 pub enum Reply {
@@ -96,7 +96,6 @@ pub fn update(state: &mut State, current: Option<Identity>, client: Result<vw_ga
         }
         Event::Close => state.open = false,
         Event::Navigate(destination) => {
-            if matches!(destination, Navigation::Routing) { state.open = false; }
             state.navigation = Some(destination);
         }
         Event::Poll(sequence, scope) => {

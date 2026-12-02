@@ -1,9 +1,79 @@
 {
   "key": "pi",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "adapter": {
+        "package": "pi-acp",
+        "version": "0.0.22",
+        "entry": "dist/index.js",
+        "archive_url": "https://registry.npmjs.org/pi-acp/-/pi-acp-0.0.22.tgz",
+        "integrity": "sha512-A9DFxi3dF/xFgf0vm5r5jvEtTszRXqK2MUYXWQN0aSSLeJW53efqFlueczZCj5J119s+FLlQVQYso71PDPL0sw==",
+        "upstream_entry_sha256": "f9a00a801269ecaabbfb977cdabac6dae9dacd1f8f27e39905217cf84b4b87d5",
+        "source_commit": "8be5f22769f71d759aa48d798416c56e8be101ef",
+        "source_lock_sha256": "e257ee4cbe345ee0de44714d34401ed2ed14de41abc2c6ed7511b1a3d923c606",
+        "base_patch_sha256": "a809009c9c1818bfee8312c87c04c392e2a05776023151b8731c0ae437981b01",
+        "license": "MIT",
+        "size": 61671,
+        "archive_sha256": "963dab8dd814b29141ff9a1d496fe273a2470feb85435b933c16130b49682c02"
+      },
+      "engine": {
+        "package": "@mariozechner/pi-coding-agent",
+        "version": "0.73.1",
+        "entry": "dist/cli.js",
+        "archive_url": "https://registry.npmjs.org/@mariozechner/pi-coding-agent/-/pi-coding-agent-0.73.1.tgz",
+        "integrity": "sha512-gXQh3SaZmWTfVMc4Ao5+LGbVeKvzyO7tolok0nLsZgq9nGjZx/EEU3NM8C+qUnB4Nvs2rswG5qOVgLzQkq0fHQ==",
+        "entry_sha256": "e959f463b06ddd15ed882783ac02f39ecaeef950ef967da86380f39dda6595fa",
+        "source_commit": "781152fc24841dc54b22284514604048ebe5e2c9",
+        "license": "MIT",
+        "size": 4563911,
+        "archive_sha256": "7bf5d492670c04fd7c599dee7e6eaabff964084affd216766107e6741df7a2e1"
+      },
+      "node": {
+        "version": "22.22.3",
+        "url": "https://nodejs.org/dist/v22.22.3/win-x64/node.exe",
+        "sha256": "780f44f2c53c108bae261ada21a525b4bfe733c020ac85e41bfe94479090ac9b",
+        "size": 86969160
+      },
+      "extension_sha256": "ec5c5f34a37d3d3d0767e3341420c95c57878f1abf308f531545dde5cfab8c8e"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "adapter": {
+        "package": "pi-acp",
+        "version": "0.0.22",
+        "entry": "dist/index.js",
+        "archive_url": "https://registry.npmjs.org/pi-acp/-/pi-acp-0.0.22.tgz",
+        "integrity": "sha512-A9DFxi3dF/xFgf0vm5r5jvEtTszRXqK2MUYXWQN0aSSLeJW53efqFlueczZCj5J119s+FLlQVQYso71PDPL0sw==",
+        "upstream_entry_sha256": "f9a00a801269ecaabbfb977cdabac6dae9dacd1f8f27e39905217cf84b4b87d5",
+        "source_commit": "8be5f22769f71d759aa48d798416c56e8be101ef",
+        "source_lock_sha256": "e257ee4cbe345ee0de44714d34401ed2ed14de41abc2c6ed7511b1a3d923c606",
+        "base_patch_sha256": "a809009c9c1818bfee8312c87c04c392e2a05776023151b8731c0ae437981b01",
+        "license": "MIT",
+        "size": 61671,
+        "archive_sha256": "963dab8dd814b29141ff9a1d496fe273a2470feb85435b933c16130b49682c02"
+      },
+      "engine": {
+        "package": "@mariozechner/pi-coding-agent",
+        "version": "0.73.1",
+        "entry": "dist/cli.js",
+        "archive_url": "https://registry.npmjs.org/@mariozechner/pi-coding-agent/-/pi-coding-agent-0.73.1.tgz",
+        "integrity": "sha512-gXQh3SaZmWTfVMc4Ao5+LGbVeKvzyO7tolok0nLsZgq9nGjZx/EEU3NM8C+qUnB4Nvs2rswG5qOVgLzQkq0fHQ==",
+        "entry_sha256": "e959f463b06ddd15ed882783ac02f39ecaeef950ef967da86380f39dda6595fa",
+        "source_commit": "781152fc24841dc54b22284514604048ebe5e2c9",
+        "license": "MIT",
+        "size": 4563911,
+        "archive_sha256": "7bf5d492670c04fd7c599dee7e6eaabff964084affd216766107e6741df7a2e1"
+      },
+      "node": {
+        "version": "22.22.3",
+        "url": "https://nodejs.org/dist/v22.22.3/win-arm64/node.exe",
+        "sha256": "65044d409333b941086486545992141d1145198d7f0e0fc0c3bf62080fd8ee51",
+        "size": 77090120
+      },
+      "extension_sha256": "ec5c5f34a37d3d3d0767e3341420c95c57878f1abf308f531545dde5cfab8c8e"
+    }
   }
 }

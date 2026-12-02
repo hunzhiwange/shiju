@@ -172,7 +172,18 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
 }
 
 fn publish(directory: &Path, name: &str, value: &serde_json::Value) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    let _guard = {
+        use super::super::windows_private_dir::validate_file_name;
+        use config_runtime_paths::windows_private_dir::DirectoryGuard;
+
+        validate_file_name(std::ffi::OsStr::new(name))?;
+        let guard = DirectoryGuard::open(directory)?;
+        private_directory(directory)?;
+        guard
+    };
     let path = directory.join(name);
+    #[cfg(not(windows))]
     if let Ok(metadata) = path.symlink_metadata() {
         anyhow::ensure!(
             metadata.is_file() && !metadata.file_type().is_symlink(),
@@ -180,8 +191,13 @@ fn publish(directory: &Path, name: &str, value: &serde_json::Value) -> anyhow::R
         );
     }
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    #[cfg(windows)]
+    super::super::windows_private_dir::verify_credential_file(file.as_file())?;
     file.write_all(&serde_json::to_vec(value)?)?;
     file.as_file().sync_all()?;
+    #[cfg(windows)]
+    file.persist_noclobber(path).map_err(|_| anyhow::anyhow!("cannot publish Pi configuration"))?;
+    #[cfg(not(windows))]
     file.persist(path).map_err(|_| anyhow::anyhow!("cannot publish Pi configuration"))?;
     Ok(())
 }
@@ -205,9 +221,15 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
         );
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    return super::super::windows_private_dir::create_or_verify(path);
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         anyhow::bail!("Pi private state ACL verification unavailable")
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "pi_windows_tests.rs"]
+mod windows_tests;

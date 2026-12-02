@@ -75,3 +75,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.session_model_id = Some(model_id.into());
     Ok(())
 }
+
+#[cfg(all(windows, test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "droid_windows_tests.rs"]
+mod windows_tests;

@@ -26,6 +26,11 @@ fn omp_launch_profile(generation: u64) -> AcpLaunchProfile {
         model: "provider/model".into(),
         generation,
     };
+    // Windows profiles currently support only GLM's verified private directory.
+    // Borrow that directory to reach OMP's own gate without enabling OMP launches.
+    #[cfg(windows)]
+    return AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
+    #[cfg(not(windows))]
     AcpLaunchProfile::new(&config, identity).unwrap()
 }
 
@@ -114,6 +119,10 @@ fn omp_session_history_does_not_enable_bound_models_on_intel() {
 #[test]
 fn windows_omp_managed_driver_requires_isolation_before_staging() {
     let mut profile = omp_launch_profile(0);
+    profile.model_supports_tool_call = true;
+    let state = tempfile::tempdir().unwrap();
+    profile.state_root = Some(state.path().to_path_buf());
+    let initial_config = profile.config().clone();
     let initial_env = profile.config().env.clone();
     let initial_files = std::fs::read_dir(profile.directory()).unwrap().count();
     let error = omp::configure(&mut profile, "http://127.0.0.1:12345/", "C:\\workspace")
@@ -122,6 +131,44 @@ fn windows_omp_managed_driver_requires_isolation_before_staging() {
     assert_eq!(profile.config().env, initial_env);
     assert_eq!(std::fs::read_dir(profile.directory()).unwrap().count(), initial_files);
     assert!(profile.session_model_id.is_none());
+    assert_eq!(profile.config().command, initial_config.command);
+    assert_eq!(profile.config().args, initial_config.args);
+    assert_eq!(std::fs::read_dir(state.path()).unwrap().count(), 0);
+    let directory = profile.directory().to_path_buf();
+    drop(profile);
+    assert!(!directory.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_omp_rejects_both_sources_before_model_resolution() {
+    use crate::acp::source_selection::validate_source_capability;
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceRejectionReason as Reason,
+    };
+
+    assert_eq!(acp_agent_registry::windows_acp_model_sources("omp"), (false, false));
+    let capabilities = capabilities("omp");
+    for source in [Source::SessionModel, Source::CliLocal] {
+        assert_eq!(validate_source_capability(&capabilities, source), Err(Reason::UnsupportedCli));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_omp_chat_wire_contract_is_independent_of_selected_upstream() {
+    for (adapter, url) in [
+        ("openai-compatible", "https://example.invalid/v1/chat/completions"),
+        ("openai-responses", "https://example.invalid/v1/responses"),
+    ] {
+        let api = model_types::ApiInfo {
+            id: "selected-model".into(),
+            adapter: adapter.into(),
+            url: url.into(),
+            protocols: None,
+        };
+        assert_eq!(source_protocol("omp", &api).unwrap(), model_protocols::ModelProtocol::Chat);
+    }
 }
 
 #[cfg(all(

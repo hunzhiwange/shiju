@@ -15,6 +15,8 @@
 
 本轮未执行 Cargo、单测或实机验收。两架构的原生 host、实际制品摘要、退出码、请求协议和认证结果均待取证。统一回归时先用 `rustc -vV` 核对宿主，将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向无凭据的对应正式安装目录树。每架构预期命中一项集成测试，其中分别断言两个选模拒绝场景。记录命令、源码提交、实际退出码、命中数及脱敏回执。
 
+2026-12-03 再核对正式安装、驱动分派和前序交付，以上门控仍存在。候选构建合同与补丁已齐，缺口具体为正式受审 Linux 托管制品校验和文件、网络、子进程及 MCP 隔离接线；不能把 macOS Seatbelt 配置或独立 `acp --pure` 探针作为生产等价入口。新增 Linux 单测锁定 native-only、无托管驱动，并直接调用普通配置和 MCP 配置，断言隔离错误发生在配置写入及环境变更之前。该补充仅为待执行测试，实际断言数为 0；可独立回归既有拒绝路径，正向托管路径继续等待任务 32 与任务 136 的交付。
+
 ```sh
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_mimo_code_
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_linux_mimo_code -- --ignored --exact --nocapture

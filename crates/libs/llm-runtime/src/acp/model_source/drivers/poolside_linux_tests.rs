@@ -55,3 +55,17 @@ fn acp_linux_poolside_does_not_overlay_relay_on_unreviewed_launch() {
     assert_eq!(profile.config().env, original_env);
     assert!(profile.session_model_id.is_none());
 }
+
+#[test]
+fn acp_linux_poolside_responses_model_keeps_chat_client_protocol() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("poolside", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
+}

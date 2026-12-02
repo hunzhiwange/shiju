@@ -25,14 +25,16 @@ pub(super) fn close_tab(
     #[cfg(not(target_arch = "wasm32"))]
     if let Some((theme, project_path)) = _replacement
         && was_active
-        && terminal.is_visible
+        && terminal.is_displayed()
         && terminal.ensure_default_terminal(project_path.map(std::path::PathBuf::from))
     {
         terminal.set_fullscreen(fullscreen);
         terminal.apply_app_theme(theme);
     }
     if terminal.tabs.is_empty() {
-        terminal.set_visible(false);
+        if !terminal.is_standalone() {
+            terminal.set_visible(false);
+        }
         if *focused {
             *focused = false;
         }

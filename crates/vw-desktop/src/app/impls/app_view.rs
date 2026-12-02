@@ -138,6 +138,8 @@ impl App {
         let content: Element<'_, Message> = match self.navigation_tabs.screen {
             Screen::Home => views::home::view(self),
             Screen::Project => views::project::view(self),
+            #[cfg(not(target_arch = "wasm32"))]
+            Screen::ProjectTerminal => components::terminal_panel::view(self),
             Screen::Preview => components::preview_panel::view(self),
             Screen::Apps => views::apps::view(self),
             #[cfg(not(target_arch = "wasm32"))]
@@ -199,7 +201,7 @@ impl App {
 
         // 当系统设置打开时，仅保留顶部菜单栏，其余区域全部由设置面板占满
         #[cfg(not(target_arch = "wasm32"))]
-        let workbench_active = matches!(self.navigation_tabs.screen, Screen::CliWorkbench | Screen::AppTerminal | Screen::GitWorkbench)
+        let workbench_active = matches!(self.navigation_tabs.screen, Screen::CliWorkbench | Screen::AppTerminal | Screen::GitWorkbench | Screen::ProjectTerminal)
             || (self.navigation_tabs.screen == Screen::Project && self.terminal.is_fullscreen);
         #[cfg(target_arch = "wasm32")]
         let workbench_active = false;

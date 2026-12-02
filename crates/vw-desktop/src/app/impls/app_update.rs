@@ -223,6 +223,8 @@ impl App {
         let task = self.dispatch(message);
         let task = Task::batch([
             task,
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::app::project_switcher::sync_terminal(self),
             message::preview::tab::focus_context_changed(self, preview_editor),
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::git_workbench::focus_context_changed(self, workbench_editor),

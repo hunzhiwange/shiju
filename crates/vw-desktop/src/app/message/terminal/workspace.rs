@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 enum StartupSurface {
     Home,
     Terminal(String),
+    ProjectTerminal(Option<String>),
     AppTerminal,
     Workbench,
 }
@@ -63,8 +64,8 @@ fn read_project(storage: &Path) -> Option<String> {
 }
 
 pub(crate) fn checkpoint(app: &mut App) {
-    if let Some(project) = app.terminal_project_override.as_deref().or(app.navigation_tabs.project_path.as_deref()) {
-        save(project, &mut app.terminal);
+    if let Some(project) = app.terminal_project_path().map(str::to_owned) {
+        save(&project, &mut app.terminal);
     }
 }
 
@@ -82,6 +83,9 @@ pub(crate) fn flush(app: &mut App) {
         && let Some(storage) = crate::app::cli_workbench::workspace::storage_dir(&endpoint)
     {
         let surface = match app.navigation_tabs.screen {
+            Screen::ProjectTerminal if endpoint.is_loopback() => {
+                StartupSurface::ProjectTerminal(app.terminal_project_path().map(str::to_owned))
+            }
             Screen::Project if app.terminal.needs_workspace_checkpoint() && endpoint.is_loopback() => {
                 app.terminal_project_path().map_or(StartupSurface::Home, |path| StartupSurface::Terminal(path.into()))
             }
@@ -116,11 +120,6 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
                 directory.is_absolute() && directory.is_dir()
             })
     };
-    let remembered = storage.as_deref().and_then(read_project);
-    if let Some(project) = remembered.as_ref().filter(|project| available(project)) {
-        return app.open_project_and_index(project.clone());
-    }
-
     let surface = storage.as_deref().and_then(|storage| {
         match read_json::<StartupSurface>(&storage.join("active-terminal.json")) {
             Ok(surface) => surface,
@@ -130,6 +129,14 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             }
         }
     });
+    if endpoint.is_loopback() && let Some(StartupSurface::ProjectTerminal(project)) = &surface {
+        let directory = project.clone().filter(|path| available(path));
+        return crate::app::project_switcher::open_project_terminal(app, directory);
+    }
+    let remembered = storage.as_deref().and_then(read_project);
+    if let Some(project) = remembered.as_ref().filter(|project| available(project)) {
+        return app.open_project_and_index(project.clone());
+    }
     let workbench = match &surface {
         Some(StartupSurface::Workbench) => Some(Surface::Workbench),
         Some(StartupSurface::AppTerminal) => Some(Surface::AppTerminal),

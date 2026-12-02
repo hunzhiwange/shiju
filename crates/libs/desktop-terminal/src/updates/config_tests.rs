@@ -29,7 +29,14 @@ fn terminal() -> super::TerminalState {
 #[test]
 fn shell_selection_updates_state_and_returns_stable_config_key() {
     for (shell, expected_key) in
-        [(crate::Shell::Bash, "bash"), (crate::Shell::Zsh, "zsh")]
+        [
+            (crate::Shell::Bash, "bash"),
+            (crate::Shell::Zsh, "zsh"),
+            (crate::Shell::Sh, "sh"),
+            (crate::Shell::WindowsPowerShell, "powershell"),
+            (crate::Shell::PowerShell, "pwsh"),
+            (crate::Shell::Cmd, "cmd"),
+        ]
     {
         let mut terminal = terminal();
 

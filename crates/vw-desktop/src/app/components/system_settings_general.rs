@@ -8,7 +8,7 @@ fn inputs(app: &App) -> domain::View<'_, Shell> {
         desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme,
         shell: app.terminal.shell,
-        shell_options: Shell::all().to_vec(),
+        shell_options: Shell::all(),
         font_family: &app.terminal.font_family,
         displayed_font_size: app
             .terminal_config_persistence

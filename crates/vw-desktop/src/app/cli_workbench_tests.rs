@@ -651,8 +651,8 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         replace_session: None,
         epoch: 1,
         use_acp: false,
-        auto_resume_supported: false,
-        auto_resume: false,
+        recovery_targets: Some(vec![]),
+        auto_resume: true,
         source: Source::SessionModel,
         models: Some(Ok(vec![model.clone()])),
         model: None,
@@ -1210,6 +1210,40 @@ fn workbench_recovery_desktop_reopened_native_tabs_are_live_on_both_surfaces() {
 }
 
 #[test]
+fn workbench_recovery_desktop_restores_acp_and_managed_codex_in_workbench() {
+    let acp = session("a", "acp", Process::Ready);
+    let mut managed = native_recovery_session();
+    managed.id = "managed".into();
+    managed.target = CliWorkbenchTarget::ManagedCodex { model: "provider/model".into() };
+
+    for live in [acp, managed] {
+        let mut record = recovery_record(RecoveryStatus::Ready);
+        record.id.clone_from(&live.id);
+        record.target.clone_from(&live.target);
+        let pending = recovery_snapshot(record.clone(), vec![]);
+        let mut workbench = Workbench::default();
+        workbench.projects.insert("a".into(), project("a", vec![]));
+        recovery::apply_snapshot(&mut workbench, "a", &pending);
+        let restored = &workbench.projects["a"];
+        let tab = &restored.tabs[&live.id];
+        assert_eq!(tab.session.capabilities.terminal, live.capabilities.terminal);
+        assert!(update::can_change_recovery(restored, tab, true));
+        assert!(update::can_change_recovery(restored, tab, false));
+
+        record.status = RecoveryStatus::Reopened;
+        let reopened = recovery_snapshot(record, vec![live.clone()]);
+        recovery::apply_snapshot(&mut workbench, "a", &reopened);
+        assert_eq!(workbench.projects["a"].tabs[&live.id].session, live);
+
+        for mut state in [Workbench::app_terminal(), Workbench::terminal_ssh()] {
+            state.projects.insert("a".into(), project("a", vec![]));
+            recovery::apply_snapshot(&mut state, "a", &reopened);
+            assert!(!state.projects["a"].tabs.contains_key(&live.id));
+        }
+    }
+}
+
+#[test]
 fn workbench_recovery_desktop_failure_keeps_label_and_supports_retry_disable_and_hide() {
     let mut state = Workbench::app_terminal();
     let mut project = project("a", vec![native_recovery_session()]);
@@ -1480,10 +1514,19 @@ fn workbench_recovery_desktop_late_live_snapshot_does_not_undo_stop() {
 async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     use iced::futures::StreamExt;
     use serde_json::json;
+    use vw_api_types::cli_workbench::StartCliWorkbenchSession;
 
+    let codex = update::native_codex_target();
+    let claude = CliWorkbenchTarget::NativeCli { app_id: "claude-code".into() };
+    let claude_session = CliWorkbenchSession {
+        id: "claude".into(),
+        target: claude.clone(),
+        ..native_recovery_session()
+    };
     let (client, server) = workbench_recovery_desktop_gateway(vec![
-        ("200 OK", json!({"supported_targets": [update::native_codex_target()], "sessions": []})),
+        ("200 OK", json!({"supported_targets": [&codex], "sessions": []})),
         ("200 OK", json!(native_recovery_session())),
+        ("200 OK", json!(claude_session)),
     ]);
 
     let mut app = App::new().0;
@@ -1505,13 +1548,24 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     let group = app.terminal.active_group();
     app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
     assert!(!app.terminal_ssh.terminal_ssh_visible(Some("/projects/a"), group));
-    assert!(terminal_agent_launch(&app).is_none());
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let choices = view::launch_choices(&app.terminal_ssh, i18n);
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0].target, CliWorkbenchTarget::Shell);
 
-    app.terminal_ssh.native_apps.push(vw_api_types::cli_workbench::CliWorkbenchNativeApp {
-        id: CODEX_APP_ID.into(),
-        name: "Codex".into(),
-    });
-    let launch = app.update(terminal_agent_launch(&app).expect("project toolbar can launch Codex"));
+    app.terminal_ssh.native_apps = vec![
+        CliWorkbenchNativeApp { id: CODEX_APP_ID.into(), name: "Codex".into() },
+        CliWorkbenchNativeApp { id: "claude-code".into(), name: "Claude".into() },
+    ];
+    let choices = view::launch_choices(&app.terminal_ssh, i18n);
+    let pane = app.terminal_ssh.projects["a"].panes.focused;
+    let event = |action| Surface::Terminal.message(Event::Window(main, action));
+    let select = |target: &CliWorkbenchTarget| {
+        let choice = choices.iter().find(|choice| &choice.target == target).unwrap();
+        event(Action::Start("a".into(), group, choice.target.clone(), pane))
+    };
+    let launch = app.update(select(&codex));
+    assert_eq!(app.update(event(Action::Confirm)).units(), 0);
     let mut capability =
         iced_runtime::task::into_stream(launch).expect("recovery capability request");
     while let Some(action) = capability.next().await {
@@ -1522,10 +1576,9 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     assert!(matches!(
         &app.terminal_ssh.dialog,
         Some(Dialog::LaunchAgent(dialog))
-            if dialog.project == "a" && dialog.layout == group && dialog.auto_resume_supported
+            if dialog.project == "a" && dialog.layout == group
+                && dialog.auto_resume && dialog.supports_auto_resume(&codex)
     ));
-    let event = |action| Surface::Terminal.message(Event::Window(main, action));
-    let _ = app.update(event(Action::LaunchAutoResume(true)));
     let start = app.update(event(Action::Confirm));
 
     assert!(app.terminal.select_group(1));
@@ -1536,12 +1589,6 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
             let _ = app.update(message);
         }
     }
-    let requests = server.join().unwrap();
-    assert_eq!(requests[0].0, "GET /v1/cli-workbench/recovery?project=a HTTP/1.1\r\n");
-    assert_eq!(requests[1].0, "POST /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
-    let request: serde_json::Value = serde_json::from_str(&requests[1].1).unwrap();
-    assert_eq!(request["target"], json!(update::native_codex_target()));
-    assert_eq!(request["auto_resume"], true);
     assert!(terminal_gateway_view(&app).is_none());
 
     assert!(app.terminal.select_group(group));
@@ -1551,6 +1598,23 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     let _ = app.update(Surface::Terminal.message(Event::Window(main, Action::ShowLocalTerminal)));
     assert!(terminal_gateway_view(&app).is_none());
     assert!(terminal_gateway_tabs(&app).is_some());
+
+    let start = app.update(select(&claude));
+    let mut start = iced_runtime::task::into_stream(start).expect("Claude start request");
+    while let Some(action) = start.next().await {
+        if let iced_runtime::Action::Output(message) = action {
+            let _ = app.update(message);
+        }
+    }
+    let requests = server.join().unwrap();
+    assert_eq!(requests[0].0, "GET /v1/cli-workbench/recovery?project=a HTTP/1.1\r\n");
+    for (request, target, auto_resume) in [(&requests[1], codex, true), (&requests[2], claude, false)] {
+        assert_eq!(request.0, "POST /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
+        let body: StartCliWorkbenchSession = serde_json::from_str(&request.1).unwrap();
+        assert_eq!(body.target, target);
+        assert_eq!(body.auto_resume, auto_resume);
+    }
+    assert_eq!(app.terminal_ssh.projects["a"].active_tab().unwrap().session.id, "claude");
 
     assert!(app.terminal.close_group(group));
     app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, Some(group));

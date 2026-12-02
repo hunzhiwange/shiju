@@ -10,8 +10,12 @@ use crate::message::ContentAction;
 use crate::TerminalTab;
 use crate::{ViewInput, message::Message};
 
-pub(super) fn terminal_surface<'a>(app: ViewInput<'a>, tab: &'a TerminalTab) -> Element<'a, Message> {
-    surface(&tab.term, tab.id, app.desktop_locale, app.content_menu, true)
+pub(super) fn terminal_surface<'a>(
+    app: ViewInput<'a>,
+    tab: &'a TerminalTab,
+    chat_actions: bool,
+) -> Element<'a, Message> {
+    surface(&tab.term, tab.id, app.desktop_locale, app.content_menu, chat_actions)
 }
 
 pub fn surface<'a>(

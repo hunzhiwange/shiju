@@ -192,6 +192,7 @@ pub fn spawn_pty_terminal(
 pub struct TerminalState<S> {
     pub is_visible: bool,
     pub is_fullscreen: bool,
+    standalone: bool,
     pub tabs: Vec<TerminalTab>,
     #[cfg(not(target_arch = "wasm32"))]
     pub panes: panes::TerminalPanes,
@@ -276,6 +277,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         Self {
             is_visible: is_visible && !cfg!(target_arch = "wasm32"),
             is_fullscreen: false,
+            standalone: false,
             tabs: vec![],
             #[cfg(not(target_arch = "wasm32"))]
             panes: panes::TerminalPanes::default(),
@@ -393,7 +395,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn activate_visible_tab(&mut self, id: u64) -> bool {
-        if !self.is_visible || !self.panes.is_visible_tab(id) {
+        if !self.is_displayed() || !self.panes.is_visible_tab(id) {
             return false;
         }
         self.panes.select(id);
@@ -416,9 +418,11 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             self.panes.split_menu = None;
         }
         self.active_id = Some(id);
-        self.is_visible = true;
-        if self.height < 160.0 {
-            self.height = 200.0;
+        if !self.is_standalone() {
+            self.is_visible = true;
+            if self.height < 160.0 {
+                self.height = 200.0;
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
@@ -426,6 +430,33 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             let _ = tab.term.handle(iced_term::Command::ChangeFont(font));
         }
         true
+    }
+
+    pub fn is_displayed(&self) -> bool {
+        self.is_visible || self.is_standalone()
+    }
+
+    pub fn is_standalone(&self) -> bool {
+        self.standalone
+    }
+
+    pub fn set_standalone(&mut self, standalone: bool) {
+        let standalone = standalone && !cfg!(target_arch = "wasm32");
+        if self.standalone == standalone {
+            return;
+        }
+        self.standalone = standalone;
+        self.finish_pointer_resize();
+        self.tab_context_menu_id = None;
+        self.tab_context_menu_pos = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.panes.instance = iced::widget::Id::unique();
+            self.panes.split_menu = None;
+            self.group_menu = None;
+            self.group_rename = None;
+            self.content_menu = None;
+        }
     }
 
     pub fn set_visible(&mut self, visible: bool) {
@@ -481,7 +512,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             }
             #[cfg(not(target_arch = "wasm32"))]
             self.retiring.push(tab.term);
-            if self.tabs.is_empty() {
+            if self.tabs.is_empty() && !self.is_standalone() {
                 self.set_fullscreen(false);
             }
             #[cfg(target_arch = "wasm32")]
@@ -624,16 +655,13 @@ pub use split::SplitError;
 
 impl TerminalState<crate::shell::Shell> {
     pub fn with_system_settings(is_visible: bool, system: &config_ui::AppSystemSettingsConfig) -> Self {
-        let shell = match system.terminal_shell.as_str() {
-            "zsh" => crate::shell::Shell::Zsh,
-            _ => crate::shell::Shell::Bash,
-        };
+        let shell = crate::Shell::from_config(&system.terminal_shell);
         Self::new(is_visible, shell, TerminalTheme::System, system.terminal_font_family.clone(), system.terminal_font_size, None)
     }
 }
 
 impl TerminalState<crate::shell::Shell> {
     pub fn set_system_shell(&mut self, shell: &str) {
-        self.shell = match shell { "zsh" => crate::shell::Shell::Zsh, _ => crate::shell::Shell::Bash };
+        self.shell = crate::Shell::from_config(shell);
     }
 }

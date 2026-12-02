@@ -21,10 +21,14 @@ use crate::app::components::workbench_sidebar::{
 use crate::app::message::TerminalMessage;
 use crate::app::project_switcher::Destination;
 use crate::app::workbench_projects;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 
 pub(super) fn view<'a>(app: &'a App, panes: Element<'a, Message>) -> Element<'a, Message> {
-    let mut terminal = column![group_bar(app), settings_divider()].height(Length::Fill);
+    let choose_project = app.terminal.is_standalone() && app.terminal_project_path().is_none();
+    let mut terminal = column![].height(Length::Fill);
+    if !choose_project {
+        terminal = terminal.push(group_bar(app)).push(settings_divider());
+    }
     if let Some(gateway) = cli_workbench::terminal_gateway_view(app) {
         terminal = terminal.push(gateway);
     } else {
@@ -35,7 +39,7 @@ pub(super) fn view<'a>(app: &'a App, panes: Element<'a, Message>) -> Element<'a,
             container(panes).width(Length::Fill).height(Length::Fill).style(settings_divider_style),
         );
     }
-    let content = if app.terminal_projects_collapsed {
+    let content = if app.terminal_projects_collapsed && !choose_project {
         terminal.width(Length::Fill).into()
     } else {
         // The workbench reserves 20% of its width for the project and agent sidebar.
@@ -76,7 +80,7 @@ fn group_bar(app: &App) -> Element<'_, Message> {
     };
     let open_app_terminal = if app.terminal_project_path().is_some() {
         Message::WorkbenchProjects(workbench_projects::Event::SwitchSurface(
-            Screen::Project,
+            app.navigation_tabs.screen,
             Destination::AppTerminal,
         ))
     } else {
@@ -114,7 +118,7 @@ fn group_bar(app: &App) -> Element<'_, Message> {
     let groups = scrollable(groups)
         .direction(scrollable::Direction::Horizontal(scrollbar()))
         .width(Length::Fill);
-    let mut controls = row![
+    let controls = row![
         icon_button(icon, label, Message::Terminal(TerminalMessage::ToggleProjects)),
         icon_button(Icon::Terminal, i18n.__("应用终端"), open_app_terminal),
         icon_button(
@@ -123,9 +127,6 @@ fn group_bar(app: &App) -> Element<'_, Message> {
             Surface::Terminal.message(Event::OpenSsh),
         ),
     ];
-    if let Some(message) = cli_workbench::terminal_agent_launch(app) {
-        controls = controls.push(icon_button(Icon::AppCodex, i18n.__("新建 Codex"), message));
-    }
     let strip = container(
         controls
             .push(groups)

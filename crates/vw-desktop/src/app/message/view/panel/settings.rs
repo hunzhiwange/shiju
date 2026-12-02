@@ -197,6 +197,12 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         ViewMessage::CloseInstallCliModal => update_panel(app, PanelMessage::CloseInstallCliModal),
         ViewMessage::ToggleTerminalPanel => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.terminal.is_standalone() {
+                return super::tabs::update(app, ViewMessage::TabClosed(
+                    crate::app::project_switcher::TERMINAL_TAB_ID.into(),
+                ));
+            }
             app.terminal.toggle_panel();
             if app.terminal.is_visible {
                 #[cfg(not(target_arch = "wasm32"))]

@@ -206,10 +206,20 @@ impl Backend {
             .working_directory
             .clone()
             .or_else(|| std::env::current_dir().ok());
+        let program = settings.program;
+        #[cfg(windows)]
+        let escape_args = !std::path::Path::new(&program)
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("cmd.exe"));
+        // ConPTY uses the executable as the first token of the Windows command line.
+        #[cfg(windows)]
+        let program = format!(r#""{program}""#);
         let pty_config = tty::Options {
-            shell: Some(tty::Shell::new(settings.program, settings.args)),
+            shell: Some(tty::Shell::new(program, settings.args)),
             working_directory: settings.working_directory,
             env: settings.env,
+            #[cfg(windows)]
+            escape_args,
             ..tty::Options::default()
         };
 

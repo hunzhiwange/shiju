@@ -235,15 +235,10 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
                 .map(PathBuf::from)
                 .filter(|dir| dir.is_absolute() && dir.is_dir())
                 .unwrap_or_else(|| project.to_owned());
-            let shell = match saved.shell.as_str() {
-                "/bin/bash" => "/bin/bash",
-                "/bin/zsh" => "/bin/zsh",
-                _ => self.shell.into(),
-            };
-            let tab = self.spawn_interactive_tab(saved.id, shell, Some(cwd.clone()));
+            let tab = self.spawn_interactive_tab(saved.id, &saved.shell, Some(cwd.clone()));
             let tab = tab.or_else(|| {
                 let default_shell = self.shell.into();
-                if shell == default_shell {
+                if saved.shell == default_shell {
                     return None;
                 }
                 self.spawn_interactive_tab(saved.id, default_shell, Some(cwd))

@@ -54,7 +54,7 @@ pub(super) fn update(
         TerminalMessage::ClipboardShortcut(..) => Task::none(),
         TerminalMessage::PasteResolved(widget_id, text) => {
             if let Some(text) = text.filter(|text| !text.is_empty())
-                && terminal.is_visible
+                && terminal.is_displayed()
                 && let Some(tab) = terminal.tabs.iter_mut().find(|tab| {
                     terminal.active_id == Some(tab.id)
                         && terminal.panes.is_visible_tab(tab.id)
@@ -73,7 +73,7 @@ pub(super) fn update(
 }
 
 fn run_action(terminal: &mut TerminalState, theme: &iced::Theme, project_path: Option<&str>, locale: config_ui::DesktopLocale, focused: &mut bool, effects: &mut Vec<Effect>, id: u64, action: ContentAction) -> Task<TerminalMessage> {
-    if !terminal.is_visible || terminal.active_id != Some(id) {
+    if !terminal.is_displayed() || terminal.active_id != Some(id) {
         return Task::none();
     }
     let Some(tab) = terminal.tabs.iter_mut().find(|tab| tab.id == id) else {

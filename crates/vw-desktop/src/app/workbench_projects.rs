@@ -68,6 +68,7 @@ pub(crate) struct State {
     pub(crate) adding: bool,
     search: Option<Search>,
     pub(super) switcher_screen: Option<Screen>,
+    pub(super) terminal_directory: Option<String>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
     pub(crate) catalog_loading: bool,
     catalog_request: u64,
@@ -187,6 +188,11 @@ pub(crate) fn with_remove_confirmation<'a>(
 
 pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
     if app.workbench_projects.bind_endpoint(endpoint) {
+        if app.terminal.is_standalone() {
+            app.show_project_terminal(None);
+        } else {
+            app.workbench_projects.terminal_directory = None;
+        }
         app.workspace_state.recent_projects.clear();
         app.workspace_state.recent_projects_edits.clear();
         app.workspace_state.recent_project_delete_confirm_idx = None;
@@ -251,7 +257,10 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::RemoveCanceled => app.workbench_projects.removing = None,
         Event::RemoveConfirmed(path) => return remove(app, path),
-        Event::Add if !app.workbench_projects.adding => return add(app, None, true),
+        Event::Add if !app.workbench_projects.adding => {
+            let open_chat = app.navigation_tabs.screen != Screen::ProjectTerminal;
+            return add(app, None, open_chat);
+        }
         Event::Added { scope, from_picker, open_after_add, result } => {
             if from_picker {
                 app.workbench_projects.adding = false;
@@ -458,8 +467,17 @@ pub(crate) fn hide_project(app: &mut App, path: &str) -> std::io::Result<()> {
     }
     super::cli_workbench::remove_project(app, path);
     super::git_workbench::remove_project(app, path);
+    if app.workbench_projects.terminal_directory.as_deref() == Some(path) {
+        if app.terminal.is_standalone() {
+            app.show_project_terminal(None);
+        } else {
+            app.workbench_projects.terminal_directory = None;
+        }
+    }
     if app.terminal_project_override.as_deref() == Some(path) {
-        if let Some(directory) = app.navigation_tabs.project_path.clone() {
+        if app.terminal.is_standalone() {
+            app.terminal_project_override = None;
+        } else if let Some(directory) = app.navigation_tabs.project_path.clone() {
             app.select_terminal_project(directory);
         } else {
             app.switch_project_terminal(Some(path.to_owned()), None);

@@ -71,18 +71,29 @@ impl View {
     }
 }
 
-pub(crate) fn terminal_agent_launch(app: &App) -> Option<Message> {
+pub(crate) fn terminal_launch_menu(
+    app: &App,
+    local_pane: pane_grid::Pane,
+) -> Element<'static, Message> {
     let state = &app.terminal_ssh;
     let group = app.terminal.active_group();
-    let (id, project) = state.terminal_ssh_project(app.terminal_project_path(), group)?;
-    let target = super::update::native_codex_target();
-    (!project.disconnected
-        && !state.starting
-        && super::update::launch_target_available(state, &target))
-        .then_some(Surface::Terminal.message(Event::Window(
-            app.main_window_id?,
-            Action::Start(id.into(), group, target, project.panes.focused),
-        )))
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let new_shell = move || {
+        Message::Terminal(desktop_terminal::message::TerminalMessage::AddToPane(local_pane))
+    };
+    let gateway = state
+        .terminal_ssh_project(app.terminal_project_path(), group)
+        .filter(|(_, project)| !project.disconnected && !state.starting);
+    let Some((window, (id, project))) = app.main_window_id.zip(gateway) else {
+        return launch_menu(i18n, [LaunchChoice::shell(i18n)], false, move |_| new_shell());
+    };
+    let ui = View::new(app, window, Surface::Terminal);
+    let project_id = id.to_owned();
+    let gateway_pane = project.panes.focused;
+    launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
+        CliWorkbenchTarget::Shell => new_shell(),
+        target => ui.msg(Action::Start(project_id.clone(), group, target, gateway_pane)),
+    })
 }
 
 pub(crate) fn terminal_gateway_view(app: &App) -> Option<Element<'_, Message>> {
@@ -92,7 +103,8 @@ pub(crate) fn terminal_gateway_view(app: &App) -> Option<Element<'_, Message>> {
     }
     let (id, project) = state.selected_project()?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
-    Some(workspace(ui, state, id, project, None, app.terminal.is_fullscreen))
+    let dock_fullscreen = (!app.terminal.is_standalone()).then_some(app.terminal.is_fullscreen);
+    Some(workspace(ui, state, id, project, None, dock_fullscreen))
 }
 
 pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {
@@ -182,7 +194,7 @@ pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, M
             .as_ref()
             .and_then(|id| state.projects.get(id).map(|project| (id, project)));
         let main = || match selected {
-            Some((id, project)) => workspace(ui, state, id, project, return_to_project, false),
+            Some((id, project)) => workspace(ui, state, id, project, return_to_project, None),
             None => {
                 let label = if state.discovering { "加载中" } else { "请选择项目" };
                 let prompt = container(text(ui.label(label)).size(16)).center(Length::Fill);
@@ -615,6 +627,12 @@ pub(super) struct LaunchChoice {
     label: String,
 }
 
+impl LaunchChoice {
+    fn shell(i18n: I18n) -> Self {
+        Self { target: CliWorkbenchTarget::Shell, label: i18n.__("新建 Shell").into() }
+    }
+}
+
 impl std::fmt::Display for LaunchChoice {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.label)
@@ -623,11 +641,10 @@ impl std::fmt::Display for LaunchChoice {
 
 pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice> {
     let mut choices = Vec::new();
-    if state.surface != Surface::Terminal && state.terminal_available {
-        choices.push(LaunchChoice {
-            target: CliWorkbenchTarget::Shell,
-            label: i18n.__("新建 Shell").into(),
-        });
+    if state.surface == Surface::Terminal || state.terminal_available {
+        choices.push(LaunchChoice::shell(i18n));
+    }
+    if state.terminal_available {
         let mut apps: Vec<_> = state.native_apps.iter()
             .map(|app| (app.id.as_str(), app.name.as_str()))
             .collect();
@@ -668,13 +685,28 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
     choices
 }
 
+fn launch_menu<'a>(
+    i18n: I18n,
+    choices: impl IntoIterator<Item = LaunchChoice>,
+    disabled: bool,
+    on_selected: impl Fn(LaunchChoice) -> Message + 'a,
+) -> Element<'a, Message> {
+    let launch = settings_select(choices, None, on_selected)
+        .menu_icon(Icon::Plus, 220.0)
+        .width(TAB_TOOLBAR_BUTTON_WIDTH - 2.0 * TOOLBAR_BUTTON_INSET)
+        .height(TAB_HEIGHT - 2.0 * TOOLBAR_BUTTON_INSET)
+        .disabled(disabled);
+    let launch = container(launch).center_x(TAB_TOOLBAR_BUTTON_WIDTH).center_y(TAB_HEIGHT);
+    toolbar_tooltip(launch.into(), i18n.__("新建会话"))
+}
+
 fn workspace<'a>(
     ui: View,
     state: &'a Workbench,
     project_id: &'a str,
     project: &'a Project,
     return_to_project: Option<&str>,
-    terminal_fullscreen: bool,
+    dock_fullscreen: Option<bool>,
 ) -> Element<'a, Message> {
     let active = project.active_tab();
     let sendable = |tab: &Tab| {
@@ -684,7 +716,10 @@ fn workspace<'a>(
     };
     let active_target = active.filter(|tab| sendable(tab)).map(|tab| tab.session.id.clone());
     let can_start = !state.starting && !project.disconnected;
-    let choices = launch_choices(state, ui.i18n);
+    let mut choices = launch_choices(state, ui.i18n);
+    if ui.surface == Surface::Terminal && !can_start {
+        choices.retain(|choice| choice.target == CliWorkbenchTarget::Shell);
+    }
     let empty_label = choices.is_empty().then(|| {
         if state.surface == Surface::AppTerminal {
             ui.label("当前网关未启用终端")
@@ -704,16 +739,18 @@ fn workspace<'a>(
         move |event| on_panel(Panel::Terminal(event)),
         move |pane, pane_state, top_right| {
             let current = pane_state.active_id.and_then(|id| project.tab_for_view(id));
-            let launch = settings_select(choices.iter().cloned(), None, move |choice| {
-                ui.msg(Action::Start(project_id.into(), layout, choice.target, pane))
-            })
-            .menu_icon(Icon::Plus, 220.0)
-            .width(TAB_TOOLBAR_BUTTON_WIDTH - 2.0 * TOOLBAR_BUTTON_INSET)
-            .height(TAB_HEIGHT - 2.0 * TOOLBAR_BUTTON_INSET)
-            .disabled(!can_start);
-            let launch = container(launch).center_x(TAB_TOOLBAR_BUTTON_WIDTH).center_y(TAB_HEIGHT);
-            let mut controls = row![toolbar_tooltip(launch.into(), ui.label("新建会话"))]
-                .align_y(Alignment::Center);
+            let launch = launch_menu(
+                ui.i18n,
+                choices.iter().cloned(),
+                ui.surface != Surface::Terminal && !can_start,
+                move |choice| match choice.target {
+                    CliWorkbenchTarget::Shell if ui.surface == Surface::Terminal => {
+                        ui.msg(Action::NewLocalShell)
+                    }
+                    target => ui.msg(Action::Start(project_id.into(), layout, target, pane)),
+                },
+            );
+            let mut controls = row![launch].align_y(Alignment::Center);
             if super::update::split_target(state, project, pane).is_some() {
                 let split = terminal_panel::split_control(
                     &project.panes,
@@ -753,25 +790,27 @@ fn workspace<'a>(
                 ));
             }
             if top_right && state.surface == Surface::Terminal {
-                let (icon, label) = if terminal_fullscreen {
-                    (Icon::FullscreenExit, ui.label("退出全屏"))
-                } else {
-                    (Icon::Fullscreen, ui.label("全屏"))
-                };
-                controls = controls
-                    .push(local_terminal_tab(ui, false))
-                    .push(toolbar_icon(
-                        Icon::EyeSlash,
-                        ui.label("隐藏终端面板"),
-                        TOOLBAR_BUTTON_INSET,
-                        Some(Message::View(crate::app::message::ViewMessage::ToggleTerminalPanel)),
-                    ))
-                    .push(toolbar_icon(
-                        icon,
-                        label,
-                        TOOLBAR_BUTTON_INSET,
-                        Some(Message::Terminal(Term::ToggleFullscreen)),
-                    ));
+                controls = controls.push(local_terminal_tab(ui, false));
+                if let Some(fullscreen) = dock_fullscreen {
+                    let (icon, label) = if fullscreen {
+                        (Icon::FullscreenExit, ui.label("退出全屏"))
+                    } else {
+                        (Icon::Fullscreen, ui.label("全屏"))
+                    };
+                    controls = controls
+                        .push(toolbar_icon(
+                            Icon::EyeSlash,
+                            ui.label("隐藏终端面板"),
+                            TOOLBAR_BUTTON_INSET,
+                            Some(Message::View(crate::app::message::ViewMessage::ToggleTerminalPanel)),
+                        ))
+                        .push(toolbar_icon(
+                            icon,
+                            label,
+                            TOOLBAR_BUTTON_INSET,
+                            Some(Message::Terminal(Term::ToggleFullscreen)),
+                        ));
+                }
             }
             let new_shell = if state.surface == Surface::Terminal {
                 Some(ui.msg(Action::NewLocalShell))
@@ -1000,34 +1039,7 @@ fn session_content<'a>(
             content = content
                 .push(text(ui.label("终端回放已截断")).size(12).style(settings_muted_text_style));
         }
-        if let Some(recovery) = &tab.recovery {
-            if let Some(reason) = recovery.reason {
-                content = content.push(settings_error_banner(ui.label(recovery_reason_label(reason)).to_owned()));
-            } else if let Some(label) = recovery_status_label(recovery.status) {
-                content = content.push(text(ui.label(label)).size(12).style(settings_muted_text_style));
-            }
-            if recovery.previous_turn_interrupted {
-                content = content.push(text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style));
-            }
-            if can_retry || can_disable {
-                let mut actions = row![].spacing(6);
-                if can_retry {
-                    actions = actions.push(control(
-                        ui.label("重试恢复终端会话"),
-                        Some(ui.msg(Action::ChangeRecovery(key.clone(), true))),
-                        false,
-                    ));
-                }
-                if can_disable {
-                    actions = actions.push(control(
-                        ui.label("关闭自动恢复"),
-                        Some(ui.msg(Action::ChangeRecovery(key.clone(), false))),
-                        false,
-                    ));
-                }
-                content = content.push(actions);
-            }
-        }
+        content = with_recovery_controls(ui, key, tab, can_retry, can_disable, content);
         if can_reopen {
             content = content.push(reopen());
         }
@@ -1069,6 +1081,7 @@ fn session_content<'a>(
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
     }
+    content = with_recovery_controls(ui, key, tab, can_retry, can_disable, content);
     if can_reopen {
         content = content.push(reopen());
     }
@@ -1306,15 +1319,17 @@ fn agent_launch_dialog<'a>(
             fields = fields.push(model);
         }
     }
-    if !dialog.use_acp && dialog.auto_resume_supported {
+    let options = super::update::agent_launch_options(state, dialog);
+    if options.as_ref().is_some_and(|(target, _)| dialog.supports_auto_resume(target)) {
         fields = fields.push(checkbox(dialog.auto_resume)
             .label(ui.label("重开应用时恢复此会话"))
             .text_size(13)
             .style(settings_checkbox_style)
             .on_toggle(move |enabled| ui.msg(Action::LaunchAutoResume(enabled))));
+    } else if dialog.recovery_targets.is_none() {
+        fields = fields.push(text(ui.label("检查中…")).size(13).style(settings_muted_text_style));
     }
     let close = ui.msg(Action::Dismiss);
-    let enabled = super::update::agent_launch_options(state, dialog).is_some();
     let card = settings_modal_card(
         column![
             row![text(title).size(17).width(Length::Fill), settings_close_button(close.clone())]
@@ -1323,7 +1338,7 @@ fn agent_launch_dialog<'a>(
             row![
                 Space::new().width(Length::Fill),
                 control(ui.label("取消"), Some(close.clone()), false),
-                control(ui.label("启动"), enabled.then(|| ui.msg(Action::Confirm)), true),
+                control(ui.label("启动"), options.is_some().then(|| ui.msg(Action::Confirm)), true),
             ].spacing(6),
         ].spacing(12),
     ).width(Length::Fill).max_width(480);
@@ -1412,15 +1427,60 @@ fn id_suffix(id: &str) -> &str {
     id.char_indices().rev().nth(5).map_or(id, |(start, _)| &id[start..])
 }
 
-fn recovery_status_label(status: RecoveryStatus) -> Option<&'static str> {
-    match status {
-        RecoveryStatus::Attached => None,
-        RecoveryStatus::Ready => Some("终端会话可以恢复"),
-        RecoveryStatus::WaitingForProcess => Some("正在等待原终端进程退出"),
-        RecoveryStatus::Starting => Some("正在恢复终端会话…"),
-        RecoveryStatus::Reopened => Some("终端会话已恢复"),
-        RecoveryStatus::Unavailable => Some("终端会话暂时无法恢复"),
-        RecoveryStatus::Stopped => Some("终端会话已停止"),
+fn with_recovery_controls<'a>(
+    ui: View,
+    key: &SessionKey,
+    tab: &Tab,
+    can_retry: bool,
+    can_disable: bool,
+    mut content: Column<'a, Message>,
+) -> Column<'a, Message> {
+    let Some(recovery) = &tab.recovery else { return content };
+    let terminal = tab.session.capabilities.terminal;
+    if let Some(reason) = recovery.reason {
+        content = content.push(settings_error_banner(ui.label(recovery_reason_label(reason)).to_owned()));
+    } else if let Some(label) = recovery_status_label(recovery.status, terminal) {
+        content = content.push(text(ui.label(label)).size(12).style(settings_muted_text_style));
+    }
+    if recovery.previous_turn_interrupted {
+        content = content.push(text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style));
+    }
+    if can_retry || can_disable {
+        let mut actions = row![].spacing(6);
+        if can_retry {
+            actions = actions.push(control(
+                ui.label(if terminal { "重试恢复终端会话" } else { "恢复会话" }),
+                Some(ui.msg(Action::ChangeRecovery(key.clone(), true))),
+                false,
+            ));
+        }
+        if can_disable {
+            actions = actions.push(control(
+                ui.label("关闭自动恢复"),
+                Some(ui.msg(Action::ChangeRecovery(key.clone(), false))),
+                false,
+            ));
+        }
+        content = content.push(actions);
+    }
+    content
+}
+
+fn recovery_status_label(status: RecoveryStatus, terminal: bool) -> Option<&'static str> {
+    match (status, terminal) {
+        (RecoveryStatus::Attached, _) => None,
+        (RecoveryStatus::Ready, true) => Some("终端会话可以恢复"),
+        (RecoveryStatus::Ready, false) => Some("会话可以恢复"),
+        (RecoveryStatus::WaitingForProcess, true) => Some("正在等待原终端进程退出"),
+        (RecoveryStatus::WaitingForProcess, false) => Some("正在等待原会话进程退出"),
+        (RecoveryStatus::Starting, true) => Some("正在恢复终端会话…"),
+        (RecoveryStatus::Starting, false) => Some("正在恢复会话"),
+        (RecoveryStatus::Reopened, true) => Some("终端会话已恢复"),
+        (RecoveryStatus::Reopened, false) => Some("会话已恢复"),
+        (RecoveryStatus::Unavailable, true) => Some("终端会话暂时无法恢复"),
+        (RecoveryStatus::Unavailable, false) => Some("会话暂时无法恢复"),
+        (RecoveryStatus::Stopped, true) => Some("终端会话已停止"),
+        (RecoveryStatus::Stopped, false) => Some("会话已停止"),
     }
 }
 

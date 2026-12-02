@@ -50,10 +50,39 @@ pub(crate) fn project_settings_refresh_task(project_path: String) -> Task<Messag
 impl App {
     pub(crate) fn terminal_project_path(&self) -> Option<&str> {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = &self.terminal_project_override {
-            return Some(path);
+        {
+            if self.terminal.is_standalone() {
+                return self.workbench_projects.terminal_directory.as_deref();
+            }
+            if let Some(path) = &self.terminal_project_override {
+                return Some(path);
+            }
         }
         self.navigation_tabs.project_path.as_deref()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn show_project_terminal(&mut self, path: Option<String>) {
+        let previous = self.terminal_project_path().map(str::to_owned);
+        self.replace_project_terminal(previous, path.clone());
+        self.terminal.set_standalone(true);
+        if let Some(path) = path.as_ref() {
+            if self.terminal.ensure_default_terminal(Some(path.into())) {
+                self.terminal.apply_app_theme(&self.appearance.app_theme);
+            }
+        }
+        self.workbench_projects.terminal_directory = path;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn leave_project_terminal(&mut self) {
+        let previous = self.terminal_project_path().map(str::to_owned);
+        self.terminal.set_standalone(false);
+        let dock_project = self.terminal_project_path().map(str::to_owned);
+        self.replace_project_terminal(previous, dock_project);
+        if self.focus_area == super::FocusArea::Terminal {
+            self.focus_area = super::FocusArea::None;
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -113,7 +142,11 @@ impl App {
             if let Some(path) = new_project_path.as_deref() {
                 crate::app::message::terminal::workspace::remember_project(path);
             }
-            self.terminal_project_override.take().or(previous_project_path)
+            let previous = self.terminal_project_override.take().or(previous_project_path);
+            if self.terminal.is_standalone() {
+                return false;
+            }
+            previous
         };
         self.replace_project_terminal(previous_project_path, new_project_path)
     }
@@ -126,6 +159,9 @@ impl App {
         if previous_project_path == new_project_path {
             return false;
         }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        self.terminal.set_standalone(false);
 
         // 保存当前终端的运行时配置，用于创建占位符或新建终端
         let terminal_is_visible = self.terminal.is_visible;
@@ -163,6 +199,7 @@ impl App {
             // 尝试恢复已有终端状态
             if let Some(state) = self.terminals_by_project.remove(&path) {
                 let old = std::mem::replace(&mut self.terminal, state);
+                self.terminal.shell = terminal_shell;
                 self.terminal.absorb_replaced(old);
                 #[cfg(not(target_arch = "wasm32"))]
                 {

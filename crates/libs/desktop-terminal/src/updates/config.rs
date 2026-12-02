@@ -22,11 +22,7 @@ fn apply_update(
     match message {
         TerminalMessage::ShellSelected(shell) => {
             terminal.shell = shell;
-            let key = match shell {
-                Shell::Bash => "bash",
-                Shell::Zsh => "zsh",
-            };
-            Some(TerminalConfigUpdate::Shell(key))
+            Some(TerminalConfigUpdate::Shell(shell.config_key()))
         }
         TerminalMessage::ThemeSelected(theme) => {
             terminal.theme = theme;

@@ -9,7 +9,7 @@ use vw_api_types::cli_workbench::{
     CliWorkbenchErrorCode as Code, CliWorkbenchProcessState as Process, CliWorkbenchProject,
     CliWorkbenchRecovery, CliWorkbenchRecoveryAction as Action,
     CliWorkbenchRecoveryReason as Reason, CliWorkbenchRecoveryStatus as Status,
-    CliWorkbenchSession,
+    CliWorkbenchSession, CliWorkbenchTarget,
 };
 use vw_gateway_client::GatewayClient;
 
@@ -51,6 +51,14 @@ pub(crate) struct Snapshot {
     pub(super) live: Vec<CliWorkbenchSession>,
     pub(super) error: Option<Code>,
     pub(super) retry_discovery: Option<bool>,
+}
+
+pub(super) async fn supported_targets(client: &GatewayClient, project: &str) -> Vec<CliWorkbenchTarget> {
+    client
+        .cli_workbench_recovery(project)
+        .await
+        .map(|snapshot| snapshot.supported_targets)
+        .unwrap_or_default()
 }
 
 impl State {
@@ -482,12 +490,19 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
     }
     let mut starting = false;
     for record in recovery.sessions.iter().filter(|record| record.project_id == project_id) {
-        if !matches!(record.target, vw_api_types::cli_workbench::CliWorkbenchTarget::NativeCli { .. })
-            || (record.status == Status::Stopped && !project.tabs.contains_key(&record.id))
-            || (state.surface == Surface::Terminal
-                && (record.target != super::update::native_codex_target()
-                    || !state.workspace.tracks_session(project_id, project, &record.id)))
-        {
+        let visible = match (&record.target, state.surface) {
+            (CliWorkbenchTarget::NativeCli { app_id }, Surface::Terminal) => {
+                app_id == super::CODEX_APP_ID
+                    && state.workspace.tracks_session(project_id, project, &record.id)
+            }
+            (CliWorkbenchTarget::NativeCli { .. }, _) => true,
+            (
+                CliWorkbenchTarget::ManagedCodex { .. } | CliWorkbenchTarget::Acp { .. },
+                Surface::Workbench,
+            ) => true,
+            _ => false,
+        };
+        if !visible || (record.status == Status::Stopped && !project.tabs.contains_key(&record.id)) {
             continue;
         }
         let live = snapshot.live.iter().find(|session| {

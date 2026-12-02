@@ -274,6 +274,7 @@ impl Project {
         live: Option<&CliWorkbenchSession>,
         hidden: bool,
     ) {
+        let terminal = !matches!(&record.target, CliWorkbenchTarget::Acp { .. });
         let mut discovered = None;
         let tab = self.tabs.entry(record.id.clone()).or_insert_with(|| {
             let mut tab = Tab::new(CliWorkbenchSession {
@@ -283,7 +284,7 @@ impl Project {
                 target: record.target.clone(),
                 capabilities: CliWorkbenchCapabilities {
                     available: true,
-                    terminal: true,
+                    terminal,
                     delivery: CliWorkbenchDeliveryCapability::Unavailable,
                 },
                 state: CliWorkbenchProcessState::Disconnected,
@@ -308,7 +309,7 @@ impl Project {
             tab.session.target.clone_from(&record.target);
             tab.session.directory.clone_from(&record.directory);
             tab.session.capabilities.available = true;
-            tab.session.capabilities.terminal = true;
+            tab.session.capabilities.terminal = terminal;
         }
         if let Some(live) = live
             && (tab.missing || matches!(tab.session.state,
@@ -316,7 +317,9 @@ impl Project {
         {
             tab.session = live.clone();
             tab.missing = false;
-            tab.terminal = super::terminal::Attachment::recovered();
+            if terminal {
+                tab.terminal = super::terminal::Attachment::recovered();
+            }
             tab.discover_turns();
         }
         if record.status == Status::Stopped {

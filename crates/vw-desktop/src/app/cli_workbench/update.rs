@@ -133,14 +133,14 @@ pub(crate) enum Action {
     Start(String, u64, CliWorkbenchTarget, pane_grid::Pane),
     LaunchMode(bool),
     LaunchAutoResume(bool),
-    LaunchRecoveryCapability(u64, bool),
+    LaunchRecoveryTargets(u64, Vec<CliWorkbenchTarget>),
     ChangeRecovery(SessionKey, bool),
     LaunchModelSource(AcpModelSource),
     LaunchModel(String),
     LaunchModelsLoaded(u64, Result<Vec<String>, ()>),
     Started(String, u64, CliWorkbenchTarget, pane_grid::Pane, Option<pane_grid::Direction>, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
     Reopen(SessionKey),
-    Reopened(SessionKey, CliWorkbenchTarget, Result<CliWorkbenchSession, CliWorkbenchError>),
+    Reopened(SessionKey, CliWorkbenchTarget, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
     Hide(SessionKey),
     Stop(SessionKey),
     Stopped(SessionKey, Result<CliWorkbenchSession, CliWorkbenchError>),
@@ -1046,16 +1046,16 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::LaunchAutoResume(enabled) => {
             if let Some(Dialog::LaunchAgent(dialog)) = &mut state.dialog
-                && dialog.auto_resume_supported && !dialog.use_acp
+                && dialog.recovery_targets.is_some()
             {
                 dialog.auto_resume = enabled;
             }
         }
-        Action::LaunchRecoveryCapability(epoch, supported) => {
+        Action::LaunchRecoveryTargets(epoch, targets) => {
             if let Some(Dialog::LaunchAgent(dialog)) = &mut state.dialog
                 && dialog.epoch == epoch
             {
-                dialog.auto_resume_supported = supported;
+                dialog.recovery_targets = Some(targets);
             }
         }
         Action::ChangeRecovery(key, retry) => {
@@ -1139,19 +1139,25 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             return Task::batch([tick, track, start_default_shell(state, id, visible)]);
         }
         Action::Reopen(key) => return reopen(state, id, key),
-        Action::Reopened(key, target, result) => {
+        Action::Reopened(key, target, auto_resume, result) => {
             state.starting = false;
             state.epoch += 1;
+            let mut track = Task::none();
             match result {
                 Ok(session) if session.project_id == key.project && session.target == target
                     && state.surface.includes_session(&session) =>
                 {
-                    if let Some(project) = state.projects.get_mut(&key.project)
-                        && !project.replace_missing_tab(&key.session, session.clone())
-                    {
-                        let id = session.id.clone();
-                        project.tabs.entry(id.clone()).or_insert_with(|| super::Tab::new(session));
-                        project.hide(&id);
+                    if let Some(project) = state.projects.get_mut(&key.project) {
+                        if !project.replace_missing_tab(&key.session, session.clone()) {
+                            let id = session.id.clone();
+                            project.tabs.entry(id.clone()).or_insert_with(|| super::Tab::new(session));
+                            project.hide(&id);
+                        }
+                        if auto_resume {
+                            track = Task::done(Message::CliWorkbench(Event::Recovery(super::recovery::Event::Track(
+                                state.surface, state.scope_generation, key.project.clone(),
+                            ))));
+                        }
                     }
                 }
                 Ok(_) => {
@@ -1166,7 +1172,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 }
             }
             state.checkpoint_layout();
-            return start_default_shell(state, id, visible);
+            return Task::batch([track, start_default_shell(state, id, visible)]);
         }
         Action::Hide(key) => {
             let mut emptied_layout = false;
@@ -1543,8 +1549,7 @@ pub(super) fn launch_target_available(state: &Workbench, target: &CliWorkbenchTa
         CliWorkbenchTarget::NativeCli { app_id } => {
             // Keep the workbench's older gateway fallback. The gateway authorizes the launch.
             let legacy_codex = state.surface == Surface::Workbench && app_id == super::CODEX_APP_ID;
-            (state.surface != Surface::Terminal || app_id == super::CODEX_APP_ID)
-                && state.terminal_available
+            state.terminal_available
                 && (legacy_codex || state.native_apps.iter().any(|app| &app.id == app_id))
         }
         CliWorkbenchTarget::Acp { agent } => {
@@ -1633,20 +1638,17 @@ fn open_agent_launch(
     let load_models = state.surface == Surface::Workbench
         && (profile.is_some_and(|profile| profile.supports(AcpModelSource::SessionModel))
             || (acp_agent.is_none() && state.agents_loading));
-    let recovery = if acp_agent.is_none() && launch_target_available(state, &native_codex_target()) {
+    let recovery = {
         let client = client.clone();
         let project = project.clone();
-        Task::perform(async move {
-            client.cli_workbench_recovery(&project).await.is_ok_and(|recovery| {
-                recovery.supported_targets.contains(&native_codex_target())
-            })
-        }, move |supported| response(id, generation, Action::LaunchRecoveryCapability(epoch, supported)))
-    } else {
-        Task::none()
+        Task::perform(
+            async move { super::recovery::supported_targets(&client, &project).await },
+            move |targets| response(id, generation, Action::LaunchRecoveryTargets(epoch, targets)),
+        )
     };
     state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
         acp_agent, project, layout, pane, direction, replace_session: None,
-        epoch, use_acp, auto_resume_supported: false, auto_resume: false, source, models: None, model: None,
+        epoch, use_acp, recovery_targets: None, auto_resume: true, source, models: None, model: None,
     }));
     if !load_models {
         return recovery;
@@ -1674,7 +1676,9 @@ pub(super) fn agent_launch_options(
     state: &Workbench,
     dialog: &AgentLaunch,
 ) -> Option<(CliWorkbenchTarget, Option<CliWorkbenchAcpOptions>)> {
-    if state.starting || state.selected.as_ref() != Some(&dialog.project)
+    if state.starting
+        || dialog.recovery_targets.is_none()
+        || state.selected.as_ref() != Some(&dialog.project)
         || !state.projects.get(&dialog.project).is_some_and(|project| {
             !project.disconnected && project.active_layout == dialog.layout
                 && project.panes.grid.get(dialog.pane).is_some()
@@ -1833,7 +1837,7 @@ fn reopen(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Messag
         }
         return task;
     }
-    reopen_saved_session(state, id, key, target, None)
+    reopen_saved_session(state, id, key, target, None, None)
 }
 
 fn reopen_saved_session(
@@ -1842,6 +1846,7 @@ fn reopen_saved_session(
     key: SessionKey,
     target: CliWorkbenchTarget,
     acp: Option<CliWorkbenchAcpOptions>,
+    auto_resume: Option<bool>,
 ) -> Task<Message> {
     let Some(client) = client(state) else { return Task::none() };
     if state.selected.as_deref() != Some(key.project.as_str()) {
@@ -1855,7 +1860,7 @@ fn reopen_saved_session(
     }) else {
         return Task::none();
     };
-    let request = StartCliWorkbenchSession {
+    let mut request = StartCliWorkbenchSession {
         directory: Some(tab.session.directory.clone()),
         ssh_surface: matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface()),
         target,
@@ -1869,10 +1874,21 @@ fn reopen_saved_session(
     }
     Task::perform(
         async move {
+            request.auto_resume = match auto_resume {
+                Some(enabled) => enabled,
+                None if request.target == native_codex_target()
+                    || matches!(&request.target, CliWorkbenchTarget::ManagedCodex { .. }) =>
+                {
+                    super::recovery::supported_targets(&client, &key.project)
+                        .await
+                        .contains(&request.target)
+                }
+                None => false,
+            };
             let result = client.cli_workbench_start(&key.project, &request).await;
-            (key, request.target, result)
+            (key, request.target, request.auto_resume, result)
         },
-        move |(key, target, result)| response(id, generation, Action::Reopened(key, target, result)),
+        move |(key, target, auto_resume, result)| response(id, generation, Action::Reopened(key, target, auto_resume, result)),
     )
 }
 
@@ -1883,10 +1899,10 @@ fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
             let pane = dialog.pane;
             let direction = dialog.direction;
             let replace = dialog.replace_session.clone();
-            let auto_resume = dialog.auto_resume_supported && dialog.auto_resume && target == native_codex_target();
+            let auto_resume = dialog.auto_resume && dialog.supports_auto_resume(&target);
             state.dialog = None;
             if let Some(key) = replace {
-                return reopen_saved_session(state, id, key, target, acp);
+                return reopen_saved_session(state, id, key, target, acp, Some(auto_resume));
             }
             return start(state, id, target, pane, direction, acp, auto_resume);
         }

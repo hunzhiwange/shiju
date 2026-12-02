@@ -1,4 +1,5 @@
 use super::*;
+use crate::Shell;
 use std::collections::HashMap;
 
 fn terminal_env() -> HashMap<String, String> {
@@ -39,13 +40,14 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     pub(crate) fn spawn_interactive_tab(
         &self,
         id: u64,
-        shell_program: &'static str,
+        shell_program: &str,
         cwd: Option<std::path::PathBuf>,
     ) -> Option<TerminalTab> {
+        let (shell, executable) = Shell::resolve(shell_program)?;
         let settings = iced_term::settings::Settings {
             backend: iced_term::settings::BackendSettings {
-                program: shell_program.to_string(),
-                args: vec!["-i".to_string()],
+                program: executable.to_str()?.to_owned(),
+                args: shell.interactive_args().iter().map(|arg| (*arg).to_owned()).collect(),
                 env: terminal_env(),
                 working_directory: cwd,
             },
@@ -59,7 +61,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             id,
             title: format!("终端 {id}"),
             default_title: true,
-            shell_program,
+            shell_program: shell.into(),
             term,
             edit_title: None,
         })
@@ -75,12 +77,13 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
 
-        let shell_program = self.shell.into();
+        let (shell, executable) = Shell::resolve(self.shell.into())?;
+        let shell_program = shell.into();
 
         let settings = iced_term::settings::Settings {
             backend: iced_term::settings::BackendSettings {
-                program: shell_program.to_string(),
-                args: vec!["-lc".to_string(), command],
+                program: executable.to_str()?.to_owned(),
+                args: vec![shell.command_flag().to_owned(), command],
                 env: terminal_env(),
                 working_directory: cwd,
             },

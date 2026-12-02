@@ -179,7 +179,7 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
         assert_eq!(app.preview_state.current_font_size, 18.0);
         assert!((app.preview_state.current_line_height - 25.2).abs() < 0.001);
         assert!(app.preview_state.auto_adjust_line_height);
-        assert!(matches!(app.terminal.shell, crate::app::Shell::Zsh));
+        assert_eq!(app.terminal.shell, crate::app::Shell::from_config("zsh"));
         assert_eq!(app.terminal.font_size, 16.0);
         assert_eq!(app.general_settings.quick_messages[0].text, "local draft");
         assert_eq!(app.workspace_state.project_worktree_enabled.get("/local"), Some(&true));

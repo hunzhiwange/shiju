@@ -17,7 +17,7 @@ use iced::Task;
 pub fn focus_active_terminal(terminal: &mut TerminalState, focused: &mut bool, effects: &mut Vec<Effect>) -> Task<TerminalMessage> {
     let Some(tab) = terminal.tabs.iter().find(|tab| {
         Some(tab.id) == terminal.active_id
-            && terminal.is_visible
+            && terminal.is_displayed()
             && tab.edit_title.is_none()
     }) else {
         return Task::none();
@@ -69,7 +69,7 @@ pub(super) fn update(
                 iced_term::BackendCommand::Write(_)
                     | iced_term::BackendCommand::Paste(_)
                     | iced_term::BackendCommand::ProcessLink(iced_term::LinkAction::Open, _)
-            ) && (!terminal.is_visible
+            ) && (!terminal.is_displayed()
                 || terminal.active_id != Some(id)
                 || terminal.tabs.iter().any(|tab| tab.id == id && tab.edit_title.is_some()))
             {
@@ -102,12 +102,12 @@ pub(super) fn update(
         TerminalMessage::Event(_) => Task::none(),
 
         #[cfg(not(target_arch = "wasm32"))]
-        TerminalMessage::ToggleFullscreen if terminal.is_visible => {
+        TerminalMessage::ToggleFullscreen if terminal.is_visible && !terminal.is_standalone() => {
             terminal.set_fullscreen(!terminal.is_fullscreen);
             focus_active_terminal(terminal, focused, effects)
         }
         // 用户开始拖拽停靠终端的边缘以调整高度。
-        TerminalMessage::DragStarted if !terminal.is_fullscreen => {
+        TerminalMessage::DragStarted if !terminal.is_fullscreen && !terminal.is_standalone() => {
             apply_drag_started(&mut *terminal, cursor_y);
 
             Task::none()

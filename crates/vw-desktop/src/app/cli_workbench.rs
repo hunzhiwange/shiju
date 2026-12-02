@@ -21,7 +21,7 @@ pub(in crate::app) mod workspace;
 pub(crate) use update::{Action, Event};
 pub(crate) use update::load_agent_profiles;
 pub(crate) use view::{
-    terminal_agent_launch, terminal_gateway_tabs, terminal_gateway_view, terminal_overlay, view,
+    terminal_gateway_tabs, terminal_gateway_view, terminal_launch_menu, terminal_overlay, view,
 };
 
 const CODEX_APP_ID: &str = "codex";
@@ -111,16 +111,21 @@ impl Surface {
                 self.ssh_surface() == session.ssh_surface.unwrap_or(SshSessionSurface::AppTerminal)
             }
             CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::ManagedCodex { .. } => self == Self::Workbench,
-            CliWorkbenchTarget::NativeCli { app_id } => self != Self::Terminal || app_id == CODEX_APP_ID,
+            CliWorkbenchTarget::NativeCli { .. } => true,
             CliWorkbenchTarget::Shell => self != Self::Terminal,
         }
     }
 }
 
 pub(crate) fn terminal_panel_visible(app: &App) -> bool {
-    app.navigation_tabs.screen == super::Screen::Project
-        && !app.navigation_panels.show_system_settings
-        && app.terminal.is_visible
+    !app.navigation_panels.show_system_settings
+        && match app.navigation_tabs.screen {
+            super::Screen::Project => app.terminal.is_visible,
+            super::Screen::ProjectTerminal => {
+                app.terminal.is_standalone() && app.terminal_project_path().is_some()
+            }
+            _ => false,
+        }
 }
 
 #[derive(Default)]
@@ -300,11 +305,19 @@ struct AgentLaunch {
     replace_session: Option<SessionKey>,
     epoch: u64,
     use_acp: bool,
-    auto_resume_supported: bool,
+    recovery_targets: Option<Vec<CliWorkbenchTarget>>,
     auto_resume: bool,
     source: vw_api_acp_model::acp_model_source::AcpModelSource,
     models: Option<Result<Vec<String>, ()>>,
     model: Option<String>,
+}
+
+impl AgentLaunch {
+    fn supports_auto_resume(&self, target: &CliWorkbenchTarget) -> bool {
+        self.recovery_targets
+            .as_ref()
+            .is_some_and(|targets| targets.contains(target))
+    }
 }
 
 impl Tab {

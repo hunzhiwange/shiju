@@ -12,28 +12,16 @@ use desktop_ui_controls::system_settings_common::{
     settings_muted_text_style, settings_panel_style, settings_text_input, with_settings_modal_escape,
 };
 use desktop_ui_controls::tooltip::{project_tooltip, tooltip_dark_style};
-use iced::widget::{Column, button, column, container, row, scrollable, svg, text, tooltip};
-use iced::{Alignment, Border, Element, Length, Theme};
+use iced::widget::{Column, button, column, container, row, scrollable, text, tooltip};
+use iced::{Alignment, Element, Length, Theme};
 
-pub(crate) fn project_row<'a>(
-    name: String,
-    directory: &'a str,
-    id: Option<&'a str>,
-    selected: bool,
-    action: Option<Message>,
-    tooltip_position: tooltip::Position,
+pub(crate) fn project_avatar<'a>(
+    app: &App,
+    name: &str,
+    directory: &str,
 ) -> Element<'a, Message> {
-    let icon = icon_svg(if selected { Icon::FolderOpen } else { Icon::FolderClosed }, 15.0).style(
-        |theme: &Theme, _| svg::Style {
-            color: Some(theme.extended_palette().primary.strong.color),
-        },
-    );
-    let badge = container(icon).center_x(23).center_y(23).style(|theme: &Theme| container::Style {
-        background: Some(theme.extended_palette().primary.base.color.scale_alpha(0.12).into()),
-        border: Border::default().rounded(6),
-        ..Default::default()
-    });
-    project_row_with_badge(name, directory, id, selected, action, tooltip_position, badge.into())
+    let (icon, color) = appearance(app, directory);
+    avatar(name, directory, icon, color, 23.0)
 }
 
 pub(crate) fn project_avatar_row<'a>(
@@ -45,20 +33,7 @@ pub(crate) fn project_avatar_row<'a>(
     action: Option<Message>,
     tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
-    let (icon, color) = appearance(app, directory);
-    let badge = avatar(&name, directory, icon, color, 23.0);
-    project_row_with_badge(name, directory, id, selected, action, tooltip_position, badge)
-}
-
-fn project_row_with_badge<'a>(
-    name: String,
-    directory: &'a str,
-    id: Option<&'a str>,
-    selected: bool,
-    action: Option<Message>,
-    tooltip_position: tooltip::Position,
-    badge: Element<'a, Message>,
-) -> Element<'a, Message> {
+    let badge = project_avatar(app, &name, directory);
     let content = row![badge, SingleLineLabel::new(name.clone(), 13.0)]
         .spacing(7)
         .align_y(Alignment::Center);

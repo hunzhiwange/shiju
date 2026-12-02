@@ -113,7 +113,7 @@ fn needs_activity_animation_tick(app: &App, startup_transition_active: bool) -> 
         && match app.navigation_tabs.screen {
             Screen::CliWorkbench => app.cli_workbench.has_working_agent(),
             Screen::AppTerminal => app.app_terminal.has_working_agent(),
-            Screen::Project => {
+            Screen::Project | Screen::ProjectTerminal => {
                 crate::app::cli_workbench::terminal_panel_visible(app)
                     && app.terminal_ssh.has_working_agent()
             }

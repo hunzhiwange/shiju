@@ -29,6 +29,7 @@ fn screen_variants_exclude_removed_apps() {
             super::Screen::Apps => "Apps",
             super::Screen::CliWorkbench => "CliWorkbench",
             super::Screen::AppTerminal => "AppTerminal",
+            super::Screen::ProjectTerminal => "ProjectTerminal",
             #[cfg(not(target_arch = "wasm32"))]
             super::Screen::GitWorkbench => "GitWorkbench",
             super::Screen::Usage => "Usage",
@@ -54,6 +55,7 @@ fn screen_variants_exclude_removed_apps() {
         super::Screen::Apps,
         super::Screen::CliWorkbench,
         super::Screen::AppTerminal,
+        super::Screen::ProjectTerminal,
         #[cfg(not(target_arch = "wasm32"))]
         super::Screen::GitWorkbench,
         super::Screen::Usage,

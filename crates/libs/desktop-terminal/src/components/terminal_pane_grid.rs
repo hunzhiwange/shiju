@@ -16,7 +16,12 @@ use crate::{ViewInput, message::Message};
 const DIVIDER_HIT_WIDTH: f32 = 9.0;
 const DRAG_THRESHOLD: f32 = 5.0;
 
-pub(super) fn view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
+pub(super) fn view<'a, M: Clone + 'a>(
+    app: ViewInput<'a>,
+    standalone: bool,
+    on_message: impl Fn(Message) -> M + Clone + 'a,
+    launch: impl Fn(Pane) -> Element<'a, M> + 'a,
+) -> Element<'a, M> {
     let shortcut_focus = app.focused
             .then(|| {
                 app
@@ -26,7 +31,12 @@ pub(super) fn view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
             })
             .flatten()
             .map(|tab| tab.term.widget_id());
-    shared(app.panes, shortcut_focus, Message::Terminal, move |pane, state, top_right| {
+    let on_grid = on_message.clone();
+    shared(
+        app.panes,
+        shortcut_focus,
+        move |event| on_grid(Message::Terminal(event)),
+        move |pane, state, top_right| {
             let tabs = state
                 .tabs
                 .iter()
@@ -34,25 +44,28 @@ pub(super) fn view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
                 .collect();
             let i18n = I18n::new(app.desktop_locale);
             let new_shell = TerminalMessage::AddToPane(pane);
-            let mut controls = row![toolbar_tooltip(
-                toolbar_icon_button(Icon::Plus, Message::Terminal(new_shell.clone())),
-                i18n.__("新建终端"),
-            )];
+            let mut controls = row![launch(pane)];
             if state.active_id.is_some() {
-                controls = controls.push(split_menu::split_button(app, pane));
+                controls = controls.push(split_menu::split_button(app, pane).map(on_message.clone()));
             }
             if top_right {
-                controls = controls
-                    .push(toolbar_tooltip(
-                        toolbar_icon_button(Icon::EyeSlash, Message::Hide),
-                        i18n.__("隐藏终端面板"),
-                    ))
-                    .push(fullscreen_button(app));
+                let (icon, label) = if standalone {
+                    (Icon::X, i18n.__("关闭"))
+                } else {
+                    (Icon::EyeSlash, i18n.__("隐藏终端面板"))
+                };
+                controls = controls.push(
+                    toolbar_tooltip(toolbar_icon_button(icon, Message::Hide), label)
+                        .map(on_message.clone()),
+                );
+                if !standalone {
+                    controls = controls.push(fullscreen_button(app).map(on_message.clone()));
+                }
             }
 
-            let (header, body) = pane_view(app, tabs, state.active_id, controls, new_shell);
-            (header, body)
-    })
+            pane_view(app, tabs, state.active_id, controls, new_shell, !standalone, on_message.clone())
+        },
+    )
 }
 
 pub(super) fn shared<'a, M: Clone + 'a>(

@@ -32,7 +32,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
         }
         TerminalMessage::SelectProject(path) => {
             let directory = std::path::Path::new(path);
-            if !app.terminal.is_visible
+            if !app.terminal.is_displayed()
                 || !crate::app::config::gateway_client_endpoint().is_loopback()
                 || !app.workbench_projects.catalog().is_some_and(|projects| projects.contains_key(path))
                 || app.workbench_projects.active_removed().is_some_and(|removed| removed.contains(path))
@@ -46,7 +46,9 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
                     vec![],
                 );
             }
-            if !app.select_terminal_project(path.clone()) {
+            if app.terminal.is_standalone() {
+                app.show_project_terminal(Some(path.clone()));
+            } else if !app.select_terminal_project(path.clone()) {
                 return Task::none();
             }
             return Task::batch([
@@ -59,7 +61,11 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
 
     let project_path = app.navigation_tabs.project_path.as_deref();
     #[cfg(not(target_arch = "wasm32"))]
-    let project_path = app.terminal_project_override.as_deref().or(project_path);
+    let project_path = if app.terminal.is_standalone() {
+        app.workbench_projects.terminal_directory.as_deref()
+    } else {
+        app.terminal_project_override.as_deref().or(project_path)
+    };
     #[cfg(not(target_arch = "wasm32"))]
     let dock_tab = matches!(message, TerminalMessage::DockTab(..));
     #[cfg(not(target_arch = "wasm32"))]
@@ -151,10 +157,11 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
                 "无法启动拆分终端",
                 vec![],
             ),
-            Effect::AppendChat(text) => {
+            Effect::AppendChat(text) if !app.terminal.is_standalone() => {
                 let append = super::chat::update(app, super::ChatMessage::AppendText(text));
                 Task::batch([append, iced::widget::operation::focus(app.session_state.input_editor_id.clone())])
             }
+            Effect::AppendChat(_) => Task::none(),
         });
     }
     #[cfg(not(target_arch = "wasm32"))]

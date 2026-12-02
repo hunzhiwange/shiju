@@ -18,7 +18,7 @@ pub(super) fn update(
     match message {
         TerminalMessage::TogglePaneMaximized(instance, pane) => {
             let terminal = &mut *terminal;
-            if !terminal.is_visible || terminal.panes.instance != instance {
+            if !terminal.is_displayed() || terminal.panes.instance != instance {
                 return Task::none();
             }
             let Some(id) = terminal.panes.grid.get(pane).and_then(|pane| pane.active_id) else {
@@ -36,14 +36,14 @@ pub(super) fn update(
         }
         TerminalMessage::ResizePane(instance, event) => {
             let terminal = &mut *terminal;
-            if terminal.is_visible && terminal.panes.instance == instance {
+            if terminal.is_displayed() && terminal.panes.instance == instance {
                 terminal.panes.resize(event);
             }
             Task::none()
         }
         TerminalMessage::DockTab(instance, pane, tab, target) => {
             let terminal = &mut *terminal;
-            if terminal.is_visible && terminal.panes.instance == instance
+            if terminal.is_displayed() && terminal.panes.instance == instance
                 && terminal.panes.dock_tab(pane, tab, target)
             {
                 terminal.active_id = Some(tab);
@@ -55,14 +55,14 @@ pub(super) fn update(
             Task::none()
         }
         TerminalMessage::AddToPane(pane) => {
-            if terminal.is_visible {
+            if terminal.is_displayed() {
                 super::tabs::add_to_pane(terminal, theme, project_path, focused, effects, pane)
             } else {
                 Task::none()
             }
         }
         TerminalMessage::ToggleSplitMenu(pane) => {
-            if terminal.is_visible
+            if terminal.is_displayed()
                 && terminal.panes.grid.get(pane).is_some_and(|pane| pane.active_id.is_some())
             {
                 let terminal = &mut *terminal;
@@ -82,7 +82,7 @@ pub(super) fn update(
             restore_focus(terminal, focused, effects)
         }
         TerminalMessage::Split(instance, pane, direction) => {
-            if !terminal.is_visible || terminal.panes.instance != instance {
+            if !terminal.is_displayed() || terminal.panes.instance != instance {
                 return Task::none();
             }
             terminal.panes.split_menu = None;

@@ -192,13 +192,15 @@ fn toolbar_icon_button(icon: Icon, on_press: Message) -> button::Button<'static,
         .style(icon_btn_style)
 }
 
-fn pane_view<'a>(
+fn pane_view<'a, M: Clone + 'a>(
     app: ViewInput<'a>,
     tabs: Vec<&'a TerminalTab>,
     active_id: Option<u64>,
-    controls: iced::widget::Row<'a, Message>,
+    controls: iced::widget::Row<'a, M>,
     new_shell: message::TerminalMessage,
-) -> (Element<'a, Message>, Element<'a, Message>) {
+    #[cfg(not(target_arch = "wasm32"))] chat_actions: bool,
+    on_message: impl Fn(Message) -> M + Clone + 'a,
+) -> (Element<'a, M>, Element<'a, M>) {
     let locale = app.desktop_locale;
     #[cfg(not(target_arch = "wasm32"))]
     let can_close_tabs = app.panes.grid.iter().map(|(_, pane)| pane.tabs.len()).sum::<usize>() > 1;
@@ -220,8 +222,8 @@ fn pane_view<'a>(
         app.tab_context_menu_pos,
         locale,
         controls.height(TAB_HEADER_HEIGHT).align_y(iced::Alignment::Center),
-        Some(Message::Terminal(new_shell)),
-        |message| message,
+        Some(on_message(Message::Terminal(new_shell))),
+        on_message.clone(),
     );
 
     // ==================== 获取当前激活的标签页 ====================
@@ -236,7 +238,7 @@ fn pane_view<'a>(
         // 非 WASM 平台：渲染真实的终端视图
         #[cfg(not(target_arch = "wasm32"))]
         {
-            content_menu::terminal_surface(app, _tab)
+            content_menu::terminal_surface(app, _tab, chat_actions)
         }
         // WASM 平台：显示不支持提示
         #[cfg(target_arch = "wasm32")]
@@ -256,7 +258,7 @@ fn pane_view<'a>(
             .into()
     };
 
-    (header, pane_surface(out))
+    (header, pane_surface(out.map(on_message)))
 }
 
 pub fn pane_header<'a, M: Clone + 'a>(
@@ -557,15 +559,41 @@ pub fn view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
     with_rename_overlay(app, panes_view(app), |message| message)
 }
 
-pub fn panes_view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
+#[cfg(not(target_arch = "wasm32"))]
+pub fn panes_view_with_launch<'a, M: Clone + 'a>(
+    app: ViewInput<'a>,
+    standalone: bool,
+    on_message: impl Fn(Message) -> M + Clone + 'a,
+    launch: impl Fn(iced::widget::pane_grid::Pane) -> Element<'a, M> + 'a,
+) -> Element<'a, M> {
     if !app.is_visible {
         return container(column![]).into();
     }
 
+    panes_surface(pane_grid::view(app, standalone, on_message, launch))
+}
+
+pub fn panes_view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
     #[cfg(not(target_arch = "wasm32"))]
-    let content = pane_grid::view(app);
+    {
+        let i18n = I18n::new(app.desktop_locale);
+        panes_view_with_launch(app, false, |message| message, move |pane| {
+            toolbar_tooltip(
+                toolbar_icon_button(
+                    Icon::Plus,
+                    Message::Terminal(message::TerminalMessage::AddToPane(pane)),
+                ),
+                i18n.__("新建终端"),
+            )
+        })
+    }
+
     #[cfg(target_arch = "wasm32")]
-    let content = {
+    {
+        if !app.is_visible {
+            return container(column![]).into();
+        }
+
         let i18n = I18n::new(app.desktop_locale);
         let (header, out) = pane_view(
             app,
@@ -582,17 +610,21 @@ pub fn panes_view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
                 ),
             ],
             message::TerminalMessage::Add,
+            |message| message,
         );
-        column![header, out].width(Length::Fill).height(Length::Fill)
-    };
-    let main_content =
-        container(content).width(Length::Fill).height(Length::Fill).style(|theme: &Theme| {
-            iced::widget::container::Style {
-                background: Some(theme.extended_palette().background.weak.color.into()),
-                ..Default::default()
-            }
-        });
-    main_content.into()
+        panes_surface(column![header, out].width(Length::Fill).height(Length::Fill).into())
+    }
+}
+
+fn panes_surface<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    container(content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|theme: &Theme| iced::widget::container::Style {
+            background: Some(theme.extended_palette().background.weak.color.into()),
+            ..Default::default()
+        })
+        .into()
 }
 
 pub fn with_rename_overlay<'a, M: Clone + 'static>(

@@ -13,8 +13,12 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkSplitRatioChanged(ratio) => domain::Message::WorkSplitRatioChanged(ratio),
         _ => return Task::none(),
     };
+    let refresh_subagents = matches!(
+        message,
+        domain::Message::WorkResourceModeSelected(_) | domain::Message::WorkResourcesToggled
+    );
     domain::update(&mut app.navigation_workspace, message);
-    Task::none()
+    if refresh_subagents { crate::app::subagents::refresh_visible(app) } else { Task::none() }
 }
 
 #[cfg(test)]

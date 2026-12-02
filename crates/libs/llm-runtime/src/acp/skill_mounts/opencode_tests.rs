@@ -1,6 +1,7 @@
 #[test]
 fn acp_skill_mount_opencode_selected_mounts_use_reviewed_native_contract() {
-    assert!(super::super::validate("opencode", true).is_ok());
+    let result = super::super::validate("opencode", true);
+    assert_eq!(result.is_ok(), !cfg!(any(target_os = "linux", windows)));
 }
 
 #[test]
@@ -9,6 +10,7 @@ fn acp_skill_mount_opencode_empty_selection_preserves_existing_cli_use() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn acp_skill_mount_opencode_empty_selection_and_conflicting_override_fail_closed() {
     let mut config = agent_config::schema::AcpAgentConfig::default();
     super::configure(&mut config, None).unwrap();
@@ -17,6 +19,17 @@ fn acp_skill_mount_opencode_empty_selection_and_conflicting_override_fail_closed
 }
 
 #[test]
+#[cfg(windows)]
+fn windows_opencode_empty_selection_keeps_stock_scanner_settings() {
+    let mut config = agent_config::schema::AcpAgentConfig::default();
+    config.env.insert("OPENCODE_CONFIG_DIR".into(), "private-config".into());
+    super::configure(&mut config, None).unwrap();
+    assert_eq!(config.env.len(), 1);
+    assert_eq!(config.env["OPENCODE_CONFIG_DIR"], "private-config");
+}
+
+#[test]
+#[cfg(not(windows))]
 fn acp_skill_mount_opencode_unreviewed_executable_is_rejected_before_environment_changes() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("example");

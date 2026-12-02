@@ -7,6 +7,15 @@ pub(super) fn configure(
     config: &mut AcpAgentConfig,
     view: Option<&super::MountedSkills>,
 ) -> Result<(), super::Error> {
+    if cfg!(windows) {
+        if view.is_some() {
+            return Err(super::super::acp_option_error(
+                "OpenCode skill mounts require a verified Windows scanner and sandbox",
+            ));
+        }
+        // The stock Windows entry uses OpenCode's original config and skill discovery.
+        return Ok(());
+    }
     // A reviewed ELF identifies the scanner but grants no confinement for the
     // selected directories. Keep projections out of the native Linux process.
     if cfg!(target_os = "linux") && view.is_some() {

@@ -16,6 +16,10 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::task::AbortOnDropHandle;
 use vw_api_transport::TenantScope;
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "acp_bound_tests/goose_macos.rs"]
+mod goose_macos;
+
 const PROVIDER: &str = "fixture-acp-provider";
 const KEY: &str = "fixture-bound-provider-key";
 
@@ -211,6 +215,8 @@ struct Capture {
     case: Case,
     expected: Vec<(Request, bool)>,
     seen: Mutex<Vec<Receipt>>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    goose_auxiliary: Option<goose_macos::AuxiliaryRequests>,
     changed: Notify,
     closed: mpsc::UnboundedSender<()>,
 }
@@ -279,6 +285,12 @@ async fn inference(
         .await
         .ok()
         .and_then(|body| serde_json::from_slice::<Value>(&body).ok());
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let (Some(auxiliary), Some(body)) = (&capture.goose_auxiliary, &json)
+        && let Some(response) = auxiliary.respond(&capture.case, &parts, body)
+    {
+        return response;
+    }
     let request = {
         let mut seen = capture.seen.lock().unwrap();
         let expected = capture.expected.get(seen.len());
@@ -455,6 +467,9 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
         Expected::Reject { .. } => Vec::new(),
     };
     let capture = Arc::new(Capture {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        goose_auxiliary: (key == "goose" && matches!(&case.expected, Expected::Reply { .. }))
+            .then(goose_macos::AuxiliaryRequests::default),
         case: case.clone(),
         expected,
         seen: Mutex::new(Vec::new()),
@@ -626,8 +641,14 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             let mut count = 0;
             for turn in turns {
                 let request_id = uuid::Uuid::new_v4().to_string();
-                let send =
-                    chat(&gateway, key, &session_id, &model, &turn.prompt, &request_id).send();
+                let send = async {
+                    chat(&gateway, key, &session_id, &model, &turn.prompt, &request_id)
+                        .send()
+                        .await
+                        .map_err(|_| "gateway chat request failed")
+                };
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                let send = goose_macos::with_tool_approval(send, &gateway, key, &session_id, turn);
                 count += turn.requests.len();
                 let result = if turn.cancel {
                     let stop = async {
@@ -664,7 +685,7 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                     send.await
                 };
                 let result = chat_result(
-                    result.map_err(|_| "gateway chat request failed")?,
+                    result?,
                     None,
                     &turn.reply,
                     turn.cancel,
@@ -674,6 +695,8 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                 result?;
             }
             println!("acp-bound-stage revocation");
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            let auxiliary_before = capture.goose_auxiliary.as_ref().map(|requests| requests.count());
             let (status, removed) = gateway
                 .request(
                     Method::DELETE,
@@ -698,6 +721,13 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             let result = chat_result(response, Some(revoked_error), "", false).await;
             assert_receipts(&capture.seen.lock().unwrap(), count)?;
             result?;
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(requests) = &capture.goose_auxiliary {
+                if Some(requests.count()) != auxiliary_before {
+                    return Err("Goose auxiliary inference continued after revocation");
+                }
+                println!("acp-bound-result goose_auxiliary_requests={}", requests.count());
+            }
             println!(
                 "acp-bound-result client_protocol={:?} upstream_protocol={:?} authenticated=true inference_requests={count} turns={} cancelled={} revoked=true",
                 case.client_protocol,

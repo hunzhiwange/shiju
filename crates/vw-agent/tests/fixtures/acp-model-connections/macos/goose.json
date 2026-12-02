@@ -1,0 +1,146 @@
+{
+  "platform": "macos",
+  "key": "goose",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/goose-v1.57.0-model-source-v2/goose",
+        "version": "1.57.0",
+        "sha256": "8363c881ea296ddf1500d704903a3b93c1ca1ca09d9721079a181b04795f110b"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-goose-model",
+            "model_output_limit": 8192,
+            "model_temperature": true,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-goose-model",
+              "turns": [
+                {
+                  "prompt": "Use the shell only to print the fixed fixture marker.",
+                  "reply": "GOOSE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-goose-tool","object":"chat.completion.chunk","created":1,"model":"fixture-goose-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_goose_bound_shell","type":"function","function":{"name":"shell","arguments":"{\"command\":\"printf '%s\\\\n' GOOSE_BOUND_TOOL_RESULT\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-goose-tool","object":"chat.completion.chunk","created":1,"model":"fixture-goose-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-goose-first","object":"chat.completion.chunk","created":1,"model":"fixture-goose-model","choices":[{"index":0,"delta":{"role":"assistant","content":"GOOSE_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-goose-first","object":"chat.completion.chunk","created":1,"model":"fixture-goose-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_goose_bound_shell",
+                        "name": "shell",
+                        "contains": "GOOSE_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation using the preceding tool result.",
+                  "reply": "GOOSE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-goose-second","object":"chat.completion.chunk","created":1,"model":"fixture-goose-model","choices":[{"index":0,"delta":{"role":"assistant","content":"GOOSE_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-goose-second","object":"chat.completion.chunk","created":1,"model":"fixture-goose-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_goose_bound_shell",
+                        "name": "shell",
+                        "contains": "GOOSE_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-goose-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-goose-model","choices":[{"index":0,"delta":{"role":"assistant","content":"GOOSE_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/goose",
+        "version": "1.57.0",
+        "sha256": "03fc79150f2bc3b9590958fc4d8f6343b4f7339c31dcd1a9b94d380ffb41848f"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-goose-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

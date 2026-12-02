@@ -3,11 +3,16 @@ use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use serde_json::json;
 use std::{collections::HashMap, path::Path};
 
+const WINDOWS_ISOLATION_UNAVAILABLE: &str =
+    "Cortex Code session_model requires a reviewed Windows runtime and isolated model and MCP relays";
+
 pub fn configure(
     profile: &mut AcpLaunchProfile,
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    // The reviewed launcher relies on Seatbelt for Cortex and its MCP children.
+    anyhow::ensure!(!cfg!(windows), "{WINDOWS_ISOLATION_UNAVAILABLE}");
     let config = profile.config();
     anyhow::ensure!(
         config.args == ["acp", "serve"] && config.env.keys().all(|key| key == REFERENCE_ENV),
@@ -62,3 +67,7 @@ pub fn configure(
 #[cfg(all(test, target_os = "linux"))]
 #[path = "cortex_linux_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "cortex_windows_tests.rs"]
+mod windows_tests;

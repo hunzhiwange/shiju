@@ -1,12 +1,39 @@
 use vw_acp::built_in_agent_specs;
 
 #[test]
+#[cfg(not(windows))]
 fn acp_onboarding_cortex_code_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("cortex-code").expect("Cortex Code must be registered");
     assert_eq!(spec.display_name, "Cortex Code");
     assert!(!spec.command.is_empty());
     assert_eq!(spec.args, ["acp", "serve"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_cortex_code_candidate_cannot_enable_builtin_launch_or_install() {
+    let specs = built_in_agent_specs();
+    let spec = specs.get("cortex-code").expect("Cortex Code must be registered");
+    assert_eq!(spec.display_name, "Cortex Code");
+    assert!(spec.command.is_empty());
+    assert!(spec.args.is_empty());
+    assert_eq!(acp_agent_registry::windows_acp_model_sources("cortex-code"), (false, false));
+    let args = ["acp".into(), "serve".into()];
+    let error =
+        acp_agent_registry::verify_windows_acp_installation("cortex-code", "cortex.exe", &args)
+            .unwrap_err();
+    assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+    for session_model in [false, true] {
+        let error = acp_agent_registry::verify_windows_acp_launch(
+            "cortex-code",
+            "cortex.exe",
+            &args,
+            session_model,
+        )
+        .unwrap_err();
+        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+    }
 }
 
 async fn run_peer(deny: bool) {

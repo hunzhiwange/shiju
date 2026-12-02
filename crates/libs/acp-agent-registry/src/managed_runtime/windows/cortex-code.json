@@ -1,9 +1,25 @@
 {
   "key": "cortex-code",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.2.46+175654.6f8561fd271f",
+      "archive_url": "https://sfc-repo.snowflakecomputing.com/cortex-code-cli/a4643c4278/1.2.46%2B175654.6f8561fd271f/coco-1.2.46%2B175654.6f8561fd271f-windows-amd64.tar.gz",
+      "archive_sha256": "ce7ecc4da11b151c3a9c0e3982e6d3e3d0d1e789093dd90885c9c3bd559a52de",
+      "size": 170653550,
+      "archive_root": "coco-1.2.46+175654.6f8561fd271f-windows-amd64",
+      "entry_sha256": "ba6cca717dd389060aa6341bed7d9d34afbd24b126373f8f0a01e62c534d8cf6"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.2.46+175654.6f8561fd271f",
+      "archive_url": "https://sfc-repo.snowflakecomputing.com/cortex-code-cli/a4643c4278/1.2.46%2B175654.6f8561fd271f/coco-1.2.46%2B175654.6f8561fd271f-windows-arm64.tar.gz",
+      "archive_sha256": "0b0bc51435905ba43f6f044472ab8998322fcf75764e2ef7f70687b51034bb48",
+      "size": 100486557,
+      "archive_root": "coco-1.2.46+175654.6f8561fd271f-windows-arm64",
+      "entry_sha256": "0031a746a7c1db6c574a3a9a5e072c8536b7339ebd41b8f269c51c4eebbff955"
+    }
   }
 }

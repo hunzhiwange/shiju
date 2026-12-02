@@ -1,5 +1,38 @@
 use super::{ensure_private_directory, verify_windows_launch};
 use agent_config::schema::AcpAgentConfig;
+use model_protocols::ModelProtocol;
+use model_types::ApiInfo;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource as Source, AcpModelSourceCapability as Capability,
+    AcpModelSourceRejectionReason as Reason,
+};
+
+#[test]
+fn windows_dirac_uses_chat_for_both_connection_contracts() {
+    for (adapter, url) in [
+        ("openai-compatible", "https://example.invalid/v1/chat/completions"),
+        ("openai-responses", "https://example.invalid/v1/responses"),
+    ] {
+        let api = ApiInfo {
+            id: "fixture-dirac-model".into(),
+            adapter: adapter.into(),
+            url: url.into(),
+            protocols: None,
+        };
+        assert_eq!(super::super::source_protocol("dirac", &api).unwrap(), ModelProtocol::Chat);
+    }
+}
+
+#[test]
+fn windows_dirac_keeps_model_sources_gated_while_runtime_is_pending() {
+    let capabilities = super::super::capabilities("dirac");
+    for source in [Source::SessionModel, Source::CliLocal] {
+        assert!(capabilities.contains(&Capability::Unsupported {
+            source,
+            reason: Reason::UnsupportedCli,
+        }));
+    }
+}
 
 #[test]
 fn windows_dirac_rejects_npx_and_unreviewed_native_entry() {

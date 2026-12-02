@@ -241,7 +241,7 @@ pub(crate) fn project_mcp<S>(
         "OpenClaw native MCP requires full access without non-interactive approval restrictions"
     );
     anyhow::ensure!(
-        !LINUX_GNU
+        !(LINUX_GNU || cfg!(windows))
             || !options
                 .session_options
                 .as_ref()
@@ -289,6 +289,10 @@ fn literal_mcp_value(value: &str) -> bool {
 ))]
 #[path = "openclaw_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "openclaw_windows_tests.rs"]
+mod windows_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "openclaw_linux_tests.rs"]

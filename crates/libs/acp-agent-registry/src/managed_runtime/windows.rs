@@ -376,7 +376,7 @@ fn check_install_target(target: &Target) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-pub(super) fn check_install(agent: &str) -> Result<(), String> {
+pub(crate) fn check_install(agent: &str) -> Result<(), String> {
     check_install_target(&select(agent, ARCH)?.0)
 }
 

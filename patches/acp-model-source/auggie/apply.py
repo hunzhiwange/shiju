@@ -9,9 +9,10 @@ root = Path(sys.argv[1])
 assets = Path(__file__).parent
 contract = json.loads((assets / 'patch.json').read_text())
 entry = root / 'augment.mjs'
-if hashlib.sha256(entry.read_bytes()).hexdigest() != contract['original_sha256']:
+original = entry.read_bytes()
+if hashlib.sha256(original).hexdigest() != contract['original_sha256']:
     raise RuntimeError('Auggie supplier bundle checksum mismatch')
-source = entry.read_text()
+source = original.decode('utf-8')
 # The second half contains embedded worker source strings, not the main runtime.
 main, workers = source[:10_000_000], source[10_000_000:]
 for needle, replacement, expected in [
@@ -66,5 +67,5 @@ if source.count(needle) != 1:
 source = source.replace(needle, needle + 'if(process.env.SHIJU_AUGGIE_MODEL_CONFIG)return "deny";')
 newline = source.index('\n') + 1
 source = source[:newline] + 'import * as shijuAuggie from "./session-model.mjs";\n' + source[newline:]
-entry.write_text(source)
+entry.write_bytes(source.encode('utf-8'))
 shutil.copy2(assets / 'session-model.mjs', root / 'session-model.mjs')

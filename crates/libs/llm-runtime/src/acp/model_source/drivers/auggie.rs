@@ -1,10 +1,14 @@
 use super::AcpLaunchProfile;
 use serde_json::json;
-use std::collections::HashMap;
+use std::{collections::HashMap, path::PathBuf};
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "auggie_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, windows))]
+#[path = "auggie_windows_tests.rs"]
+mod windows_tests;
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)?;
@@ -65,26 +69,44 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     Ok(())
 }
 
-pub(in crate::acp) fn history_directory(profile: &AcpLaunchProfile) -> anyhow::Result<std::path::PathBuf> {
-    #[cfg(not(unix))]
+pub(in crate::acp) fn history_directory(profile: &AcpLaunchProfile) -> anyhow::Result<PathBuf> {
+    #[cfg(not(any(unix, windows)))]
     anyhow::bail!("Auggie history ACL verification unavailable");
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-        let reference = profile.config().env[super::super::profile::REFERENCE_ENV]
-            .strip_prefix("vw-session-model:")
-            .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| anyhow::anyhow!("Auggie requires a session-owned history reference"))?;
         let parent = profile
             .directory()
             .parent()
             .ok_or_else(|| anyhow::anyhow!("Auggie runtime parent missing"))?;
-        #[cfg(target_os = "linux")]
-        super::super::profile::verify_linux_directory_tree(parent)?;
-        let root = parent.join("shiju-acp-auggie-history");
-        let mode_mask = if cfg!(target_os = "linux") { 0o7777 } else { 0o777 };
-        let history = root.join(reference);
-        for path in [&root, &history] {
+        let reference = profile
+            .config()
+            .env
+            .get(super::super::profile::REFERENCE_ENV)
+            .map(String::as_str);
+        prepare_history_directory(parent, reference)
+    }
+}
+
+#[cfg(any(unix, windows))]
+fn prepare_history_directory(
+    parent: &std::path::Path,
+    reference: Option<&str>,
+) -> anyhow::Result<PathBuf> {
+    let reference = reference
+        .and_then(|value| value.strip_prefix("vw-session-model:"))
+        .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| anyhow::anyhow!("Auggie requires a session-owned history reference"))?;
+    #[cfg(target_os = "linux")]
+    super::super::profile::verify_linux_directory_tree(parent)?;
+    let root = parent.join("shiju-acp-auggie-history");
+    let history = root.join(reference);
+    for path in [&root, &history] {
+        #[cfg(windows)]
+        super::super::windows_private_dir::create_or_verify(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+            let mode_mask = if cfg!(target_os = "linux") { 0o7777 } else { 0o777 };
             match std::fs::DirBuilder::new().mode(0o700).create(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -98,6 +120,6 @@ pub(in crate::acp) fn history_directory(profile: &AcpLaunchProfile) -> anyhow::R
                 "insecure Auggie history directory"
             );
         }
-        Ok(history)
     }
+    Ok(history)
 }

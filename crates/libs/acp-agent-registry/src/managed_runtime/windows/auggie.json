@@ -1,9 +1,45 @@
 {
   "key": "auggie",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "package": "@augmentcode/auggie",
+      "version": "0.37.1",
+      "archive_url": "https://registry.npmjs.org/@augmentcode/auggie/-/auggie-0.37.1.tgz",
+      "size": 4152934,
+      "archive_sha256": "f5bd2a0bcd517b86c3eab012ddffe8afd298c5b51c6172ac8e5059e152662a0f",
+      "entry": "augment.mjs",
+      "entry_sha256": "7d809fef34f9cb0eae57559ced737e225ec74a390cf325ea453871d847d716c9",
+      "node_requirement": ">=20.0.0",
+      "optional_pty": {
+        "package": "node-pty",
+        "version": "1.2.0-beta.14",
+        "archive_url": "https://registry.npmjs.org/node-pty/-/node-pty-1.2.0-beta.14.tgz",
+        "size": 7159385,
+        "archive_sha256": "1c00a3190b95ac1639f39215d792366fd9cf91265e41a55fab152b65346baef0",
+        "prebuild": "win32-x64"
+      }
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "package": "@augmentcode/auggie",
+      "version": "0.37.1",
+      "archive_url": "https://registry.npmjs.org/@augmentcode/auggie/-/auggie-0.37.1.tgz",
+      "size": 4152934,
+      "archive_sha256": "f5bd2a0bcd517b86c3eab012ddffe8afd298c5b51c6172ac8e5059e152662a0f",
+      "entry": "augment.mjs",
+      "entry_sha256": "7d809fef34f9cb0eae57559ced737e225ec74a390cf325ea453871d847d716c9",
+      "node_requirement": ">=20.0.0",
+      "optional_pty": {
+        "package": "node-pty",
+        "version": "1.2.0-beta.14",
+        "archive_url": "https://registry.npmjs.org/node-pty/-/node-pty-1.2.0-beta.14.tgz",
+        "size": 7159385,
+        "archive_sha256": "1c00a3190b95ac1639f39215d792366fd9cf91265e41a55fab152b65346baef0",
+        "prebuild": "win32-arm64"
+      }
+    }
   }
 }

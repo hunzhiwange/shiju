@@ -1,0 +1,76 @@
+{
+  "platform": "linux",
+  "key": "autohand",
+  "hosts": {
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/autohand-0.9.11-linux-aarch64-native-v1/node_modules/.bin/autohand",
+        "version": "0.9.11+46a28b16",
+        "sha256": "339bdb0c8f4f8b7f9076108434d910b2cd5e14f2593b48c0e5858e04e91950eb"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-autohand-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/autohand-0.9.11-linux-x86_64-native-v1/node_modules/.bin/autohand",
+        "version": "0.9.11+46a28b16",
+        "sha256": "339bdb0c8f4f8b7f9076108434d910b2cd5e14f2593b48c0e5858e04e91950eb"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-autohand-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

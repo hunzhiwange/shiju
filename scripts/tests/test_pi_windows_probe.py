@@ -21,6 +21,7 @@ def rejection(reason, status=400):
 
 
 def gateway_replies():
+    selection_error = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
     return [
         json.dumps({"supported": False, "commands": [], "unavailable_reason": pi.NO_ARTIFACT}),
         rejection(pi.NO_ARTIFACT),
@@ -30,8 +31,8 @@ def gateway_replies():
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in pi.SOURCES
         ]}),
-        rejection(pi.NO_MODEL_SOURCE),
-        rejection(pi.NO_MODEL_SOURCE),
+        rejection(selection_error),
+        rejection(selection_error),
     ]
 
 
@@ -114,5 +115,9 @@ class PiWindowsProbeTests(unittest.TestCase):
             pi.verify_gateway_gates(self.gateway(replies), verifier.check)
         replies = gateway_replies()
         replies[-1] = rejection(pi.NO_MODEL_SOURCE, 401)
+        with self.assertRaisesRegex(verifier.Failure, "^pi_session_model_not_rejected$"):
+            pi.verify_gateway_gates(self.gateway(replies), verifier.check)
+        replies = gateway_replies()
+        replies[-1] = rejection("This CLI has no verified entry point for the selected model source")
         with self.assertRaisesRegex(verifier.Failure, "^pi_session_model_not_rejected$"):
             pi.verify_gateway_gates(self.gateway(replies), verifier.check)

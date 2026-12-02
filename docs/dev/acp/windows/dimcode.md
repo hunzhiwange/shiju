@@ -20,6 +20,17 @@
 
 ## 待统一回归
 
+### 离线 x64 ZIP 候选制备
+
+新增 `patches/acp-model-source/dimcode/prepare_windows.py`，作为不修改共享安装器的替代路径。它在新建的 owner-only DACL 目录内读取本地固定 TGZ，复用探针核验归档摘要、布局、包身份及原版入口摘要，验证补丁 LF 摘要、原版和输出 PE x64 架构，并调用现有 `apply.py --windows-contract` 对应函数核验补丁输出。输出为固定时间戳、单入口 `dimcode.exe` 的 ZIP 和包含输入、补丁、输出及 ZIP 摘要的脱敏回执。入口不会执行供应商程序、下载、安装、修改合约或提升能力；已有候选不覆盖，暂存目录在失败和成功后均清理。
+
+```powershell
+py -3 patches/acp-model-source/dimcode/prepare_windows.py "$env:SHIJU_ACP_WINDOWS_DIMCODE_ARCHIVE" "$AcpPrivate"
+py -3 -m unittest discover -s scripts/tests -p test_dimcode_windows_candidate.py
+```
+
+候选制备及新增 5 个单元用例均未运行。用例覆盖可重复 ZIP、来源摘要和关闭能力、归档与补丁篡改、输出架构和摘要、失败清理及已有候选保护。该路径可将二进制补丁提前到离线制备阶段，供任务 53 使用现有 ZIP 安装边界审查；尚无实际 ZIP 摘要、获授权的不可变 HTTPS 托管地址及重分发依据，不能把合约改为 `reviewed`。若不能提供托管/许可输入，仍需任务 53 增加固定 TGZ 与受审二进制补丁路径。ARM64 不使用此入口，也不接受 x64 仿真替代。
+
 已编写私有配置无覆盖及回收测试、固定归档篡改测试、Windows 注册表与网关拒绝探针。探针完成所有拒绝断言后，预期以 `dimcode_reviewed_tgz_install_unavailable` 或 `dimcode_arm64_native_artifact_missing` 结束。x64 可选用绝对路径变量 `SHIJU_ACP_WINDOWS_DIMCODE_ARCHIVE` 检查已下载原包，探针只读取归档。当前未运行 Cargo、单元测试、打包及 Windows 原生验收。回环模型、真实模型、ACP 终态、恢复和回收观测均待验证。
 
 x64 设置 `SHIJU_ACP_WINDOWS_DIMCODE_STOCK=1` 后，探针将摘要匹配的原版入口写入私有目录。它核对 PE、版本进程实际架构、版本输出与 Job 回收，再用私有 HOME、`DIMCODE_HOME` 和原版 `acp` 参数调用网关诊断。记录的 `initialize` 状态仅用于原版握手对照。探针仍检查生产入口拒绝安装和两种来源，最后报告生产断点。目录内现有 Darwin 缓存包不能用于这项对照，x64 Windows 固定归档需由原生回归方提供。

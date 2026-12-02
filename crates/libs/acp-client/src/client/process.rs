@@ -165,10 +165,10 @@ impl AcpClient {
             }
             self.validate_linux_iflow_mcp()?;
         }
-        if let Some(agent) = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name)
-            && acp_agent_registry::linux_native_only(agent)
-        {
-            if self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
+        if let Some(agent) = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name) {
+            if acp_agent_registry::linux_native_only(agent)
+                && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+            {
                 return Err(AcpError::Initialize(format!("{agent}: no verified managed Linux launch")));
             }
             acp_agent_registry::verify_fixed_linux_cli_launch(agent, self.config.command.trim(), &args)

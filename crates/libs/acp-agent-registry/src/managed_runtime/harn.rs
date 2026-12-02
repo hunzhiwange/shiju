@@ -25,3 +25,5 @@ pub(super) fn verify_linux_engine(
     }
     Ok(())
 }
+
+pub(super) const PROFILE: super::linux_profiles::Profile = super::linux_profiles::Profile::Unavailable;

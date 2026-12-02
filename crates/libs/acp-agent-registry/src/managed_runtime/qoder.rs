@@ -71,3 +71,5 @@ fn verify_executable(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+pub(super) const PROFILE: super::linux_profiles::Profile = super::linux_profiles::Profile::Existing;

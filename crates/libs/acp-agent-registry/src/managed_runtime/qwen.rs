@@ -74,3 +74,5 @@ fn verify_file(path: &Path, executable: bool) -> Result<File, String> {
     }
     File::open(path).map_err(|_| "Cannot open Qwen Linux artifact".into())
 }
+
+pub(super) const PROFILE: super::linux_profiles::Profile = super::linux_profiles::Profile::Existing;

@@ -411,3 +411,16 @@ fn acp_linux_install_contract_junie_profile_retains_target_and_native_only_gates
         cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))));
     assert!(crate::manual_install_commands("junie").is_empty());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_install_contract_remaining_owned_profiles_preserve_existing_routes() {
+    use super::linux_profiles::{Profile, profile};
+
+    for agent in ["goose", "qoder", "qwen", "vibe"] {
+        assert!(matches!(profile(agent), Profile::Existing), "{agent}");
+    }
+    assert!(matches!(profile("harn"), Profile::Unavailable));
+    assert!(matches!(profile("codebuddy"), Profile::Reviewed(_)));
+    assert!(!crate::builtin_agent_install_supported("harn"));
+}

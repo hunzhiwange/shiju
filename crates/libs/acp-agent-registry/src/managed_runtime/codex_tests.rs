@@ -44,3 +44,51 @@ fn acp_linux_codex_engine_rejects_wrong_architecture_and_non_executables() {
         assert!(!matches_engine(&header, machine));
     }
 }
+
+#[test]
+fn acp_linux_install_contract_codex_selects_fixed_local_profile_without_host_permission_change() {
+    assert!(!crate::linux_native_only("codex"));
+    assert_eq!(
+        crate::builtin_agent_install_supported("codex"),
+        cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))
+    );
+    assert!(crate::manual_install_commands("codex").is_empty());
+}
+
+#[test]
+fn acp_linux_install_contract_codex_rejects_invalid_owned_launch_and_preserves_external_cli() {
+    use super::{LAUNCHER, REVISION, discover, supports_target, verify_launch};
+
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join(REVISION);
+    let command = runtime.join(LAUNCHER);
+    assert!(discover(temp.path()).unwrap().is_none());
+    assert!(verify_launch(temp.path(), &command, &[]).is_err());
+    assert!(verify_launch(temp.path(), &command, &["login".into()]).is_err());
+    assert!(
+        verify_launch(temp.path(), &temp.path().join("native-codex-acp"), &["login".into()])
+            .is_ok()
+    );
+
+    if supports_target() {
+        fs::create_dir(&runtime).unwrap();
+        fs::write(&command, b"corrupt").unwrap();
+        assert!(discover(temp.path()).is_err());
+        assert!(verify_launch(temp.path(), &command, &[]).is_err());
+    }
+}
+
+#[test]
+fn acp_linux_install_contract_codex_launcher_pins_engine_and_bridge() {
+    if !super::supports_target() {
+        return;
+    }
+    let script = super::launcher().unwrap();
+    let arch = std::env::consts::ARCH;
+    let package = if arch == "x86_64" { "x64" } else { "arm64" };
+    assert!(script.contains(&format!(
+        "@openai/codex-linux-{package}/vendor/{arch}-unknown-linux-musl/bin/codex"
+    )));
+    assert!(script.contains("@agentclientprotocol/codex-acp/dist/index.js"));
+    assert!(script.contains("unset NODE_OPTIONS NODE_PATH"));
+}

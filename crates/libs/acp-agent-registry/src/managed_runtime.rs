@@ -38,7 +38,7 @@ mod linux_cli;
 #[cfg(target_os = "linux")]
 #[path = "managed_runtime/linux_profiles.rs"]
 mod linux_profiles;
-#[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(target_os = "linux")]
 #[path = "managed_runtime/codex.rs"]
 mod codex;
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -60,6 +60,31 @@ mod iflow;
 #[cfg(target_os = "linux")]
 #[path = "managed_runtime/junie.rs"]
 mod junie;
+
+#[cfg(target_os = "linux")]
+#[allow(dead_code, reason = "reserved verifier until its Linux profile is approved")]
+#[path = "managed_runtime/goose.rs"]
+mod goose;
+#[cfg(target_os = "linux")]
+#[allow(dead_code, reason = "reserved verifier until its Linux profile is approved")]
+#[path = "managed_runtime/harn.rs"]
+mod harn;
+#[cfg(target_os = "linux")]
+#[allow(dead_code, reason = "reserved verifier until its Linux profile is approved")]
+#[path = "managed_runtime/qoder.rs"]
+mod qoder;
+#[cfg(target_os = "linux")]
+#[allow(dead_code, reason = "reserved verifier until its Linux profile is approved")]
+#[path = "managed_runtime/qwen.rs"]
+mod qwen;
+#[cfg(target_os = "linux")]
+#[allow(dead_code, reason = "reserved verifier until its Linux profile is approved")]
+#[path = "managed_runtime/vibe.rs"]
+mod vibe;
+
+#[cfg(target_os = "linux")]
+#[path = "managed_runtime/codebuddy.rs"]
+mod codebuddy;
 
 pub fn linux_native_only(agent: &str) -> bool {
     #[cfg(target_os = "linux")]
@@ -89,7 +114,8 @@ fn linux_cli_command(agent: &str) -> Result<Option<(String, Vec<String>)>, Strin
 pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if Path::new(command).is_absolute()
-        && let linux_profiles::Profile::Reviewed(profile) = linux_profiles::profile(agent)
+        && let (linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile)) =
+            linux_profiles::profile(agent)
     {
         return (profile.verify_launch)(&root(agent)?, Path::new(command), args);
     }
@@ -105,7 +131,10 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
 pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
     verify_fixed_linux_cli_launch(agent, command, args)?;
     #[cfg(target_os = "linux")]
-    if matches!(linux_profiles::profile(agent), linux_profiles::Profile::Reviewed(_)) {
+    if matches!(
+        linux_profiles::profile(agent),
+        linux_profiles::Profile::Reviewed(_) | linux_profiles::Profile::ReviewedLocal(_)
+    ) {
         return Ok(());
     }
     if !cfg!(target_os = "linux") || linux_native_only(agent) || !Path::new(command).is_absolute() {
@@ -498,7 +527,7 @@ fn reviewed_non_windows_command(agent: &str) -> Result<Option<(String, Vec<Strin
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
-        linux_profiles::Profile::Reviewed(profile) => {
+        linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
             if !profile.supports_current_target() {
                 return Ok(None);
             }
@@ -525,7 +554,7 @@ pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(Stri
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
-        linux_profiles::Profile::Reviewed(profile) => {
+        linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
             return if profile.supports_current_target() {
                 (profile.discover)(&root(agent)?)
             } else {
@@ -958,13 +987,16 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local => return Ok(false),
-        linux_profiles::Profile::Reviewed(profile) if profile.supports_current_target() => {
+        linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile)
+            if profile.supports_current_target() =>
+        {
             (profile.install)(log).await?;
             let discover = profile.discover_host.unwrap_or(profile.discover);
             discover(&root(agent)?)?.ok_or("Reviewed Linux ACP installation was not discovered")?;
             return Ok(true);
         }
-        linux_profiles::Profile::Unavailable | linux_profiles::Profile::Reviewed(_) => {
+        linux_profiles::Profile::Unavailable | linux_profiles::Profile::Reviewed(_) |
+        linux_profiles::Profile::ReviewedLocal(_) => {
             return Err("No reviewed ACP installer for this Linux target".into());
         }
     }

@@ -23,6 +23,8 @@ pub(super) enum Profile {
     Unavailable,
     /// Install and rediscover pinned artifacts on reviewed targets.
     Reviewed(&'static Reviewed),
+    /// Verify the installed artifact while keeping the backend's native permission rules.
+    ReviewedLocal(&'static Reviewed),
 }
 
 pub(super) struct Reviewed {
@@ -38,7 +40,7 @@ impl Profile {
         match self {
             Self::Existing | Self::Local => None,
             Self::Unavailable => Some(false),
-            Self::Reviewed(reviewed) => Some(reviewed.supports_current_target()),
+            Self::Reviewed(reviewed) | Self::ReviewedLocal(reviewed) => Some(reviewed.supports_current_target()),
         }
     }
 }
@@ -111,6 +113,8 @@ mod snow;
 
 pub(super) fn profile(agent: &str) -> Profile {
     match agent {
+        "codebuddy" => super::codebuddy::PROFILE,
+        "codex" => super::codex::PROFILE,
         "aionrs" => aionrs::PROFILE,
         "auggie" => auggie::PROFILE,
         "autohand" => autohand::PROFILE,
@@ -134,6 +138,11 @@ pub(super) fn profile(agent: &str) -> Profile {
         "sigit" => sigit::PROFILE,
         "snow" => snow::PROFILE,
         "junie" => Profile::Reviewed(&JUNIE),
+        "goose" => super::goose::PROFILE,
+        "harn" => super::harn::PROFILE,
+        "qoder" => super::qoder::PROFILE,
+        "qwen" => super::qwen::PROFILE,
+        "vibe" => super::vibe::PROFILE,
         _ => Profile::Existing,
     }
 }

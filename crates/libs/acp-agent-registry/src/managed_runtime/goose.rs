@@ -76,3 +76,5 @@ pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, S
     }
     Ok(executable)
 }
+
+pub(super) const PROFILE: super::linux_profiles::Profile = super::linux_profiles::Profile::Existing;

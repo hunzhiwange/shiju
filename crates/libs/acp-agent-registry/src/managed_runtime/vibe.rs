@@ -90,3 +90,5 @@ fn verify_file(path: &Path, expected: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+pub(super) const PROFILE: super::linux_profiles::Profile = super::linux_profiles::Profile::Existing;

@@ -1,6 +1,10 @@
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "claude_linux_tests.rs"]
+mod claude_linux_tests;
+
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)
         .map_err(|_| anyhow::anyhow!("Claude relay endpoint is invalid"))?;

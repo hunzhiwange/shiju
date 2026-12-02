@@ -8,6 +8,9 @@ const env = {
   ANTHROPIC_MODEL: "test-model",
   ANTHROPIC_BASE_URL: "http://127.0.0.1:12345",
   ANTHROPIC_AUTH_TOKEN: "test-relay-token",
+  ANTHROPIC_API_KEY: "unused-native-api-key",
+  CLAUDE_CODE_OAUTH_TOKEN: "unused-native-account",
+  HOME: "/native/account",
   BASH_ENV: "/host/startup",
 };
 const params = {
@@ -28,10 +31,18 @@ assert.equal(options.extraArgs.bare, null);
 assert.equal(options.extraArgs["disable-slash-commands"], null);
 assert.equal(options.extraArgs.chrome, undefined);
 assert.equal(options.env.BASH_ENV, undefined);
+assert.equal(options.env.HOME, "/private/launch");
+assert.equal(options.env.CLAUDE_CONFIG_DIR, "/private/launch");
+assert.equal(options.env.ANTHROPIC_AUTH_TOKEN, "test-relay-token");
+assert.equal(options.env.ANTHROPIC_API_KEY, undefined);
+assert.equal(options.env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+assert.equal(options.allowDangerouslySkipPermissions, false);
 assert.equal(options.plugins, undefined);
 assert.equal((await options.canUseTool("Read", {})).behavior, "deny");
 assert.throws(() => modelOnlyOptions({ ...params, mcpServers: [{ command: "/bad" }] }, {}, env, "linux"));
 assert.throws(() => modelOnlyOptions(params, { resume: "old" }, env, "linux"));
+assert.throws(() => modelOnlyOptions(params, { forkSession: true }, env, "linux"));
+assert.throws(() => modelOnlyOptions(params, {}, { ...env, ANTHROPIC_AUTH_TOKEN: "" }, "linux"));
 assert.throws(() => modelOnlyOptions(params, {}, { ...env, VW_ACP_CLAUDE_NATIVE_MESSAGES: "0" }, "linux"));
 assert.throws(() => modelOnlyOptions(params, {}, { ...env, ANTHROPIC_BASE_URL: "https://example.invalid" }, "linux"));
 assert.doesNotThrow(() => checkPrompt({ prompt: [{ type: "text", text: "hello" }] }));

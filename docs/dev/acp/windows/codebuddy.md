@@ -11,7 +11,7 @@
 
 ## 任务 53 共享接线
 
-- **首个静态断点**。生产 `managed_runtime/windows.rs` 对 `Pending` 拒绝安装且不发现命令。通用 `Reviewed` 合约要求 standalone ZIP 的入口是原生 EXE，`GlmCompat` 绑定 GLM，均无法表示 CodeBuddy 的 Node 入口。探针先核对安装说明、安装拒绝、空默认入口、未安装状态、两个模型来源的广告及选择拒绝，再以 `codebuddy_reviewed_windows_npm_runtime_unavailable` 结束。不得用全局 `codebuddy.cmd` 或 `npx` 代替固定入口。
+- **首个静态断点**。复查任务 53 的共享改动 `f1695da496` 和后续单文件安装 `cdbd137ec0`。网关已有预构建 PE、standalone ZIP 和单文件 PE 路径，`GlmCompat` 仍绑定 GLM，CodeBuddy 的 Node 入口仍无生产接线。`Pending` 拒绝安装且不发现命令。探针核对精确安装原因、安装拒绝、空默认入口、未安装状态、两个模型来源的广告与选择拒绝，以及版本和平台元数据未发布，再以 `codebuddy_reviewed_windows_npm_runtime_unavailable` 结束。
 - **最小接线**。为受审 Windows npm 制品增加共享安装、发现和重验分支。固定 Node 路径与原生 PE 架构，固定私有 npm 树、完整依赖图、已安装文件及补丁后摘要。正式启动核对 Node、JS launcher 和逐项参数，拒绝重解析点或替换。以真实安装与启动复验后，按已验证的架构和能力开启 CodeBuddy 的网关模型与技能门控。当前 Rust 技能公共门控对 Windows 拒绝请求级选中目录。x64 沙箱及 ARM64 的等效搜索、沙箱和权限语义分别取证。
 - **Shell 回调**。现有 macOS/Linux patch 把 ACP `terminal/create` 的 Shell 调用包成 `/bin/sh -c`。Windows 若直接应用会继续请求 Unix 路径。复验原版 Windows 请求形状后为 Windows 固定补丁选择受审的原生 Git Bash 路径，并按 argv 传递 POSIX 脚本文本。继续由宿主 `terminal/create` 核对 cwd、审批及 Job Object 清理，覆盖中文路径和参数引用。当前补丁只作为对照输入。
 - **会话与工具**。先对照原版和固定入口的 `initialize`、登录、`session/new`、`load`、同 ID 续轮、取消和网关重启恢复，再证明私有模型和技能配置隔离。保持默认延迟工具加载，以完整 MCP 服务和工具名核对 `ToolSearch` 到 `DeferExecuteTool`，比对来源、选中与撤除、工具结果的原调用 ID 和显式拒绝后的零调用。任务 6 的探针仅观测一般 ACP 模型续轮，CodeBuddy 需要适配 OpenAI 续轮的 `tool_call_id` 和延迟工具分派。分开记录回环、真实模型及终态后的子进程回收。
@@ -20,10 +20,12 @@
 
 在两种原生标准用户 Windows 环境分别执行。若准备了合约中的 npm 归档，可选用 `SHIJU_ACP_WINDOWS_CODEBUDDY_ARCHIVES` 指向归档所在绝对路径，补充候选归档、成员和 PE 架构对照。
 
+同时将 `SHIJU_ACP_WINDOWS_CODEBUDDY_STOCK_NODE` 指向受信的同架构 `node.exe` 绝对路径，可在私有目录展开已验摘要的候选归档。探针在含中文与空格的工作目录记录原版 `--version` 的架构、摘要、退出和进程清理，再通过私有网关诊断发送 `<launcher> --acp` 并记录握手状态。只展开已固定的包，完整传递依赖图仍待生产安装接线。握手证据限诊断路径，Shell 中文工作目录、会话、登录及工具调用仍需正式链路取证。
+
 ```powershell
 py -3 scripts/verify_acp_windows.py --agent codebuddy --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 py -3 -m unittest discover -s scripts/tests -p test_codebuddy_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_codebuddy_
 ```
 
-本轮只做静态制品核对、代码和测试编写。Cargo、单元测试、打包、原生网关与供应商账号验收均未运行。运行用例数、终态和进程回收观测均待统一回归。
+本轮只复查共享入口并补写原版探针和单元测试。Cargo、单元测试、打包、原生网关与供应商账号验收均未运行。运行用例数、终态和进程回收观测均待统一回归。

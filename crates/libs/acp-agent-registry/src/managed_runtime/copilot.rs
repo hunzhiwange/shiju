@@ -10,10 +10,24 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::Contract;
+use super::{
+    Contract, Stage, contract, installed_runtime_exists, linux_profiles::Reviewed,
+    publish_linux_runtime, root,
+};
 
-pub(super) const LINUX_ARTIFACTS: &str =
+const LINUX_ARTIFACTS: &str =
     include_str!("../../../../../patches/acp-model-source/copilot/linux-artifacts.json");
+const ALIAS: &str = "node_modules/.bin/copilot";
+const ARGS: [&str; 3] = ["--acp", "--stdio", "--no-auto-update"];
+
+// The distribution is fixed; model and mount capability reviews are separate.
+pub(super) const PROFILE: Reviewed = Reviewed {
+    supports_target: supports_current_target,
+    discover,
+    discover_host: None,
+    install: |log| Box::pin(install(log)),
+    verify_launch,
+};
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -30,6 +44,7 @@ struct Manifest {
 struct Target {
     package: String,
     integrity: String,
+    sea_sha256: String,
     files: BTreeMap<String, String>,
 }
 
@@ -37,13 +52,92 @@ fn manifest() -> Result<Manifest, String> {
     serde_json::from_str(LINUX_ARTIFACTS).map_err(|_| "Invalid Copilot Linux manifest".into())
 }
 
-pub(super) fn installed_directory(parent: &Path) -> Result<PathBuf, String> {
-    Ok(parent.join(manifest()?.revision))
+fn supports_current_target() -> bool {
+    cfg!(target_env = "gnu")
+        && manifest().is_ok_and(|manifest| manifest.targets.contains_key(std::env::consts::ARCH))
+}
+
+fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
+    let directory = root.join(manifest()?.revision);
+    if !supports_current_target() || !installed_runtime_exists(&directory)? {
+        return Ok(None);
+    }
+    let contract = contract("copilot").ok_or("Missing Copilot package contract")?;
+    let entry = verify(&directory, &contract)?;
+    let command = entry.to_str().ok_or("Invalid Copilot Linux entry path")?;
+    Ok(Some((command.into(), ARGS.map(String::from).to_vec())))
+}
+
+fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), String> {
+    let revision = manifest()?.revision;
+    let owned_directory = root.join(&revision);
+    let canonical_root = root.canonicalize().ok();
+    let canonical_command = command.canonicalize().ok();
+    let owned = |path: &Path| {
+        path.starts_with(&owned_directory)
+            || canonical_root.as_ref().is_some_and(|root| path.starts_with(root.join(&revision)))
+    };
+    if !owned(command) && !canonical_command.as_deref().is_some_and(owned) {
+        return Ok(());
+    }
+    if !supports_current_target() {
+        return Err("No reviewed Copilot runtime for this Linux target".into());
+    }
+    if args != ARGS.as_slice() {
+        return Err("Unexpected fixed Copilot Linux ACP arguments".into());
+    }
+    let (expected, _) = discover(root)?.ok_or("Fixed Copilot Linux executable is missing")?;
+    if command != Path::new(&expected) && command != owned_directory.join(ALIAS) {
+        return Err("Copilot Linux launch requires the fixed npm entry".into());
+    }
+    Ok(())
+}
+
+async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
+    log.step("检查 Copilot 托管运行时");
+    let root = root("copilot")?;
+    if discover(&root)?.is_some() {
+        return Ok(());
+    }
+    let stage = Stage::new("copilot", &root)?;
+    let stage_directory =
+        stage.0.canonicalize().map_err(|_| "Cannot resolve Copilot Linux staging directory")?;
+    let revision = manifest()?.revision;
+    let runtime = stage_directory.join(&revision);
+    for (name, body) in [
+        ("linux-artifacts.json", LINUX_ARTIFACTS),
+        (
+            "install-linux.py",
+            include_str!("../../../../../patches/acp-model-source/copilot/install-linux.py"),
+        ),
+        ("apply.py", include_str!("../../../../../patches/acp-model-source/copilot/apply.py")),
+        ("patch.json", include_str!("../../../../../patches/acp-model-source/copilot/patch.json")),
+    ] {
+        fs::write(stage_directory.join(name), body)
+            .map_err(|_| "Cannot stage Copilot Linux installer")?;
+    }
+    let installer = stage_directory.join("install-linux.py");
+    crate::install::run_installer(
+        log,
+        "安装固定版本 Copilot",
+        "python3",
+        &[
+            "-I",
+            installer.to_str().ok_or("Invalid Copilot Linux installer path")?,
+            runtime.to_str().ok_or("Invalid Copilot Linux runtime path")?,
+            std::env::consts::ARCH,
+        ],
+    )
+    .await?;
+    log.step("校验并发布 Copilot 运行时");
+    let contract = contract("copilot").ok_or("Missing Copilot package contract")?;
+    verify(&runtime, &contract)?;
+    publish_linux_runtime(&runtime, &root.join(revision))
 }
 
 /// Use for staging, discovery and managed launch. Return the fixed npm alias
 /// because the model driver checks the Copilot executable name.
-pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, String> {
+fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, String> {
     let manifest = manifest()?;
     if manifest.package != contract.package
         || manifest.version != contract.version
@@ -76,6 +170,11 @@ pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, S
             return Err("Copilot Linux npm package identity differs".into());
         }
     }
+    verify_file(
+        &root.join("node_modules").join(&target.package).join("copilot"),
+        &target.sea_sha256,
+        true,
+    )?;
 
     let package = root.join("node_modules").join(&contract.package);
     for (name, expected) in manifest.files.iter().chain(&target.files) {
@@ -85,7 +184,7 @@ pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, S
             || name.ends_with("/tgrep");
         verify_file(&package.join(name), expected, executable)?;
     }
-    let alias = root.join("node_modules/.bin/copilot");
+    let alias = root.join(ALIAS);
     let alias_dir = root.join("node_modules/.bin");
     let entry = package.join(&manifest.bin);
     if alias_dir.canonicalize().ok().as_deref() != Some(alias_dir.as_path())
@@ -97,6 +196,10 @@ pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, S
     }
     Ok(alias)
 }
+
+#[cfg(test)]
+#[path = "copilot_linux_tests.rs"]
+mod tests;
 
 fn verify_path(path: &Path, executable: bool) -> Result<(), String> {
     if path.canonicalize().ok().as_deref() != Some(path) {

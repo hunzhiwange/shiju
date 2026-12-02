@@ -89,6 +89,35 @@ def artifact_digest(path):
     return digest.hexdigest()
 
 
+def verify_linux_install(runtime, architecture):
+    manifest = json.loads((ROOT / "patches/acp-model-source/copilot/linux-artifacts.json").read_text())
+    target = manifest["targets"][architecture]
+    modules = runtime / "node_modules"
+    package = modules / manifest["package"]
+    entry = modules / ".bin/copilot"
+    require(entry.is_symlink() and entry.readlink() == Path("../@github/copilot") / manifest["bin"]
+            and entry.resolve(strict=True) == package / manifest["bin"],
+            "Copilot Linux entry does not resolve to the fixed package")
+    locked = json.loads((runtime / "package-lock.json").read_text())["packages"]
+    for pin in (manifest, target):
+        artifact = locked["node_modules/" + pin["package"]]
+        require(artifact["version"] == manifest["version"] and artifact["integrity"] == pin["integrity"],
+                "Copilot Linux npm archive identity differs")
+    digests = {}
+    for name, expected in (manifest["files"] | target["files"]).items():
+        path = package / name
+        require(path.resolve(strict=True) == path, "redirected Copilot Linux payload")
+        digests[name] = artifact_digest(path)
+        require(digests[name] == expected, "Copilot Linux payload checksum differs")
+    native = modules / target["package"] / "copilot"
+    require(native.resolve(strict=True) == native and artifact_digest(native) == target["sea_sha256"],
+            "Copilot Linux SEA identity differs")
+    return entry, native, {"version": manifest["version"], "revision": manifest["revision"],
+                           "archive_integrity": {pin["package"]: pin["integrity"]
+                                                 for pin in (manifest, target)},
+                           "sea_sha256": target["sea_sha256"], "sha256": digests}
+
+
 def prepare_workspace(workspace):
     settings = workspace / ".github/copilot/settings.json"
     settings.parent.mkdir(parents=True)

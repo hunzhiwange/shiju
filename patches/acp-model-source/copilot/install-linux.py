@@ -16,6 +16,41 @@ def digest(path):
     return checksum.hexdigest()
 
 
+def provision(runtime, machine):
+    contract = json.loads((Path(__file__).with_name("linux-artifacts.json")).read_text())
+    target = contract["targets"][machine]
+    version = contract["version"]
+    runtime.mkdir(mode=0o700)
+    home = runtime.parent / "installer-home"
+    home.mkdir(mode=0o700)
+    env = {"HOME": str(home), "PATH": os.environ.get("PATH", os.defpath),
+           "npm_config_userconfig": os.devnull, "npm_config_globalconfig": os.devnull}
+    subprocess.run(
+        ["npm", "install", "--prefix", str(runtime), "--ignore-scripts", "--omit=optional",
+         "--no-audit", "--no-fund",
+         "--registry=https://registry.npmjs.org",
+         f"{contract['package']}@{version}", f"{target['package']}@{version}"],
+        cwd=runtime,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        check=True,
+        timeout=180,
+    )
+    install(runtime, machine)
+    entry = runtime / "node_modules/.bin/copilot"
+    report = subprocess.run(
+        [str(entry), "--no-auto-update", "--version"],
+        cwd=home,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=20,
+    )
+    if report.stdout.decode().splitlines()[:1] != [f"GitHub Copilot CLI {version}."]:
+        raise RuntimeError("Copilot Linux entry did not report the pinned version")
+
+
 def install(runtime, machine):
     assets = Path(__file__).resolve().parent
     contract = json.loads((assets / "linux-artifacts.json").read_text())
@@ -72,4 +107,8 @@ def install(runtime, machine):
 
 
 if __name__ == "__main__":
-    install(Path(sys.argv[1]).resolve(strict=True), sys.argv[2])
+    runtime = Path(sys.argv[1]).resolve()
+    if runtime.exists():
+        install(runtime, sys.argv[2])
+    else:
+        provision(runtime, sys.argv[2])

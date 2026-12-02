@@ -60,6 +60,9 @@ mod iflow;
 #[cfg(target_os = "linux")]
 #[path = "managed_runtime/junie.rs"]
 mod junie;
+#[cfg(target_os = "linux")]
+#[path = "managed_runtime/copilot.rs"]
+mod copilot;
 
 #[cfg(target_os = "linux")]
 #[allow(dead_code, reason = "reserved verifier until its Linux profile is approved")]

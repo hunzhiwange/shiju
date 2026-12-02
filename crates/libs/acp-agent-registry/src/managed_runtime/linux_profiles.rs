@@ -2,7 +2,7 @@
 use crate::install::InstallLog;
 use std::{future::Future, path::Path, pin::Pin};
 
-use super::junie;
+use super::{copilot, junie};
 
 #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 use super::{
@@ -115,6 +115,7 @@ pub(super) fn profile(agent: &str) -> Profile {
     match agent {
         "codebuddy" => super::codebuddy::PROFILE,
         "codex" => super::codex::PROFILE,
+        "copilot" => Profile::Reviewed(&copilot::PROFILE),
         "aionrs" => aionrs::PROFILE,
         "auggie" => auggie::PROFILE,
         "autohand" => autohand::PROFILE,

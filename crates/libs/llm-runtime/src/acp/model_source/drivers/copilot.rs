@@ -3,6 +3,10 @@ use serde_json::json;
 use std::collections::HashMap;
 use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "copilot_linux_tests.rs"]
+mod linux_tests;
+
 pub const PROJECT_SKILLS_ENV: &str = "SHIJU_COPILOT_PROJECT_SKILLS";
 const NATIVE_PROJECT_ROOTS: [&str; 3] = [".github/skills", ".claude/skills", ".agents/skills"];
 

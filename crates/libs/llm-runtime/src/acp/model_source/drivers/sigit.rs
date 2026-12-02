@@ -113,6 +113,10 @@ pub fn configure(_profile: &mut AcpLaunchProfile, _endpoint: &str) -> anyhow::Re
 #[path = "sigit_tests.rs"]
 mod tests;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "sigit_macos_tests.rs"]
+mod macos_tests;
+
 #[cfg(all(test, windows))]
 #[path = "sigit_windows_tests.rs"]
 mod windows_tests;

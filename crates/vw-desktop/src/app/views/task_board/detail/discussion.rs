@@ -17,6 +17,7 @@ use desktop_task_board::detail::{
     Event, ReactionTarget, State, can_manage_comment,
 };
 use desktop_task_model::Task;
+use desktop_ui_controls::icons::acp_agent_icon;
 use desktop_ui_controls::overlays::{AboveOverlay, BelowOverlay};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::panels::{

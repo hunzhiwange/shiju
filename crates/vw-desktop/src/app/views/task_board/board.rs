@@ -72,6 +72,7 @@ fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Elem
     use iced::widget::{button, column, row, text};
     use super::detail::property_rows as ui;
     use desktop_task_board::{bulk::CatalogField, work_views::TaskFlag};
+    use desktop_task_model::TaskVersionField;
     use vw_api_agent_scheduler::AgentSchedulerTaskLabelDto;
 
     let board = &app.task_board;

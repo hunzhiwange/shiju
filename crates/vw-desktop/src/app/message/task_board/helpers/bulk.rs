@@ -219,7 +219,10 @@ pub(crate) async fn persist_task_flag_via_gateway(
     value: bool,
 ) -> Result<(), String> {
     use desktop_task_board::work_views::TaskFlag;
-    use vw_api_agent_scheduler::{AgentSchedulerCommandKindDto as Command, AgentSchedulerCommandPayloadDto};
+    use vw_api_agent_scheduler::{
+        AgentSchedulerCommandKindDto as Command, AgentSchedulerCommandPayloadDto,
+        AgentSchedulerTaskMetadataPatchDto,
+    };
 
     let (command, payload, action) = match (flag, value) {
         (TaskFlag::Resolution, resolved) => (

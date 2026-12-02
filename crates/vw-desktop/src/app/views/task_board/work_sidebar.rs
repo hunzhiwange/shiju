@@ -405,8 +405,8 @@ fn task_branch<'a>(items: impl Into<Element<'a, Message>>) -> Element<'a, Messag
             color: theme.palette().text.scale_alpha(0.10),
             ..rule::default(theme)
         }),
-        items,
     ]
+    .push(items)
     .height(Length::Shrink)
     .spacing(7)
     .padding(Padding::ZERO.left(17))

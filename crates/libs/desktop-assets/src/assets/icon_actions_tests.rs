@@ -43,11 +43,12 @@ fn register_icons_inserts_every_action_icon_without_clearing_existing_entries() 
         Icon::Clipboard,
         Icon::ClipboardCheck,
         Icon::Check,
+        Icon::CheckCircle,
         Icon::CheckSquare,
     ] {
         assert!(icons.contains_key(&icon), "{icon:?} should be registered");
     }
 
     assert!(icons.contains_key(&sentinel));
-    assert_eq!(icons.len(), 25);
+    assert_eq!(icons.len(), 26);
 }

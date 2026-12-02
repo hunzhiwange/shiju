@@ -15,6 +15,7 @@ use desktop_ui_controls::system_settings_common::{settings_divider, settings_err
 use iced::widget::{button, column, container, keyed_column, row, text};
 use iced::{Alignment, Element, Length};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskCommentDto as Comment, AgentSchedulerTaskWorkLog as WorkLog,
 };
@@ -38,13 +39,19 @@ impl Entry<'_> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum EntryKey<'a> {
+enum EntryKey {
     Created,
     Log(usize),
-    Thread(&'a str),
-    Note(&'a str),
-    WorkLog(&'a str),
+    Thread(u64),
+    Note(u64),
+    WorkLog(u64),
     Day(Option<NaiveDate>),
+}
+
+fn entry_id_key(id: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
 }
 
 pub(super) fn view<'a>(
@@ -138,11 +145,12 @@ pub(super) fn view<'a>(
                 };
                 (EntryKey::Log(index), body)
             }
-            Entry::Note(comment) if activity_feed => {
-                (EntryKey::Note(&comment.id), discussion::activity_entry(i18n, state, comment))
-            }
+            Entry::Note(comment) if activity_feed => (
+                EntryKey::Note(entry_id_key(&comment.id)),
+                discussion::activity_entry(i18n, state, comment),
+            ),
             Entry::Note(comment) => (
-                EntryKey::Thread(&comment.id),
+                EntryKey::Thread(entry_id_key(&comment.id)),
                 discussion::thread(
                     app,
                     i18n,
@@ -151,9 +159,10 @@ pub(super) fn view<'a>(
                     replies.get(comment.id.as_str()).map(Vec::as_slice).unwrap_or_default(),
                 ),
             ),
-            Entry::WorkLog(log) => {
-                (EntryKey::WorkLog(&log.id), time_tracking::entry(i18n, log, editable))
-            }
+            Entry::WorkLog(log) => (
+                EntryKey::WorkLog(entry_id_key(&log.id)),
+                time_tracking::entry(i18n, log, editable),
+            ),
         };
         timeline = timeline.push(key, body);
     }

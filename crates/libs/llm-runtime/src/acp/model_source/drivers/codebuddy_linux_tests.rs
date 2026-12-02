@@ -5,15 +5,36 @@ use vw_api_acp_model::acp_model_source::{
 
 #[test]
 fn acp_linux_codebuddy_model_source_remains_gated() {
-    let capabilities = super::super::capabilities("codebuddy");
-    assert!(capabilities.iter().any(|capability| matches!(
-        capability,
-        AcpModelSourceCapability::Unsupported {
-            source: AcpModelSource::SessionModel,
-            reason: AcpModelSourceRejectionReason::UnsupportedCli,
-        }
-    )));
+    assert_eq!(
+        super::super::capabilities("codebuddy"),
+        vec![
+            AcpModelSourceCapability::Unsupported {
+                source: AcpModelSource::SessionModel,
+                reason: AcpModelSourceRejectionReason::UnsupportedCli,
+            },
+            AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal },
+        ]
+    );
     assert!(model_source::validate_linux_session_model_target("codebuddy").is_err());
+}
+
+#[test]
+fn acp_linux_codebuddy_keeps_chat_wire_for_both_connection_protocols() {
+    for (adapter, path) in [
+        ("openai-compatible", "chat/completions"),
+        ("openai-responses", "responses"),
+    ] {
+        let api = model_types::ApiInfo {
+            id: "fixture-codebuddy".into(),
+            adapter: adapter.into(),
+            url: format!("https://example.invalid/v1/{path}"),
+            protocols: None,
+        };
+        assert_eq!(
+            super::super::source_protocol("codebuddy", &api).unwrap(),
+            model_protocols::ModelProtocol::Chat
+        );
+    }
 }
 
 #[test]

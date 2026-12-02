@@ -182,6 +182,13 @@ fn built_in_agent_command(definition: &BuiltInAgentDefinition) -> (String, Vec<S
         return (command, definition.local_args.iter().map(|arg| (*arg).to_string()).collect());
     }
 
+    // An automatic npx launch would otherwise install the unreviewed package.
+    if definition.command == "npx"
+        && crate::managed_runtime::linux_profile_install_support(definition.name).is_some()
+    {
+        return (String::new(), Vec::new());
+    }
+
     (definition.command.to_string(), definition.args.iter().map(|arg| (*arg).to_string()).collect())
 }
 

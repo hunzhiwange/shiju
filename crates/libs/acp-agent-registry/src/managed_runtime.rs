@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "managed_runtime/linux_cli.rs"]
 mod linux_cli;
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(target_os = "linux")]
 #[path = "managed_runtime/linux_profiles.rs"]
 mod linux_profiles;
 #[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -28,33 +28,44 @@ mod droid;
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "managed_runtime/iflow.rs"]
 mod iflow;
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(target_os = "linux")]
 #[path = "managed_runtime/junie.rs"]
 mod junie;
 
 pub fn linux_native_only(agent: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if let linux_profiles::Profile::Reviewed(profile) = linux_profiles::profile(agent) {
+        return profile.discover_host.is_none();
+    }
     cfg!(target_os = "linux")
-        && matches!(agent, "corust-agent" | "junie" | "mimo-code" | "omp" | "poolside" | "stakpak" | "trae" | "vtcode")
+        && matches!(agent, "corust-agent" | "mimo-code" | "omp" | "poolside" | "stakpak" | "trae" | "vtcode")
+}
+
+pub(super) fn linux_profile_install_support(agent: &str) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    return linux_profiles::profile(agent).install_supported();
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = agent;
+        None
+    }
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn linux_cli_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
-    if !linux_native_only(agent) {
-        return Ok(None);
-    }
-    if agent == "junie" {
-        return junie::discover(&root(agent)?);
-    }
     linux_cli::discover(agent, &root(agent)?)
 }
 
 /// Recheck a fixed Linux CLI entry before spawning it from an existing configuration.
 pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if Path::new(command).is_absolute()
+        && let linux_profiles::Profile::Reviewed(profile) = linux_profiles::profile(agent)
+    {
+        return (profile.verify_launch)(&root(agent)?, Path::new(command), args);
+    }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if linux_native_only(agent) && Path::new(command).is_absolute() {
-        if agent == "junie" {
-            return junie::verify_launch(&root(agent)?, Path::new(command), args);
-        }
         return linux_cli::verify_launch(agent, &root(agent)?, Path::new(command), args);
     }
     let _ = (agent, command, args);
@@ -64,6 +75,10 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
 /// Verify persisted installed entries before the gateway reports them as available.
 pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
     verify_fixed_linux_cli_launch(agent, command, args)?;
+    #[cfg(target_os = "linux")]
+    if matches!(linux_profiles::profile(agent), linux_profiles::Profile::Reviewed(_)) {
+        return Ok(());
+    }
     if !cfg!(target_os = "linux") || linux_native_only(agent) || !Path::new(command).is_absolute() {
         return Ok(());
     }
@@ -88,9 +103,6 @@ pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(super) fn fixed_linux_install_supported(agent: &str) -> bool {
-    if agent == "junie" {
-        return junie::supports_current_target();
-    }
     linux_cli::contract(agent, std::env::consts::ARCH).is_ok_and(|artifact| artifact.is_some())
 }
 
@@ -438,6 +450,21 @@ fn use_auggie_v1_contract(contract: &mut Contract) {
 
 /// Absence is explicit: callers must not advertise patched support based on a CLI name.
 pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    #[cfg(target_os = "linux")]
+    match linux_profiles::profile(agent) {
+        linux_profiles::Profile::Existing => {}
+        linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
+        linux_profiles::Profile::Reviewed(profile) => {
+            if !profile.supports_current_target() {
+                return Ok(None);
+            }
+            if let Some(discover) = profile.discover_host {
+                return discover(&root(agent)?);
+            }
+            (profile.discover)(&root(agent)?)?;
+            return Ok(None);
+        }
+    }
     if linux_native_only(agent) {
         // The fixed artifact is reviewed for native CLI use only.
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -450,6 +477,18 @@ pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>
 /// Built-in discovery can fall back to ordinary local launch only when no
 /// reviewed installation exists. A broken installation must remain an error.
 pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    #[cfg(target_os = "linux")]
+    match linux_profiles::profile(agent) {
+        linux_profiles::Profile::Existing => {}
+        linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
+        linux_profiles::Profile::Reviewed(profile) => {
+            return if profile.supports_current_target() {
+                (profile.discover)(&root(agent)?)
+            } else {
+                Ok(None)
+            };
+        }
+    }
     if linux_native_only(agent) {
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
         return linux_cli_command(agent);
@@ -615,6 +654,9 @@ pub fn verify_openclaw_mcp_executable(command: &str) -> Result<(), String> {
 
 /// Restricted Auggie requires the current contract, with no v1 fallback.
 pub fn verify_auggie_restricted_executable(command: &str) -> Result<(), String> {
+    if cfg!(target_os = "linux") {
+        return verify_reviewed_agent_executable("auggie", command);
+    }
     let contract = contract("auggie").ok_or("Missing Auggie runtime contract")?;
     let executable = Path::new(command).canonicalize().map_err(|_| "Missing Auggie executable")?;
     if executable.ancestors().any(|root| {
@@ -645,6 +687,17 @@ pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<()
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "droid" {
         return droid::verify_command(command);
+    }
+    #[cfg(target_os = "linux")]
+    if !matches!(linux_profiles::profile(agent), linux_profiles::Profile::Existing) {
+        return match reviewed_agent_command(agent)? {
+            Some((entry, _))
+                if Path::new(command).is_absolute()
+                    && Path::new(&entry).canonicalize().is_ok_and(|entry| {
+                        Path::new(command).canonicalize().ok().as_ref() == Some(&entry)
+                    }) => Ok(()),
+            _ => Err("No matching reviewed host ACP executable for this Linux target".into()),
+        };
     }
     if linux_native_only(agent) {
         return Err("No reviewed managed ACP executable for this Linux agent".into());
@@ -832,14 +885,24 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
         droid::install(log).await?;
         return Ok(true);
     }
+    #[cfg(target_os = "linux")]
+    match linux_profiles::profile(agent) {
+        linux_profiles::Profile::Existing => {}
+        linux_profiles::Profile::Local => return Ok(false),
+        linux_profiles::Profile::Reviewed(profile) if profile.supports_current_target() => {
+            (profile.install)(log).await?;
+            let discover = profile.discover_host.unwrap_or(profile.discover);
+            discover(&root(agent)?)?.ok_or("Reviewed Linux ACP installation was not discovered")?;
+            return Ok(true);
+        }
+        linux_profiles::Profile::Unavailable | linux_profiles::Profile::Reviewed(_) => {
+            return Err("No reviewed ACP installer for this Linux target".into());
+        }
+    }
     if linux_native_only(agent) {
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
         {
-            if agent == "junie" {
-                junie::install(log).await?;
-            } else {
-                linux_cli::install(agent, log).await?;
-            }
+            linux_cli::install(agent, log).await?;
             return Ok(true);
         }
         #[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]

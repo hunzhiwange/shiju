@@ -299,3 +299,11 @@ fn corust_managed_install_support_matches_reviewed_platform() {
         cfg!(all(target_os = "macos", target_arch = "aarch64"))
     );
 }
+
+#[test]
+fn auggie_linux_has_no_unpinned_fallback_command() {
+    assert_eq!(acp_install_command("auggie").is_none(), cfg!(target_os = "linux"));
+    if cfg!(target_os = "linux") {
+        assert!(!super::acp_install_supported("auggie"));
+    }
+}

@@ -595,3 +595,23 @@ fn acp_linux_install_contract_rejects_dangling_reviewed_package_before_native_fa
     assert!(resolve_agent_spec("opencode").unwrap().command.is_empty());
     assert!(crate::reviewed_agent_command("opencode").unwrap_err().contains("directory"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_install_contract_auggie_requires_review_before_automatic_download() {
+    let _env_lock = agent_registry_env_test_lock();
+    let temp = TestDir::new("auggie-linux-profile");
+    let _config = EnvGuard::set_os("VIBEWINDOW_CONFIG_DIR", temp.path().as_os_str());
+    let _bin = EnvGuard::set_os("XDG_BIN_HOME", temp.path().as_os_str());
+    let _path = EnvGuard::set_os("PATH", OsStr::new(""));
+    let saved = HashMap::from([("auggie".into(), test_spec("npx", &["@augmentcode/auggie@latest", "--acp"]))]);
+    assert!(resolve_agent_spec("auggie").unwrap().command.is_empty());
+    assert!(resolve_agent_spec_with_overrides("auggie", Some(&saved)).unwrap().command.is_empty());
+
+    let local = temp.path().join("auggie");
+    write_file(&local);
+    let spec = resolve_agent_spec_with_overrides("auggie", Some(&saved)).unwrap();
+    assert_eq!(spec.command, local.to_str().unwrap());
+    assert_eq!(spec.args, ["--acp"]);
+    assert!(crate::verify_reviewed_agent_executable("auggie", &spec.command).is_err());
+}

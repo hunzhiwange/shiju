@@ -15,6 +15,9 @@ pub enum AcpInstallPlatform {
 
 /// 仅允许内置包和固定的官方安装器，不执行用户提供的 shell 文本。
 pub fn acp_install_command(agent: &str) -> Option<(&'static str, &'static [&'static str])> {
+    if cfg!(target_os = "linux") && agent == "auggie" {
+        return None;
+    }
     acp_install_command_for_platform(
         agent,
         if cfg!(windows) { AcpInstallPlatform::Windows } else { AcpInstallPlatform::Unix },

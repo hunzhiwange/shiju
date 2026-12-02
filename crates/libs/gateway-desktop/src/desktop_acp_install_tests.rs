@@ -22,3 +22,18 @@ async fn acp_linux_install_http_corust_requires_current_reviewed_architecture() 
         assert!(INSTALLING.lock().unwrap().is_none());
     }
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn acp_linux_install_http_missing_profile_never_runs_the_legacy_installer() {
+    for agent in ["auggie", "aionrs"] {
+        let Json(instructions) = install_get(Path(agent.into())).await;
+        assert!(!instructions.supported, "{agent}");
+        assert!(instructions.commands.is_empty(), "{agent}");
+        assert!(install_post(Path(agent.into()), Query(InstallQuery::default())).await.is_err());
+    }
+
+    let Json(instructions) = install_get(Path("autohand".into())).await;
+    assert!(instructions.supported);
+    assert!(instructions.commands.iter().any(|line| line.contains("autohand-cli@0.9.11")));
+}

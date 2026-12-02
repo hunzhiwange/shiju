@@ -47,6 +47,9 @@ pub async fn install_builtin_agent_with_log(
 
 /// Report one-click support for the gateway's actual target and reviewed artifacts.
 pub fn builtin_agent_install_supported(agent: &str) -> bool {
+    if let Some(supported) = crate::managed_runtime::linux_profile_install_support(agent) {
+        return supported;
+    }
     if crate::managed_runtime::linux_native_only(agent) {
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
         return crate::managed_runtime::fixed_linux_install_supported(agent);
@@ -118,6 +121,9 @@ fn uv_bootstrap_command() -> (&'static str, &'static [&'static str]) {
 
 /// 可在网关主机终端运行的官方 CLI 安装命令。
 pub fn manual_install_commands(agent: &str) -> Vec<String> {
+    if crate::managed_runtime::linux_profile_install_support(agent).is_some() {
+        return Vec::new();
+    }
     let Some((program, args)) = acp_install_command(agent) else {
         return Vec::new();
     };

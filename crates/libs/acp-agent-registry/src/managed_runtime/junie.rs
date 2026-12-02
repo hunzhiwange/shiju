@@ -35,7 +35,8 @@ impl Manifest {
 }
 
 pub(super) fn supports_current_target() -> bool {
-    Manifest::load().is_ok_and(|manifest| manifest.targets.contains_key(std::env::consts::ARCH))
+    cfg!(target_env = "gnu")
+        && Manifest::load().is_ok_and(|manifest| manifest.targets.contains_key(std::env::consts::ARCH))
 }
 
 pub(super) fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
@@ -70,6 +71,9 @@ pub(super) fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Res
         })
     {
         return Ok(());
+    }
+    if !supports_current_target() {
+        return Err("No reviewed Junie runtime for this Linux target".into());
     }
     if args != manifest.args.as_slice() {
         return Err("Unexpected Junie Linux ACP arguments".into());
@@ -112,7 +116,6 @@ pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), 
     log.step("校验并发布 Junie 运行时");
     verify(&runtime, &manifest)?;
     publish_linux_runtime(&runtime, &root.join(&manifest.native_revision))?;
-    discover(&root)?.ok_or("Junie Linux runtime was not installed")?;
     Ok(())
 }
 

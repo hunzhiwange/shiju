@@ -380,3 +380,34 @@ fn acp_platform_registry_contract_uses_separate_iflow_and_amp_linux_revisions() 
         assert!(crate::verify_reviewed_agent_executable(agent, "/unreviewed-linux-entry").is_err());
     }
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn acp_linux_install_contract_missing_auggie_and_aionrs_profiles_refuse_install() {
+    for agent in ["auggie", "aionrs"] {
+        assert!(!crate::builtin_agent_install_supported(agent), "{agent}");
+        assert!(crate::manual_install_commands(agent).is_empty(), "{agent}");
+        assert!(reviewed_agent_command(agent).unwrap().is_none(), "{agent}");
+        assert!(verify_reviewed_agent_executable(agent, "/unreviewed").is_err(), "{agent}");
+        let error = crate::install_builtin_agent(agent).await.unwrap_err();
+        assert!(error.contains("No reviewed ACP installer"), "{agent}: {error}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_install_contract_autohand_keeps_pinned_native_install_without_host_review() {
+    assert!(crate::builtin_agent_install_supported("autohand"));
+    assert!(crate::manual_install_commands("autohand").iter().any(|line| line.contains("autohand-cli@0.9.11")));
+    assert!(reviewed_agent_command("autohand").unwrap().is_none());
+    assert!(verify_reviewed_agent_executable("autohand", "/unreviewed").is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_install_contract_junie_profile_retains_target_and_native_only_gates() {
+    assert!(linux_native_only("junie"));
+    assert_eq!(crate::builtin_agent_install_supported("junie"),
+        cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))));
+    assert!(crate::manual_install_commands("junie").is_empty());
+}

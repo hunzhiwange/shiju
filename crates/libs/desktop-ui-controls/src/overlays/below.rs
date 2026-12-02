@@ -63,6 +63,7 @@ pub struct BelowOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Renderer>
     snap_within_viewport: bool,
     use_window_bounds: bool,
     on_close: Option<Message>,
+    on_mouse_exit: Option<Message>,
     capture_outside_click: bool,
     dismiss_on_escape: bool,
     align_right: bool,
@@ -83,6 +84,7 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
             snap_within_viewport: true,
             use_window_bounds: false,
             on_close: None,
+            on_mouse_exit: None,
             capture_outside_click: true,
             dismiss_on_escape: false,
             align_right: false,
@@ -103,6 +105,11 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
 
     pub fn on_close(mut self, msg: Message) -> Self {
         self.on_close = Some(msg);
+        self
+    }
+
+    pub fn on_mouse_exit(mut self, msg: Message) -> Self {
+        self.on_mouse_exit = Some(msg);
         self
     }
 
@@ -287,6 +294,7 @@ where
                 overlay: &mut self.overlay,
                 tree: children.next().unwrap(),
                 on_close: self.on_close.clone(),
+                on_mouse_exit: self.on_mouse_exit.clone(),
                 capture_outside_click: self.capture_outside_click,
                 dismiss_on_escape: self.dismiss_on_escape,
                 align_right: self.align_right,
@@ -329,6 +337,7 @@ struct BelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     overlay: &'b mut Element<'a, Message, ThemeT, RendererT>,
     tree: &'b mut widget::Tree,
     on_close: Option<Message>,
+    on_mouse_exit: Option<Message>,
     capture_outside_click: bool,
     dismiss_on_escape: bool,
     align_right: bool,
@@ -465,6 +474,20 @@ where
             return;
         };
         let overlay_bounds = overlay_layout.bounds();
+        if let Some(close) = &self.on_mouse_exit {
+            let exited = match event {
+                Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                    !self.target_bounds.union(&overlay_bounds).contains(*position)
+                }
+                Event::Mouse(mouse::Event::CursorLeft) => true,
+                Event::Mouse(mouse::Event::WheelScrolled { .. }) => !cursor.is_over(overlay_bounds),
+                _ => false,
+            };
+            if exited {
+                shell.publish(close.clone());
+                return;
+            }
+        }
         let is_pointer = matches!(event, Event::Mouse(_) | Event::Touch(_));
         let cursor = match event {
             Event::Touch(
@@ -496,9 +519,14 @@ where
 
         let is_over_overlay = cursor_position.is_some_and(|p| overlay_bounds.contains(p));
         let is_over_target = cursor_position.is_some_and(|p| self.target_bounds.contains(p));
+        let mouse_motion = matches!(
+            event,
+            Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft),
+        );
 
         if !is_pointer
             || is_over_overlay
+            || mouse_motion
             || matches!(
                 event,
                 Event::Touch(
@@ -508,6 +536,12 @@ where
                 )
             )
         {
+            // Moving out of the popup clears hover and drag targets inside it.
+            let cursor = if mouse_motion && !is_over_overlay {
+                mouse::Cursor::Unavailable
+            } else {
+                cursor
+            };
             self.overlay.as_widget_mut().update(
                 self.tree,
                 event,

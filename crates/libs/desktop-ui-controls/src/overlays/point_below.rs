@@ -64,6 +64,7 @@ pub struct PointBelowOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Rend
     snap_within_viewport: bool,
     // snap_within_target_bounds 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     snap_within_target_bounds: bool,
+    use_window_bounds: bool,
     // on_close 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     on_close: Option<Message>,
     // capture_outside_click 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -111,6 +112,7 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
             snap_within_viewport: true,
             // snap_within_target_bounds 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             snap_within_target_bounds: false,
+            use_window_bounds: false,
             // on_close 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             on_close: None,
             // capture_outside_click 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -260,6 +262,12 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
     /// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
     pub fn snap_within_viewport(mut self, snap: bool) -> Self {
         self.snap_within_viewport = snap;
+        self
+    }
+
+    /// Position the overlay within the window, including when nested in another popup.
+    pub fn within_window(mut self) -> Self {
+        self.use_window_bounds = true;
         self
     }
 
@@ -571,6 +579,7 @@ where
                 snap_within_viewport: self.snap_within_viewport,
                 // snap_within_target_bounds 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 snap_within_target_bounds: self.snap_within_target_bounds,
+                use_window_bounds: self.use_window_bounds,
                 // overlay 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 overlay: &mut self.overlay,
                 // tree 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -644,6 +653,7 @@ struct PointBelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     snap_within_viewport: bool,
     // snap_within_target_bounds 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     snap_within_target_bounds: bool,
+    use_window_bounds: bool,
     // overlay 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     overlay: &'b mut Element<'a, Message, ThemeT, RendererT>,
     // tree 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
@@ -692,7 +702,7 @@ where
         let position = compute_point_below_position(
             self.anchor,
             self.target_bounds,
-            self.viewport,
+            if self.use_window_bounds { viewport } else { self.viewport },
             size,
             self.gap,
             self.snap_within_viewport,
@@ -754,9 +764,22 @@ where
         }
 
         let bounds = layout.bounds();
+        let cursor = match event {
+            Event::Touch(
+                iced::touch::Event::FingerPressed { position, .. }
+                | iced::touch::Event::FingerMoved { position, .. }
+                | iced::touch::Event::FingerLifted { position, .. }
+                | iced::touch::Event::FingerLost { position, .. },
+            ) => mouse::Cursor::Available(*position),
+            _ => cursor,
+        };
         let cursor_position = cursor.position();
 
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                | Event::Touch(iced::touch::Event::FingerPressed { .. }),
+        )
             && let Some(on_close) = &self.on_close
             && let Some(cursor_position) = cursor_position
             && (self.close_on_target_click || !self.target_bounds.contains(cursor_position))
@@ -799,7 +822,7 @@ where
             return;
         }
 
-        if matches!(event, Event::Mouse(_))
+        if matches!(event, Event::Mouse(_) | Event::Touch(_))
             && let Some(cursor_position) = cursor_position
             && bounds.contains(cursor_position)
         {
@@ -836,7 +859,7 @@ where
         // Iced 通过非 None 交互遮挡底层鼠标；菜单留白也必须阻止悬停穿透。
         self.overlay
             .as_widget()
-            .mouse_interaction(self.tree, layout, cursor, &self.viewport, renderer)
+            .mouse_interaction(self.tree, layout, cursor, &layout.bounds(), renderer)
             .max(mouse::Interaction::Idle)
     }
 

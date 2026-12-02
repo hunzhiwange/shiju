@@ -399,6 +399,71 @@ fn widget_overlay_is_none_when_hidden_and_some_when_shown() {
 }
 
 #[test]
+fn hover_only_shows_a_passive_tooltip_without_consuming_row_clicks() {
+    let mut widget = side_overlay().gap(8.0).hover_only();
+    let mut tree = tree_for(&widget);
+    let renderer = RecordingRenderer::default();
+    let mut clipboard = iced::advanced::clipboard::Null;
+    let window_size = Size::new(320.0, 200.0);
+    let viewport = Rectangle::with_size(window_size);
+    let row = layout_for(Rectangle::new(Point::new(190.0, 30.0), Size::new(120.0, 40.0)));
+    let pointer = row.bounds().center();
+    let mut messages = Vec::new();
+    let mut shell = Shell::new(&mut messages);
+
+    for event in [
+        mouse::Event::CursorMoved { position: pointer },
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+    ] {
+        widget.update(
+            &mut tree,
+            &Event::Mouse(event),
+            Layout::new(&row),
+            mouse::Cursor::Available(pointer),
+            &renderer,
+            &mut clipboard,
+            &mut shell,
+            &viewport,
+        );
+        assert!(!shell.is_event_captured());
+    }
+
+    let mut tip = widget
+        .overlay(&mut tree, Layout::new(&row), &renderer, &viewport, iced::Vector::ZERO)
+        .expect("hover tooltip");
+    let tip_layout = tip.as_overlay_mut().layout(&renderer, window_size);
+    let tip_bounds = Layout::new(&tip_layout).children().next().unwrap().bounds();
+    assert_eq!(tip_bounds.x + tip_bounds.width + 8.0, row.bounds().x);
+
+    let position = tip_bounds.center();
+    assert_eq!(
+        tip.as_overlay().mouse_interaction(
+            Layout::new(&tip_layout),
+            mouse::Cursor::Available(position),
+            &renderer,
+        ),
+        mouse::Interaction::None,
+    );
+    tip.as_overlay_mut().update(
+        &Event::Mouse(mouse::Event::CursorMoved { position }),
+        Layout::new(&tip_layout),
+        mouse::Cursor::Available(position),
+        &renderer,
+        &mut clipboard,
+        &mut shell,
+    );
+    drop(tip);
+
+    assert!(!shell.is_event_captured());
+    assert_eq!(messages, [TestMessage::ChildUpdated, TestMessage::ChildUpdated]);
+    assert!(
+        widget
+            .overlay(&mut tree, Layout::new(&row), &renderer, &viewport, iced::Vector::ZERO)
+            .is_none()
+    );
+}
+
+#[test]
 fn widget_overlay_preserves_content_overlay_when_side_is_hidden() {
     let renderer = RecordingRenderer::default();
     let node = layout_for(Rectangle { x: 10.0, y: 20.0, width: 120.0, height: 40.0 });

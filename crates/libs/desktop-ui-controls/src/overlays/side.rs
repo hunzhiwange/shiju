@@ -141,6 +141,7 @@ pub struct SideOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Renderer> 
 enum Trigger {
     External,
     Click,
+    Hover,
     HoverAndClick,
 }
 
@@ -150,6 +151,7 @@ enum HoverState {
     Closed,
     Hovered,
     Pinned,
+    Tooltip,
 }
 
 impl<'a, Message, ThemeT, RendererT> SideOverlay<'a, Message, ThemeT, RendererT> {
@@ -298,6 +300,12 @@ impl<'a, Message, ThemeT, RendererT> SideOverlay<'a, Message, ThemeT, RendererT>
     /// Opens on hover and lets a click keep the overlay open for interaction.
     pub fn hover_and_click(mut self) -> Self {
         self.trigger = Trigger::HoverAndClick;
+        self
+    }
+
+    /// Shows a passive tooltip while the pointer is over the trigger.
+    pub fn hover_only(mut self) -> Self {
+        self.trigger = Trigger::Hover;
         self
     }
 
@@ -471,11 +479,19 @@ where
             let hover = tree.state.downcast_mut::<HoverState>();
             let next = match event {
                 Event::Mouse(mouse::Event::CursorMoved { .. })
+                | Event::Window(iced::window::Event::RedrawRequested(_))
+                    if self.trigger == Trigger::Hover =>
+                {
+                    HoverState::Tooltip
+                }
+                Event::Mouse(mouse::Event::CursorMoved { .. })
                     if self.trigger == Trigger::HoverAndClick && *hover == HoverState::Closed =>
                 {
                     HoverState::Hovered
                 }
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                    if self.trigger != Trigger::Hover =>
+                {
                     // The help trigger can be inside a button, which must not handle this click.
                     shell.capture_event();
                     if *hover == HoverState::Pinned {
@@ -576,21 +592,28 @@ where
 
         // 如果启用了显示，创建侧边覆盖层元素
         let position = layout.position() + translation;
+        let target = Rectangle::new(position, layout.bounds().size());
+        let visible_target = target.intersection(viewport);
         let mut hover =
             (self.trigger != Trigger::External).then(|| tree.state.downcast_mut::<HoverState>());
         let overlay_tree = children.next().unwrap();
         if let Some(hover) = &mut hover
             && **hover != HoverState::Closed
-            && !viewport.intersects(&Rectangle::new(position, layout.bounds().size()))
+            && visible_target.is_none()
         {
             **hover = HoverState::Closed;
             *overlay_tree = widget::Tree::new(&self.overlay);
         }
         let side = if self.show || hover.as_ref().is_some_and(|hover| **hover != HoverState::Closed)
         {
+            let target = if self.trigger == Trigger::Hover {
+                visible_target.unwrap_or(target)
+            } else {
+                target
+            };
             Some(overlay::Element::new(Box::new(SideOverlayElement {
-                position,
-                target_bounds: layout.bounds(),
+                position: target.position(),
+                target_bounds: target,
                 gap: self.gap,
                 min_x: self.min_x,
                 min_y: self.min_y,
@@ -795,6 +818,25 @@ where
             height: self.target_bounds.height,
         };
 
+        if let Some(hover) = &mut self.hover
+            && **hover == HoverState::Tooltip
+        {
+            let left_trigger = match event {
+                Event::Mouse(mouse::Event::CursorLeft | mouse::Event::WheelScrolled { .. })
+                | Event::Window(iced::window::Event::Unfocused) => true,
+                Event::Mouse(_) | Event::Window(iced::window::Event::RedrawRequested(_)) => {
+                    !cursor.is_over(target_bounds)
+                }
+                _ => false,
+            };
+            if left_trigger {
+                **hover = HoverState::Closed;
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
+            return;
+        }
+
         let pointer_exited = match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 !side_overlay_hover_contains(target_bounds, bounds, *position)
@@ -892,6 +934,9 @@ where
         cursor: mouse::Cursor,
         renderer: &RendererT,
     ) -> mouse::Interaction {
+        if self.hover.as_deref() == Some(&HoverState::Tooltip) {
+            return mouse::Interaction::None;
+        }
         let bounds = layout.bounds();
         self.overlay.as_widget().mouse_interaction(self.tree, layout, cursor, &bounds, renderer)
     }

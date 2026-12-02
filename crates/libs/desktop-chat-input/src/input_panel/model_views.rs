@@ -34,6 +34,7 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, SettingsSelectLabel, settings_divider,
     settings_field_label, settings_muted_text_style, settings_text_input_style, settings_toggle,
 };
+use desktop_ui_controls::tooltip::{ModelCapabilities, model_tooltip};
 use desktop_i18n::I18n;
 use super::session_lock_tooltip;
 use super::model_popover::*;
@@ -309,8 +310,17 @@ pub fn model_popover_content<'a, Message: Clone + 'static>(
                 .on_press(emit(Action::OpenSystemSettingsModelDetail(provider_id.clone(), model_id.clone())));
 
                 let select_btn = session_lock_tooltip(select_btn, i18n, started);
-                model_list = model_list
-                    .push(row![select_btn, detail_btn].spacing(4).align_y(Alignment::Center));
+                model_list = model_list.push(model_tooltip(
+                    row![select_btn, detail_btn].spacing(4).align_y(Alignment::Center),
+                    i18n,
+                    m.name.clone(),
+                    format!("{} / {}", p.name, p.id),
+                    ModelCapabilities {
+                        toolcall: m.toolcall,
+                        attachment: m.attachment,
+                        context_limit: m.context_limit,
+                    },
+                ));
             }
         }
 

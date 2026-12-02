@@ -1986,6 +1986,44 @@ fn fork_selection_ui_source_save_pending_blocks_send_and_started_changes() {
 }
 
 #[test]
+fn acp_linux_desktop_failed_capability_refresh_clears_stale_support() {
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+
+    let (mut app, _) = crate::app::App::new();
+    let runtime = app.get_session_runtime_mut("__empty__");
+    runtime.acp_agent = Some("codex".into());
+    runtime.acp_model_source = AcpModelSource::CliLocal;
+    runtime.acp_options_state.pending = true;
+    runtime.acp_options_state.source_request_id = Some(2);
+    let options = &mut runtime.acp_options_state.options;
+    options.model_source_capabilities = vec![AcpModelSourceCapability::Supported {
+        source: AcpModelSource::SessionModel,
+    }];
+    options.verified_cli_release = Some("1.2.3".into());
+    options.verified_platform = Some("Linux x86_64".into());
+
+    let failed = |request_id| super::ChatMessage::AcpSourceLoaded {
+        session_id: "__empty__".into(),
+        request_id,
+        agent: "codex".into(),
+        result: Err("gateway unavailable".into()),
+    };
+    let _ = crate::app::message::chat::update(&mut app, failed(1));
+    let runtime = app.get_session_runtime_mut("__empty__");
+    assert!(runtime.acp_options_state.pending);
+    assert_eq!(runtime.acp_options_state.options.model_source_capabilities.len(), 1);
+
+    let _ = crate::app::message::chat::update(&mut app, failed(2));
+    let runtime = app.get_session_runtime_mut("__empty__");
+    assert!(!runtime.acp_options_state.pending);
+    assert_eq!(runtime.acp_options_state.source_request_id, None);
+    assert!(runtime.acp_options_state.options.model_source_capabilities.is_empty());
+    assert_eq!(runtime.acp_options_state.options.verified_cli_release, None);
+    assert_eq!(runtime.acp_options_state.options.verified_platform, None);
+    assert_eq!(runtime.acp_model_source, AcpModelSource::CliLocal);
+}
+
+#[test]
 fn fork_selection_ui_discards_previous_agent_source_result() {
     use vw_api_acp_model::{
         acp_model_source::AcpModelSource, acp_session::AcpSessionOptions,

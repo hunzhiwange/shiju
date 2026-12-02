@@ -15,6 +15,7 @@ TARGET_ROOT="${CARGO_TARGET_DIR:-target-dir}"
 BIN_DIR="$TARGET_ROOT/$TARGET/$PROFILE"
 WORK_DIR="$OUT_DIR/linux-package-$TARGET"
 ROOT_DIR="$WORK_DIR/root"
+BINARIES=(shi-ju vw-webview shiju acp aionrs-acp)
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -60,10 +61,10 @@ install_common_root() {
     "$ROOT_DIR/usr/share/icons/hicolor/256x256/apps" \
     "$ROOT_DIR/usr/share/doc/$PACKAGE_NAME"
 
-  install -m 0755 "$BIN_DIR/shi-ju" "$ROOT_DIR/usr/bin/shi-ju"
-  install -m 0755 "$BIN_DIR/vw-webview" "$ROOT_DIR/usr/bin/vw-webview"
-  install -m 0755 "$BIN_DIR/shiju" "$ROOT_DIR/usr/bin/shiju"
-  install -m 0755 "$BIN_DIR/acp" "$ROOT_DIR/usr/bin/acp"
+  local binary
+  for binary in "${BINARIES[@]}"; do
+    install -m 0755 "$BIN_DIR/$binary" "$ROOT_DIR/usr/bin/$binary"
+  done
   install -m 0644 "$LINUX_DESKTOP_SOURCE" "$ROOT_DIR/usr/share/applications/shiju.desktop"
   install -m 0644 "$LINUX_ICON_SOURCE" "$ROOT_DIR/usr/share/icons/hicolor/256x256/apps/shiju.png"
 
@@ -186,10 +187,7 @@ fi
 
 %files
 %doc /usr/share/doc/$PACKAGE_NAME/copyright
-/usr/bin/shi-ju
-/usr/bin/vw-webview
-/usr/bin/shiju
-/usr/bin/acp
+$(printf '/usr/bin/%s\n' "${BINARIES[@]}")
 /usr/share/applications/shiju.desktop
 /usr/share/icons/hicolor/256x256/apps/shiju.png
 EOF
@@ -211,13 +209,13 @@ mkdir -p "$OUT_DIR"
 
 # Local release packaging can build missing inputs; CI dist packaging stays unchanged.
 if [ "$PROFILE" = "release" ]; then
-  for binary in shi-ju vw-webview shiju acp; do
+  for binary in "${BINARIES[@]}"; do
     if [ ! -f "$BIN_DIR/$binary" ]; then
       if [ "$(uname -s)" != "Linux" ]; then
         echo "error: building missing Linux desktop binaries requires a Linux build environment." >&2
         echo "Run this script in a Linux VM, container, or Linux CI with GTK 3 and WebKitGTK 4.1 development libraries." >&2
         echo "Installing the Rust target alone does not provide a Linux C compiler, linker, or system libraries." >&2
-        echo "To package prebuilt binaries, place shi-ju, vw-webview, shiju, and acp in $BIN_DIR." >&2
+        echo "To package prebuilt binaries, place ${BINARIES[*]} in $BIN_DIR." >&2
         exit 1
       fi
       need_cmd cargo
@@ -233,16 +231,15 @@ if [ "$PROFILE" = "release" ]; then
         -p vw-desktop --bin shi-ju \
         -p vw-webview --bin vw-webview \
         -p vw-cli --bin shiju \
-        -p vw-acp --bin acp
+        -p vw-acp --bin acp --bin aionrs-acp
       break
     fi
   done
 fi
 
-require_binary shi-ju
-require_binary vw-webview
-require_binary shiju
-require_binary acp
+for binary in "${BINARIES[@]}"; do
+  require_binary "$binary"
+done
 
 if [ ! -f "$LINUX_DESKTOP_SOURCE" ]; then
   echo "error: Linux desktop file not found: $LINUX_DESKTOP_SOURCE" >&2

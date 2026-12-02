@@ -114,6 +114,8 @@ jobs:
       - name: Build Linux DEB/RPM
         if: ${{ contains(join(fromJSON(inputs.platform).targets, ','), 'unknown-linux-gnu') }}
         shell: bash
+        env:
+          VIBEWINDOW_RELEASE_BUILD: "1"
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm

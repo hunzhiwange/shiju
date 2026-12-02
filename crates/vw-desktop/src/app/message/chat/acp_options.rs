@@ -59,7 +59,16 @@ pub(super) fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             };
             match runtime.apply_acp_source_loaded(request_id, &agent, result) {
                 Ok(()) => Task::none(),
-                Err(error) => app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(error))),
+                Err(error) => {
+                    let options = &mut runtime.acp_options_state.options;
+                    options.model_source_capabilities.clear();
+                    options.verified_cli_release = None;
+                    options.verified_platform = None;
+                    app.show_message_toast(
+                        crate::app::state::ToastKind::Error,
+                        desktop_i18n::input::feedback(&error),
+                    )
+                }
             }
         }
 

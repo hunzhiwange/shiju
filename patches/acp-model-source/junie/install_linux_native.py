@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import zipfile
@@ -45,6 +46,16 @@ def install(stage, runtime, arch):
     for directory in runtime.rglob("*"):
         if directory.is_dir():
             directory.chmod(0o700)
+    verify_entry(runtime / manifest["entry"], target["elf_machine"])
+
+
+def verify_entry(entry, machine):
+    with entry.open("rb") as stream:
+        header = stream.read(20)
+    if (len(header) != 20 or header[:7] != b"\x7fELF\x02\x01\x01"
+            or struct.unpack_from("<H", header, 18)[0] != machine
+            or stat.S_IMODE(entry.stat().st_mode) != 0o700):
+        raise ValueError("Unexpected Junie Linux launcher")
 
 
 if __name__ == "__main__":

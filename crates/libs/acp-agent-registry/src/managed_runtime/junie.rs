@@ -40,6 +40,9 @@ pub(super) fn supports_current_target() -> bool {
 }
 
 pub(super) fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
+    if !supports_current_target() {
+        return Ok(None);
+    }
     let manifest = Manifest::load()?;
     let root = match root.canonicalize() {
         Ok(root) => root,
@@ -61,19 +64,28 @@ pub(super) fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, Str
 
 pub(super) fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), String> {
     let manifest = Manifest::load()?;
-    let relative = Path::new(&manifest.native_revision).join(&manifest.entry);
+    let relative = Path::new(&manifest.native_revision);
     let canonical_root = root.canonicalize().ok();
     let canonical_command = command.canonicalize().ok();
-    if command != root.join(&relative)
-        && !canonical_root.as_ref().is_some_and(|root| {
-            let fixed = root.join(&relative);
-            command == fixed || canonical_command.as_ref() == Some(&fixed)
-        })
-    {
+    let directory = root.join(relative);
+    let canonical_directory = canonical_root.as_ref().map(|root| root.join(relative));
+    let owned = |path: &Path| {
+        path.starts_with(&directory)
+            || canonical_directory.as_ref().is_some_and(|directory| path.starts_with(directory))
+    };
+    if !owned(command) && !canonical_command.as_deref().is_some_and(owned) {
         return Ok(());
     }
     if !supports_current_target() {
         return Err("No reviewed Junie runtime for this Linux target".into());
+    }
+    if command != directory.join(&manifest.entry)
+        && !canonical_directory.as_ref().is_some_and(|directory| {
+            let fixed = directory.join(&manifest.entry);
+            command == fixed || canonical_command.as_ref() == Some(&fixed)
+        })
+    {
+        return Err("Unexpected Junie Linux ACP executable".into());
     }
     if args != manifest.args.as_slice() {
         return Err("Unexpected Junie Linux ACP arguments".into());
@@ -83,6 +95,9 @@ pub(super) fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Res
 }
 
 pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
+    if !supports_current_target() {
+        return Err("No reviewed Junie runtime for this Linux target".into());
+    }
     log.step("检查 Junie 托管运行时");
     let root = root("junie")?;
     if discover(&root)?.is_some() {
@@ -116,6 +131,7 @@ pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), 
     log.step("校验并发布 Junie 运行时");
     verify(&runtime, &manifest)?;
     publish_linux_runtime(&runtime, &root.join(&manifest.native_revision))?;
+    discover(&root)?.ok_or("Fixed Junie Linux executable is missing after install")?;
     Ok(())
 }
 
@@ -197,3 +213,7 @@ fn collect(
     }
     Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid runtime entry"))
 }
+
+#[cfg(all(test, target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "junie_linux_tests.rs"]
+mod tests;

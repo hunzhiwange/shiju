@@ -1,0 +1,146 @@
+{
+  "platform": "macos",
+  "key": "auggie",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/auggie-0.37.1-model-source-v2/node_modules/.bin/auggie",
+        "version": "0.37.1",
+        "sha256": "c8d0c76c7ef7eaa1a4837f7cda2eec3eeecd9d8bf28da2db9697993d98300ba9"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-auggie-model",
+            "model_output_limit": 4096,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-auggie-model",
+              "turns": [
+                {
+                  "prompt": "Read the file auggie-bound-probe.txt in the current workspace.",
+                  "reply": "AUGGIE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/tools/0/function/name": "view"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-auggie-read","object":"chat.completion.chunk","created":1,"model":"fixture-auggie-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_auggie_bound_read","type":"function","function":{"name":"view","arguments":"{\"type\":\"file\",\"path\":\"auggie-bound-probe.txt\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-auggie-read","object":"chat.completion.chunk","created":1,"model":"fixture-auggie-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-auggie-first","object":"chat.completion.chunk","created":1,"model":"fixture-auggie-model","choices":[{"index":0,"delta":{"role":"assistant","content":"AUGGIE_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-auggie-first","object":"chat.completion.chunk","created":1,"model":"fixture-auggie-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_auggie_bound_read",
+                        "name": "view",
+                        "contains": "AUGGIE_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue the same conversation and report the second fixture marker.",
+                  "reply": "AUGGIE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-auggie-second","object":"chat.completion.chunk","created":1,"model":"fixture-auggie-model","choices":[{"index":0,"delta":{"role":"assistant","content":"AUGGIE_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-auggie-second","object":"chat.completion.chunk","created":1,"model":"fixture-auggie-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_auggie_bound_read",
+                        "name": "view",
+                        "contains": "AUGGIE_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for the current request to be cancelled.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-auggie-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-auggie-model","choices":[{"index":0,"delta":{"role":"assistant","content":"AUGGIE_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/auggie",
+        "version": "0.37.1",
+        "sha256": "7d809fef34f9cb0eae57559ced737e225ec74a390cf325ea453871d847d716c9"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-auggie-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

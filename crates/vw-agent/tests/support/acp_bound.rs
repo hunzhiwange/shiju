@@ -268,8 +268,9 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
-    // Corust and Cortex reject HOME as a workspace. Keep Nova's consent outside it.
-    if platform == "macos" && matches!(key, "corust-agent" | "cortex-code" | "nova") {
+    // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
+    // Corust and Cortex also reject HOME. Keep Nova's consent outside the workspace.
+    if platform == "macos" && matches!(key, "auggie" | "corust-agent" | "cortex-code" | "nova") {
         return stage.join("workspace");
     }
     stage.to_path_buf()
@@ -374,6 +375,10 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        if native == "aarch64-apple-darwin" && key == "auggie" {
+            fs::write(workspace.join("auggie-bound-probe.txt"), b"AUGGIE_BOUND_TOOL_RESULT\n")
+                .expect("prepare Auggie workspace probe");
+        }
         if native == "aarch64-apple-darwin" && key == "cortex-code" {
             fs::write(workspace.join("cortex-bound-probe.txt"), b"CORTEX_BOUND_TOOL_RESULT")
                 .expect("prepare Cortex workspace probe");

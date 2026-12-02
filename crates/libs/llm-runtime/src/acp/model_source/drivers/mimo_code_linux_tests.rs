@@ -20,6 +20,20 @@ fn acp_linux_mimo_code_separates_native_and_managed_model_sources() {
 }
 
 #[test]
+fn acp_linux_mimo_code_responses_model_keeps_chat_client_protocol() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("mimo-code", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
+}
+
+#[test]
 fn acp_linux_mimo_code_requires_native_grant_and_rejects_selected_mounts() {
     assert!(acp_client::AcpClient::ensure_desktop_native_access("mimo-code", false).is_err());
     assert!(acp_client::AcpClient::ensure_desktop_native_access("mimo-code", true).is_ok());

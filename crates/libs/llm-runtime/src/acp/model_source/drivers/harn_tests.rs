@@ -10,6 +10,23 @@ fn harn_selected_model_uses_chat_protocol() {
     assert_eq!(verified_release("harn"), Some("0.10.201"));
 }
 
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn acp_macos_harn_intel_keeps_both_model_sources_gated() {
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceCapability as Capability,
+        AcpModelSourceRejectionReason as Reason,
+    };
+
+    assert_eq!(
+        capabilities("harn"),
+        vec![
+            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli },
+            Capability::Unsupported { source: Source::CliLocal, reason: Reason::UnsupportedCli },
+        ]
+    );
+}
+
 fn profile() -> AcpLaunchProfile {
     // GLM is currently the only adapter allowed to allocate a Windows launch directory.
     let private_directory_fixture = if cfg!(windows) { "glm-acp-agent" } else { "" };

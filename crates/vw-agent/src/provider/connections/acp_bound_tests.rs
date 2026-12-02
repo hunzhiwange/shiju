@@ -24,6 +24,7 @@ const KEY: &str = "fixture-bound-provider-key";
 pub struct Case {
     connection: Connection,
     model: String,
+    model_output_limit: Option<u64>,
     client_protocol: ModelProtocol,
     upstream_protocol: ModelProtocol,
     expected: Expected,
@@ -439,10 +440,14 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
         .ok_or("built-in ACP profile is unavailable")?;
     profile.enabled = true;
     profile.defaults.full_access = false;
+    let mut model_config = json!({"name":"ACP fixture","tool_call":true,"status":"active"});
+    if let Some(output) = case.model_output_limit {
+        model_config["limit"] = json!({"output":output});
+    }
     crate::config::update_global_for_tenant(&tenant, json!({
         "agents":{(profile_key):profile},
         "providers":{(provider):{"api":format!("http://{address}/{prefix}"),"adapter":case.adapter(),
-            "models":{(&case.model):{"name":"ACP fixture","tool_call":true,"status":"active"}}}}
+            "models":{(&case.model):model_config}}}
     })).await.map_err(|_| "gateway provider fixture configuration failed")?;
 
     let (gateway, connection, oauth) = match case.connection {

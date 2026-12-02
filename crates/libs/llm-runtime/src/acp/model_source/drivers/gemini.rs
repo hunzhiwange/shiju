@@ -188,3 +188,12 @@ fn ensure_private_history(
 #[cfg(all(test, target_os = "linux"))]
 #[path = "gemini_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(
+    test,
+    target_os = "windows",
+    target_env = "msvc",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "gemini_windows_tests.rs"]
+mod windows_tests;

@@ -73,7 +73,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .spacing(12)
         .into()
     };
-    let content = container(
+    let content: Element<'_, Message> = container(
         container(content)
             .padding(iced::Padding { top: 0.0, right: 7.0, bottom: 12.0, left: 7.0 })
             .width(Length::Fill)

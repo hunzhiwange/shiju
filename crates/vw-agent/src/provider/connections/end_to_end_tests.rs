@@ -217,15 +217,55 @@ impl Gateway {
 #[cfg_attr(test, tokio::test)]
 pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
     if isolate("model_connections_end_to_end_gateway_denies_unavailable_methods", |path| {
-        std::fs::write(path, "{}").unwrap();
+        let mut providers = provider_model_cache::bundled_models("connection_withdrawal");
+        providers.retain(|id, _| {
+            matches!(id.as_str(), "anthropic" | "google" | "xai" | "zai" | "zhipuai")
+        });
+        std::fs::write(path, serde_json::to_vec(&providers).unwrap()).unwrap();
     })
     .await
     {
         return;
     }
     let mut gateway = Gateway::start(TenantScope::default()).await;
+    let (status, methods) =
+        gateway.request(HttpMethod::GET, "/provider/connection-methods", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{methods}");
+    let methods: Vec<ProviderConnectionMethod> = serde_json::from_value(methods).unwrap();
+    for (provider, method) in [
+        ("anthropic", "api-key"),
+        ("google", "api-key"),
+        ("xai", "api-key"),
+        ("zai", "api-key"),
+        ("zhipuai", "api-key"),
+        ("opencode", "opencode-console-key"),
+        ("kimi-code-plan-cn", "kimi-code-key"),
+        ("kimi-code-plan-global", "kimi-code-key"),
+    ] {
+        assert!(
+            methods.iter().any(|entry| entry.provider_id == provider && entry.method_id == method),
+            "missing retained method {provider}/{method}"
+        );
+    }
+    assert!(methods.iter().all(|entry| {
+        !matches!(
+            entry.method_id.as_str(),
+            "supergrok-device" | "google-ai-plan" | "opencode-console-oauth" | "kimi-native-device"
+        ) && !GLM_CODING_PLAN_PROVIDERS.contains(&entry.provider_id.as_str())
+    }));
+
+    let xai = gateway.connect("xai", "api-key", json!({"key": "fixture-xai-api-key"})).await;
+    assert_eq!(gateway.select(&xai.connection_id).await.0, StatusCode::OK);
     gateway.forwarded = true;
     for (provider, method, expected, reason) in [
+        (
+            "xai", "supergrok-device", StatusCode::NOT_IMPLEMENTED,
+            "unsupported model connection method",
+        ),
+        (
+            "opencode", "opencode-console-oauth", StatusCode::NOT_IMPLEMENTED,
+            "unsupported model connection method",
+        ),
         ("google-ai-plan", "google-ai-plan", StatusCode::NOT_IMPLEMENTED, "Google approval"),
         (
             "zai-coding-plan",
@@ -263,6 +303,13 @@ pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
         assert_eq!(status, expected, "{provider}/{method}: {reply}");
         assert!(reply.to_string().contains(reason), "{reply}");
     }
+    gateway.forwarded = false;
+    let (status, connections) =
+        gateway.request(HttpMethod::GET, "/provider/connections", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{connections}");
+    let connections: Vec<ProviderConnectionSummary> = serde_json::from_value(connections).unwrap();
+    assert_eq!(connections.len(), 1);
+    assert!(connections[0].selected && connections[0].connection_id == xai.connection_id);
 }
 
 #[cfg(unix)]

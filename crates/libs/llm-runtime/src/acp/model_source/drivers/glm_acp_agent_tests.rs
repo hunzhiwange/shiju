@@ -126,6 +126,50 @@ fn windows_glm_acp_agent_rejects_legacy_npx_arguments_before_creating_state() {
     assert!(!root.path().join("acp-glm-state").exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_glm_acp_agent_keeps_chat_wire_for_both_upstream_protocols() {
+    for adapter in ["openai-compatible", "openai-responses"] {
+        let api = model_types::ApiInfo {
+            id: "fixture-provider".into(),
+            url: "https://example.test/v1".into(),
+            adapter: adapter.into(),
+            protocols: None,
+        };
+        assert_eq!(
+            super::super::source_protocol("glm-acp-agent", &api).unwrap(),
+            model_protocols::ModelProtocol::Chat,
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_glm_acp_agent_uses_private_credentials_and_chat_relay() {
+    use config_runtime_paths::windows_private_dir::DirectoryGuard;
+
+    let root = state_root();
+    let mut launch = profile(root.path());
+    configure(&mut launch, ENDPOINT).unwrap();
+
+    let config = launch.config();
+    assert!(config.args.is_empty());
+    assert_eq!(config.env["ACP_GLM_BASE_URL"], format!("{ENDPOINT}/v1"));
+    assert_eq!(config.env["ACP_GLM_MODEL"], "fixture-model");
+    assert_eq!(config.env["ACP_GLM_AVAILABLE_MODELS"], "fixture-model");
+    assert!(config.env["Z_AI_API_KEY"] == launch.binding.bearer_token());
+    let private = binding_directory(&launch);
+    assert_eq!(Path::new(&config.env["ACP_GLM_SESSION_DIR"]), private);
+    assert_eq!(config.env["XDG_CONFIG_HOME"], config.env["ACP_GLM_SESSION_DIR"]);
+    for directory in [
+        private.parent().unwrap().to_owned(),
+        private.clone(),
+        private.join("glm-acp-agent"),
+    ] {
+        DirectoryGuard::open_private(&directory, false).unwrap();
+    }
+}
+
 fn binding_directory(profile: &AcpLaunchProfile) -> PathBuf {
     use super::super::super::profile::REFERENCE_ENV;
     let reference = profile.config().env[REFERENCE_ENV].strip_prefix("vw-session-model:").unwrap();

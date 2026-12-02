@@ -1,0 +1,9 @@
+{
+  "key": "employee-acp",
+  "x86_64": {
+    "status": "authenticated_host"
+  },
+  "aarch64": {
+    "status": "authenticated_host"
+  }
+}

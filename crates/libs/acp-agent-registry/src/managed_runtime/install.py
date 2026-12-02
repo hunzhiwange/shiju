@@ -74,6 +74,107 @@ def install_linux_cli(archive_sha256, member_name, bin_name, executable_sha256):
         raise RuntimeError('Fixed Linux CLI executable checksum mismatch')
     executable.chmod(0o700)
 
+def check_files(root, files):
+    for name, expected in files.items():
+        if digest(root / name) != expected:
+            raise RuntimeError('Reviewed artifact checksum mismatch: ' + name)
+
+def apply_reviewed_patch(root, patch, reviewed_files):
+    # The pinned inputs and outputs are checked on both sides of an exact patch.
+    # Applying hunks by source line avoids a dependency on a Unix patch binary.
+    for section in re.split(r"(?m)(?=^--- a/)", patch.read_text(encoding="utf-8")):
+        if not section:
+            continue
+        old, new, *lines = section.splitlines(keepends=True)
+        name = old.strip().removeprefix("--- a/")
+        if name not in reviewed_files or new.strip() != "+++ b/" + name:
+            raise RuntimeError("Unexpected reviewed patch path")
+        path = root / name
+        source = path.read_bytes().decode("utf-8").splitlines(keepends=True)
+        result = []
+        cursor = 0
+        hunks = re.split(r"(?m)(?=^@@ )", "".join(lines))
+        if not hunks or hunks.pop(0):
+            raise RuntimeError("Malformed reviewed patch")
+        for hunk in hunks:
+            header, *changes = hunk.splitlines(keepends=True)
+            match = re.fullmatch(r"@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@(?: .*)?\n", header)
+            if not match or not changes or any(line[0] not in " +-" for line in changes):
+                raise RuntimeError("Malformed reviewed patch hunk")
+            start = int(match[1]) - 1
+            before = [line[1:] for line in changes if line[0] in " -"]
+            if start < cursor or source[start:start + len(before)] != before:
+                raise RuntimeError("reviewed patch does not match reviewed source")
+            result.extend(source[cursor:start])
+            result.extend(line[1:] for line in changes if line[0] in " +")
+            cursor = start + len(before)
+        result.extend(source[cursor:])
+        path.write_bytes("".join(result).encode("utf-8"))
+
+def install_windows_native(arch):
+    import stat
+    import urllib.parse
+    import zipfile
+
+    manifest = json.loads((assets / 'contract.json').read_text(encoding='utf-8'))
+    if os.name != 'nt' or manifest['key'] != agent or arch not in ('x86_64', 'aarch64'):
+        raise RuntimeError('Invalid Windows ACP installer target')
+    contract = manifest[arch]
+    if contract['status'] != 'reviewed' or contract['layout'] != 'standalone':
+        raise RuntimeError('Windows ACP target has no reviewed native installer')
+
+    class HttpsRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if not newurl.startswith('https://'):
+                raise RuntimeError('Windows ACP downloads require HTTPS')
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    archive_path = assets / 'artifact.zip'
+    url = contract['archive_url']
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
+        raise RuntimeError('Windows ACP downloads require an HTTPS release URL')
+    opener = urllib.request.build_opener(HttpsRedirect())
+    with opener.open(url, timeout=30) as response, archive_path.open('xb') as output:
+        copy_download(response, output)
+    if digest(archive_path) != contract['archive_sha256']:
+        raise RuntimeError('Windows ACP archive checksum mismatch')
+
+    # Rust has already validated each Windows path before staging the contract.
+    # Extract only pinned regular files and never materialize archive links.
+    original = contract.get('original', {})
+    inputs = contract['files'] | original
+    runtime.mkdir()
+    with zipfile.ZipFile(archive_path) as archive:
+        members = {}
+        for item in archive.infolist():
+            if item.filename not in inputs:
+                continue
+            kind = stat.S_IFMT(item.external_attr >> 16)
+            if item.filename in members or item.is_dir() or kind not in (0, stat.S_IFREG):
+                raise RuntimeError('Unexpected Windows ACP archive entry')
+            members[item.filename] = item
+        if members.keys() != inputs.keys():
+            raise RuntimeError('Windows ACP archive is missing a reviewed file')
+        for name, member in members.items():
+            destination = runtime / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(member) as source, destination.open('xb') as output:
+                shutil.copyfileobj(source, output)
+    check_files(runtime, inputs)
+
+    patch = assets / 'reviewed.patch'
+    if patch.stat().st_size:
+        if digest(patch) != contract['patch_sha256']:
+            raise RuntimeError('Windows ACP patch checksum mismatch')
+        apply_reviewed_patch(runtime, patch, original)
+    check_files(runtime, contract['files'])
+
+
+if sys.argv[4:5] == ['--windows-native']:
+    install_windows_native(sys.argv[5])
+    raise SystemExit(0)
+
 if sys.argv[4:5] == ['--linux-cli']:
     install_linux_cli(*sys.argv[5:])
     raise SystemExit(0)
@@ -93,43 +194,6 @@ if agent == 'amp-acp' and (assets / 'amp-acp/linux-runtime.json').is_file():
         archives.append(str(archive))
     run([sys.executable, '-I', str(amp_assets / 'install_linux.py'), str(runtime), *archives])
     raise SystemExit(0)
-
-def check_files(root, files):
-    for name, expected in files.items():
-        if digest(root / name) != expected:
-            raise RuntimeError('Reviewed artifact checksum mismatch: ' + name)
-
-def apply_glm_patch(root, patch, reviewed_files):
-    # The pinned inputs and outputs are checked on both sides of an exact patch.
-    # Applying hunks by source line avoids a dependency on a Unix patch binary.
-    for section in re.split(r"(?m)(?=^--- a/)", patch.read_text(encoding="utf-8")):
-        if not section:
-            continue
-        old, new, *lines = section.splitlines(keepends=True)
-        name = old.strip().removeprefix("--- a/")
-        if name not in reviewed_files or new.strip() != "+++ b/" + name:
-            raise RuntimeError("Unexpected GLM patch path")
-        path = root / name
-        source = path.read_bytes().decode("utf-8").splitlines(keepends=True)
-        result = []
-        cursor = 0
-        hunks = re.split(r"(?m)(?=^@@ )", "".join(lines))
-        if not hunks or hunks.pop(0):
-            raise RuntimeError("Malformed GLM patch")
-        for hunk in hunks:
-            header, *changes = hunk.splitlines(keepends=True)
-            match = re.fullmatch(r"@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@(?: .*)?\n", header)
-            if not match or not changes or any(line[0] not in " +-" for line in changes):
-                raise RuntimeError("Malformed GLM patch hunk")
-            start = int(match[1]) - 1
-            before = [line[1:] for line in changes if line[0] in " -"]
-            if start < cursor or source[start:start + len(before)] != before:
-                raise RuntimeError("GLM patch does not match reviewed source")
-            result.extend(source[cursor:start])
-            result.extend(line[1:] for line in changes if line[0] in " +")
-            cursor = start + len(before)
-        result.extend(source[cursor:])
-        path.write_bytes("".join(result).encode("utf-8"))
 
 if agent == 'dimcode':
     import platform
@@ -805,7 +869,7 @@ else:
     npm = ['npm']
     if agent == 'glm-acp-agent':
         if os.name == 'nt':
-            node = shutil.which('node.exe')
+            node = sys.argv[4]
             if not node or not Path(node).is_absolute():
                 raise RuntimeError('GLM managed runtime requires Node.js with npm')
             npm_cli = Path(node).resolve().parent / 'node_modules/npm/bin/npm-cli.js'
@@ -873,14 +937,14 @@ if agent == 'copilot':
     link.symlink_to(Path('../@github/copilot/embedded/index.js'))
 if agent == 'glm-acp-agent':
     check_files(root, contract['original'])
-    apply_glm_patch(root, patch, contract['original'])
+    apply_reviewed_patch(root, patch, contract['original'])
     if sys.argv[5:6] == ['--glm-linux-v4']:
         overlay = json.loads((assets / 'glm-linux-contract.json').read_text())
         linux_patch = assets / 'glm-linux-session-model.patch'
         if hashlib.sha256(linux_patch.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != overlay['patch_sha256']:
             raise RuntimeError('GLM Linux overlay checksum mismatch')
         check_files(root, contract['files'])
-        apply_glm_patch(root, linux_patch, contract['files'])
+        apply_reviewed_patch(root, linux_patch, contract['files'])
         contract['files'].update(overlay['files'])
 elif agent in ('codex', 'gemini'):
     check_files(root, contract['original'])

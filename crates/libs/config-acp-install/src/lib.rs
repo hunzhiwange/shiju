@@ -202,6 +202,10 @@ fn official_installer(
 /// Managed native distributions do not have a shell installation command.
 /// Keep their platform support explicit while using the same system install endpoint.
 pub fn acp_install_supported(agent: &str) -> bool {
+    // Windows installation availability comes from the gateway's per-architecture contract.
+    if cfg!(windows) {
+        return false;
+    }
     if cfg!(target_os = "linux") {
         match agent {
             "corust-agent" => return cfg!(all(target_env = "gnu", target_arch = "x86_64")),

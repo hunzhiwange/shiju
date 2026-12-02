@@ -1,0 +1,9 @@
+{
+  "key": "glm-acp-agent",
+  "x86_64": {
+    "status": "glm_compat"
+  },
+  "aarch64": {
+    "status": "glm_compat"
+  }
+}

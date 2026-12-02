@@ -3,6 +3,35 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+#[path = "managed_runtime/windows.rs"]
+pub(crate) mod windows;
+
+#[cfg(windows)]
+pub fn windows_acp_model_sources(agent: &str) -> (bool, bool) {
+    windows::sources(agent).unwrap_or_default()
+}
+
+#[cfg(windows)]
+pub fn verify_windows_acp_launch(
+    agent: &str,
+    command: &str,
+    args: &[String],
+    session_model: bool,
+) -> Result<PathBuf, String> {
+    windows::verify_launch(agent, command, Some(args), Some(session_model))
+}
+
+#[cfg(windows)]
+pub fn verify_windows_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
+    windows::verify_launch(agent, command, Some(args), None).map(|_| ())
+}
+
+#[cfg(windows)]
+pub fn reviewed_windows_glm_node() -> Result<PathBuf, String> {
+    windows::glm_node()
+}
+
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "managed_runtime/linux_cli.rs"]
 mod linux_cli;
@@ -158,16 +187,21 @@ fn contract(agent: &str) -> Option<Contract> {
 }
 fn root(_agent: &str) -> Result<PathBuf, String> {
     if let Some(directory) = std::env::var_os("VIBEWINDOW_CONFIG_DIR") {
-        return Ok(PathBuf::from(directory).join("acp-runtime"));
+        let directory = PathBuf::from(directory);
+        if cfg!(windows) && !directory.is_absolute() {
+            return Err("ACP runtime requires an absolute Windows configuration directory".into());
+        }
+        return Ok(directory.join("acp-runtime"));
     }
     #[cfg(windows)]
-    if _agent == "glm-acp-agent" {
+    {
         return std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .map(|path| path.join("shiju/acp-runtime"))
-            .ok_or_else(|| "GLM runtime installation requires LOCALAPPDATA".into());
+            .ok_or_else(|| "ACP runtime installation requires LOCALAPPDATA".into());
     }
+    #[cfg(not(windows))]
     std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".local/share/shiju/acp-runtime"))
         .ok_or_else(|| "ACP runtime installation requires a home directory".into())
@@ -450,6 +484,16 @@ fn use_auggie_v1_contract(contract: &mut Contract) {
 
 /// Absence is explicit: callers must not advertise patched support based on a CLI name.
 pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    #[cfg(windows)]
+    {
+        return windows::reviewed_command(agent);
+    }
+    #[cfg(not(windows))]
+    reviewed_non_windows_command(agent)
+}
+
+#[cfg(not(windows))]
+fn reviewed_non_windows_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     #[cfg(target_os = "linux")]
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
@@ -684,6 +728,16 @@ pub fn verify_droid_restricted_executable(command: &str) -> Result<(), String> {
 
 /// Validate explicit overrides too; a familiar executable name is never proof of a patch.
 pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        return windows::verify_launch(agent, command, None, None).map(|_| ());
+    }
+    #[cfg(not(windows))]
+    verify_reviewed_non_windows_executable(agent, command)
+}
+
+#[cfg(not(windows))]
+fn verify_reviewed_non_windows_executable(agent: &str, command: &str) -> Result<(), String> {
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "droid" {
         return droid::verify_command(command);
@@ -870,6 +924,17 @@ impl Drop for Stage {
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let path = std::mem::take(&mut self.0);
             runtime.spawn_blocking(move || {
+                #[cfg(windows)]
+                {
+                    // A cancelled Job Object can still be closing the files it used.
+                    for _ in 0..20 {
+                        match std::fs::remove_dir_all(&path) {
+                            Ok(()) => return,
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                        }
+                    }
+                }
                 let _ = std::fs::remove_dir_all(path);
             });
         } else {
@@ -880,6 +945,10 @@ impl Drop for Stage {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -> Result<bool, String> {
+    #[cfg(windows)]
+    if windows::install_native(agent, log).await? {
+        return Ok(true);
+    }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "droid" {
         droid::install(log).await?;
@@ -913,9 +982,6 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     if agent == "amp-acp" && !amp_linux && !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Err("Amp reviewed runtime requires Linux GNU x86_64/aarch64 or macOS arm64".into());
     }
-    if agent == "deepagents" && cfg!(windows) {
-        return Err("DeepAgents reviewed runtime is not yet supported on Windows".into());
-    }
     let glm_platform = agent == "glm-acp-agent"
         && cfg!(any(target_os = "linux", target_os = "macos", target_os = "windows"));
     let iflow_linux = agent == "iflow" && LINUX_GNU;
@@ -926,7 +992,9 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     log.step("检查托管运行时");
     let mut destination = installed_directory(agent, &contract)?;
     if installed_runtime_exists(&destination)? {
-        if cfg!(target_os = "linux") || agent == "glm-acp-agent" {
+        if cfg!(windows) {
+            reviewed_agent_command(agent)?.ok_or("Windows ACP reviewed runtime is not installed")?;
+        } else if cfg!(target_os = "linux") || agent == "glm-acp-agent" {
             reviewed_command_at(agent, &destination, &contract)?;
         } else {
             verify(&destination, &contract)?;
@@ -1182,17 +1250,17 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
         }
     }
     let runtime = stage.0.join("runtime");
+    #[cfg(not(windows))]
     let uv = if matches!(agent, "vibe" | "hermes") {
         crate::install::ensure_uv(log).await?
     } else {
         String::new()
     };
     let script = assets.join("install.py");
-    let python = if cfg!(windows) && agent == "glm-acp-agent" {
-        "python.exe"
-    } else {
-        "python3"
-    };
+    #[cfg(windows)]
+    let uv = windows::glm_node()?
+        .into_os_string().into_string().map_err(|_| "Invalid GLM Node.js path")?;
+    let python = if cfg!(windows) { "python.exe" } else { "python3" };
     crate::install::run_installer(
         log,
         "运行托管安装脚本",
@@ -1230,7 +1298,10 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
         {
             return Err("Cannot atomically publish reviewed ACP runtime".into());
         }
-        reviewed_agent_command(agent)?;
+        let reviewed = reviewed_agent_command(agent)?;
+        if cfg!(windows) && reviewed.is_none() {
+            return Err("Reviewed ACP runtime was not published".into());
+        }
         Ok(true)
     }
 }

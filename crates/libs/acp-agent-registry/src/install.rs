@@ -1,4 +1,5 @@
 //! ACP 内置代理安装执行：固定来源、用户级 uv 引导与进程树清理。
+#[cfg(not(windows))]
 use config_acp_install::acp_install_command;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -47,6 +48,26 @@ pub async fn install_builtin_agent_with_log(
 
 /// Report one-click support for the gateway's actual target and reviewed artifacts.
 pub fn builtin_agent_install_supported(agent: &str) -> bool {
+    builtin_agent_install_unavailable_reason(agent).is_none()
+}
+
+pub fn builtin_agent_install_unavailable_reason(agent: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        return crate::managed_runtime::windows::check_install(agent).err();
+    }
+    #[cfg(not(windows))]
+    if non_windows_install_supported(agent) {
+        None
+    } else if crate::managed_runtime::linux_native_only(agent) {
+        Some("此 Linux 架构暂无受审 ACP 托管制品".into())
+    } else {
+        Some("该 ACP 暂无一键安装命令，请使用官方安装器".into())
+    }
+}
+
+#[cfg(not(windows))]
+fn non_windows_install_supported(agent: &str) -> bool {
     if let Some(supported) = crate::managed_runtime::linux_profile_install_support(agent) {
         return supported;
     }
@@ -67,6 +88,15 @@ async fn install(agent: &str, log: &mut InstallLog) -> Result<(), String> {
     if crate::managed_runtime::install(agent, log).await? {
         return Ok(());
     }
+    #[cfg(windows)]
+    return Err("Windows ACP reviewed installation was not handled".into());
+
+    #[cfg(not(windows))]
+    install_official(agent, log).await
+}
+
+#[cfg(not(windows))]
+async fn install_official(agent: &str, log: &mut InstallLog) -> Result<(), String> {
     let (program, args) = acp_install_command(agent)
         .ok_or_else(|| "该 ACP 暂无一键安装命令，请使用官方安装器".to_string())?;
     if program == "uv"
@@ -86,6 +116,7 @@ async fn install(agent: &str, log: &mut InstallLog) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(windows))]
 pub(super) async fn ensure_uv(log: &mut InstallLog) -> Result<String, String> {
     if let Some(path) = installed_uv().or_else(|| {
         shell_command::resolve_executable("uv").map(|path| path.to_string_lossy().into_owned())
@@ -121,6 +152,17 @@ fn uv_bootstrap_command() -> (&'static str, &'static [&'static str]) {
 
 /// 可在网关主机终端运行的官方 CLI 安装命令。
 pub fn manual_install_commands(agent: &str) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let _ = agent;
+        return Vec::new();
+    }
+    #[cfg(not(windows))]
+    official_install_commands(agent)
+}
+
+#[cfg(not(windows))]
+fn official_install_commands(agent: &str) -> Vec<String> {
     if crate::managed_runtime::linux_profile_install_support(agent).is_some() {
         return Vec::new();
     }
@@ -136,6 +178,7 @@ pub fn manual_install_commands(agent: &str) -> Vec<String> {
     commands
 }
 
+#[cfg(not(windows))]
 fn manual_shell_line(program: &str, args: &[&str]) -> String {
     // Windows 终端使用 PowerShell 单引号；脚本直接在当前 PowerShell 执行，
     // 避免通过旧版 PowerShell 的原生命令参数传递后二次解析。
@@ -180,21 +223,13 @@ pub(super) fn installed_uv() -> Option<String> {
 }
 
 // 请求断开或取消也必须停止 shell 启动的下载、解压等子进程。
+#[cfg(unix)]
 struct InstallerTree(Option<u32>);
+#[cfg(unix)]
 impl Drop for InstallerTree {
     fn drop(&mut self) {
         if let Some(pid) = self.0.take() {
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(-(pid as i32), libc::SIGKILL);
-            }
-            #[cfg(windows)]
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
         }
     }
 }
@@ -222,13 +257,14 @@ pub async fn run_installer(
     .map_err(launch_error)?;
     #[cfg(unix)]
     command.process_group(0);
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(launch_error)?;
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    #[cfg(windows)]
+    let job = acp_host_io::windows_job::WindowsJob::new().map_err(launch_error)?;
+    #[cfg(windows)]
+    let mut child = job.spawn(&mut command).map_err(launch_error)?;
+    #[cfg(not(windows))]
+    let mut child = command.spawn().map_err(launch_error)?;
+    #[cfg(unix)]
     let mut tree = InstallerTree(child.id());
     let mut stdout = OutputTail::default();
     let mut stderr = OutputTail::default();
@@ -267,7 +303,11 @@ pub async fn run_installer(
 
     match result {
         Ok(status) => {
-            tree.0 = None;
+            #[cfg(unix)]
+            { tree.0 = None; }
+            #[cfg(windows)]
+            job.shutdown(std::time::Duration::from_secs(2)).await
+                .map_err(|error| format!("{label}进程清理失败（{error}）"))?;
             log.steps.push(status.to_string());
             if status.success() { Ok(()) } else { Err(format!("{label}失败（{status}）")) }
         }

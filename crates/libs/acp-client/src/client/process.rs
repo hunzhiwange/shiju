@@ -131,6 +131,19 @@ impl AcpClient {
                 .map_err(AcpError::Initialize)?;
         }
         let mut args = self.launch_args()?;
+        #[cfg(windows)]
+        let reviewed_windows_entry = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name)
+            .filter(|backend| *backend != acp_agent_registry::EMPLOYEE_ACP_BACKEND)
+            .map(|backend| {
+                acp_agent_registry::verify_windows_acp_launch(
+                    backend,
+                    self.config.command.trim(),
+                    &args,
+                    self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"),
+                )
+            })
+            .transpose()
+            .map_err(AcpError::Initialize)?;
         let managed_iflow = self.managed_linux_iflow();
         if managed_iflow {
             if args != ["--experimental-acp", "--shiju-model-source"]
@@ -254,6 +267,8 @@ impl AcpClient {
             );
         }
         let path = Path::new(self.config.command.trim());
+        #[cfg(windows)]
+        let path = reviewed_windows_entry.as_deref().unwrap_or(path);
         // The connectivity probe receives only a command, without the agent key.
         let glm_managed_path = path.ends_with("node_modules/glm-acp-agent/dist/index.js")
             || path.ends_with("node_modules/.bin/glm-acp-agent")
@@ -495,15 +510,10 @@ impl AcpClient {
             }
             #[cfg(windows)]
             let mut command = {
-                // Reviewed GLM uses Node from the gateway's PATH. A child override
-                // applies to the environment only, after Node has been pinned.
-                let mut command = build_spawn_command(
-                    "node.exe",
-                    &[entry],
-                    directory,
-                    &Default::default(),
-                )
-                .map_err(AcpError::Spawn)?;
+                let node = acp_agent_registry::reviewed_windows_glm_node()
+                    .map_err(AcpError::Initialize)?;
+                let mut command = tokio::process::Command::new(node);
+                command.arg(entry);
                 command.envs(&env);
                 command
             };
@@ -522,12 +532,12 @@ impl AcpClient {
         } else {
             let executable = self.config.command.trim();
             let launch_args = std::mem::take(&mut args);
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(target_os = "linux")]
             let reviewed = requires_review
                 .then(|| Path::new(executable).canonicalize())
                 .transpose()
                 .map_err(AcpError::Spawn)?;
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(target_os = "linux")]
             let executable = reviewed.as_deref().unwrap_or_else(|| Path::new(executable));
             #[cfg(target_os = "linux")]
             let command = if !requires_review && env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
@@ -538,7 +548,16 @@ impl AcpClient {
                 build_spawn_command(executable, &launch_args, directory, &env)
                     .map_err(AcpError::Spawn)?
             };
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(windows)]
+            let command = if let Some(entry) = &reviewed_windows_entry {
+                let mut command = tokio::process::Command::new(entry);
+                command.args(&launch_args).envs(&env);
+                command
+            } else {
+                build_spawn_command(executable, &launch_args, directory, &env)
+                    .map_err(AcpError::Spawn)?
+            };
+            #[cfg(not(any(windows, target_os = "linux")))]
             let command = build_spawn_command(executable, &launch_args, directory, &env)
                 .map_err(AcpError::Spawn)?;
             command

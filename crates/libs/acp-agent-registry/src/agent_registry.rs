@@ -78,10 +78,12 @@ struct BuiltInAgentDefinition {
     local_args: &'static [&'static str],
 }
 
+#[cfg(any(not(windows), test))]
 fn opencode_binary_name() -> &'static str {
     if cfg!(windows) { "opencode.exe" } else { "opencode" }
 }
 
+#[cfg(any(not(windows), test))]
 fn resolve_opencode_command() -> Option<String> {
     if let Some(path) = shell_profile_env_var("OPENCODE_BIN") {
         let candidate = PathBuf::from(path);
@@ -103,16 +105,11 @@ fn resolve_opencode_command() -> Option<String> {
     resolve_executable(opencode_binary_name()).map(|path| path.to_string_lossy().to_string())
 }
 
+#[cfg(any(not(windows), test))]
 fn resolve_local_agent_command(candidates: &[&str]) -> Option<String> {
     candidates.iter().find_map(|candidate| {
         resolve_executable(candidate)
             .or_else(|| {
-                #[cfg(windows)]
-                if *candidate == "kiro-cli"
-                    && let Some(path) = resolve_installed_kiro_windows()
-                {
-                    return Some(PathBuf::from(path));
-                }
                 // 官方安装器通常写入用户目录；网关启动时缓存的 PATH 不会随安装刷新。
                 let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
                 let mut dirs = vec![
@@ -130,14 +127,6 @@ fn resolve_local_agent_command(candidates: &[&str]) -> Option<String> {
                     if path.is_file() {
                         return Some(path);
                     }
-                    if cfg!(windows) {
-                        for extension in ["exe", "cmd", "bat"] {
-                            let path = path.with_extension(extension);
-                            if path.is_file() {
-                                return Some(path);
-                            }
-                        }
-                    }
                     None
                 })
             })
@@ -145,21 +134,17 @@ fn resolve_local_agent_command(candidates: &[&str]) -> Option<String> {
     })
 }
 
-// MSI 更新的是注册表 PATH；当前网关进程仍持有安装前的环境快照。
-#[cfg(windows)]
-fn resolve_installed_kiro_windows() -> Option<String> {
-    let output = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); $env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User'); (Get-Command kiro-cli -CommandType Application -ErrorAction Stop).Source"])
-        .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let path = String::from_utf8(output.stdout).ok()?.trim().to_string();
-    PathBuf::from(&path).is_file().then_some(path)
+fn built_in_agent_command(definition: &BuiltInAgentDefinition) -> (String, Vec<String>) {
+    #[cfg(windows)]
+    return crate::managed_runtime::reviewed_agent_command(definition.name)
+        .ok().flatten().unwrap_or_default();
+
+    #[cfg(not(windows))]
+    built_in_non_windows_command(definition)
 }
 
-fn built_in_agent_command(definition: &BuiltInAgentDefinition) -> (String, Vec<String>) {
+#[cfg(not(windows))]
+fn built_in_non_windows_command(definition: &BuiltInAgentDefinition) -> (String, Vec<String>) {
     if cfg!(target_os = "linux") {
         match crate::managed_runtime::discover_linux_builtin_command(definition.name) {
             Ok(Some(command)) => return command,
@@ -776,9 +761,12 @@ fn legacy_agent_registry() -> BTreeMap<String, String> {
 ///
 /// 返回值将结构化规格拼接为命令行文本，并包含仍需保留的旧 key。
 pub fn built_in_agent_registry() -> BTreeMap<String, String> {
-    let mut registry = legacy_agent_registry();
+    let mut registry = if cfg!(windows) { BTreeMap::new() } else { legacy_agent_registry() };
     for (name, spec) in built_in_agent_specs() {
         registry.insert(name, spec.command_line());
+    }
+    if cfg!(windows) {
+        registry.insert("claude-legacy".into(), registry["claude"].clone());
     }
     registry
 }

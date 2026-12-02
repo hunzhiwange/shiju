@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Query},
     response::{IntoResponse, Response},
 };
-use acp_agent_registry::{builtin_agent_install_supported, linux_native_only};
+use acp_agent_registry::{builtin_agent_install_supported, builtin_agent_install_unavailable_reason};
 use gateway_desktop_settings::{AcpInstallInstructions, AcpInstallReport};
 use gateway_types::ApiError;
 use std::sync::{Arc, Mutex};
@@ -46,12 +46,7 @@ pub(super) async fn install_post(
     Path(agent): Path<String>,
     Query(query): Query<InstallQuery>,
 ) -> Result<Response, ApiError> {
-    if !builtin_agent_install_supported(&agent) {
-        let message = if linux_native_only(&agent) {
-            "此 Linux 架构暂无受审 ACP 托管制品"
-        } else {
-            "该 ACP 暂无一键安装命令，请使用官方安装器"
-        };
+    if let Some(message) = builtin_agent_install_unavailable_reason(&agent) {
         return Err(ApiError::bad_request(message));
     }
     let cancellation = CancellationToken::new();

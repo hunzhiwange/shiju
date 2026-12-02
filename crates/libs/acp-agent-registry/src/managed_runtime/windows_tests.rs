@@ -1,0 +1,136 @@
+use super::*;
+use sha2::{Digest, Sha256};
+
+#[test]
+fn windows_acp_contract_includes_each_registered_key_and_no_aliases() {
+    let keys = crate::agent_registry::built_in_agent_specs().into_keys().collect::<Vec<_>>();
+    assert_eq!(WINDOWS_CONTRACTS.len(), 42);
+    assert_eq!(
+        keys,
+        WINDOWS_CONTRACTS.iter().map(|(key, _, _)| (*key).to_owned()).collect::<Vec<_>>()
+    );
+
+    for (key, _, _) in WINDOWS_CONTRACTS {
+        for arch in ["x86_64", "aarch64"] {
+            let (target, _) = select(key, arch).unwrap();
+            assert_eq!(matches!(target, Target::AuthenticatedHost), *key == "employee-acp");
+        }
+    }
+    assert!(select("unknown", "x86_64").is_err());
+    assert!(select("glm-acp-agent", "x86").is_err());
+}
+
+#[test]
+fn windows_acp_contract_keeps_glm_windows_identity_out_of_unix_contracts() {
+    let baseline = super::super::contract("glm-acp-agent").unwrap();
+    assert_eq!(baseline.bin, "dist/index.js");
+    assert_eq!(baseline.version, "1.17.1");
+    let base: serde_json::Value = serde_json::from_str(super::super::CONTRACTS).unwrap();
+    for (path, digest) in base["glm-acp-agent"]["files"].as_object().unwrap() {
+        if !super::super::LINUX_GNU {
+            assert_eq!(digest.as_str(), baseline.files.get(path).map(String::as_str));
+        }
+    }
+    for arch in ["x86_64", "aarch64"] {
+        assert!(matches!(select("glm-acp-agent", arch).unwrap().0, Target::GlmCompat));
+    }
+}
+
+fn pe_fixture(arch: &str) -> Vec<u8> {
+    let mut exe = vec![0; 128];
+    exe[..2].copy_from_slice(b"MZ");
+    exe[60..64].copy_from_slice(&64u32.to_le_bytes());
+    exe[64..68].copy_from_slice(b"PE\0\0");
+    exe[68..70].copy_from_slice(&machine(arch).unwrap().to_le_bytes());
+    exe[84..86].copy_from_slice(&2u16.to_le_bytes());
+    exe[86..88].copy_from_slice(&2u16.to_le_bytes());
+    exe[88..90].copy_from_slice(&0x20bu16.to_le_bytes());
+    exe
+}
+
+fn fixture(bytes: &[u8]) -> NativeArtifact {
+    let target = serde_json::from_value(serde_json::json!({
+        "status": "reviewed",
+        "package": "fixture",
+        "version": "1.0.0",
+        "layout": "standalone",
+        "bin": "bin/fixture.exe",
+        "args": ["--acp"],
+        "cli_local": true,
+        "session_model": true,
+        "archive_url": "https://example.invalid/fixture.zip",
+        "archive_sha256": "a".repeat(64),
+        "files": {"bin/fixture.exe": hex::encode(Sha256::digest(bytes))},
+    }))
+    .unwrap();
+    let Target::Reviewed { artifact } = target else {
+        panic!("reviewed fixture did not select a native installer");
+    };
+    *artifact
+}
+
+#[test]
+fn windows_acp_contract_rejects_empty_fake_and_wrong_arch_installations() {
+    let staging = tempfile::tempdir().unwrap();
+    let runtime = staging.path().join("runtime");
+    let bytes = pe_fixture("aarch64");
+    let artifact = fixture(&bytes);
+    assert!(verify_native(&runtime, &artifact, "aarch64").is_err());
+    std::fs::create_dir_all(runtime.join("bin")).unwrap();
+    let entry = runtime.join("bin/fixture.exe");
+    assert!(verify_native(&runtime, &artifact, "aarch64").is_err());
+    std::fs::write(&entry, b"fake executable").unwrap();
+    assert!(verify_native(&runtime, &artifact, "aarch64").is_err());
+    std::fs::write(&entry, &bytes).unwrap();
+    assert!(verify_native(&runtime, &artifact, "x86_64").is_err());
+    assert_eq!(verify_native(&runtime, &artifact, "aarch64").unwrap().0, entry.to_str().unwrap());
+    std::fs::write(runtime.join("bin/unreviewed.dll"), b"unreviewed DLL").unwrap();
+    assert!(verify_native(&runtime, &artifact, "aarch64").is_err());
+}
+
+#[test]
+fn windows_acp_contract_rejects_path_pollution_and_unpinned_patch() {
+    let mut artifact = fixture(&[]);
+    assert!(artifact.validate(b"").is_ok());
+    assert!(artifact.validate(b"unreviewed patch").is_err());
+    for path in [
+        "../escape",
+        "bin\\fixture.exe",
+        "C:/fixture.exe",
+        "bin/aux.dll",
+        "bin/ok.exe:bad",
+        "bin/x.",
+    ] {
+        artifact.contract.files.insert(path.into(), "a".repeat(64));
+        assert!(artifact.validate(b"").is_err(), "{path}");
+        artifact.contract.files.remove(path);
+    }
+    artifact.contract.files.insert("BIN/Fixture.exe".into(), "a".repeat(64));
+    assert!(artifact.validate(b"").is_err());
+}
+
+#[test]
+fn windows_acp_contract_rejects_other_command_or_arguments() {
+    let staging = tempfile::tempdir().unwrap();
+    let reviewed = staging.path().join("reviewed.exe");
+    let other = staging.path().join("other.exe");
+    std::fs::write(&reviewed, b"reviewed").unwrap();
+    std::fs::copy(&reviewed, &other).unwrap();
+    let installed = (reviewed.to_str().unwrap().to_owned(), vec!["--acp".into()]);
+    assert!(
+        verify_identity(installed.clone(), reviewed.to_str().unwrap(), Some(&installed.1)).is_ok()
+    );
+    assert!(
+        verify_identity(installed.clone(), other.to_str().unwrap(), Some(&installed.1)).is_err()
+    );
+    assert!(verify_identity(installed, reviewed.to_str().unwrap(), Some(&[])).is_err());
+}
+
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn windows_acp_contract_checks_the_native_test_executable_architecture() {
+    let executable = std::env::current_exe().unwrap();
+    assert!(verify_pe(&executable, ARCH).is_ok());
+    let foreign_arch = if ARCH == "x86_64" { "aarch64" } else { "x86_64" };
+    assert!(verify_pe(&executable, foreign_arch).is_err());
+}

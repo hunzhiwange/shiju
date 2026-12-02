@@ -12,7 +12,7 @@ pub use agent_registry::{
     resolve_agent_command, resolve_agent_spec, resolve_agent_spec_with_overrides,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use install::{InstallDownload, InstallLog, InstallProgress, builtin_agent_install_supported, install_builtin_agent, install_builtin_agent_with_log, manual_install_commands, run_installer};
+pub use install::{builtin_agent_install_unavailable_reason, InstallDownload, InstallLog, InstallProgress, builtin_agent_install_supported, install_builtin_agent, install_builtin_agent_with_log, manual_install_commands, run_installer};
 pub use managed_runtime::{linux_native_only, verify_fixed_linux_cli_launch, verify_linux_acp_installation, reviewed_agent_command, verify_auggie_restricted_executable, verify_droid_restricted_executable, verify_openclaw_mcp_executable, verify_openclaw_restricted_executable, verify_reviewed_agent_executable, verify_vtcode_mcp_executable, verify_vtcode_skill_executable};
 
 /// Resolve the native CLI that serves the built-in Employee ACP stdio protocol.
@@ -45,3 +45,6 @@ pub fn employee_acp_executable() -> std::io::Result<std::path::PathBuf> {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 static TEST_HOME_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[cfg(windows)]
+pub use managed_runtime::{reviewed_windows_glm_node, verify_windows_acp_installation, verify_windows_acp_launch, windows_acp_model_sources};

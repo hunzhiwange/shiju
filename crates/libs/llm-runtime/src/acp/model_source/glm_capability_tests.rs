@@ -19,7 +19,11 @@ fn assert_glm_capabilities(supported: bool) {
     };
     assert_eq!(
         drivers::capabilities(AGENT),
-        [session, Capability::Supported { source: Source::CliLocal }]
+        [session, if cfg!(windows) && !supported {
+            Capability::Unsupported { source: Source::CliLocal, reason: Reason::UnsupportedCli }
+        } else {
+            Capability::Supported { source: Source::CliLocal }
+        }]
     );
 }
 
@@ -127,4 +131,24 @@ fn glm_model_source_capability_preserves_other_platform_gates() {
         Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli }
     };
     assert_eq!(drivers::capabilities("kimi")[0], expected);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_acp_capability_rejects_a_foreign_command_and_employee_model_override() {
+    let config = AcpAgentConfig {
+        command: std::env::current_exe().unwrap().into_os_string().into_string().unwrap(),
+        args: vec!["--acp".into()],
+        ..Default::default()
+    };
+    assert!(super::verify_session_model_config(AGENT, &config).is_err());
+    let employee = acp_agent_registry::EMPLOYEE_ACP_BACKEND;
+    assert_eq!(
+        drivers::capabilities(employee),
+        [
+            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli },
+            Capability::Unsupported { source: Source::CliLocal, reason: Reason::UnsupportedCli },
+        ]
+    );
+    assert!(super::verify_session_model_config(employee, &config).is_err());
 }

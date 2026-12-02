@@ -1,0 +1,504 @@
+//! Per-key Windows contracts compiled into the gateway.
+use super::{Contract, Digest, Path, PathBuf, Sha256};
+use serde::Deserialize;
+use std::io::{Read, Seek, SeekFrom};
+
+macro_rules! windows_contracts {
+    ($($key:literal),+ $(,)?) => {
+        const WINDOWS_CONTRACTS: &[(&str, &[u8], &[u8])] = &[
+            $((
+                $key,
+                include_bytes!(concat!("windows/", $key, ".json")),
+                include_bytes!(concat!("windows/", $key, ".patch")),
+            )),+
+        ];
+    };
+}
+
+// Each adapter owns its JSON and optional unified patch. The shared dispatcher
+// never discovers contracts or scripts in an installation or configuration dir.
+windows_contracts![
+    "aionrs",
+    "amp-acp",
+    "auggie",
+    "autohand",
+    "claude",
+    "codebuddy",
+    "codex",
+    "copilot",
+    "cortex-code",
+    "corust-agent",
+    "cursor",
+    "deepagents",
+    "dimcode",
+    "dirac",
+    "droid",
+    "employee-acp",
+    "gemini",
+    "glm-acp-agent",
+    "goose",
+    "grok",
+    "harn",
+    "hermes",
+    "iflow",
+    "junie",
+    "kilocode",
+    "kimi",
+    "kiro",
+    "mimo-code",
+    "nova",
+    "omp",
+    "openclaw",
+    "opencode",
+    "pi",
+    "poolside",
+    "qoder",
+    "qwen",
+    "sigit",
+    "snow",
+    "stakpak",
+    "trae",
+    "vibe",
+    "vtcode",
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WindowsContract {
+    key: String,
+    x86_64: Target,
+    aarch64: Target,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Target {
+    Pending,
+    AuthenticatedHost,
+    GlmCompat,
+    Reviewed {
+        #[serde(flatten)]
+        artifact: Box<NativeArtifact>,
+    },
+}
+
+/// A fixed ZIP with paths relative to the standalone runtime root. The optional
+/// patch modifies pinned input files in place. Every installed file is pinned.
+#[derive(Deserialize)]
+struct NativeArtifact {
+    #[serde(flatten)]
+    contract: Contract,
+    archive_url: String,
+    archive_sha256: String,
+    #[serde(default)]
+    original: std::collections::BTreeMap<String, String>,
+    args: Vec<String>,
+    #[serde(default)]
+    cli_local: bool,
+    #[serde(default)]
+    session_model: bool,
+}
+
+const NO_ARTIFACT: &str = "当前 Windows 架构暂无受审 ACP 托管制品";
+const AUTHENTICATED_HOST: &str = "数字员工 ACP 由认证宿主提供";
+const INVALID_CONTRACT: &str = "Windows ACP 制品合约无效";
+
+fn select(agent: &str, arch: &str) -> Result<(Target, (&'static [u8], &'static [u8])), String> {
+    let &(_, json, patch) =
+        WINDOWS_CONTRACTS.iter().find(|(key, _, _)| *key == agent).ok_or("未知的内置 ACP")?;
+    let contract: WindowsContract = serde_json::from_slice(json).map_err(|_| INVALID_CONTRACT)?;
+    if contract.key != agent {
+        return Err(INVALID_CONTRACT.into());
+    }
+    let target = match arch {
+        "x86_64" => contract.x86_64,
+        "aarch64" => contract.aarch64,
+        _ => return Err(NO_ARTIFACT.into()),
+    };
+    match &target {
+        Target::AuthenticatedHost if agent != crate::EMPLOYEE_ACP_BACKEND => {
+            return Err(INVALID_CONTRACT.into());
+        }
+        Target::AuthenticatedHost => {}
+        _ if agent == crate::EMPLOYEE_ACP_BACKEND => return Err(INVALID_CONTRACT.into()),
+        Target::GlmCompat if agent != "glm-acp-agent" => return Err(INVALID_CONTRACT.into()),
+        Target::Reviewed { artifact } => artifact.validate(patch)?,
+        _ => {}
+    }
+    Ok((target, (json, patch)))
+}
+
+fn sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn relative_file(path: &str) -> bool {
+    path.split('/').all(|component| {
+        let device = component.split('.').next().unwrap_or_default().to_ascii_uppercase();
+        !component.is_empty()
+            && !component.ends_with('.')
+            && component
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+            && !matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            && !["COM", "LPT"].iter().any(|prefix| {
+                device.strip_prefix(prefix).is_some_and(|suffix| {
+                    suffix.len() == 1 && suffix.bytes().all(|byte| byte.is_ascii_digit())
+                })
+            })
+    })
+}
+
+impl NativeArtifact {
+    fn validate(&self, patch: &[u8]) -> Result<(), String> {
+        let contract = &self.contract;
+        if contract.layout != "standalone"
+            || !relative_file(&contract.version)
+            || contract.version.contains('/')
+            || contract.package.is_empty()
+            || !contract.bin.to_ascii_lowercase().ends_with(".exe")
+            || !contract.files.contains_key(&contract.bin)
+            || !sha256(&self.archive_sha256)
+            || !self.archive_url.starts_with("https://")
+            || self.args.iter().any(|arg| arg.contains('\0'))
+        {
+            return Err(INVALID_CONTRACT.into());
+        }
+        if contract.engine_version.is_some()
+            || contract.engine.as_ref().is_some_and(|engine| {
+                !engine.to_ascii_lowercase().ends_with(".exe")
+                    || !contract.files.contains_key(engine)
+            })
+        {
+            return Err(INVALID_CONTRACT.into());
+        }
+        let mut paths = std::collections::BTreeSet::new();
+        for (path, hash) in &contract.files {
+            if !relative_file(path) || !sha256(hash) || !paths.insert(path.to_ascii_lowercase()) {
+                return Err(INVALID_CONTRACT.into());
+            }
+        }
+        if self
+            .original
+            .iter()
+            .any(|(path, hash)| !contract.files.contains_key(path) || !sha256(hash))
+            || match &contract.patch_sha256 {
+                Some(hash) => {
+                    patch.is_empty()
+                        || self.original.is_empty()
+                        || *hash != hex::encode(Sha256::digest(patch))
+                }
+                None => !patch.is_empty() || !self.original.is_empty(),
+            }
+        {
+            return Err(INVALID_CONTRACT.into());
+        }
+        Ok(())
+    }
+}
+
+fn machine(arch: &str) -> Option<u16> {
+    match arch {
+        "x86_64" => Some(0x8664),
+        "aarch64" => Some(0xaa64),
+        _ => None,
+    }
+}
+
+fn verify_pe(path: &Path, arch: &str) -> Result<(), String> {
+    let invalid = |_| "Windows ACP entry is not a native PE executable";
+    let mut file = std::fs::File::open(path).map_err(invalid)?;
+    let mut dos = [0u8; 64];
+    file.read_exact(&mut dos).map_err(invalid)?;
+    let offset = u32::from_le_bytes(dos[60..64].try_into().unwrap());
+    if &dos[..2] != b"MZ" || offset < dos.len() as u32 {
+        return Err("Windows ACP entry is not a native PE executable".into());
+    }
+    let mut pe = [0u8; 26];
+    file.seek(SeekFrom::Start(offset.into())).map_err(invalid)?;
+    file.read_exact(&mut pe).map_err(invalid)?;
+    let flags = u16::from_le_bytes(pe[22..24].try_into().unwrap());
+    if &pe[..4] != b"PE\0\0" || flags & 0x2002 != 2 || pe[24..26] != [0x0b, 0x02] {
+        return Err("Windows ACP entry is not a native PE executable".into());
+    }
+    let actual = u16::from_le_bytes([pe[4], pe[5]]);
+    if machine(arch) != Some(actual) {
+        return Err("Windows ACP executable architecture differs from the gateway".into());
+    }
+    Ok(())
+}
+
+fn ordinary(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    }
+    #[cfg(not(windows))]
+    {
+        !metadata.file_type().is_symlink()
+    }
+}
+
+fn verify_tree(root: &Path, contract: &Contract) -> Result<usize, String> {
+    let error = |_| "Cannot inspect Windows ACP installation";
+    let metadata = root.symlink_metadata().map_err(error)?;
+    if !metadata.is_dir() || !ordinary(&metadata) {
+        return Err("Windows ACP runtime directory is redirected".into());
+    }
+    let mut files = 0;
+    let mut directories = vec![root.to_path_buf()];
+    let mut buffer = [0u8; 64 * 1024];
+    while let Some(directory) = directories.pop() {
+        for item in std::fs::read_dir(&directory).map_err(error)? {
+            let path = item.map_err(error)?.path();
+            let metadata = path.symlink_metadata().map_err(error)?;
+            if !ordinary(&metadata) {
+                return Err("Windows ACP installation contains a path redirect".into());
+            }
+            let name = path
+                .strip_prefix(root)
+                .map_err(|_| "Invalid Windows ACP artifact path")?
+                .to_str()
+                .ok_or("Invalid Windows ACP artifact path")?
+                .replace('\\', "/");
+            if metadata.is_dir() {
+                let prefix = format!("{name}/");
+                if !contract
+                    .files
+                    .range(prefix.clone()..)
+                    .next()
+                    .is_some_and(|(file, _)| file.starts_with(&prefix))
+                {
+                    return Err("Unreviewed directory in Windows ACP installation".into());
+                }
+                directories.push(path);
+                continue;
+            }
+            let expected = contract
+                .files
+                .get(&name)
+                .filter(|_| metadata.is_file())
+                .ok_or("Unreviewed file in Windows ACP installation")?;
+            let mut file = std::fs::File::open(&path).map_err(error)?;
+            let mut digest = Sha256::new();
+            loop {
+                let count = file.read(&mut buffer).map_err(error)?;
+                if count == 0 {
+                    break;
+                }
+                digest.update(&buffer[..count]);
+            }
+            if hex::encode(digest.finalize()) != *expected {
+                return Err("Windows ACP artifact checksum mismatch".into());
+            }
+            files += 1;
+        }
+    }
+    Ok(files)
+}
+
+fn verify_native(
+    directory: &Path,
+    artifact: &NativeArtifact,
+    arch: &str,
+) -> Result<(String, Vec<String>), String> {
+    if verify_tree(directory, &artifact.contract)? != artifact.contract.files.len() {
+        return Err("Windows ACP installation is incomplete".into());
+    }
+    let entry = directory.join(&artifact.contract.bin);
+    verify_pe(&entry, arch)?;
+    if let Some(engine) = &artifact.contract.engine {
+        verify_pe(&directory.join(engine), arch)?;
+    }
+    Ok((
+        entry.into_os_string().into_string().map_err(|_| "Invalid Windows ACP path")?,
+        artifact.args.clone(),
+    ))
+}
+
+fn verify_identity(
+    (entry, reviewed_args): (String, Vec<String>),
+    command: &str,
+    args: Option<&[String]>,
+) -> Result<PathBuf, String> {
+    let path = Path::new(command);
+    let expected = Path::new(&entry)
+        .canonicalize()
+        .map_err(|_| "Reviewed Windows ACP entry is unavailable")?;
+    if !path.is_absolute()
+        || path.canonicalize().ok().as_ref() != Some(&expected)
+        || args.is_some_and(|args| args != reviewed_args.as_slice())
+    {
+        return Err("Windows ACP command or arguments differ from the reviewed launch".into());
+    }
+    Ok(expected)
+}
+
+#[cfg(windows)]
+const ARCH: &str = std::env::consts::ARCH;
+
+#[cfg(windows)]
+fn check_install_target(target: &Target) -> Result<(), String> {
+    match target {
+        Target::Pending => Err(NO_ARTIFACT.into()),
+        Target::AuthenticatedHost => Err(AUTHENTICATED_HOST.into()),
+        Target::GlmCompat | Target::Reviewed { .. } => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn check_install(agent: &str) -> Result<(), String> {
+    check_install_target(&select(agent, ARCH)?.0)
+}
+
+#[cfg(windows)]
+fn native_root(agent: &str) -> Result<PathBuf, String> {
+    Ok(super::root(agent)?.join("windows"))
+}
+
+#[cfg(windows)]
+fn native_directory(root: &Path, agent: &str, artifact: &NativeArtifact) -> PathBuf {
+    root.join(format!("{agent}-{}-{ARCH}", artifact.contract.version))
+}
+
+#[cfg(windows)]
+pub(super) fn glm_node() -> Result<PathBuf, String> {
+    let command = acp_host_io::spawn_command_options::build_spawn_command(
+        "node.exe",
+        &[] as &[&str],
+        None,
+        &Default::default(),
+    )
+    .map_err(|_| "Managed GLM requires Node.js on the gateway PATH")?;
+    let node = PathBuf::from(command.as_std().get_program());
+    verify_pe(&node, ARCH)?;
+    Ok(node)
+}
+
+#[cfg(windows)]
+fn discover(agent: &str, target: &Target) -> Result<Option<(String, Vec<String>)>, String> {
+    match target {
+        Target::Pending | Target::AuthenticatedHost => Ok(None),
+        Target::GlmCompat => {
+            let contract = super::contract(agent).ok_or(INVALID_CONTRACT)?;
+            let directory = super::installed_directory(agent, &contract)?;
+            if !super::installed_runtime_exists(&directory)? {
+                return Ok(None);
+            }
+            let entry = super::reviewed_command_at(agent, &directory, &contract)?;
+            glm_node()?;
+            Ok(Some(entry))
+        }
+        Target::Reviewed { artifact } => {
+            let root = native_root(agent)?;
+            let directory = native_directory(&root, agent, artifact);
+            if !super::installed_runtime_exists(&directory)? {
+                return Ok(None);
+            }
+            config_runtime_paths::windows_private_dir::create_or_verify(&root)
+                .map_err(|_| "Windows ACP runtime root is not private")?;
+            verify_native(&directory, artifact, ARCH).map(Some)
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn reviewed_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    discover(agent, &select(agent, ARCH)?.0)
+}
+
+#[cfg(windows)]
+pub(super) fn sources(agent: &str) -> Result<(bool, bool), String> {
+    let target = select(agent, ARCH)?.0;
+    if discover(agent, &target)?.is_none() {
+        return Ok((false, false));
+    }
+    match target {
+        Target::GlmCompat => Ok((true, true)),
+        Target::Reviewed { artifact } => Ok((artifact.cli_local, artifact.session_model)),
+        _ => Ok((false, false)),
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn verify_launch(
+    agent: &str,
+    command: &str,
+    args: Option<&[String]>,
+    session_model: Option<bool>,
+) -> Result<PathBuf, String> {
+    let target = select(agent, ARCH)?.0;
+    check_install_target(&target)?;
+    if let Target::Reviewed { artifact } = &target
+        && let Some(session_model) = session_model
+        && !(if session_model { artifact.session_model } else { artifact.cli_local })
+    {
+        return Err("Windows ACP has no reviewed launch for the selected model source".into());
+    }
+    let installed =
+        discover(agent, &target)?.ok_or("Windows ACP reviewed runtime is not installed")?;
+    verify_identity(installed, command, args)
+}
+
+#[cfg(windows)]
+pub(super) async fn install_native(
+    agent: &str,
+    log: &mut crate::install::InstallLog,
+) -> Result<bool, String> {
+    let (target, (json, patch)) = select(agent, ARCH)?;
+    check_install_target(&target)?;
+    let Target::Reviewed { artifact } = &target else { return Ok(false) };
+    log.step("检查托管运行时");
+    if discover(agent, &target)?.is_some() {
+        return Ok(true);
+    }
+    let root = native_root(agent)?;
+    std::fs::create_dir_all(root.parent().ok_or("Invalid Windows ACP runtime root")?)
+        .map_err(|_| "Cannot create Windows ACP runtime parent")?;
+    config_runtime_paths::windows_private_dir::create_or_verify(&root)
+        .map_err(|_| "Cannot prepare private Windows ACP runtime root")?;
+    let stage = super::Stage::new(agent, &root)?;
+    let assets = stage.0.join("assets");
+    std::fs::create_dir(&assets).map_err(|_| "Cannot stage Windows ACP installer")?;
+    for (name, bytes) in [
+        ("install.py", include_bytes!("install.py").as_slice()),
+        ("contract.json", json),
+        ("reviewed.patch", patch),
+    ] {
+        std::fs::write(assets.join(name), bytes).map_err(|_| "Cannot stage Windows ACP assets")?;
+    }
+    let installer = assets.join("install.py");
+    let runtime = stage.0.join("runtime");
+    crate::install::run_installer(
+        log,
+        "运行 Windows ACP 托管安装脚本",
+        "python.exe",
+        &[
+            "-I",
+            installer.to_str().ok_or("Invalid Windows ACP installer path")?,
+            assets.to_str().ok_or("Invalid Windows ACP asset path")?,
+            runtime.to_str().ok_or("Invalid Windows ACP runtime path")?,
+            agent,
+            "--windows-native",
+            ARCH,
+        ],
+    )
+    .await?;
+    log.step("校验托管运行时");
+    verify_native(&runtime, artifact, ARCH)?;
+    log.step("发布托管运行时");
+    let destination = native_directory(&root, agent, artifact);
+    if std::fs::rename(&runtime, &destination).is_err()
+        && !super::installed_runtime_exists(&destination)?
+    {
+        return Err("Cannot atomically publish reviewed Windows ACP runtime".into());
+    }
+    verify_native(&destination, artifact, ARCH)?;
+    Ok(true)
+}
+
+#[cfg(test)]
+#[path = "windows_tests.rs"]
+mod tests;

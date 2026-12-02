@@ -1,0 +1,9 @@
+{
+  "key": "cortex-code",
+  "x86_64": {
+    "status": "pending"
+  },
+  "aarch64": {
+    "status": "pending"
+  }
+}

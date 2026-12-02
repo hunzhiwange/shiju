@@ -37,6 +37,7 @@ dependencies = [
  "acp-host-io",
  "acp-types",
  "config-acp-install",
+ "config-runtime-paths",
  "hex",
  "libc",
  "serde",

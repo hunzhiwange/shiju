@@ -177,7 +177,11 @@ fn merge_specs_normalizes_legacy_codex_acp_args() {
     let spec = merged.get(DEFAULT_AGENT_NAME).expect("codex override should be normalized");
 
     // 只有旧包名和过期配置全部归一化为官方默认参数后，才会采用本地 CLI。
-    assert_eq!(spec.command, binary.to_string_lossy());
+    if cfg!(windows) {
+        assert!(spec.command.is_empty());
+    } else {
+        assert_eq!(spec.command, binary.to_string_lossy());
+    }
     assert!(spec.args.is_empty());
     assert_eq!(normalize_codex_args(&overrides[" Codex "].args), ["-y", CODEX_ADAPTER_PACKAGE]);
 }
@@ -294,6 +298,7 @@ fn resolve_local_agent_command_uses_first_available_candidate_from_path() {
     );
 }
 
+#[cfg(not(windows))]
 #[test]
 fn built_in_agent_command_uses_local_candidate_args() {
     let _env_lock = agent_registry_env_test_lock();
@@ -321,6 +326,7 @@ fn built_in_agent_command_uses_local_candidate_args() {
     assert_eq!(args, ["--acp"]);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn built_in_agent_command_falls_back_to_definition_command() {
     let definition = BuiltInAgentDefinition {
@@ -339,6 +345,7 @@ fn built_in_agent_command_falls_back_to_definition_command() {
     assert_eq!(args, ["demo@latest", "acp"]);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn built_in_agent_command_uses_opencode_resolution_with_acp_arg() {
     let _env_lock = agent_registry_env_test_lock();
@@ -453,7 +460,7 @@ fn local_agent_resolution_finds_fresh_user_installations_without_path_refresh() 
     let home = tempfile::tempdir().unwrap();
     let bin = home.path().join("fresh-bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let name = if cfg!(windows) { "fresh-acp-cli.exe" } else { "fresh-acp-cli" };
+    let name = "fresh-acp-cli";
     std::fs::write(bin.join(name), "fixture").unwrap();
     let _home = EnvGuard::set_os("HOME", home.path().as_os_str());
     let _bin = EnvGuard::set_os("XDG_BIN_HOME", bin.as_os_str());
@@ -474,8 +481,13 @@ fn agent_unified_selection_saved_official_launcher_uses_installed_cli() {
         built_in_agent_definitions().iter().find(|entry| entry.name == "auggie").unwrap();
     let saved = test_spec(definition.command, definition.args);
     let resolved = merge_agent_specs(Some(&HashMap::from([("auggie".into(), saved)])));
-    assert_eq!(PathBuf::from(&resolved["auggie"].command), binary);
-    assert_eq!(resolved["auggie"].args, definition.local_args);
+    if cfg!(windows) {
+        assert!(resolved["auggie"].command.is_empty());
+        assert!(resolved["auggie"].args.is_empty());
+    } else {
+        assert_eq!(PathBuf::from(&resolved["auggie"].command), binary);
+        assert_eq!(resolved["auggie"].args, definition.local_args);
+    }
     let custom = test_spec("npx", &["my-unrelated-package"]);
     let resolved = merge_agent_specs(Some(&HashMap::from([("auggie".into(), custom.clone())])));
     assert_eq!(resolved["auggie"].command, custom.command);
@@ -498,6 +510,7 @@ fn acp_full_access_launch_registry_never_grants_bypass() {
     }
 }
 
+#[cfg(not(windows))]
 #[test]
 fn acp_onboarding_autohand_local_discovery_keeps_native_arguments() {
     let _env_lock = agent_registry_env_test_lock();

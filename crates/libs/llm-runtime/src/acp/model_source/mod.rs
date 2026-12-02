@@ -74,7 +74,7 @@ pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result
     Ok(())
 }
 
-#[cfg(any(windows, test))]
+#[cfg(test)]
 pub(super) fn verify_session_model_launch(
     agent: &str,
     command: &str,
@@ -95,7 +95,23 @@ pub(super) fn verify_session_model_config(
     if let Some(driver) = drivers::linux_driver(agent) {
         return driver.verify(agent, config);
     }
-    let (command, args) = (&config.command, config.args.as_slice());
+    #[cfg(windows)]
+    {
+        let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
+        if backend == "glm-acp-agent" {
+            verify_glm_launch_arguments(&config.args)?;
+        }
+        acp_agent_registry::verify_windows_acp_launch(backend, &config.command, &config.args, true)
+            .map_err(anyhow::Error::msg)?;
+        anyhow::ensure!(drivers::verified_release(backend).is_some(), "Unknown ACP model-source driver");
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    verify_non_windows_session_model_launch(agent, &config.command, &config.args)
+}
+
+#[cfg(not(windows))]
+fn verify_non_windows_session_model_launch(agent: &str, command: &str, args: &[String]) -> anyhow::Result<()> {
     // Claude verifies its native engine when spawning. DimCode and Dirac
     // retain their original launchers when the session has no MCP mount.
     if !matches!(agent, "claude" | "dimcode" | "dirac") {
@@ -147,7 +163,7 @@ pub async fn configure_profile(
 ) -> anyhow::Result<()> {
     if agent == "openclaw" && !openclaw_mcp.is_empty() {
         #[cfg(windows)]
-        verify_session_model_launch(agent, &profile.config().command, &profile.config().args)?;
+        verify_session_model_config(agent, profile.config())?;
         drivers::launch_route(agent, profile)?;
         drivers::openclaw::configure_with_mcp(profile, endpoint, directory, openclaw_mcp)?;
     } else {

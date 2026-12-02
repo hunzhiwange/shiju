@@ -250,7 +250,7 @@ async fn global_acp_installed_get(
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     let installed = tokio::task::spawn_blocking(move || {
-        let catalog = if cfg!(target_os = "linux") {
+        let catalog = if cfg!(any(target_os = "linux", windows)) {
             // Rediscover saved official fallbacks with the same rules as session launch.
             let mut catalog = merge_acp_config(&global_cfg);
             for (name, config) in &global_cfg.acp_saved {
@@ -261,9 +261,17 @@ async fn global_acp_installed_get(
             settings_acp_catalog(&global_cfg)
         };
         catalog.into_iter().map(|(key, config)| {
+            #[cfg(windows)]
+            let reviewed = acp_agent_registry::agent_registry::desktop_permission_agent(&key)
+                .is_none_or(|backend| acp_agent_registry::verify_windows_acp_installation(
+                    backend, &config.command, &config.args,
+                ).is_ok());
+            #[cfg(not(windows))]
+            let reviewed = acp_agent_registry::verify_linux_acp_installation(
+                &key, &config.command, &config.args,
+            ).is_ok();
             let installed = key == acp_agent_registry::EMPLOYEE_ACP_BACKEND
-                || (acp_agent_registry::verify_linux_acp_installation(&key, &config.command, &config.args).is_ok()
-                    && acp_command_installed(&config.command))
+                || (reviewed && acp_command_installed(&config.command))
                 || (cfg!(target_os = "linux")
                     && key == "droid"
                     && config.command == "droid"

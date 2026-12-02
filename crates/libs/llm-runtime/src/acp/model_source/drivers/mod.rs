@@ -126,14 +126,17 @@ pub fn capabilities(
         AcpModelSourceRejectionReason as Reason,
     };
     #[cfg(windows)]
-    let (cli_local, verified) = {
-        let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
-        let (cli_local, session_model) = acp_agent_registry::windows_acp_model_sources(backend);
-        (
-            cli_local,
-            session_model && verified_release(backend).is_some()
-                && (backend != "glm-acp-agent" || super::verify_glm_launch_arguments(&[]).is_ok()),
-        )
+    let (cli_local, verified) = match acp_agent_registry::agent_registry::desktop_permission_agent(agent) {
+        Some(backend) => {
+            let (cli_local, session_model) = acp_agent_registry::windows_acp_model_sources(backend);
+            (
+                cli_local,
+                session_model && verified_release(backend).is_some()
+                    && (backend != "glm-acp-agent" || super::verify_glm_launch_arguments(&[]).is_ok()),
+            )
+        }
+        // Custom keys retain explicit CLI-local configuration.
+        None => (true, false),
     };
     #[cfg(not(windows))]
     let (cli_local, verified) = non_windows_model_sources(agent);
@@ -328,6 +331,10 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    let agent = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
+    #[cfg(windows)]
+    super::verify_session_model_config(agent, profile.config())?;
     launch_route(agent, profile)?;
     if let Some(driver) = linux_driver(agent) {
         driver.verify(agent, profile.config())?;

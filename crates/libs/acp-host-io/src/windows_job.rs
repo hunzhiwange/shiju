@@ -1,7 +1,7 @@
 //! Process tree ownership for Windows ACP launches.
 
 use std::io;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
 
 use tokio::process::{Child, Command};
@@ -47,6 +47,11 @@ impl WindowsJob {
             return Err(io::Error::last_os_error());
         }
         Ok(job)
+    }
+
+    /// Borrow the private job for atomic process assignment during an isolated launch.
+    pub(crate) fn handle(&self) -> BorrowedHandle<'_> {
+        self.0.as_handle()
     }
 
     /// Start a prepared Tokio command with its existing environment and stdio.

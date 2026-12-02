@@ -18,6 +18,8 @@ time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
+process-sandbox = { path = "../process-sandbox" }
+tokio = { version = "1", features = ["net"] }
 windows-sys = { version = "0.61.2", features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",

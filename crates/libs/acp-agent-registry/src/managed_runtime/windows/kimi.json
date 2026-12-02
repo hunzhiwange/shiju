@@ -1,45 +1,41 @@
 {
   "key": "kimi",
   "x86_64": {
-    "status": "pending",
-    "candidate": {
-      "version": "2.5.0",
-      "upstream_commit": "41c341434ae24e45bfe0f2232ec11b80531ac717",
-      "license": "MIT",
-      "args": [
-        "acp"
-      ],
-      "exe": {
-        "url": "https://code.kimi.com/kimi-code/binaries/2.5.0/kimi-code-win32-x64.exe",
-        "size": 154056480,
-        "sha256": "64e671880ab416e952523da4cf008572597c3f471ca927d0d1d4c0ba4b989268"
-      },
-      "zstd": {
-        "url": "https://code.kimi.com/kimi-code/binaries/2.5.0/kimi-code-win32-x64.zst",
-        "size": 36597785,
-        "sha256": "f4bb3d749fd7f1efbdeaf53972322ddd69c1ff1f3afb6a335469e600c2a266b7"
-      }
-    }
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "@moonshot-ai/kimi-code",
+    "version": "2.5.0",
+    "bin": "kimi.exe",
+    "args": [
+      "acp"
+    ],
+    "archive_format": "pe",
+    "archive_url": "https://code.kimi.com/kimi-code/binaries/2.5.0/kimi-code-win32-x64.exe",
+    "archive_size": 154056480,
+    "archive_sha256": "64e671880ab416e952523da4cf008572597c3f471ca927d0d1d4c0ba4b989268",
+    "files": {
+      "kimi.exe": "64e671880ab416e952523da4cf008572597c3f471ca927d0d1d4c0ba4b989268"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
-    "status": "pending",
-    "candidate": {
-      "version": "2.5.0",
-      "upstream_commit": "41c341434ae24e45bfe0f2232ec11b80531ac717",
-      "license": "MIT",
-      "args": [
-        "acp"
-      ],
-      "exe": {
-        "url": "https://code.kimi.com/kimi-code/binaries/2.5.0/kimi-code-win32-arm64.exe",
-        "size": 142626080,
-        "sha256": "78a74c05bf11f62e9f87b3fabed8e03dfe3eeeabc27151d856d81159ea188c05"
-      },
-      "zstd": {
-        "url": "https://code.kimi.com/kimi-code/binaries/2.5.0/kimi-code-win32-arm64.zst",
-        "size": 33944264,
-        "sha256": "f58532144093a313abd6bbd311b81a069db4c010add87394bd26c999e5085219"
-      }
-    }
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "@moonshot-ai/kimi-code",
+    "version": "2.5.0",
+    "bin": "kimi.exe",
+    "args": [
+      "acp"
+    ],
+    "archive_format": "pe",
+    "archive_url": "https://code.kimi.com/kimi-code/binaries/2.5.0/kimi-code-win32-arm64.exe",
+    "archive_size": 142626080,
+    "archive_sha256": "78a74c05bf11f62e9f87b3fabed8e03dfe3eeeabc27151d856d81159ea188c05",
+    "files": {
+      "kimi.exe": "78a74c05bf11f62e9f87b3fabed8e03dfe3eeeabc27151d856d81159ea188c05"
+    },
+    "cli_local": false,
+    "session_model": false
   }
 }

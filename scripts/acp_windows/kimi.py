@@ -1,4 +1,4 @@
-"""Check the pinned Kimi Windows candidate and the production gateway gates."""
+"""Check the fixed Kimi Windows installation, stock handshake and model gates."""
 
 import json
 import os
@@ -12,82 +12,187 @@ CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/kimi.json
 CANDIDATE_EXE_ENV = "SHIJU_ACP_WINDOWS_KIMI_EXE"
 TARGETS = {"x64": "x86_64", "arm64": "aarch64"}
 INSTALL = f"/desktop/acp-install/{AGENT}"
-NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
+DEFAULTS = "/global/config/acp/defaults"
+INSTALLED = "/global/config/acp/installed"
+DIAGNOSTIC = "/desktop/acp-diagnostic/kimi-stock-windows"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 SOURCES = ("cli_local", "session_model")
-BLOCKER = "kimi_windows_raw_exe_installer_unavailable"
+BLOCKER = "kimi_windows_model_launch_unavailable"
+STOCK_ENV = {"KIMI_CODE_NO_AUTO_UPDATE": "1", "KIMI_DISABLE_TELEMETRY": "1"}
+DIAGNOSTIC_STATUSES = {
+    "connected", "authentication_required", "startup_failed",
+    "handshake_failed", "timed_out", "cancelled",
+}
 
 
-def verify_exe(verifier, path, artifact, arch):
+def verify_exe(verifier, path, target, arch):
     check = verifier.check
     check(path.is_absolute() and path.is_file() and not verifier.linked(path),
-          "kimi_candidate_not_regular_file")
-    check(path.stat().st_size == artifact["size"], "kimi_candidate_size_mismatch")
-    check(verifier.sha256(path) == artifact["sha256"], "kimi_candidate_digest_mismatch")
-    check(verifier.pe_architecture(path) == arch, "kimi_candidate_wrong_architecture")
+          "kimi_exe_not_regular_file")
+    check(path.stat().st_size == target["archive_size"], "kimi_exe_size_mismatch")
+    check(verifier.sha256(path) == target["archive_sha256"], "kimi_exe_digest_mismatch")
+    check(verifier.pe_architecture(path) == arch, "kimi_exe_wrong_architecture")
 
 
-def inspect_candidate(context, verifier):
-    arch = context.architecture
+def read_contract(verifier, arch):
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
     target = contract[TARGETS[arch]]
-    verifier.check(contract["key"] == AGENT and target["status"] == "pending",
-                   "kimi_windows_contract_changed")
-    candidate = target["candidate"]
-    base = f"https://code.kimi.com/kimi-code/binaries/{VERSION}/kimi-code-win32-{arch}"
-    verifier.check(candidate["version"] == VERSION and candidate["args"] == ["acp"]
-                   and candidate["exe"]["url"] == base + ".exe"
-                   and candidate["zstd"]["url"] == base + ".zst",
-                   "kimi_candidate_contract_changed")
-    local_exe = os.getenv(CANDIDATE_EXE_ENV)
-    if local_exe:
-        verify_exe(verifier, Path(local_exe), candidate["exe"], arch)
-    context._report["kimi_candidate"] = {
-        "version": VERSION, "architecture": arch,
-        "exe_sha256": candidate["exe"]["sha256"],
-        "zstd_sha256": candidate["zstd"]["sha256"],
-        "local_exe_verified": bool(local_exe),
+    url = f"https://code.kimi.com/kimi-code/binaries/{VERSION}/kimi-code-win32-{arch}.exe"
+    verifier.check(
+        contract["key"] == AGENT and target["status"] == "reviewed"
+        and target["version"] == VERSION and target["archive_format"] == "pe"
+        and target["archive_url"] == url and target["bin"] == "kimi.exe"
+        and target["files"] == {"kimi.exe": target["archive_sha256"]}
+        and target["args"] == ["acp"] and target["cli_local"] is False
+        and target["session_model"] is False,
+        "kimi_windows_contract_changed",
+    )
+    return target
+
+
+def discover(context):
+    spec = json.loads(context.request(DEFAULTS))[AGENT]
+    installed = json.loads(context.request(INSTALLED))[AGENT]
+    return spec, installed
+
+
+def require_discovery(context, check, entry, target):
+    spec, installed = discover(context)
+    command = Path(spec["command"])
+    check(installed is True and command.is_absolute() and command.resolve() == entry.resolve()
+          and spec["args"] == target["args"], "kimi_installed_entry_mismatch")
+
+
+def verify_tamper_rejection(context, check, entry, install):
+    with entry.open("r+b") as image:
+        image.seek(-1, os.SEEK_END)
+        original = image.read(1)
+        image.seek(-1, os.SEEK_END)
+        try:
+            image.write(bytes([original[0] ^ 1]))
+            image.flush()
+            spec, installed = discover(context)
+            check(installed is False and spec["command"] == "" and not spec.get("args"),
+                  "kimi_tampered_entry_discovered")
+            result = install()
+            check(result["success"] is False
+                  and result["message"] == "Windows ACP artifact checksum mismatch",
+                  "kimi_tampered_install_not_rejected")
+        finally:
+            image.seek(-1, os.SEEK_END)
+            image.write(original)
+
+
+def verify_installation(context, verifier, target):
+    check = verifier.check
+
+    def install():
+        return json.loads(verifier.http_body(
+            context.url, INSTALL + "?report=true", context.token, method="POST", timeout=320,
+        ))
+
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions["supported"] is True and instructions["commands"] == [],
+          "kimi_install_unavailable")
+    spec, installed = discover(context)
+    check(spec["command"] == "" and not spec.get("args") and installed is False,
+          "kimi_expected_cold_install")
+
+    config_dir = context.env.get("VIBEWINDOW_CONFIG_DIR")
+    base = Path(config_dir) if config_dir else Path(context.env["LOCALAPPDATA"]) / "shiju"
+    arch = context.architecture
+    runtime = base / "acp-runtime" / "windows" / f"{AGENT}-{VERSION}-{TARGETS[arch]}"
+    root = context.root.resolve()
+    check(runtime.resolve().is_relative_to(root) and not runtime.exists(),
+          "kimi_install_not_private_or_cold")
+
+    result = install()
+    check(result["success"] is True and "发布托管运行时" in result["steps"],
+          "kimi_cold_install_failed")
+    entry = runtime / target["bin"]
+    check(not verifier.linked(runtime) and entry.resolve().is_relative_to(root),
+          "kimi_installed_path_not_private")
+    verify_exe(verifier, entry, target, arch)
+    require_discovery(context, check, entry, target)
+
+    result = install()
+    check(result["success"] is True and "发布托管运行时" not in result["steps"],
+          "kimi_install_not_idempotent")
+
+    verify_tamper_rejection(context, check, entry, install)
+    verify_exe(verifier, entry, target, arch)
+    require_discovery(context, check, entry, target)
+    context._report["kimi_install"] = {
+        "architecture": arch, "version": VERSION, "sha256": target["archive_sha256"],
+        "cold_install": True, "idempotent": True, "tamper_rejected": True,
     }
+    return entry
 
 
-def require_rejection(context, check, route, method, reason, category, body=None):
+def check_stock_entry(context, verifier, entry, target):
+    check = verifier.check
+    home = context.root / "kimi-stock-home"
+    home.mkdir()
+    env = {**STOCK_ENV, "KIMI_CODE_HOME": str(home)}
+    log = context.root / "kimi-stock-version.log"
+    stock = context._report["kimi_stock"] = {"version_process": {}}
+    with verifier.native_process([str(entry), "--version"], context.workspace,
+                                 {**context.env, **env}, log, stock["version_process"]) as (child, _):
+        architecture = verifier.native_architecture(child.handle)
+        check(architecture == context.architecture, "kimi_stock_process_wrong_architecture")
+        stock["architecture"] = architecture
+        check(child.wait(timeout=20) == 0, "kimi_stock_version_failed")
+    check(stock["version_process"].get("remaining_processes") == 0,
+          "kimi_stock_version_cleanup_unverified")
+    check(log.read_text(encoding="utf-8", errors="replace").strip() == VERSION,
+          "kimi_stock_version_mismatch")
+    stock["version"] = VERSION
+
+    status = json.loads(context.request(DIAGNOSTIC, {
+        "command": str(entry), "args": target["args"], "env": env,
+    }))
+    stock["initialize"] = status if isinstance(status, str) and status in DIAGNOSTIC_STATUSES else "unexpected"
+    check(stock["initialize"] in ("connected", "authentication_required"),
+          "kimi_stock_initialize_failed")
+
+
+def require_rejection(context, check, route, selection, category):
     try:
-        context.request(route, body, method=method)
+        context.request(route, {"agent": AGENT, "selection": selection}, method="PUT")
     except HTTPError as error:
         with error:
-            check(error.code == 400 and json.loads(error.read(4096)).get("error") == reason,
+            check(error.code == 400 and json.loads(error.read(4096)).get("error") == NO_MODEL_SOURCE,
                   category)
     else:
         check(False, category)
 
 
-def verify_gateway_gates(context, check):
-    install = json.loads(context.request(INSTALL))
-    check(install["supported"] is False and install["commands"] == [],
-          "kimi_unreviewed_install_advertised")
-    require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT, "kimi_install_not_rejected")
-    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))
-    check(default["command"] == "" and not default.get("args") and installed[AGENT] is False,
-          "kimi_unreviewed_launch_advertised")
-
+def verify_model_gates(context, check):
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     actual = options["model_source_capabilities"]
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}
                 for source in SOURCES]
     check(options["connected"] is False and len(actual) == len(expected)
           and all(item in actual for item in expected), "kimi_unreviewed_model_source_advertised")
+    check(options.get("verified_cli_release") is None and options.get("verified_platform") is None,
+          "kimi_unverified_platform_metadata_advertised")
+
     route = f"/session/{context.new_session()}/acp-model-source" + context.query
     for source in SOURCES:
         selection = {"source": source}
         if source == "session_model":
             selection["model"] = "kimi-fixture/kimi-windows"
-        require_rejection(context, check, route, "PUT", NO_MODEL_SOURCE,
-                          f"kimi_{source}_not_rejected", {"agent": AGENT, "selection": selection})
+        require_rejection(context, check, route, selection, f"kimi_{source}_not_rejected")
 
 
 def run(context):
     verifier = sys.modules[type(context).__module__]
-    inspect_candidate(context, verifier)
-    verify_gateway_gates(context, verifier.check)
+    target = read_contract(verifier, context.architecture)
+    local_exe = os.getenv(CANDIDATE_EXE_ENV)
+    if local_exe:
+        verify_exe(verifier, Path(local_exe), target, context.architecture)
+        context._report["kimi_local_exe_verified"] = True
+    entry = verify_installation(context, verifier, target)
+    verify_model_gates(context, verifier.check)
+    check_stock_entry(context, verifier, entry, target)
     raise verifier.Failure(BLOCKER)

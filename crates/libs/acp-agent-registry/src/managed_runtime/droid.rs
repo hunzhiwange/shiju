@@ -1,4 +1,5 @@
 //! Pinned executable identity for the Linux Droid runtime.
+use super::linux_profiles::{Profile, Reviewed};
 use super::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -14,62 +15,111 @@ use std::{
 const MANIFEST: &str = include_str!("../../../../../patches/acp-model-source/droid/linux.json");
 const INSTALLER: &str =
     include_str!("../../../../../patches/acp-model-source/droid/install_linux.py");
-const PATCH: &str = include_str!("../../../../../patches/acp-model-source/droid/apply.py");
+const ARGS: [&str; 3] = ["exec", "--output-format", "acp"];
+
+pub(super) const PROFILE: Profile = Profile::ReviewedLocal(&Reviewed {
+    supports_target: || {
+        Manifest::load().is_ok_and(|manifest| manifest.targets.contains_key(std::env::consts::ARCH))
+    },
+    discover,
+    discover_host: None,
+    install: |log| Box::pin(install(log)),
+    verify_launch,
+});
 
 #[derive(Deserialize)]
 struct Manifest {
     revision: String,
+    native_revision: String,
     bin: String,
     targets: BTreeMap<String, Target>,
 }
 
 #[derive(Deserialize)]
 struct Target {
-    patched_sha256: String,
+    source_sha256: String,
 }
 
 impl Manifest {
     fn load() -> Result<Self, String> {
         serde_json::from_str(MANIFEST).map_err(|_| "Invalid Droid Linux artifact manifest".into())
     }
+
+    fn target(&self) -> Result<&Target, String> {
+        self.targets
+            .get(std::env::consts::ARCH)
+            .ok_or_else(|| "Missing reviewed Droid Linux target".into())
+    }
 }
 
-pub(super) fn reviewed_command() -> Result<Option<(String, Vec<String>)>, String> {
+fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
     let manifest = Manifest::load()?;
-    let directory = root("droid")?.join(&manifest.revision);
+    discover_native(root, &manifest)
+}
+
+fn discover_native(
+    root: &Path,
+    manifest: &Manifest,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let directory = root.join(&manifest.native_revision);
     match directory.symlink_metadata() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err("Cannot inspect Droid Linux runtime directory".into()),
         Ok(_) => {
-            let entry = verify(&directory, &manifest)?;
+            let entry = verify(&directory, &manifest.bin, &manifest.target()?.source_sha256)?;
             let command = entry.to_str().ok_or("Droid Linux executable path is not Unicode")?;
-            Ok(Some((command.into(), vec!["exec".into(), "--output-format".into(), "acp".into()])))
+            Ok(Some((command.into(), ARGS.map(String::from).to_vec())))
         }
     }
 }
 
-pub(super) fn verify_command(command: &str) -> Result<(), String> {
-    match reviewed_command()? {
-        Some((reviewed, _)) if reviewed == command => Ok(()),
-        _ => Err("Droid Linux requires the installed reviewed executable".into()),
-    }
+fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), String> {
+    let manifest = Manifest::load()?;
+    verify_native_launch(root, &manifest, command, args)
 }
 
-pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
+fn verify_native_launch(
+    root: &Path,
+    manifest: &Manifest,
+    command: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    let resolved = command.canonicalize().ok();
+    let canonical_root = root.canonicalize().ok();
+    let owns = |revision: &str| {
+        command.starts_with(root.join(revision))
+            || canonical_root.as_ref().is_some_and(|root| {
+                let directory = root.join(revision);
+                command.starts_with(&directory)
+                    || resolved.as_ref().is_some_and(|path| path.starts_with(&directory))
+            })
+    };
+    if owns(&manifest.revision) {
+        return Err("Droid Linux patched candidate requires verified host isolation".into());
+    }
+    if owns(&manifest.native_revision) {
+        let (expected, _) =
+            discover_native(root, manifest)?.ok_or("Fixed Droid Linux executable is missing")?;
+        if args != ARGS || resolved.as_deref() != Some(Path::new(&expected)) {
+            return Err("Droid Linux launch differs from the fixed native entry".into());
+        }
+    }
+    Ok(())
+}
+
+async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     log.step("检查 Droid 托管运行时");
-    if reviewed_command()?.is_some() {
+    let root = root("droid")?;
+    let manifest = Manifest::load()?;
+    if discover_native(&root, &manifest)?.is_some() {
         return Ok(());
     }
-    let manifest = Manifest::load()?;
-    let root = root("droid")?;
     log.step("准备 Droid 安装目录");
     let stage = Stage::new("droid", &root)?;
-    for (name, content) in
-        [("linux.json", MANIFEST), ("apply.py", PATCH), ("install_linux.py", INSTALLER)]
-    {
+    for (name, content) in [("linux.json", MANIFEST), ("install_linux.py", INSTALLER)] {
         fs::write(stage.0.join(name), content).map_err(|_| "Cannot stage Droid Linux installer")?;
     }
-    let runtime = stage.0.join(&manifest.revision);
+    let runtime = stage.0.join(&manifest.native_revision);
     let script = stage.0.join("install_linux.py");
     crate::install::run_installer(
         log,
@@ -80,31 +130,26 @@ pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), 
             "-s",
             "-B",
             script.to_str().ok_or("Invalid Droid Linux installer path")?,
+            "--original",
             runtime.to_str().ok_or("Invalid Droid Linux staging path")?,
         ],
     )
     .await?;
     log.step("校验并发布 Droid 运行时");
-    verify(&runtime, &manifest)?;
-    publish_linux_runtime(&runtime, &root.join(&manifest.revision))?;
-    reviewed_command()?.ok_or("Droid Linux runtime was not installed")?;
+    verify(&runtime, &manifest.bin, &manifest.target()?.source_sha256)?;
+    publish_linux_runtime(&runtime, &root.join(&manifest.native_revision))?;
+    discover_native(&root, &manifest)?.ok_or("Droid Linux runtime was not installed")?;
     Ok(())
 }
 
-fn verify(directory: &Path, manifest: &Manifest) -> Result<PathBuf, String> {
-    let target = manifest
-        .targets
-        .get(std::env::consts::ARCH)
-        .ok_or("Missing reviewed Droid Linux target")?;
-    if directory.file_name().and_then(|name| name.to_str()) != Some(manifest.revision.as_str()) {
-        return Err("Unexpected Droid Linux runtime directory".into());
-    }
+fn verify(directory: &Path, bin: &str, expected_sha256: &str) -> Result<PathBuf, String> {
+    let name = directory.file_name().ok_or("Unexpected Droid Linux runtime directory")?;
     let parent = directory
         .parent()
         .ok_or("Missing Droid Linux runtime parent")?
         .canonicalize()
         .map_err(|_| "Missing Droid Linux runtime parent")?;
-    let path = parent.join(&manifest.revision).join(&manifest.bin);
+    let path = parent.join(name).join(bin);
     if path.canonicalize().ok().as_deref() != Some(path.as_path()) {
         return Err("Droid Linux executable is missing or redirected".into());
     }
@@ -122,8 +167,12 @@ fn verify(directory: &Path, manifest: &Manifest) -> Result<PathBuf, String> {
         }
         digest.update(&buffer[..count]);
     }
-    if hex::encode(digest.finalize()) != target.patched_sha256 {
+    if hex::encode(digest.finalize()) != expected_sha256 {
         return Err("Droid Linux executable checksum mismatch".into());
     }
     Ok(path)
 }
+
+#[cfg(test)]
+#[path = "droid_linux_tests.rs"]
+mod tests;

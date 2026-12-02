@@ -125,6 +125,10 @@ pub(super) fn profile(agent: &str) -> Profile {
         "deepagents" => deepagents::PROFILE,
         "dimcode" => dimcode::PROFILE,
         "dirac" => dirac::PROFILE,
+        #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        "droid" => super::droid::PROFILE,
+        #[cfg(not(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+        "droid" => Profile::Unavailable,
         "gemini" => gemini::PROFILE,
         "glm-acp-agent" => glm_acp_agent::PROFILE,
         "grok" => grok::PROFILE,

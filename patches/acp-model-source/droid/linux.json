@@ -1,6 +1,7 @@
 {
   "version": "1.9.0",
   "revision": "droid-1.9.0-model-source-linux-v2",
+  "native_revision": "droid-1.9.0-cli-linux-v1",
   "bin": "droid",
   "targets": {
     "x86_64": {

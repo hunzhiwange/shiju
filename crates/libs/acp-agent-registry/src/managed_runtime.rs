@@ -571,19 +571,13 @@ pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(Stri
         #[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
         return Ok(None);
     }
-    let command = discover_reviewed_command(agent, true)?;
-    // Droid's restricted runtime has its own launch and permission boundary.
-    Ok(if agent == "droid" { None } else { command })
+    discover_reviewed_command(agent, true)
 }
 
 fn discover_reviewed_command(
     agent: &str,
     allow_missing: bool,
 ) -> Result<Option<(String, Vec<String>)>, String> {
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-    if agent == "droid" {
-        return droid::reviewed_command();
-    }
     let Some(mut contract) = contract(agent) else { return Ok(None) };
     let mut directory = installed_directory(agent, &contract)?;
     if agent == "auggie"
@@ -770,10 +764,6 @@ pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<()
 
 #[cfg(not(windows))]
 fn verify_reviewed_non_windows_executable(agent: &str, command: &str) -> Result<(), String> {
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-    if agent == "droid" {
-        return droid::verify_command(command);
-    }
     #[cfg(target_os = "linux")]
     if !matches!(linux_profiles::profile(agent), linux_profiles::Profile::Existing) {
         return match reviewed_agent_command(agent)? {
@@ -979,11 +969,6 @@ impl Drop for Stage {
 pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -> Result<bool, String> {
     #[cfg(windows)]
     if windows::install_native(agent, log).await? {
-        return Ok(true);
-    }
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-    if agent == "droid" {
-        droid::install(log).await?;
         return Ok(true);
     }
     #[cfg(target_os = "linux")]

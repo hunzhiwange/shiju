@@ -11,17 +11,21 @@
  import signal
  import subprocess
  import sys
--
--from mcp_bridge import Mounts, POLICY, arguments_key
 +from time import monotonic
-+
+
+-from mcp_bridge import Mounts, POLICY, arguments_key
 +from mcp_bridge import Mounts, POLICY, TIMEOUT, arguments_key
 
 
  BUILTIN_NAMES = ('stakpak__view', 'stakpak__create', 'stakpak__str_replace', 'stakpak__load_skill')
-@@ -150,9 +152,59 @@
+@@ -148,13 +150,65 @@
+             if pair is None:
+                 # Native tools retain their existing ACP permission and filesystem paths.
                  return title in BUILTIN_TITLES
-             if len(allow) != 1:
+-            if len(allow) != 1:
++            # MCP approval is for exact execution arguments. Only the native
++            # filesystem tools may normalize their display arguments.
++            if len(allow) != 1 or arguments_key(observed[1]) != arguments_key(arguments):
                  return False
 -            self.pending[identifier] = (allow[0]['optionId'], (*pair, arguments_key(arguments)))
 +            call_id = call.get('toolCallId')
@@ -57,7 +61,7 @@
 +                self.approved.pop(index)
 +                return identity
 +        return None
-+
+
 +    def request(self, server, method, params):
 +        if method != 'tools/call':
 +            return super().request(server, method, params)
@@ -78,5 +82,7 @@
 +                worker.cancel()
 +                self.worker = None
 
-
++
  def frames(child, host):
+     buffers = {'host': bytearray(), 'native': bytearray()}
+     with selectors.DefaultSelector() as selector:

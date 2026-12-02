@@ -6,8 +6,8 @@
   },
   "bridge_patch": {
     "file": "linux-bridge.patch",
-    "sha256": "0569e53d127e680d4805113b16294bafb8a5f66f8f5dbd6dbdab0ceafa833b60",
+    "sha256": "50602295d5adfe9d9f94db0f1920993ca73a6ada0268832958e0570aa6052fb0",
     "input_sha256": "d3650efa659045dffbc1b3b59cfd5dee60bd3ea6aa13eecdf3acbf4a34084d2b",
-    "output_sha256": "4fc484d83da3b69f2e32f24eb11b17bc3a10fb3f9f579f96d19f2f2a8dcbff2f"
+    "output_sha256": "735234df2a013bc942b8cc45b12859c03055b4d9d41e7ca31e0583f791bfff0b"
   }
 }

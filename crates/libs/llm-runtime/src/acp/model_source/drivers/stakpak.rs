@@ -88,3 +88,7 @@ pub fn configure(
 #[cfg(all(test, windows))]
 #[path = "stakpak_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "stakpak_linux_tests.rs"]
+mod linux_tests;

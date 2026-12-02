@@ -115,6 +115,10 @@ fn linux_cli_command(agent: &str) -> Result<Option<(String, Vec<String>)>, Strin
 
 /// Recheck a fixed Linux CLI entry before spawning it from an existing configuration.
 pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if agent == "stakpak" && Path::new(command).is_absolute() {
+        stakpak::reject_managed_overlay(&root(agent)?, Path::new(command))?;
+    }
     #[cfg(target_os = "linux")]
     if Path::new(command).is_absolute()
         && let (linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile)) =

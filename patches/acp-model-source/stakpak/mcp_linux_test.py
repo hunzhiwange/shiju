@@ -6,6 +6,21 @@ from mcp import StakpakMounts
 
 
 class LinuxStakpakApprovalTest(unittest.TestCase):
+    def test_mcp_approval_rejects_arguments_that_match_only_after_native_normalization(self):
+        with TemporaryDirectory() as tmp, StakpakMounts(Path(tmp), Path(tmp)) as mounts:
+            mounts.titles["Read Probe"] = ("fixture", "read_probe")
+            mounts.begin("session")
+            tool_call = {"title": "Read Probe", "toolCallId": "call", "rawInput": {
+                "path": "note.txt", "abs_path": "/elsewhere/note.txt",
+            }}
+            mounts.observe("session", {**tool_call, "sessionUpdate": "tool_call",
+                                       "rawInput": {"path": "note.txt"}})
+            self.assertFalse(mounts.permission(1, {
+                "sessionId": "session", "toolCall": tool_call,
+                "options": [{"kind": "allow_once", "optionId": "once"}],
+            }))
+            self.assertEqual(mounts.pending, {})
+
     def test_dispatch_requires_the_approved_session_call_and_arguments(self):
         with TemporaryDirectory() as tmp, StakpakMounts(Path(tmp), Path(tmp)) as mounts:
             mounts.titles["Read Probe"] = ("fixture", "read_probe")

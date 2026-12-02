@@ -168,6 +168,33 @@ class Probe(ChatProbe):
                 and metadata.get("title") == "Read Probe" and metadata.get("arguments") == {})
 
 
+def configure_loopback(home, server, tools):
+    """Write the native private profile and the single permitted model catalog."""
+    config = home / ".stakpak"
+    cache = config / "cache"
+    cache.mkdir(mode=0o700, parents=True)
+    profile = config / "config.toml"
+    profile.touch(mode=0o600, exist_ok=False)
+    profile.write_text(f"""
+[profiles.default]
+provider = "local"
+allowed_tools = {json.dumps(tools)}
+[profiles.default.providers.shiju-session]
+type = "custom"
+api_endpoint = "http://127.0.0.1:{server.server_port}/v1"
+api_key = {json.dumps(server.key)}
+[settings]
+collect_telemetry = false
+auto_append_gitignore = false
+""")
+    (cache / "models.json").write_text(json.dumps({"fetched_at": 0, "providers": {"openai": {
+        "id": "openai", "name": "OpenAI compatible", "models": {MODEL: {
+            "id": MODEL, "name": MODEL, "provider": "shiju-session", "reasoning": False,
+            "limit": {"context": 100000, "output": MODEL_OUTPUT_LIMIT},
+        }},
+    }}}))
+
+
 def native_control():
     """Isolate TOML tool selection from gateway and skill-directory discovery."""
     import secrets
@@ -230,29 +257,7 @@ def native_control():
         key = secrets.token_hex(24)
         with model_server(Handler, key) as server:
             server.probe = probe = LoaderControl(fixtures, False, False)
-            config = home / ".stakpak"
-            cache = config / "cache"
-            cache.mkdir(mode=0o700)
-            path = config / "config.toml"
-            path.touch(mode=0o600)
-            path.write_text(f"""
-[profiles.default]
-provider = "local"
-allowed_tools = {json.dumps([VIEW_TOOL, LOAD_SKILL_TOOL])}
-[profiles.default.providers.shiju-session]
-type = "custom"
-api_endpoint = "http://127.0.0.1:{server.server_port}/v1"
-api_key = "{key}"
-[settings]
-collect_telemetry = false
-auto_append_gitignore = false
-""")
-            (cache / "models.json").write_text(json.dumps({"fetched_at": 0, "providers": {"openai": {
-                "id": "openai", "name": "OpenAI compatible", "models": {MODEL: {
-                    "id": MODEL, "name": MODEL, "provider": "shiju-session", "reasoning": False,
-                    "limit": {"context": 100000, "output": MODEL_OUTPUT_LIMIT},
-                }},
-            }}}))
+            configure_loopback(home, server, [VIEW_TOOL, LOAD_SKILL_TOOL])
             env.update(SHIJU_STAKPAK_RUNTIME=str(home), VW_ACP_LAUNCH_REFERENCE="fixture")
             command = [spec["command"], *spec["args"]]
             process = Process(command, workspace, env, root / "stderr")

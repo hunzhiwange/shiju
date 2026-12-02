@@ -6,6 +6,27 @@ use std::{collections::BTreeMap, fs, io, io::Read, os::unix::fs::PermissionsExt,
 pub(super) const LINUX_CLI_CONTRACT: &str =
     include_str!("../../../../../patches/acp-model-source/stakpak/linux-cli.json");
 
+pub(super) fn reject_managed_overlay(root: &Path, command: &Path) -> Result<(), String> {
+    let is_overlay = |root: &Path, path: &Path| {
+        path.strip_prefix(root)
+            .ok()
+            .and_then(|relative| relative.iter().next())
+            .and_then(|directory| directory.to_str())
+            .is_some_and(|directory| {
+                directory.starts_with("stakpak-") && directory.contains("-model-source-")
+            })
+    };
+    if is_overlay(root, command)
+        || root.canonicalize().is_ok_and(|root| {
+            is_overlay(&root, command)
+                || command.canonicalize().is_ok_and(|path| is_overlay(&root, &path))
+        })
+    {
+        return Err("Stakpak Linux managed overlays have no reviewed launch entry".into());
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct CliContract {
     directory: String,

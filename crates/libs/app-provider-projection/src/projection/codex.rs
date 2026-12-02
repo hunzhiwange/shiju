@@ -9,14 +9,13 @@ fn path(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).into()).collect()
 }
 fn parse(row: &Value, official: bool) -> Result<CodexProjection, Error> {
-    match CodexProjection::of(&RowInput { settings: row, official, proxy_injected_oauth: false }) {
+    match CodexProjection::of(&RowInput { settings: row, official }) {
         Err(Error::Keyless) => {
             let mut draft = row.clone();
             draft["auth"] = serde_json::json!({"OPENAI_API_KEY":"CC_SWITCH_PENDING_KEY"});
             CodexProjection::of(&RowInput {
                 settings: &draft,
                 official,
-                proxy_injected_oauth: false,
             })
         }
         other => other,
@@ -98,7 +97,6 @@ pub fn native(
     let projection = CodexProjection::of(&RowInput {
         settings: row,
         official: false,
-        proxy_injected_oauth: false,
     })?;
     apply(live, previous, exclusive, login, projection)
 }

@@ -1,25 +1,5 @@
 use super::*;
 #[test]
-fn cc04_codex_login_proxy_restores_unexpired_but_official_can_restore_expired() {
-    for expired in [false, true] {
-        let f = Fixture::new();
-        let mut auth = login("alice", "team", "old");
-        let payload = URL_SAFE_NO_PAD
-            .encode(json!({"exp":if expired {1} else {1_900_000_000_i64}}).to_string());
-        auth["tokens"]["access_token"] = json!(format!("e30.{payload}."));
-        f.write("auth.json", &auth);
-        f.apply(AuthTarget::ThirdParty { preserve: false }, None);
-        f.apply(AuthTarget::ProxyThirdParty { restore_last: true }, None);
-        if expired {
-            assert!(!f.live.path().join("auth.json").exists());
-        } else {
-            assert_eq!(f.read("auth.json"), auth);
-        }
-        f.apply(AuthTarget::Official { row_auth: &json!({}) }, None);
-        assert_eq!(f.read("auth.json"), auth);
-    }
-}
-#[test]
 fn cc04_codex_login_legacy_stash_recovers_only_existing_users_workspaces() {
     let f = Fixture::new();
     let plus = login("alice", "plus", "latest");

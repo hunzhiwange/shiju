@@ -49,7 +49,6 @@ impl Fixture {
             official_logins: &[],
             third_party_keys: &[],
             live_is_managed: false,
-            now: 1_800_000_000,
         }
     }
     fn apply(&self, target: AuthTarget<'_>, leaving: Option<&Value>) {
@@ -218,14 +217,14 @@ fn cc04_codex_login_recovery_preserves_external_login_before_delete() {
     assert_eq!(f.read(STASH_FILENAME)["logins"]["sub:alice|account:plus"], old);
 }
 #[test]
-fn cc04_codex_login_preserve_leaves_current_login_and_proxy_logout() {
+fn cc04_codex_login_preserve_leaves_current_login_and_logout() {
     let f = Fixture::new();
     let auth = login("alice", "plus", "new");
     f.write("auth.json", &auth);
     f.apply(AuthTarget::ThirdParty { preserve: true }, None);
     assert_eq!(f.read("auth.json"), auth);
     fs::remove_file(f.live.path().join("auth.json")).unwrap();
-    f.apply(AuthTarget::ProxyThirdParty { restore_last: false }, None);
+    f.apply(AuthTarget::ThirdParty { preserve: true }, None);
     assert!(!f.live.path().join("auth.json").exists());
 }
 #[test]

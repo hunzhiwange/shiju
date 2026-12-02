@@ -101,6 +101,7 @@ use vw_api_app_provider_base::AppProviderSummary;
                         configured: true,
                     },
                     native_member: ProviderMembership::Unknown,
+                    isolated_launch_only: false,
                 }],
                 direct: ProviderSelection::Unconfigured,
                 in_use: ProviderSelection::Unconfigured,

@@ -8,7 +8,6 @@ license = "MIT"
 vw-api-app-identity = { path = "../api-app-identity" }
 vw-api-transport = { path = "../api-transport" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
-vw-api-app-routing = { path = "../api-app-routing" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

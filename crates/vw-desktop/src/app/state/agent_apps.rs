@@ -27,8 +27,6 @@ pub fn reset_if_context_changed(state: &mut AppsCatalogState, context: &AgentApp
     state.commands.invalidate();
     state.model_diagnostics.invalidate_access();
     state.external_sessions.invalidate();
-    state.routing.invalidate();
-    state.high_availability.invalidate();
     state.hermes_dashboard.invalidate();
     state.openclaw_catalog.invalidate();
     state.openclaw_model.invalidate();
@@ -47,8 +45,6 @@ pub fn begin(state: &mut AppsCatalogState, context: AgentAppsContext) -> u64 {
     state.updates.checking = false;
     state.updates.results.clear();
     state.external_sessions.invalidate();
-    state.routing.invalidate();
-    state.high_availability.invalidate();
     state.hermes_dashboard.invalidate();
     state.openclaw_catalog.invalidate();
     state.openclaw_model.invalidate();

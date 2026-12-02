@@ -19,9 +19,8 @@ use vw_api_app_provider_edit::presentation::AppProviderPresentation;
 /// Provider-owned lifecycle data with concrete cross-domain slots supplied by the host.
 /// The host clears its usage-card UI before beginning a new list request.
 #[derive(Clone, Debug)]
-pub struct ListState<Leave, Failover, Pi, Diagnostics, Omp, Omo, Usage> {
+pub struct ListState<Leave, Pi, Diagnostics, Omp, Omo, Usage> {
     pub leave: Leave,
-    pub failover: Failover,
     pub scope: Option<Scope>,
     pub generation: u64,
     pub query: String,
@@ -48,7 +47,7 @@ pub struct ListState<Leave, Failover, Pi, Diagnostics, Omp, Omo, Usage> {
     pub error: Option<String>,
     pub usage: Usage,
 }
-impl<Leave, Failover, Pi, Diagnostics, Omp, Omo, Usage> ListState<Leave, Failover, Pi, Diagnostics, Omp, Omo, Usage> {
+impl<Leave, Pi, Diagnostics, Omp, Omo, Usage> ListState<Leave, Pi, Diagnostics, Omp, Omo, Usage> {
     pub fn begin(&mut self, scope: Scope) -> u64 {
         if self.scope.as_ref() != Some(&scope) {
             self.new_draft = None;
@@ -102,11 +101,10 @@ impl<Leave, Failover, Pi, Diagnostics, Omp, Omo, Usage> ListState<Leave, Failove
     }
 }
 
-impl<Leave, Failover, Pi, Diagnostics, Omp, Omo, Usage> Default for ListState<Leave, Failover, Pi, Diagnostics, Omp, Omo, Usage>
-where Leave: Default, Failover: Default, Usage: Default {
+impl<Leave, Pi, Diagnostics, Omp, Omo, Usage> Default for ListState<Leave, Pi, Diagnostics, Omp, Omo, Usage>
+where Leave: Default, Usage: Default {
     fn default() -> Self { Self {
         leave: Default::default(),
-        failover: Default::default(),
         scope: Default::default(),
         generation: Default::default(),
         query: Default::default(),
@@ -134,14 +132,13 @@ where Leave: Default, Failover: Default, Usage: Default {
     } }
 }
 
-/// Catalog lifecycle messages remain independent of host routing.
 #[derive(Clone, Debug)]
 pub enum CatalogEvent {
     Open,
     Query(String),
     Loaded { scope: Scope, generation: u64, result: Result<Snapshot, String> },
 }
-impl<L, F, P, D, O, M, U> ListState<L, F, P, D, O, M, U> {
+impl<L, P, D, O, M, U> ListState<L, P, D, O, M, U> {
     pub fn update_catalog(
         &mut self,
         current: Result<(vw_gateway_client::GatewayClient, Scope), String>,

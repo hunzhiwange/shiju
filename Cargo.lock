@@ -525,15 +525,8 @@ name = "agent-auth"
 version = "0.7.10"
 dependencies = [
  "agent-paths",
- "anyhow",
  "auth-file-store",
  "auth-types",
- "config-aggregate",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -823,9 +816,6 @@ dependencies = [
  "app-access-service",
  "app-diagnostics-runtime",
  "app-operations",
- "app-provider-services",
- "app-routing-services",
- "app-settings-store",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -838,7 +828,6 @@ dependencies = [
  "config-gateway",
  "config-runtime-paths",
  "futures-util",
- "gateway-aggregation",
  "gateway-cron",
  "gateway-endpoint",
  "gateway-files",
@@ -886,17 +875,14 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "toml 0.9.12+spec-1.1.0",
- "toml_edit 0.22.27",
  "tool-types",
  "tower",
  "tower-http",
  "tracing",
  "uuid",
  "vw-agent-apps",
- "vw-api-app-aggregation",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-provider-base",
  "vw-api-app-provider-environment",
@@ -1837,7 +1823,6 @@ dependencies = [
  "app-auth",
  "app-models",
  "app-provider-native",
- "app-routing-policy",
  "serde",
  "serde_json",
  "tempfile",
@@ -2032,32 +2017,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-availability"
-version = "0.7.10"
-dependencies = [
- "app-aggregation",
- "app-auth",
- "app-availability-core",
- "app-provider-core",
- "app-routing-policy",
- "vw-api-app-failover",
- "vw-api-app-identity",
- "vw-api-app-provider-base",
- "vw-api-transport",
-]
-
-[[package]]
-name = "app-availability-core"
-version = "0.7.10"
-dependencies = [
- "reqwest 0.13.4",
- "tokio",
- "vw-api-app-failover",
- "vw-api-app-identity",
- "vw-api-transport",
-]
-
-[[package]]
 name = "app-catalog"
 version = "0.7.10"
 dependencies = [
@@ -2151,7 +2110,6 @@ dependencies = [
  "vw-agent-apps",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-provider-base",
  "vw-api-app-provider-edit",
@@ -2258,7 +2216,6 @@ name = "app-model-catalog"
 version = "0.7.10"
 dependencies = [
  "app-provider-validation",
- "app-routing-policy",
  "reqwest 0.13.4",
  "serde",
  "serde_json",
@@ -2266,7 +2223,6 @@ dependencies = [
  "vw-api-app-identity",
  "vw-api-app-provider-base",
  "vw-api-app-provider-edit",
- "vw-api-app-provider-profiles",
  "vw-api-model-catalog",
  "vw-api-transport",
 ]
@@ -2541,79 +2497,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-routing-policy"
-version = "0.7.10"
-dependencies = [
- "app-provider-validation",
- "base64 0.23.1",
- "reqwest 0.13.4",
- "serde_json",
- "sha2 0.11.0",
- "vw-api-app-identity",
- "vw-api-app-provider-base",
-]
-
-[[package]]
-name = "app-routing-services"
-version = "0.7.10"
-dependencies = [
- "agent-app-services",
- "agent-config",
- "agent-database",
- "agent-usage",
- "anyhow",
- "app-provider-services",
- "app-settings-store",
- "async-compression",
- "axum",
- "chrono",
- "flate2",
- "futures-util",
- "gateway-endpoint",
- "gateway-http",
- "gateway-inference",
- "getrandom 0.4.3",
- "glob",
- "hex",
- "httparse",
- "hyper",
- "hyper-util",
- "model-protocol",
- "model-relay-state",
- "model-transport",
- "parking_lot",
- "postgres",
- "reqwest 0.13.4",
- "rusqlite",
- "rustls",
- "rustls-pki-types",
- "rustls-platform-verifier",
- "secret-store",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "system-configuration",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "tower",
- "tracing",
- "url",
- "uuid",
- "vw-agent-apps",
- "vw-api-app-auth",
- "vw-api-app-failover",
- "vw-api-app-identity",
- "vw-api-app-provider-base",
- "vw-api-app-provider-environment",
- "vw-api-app-routing",
- "vw-api-model-catalog",
- "vw-api-transport",
-]
-
-[[package]]
 name = "app-self-update"
 version = "0.7.10"
 dependencies = [
@@ -2793,10 +2676,8 @@ version = "0.7.10"
 dependencies = [
  "agent-database",
  "anyhow",
- "app-availability",
  "app-provider-validation",
  "app-providers",
- "app-routing-policy",
  "hex",
  "postgres",
  "reqwest 0.13.4",
@@ -2809,7 +2690,6 @@ dependencies = [
  "tokio",
  "uuid",
  "vw-agent-apps",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-provider-base",
  "vw-api-transport",
@@ -6039,9 +5919,7 @@ dependencies = [
  "gateway-aggregation-omo",
  "gateway-app-auth",
  "gateway-app-diagnostics",
- "gateway-app-failover",
  "gateway-app-provider",
- "gateway-app-routing",
  "gateway-app-settings",
  "gateway-endpoint",
  "gateway-external-session",
@@ -6072,14 +5950,12 @@ dependencies = [
  "vw-api-app-aggregation",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-provider-base",
  "vw-api-app-provider-edit",
  "vw-api-app-provider-extended",
  "vw-api-app-provider-profiles",
  "vw-api-app-provider-terminal",
- "vw-api-app-routing",
  "vw-api-chat-identity",
  "vw-api-external-session",
  "vw-api-hermes-dashboard",
@@ -8510,7 +8386,6 @@ dependencies = [
  "app-access-service",
  "app-diagnostics-runtime",
  "app-provider-services",
- "app-routing-services",
  "app-settings-store",
  "axum",
  "base64 0.23.1",
@@ -8555,7 +8430,6 @@ dependencies = [
  "vw-agent-apps",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-operations",
  "vw-api-app-provider-base",
@@ -8616,33 +8490,18 @@ dependencies = [
  "agent-database",
  "app-access-service",
  "app-provider-services",
- "app-settings-store",
  "axum",
- "base64 0.23.1",
- "gateway-app-provider",
- "gateway-endpoint",
- "gateway-http",
  "getrandom 0.4.3",
  "hex",
- "libc",
- "model-catalog",
- "reqwest 0.13.4",
  "ring",
- "runtime-time",
  "serde",
  "serde_json",
- "sha2 0.11.0",
  "tokio",
  "vw-agent-apps",
  "vw-api-app-aggregation",
- "vw-api-app-auth",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-provider-edit",
- "vw-api-app-provider-environment",
- "vw-api-app-provider-profiles",
  "vw-api-app-provider-terminal",
- "vw-api-model-catalog",
  "vw-api-transport",
 ]
 
@@ -8707,22 +8566,6 @@ dependencies = [
  "vw-api-app-identity",
  "vw-api-mcp-management",
  "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-app-failover"
-version = "0.7.10"
-dependencies = [
- "gateway-endpoint",
- "gateway-http",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "tokio",
- "vw-api-app-failover",
- "vw-api-app-identity",
- "vw-api-transport",
- "vw-api-types",
 ]
 
 [[package]]
@@ -8807,7 +8650,6 @@ dependencies = [
  "base64 0.22.1",
  "gateway-aggregation",
  "gateway-app-provider",
- "gateway-app-routing",
  "gateway-endpoint",
  "gateway-http",
  "gateway-pairing",
@@ -8853,58 +8695,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "vw-api-app-identity",
- "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-app-routing"
-version = "0.7.10"
-dependencies = [
- "agent-app-services",
- "agent-database",
- "agent-gateway",
- "agent-paths",
- "anyhow",
- "app-access-service",
- "app-provider-services",
- "app-routing-policy",
- "app-routing-services",
- "app-settings-store",
- "axum",
- "desktop-release",
- "gateway-agent-apps",
- "gateway-aggregation",
- "gateway-app-failover",
- "gateway-app-providers",
- "gateway-endpoint",
- "gateway-http",
- "gateway-mcp",
- "hex",
- "model-http-client",
- "product-version",
- "reqwest 0.13.4",
- "secret-store",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tempfile",
- "tokio",
- "tokio-util",
- "tower",
- "tracing",
- "uuid",
- "vw-agent-apps",
- "vw-api-app-aggregation",
- "vw-api-app-auth",
- "vw-api-app-diagnostics",
- "vw-api-app-failover",
- "vw-api-app-identity",
- "vw-api-app-operations",
- "vw-api-app-provider-base",
- "vw-api-app-provider-edit",
- "vw-api-app-provider-environment",
- "vw-api-app-provider-profiles",
- "vw-api-app-routing",
  "vw-api-transport",
 ]
 
@@ -13145,7 +12935,6 @@ dependencies = [
  "parking_lot",
  "provider-protocol-routes",
  "reqwest 0.13.4",
- "runtime-time",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -13160,7 +12949,6 @@ version = "0.7.10"
 dependencies = [
  "http 1.5.0",
  "parking_lot",
- "vw-api-app-identity",
  "vw-api-transport",
 ]
 
@@ -15531,7 +15319,6 @@ dependencies = [
 name = "provider-resolution"
 version = "0.7.10"
 dependencies = [
- "auth-types",
  "gateway-model-provider",
  "model-reasoning",
  "model-state",
@@ -20526,12 +20313,10 @@ dependencies = [
  "agent-usage",
  "agent-util",
  "anyhow",
- "app-auth",
  "app-auth-core",
  "app-models",
  "app-openclaw-config-rules",
  "app-provider-services",
- "app-routing-services",
  "app-self-update",
  "app-settings-store",
  "app-workspace-paths",
@@ -20602,12 +20387,10 @@ dependencies = [
  "gateway-aggregation",
  "gateway-app-auth",
  "gateway-app-diagnostics",
- "gateway-app-failover",
  "gateway-app-lifecycle",
  "gateway-app-provider",
  "gateway-app-providers",
  "gateway-app-read",
- "gateway-app-routing",
  "gateway-app-settings",
  "gateway-app-usage",
  "gateway-auth",
@@ -20832,7 +20615,6 @@ dependencies = [
  "vw-api-app-aggregation",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-operations",
  "vw-api-app-provider-base",
@@ -20841,7 +20623,6 @@ dependencies = [
  "vw-api-app-provider-extended",
  "vw-api-app-provider-profiles",
  "vw-api-app-provider-terminal",
- "vw-api-app-routing",
  "vw-api-apps-usage",
  "vw-api-chat",
  "vw-api-chat-identity",
@@ -20891,7 +20672,6 @@ name = "vw-agent-apps"
 version = "0.7.10"
 dependencies = [
  "app-auth",
- "app-availability",
  "app-diagnostics",
  "app-icons",
  "app-launch",
@@ -20905,7 +20685,6 @@ dependencies = [
  "app-project-profiles",
  "app-prompts",
  "app-providers",
- "app-routing-policy",
  "app-session-claude",
  "app-session-codex",
  "app-session-content",
@@ -20958,7 +20737,6 @@ dependencies = [
  "serde_json",
  "vw-api-app-identity",
  "vw-api-app-provider-edit",
- "vw-api-app-provider-profiles",
  "vw-api-app-provider-terminal",
  "vw-api-chat-identity",
  "vw-api-task",
@@ -20981,18 +20759,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vw-api-app-identity",
- "vw-api-app-routing",
  "vw-api-mcp-management",
- "vw-api-transport",
-]
-
-[[package]]
-name = "vw-api-app-failover"
-version = "0.7.10"
-dependencies = [
- "serde",
- "serde_json",
- "vw-api-app-identity",
  "vw-api-transport",
 ]
 
@@ -21070,15 +20837,6 @@ dependencies = [
  "serde_json",
  "vw-api-app-auth",
  "vw-api-app-provider-base",
-]
-
-[[package]]
-name = "vw-api-app-routing"
-version = "0.7.10"
-dependencies = [
- "serde",
- "serde_json",
- "vw-api-app-provider-environment",
 ]
 
 [[package]]
@@ -21345,7 +21103,6 @@ dependencies = [
  "vw-api-app-aggregation",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-operations",
  "vw-api-app-provider-base",
@@ -21354,7 +21111,6 @@ dependencies = [
  "vw-api-app-provider-extended",
  "vw-api-app-provider-profiles",
  "vw-api-app-provider-terminal",
- "vw-api-app-routing",
  "vw-api-apps-usage",
  "vw-api-chat",
  "vw-api-chat-identity",
@@ -21594,13 +21350,11 @@ dependencies = [
  "gateway-aggregation-omo",
  "gateway-app-auth",
  "gateway-app-diagnostics",
- "gateway-app-failover",
  "gateway-app-lifecycle",
  "gateway-app-prompt-resources",
  "gateway-app-prompts",
  "gateway-app-provider",
  "gateway-app-read",
- "gateway-app-routing",
  "gateway-app-settings",
  "gateway-app-usage",
  "gateway-channel-qr",
@@ -21718,7 +21472,6 @@ dependencies = [
  "vw-api-app-aggregation",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-operations",
  "vw-api-app-provider-base",
@@ -21727,7 +21480,6 @@ dependencies = [
  "vw-api-app-provider-extended",
  "vw-api-app-provider-profiles",
  "vw-api-app-provider-terminal",
- "vw-api-app-routing",
  "vw-api-apps-usage",
  "vw-api-chat-identity",
  "vw-api-computer-control",
@@ -21776,13 +21528,11 @@ dependencies = [
  "gateway-aggregation-omo",
  "gateway-app-auth",
  "gateway-app-diagnostics",
- "gateway-app-failover",
  "gateway-app-lifecycle",
  "gateway-app-prompt-resources",
  "gateway-app-prompts",
  "gateway-app-provider",
  "gateway-app-read",
- "gateway-app-routing",
  "gateway-app-settings",
  "gateway-app-usage",
  "gateway-channel-qr",
@@ -21838,7 +21588,6 @@ dependencies = [
  "vw-api-app-aggregation",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
- "vw-api-app-failover",
  "vw-api-app-identity",
  "vw-api-app-operations",
  "vw-api-app-provider-base",
@@ -21847,7 +21596,6 @@ dependencies = [
  "vw-api-app-provider-extended",
  "vw-api-app-provider-profiles",
  "vw-api-app-provider-terminal",
- "vw-api-app-routing",
  "vw-api-apps-usage",
  "vw-api-chat-identity",
  "vw-api-computer-control",

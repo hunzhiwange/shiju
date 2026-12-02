@@ -37,8 +37,6 @@ app-models = { path = "../libs/app-models" }
 app-auth = { path = "../libs/app-auth" }
 app-openclaw-config-rules = { path = "../libs/app-openclaw-config-rules" }
 app-model-catalog = { path = "../libs/app-model-catalog" }
-app-routing-policy = { path = "../libs/app-routing-policy" }
-app-availability = { path = "../libs/app-availability" }
 app-icons = { path = "../libs/app-icons" }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -107,4 +107,3 @@ tokio = { version = "1", features = ["full", "test-util"] }
 vw-api-app-provider-base = { path = "../api-app-provider-base" }
 vw-api-app-provider-profiles = { path = "../api-app-provider-profiles" }
 vw-api-app-provider-edit = { path = "../api-app-provider-edit" }
-vw-api-app-failover = { path = "../api-app-failover" }

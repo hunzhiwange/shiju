@@ -5,7 +5,6 @@ use crate::AgentAppsContext;
 pub enum AgentWorkspaceTab {
     #[default]
     Direct,
-    Routing,
     Configuration,
 }
 
@@ -31,7 +30,6 @@ pub struct AppsCatalogState<
 > {
     pub external_sessions: ExternalSessions,
     pub project_profiles: ProjectProfiles,
-    pub routing: crate::app_routing::lifecycle::State,
     pub prompts: Prompts,
     pub workspace_files: WorkspaceFiles,
     pub daily_memory: DailyMemory,
@@ -42,12 +40,10 @@ pub struct AppsCatalogState<
     pub openclaw_model: OpenclawModel,
     pub openclaw_defaults: OpenclawDefaults,
     pub hermes_dashboard: HermesDashboard,
-    pub failover_health: crate::agent_apps_health::State,
     pub launch: Launch,
     pub preferences: Preferences,
     pub lifecycle: Lifecycle,
     pub model_diagnostics: crate::diagnostics::model_state::ModelState,
-    pub high_availability: crate::agent_apps_high_availability_policy::State,
     pub agent_workspace_tab: AgentWorkspaceTab,
     pub agent_provider_search_open: bool,
     pub third_party_page: desktop_ui_controls::settings_navigation::ThirdPartyPage,
@@ -151,7 +147,6 @@ impl<
     fn default() -> Self { Self {
         external_sessions: Default::default(),
         project_profiles: Default::default(),
-        routing: Default::default(),
         prompts: Default::default(),
         workspace_files: Default::default(),
         daily_memory: Default::default(),
@@ -162,12 +157,10 @@ impl<
         openclaw_model: Default::default(),
         openclaw_defaults: Default::default(),
         hermes_dashboard: Default::default(),
-        failover_health: Default::default(),
         launch: Default::default(),
         preferences: Default::default(),
         lifecycle: Default::default(),
         model_diagnostics: Default::default(),
-        high_availability: Default::default(),
         agent_workspace_tab: Default::default(),
         agent_provider_search_open: false,
         third_party_page: Default::default(),

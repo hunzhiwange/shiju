@@ -1,4 +1,4 @@
-use vw_api_app_provider_profiles::desktop_mapping::*;
+use vw_api_app_provider_profiles::claude_desktop::DesktopFormView;
 
 pub(crate) const ACCOUNT_ID_REQUIRED: &str = "请在 API 地址中填入实际账户 ID，再保存供应商。";
 
@@ -8,8 +8,6 @@ pub(crate) fn needs_account_id(endpoint: &str) -> bool {
 #[derive(Clone)]
 pub struct Form {
     pub id: String,
-    pub mapping: DesktopMapping,
-    pub new_route: String,
     pub busy: bool,
     pub notice: Option<String>,
     pub name: String,
@@ -18,7 +16,6 @@ pub struct Form {
     pub official: bool,
     pub create: bool,
     pub direct_editable: bool,
-    pub mapping_editable: bool,
     pub apply: bool,
 }
 impl std::fmt::Debug for Form {
@@ -34,11 +31,6 @@ impl Form {
     pub fn new(id: String) -> Self {
         Self {
             id,
-            new_route: String::new(),
-            mapping: DesktopMapping {
-                mode: DesktopMappingMode::Direct,
-                routes: Default::default(),
-            },
             busy: false,
             notice: None,
             name: String::new(),
@@ -47,7 +39,6 @@ impl Form {
             official: false,
             create: true,
             direct_editable: true,
-            mapping_editable: false,
             apply: false,
         }
     }
@@ -55,9 +46,7 @@ impl Form {
         self.name = view.name;
         self.base_url = view.base_url;
         self.official = view.official;
-        self.mapping = view.mapping;
         self.direct_editable = view.direct_editable;
-        self.mapping_editable = view.mapping_editable;
         self.create = false;
         self.busy = false;
     }

@@ -25,9 +25,5 @@ pub mod desktop_presence;
 #[cfg(all(test, unix))]
 mod desktop_presence_tests;
 
-pub mod target_model;
-#[cfg(test)]
-mod target_model_tests;
-
 #[cfg(target_os = "macos")]
 pub mod process_table;

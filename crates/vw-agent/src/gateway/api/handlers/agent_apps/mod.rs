@@ -73,11 +73,6 @@ pub(crate) use gateway_agent_apps::host_context::{provider_discovery_host, recov
 #[cfg(target_os = "macos")]
 mod usage_refresh;
 #[cfg(target_os = "macos")]
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use access::{
-    RoutingControlScope, authorize_routing_control, authorize_routing_mode, routing_setup,
-};
-#[cfg(target_os = "macos")]
 pub(crate) use usage_refresh::{init as init_usage_refresh, run as run_usage_refresh};
 
 mod usage_read;
@@ -97,9 +92,6 @@ mod apps_usage_script;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use access::{authorize_aggregation_read, authorize_aggregation_write, authorize_pi_directory};
 
-#[cfg(target_os = "macos")]
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use access::{aggregation_lifecycle_host, authorize_aggregation_lifecycle};
 
 #[cfg(target_os = "macos")]
 #[path = "../hermes_dashboard.rs"]

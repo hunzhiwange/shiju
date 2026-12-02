@@ -46,12 +46,9 @@ image = "0.25.9"
 gateway-hermes-memory = { path = "../gateway-hermes-memory" }
 vw-api-hermes-memory = { path = "../api-hermes-memory" }
 vw-api-hermes-dashboard = { path = "../api-hermes-dashboard" }
-vw-api-app-failover = { path = "../api-app-failover" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
 desktop-settings-account = { path = "../desktop-settings-account" }
 gateway-app-auth = { path = "../gateway-app-auth" }
-gateway-app-routing = { path = "../gateway-app-routing" }
-vw-api-app-routing = { path = "../api-app-routing" }
 vw-api-app-auth = { path = "../api-app-auth" }
 gateway-aggregation = { path = "../gateway-aggregation" }
 vw-api-app-provider-base = { path = "../api-app-provider-base" }
@@ -59,7 +56,6 @@ gateway-endpoint = { path = "../gateway-endpoint" }
 toml_edit = "0.22"
 tempfile = "3"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
-gateway-app-failover = { path = "../gateway-app-failover" }
 desktop-app-launch = { path = "../desktop-app-launch" }
 desktop-account = { path = "../desktop-account" }
 desktop-skill-hub = { path = "../desktop-skill-hub" }

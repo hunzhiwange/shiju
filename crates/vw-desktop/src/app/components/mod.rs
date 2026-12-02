@@ -429,11 +429,6 @@ mod editor_settings_fields_tests;
 
 mod editor_settings_fields;
 
-pub(crate) mod agent_apps_high_availability;
-
-#[path = "agent_apps_high_availability/policy_modal.rs"]
-pub(crate) mod agent_apps_high_availability_policy;
-
 #[path = "agent_apps/hermes_dashboard.rs"]
 pub(crate) mod hermes_dashboard;
 
@@ -468,7 +463,6 @@ pub(crate) mod daily_memory;
 #[path = "agent_apps/workspace_files.rs"]
 pub(crate) mod workspace_files;
 
-pub(crate) mod app_routing;
 
 #[path = "project_profiles/selection.rs"]
 pub(crate) mod project_profile_selection;

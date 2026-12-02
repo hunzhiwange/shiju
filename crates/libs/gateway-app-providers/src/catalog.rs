@@ -1,5 +1,5 @@
 //! Tenant catalog and independently authorized host configuration metadata.
-use super::{error, store};
+use super::{AppProviderStore, error, store};
 
 mod models_dev;
 use agent_database::GlobalDatabase;
@@ -38,8 +38,10 @@ async fn list(
     database: Option<Extension<GlobalDatabase>>,
     Path(app): Path<AppId>,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || list_with_official_preset(database, &tenant, app))
-        .await
+    match tokio::task::spawn_blocking(move || {
+        store_with_official_preset(database, &tenant, app)?.list(&tenant, app)
+    })
+    .await
     {
         Ok(Ok(rows)) => Json(rows).into_response(),
         Ok(Err(message)) => error(&message),
@@ -62,10 +64,30 @@ async fn read(
             &tenant,
             &target.target_host_id,
         )?;
-        match list_with_official_preset(database, &tenant, app) {
-            Ok(rows) => {
-                Ok(Json(vw_agent_apps::providers::catalog::read(&home, app, rows)).into_response())
-            }
+        let catalog = store_with_official_preset(database, &tenant, app).and_then(|store| {
+            let rows = store.list(&tenant, app)?;
+            let catalog = vw_agent_apps::providers::catalog::read(&home, app, rows);
+            #[cfg(target_os = "macos")]
+            let catalog = if app == AppId::Codex
+                && headers
+                    .get(vw_api_app_provider_edit::catalog::ISOLATED_LAUNCH_CATALOG_HEADER)
+                    .is_some_and(|value| value == "true")
+            {
+                let mut catalog = catalog;
+                for row in &mut catalog.rows {
+                    row.isolated_launch_only = store
+                        .codex_record(&tenant, &row.provider.id)?
+                        .as_ref()
+                        .is_some_and(app_provider_services::has_codex_binding);
+                }
+                catalog
+            } else {
+                catalog
+            };
+            Ok(catalog)
+        });
+        match catalog {
+            Ok(catalog) => Ok(Json(catalog).into_response()),
             Err(message) => Ok(error(&message)),
         }
     })
@@ -73,12 +95,12 @@ async fn read(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
 }
 
-fn list_with_official_preset(
+fn store_with_official_preset(
     database: Option<Extension<GlobalDatabase>>,
     tenant: &TenantScope,
     app: AppId,
-) -> Result<Vec<vw_api_app_provider_base::AppProviderSummary>, String> {
+) -> Result<AppProviderStore, String> {
     let store = store(database)?;
     store.ensure_official_preset(tenant, app)?;
-    store.list(tenant, app)
+    Ok(store)
 }

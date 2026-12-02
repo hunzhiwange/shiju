@@ -5,7 +5,6 @@ use gateway_http::AgentAppsReadError;
 use vw_gateway_client::GatewayClient;
 
 use vw_api_app_provider_profiles::claude_desktop::*;
-use vw_api_app_provider_profiles::desktop_mapping::*;
 #[derive(Clone)]
 pub enum Event {
     Open(Option<String>),
@@ -16,15 +15,6 @@ pub enum Event {
     Key(String),
     Official(bool),
     Apply(bool),
-    Proxy(bool),
-    Model(String, String),
-    Label(String, String),
-    OneM(String, bool),
-    Remove(String),
-    NewRoute(String),
-    AddRoute,
-    Defaults,
-    SaveMapping,
     SaveDirect,
     Import,
     Activate,
@@ -32,11 +22,6 @@ pub enum Event {
         scope: Scope,
         generation: u64,
         result: Result<DesktopFormView, String>,
-    },
-    DefaultsLoaded {
-        scope: Scope,
-        generation: u64,
-        result: Result<Vec<DesktopDefaultRoute>, String>,
     },
     Finished {
         scope: Scope,
@@ -53,7 +38,7 @@ impl std::fmt::Debug for Event {
 fn error(value: AgentAppsReadError) -> String {
     match value {
         AgentAppsReadError::Http { status: 400 | 422, .. } => {
-            "兼容校验未通过：请检查模型路由、协议、地址与凭据。草稿已保留。"
+            "兼容校验未通过：请检查模型、协议、地址与凭据。草稿已保留。"
         }
         AgentAppsReadError::Http { status: 401 | 403, .. } => "无权访问此主机的 Desktop 配置。",
         AgentAppsReadError::Http { status: 404, .. } => "供应商不存在，请刷新列表。",
@@ -62,25 +47,6 @@ fn error(value: AgentAppsReadError) -> String {
         _ => "Desktop 请求失败，请检查网关连接后重试。",
     }
     .into()
-}
-pub async fn save(
-    client: GatewayClient,
-    scope: Scope,
-    form: Form,
-    token: String,
-) -> Result<String, String> {
-    let result = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
-        .claude_desktop_mapping_save(
-            &form.id,
-            &DesktopMappingWrite { target_host_id: scope.host, mapping: form.mapping },
-            &token,
-        )
-        .await
-        .map_err(error)?;
-    if !result.catalog_saved {
-        return Err("映射未保存，请重试".into());
-    }
-    Ok("映射已保存到目录，未激活；模型映射需要路由运行时，重启 Desktop 不会自动启用路由。".into())
 }
 pub async fn import(
     client: GatewayClient,
@@ -170,30 +136,6 @@ pub fn update(state: &mut State, current: Option<(GatewayClient, Scope)>, token:
             }
             return scroll_top();
         }
-        Event::DefaultsLoaded { scope, generation, result } => {
-            if !valid(state, &current, &scope, generation) {
-                return Task::none();
-            }
-            let form = state.desktop.as_mut().unwrap();
-            form.busy = false;
-            match result {
-                Ok(rows) => {
-                    for row in rows {
-                        form.mapping.routes.entry(row.route_id.clone()).or_insert(
-                            DesktopModelRoute {
-                                model: row.route_id,
-                                label_override: None,
-                                supports_1m: row.supports_1m,
-                            },
-                        );
-                    }
-                }
-                Err(e) => {
-                    form.notice = Some(e.clone());
-                    return super::provider_update::error(e);
-                }
-            }
-        }
         Event::Finished { scope, generation, created, result } => {
             if !valid(state, &current, &scope, generation) {
                 return Task::none();
@@ -211,9 +153,7 @@ pub fn update(state: &mut State, current: Option<(GatewayClient, Scope)>, token:
                 Err(value) => super::provider_update::error(value),
             };
         }
-        Event::Defaults
-        | Event::SaveMapping
-        | Event::SaveDirect
+        Event::SaveDirect
         | Event::Import
         | Event::Activate => {
             let Ok((client, scope)) = current.clone().ok_or(()) else {
@@ -226,9 +166,6 @@ pub fn update(state: &mut State, current: Option<(GatewayClient, Scope)>, token:
             let Some(form) = state.desktop.as_mut().filter(|f| !f.busy) else {
                 return Task::none();
             };
-            if matches!(event, Event::SaveMapping | Event::Defaults) && !form.mapping_editable {
-                return Task::none();
-            }
             if matches!(event, Event::SaveDirect | Event::Activate) && !form.direct_editable {
                 return Task::none();
             }
@@ -239,23 +176,12 @@ pub fn update(state: &mut State, current: Option<(GatewayClient, Scope)>, token:
             form.busy = true;
             let form = form.clone();
             let request = ClaudeDesktopTarget { target_host_id: scope.host.clone() };
-            if matches!(event, Event::Defaults) {
-                return Task::perform(
-                    async move {
-                        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).claude_desktop_default_routes(&request, &token).await.map_err(error)
-                    },
-                    move |result| {
-                        effect_message(Event::DefaultsLoaded { scope: scope.clone(), generation, result })
-                    },
-                );
-            }
             let created = form.create && matches!(event, Event::SaveDirect);
             let worker_scope = scope.clone();
             return Task::perform(
                 async move {
                     match event {
                         Event::Import => import(client, worker_scope, token).await,
-                        Event::SaveMapping => save(client, worker_scope, form, token).await,
                         Event::Activate => gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
                             .claude_desktop_provider_switch(&form.id, &request, &token)
                             .await
@@ -305,44 +231,11 @@ pub fn update(state: &mut State, current: Option<(GatewayClient, Scope)>, token:
             };
             match event {
                 Event::Id(v) if form.create => form.id = v,
-                Event::NewRoute(v) => form.new_route = v,
-                Event::AddRoute if form.mapping_editable && !form.new_route.is_empty() => {
-                    form.mapping.routes.entry(form.new_route.clone()).or_insert(
-                        DesktopModelRoute {
-                            model: form.new_route.clone(),
-                            label_override: None,
-                            supports_1m: false,
-                        },
-                    );
-                    form.new_route.clear();
-                }
                 Event::Name(v) => form.name = v,
                 Event::BaseUrl(v) => form.base_url = v,
                 Event::Key(v) => form.key = v,
                 Event::Official(v) => form.official = v,
                 Event::Apply(v) => form.apply = v,
-                Event::Proxy(v) => {
-                    form.mapping.mode =
-                        if v { DesktopMappingMode::Proxy } else { DesktopMappingMode::Direct }
-                }
-                Event::Model(id, v) => {
-                    if let Some(row) = form.mapping.routes.get_mut(&id) {
-                        row.model = v;
-                    }
-                }
-                Event::Label(id, v) => {
-                    if let Some(row) = form.mapping.routes.get_mut(&id) {
-                        row.label_override = (!v.is_empty()).then_some(v);
-                    }
-                }
-                Event::OneM(id, v) => {
-                    if let Some(row) = form.mapping.routes.get_mut(&id) {
-                        row.supports_1m = v;
-                    }
-                }
-                Event::Remove(id) => {
-                    form.mapping.routes.remove(&id);
-                }
                 _ => {}
             }
         }

@@ -63,31 +63,14 @@ pub fn card<'a>(i18n: desktop_i18n::I18n,
     if matches!(app, AppId::Claude | AppId::Codex) {
         body = body
             .push(settings_group_header(text(i18n.__("请求选项（只写）")).size(18)))
-            .push(text(i18n.__("留空保留；输入 {} 清除对应组。刷新只回读配置状态，不回填敏感值。")));
+            .push(text(i18n.__("留空保留，输入 {} 清除请求头。刷新可查看配置状态。")));
         if let Some(view) = &form.options {
-            body = body.push(text(i18n.format("服务状态：普通头%s，代理覆盖%s；未应用", &[((if view.headers_configured { i18n.__("已配置") } else { i18n.__("未配置") }).to_string()).into(), ((if view.overrides_configured { i18n.__("已配置") } else { i18n.__("未配置") }).to_string()).into()]).expect("valid display template")));
+            let status = if view.headers_configured { i18n.__("已配置") } else { i18n.__("未配置") };
+            body = body.push(text(i18n.format("请求头状态：%s", &[status.to_owned().into()]).expect("valid display template")));
         }
         body = body
-            .push(text(i18n.__("普通请求头：供原生适配消费；此入口仅保存，尚未投影到原生配置。")))
-            .push(input(i18n.__("{\"X-Title\":\"示例\"}"), &form.headers, Event::Headers))
-            .push(text(i18n.__("代理覆盖：适用于路由代理；生产代理未接入，保存不代表生效。")))
-            .push(input(
-                "{\"headers\":{},\"body\":{\"temperature\":0.2}}",
-                &form.overrides,
-                Event::Overrides,
-            ))
-            .push(
-                checkbox(form.user_agent.is_some())
-                    .label(i18n.__("在本次覆盖中设置 User-Agent"))
-                    .style(settings_checkbox_style)
-                    .on_toggle_maybe((!form.busy).then_some(|v| message(Event::UserAgentEnabled(v)))),
-            );
-        if let Some(value) = &form.user_agent {
-            body = body
-                .push(input(i18n.__("User-Agent（留空移除）"), value, Event::UserAgent))
-                .push(text(i18n.__("此字段替换上方覆盖 JSON 中的 User-Agent；整个代理覆盖组一起保存，请同时填写需要保留的头和请求体。")));
-        }
-        body = body.push(text(i18n.__("保存时会校验请求头、请求体协议字段与 User-Agent。失败时保留草稿。")));
+            .push(settings_field_label(i18n.__("请求头")))
+            .push(input(i18n.__("{\"X-Title\":\"示例\"}"), &form.headers, Event::Headers));
     }
     if let Some(notice) = &form.notice {
         body = body.push(text(i18n.__(notice)));

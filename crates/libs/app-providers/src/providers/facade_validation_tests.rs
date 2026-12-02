@@ -11,8 +11,6 @@ fn cc04_validation_rejects_invalid_headers_and_endpoint() {
     for options in [
         json!({"requestHeaders":{"Bad Header":"ok"}}),
         json!({"requestHeaders":{"X-Test":"a\nb"}}),
-        json!({"localProxyRequestOverrides":{"headers":{"AUTHORIZATION":"fixture-secret"}}}),
-        json!({"localProxyRequestOverrides":{"body":{"stream":false}}}),
     ] {
         let mut inserted = false;
         assert!(
@@ -33,8 +31,24 @@ fn cc04_validation_rejects_invalid_headers_and_endpoint() {
 }
 #[test]
 fn cc04_validation_keeps_app_specific_fields() {
-    let before = json!({"name":"fixture","protocol":"anthropic","apiKey":"fixture-secret","baseUrl":"https://fixture.test","model":"fixture","settingsConfig":{"env":{"APP_PRIVATE":"keep"}},"meta":{"unknown":{"foo":42}},"requestOptions":{"requestHeaders":{"authorization":"fixture-header-secret"},"apiKeyField":"ANTHROPIC_API_KEY"}});
-    let request:AppProviderUpdate=serde_json::from_value(json!({"name":"edited","requestOptions":{"localProxyRequestOverrides":{"body":{"temperature":0.2}}}})).unwrap();
+    let before = json!({
+        "name":"fixture",
+        "protocol":"anthropic",
+        "apiKey":"fixture-secret",
+        "baseUrl":"https://fixture.test",
+        "model":"fixture",
+        "settingsConfig":{"env":{"APP_PRIVATE":"keep"}},
+        "meta":{"unknown":{"foo":42}},
+        "requestOptions":{
+            "requestHeaders":{"authorization":"fixture-header-secret"},
+            "apiKeyField":"ANTHROPIC_API_KEY",
+            "removedField":{"fixture":true}
+        }
+    });
+    let request: AppProviderUpdate = serde_json::from_value(
+        json!({"name":"edited","requestOptions":{"cacheInjection":true}}),
+    )
+    .unwrap();
     let after = update(AppId::Claude, "fixture", &before, &request).unwrap();
     assert_eq!(after["settingsConfig"], before["settingsConfig"]);
     assert_eq!(after["meta"], before["meta"]);
@@ -43,13 +57,20 @@ fn cc04_validation_keeps_app_specific_fields() {
         before["requestOptions"]["requestHeaders"]
     );
     assert_eq!(after["requestOptions"]["apiKeyField"], before["requestOptions"]["apiKeyField"]);
+    assert_eq!(after["requestOptions"]["cacheInjection"], true);
+    assert!(after["requestOptions"].get("removedField").is_none());
 }
 
 #[test]
 fn cc04_validation_preview_rejects_options_and_source_metadata_without_files() {
     use vw_api_app_provider_edit::preview::ProviderPreviewRequest;
     let root = tempfile::tempdir().unwrap();
-    let mut request:ProviderPreviewRequest=serde_json::from_value(json!({"targetHostId":"fixture","settings":{"env":{}},"requestOptions":{"localProxyRequestOverrides":{"body":{"stream":true}}}})).unwrap();
+    let mut request: ProviderPreviewRequest = serde_json::from_value(json!({
+        "targetHostId":"fixture",
+        "settings":{"env":{}},
+        "requestOptions":{"requestHeaders":{"Bad Header":"fixture"}}
+    }))
+    .unwrap();
     assert!(
         super::preview::read(root.path(), AppId::Claude, &request, &Default::default()).is_err()
     );
@@ -58,7 +79,7 @@ fn cc04_validation_preview_rejects_options_and_source_metadata_without_files() {
     assert!(
         super::preview::read(root.path(), AppId::Claude, &request, &Default::default()).is_err()
     );
-    request.meta = Some(json!({"localProxyRequestOverrides":{"headers":{"host":"fixture"}}}));
+    request.meta = Some(json!({"requestHeaders":{"Bad Header":"fixture"}}));
     assert!(
         super::preview::read(root.path(), AppId::Claude, &request, &Default::default()).is_err()
     );
@@ -85,10 +106,7 @@ use vw_api_app_provider_base::AppProviderWrite;
     );
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     // Explicit clearing leaves the original no-options launch semantics usable.
-    profile.request_options = Some(
-        serde_json::from_value(json!({"requestHeaders":{},"localProxyRequestOverrides":{}}))
-            .unwrap(),
-    );
+    profile.request_options = Some(serde_json::from_value(json!({"requestHeaders":{}})).unwrap());
     let launch = prepare_provider_launch(AppId::Claude, &profile, material(), root.path()).unwrap();
     drop(launch);
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);

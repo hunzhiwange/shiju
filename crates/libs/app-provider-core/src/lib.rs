@@ -27,5 +27,4 @@ mod update_tests;
 pub mod editor_merge;
 #[cfg(test)]
 mod editor_merge_tests;
-pub mod failover;
 pub mod universal_sync;

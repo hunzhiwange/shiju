@@ -34,6 +34,8 @@ pub(crate) fn refresh_builtin_titles(app: &mut crate::app::App) {
             ("projects", "项目管理"),
             #[cfg(not(target_arch = "wasm32"))]
             (crate::app::git_workbench::TAB_ID, "Git 工作台"),
+            #[cfg(not(target_arch = "wasm32"))]
+            (crate::app::project_switcher::TERMINAL_TAB_ID, "项目终端"),
             (desktop_navigation::panel::tabs::EDITOR_TAB_ID, "文件编辑器"),
         ],
     );

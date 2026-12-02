@@ -1,16 +1,6 @@
 //! Authorized native directory and provider publication helpers.
-#[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
-pub mod aggregation_resync;
-#[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
-pub mod resync_host;
 mod error;
 pub use error::AggregationApiError;
-
-#[cfg(not(target_arch = "wasm32"))]
-pub mod publication_host;
-
-#[cfg(not(target_arch = "wasm32"))]
-pub mod aggregation_desktop;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod aggregation_omo;
@@ -21,5 +11,17 @@ pub mod aggregation_omp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod aggregation_pi;
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
-pub mod aggregation_read_snapshot;
+#[cfg(target_os = "macos")]
+fn sign_revision(bytes: &[u8]) -> Result<String, axum::http::StatusCode> {
+    use axum::http::StatusCode;
+    use ring::hmac;
+    use std::sync::LazyLock;
+
+    static KEY: LazyLock<Result<hmac::Key, StatusCode>> = LazyLock::new(|| {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        Ok(hmac::Key::new(hmac::HMAC_SHA256, &bytes))
+    });
+    let key = KEY.as_ref().map_err(|status| *status)?;
+    Ok(hex::encode(hmac::sign(key, bytes).as_ref()))
+}

@@ -286,7 +286,6 @@ pub enum ThirdPartyPage {
     Sessions,
     Prompts,
     Authorization,
-    Settings,
 }
 
 impl ThirdPartyPage {

@@ -54,15 +54,12 @@ vw-api-usage = { path = "../libs/api-usage" }
 gateway-app-prompts = { path = "../libs/gateway-app-prompts" }
 gateway-app-prompt-resources = { path = "../libs/gateway-app-prompt-resources" }
 vw-api-external-session = { path = "../libs/api-external-session" }
-vw-api-app-failover = { path = "../libs/api-app-failover" }
 vw-api-app-diagnostics = { path = "../libs/api-app-diagnostics" }
 vw-api-mcp-management = { path = "../libs/api-mcp-management" }
 vw-api-mcp-inspect = { path = "../libs/api-mcp-inspect" }
-vw-api-app-routing = { path = "../libs/api-app-routing" }
 vw-api-app-aggregation = { path = "../libs/api-app-aggregation" }
 vw-api-app-operations = { path = "../libs/api-app-operations" }
 vw-api-app-provider-environment = { path = "../libs/api-app-provider-environment" }
-gateway-app-routing = { path = "../libs/gateway-app-routing" }
 vw-api-app-provider-edit = { path = "../libs/api-app-provider-edit" }
 vw-api-app-provider-extended = { path = "../libs/api-app-provider-extended" }
 vw-api-app-provider-terminal = { path = "../libs/api-app-provider-terminal" }
@@ -78,7 +75,6 @@ gateway-app-provider = { path = "../libs/gateway-app-provider" }
 vw-api-task = { path = "../libs/api-task" }
 vw-api-task-lifecycle = { path = "../libs/api-task-lifecycle" }
 gateway-app-settings = { path = "../libs/gateway-app-settings" }
-gateway-app-failover = { path = "../libs/gateway-app-failover" }
 gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 vw-api-project = { path = "../libs/api-project" }
 vw-api-worktree = { path = "../libs/api-worktree" }

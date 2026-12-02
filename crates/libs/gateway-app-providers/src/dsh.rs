@@ -276,7 +276,6 @@ fn execute_inner(
         let expected = tx.state(AppId::Dsh).map_err(|_| StatusCode::CONFLICT)?;
         if expected.pointer.is_some()
             || expected.mode_tenant.as_ref().is_some_and(|t| t != &tenant)
-            || expected.mode.as_ref().is_some_and(|m| m.attached || m.mode != Mode::Direct)
         {
             return Err(StatusCode::CONFLICT);
         }

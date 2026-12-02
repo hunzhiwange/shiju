@@ -102,18 +102,17 @@ impl ProviderTransactions {
             .map(|b| serde_json::from_slice(&b).map_err(|_| WriteError::InvalidResource))
             .transpose()?;
         if pending.as_ref().is_some_and(|p| {
-            !matches!(p.version, 1..=11)
+            !matches!(p.version, 1..=3 | 5..=7 | 9..=10)
                 || (p.version >= 10) != p.provider_record.is_some()
-                || (p.version == 11) != p.target.aggregation_recovery.is_some()
                 || (p.version >= 7) != p.target.project_scope.is_some()
-                || (p.version == 8 && p.target.codex_aggregation_settings.is_none())
-                || (p.version < 8 && p.target.codex_aggregation_settings.is_some())
+                || (p.version == 7
+                    && matches!(p.app, AppId::Claude | AppId::Codex | AppId::ClaudeDesktop)
+                    && p.target.mode.is_some() && p.target.pointer.is_none())
                 || (p.version == 9) != p.target.omo.is_some()
                 || (p.version == 6 && p.target.claude_managed_login.is_none())
                 || (p.version < 6 && p.target.claude_managed_login.is_some())
                 || (p.version == 5 && p.target.kimi_binding.is_none())
                 || (p.version < 5 && p.target.kimi_binding.is_some())
-                || (p.version < 4 && p.target.stack.is_some())
                 || (p.version < 3 && p.files.iter().any(|f| f.directory != 0))
                 || (p.version == 1 && p.files.iter().any(|f| f.planned.is_none()))
                 || p.app != app
@@ -188,9 +187,6 @@ impl ProviderTransactions {
         )>,
     ) -> Result<(), WriteError> {
         let app = guard.app();
-        if target.aggregation_recovery.is_some() && record.is_none() {
-            return Err(WriteError::InvalidResource);
-        }
         if let Some((change, _)) = record {
             change.validate(&self.host, app, tenant, &target)?;
         }
@@ -205,7 +201,6 @@ impl ProviderTransactions {
         }
         self.register(guard)?;
         let mut state = self.state(app)?;
-        validate_stack_update(&state, tenant, &target)?;
         super::project_binding::validate_update(&state, tenant, &target)?;
         let metadata = guard.directory.metadata().map_err(|_| WriteError::Io)?;
         let multi = guard.directories().count() > 1;
@@ -229,22 +224,16 @@ impl ProviderTransactions {
             provider_record: record.map(|(change, _)| change.clone()),
             project_preimage: state.project_scope.clone(),
             // Older executors must reject multi-directory intents and actual deletions.
-            version: if target.aggregation_recovery.is_some() {
-                11
-            } else if record.is_some() {
+            version: if record.is_some() {
                 10
             } else if target.omo.is_some() {
                 9
-            } else if target.codex_aggregation_settings.is_some() {
-                8
             } else if target.project_scope.is_some() {
                 7
             } else if target.claude_managed_login.is_some() {
                 6
             } else if target.kimi_binding.is_some() {
                 5
-            } else if target.stack.is_some() {
-                4
             } else if multi {
                 3
             } else if batch.revisions.iter().any(|r| r.after.is_none()) {

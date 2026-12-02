@@ -4,7 +4,6 @@ use agent_database::GlobalDatabase;
 use app_provider_services::AppProviderStore;
 use agent_gateway::agent_apps_diagnostic_jobs::DiagnosticJobs;
 use axum::{Extension, http::StatusCode, response::Response};
-use sha2::{Digest, Sha256};
 use vw_api_transport::id::TenantScope;
 use axum::{body::Body, http::Request};
 use serde_json::{Value, json};
@@ -48,24 +47,19 @@ async fn diagnostic_endpoint_draft_reference_executes_without_save() -> anyhow::
     store.upsert(&tenant, "app_providers.records", "\"claude\":provider", &stored.to_string())?;
     let before = AppProviderStore::preview_record(&database, &tenant, AppId::Claude, "provider")
         .map_err(anyhow::Error::msg)?;
-    let policy = root.path().join("access.json");
-    let grant = json!({"platform_id":"platform","company_id":"company","host_id":"host", "provider_config_read":true,"routing_manage":true,"routing_apps":[{"project_id":"project","app_id":"claude"}]});
-    let access = json!({"principals":[{"id":"member","token_sha256":hex::encode(Sha256::digest("fixture-diagnostic-member-token-00001")),"grants":[grant.clone()]},{"id":"other","token_sha256":hex::encode(Sha256::digest("fixture-diagnostic-other-token-000002")),"grants":[grant]}],"hosts":[{"id":"host","binding":"local","online":true,"home":root.path(),"applications":root.path(),"search_paths":[]}]});
-    std::fs::write(&policy, access.to_string())?;
-    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600))?;
-    let app = crate::agent_apps_diagnostics::router_with_policy(Some(policy.clone()))
+    let app = crate::agent_apps_diagnostics::router_with_policy(None)
         .layer(Extension(tenant.clone()))
         .layer(Extension(database.clone()))
         .layer(Extension(jobs));
-    let request = |method: &str, resource: &str, token: &str, payload: Value| {
-        Request::builder().method(method).uri(format!("/agent-apps/diagnostics/{resource}?projectId=project&targetHostId=host&appId=claude")).header("content-type","application/json").header("x-agent-apps-token",token).body(Body::from(payload.to_string())).unwrap()
+    let request = |method: &str, resource: &str, project: &str, payload: Value| {
+        Request::builder().method(method).uri(format!("/agent-apps/diagnostics/{resource}?projectId={project}&targetHostId=host&appId=claude")).header("content-type","application/json").body(Body::from(payload.to_string())).unwrap()
     };
     let response = app
         .clone()
         .oneshot(request(
             "POST",
             "endpoint-candidates/query",
-            "fixture-diagnostic-member-token-00001",
+            "project",
             json!({"providerId":"provider","draftUrls":[draft],"presetName":"Kimi"}),
         ))
         .await?;
@@ -84,29 +78,16 @@ async fn diagnostic_endpoint_draft_reference_executes_without_save() -> anyhow::
     let payload = json!({"kind":"speed","providerId":"provider","endpointIds":[id]});
     let response = app
         .clone()
-        .oneshot(request("POST", "jobs", "fixture-diagnostic-other-token-000002", payload.clone()))
+        .oneshot(request("POST", "jobs", "another-project", payload.clone()))
         .await?;
     assert_eq!(
         response.status(),
         StatusCode::BAD_REQUEST,
-        "another authorized principal cannot consume the editor reference"
+        "another project cannot consume the editor reference"
     );
-    let mut revoked = access.clone();
-    revoked["principals"][0]["grants"][0]["routing_manage"] = json!(false);
-    std::fs::write(&policy, revoked.to_string())?;
     let response = app
         .clone()
-        .oneshot(request("POST", "jobs", "fixture-diagnostic-member-token-00001", payload.clone()))
-        .await?;
-    assert_eq!(
-        response.status(),
-        StatusCode::FORBIDDEN,
-        "authorization is rechecked at execution time"
-    );
-    std::fs::write(&policy, access.to_string())?;
-    let response = app
-        .clone()
-        .oneshot(request("POST", "jobs", "fixture-diagnostic-member-token-00001", payload))
+        .oneshot(request("POST", "jobs", "project", payload))
         .await?;
     assert_eq!(
         response.status(),
@@ -121,7 +102,7 @@ async fn diagnostic_endpoint_draft_reference_executes_without_save() -> anyhow::
             .oneshot(request(
                 "GET",
                 &format!("jobs/{}", job["taskId"].as_str().unwrap()),
-                "fixture-diagnostic-member-token-00001",
+                "project",
                 Value::Null,
             ))
             .await?;

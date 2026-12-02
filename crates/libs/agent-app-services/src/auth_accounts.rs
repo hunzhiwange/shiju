@@ -978,7 +978,7 @@ impl AuthAccountStore {
 #[path = "auth_accounts_tests.rs"]
 mod tests;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl AuthAccountStore {
     pub fn managed_official_lease(
         &self,
@@ -1005,7 +1005,10 @@ impl AuthAccountStore {
         self.read_metadata(&scope, id)?;
         Ok(lease)
     }
+}
 
+#[cfg(target_os = "macos")]
+impl AuthAccountStore {
     pub fn claude_managed_directory(
         &self,
         lease: &CredentialLease,

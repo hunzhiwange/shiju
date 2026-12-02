@@ -22,14 +22,12 @@ pub enum ListMessage {
     Edit(String),
     Endpoints(String),
     ModelDiagnostics(String),
-    FailoverHealth(String),
     Preview(String),
     Desktop(Option<String>),
     Icons(String),
     ModelCatalog(String),
     Universal,
     Snippets,
-    Failover,
     Paths,
     Omo(bool),
     PiDirectory,
@@ -79,11 +77,8 @@ fn selected(value: &ProviderSelection, provider_id: &str) -> bool {
     matches!(value, ProviderSelection::Selected { id } if id == provider_id)
 }
 
-pub struct Page<'a, M> {
-    pub tabs: Element<'a, M>,
-    pub lead: Option<Element<'a, M>>,
+pub struct Page<M> {
     pub can_launch: bool,
-    pub can_switch: bool,
     pub tools: Vec<(&'static str, M)>,
     pub search: Option<(bool, M)>,
 }
@@ -91,9 +86,9 @@ pub struct Page<'a, M> {
 pub fn page<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     message: fn(ListMessage) -> M,
     state: View<'a>,
-    supplements: Vec<(&'a str, Option<Element<'a, M>>, Element<'a, M>)>,
+    supplements: Vec<(&'a str, Element<'a, M>)>,
     title: Element<'a, M>,
-    page: Page<'a, M>,
+    page: Page<M>,
 ) -> Element<'a, M> {
     let (header, body) = content(i18n, message, state, supplements, title, page);
     let list = scrollable(container(body).padding([0, 7]).width(Length::Fill))
@@ -108,18 +103,15 @@ pub fn page<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
 fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     message: fn(ListMessage) -> M,
     state: View<'a>,
-    mut supplements: Vec<(&'a str, Option<Element<'a, M>>, Element<'a, M>)>,
+    mut supplements: Vec<(&'a str, Element<'a, M>)>,
     title: Element<'a, M>,
-    page: Page<'a, M>,
+    page: Page<M>,
 ) -> (Element<'a, M>, Element<'a, M>) {
     let Some(scope) = state.scope else {
         return (title, iced::widget::Space::new().into());
     };
     let Page {
-        tabs,
-        lead,
         can_launch,
-        can_switch,
         tools: page_tools,
         search: search_toggle,
     } = page;
@@ -129,9 +121,6 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     }
     if let Some(error) = state.error {
         body = body.push(settings_error_banner(i18n.__(error.as_str())));
-    }
-    if let Some(lead) = lead {
-        body = body.push(lead);
     }
     if let Some(snapshot) = state.snapshot {
         let query = state.query.trim().to_lowercase();
@@ -181,16 +170,13 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
             items.push((i18n.__("配置用量查询"), ListMessage::UsageSettings(scope.app, id.clone())));
             items.push((i18n.__("端点与请求选项"), ListMessage::Endpoints(id.clone())));
             if matches!(scope.app, AppId::Claude | AppId::Codex | AppId::Gemini) {
-                items.extend([
-                    (i18n.__("模型诊断"), ListMessage::ModelDiagnostics(id.clone())),
-                    (i18n.__("健康与实际路由"), ListMessage::FailoverHealth(id.clone())),
-                ]);
+                items.push((i18n.__("模型诊断"), ListMessage::ModelDiagnostics(id.clone())));
             }
             if crate::state::preview::available(scope.app) {
                 items.push((i18n.__("配置预览"), ListMessage::Preview(id.clone())));
             }
             if scope.app == AppId::ClaudeDesktop {
-                items.push((i18n.__("直连与映射"), ListMessage::Desktop(Some(id.clone()))));
+                items.push((i18n.__("直连配置"), ListMessage::Desktop(Some(id.clone()))));
             }
             if entry.native_member != ProviderMembership::Unknown {
                 let add = entry.native_member == ProviderMembership::Absent;
@@ -233,7 +219,9 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
             if let Some(category) = category.filter(|s| !s.is_empty() && *s != "official") {
                 metadata.push(category);
             }
-            if scope.app != AppId::Agy {
+            if entry.isolated_launch_only {
+                metadata.push(i18n.__("已绑定账号，请通过终端启动"));
+            } else if scope.app != AppId::Agy {
                 metadata.push(match entry.native_member {
                     ProviderMembership::Present => i18n.__("已添加"),
                     ProviderMembership::Absent => i18n.__("未添加"),
@@ -274,7 +262,10 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
                     text::Style { color: Some(theme.extended_palette().primary.strong.color) }
                 }));
             }
-            if !active && can_switch && crate::tray_switch::supports(scope.app) {
+            if !active
+                && !entry.isolated_launch_only
+                && crate::tray_switch::supports(scope.app)
+            {
                 controls = controls.push(icon_btn(
                     Icon::ArrowRight,
                     i18n.__("切换到此供应商"),
@@ -284,7 +275,11 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
             if can_launch {
                 controls = controls.push(icon_btn(
                     Icon::Terminal,
-                    i18n.__("用此供应商打开终端"),
+                    i18n.__(if entry.isolated_launch_only {
+                        "用绑定账号打开终端"
+                    } else {
+                        "用此供应商打开终端"
+                    }),
                     enabled.then(|| message(ListMessage::Terminal(id.clone()))),
                 ));
             }
@@ -305,19 +300,8 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
             ]
             .spacing(10);
 
-            let extra = supplements
-                .iter()
-                .position(|(key, _, _)| *key == id)
-                .map(|index| supplements.remove(index));
-            let usage = if let Some((_, health, usage)) = extra {
-                if let Some(health) = health {
-                    details = details.push(health);
-                }
-                Some(usage)
-            } else {
-                None
-            };
-            if let Some(usage) = usage {
+            if let Some(index) = supplements.iter().position(|(key, _)| *key == id) {
+                let (_, usage) = supplements.remove(index);
                 details = details.push(usage);
             }
             let mut key = DefaultHasher::new();
@@ -348,7 +332,6 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     let mut tools = vec![
         (i18n.__("刷新"), ListMessage::Refresh),
         (i18n.__("添加到其他智能体"), ListMessage::Universal),
-        (i18n.__("备用队列"), ListMessage::Failover),
     ];
     if crate::state::snippets::available(scope.app) {
         tools.push((i18n.__("公共配置片段"), ListMessage::Snippets));
@@ -386,25 +369,14 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
                 .on_press_maybe(ready.then(|| message(create))),
         )
         .push(menu(i18n, tools, i18n.__("供应商工具"), ready));
-    let mut filters = row![].spacing(8).align_y(Alignment::Center);
-    if show_search {
-        filters = filters.push(
-            settings_text_input(i18n.__("搜索供应商名称、标识或备注"), state.query)
-                .on_input(move |query| message(ListMessage::QueryInput(query)))
-                .width(Length::Fill),
-        );
-    }
     let heading = settings_modal_header(title, toolbar);
-    let filters = row![tabs, container(filters).width(Length::Fill).max_width(420)]
-        .spacing(14)
-        .align_y(Alignment::Center)
-        .wrap();
-    let header = column![
-        container(heading).padding([0, 7]),
-        settings_divider(),
-        container(filters).padding([0, 7]),
-    ]
-    .spacing(12);
+    let mut header = column![container(heading).padding([0, 7]), settings_divider()].spacing(12);
+    if show_search {
+        let search = settings_text_input(i18n.__("搜索供应商名称、标识或备注"), state.query)
+            .on_input(move |query| message(ListMessage::QueryInput(query)))
+            .width(Length::Fill);
+        header = header.push(container(search).width(Length::Fill).max_width(420).padding([0, 7]));
+    }
     (header.into(), body.into())
 }
 
@@ -455,8 +427,8 @@ pub fn editor_card<'a>(i18n: desktop_i18n::I18n, sort: &'a str, category: &'a st
 }
 
 /// Provider-owned modal precedence and close guards, shared by host and view tests.
-pub fn local_card<'a, L, F, P, D, O, M, U>(
-    state: &'a crate::state::list::ListState<L, F, P, D, O, M, U>,
+pub fn local_card<'a, L, P, D, O, M, U>(
+    state: &'a crate::state::list::ListState<L, P, D, O, M, U>,
     help: super::help::Help<'_>,
 ) -> Option<(crate::Message, Element<'a, crate::Message>)> {
     let i18n = help.i18n;

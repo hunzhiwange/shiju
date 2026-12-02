@@ -200,7 +200,7 @@ mod native {
             Variant::Standard => "standard",
             Variant::Slim => "slim",
         };
-        super::super::aggregation_read_snapshot::sign(
+        crate::sign_revision(
             &serde_json::to_vec(&(
                 "omo_revision_v1",
                 scope,
@@ -347,7 +347,6 @@ fn execute(
             &scope,
             &query.target_host_id,
             AppId::OpenCode,
-            false,
         ),
     };
     let binding = match authorize() {

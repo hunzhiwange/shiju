@@ -14,7 +14,6 @@ toml_edit = "0.22"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 app-provider-native = { path = "../app-provider-native" }
-app-routing-policy = { path = "../app-routing-policy" }
 vw-api-app-auth = { path = "../api-app-auth" }
 vw-api-app-provider-environment = { path = "../api-app-provider-environment" }
 vw-api-transport = { path = "../api-transport" }

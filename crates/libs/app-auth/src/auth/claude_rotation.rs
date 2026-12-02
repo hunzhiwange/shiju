@@ -71,7 +71,6 @@ pub fn default_login_available(
 ) -> Result<bool, WriteError> {
     if state.pointer.as_ref().is_some_and(|p| &p.tenant != tenant)
         || state.mode_tenant.as_ref().is_some_and(|owner| owner != tenant)
-        || state.stack_tenant.as_ref().is_some_and(|owner| owner != tenant)
         || tx.pending(AppId::Claude)?.is_some()
     {
         return Err(WriteError::Conflict);

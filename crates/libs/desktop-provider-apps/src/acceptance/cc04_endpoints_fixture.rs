@@ -53,12 +53,9 @@ impl Fixture {
             let options = self.options.entry(id.into()).or_insert(json!({}));
             if method == "PUT" {
                 let incoming = &body["options"];
-                if incoming["localProxyRequestOverrides"]["headers"]
+                if incoming["requestHeaders"]
                     .as_object()
-                    .is_some_and(|v| v.keys().any(|k| k.eq_ignore_ascii_case("authorization")))
-                    || incoming["requestHeaders"]
-                        .as_object()
-                        .is_some_and(|v| v.keys().any(|k| k.contains(' ')))
+                    .is_some_and(|v| v.keys().any(|k| k.contains(' ') || k.eq_ignore_ascii_case("authorization")))
                 {
                     return Some(("400 Bad Request", Value::Null));
                 }
@@ -68,7 +65,7 @@ impl Fixture {
             }
             return Some((
                 "200 OK",
-                json!({"headersConfigured":options["requestHeaders"].as_object().is_some_and(|v|!v.is_empty()),"overridesConfigured":options["localProxyRequestOverrides"].as_object().is_some_and(|v|v.values().any(|v|v.as_object().is_some_and(|v|!v.is_empty()))),"application":"not_applied"}),
+                json!({"headersConfigured":options["requestHeaders"].as_object().is_some_and(|v|!v.is_empty()),"application":"not_applied"}),
             ));
         }
         None

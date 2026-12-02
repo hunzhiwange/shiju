@@ -26,7 +26,7 @@ use iced::{Background, Border, Color, Element, Length, Shadow};
 /// # 错误处理
 ///
 /// 本函数不直接返回错误；无法交互或缺省状态会在控件状态中显式表达。
-pub fn icon_svg(icon: Icon, size: f32) -> Svg<'static> {
+pub fn icon_svg<'a>(icon: Icon, size: f32) -> Svg<'a> {
     Svg::new(assets::get_icon(icon)).width(Length::Fixed(size)).height(Length::Fixed(size))
 }
 

@@ -138,28 +138,12 @@ fn is_residue(auth: &Value, third_party_keys: &[String]) -> bool {
 
 /// 登录的 access_token 已经过期：按 JWT 里的 `exp` 算，解不出的当没过期。Codex 在用的
 /// 登录每隔几天会刷新一次，过期说明这份登录很久没用过了。
-fn access_token_expired(auth: &Value, now: i64) -> bool {
-    auth.pointer("/tokens/access_token")
-        .and_then(Value::as_str)
-        .and_then(|token| token.split('.').nth(1))
-        .and_then(|payload| URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok())
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|claims| claims.get("exp").and_then(Value::as_i64))
-        .is_some_and(|exp| exp <= now)
-}
-
 /// 目标供应商对 `auth.json` 的要求。
 #[derive(Clone, Copy)]
 pub enum AuthTarget<'a> {
     /// 直连的第三方：保留登录开关关闭时删掉 `auth.json`。
     ThirdParty { preserve: bool },
-    /// 代理的第三方路由：不动用户的原生登录（请求凭据由代理注入）。`restore_last`：进入或
-    /// 接上代理时 `auth.json` 里没有登录，就把最近暂存的那份还回去。Codex 桌面版续会话要
-    /// ChatGPT 登录，旧版退出 CC Switch 时分离会把它暂存走，接上时又不还（#8431）。
-    /// access_token 已过期的不还：那是很久没用的旧登录，还回去 Codex 会拿它刷新、失败后
-    /// 卡在登录页，比没有登录更糟（#8573）。它留在暂存里，切回官方卡时照常还。
-    ProxyThirdParty { restore_last: bool },
-    /// 没绑托管账号的官方卡（直连，或代理的官方路由）。
+    /// 没绑托管账号的官方卡。
     Official { row_auth: &'a Value },
     /// 托管账号：整份写它的登录。
     Managed { auth: &'a Value },
@@ -177,8 +161,6 @@ pub struct AuthInput<'a> {
     pub leaving_official: Option<&'a Value>,
     pub target: AuthTarget<'a>,
     pub stash: LoginStash,
-    /// 现在的 Unix 时间（秒），判断暂存的登录过没过期。
-    pub now: i64,
 }
 
 #[derive(Clone, PartialEq)]
@@ -225,19 +207,6 @@ pub fn plan(input: AuthInput<'_>) -> AuthPlan {
             }
             // 保留登录关闭时第三方路由旁边不留任何 auth.json（写 `{}` 不等于登出）。
             (managed || residue || (!preserve && input.live.is_some())).then_some(None)
-        }
-        AuthTarget::ProxyThirdParty { restore_last } => {
-            let restored = (restore_last && !managed && native.is_none())
-                .then(|| stash.last.clone())
-                .flatten()
-                .filter(|id| {
-                    stash.logins.get(id).is_some_and(|auth| !access_token_expired(auth, input.now))
-                })
-                .and_then(|id| stash.take(&id));
-            match restored {
-                Some(saved) => Some(Some(saved)),
-                None => managed.then_some(None),
-            }
         }
         AuthTarget::Managed { auth } => {
             if let Some(live) = native {

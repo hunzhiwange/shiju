@@ -1,5 +1,14 @@
 //! App navigation search keeps source labels and stable identifiers searchable.
 use super::I18n;
+use config_ui::DesktopLocale;
+
+pub fn app_catalog_label(locale: DesktopLocale) -> &'static str {
+    match locale {
+        DesktopLocale::SimplifiedChinese => "应用",
+        DesktopLocale::TraditionalChinese => "應用",
+        DesktopLocale::English => "Apps",
+    }
+}
 
 pub fn acp_install_availability(supported: bool, unavailable_reason: Option<&str>) -> &str {
     if supported {

@@ -35,8 +35,6 @@ mod stream;
 #[cfg(test)]
 mod tests;
 
-pub use client::AppRoutingError;
-pub use client::AgentAppsHighAvailabilityError;
 pub use client::ComputerControlApiError;
 /// 保留每步原始 LLM 载荷的会话 UI 批量加载结果。
 pub use client::SessionUiLoadResult;
@@ -85,10 +83,9 @@ pub use client::{
 ///
 /// 包含全部 provider、默认路由与已连接 provider 三部分信息。
 pub use client::{
-    ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
-    ProviderOAuthAuthorizationDto, ProviderConnectRequest, ProviderConnectResult,
-    ProviderConnectionChallenge, ProviderConnectionFlow, ProviderConnectionKind,
-    ProviderConnectionMethod, ProviderConnectionSummary,
+    ProviderConnectRequest, ProviderConnectResult, ProviderConnectionChallenge,
+    ProviderConnectionFlow, ProviderConnectionKind, ProviderConnectionMethod,
+    ProviderConnectionSummary, ProviderListResponse,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::{PtyConnection, PtyWebSocketEvent};
@@ -140,7 +137,8 @@ pub use session::{
     GatewaySessionPatchTime, GatewaySessionResetBody, GatewaySessionScopeBody,
     GatewaySessionSummarizeBody, GatewaySessionTitleGenerateBody,
     GatewaySessionTitleGenerateResponse, GatewaySessionTodoItem, GatewaySessionTodoPutBody,
-    GatewaySessionUiSummary, SessionMessagePageDirection,
+    GatewaySessionUiSummary, GatewaySubagentStatus, GatewaySubagentSummary,
+    SessionMessagePageDirection,
 };
 #[allow(deprecated)]
 /// 兼容旧命名的会话类型别名。

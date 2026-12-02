@@ -47,22 +47,12 @@ pub mod channel_runtime;
 pub mod api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod approval_state;
-#[cfg(target_os = "macos")]
-pub mod aggregation_resync;
 pub mod agent_apps;
 pub mod agent_apps_diagnostic_jobs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
 pub mod agent_apps_diagnostic_executors;
 // Diagnostic fixtures live with app-diagnostics-runtime.
-#[cfg(target_os = "macos")]
-pub mod agent_apps_high_availability_service;
-#[cfg(target_os = "macos")]
-pub mod publication_context;
-#[cfg(target_os = "macos")]
-pub mod aggregation_desktop_record;
-#[cfg(target_os = "macos")]
-pub mod aggregation_lifecycle;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod host_migration_15_tests;

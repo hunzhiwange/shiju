@@ -28,7 +28,18 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
             .with_tenant_scope(tenant.clone()),
     )
     .unwrap();
-    let mut wire = json!({"name":"fixture","protocol":"anthropic","apiKey":{"action":"replace","value":"fixture-secret"},"baseUrl":"https://fixture.test","model":"fixture","addToLive":false,"requestOptions":{"requestHeaders":{"Authorization":"fixture-header-secret"},"apiKeyField":"ANTHROPIC_API_KEY","localProxyRequestOverrides":{"headers":{"X-Test":"ok"},"body":{"temperature":0.2}}}});
+    let mut wire = json!({
+        "name":"fixture",
+        "protocol":"anthropic",
+        "apiKey":{"action":"replace","value":"fixture-secret"},
+        "baseUrl":"https://fixture.test",
+        "model":"fixture",
+        "addToLive":false,
+        "requestOptions":{
+            "requestHeaders":{"Authorization":"fixture-header-secret"},
+            "apiKeyField":"ANTHROPIC_API_KEY"
+        }
+    });
     let request: AppProviderCreate = serde_json::from_value(wire.clone()).unwrap();
     let summary = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_create(AppId::Claude, "fixture", &request).await.unwrap();
     assert!(!serde_json::to_string(&summary).unwrap().contains("secret"));
@@ -40,10 +51,8 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
         stored["requestOptions"]["requestHeaders"]["authorization"],
         "fixture-header-secret"
     );
-    assert_eq!(stored["requestOptions"]["localProxyRequestOverrides"]["headers"]["x-test"], "ok");
     assert_eq!(stored["requestOptions"]["apiKeyField"], "ANTHROPIC_API_KEY");
-    wire["requestOptions"] =
-        json!({"localProxyRequestOverrides":{"headers":{"Authorization":"fixture-header-secret"}}});
+    wire["requestOptions"] = json!({"requestHeaders":{"Bad Header":"fixture-header-secret"}});
     let bad: AppProviderCreate = serde_json::from_value(wire.clone()).unwrap();
     assert!(
         gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_create(AppId::Claude, "bad", &bad).await.unwrap_err().contains("400")
@@ -67,7 +76,10 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
     original["settingsConfig"] = json!({"env":{"APP_PRIVATE":"keep"}});
     original["meta"] = json!({"unknown":{"nested":42}});
     settings.upsert(&tenant, "app_providers.records", key, &original.to_string()).unwrap();
-    let patch:AppProviderUpdate=serde_json::from_value(json!({"name":"edited","requestOptions":{"localProxyRequestOverrides":{"body":{"temperature":0.8}}}})).unwrap();
+    let patch: AppProviderUpdate = serde_json::from_value(
+        json!({"name":"edited","requestOptions":{"cacheInjection":true}}),
+    )
+    .unwrap();
     gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_update(AppId::Claude, "fixture", &patch).await.unwrap();
     let mut put = bad;
     put.request_options = None;
@@ -83,18 +95,15 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
         original["requestOptions"]["requestHeaders"]
     );
     assert_eq!(kept["requestOptions"]["apiKeyField"], original["requestOptions"]["apiKeyField"]);
-    assert_eq!(kept["requestOptions"]["localProxyRequestOverrides"]["body"]["temperature"], 0.8);
-    let clear: AppProviderUpdate = serde_json::from_value(
-        json!({"requestOptions":{"requestHeaders":{},"localProxyRequestOverrides":{}}}),
-    )
-    .unwrap();
+    assert_eq!(kept["requestOptions"]["cacheInjection"], true);
+    let clear: AppProviderUpdate =
+        serde_json::from_value(json!({"requestOptions":{"requestHeaders":{}}})).unwrap();
     gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_update(AppId::Claude, "fixture", &clear).await.unwrap();
     let cleared: serde_json::Value = serde_json::from_str(
         &settings.get(&tenant, "app_providers.records", key).unwrap().unwrap(),
     )
     .unwrap();
     assert_eq!(cleared["requestOptions"]["requestHeaders"], json!({}));
-    assert_eq!(cleared["requestOptions"]["localProxyRequestOverrides"], json!({}));
     server.abort();
     let _ = server.await;
 }
@@ -139,8 +148,7 @@ async fn cc04_validation_api_auth_and_invalid_wire_inputs_have_no_side_effects()
     for options in [
         json!({"requestHeaders":{"X":1}}),
         json!({"apiKeyField":"ANY_ENV"}),
-        json!({"localProxyRequestOverrides":{"body":[]}}),
-        json!({"localProxyRequestOverrides":{"headers":{"X-Test":"a\rb"}}}),
+        json!({"requestHeaders":{"X-Test":"a\rb"}}),
         json!({"unexpected":"fixture-secret"}),
     ] {
         let input = json!({"name":"fixture","protocol":"anthropic","apiKey":{"action":"replace","value":"fixture-secret"},"baseUrl":"https://fixture.test","model":"fixture","addToLive":false,"requestOptions":options});
@@ -193,7 +201,12 @@ async fn cc04_validation_preview_checks_permission_before_options_and_never_writ
             .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
     )
     .unwrap();
-    let request=serde_json::from_value(json!({"targetHostId":"host","settings":{"env":{}},"requestOptions":{"localProxyRequestOverrides":{"headers":{"authorization":"fixture-secret"}}}})).unwrap();
+    let request = serde_json::from_value(json!({
+        "targetHostId":"host",
+        "settings":{"env":{}},
+        "requestOptions":{"requestHeaders":{"Bad Header":"fixture-secret"}}
+    }))
+    .unwrap();
     for (token, status) in [("invalid", 401), (TOKEN, 400)] {
         let error = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_preview(AppId::Claude, &request, token).await.unwrap_err();
         assert!(

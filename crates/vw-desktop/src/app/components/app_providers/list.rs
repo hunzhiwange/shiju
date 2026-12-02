@@ -40,8 +40,8 @@ fn supplements<'a>(
     state: &'a ListState,
     help: Help<'a>,
     app_id: vw_api_app_identity::AppId,
-) -> Vec<(&'a str, Option<Element<'a, Message>>, Element<'a, Message>)> {
-    let mut supplements: Vec<(&'a str, Option<Element<'a, Message>>, Element<'a, Message>)> =
+) -> Vec<(&'a str, Element<'a, Message>)> {
+    let mut supplements: Vec<(&'a str, Element<'a, Message>)> =
         Vec::new();
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(app) = help.usage_app {
@@ -49,15 +49,13 @@ fn supplements<'a>(
         if let Some(snapshot) = &state.snapshot {
             for entry in &snapshot.catalog.rows {
                 let id = &entry.provider.id;
-                let health = crate::app::message::agent_apps_health::selected(app, id)
-                    .then(|| super::super::agent_apps_high_availability::health::view(app));
                 let usage = super::super::apps_usage_cards::provider_view(help.i18n,
                     usage_scope.as_ref(),
                     &state.usage,
                     app_id,
                     id,
                 );
-                supplements.push((id.as_str(), health, usage));
+                supplements.push((id.as_str(), usage));
             }
         }
     }
@@ -80,7 +78,7 @@ pub(crate) fn page<'a>(
     help: Help<'a>,
     app_id: vw_api_app_identity::AppId,
     title: Element<'a, Message>,
-    page: desktop_provider_apps::components::list::Page<'a, Message>,
+    page: desktop_provider_apps::components::list::Page<Message>,
 ) -> Element<'a, Message> {
     desktop_provider_apps::components::list::page(help.i18n,
         map,
@@ -192,9 +190,6 @@ pub(crate) fn map(value: desktop_provider_apps::components::list::ListMessage) -
         V::Refresh => ListMessage::Refresh,
         V::Universal => ListMessage::Universal(events::universal::Event::Open),
         V::Snippets => ListMessage::Snippets(events::snippets::Event::Open),
-        V::Failover => {
-            ListMessage::Failover(crate::app::message::agent_apps_high_availability::Event::Open)
-        }
         V::Paths => ListMessage::Paths(events::paths::Event::Open),
         V::PiDirectory => ListMessage::PiDirectory(settings::aggregation_pi::Event::Open),
         V::OmpDirectory => ListMessage::OmpDirectory(settings::aggregation_omp::Event::Open),
@@ -204,9 +199,6 @@ pub(crate) fn map(value: desktop_provider_apps::components::list::ListMessage) -
         V::ModelDiagnostics(value) => ListMessage::ModelDiagnostics(
             crate::app::message::agent_apps_diagnostics::model::Event::Open(value),
         ),
-        V::FailoverHealth(value) => {
-            ListMessage::FailoverHealth(crate::app::message::agent_apps_health::Event::Open(value))
-        }
         V::Preview(value) => ListMessage::Preview(events::preview::Event::Open(value)),
         V::Desktop(value) => ListMessage::Desktop(events::desktop::Event::Open(value)),
         V::Icons(value) => ListMessage::Icons(events::icons::Event::Open(value)),

@@ -148,8 +148,7 @@ fn open_sync(
         .filter(|v| v.is_object())
         .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     let (_, state) = observation(&root, &req.target_host_id, app)?;
-    if state.mode.as_ref().is_some_and(|m| m.attached)
-        || state.pointer.as_ref().is_some_and(|p| p.tenant != tenant)
+    if state.pointer.as_ref().is_some_and(|p| p.tenant != tenant)
     {
         return Err(StatusCode::CONFLICT);
     }

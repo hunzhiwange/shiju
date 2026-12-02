@@ -164,7 +164,6 @@ impl GeminiFiles {
             return Err(WriteError::Recovered);
         }
         if state.pointer.as_ref().is_some_and(|p| p.tenant != *tenant)
-            || state.mode.as_ref().is_some_and(|m| m.attached || m.mode != Mode::Direct)
         {
             return Err(WriteError::Conflict);
         }
@@ -191,9 +190,6 @@ impl GeminiFiles {
             PendingTarget {
                 pointer: Some(id.into()),
                 mode: Some(ModeState {
-                    mode: Mode::Direct,
-                    attached: false,
-                    proxy_route: state.mode.as_ref().and_then(|m| m.proxy_route.clone()),
                     contract: None,
                 }),
                 ..Default::default()

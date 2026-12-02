@@ -73,7 +73,10 @@ impl crate::child_agent::run::ChildHost for Host {
     async fn persist_child_agent_turn(id: &str, prompt: &str, output: &str, agent: &str, error: Option<&str>) -> Result<(String, String), gateway_error::ApiError> {
         persist(id, prompt, output, agent, error).await.map_err(|e| gateway_error::ApiError::internal(e.to_string()))
     }
-    fn commit_collected_child_agent_turn(_: &str, _: &str, _: &str, _: (String, String)) -> anyhow::Result<()> {
+    fn commit_collected_child_agent_turn(
+        _: &str, _: &str, _: session_port::child_agent::ChildAgentTerminalState,
+        _: &str, _: (String, String),
+    ) -> anyhow::Result<()> {
         // UI publication is a separate host boundary, covered by the retained gateway tests.
         Ok(())
     }

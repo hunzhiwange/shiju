@@ -162,6 +162,43 @@ async fn cc04_claude_desktop_sdk_api_switch_edit_reapply_and_official() {
     let normal: Value = serde_json::from_slice(&std::fs::read(f.file()).unwrap()).unwrap();
     assert_eq!(normal["deploymentMode"], "1p");
     assert_eq!(normal["mcpServers"], json!({"mine":{}}));
+
+    use vw_api_app_provider_base::claude::{ClaudeConfig, ClaudeProfile};
+    let tenant = TenantScope::new("p", "a").unwrap();
+    crate::AppProviderStore::new(f.db.clone())
+        .unwrap()
+        .claude_save(
+            &tenant,
+            "native",
+            &ClaudeProfile {
+                name: "中文直连".into(),
+                config: ClaudeConfig::ThirdParty {
+                    base_url: "https://fixture.test".into(),
+                    api_key: "fake-native".into(),
+                    api_key_header: false,
+                },
+                model: Some("claude-sonnet-5".into()),
+            },
+            None,
+            true,
+        )
+        .unwrap();
+    assert_eq!(f.client.claude_desktop_import_claude(&f.target(), TOKEN).await.unwrap().imported, 1);
+    assert_eq!(f.client.claude_desktop_import_claude(&f.target(), TOKEN).await.unwrap().imported, 0);
+    assert_eq!(f.state()["pointer"]["id"], "official");
+
+    let view = f.client.claude_desktop_form_read("native", &f.target(), TOKEN).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(view).unwrap(),
+        json!({"name":"中文直连","baseUrl":"https://fixture.test","official":false,"directEditable":true}),
+    );
+    assert!(f.client.claude_desktop_form_read("native", &f.target(), "bad-token").await.is_err());
+    assert_eq!(
+        f.client.claude_desktop_provider_switch("native", &f.target(), TOKEN).await.unwrap().live,
+        ClaudeDesktopLiveResult::Applied,
+    );
+    assert_eq!(read()["inferenceGatewayApiKey"], "fake-native");
+    assert_eq!(f.state()["pointer"]["id"], "native");
 }
 #[tokio::test]
 async fn cc04_claude_desktop_denial_and_generic_import_leave_files_and_catalog_untouched() {
@@ -241,7 +278,7 @@ async fn cc04_claude_desktop_activation_and_host_scope_are_enforced() {
     assert_eq!(std::fs::read(f.file()).unwrap(), b"[]");
 }
 #[tokio::test]
-async fn cc04_claude_desktop_mapping_and_managed_rows_require_routing_without_writes() {
+async fn cc04_claude_desktop_rejects_unsupported_provider_configs_without_writes() {
     let f = Fixture::new().await;
     f.client
         .claude_desktop_provider_save(
@@ -255,9 +292,8 @@ async fn cc04_claude_desktop_mapping_and_managed_rows_require_routing_without_wr
     let original: Value = serde_json::from_str(&f.record("one").unwrap()).unwrap();
     for meta in [
         json!({"authBinding":{"accountId":"fake"}}),
-        json!({"claudeDesktopMode":"proxy"}),
         json!({"apiFormat":"openai_chat"}),
-        json!({"claudeDesktopModelRoutes":{"claude-sonnet-5":{"model":"other"}}}),
+        json!({"liveConfigManaged":true}),
     ] {
         let mut row = original.clone();
         row["meta"] = meta;

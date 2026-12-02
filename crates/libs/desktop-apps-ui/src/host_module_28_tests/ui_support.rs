@@ -1,4 +1,4 @@
-//! Local routing adapters for real provider views and reducers; no desktop App fixture.
+//! Test adapters for real provider views and reducers; no desktop App fixture.
 pub use config_ui::DesktopLocale;
 pub use desktop_i18n::I18n;
 use desktop_provider_apps as domain;
@@ -13,7 +13,7 @@ pub use domain::{
     },
 };
 use iced::{Element, Theme};
-pub type ListState = domain::state::list::ListState<(), (), (), (), (), (), ()>;
+pub type ListState = domain::state::list::ListState<(), (), (), (), (), ()>;
 #[derive(Clone)]
 pub enum Message {
     None,
@@ -242,10 +242,7 @@ pub mod list {
             vec![],
             iced::widget::text(help.i18n.__("供应商")).into(),
             domain::components::list::Page {
-                tabs: iced::widget::Space::new().into(),
-                lead: None,
                 can_launch: false,
-                can_switch: false,
                 tools: vec![],
                 search: None,
             },

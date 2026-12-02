@@ -106,7 +106,7 @@ fn cc04_omp_transaction_failure_recovers_without_unique_pointer() {
             phase != Phase::Intent
         );
         if phase != Phase::Intent {
-            assert!(state.mode.unwrap().mode == Mode::Direct);
+            assert!(state.mode.is_some());
         }
     }
 }

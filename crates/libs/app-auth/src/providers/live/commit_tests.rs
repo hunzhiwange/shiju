@@ -16,9 +16,6 @@ fn target() -> PendingTarget {
     PendingTarget {
         pointer: Some("provider-b".into()),
         mode: Some(ModeState {
-            mode: Mode::Direct,
-            attached: false,
-            proxy_route: Some("route-kept".into()),
             contract: None,
         }),
         ..Default::default()
@@ -204,7 +201,7 @@ fn cc04_commit_partial_publish_preserves_remaining_staged_file() {
 }
 
 #[test]
-fn cc04_commit_state_is_idempotent_and_pointer_route_independent() {
+fn cc04_commit_state_is_idempotent_and_retains_pointer() {
     let root = tempfile::tempdir().unwrap();
     let live = tempfile::tempdir().unwrap();
     let transactions = store(root.path());
@@ -218,12 +215,9 @@ fn cc04_commit_state_is_idempotent_and_pointer_route_independent() {
     transactions.commit(&tenant, &mut guard, &changes, target()).unwrap();
     assert!(first == store(root.path()).state(AppId::Claude).unwrap());
     assert!(transactions.pending(AppId::Claude).unwrap().is_none());
-    let mode = ModeState {
-        mode: Mode::Proxy,
-        attached: true,
-        proxy_route: Some("another-route".into()),
-        contract: None,
-    };
+    let mode = ModeState { contract: Some(Contract {
+        version: 1, key: "updated".into(), exclusive: Default::default(), claude_login_operation: None,
+    }) };
     transactions
         .commit(
             &tenant,

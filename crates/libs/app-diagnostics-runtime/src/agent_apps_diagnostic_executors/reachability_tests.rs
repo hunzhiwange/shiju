@@ -1,7 +1,7 @@
 use std::{
     future::pending,
     os::unix::fs::DirBuilderExt,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use tokio::{
@@ -11,7 +11,6 @@ use tokio::{
     time::timeout,
 };
 use tokio_util::sync::CancellationToken;
-use vw_agent_apps::high_availability::circuit_breaker::{AttemptOutcome, CircuitBreaker};
 use vw_api_app_identity::AppId;
 use vw_api_app_auth::AuthErrorCode;
 use vw_api_app_diagnostics::DiagnosticEvidenceSource::ControlledFixture;
@@ -24,8 +23,6 @@ use vw_api_app_diagnostics::DiagnosticProbeKind;
 use vw_api_app_diagnostics::DiagnosticResult;
 use vw_api_app_diagnostics::DiagnosticScope;
 use vw_api_app_diagnostics::ReachabilityEvidence;
-use vw_api_app_failover::CircuitBreakerPolicy;
-use vw_api_app_failover::FailoverHealthState;
 use vw_api_app_provider_base::claude::ClaudeConfig;
 use vw_api_app_provider_base::claude::ClaudeProfile;
 use vw_api_transport::id::ProjectScope;
@@ -48,7 +45,7 @@ async fn request_line(socket: &mut TcpStream) -> String {
 }
 
 #[tokio::test]
-async fn diagnostic_reachability_does_not_change_breaker() {
+async fn diagnostic_reachability_uses_header_only_probe() {
     let directory = tempfile::tempdir().unwrap();
     let jobs = DiagnosticJobs::open(directory.path()).unwrap();
     let owner = DiagnosticJobOwner {
@@ -59,16 +56,6 @@ async fn diagnostic_reachability_does_not_change_breaker() {
         },
         principal: "member".into(),
     };
-    let policy = CircuitBreakerPolicy {
-        failure_threshold: 2,
-        success_threshold: 1,
-        cooldown_secs: 60,
-        error_rate_threshold: 1.0,
-        min_requests: 5,
-    };
-    let mut breaker = CircuitBreaker::default();
-    breaker.record(AttemptOutcome::ProviderFailure, &policy, Instant::now());
-
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/exact/path/", listener.local_addr().unwrap());
     let (seen, mut requests) = mpsc::unbounded_channel();
@@ -212,7 +199,6 @@ async fn diagnostic_reachability_does_not_change_breaker() {
             "any HTTP response establishes reachability"
         );
         assert_eq!(requests.try_recv().unwrap(), status);
-        assert_eq!(breaker.state(), FailoverHealthState::Closed);
     }
 
     let refused = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -272,13 +258,6 @@ async fn diagnostic_reachability_does_not_change_breaker() {
         Err(DiagnosticProbeError::Cancelled)
     ));
 
-    assert_eq!(breaker.state(), FailoverHealthState::Closed);
-    breaker.record(AttemptOutcome::ProviderFailure, &policy, Instant::now());
-    assert_eq!(
-        breaker.state(),
-        FailoverHealthState::Open,
-        "diagnostic successes must not reset the production failure streak"
-    );
     for task in [server, stalled] {
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());

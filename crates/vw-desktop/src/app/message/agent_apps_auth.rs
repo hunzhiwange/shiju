@@ -77,6 +77,12 @@ pub(in crate::app) fn update_at(
     if effects.saved {
         app.app_providers.usage.clear();
     }
+    if let Some(provider_id) = effects.bound_codex_provider
+        && let Some(snapshot) = app.app_providers.snapshot.as_mut()
+        && let Some(row) = snapshot.catalog.rows.iter_mut().find(|row| row.provider.id == provider_id)
+    {
+        row.isolated_launch_only = true;
+    }
     let feedback = match notice {
         Some(desktop_provider_apps::Notice::Error(_)) if effects.preference_failed =>
             app.show_localized_toast(crate::app::state::ToastKind::Error, browser::PREFERENCE_ERROR, vec![]),

@@ -17,8 +17,6 @@ pub mod preset_pi;
 pub mod preset_search;
 pub mod user_agent_presets;
 
-pub mod media_sanitize;
-
 #[cfg(test)]
 mod capabilities_tests;
 #[cfg(test)]

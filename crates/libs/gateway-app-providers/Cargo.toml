@@ -36,9 +36,10 @@ vw-api-app-auth = { path = "../api-app-auth" }
 vw-api-transport = { path = "../api-transport" }
 vw-agent-apps = { path = "../../vw-agent-apps" }
 
+gateway-aggregation = { path = "../gateway-aggregation" }
+
 [dev-dependencies]
 rusqlite.workspace = true
-gateway-aggregation = { path = "../gateway-aggregation" }
 gateway-types = { path = "../gateway-types" }
 hex = "0.4"
 tempfile = "3"
@@ -46,7 +47,6 @@ tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["rt", "macros", "sync"] }
 
 app-settings-store = { path = "../app-settings-store" }
-gateway-app-routing = { path = "../gateway-app-routing" }
 gateway-endpoint = { path = "../gateway-endpoint" }
 gateway-app-provider = { path = "../gateway-app-provider" }
 gateway-http = { path = "../gateway-http" }

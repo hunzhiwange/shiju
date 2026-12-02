@@ -18,8 +18,6 @@ use vw_api_types::{
 pub enum ListMessage {
     Presets(desktop_provider_apps::presets::Event),
     Leave(super::leave::Choice),
-    FailoverHealth(crate::app::message::agent_apps_health::Event),
-    Failover(crate::app::message::agent_apps_high_availability::Event),
     OmpDirectory(crate::app::message::settings::aggregation_omp::Event),
     Omo(crate::app::message::settings::aggregation_omo::Event),
     #[cfg(not(target_arch = "wasm32"))]
@@ -159,12 +157,6 @@ pub(crate) fn update(app: &mut App, value: ListMessage) -> Task<Message> {
     match value {
         ListMessage::Presets(event) => return super::presets::update(app, event),
         ListMessage::Leave(choice) => return super::leave::choose(app, choice),
-        ListMessage::FailoverHealth(event) => {
-            return crate::app::message::agent_apps_health::update(app, event);
-        }
-        ListMessage::Failover(event) => {
-            return crate::app::message::agent_apps_high_availability::update(app, event);
-        }
         ListMessage::OmpDirectory(event) => {
             return crate::app::message::settings::aggregation_omp::update(app, event);
         }

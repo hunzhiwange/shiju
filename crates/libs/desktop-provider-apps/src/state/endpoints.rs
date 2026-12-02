@@ -5,8 +5,6 @@ pub struct Form {
     pub url: String,
     pub full_url: bool,
     pub headers: String,
-    pub overrides: String,
-    pub user_agent: Option<String>,
     pub options:
         Option<vw_api_app_provider_edit::request_options::RequestOptionsView>,
     pub rows: Vec<AppProviderEndpoint>,
@@ -26,8 +24,6 @@ impl Form {
             full_url: false,
             rows: Vec::new(),
             headers: String::new(),
-            overrides: String::new(),
-            user_agent: None,
             options: None,
             busy: false,
             notice: None,

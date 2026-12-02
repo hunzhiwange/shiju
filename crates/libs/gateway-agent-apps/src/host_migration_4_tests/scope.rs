@@ -4,10 +4,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
-    os::unix::fs::PermissionsExt,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -18,26 +15,11 @@ use tower::ServiceExt;
 use vw_api_app_identity::AppId;
 use vw_api_transport::id::TenantScope;
 
-const TOKEN: &str = "fixture-diagnostic-member-token-00001";
-
 #[tokio::test]
 async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> {
     use app_diagnostics_runtime::agent_apps_diagnostic_jobs::DiagnosticProbeError;
     use vw_api_app_diagnostics::*;
     let root = tempfile::tempdir()?;
-    let policy = root.path().join("access.json");
-    let other_token = "fixture-other-diagnostic-member-token-00002";
-    let grant = json!({"platform_id":"platform","company_id":"company","host_id":"host",
-        "provider_config_read":true,"routing_manage":true,
-        "routing_apps":[{"project_id":"project","app_id":"claude"}]});
-    let mut foreign_tenant_grant = grant.clone();
-    foreign_tenant_grant["company_id"] = json!("foreign-company");
-    std::fs::write(&policy, json!({"principals":[
-        {"id":"member","token_sha256":hex::encode(Sha256::digest(TOKEN)),"grants":[grant.clone(), foreign_tenant_grant]},
-        {"id":"other","token_sha256":hex::encode(Sha256::digest(other_token)),"grants":[grant]}],
-        "hosts":[{"id":"host","binding":"local","online":true,"home":root.path(),"applications":root.path(),"search_paths":[]}]
-    }).to_string())?;
-    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600))?;
     let jobs = DiagnosticJobs::open(root.path()).unwrap();
     let tenant = TenantScope::new("platform", "company")?;
     let owner = DiagnosticJobOwner {
@@ -46,18 +28,18 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
             target_host_id: "host".into(),
             app_id: AppId::Claude,
         },
-        principal: "member".into(),
+        principal: "desktop-local-user".into(),
     };
-    let app = crate::agent_apps_diagnostics::router_with_policy(Some(policy.clone()))
+    let app = crate::agent_apps_diagnostics::router_with_policy(None)
         .layer(Extension(tenant))
         .layer(Extension(jobs.clone()));
-    let request = |id: &str, cancel: bool, project: &str, host: &str, app_id: &str, _token: &str| {
+    let request = |id: &str, cancel: bool, project: &str, host: &str, app_id: &str| {
         Request::builder().method(if cancel {"POST"} else {"GET"})
             .uri(format!("/agent-apps/diagnostics/jobs/{id}{}?projectId={project}&targetHostId={host}&appId={app_id}", if cancel {"/cancel"} else {""}))
             .body(Body::empty()).unwrap()
     };
     let foreign_tenant_app =
-        crate::agent_apps_diagnostics::router_with_policy(Some(policy.clone()))
+        crate::agent_apps_diagnostics::router_with_policy(None)
             .layer(Extension(TenantScope::new("platform", "foreign-company")?))
             .layer(Extension(jobs.clone()));
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
@@ -107,24 +89,21 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
         }).collect())).await?.unwrap();
     let id = job.task_id.as_ref();
     let response =
-        app.clone().oneshot(request(id, false, "project", "host", "claude", TOKEN)).await?;
+        app.clone().oneshot(request(id, false, "project", "host", "claude")).await?;
     assert_eq!(response.status(), StatusCode::OK, "same scope must read a live diagnostic job");
     assert_eq!(response.headers()["cache-control"], "no-store");
     let initial: DiagnosticJobSnapshot =
         serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 32768).await?)?;
     assert_eq!(initial.progress.completed, 0);
     for cancel in [false, true] {
-        for (task, project, host, app_id, token, status) in [
-            (id, "project", "host", "claude", other_token, StatusCode::NOT_FOUND),
-            ("unknown", "project", "host", "claude", TOKEN, StatusCode::NOT_FOUND),
-            (id, "foreign", "host", "claude", TOKEN, StatusCode::FORBIDDEN),
-            (id, "project", "foreign", "claude", TOKEN, StatusCode::FORBIDDEN),
-            (id, "project", "host", "codex", TOKEN, StatusCode::FORBIDDEN),
-            (id, "project", "host", "claude", "invalid", StatusCode::UNAUTHORIZED),
+        for (task, project, host, app_id) in [
+            ("unknown", "project", "host", "claude"),
+            (id, "foreign", "host", "claude"),
+            (id, "project", "foreign", "claude"),
+            (id, "project", "host", "codex"),
         ] {
-            let response =
-                app.clone().oneshot(request(task, cancel, project, host, app_id, token)).await?;
-            assert_eq!(response.status(), status);
+            let response = app.clone().oneshot(request(task, cancel, project, host, app_id)).await?;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
             let body = String::from_utf8(
                 axum::body::to_bytes(response.into_body(), 32768).await?.to_vec(),
             )?;
@@ -139,11 +118,11 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
         assert_eq!(
             foreign_tenant_app
                 .clone()
-                .oneshot(request(id, cancel, "project", "host", "claude", TOKEN))
+                .oneshot(request(id, cancel, "project", "host", "claude"))
                 .await?
                 .status(),
             StatusCode::NOT_FOUND,
-            "a member authorized in both tenants must not cross tenant boundaries"
+            "an authenticated tenant cannot read another tenant’s job"
         );
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
@@ -155,7 +134,7 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
     loop {
         assert!(std::time::Instant::now() < deadline, "partial result deadline");
         let response =
-            app.clone().oneshot(request(id, false, "project", "host", "claude", TOKEN)).await?;
+            app.clone().oneshot(request(id, false, "project", "host", "claude")).await?;
         let partial: DiagnosticJobSnapshot =
             serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 32768).await?)?;
         assert!(partial.progress.completed >= initial.progress.completed);
@@ -166,7 +145,7 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
         tokio::task::yield_now().await;
     }
     let response =
-        app.clone().oneshot(request(id, true, "project", "host", "claude", TOKEN)).await?;
+        app.clone().oneshot(request(id, true, "project", "host", "claude")).await?;
     assert_eq!(response.status(), StatusCode::OK);
     loop {
         assert!(std::time::Instant::now() < deadline, "cancellation cleanup deadline");
@@ -178,7 +157,7 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
     }
     for cancel in [false, true, true] {
         let response =
-            app.clone().oneshot(request(id, cancel, "project", "host", "claude", TOKEN)).await?;
+            app.clone().oneshot(request(id, cancel, "project", "host", "claude")).await?;
         let snapshot: DiagnosticJobSnapshot =
             serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 32768).await?)?;
         assert_eq!(snapshot.state, DiagnosticJobState::Cancelled {});
@@ -223,7 +202,7 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
     for _ in 0..2 {
         let response = app
             .clone()
-            .oneshot(request(success.task_id.as_ref(), true, "project", "host", "claude", TOKEN))
+            .oneshot(request(success.task_id.as_ref(), true, "project", "host", "claude"))
             .await?;
         assert_eq!(response.status(), StatusCode::OK);
         let snapshot: DiagnosticJobSnapshot =
@@ -261,7 +240,7 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
     for _ in 0..2 {
         let response = app
             .clone()
-            .oneshot(request(finished.task_id.as_ref(), true, "project", "host", "claude", TOKEN))
+            .oneshot(request(finished.task_id.as_ref(), true, "project", "host", "claude"))
             .await?;
         assert_eq!(response.status(), StatusCode::OK);
         let snapshot: DiagnosticJobSnapshot =
@@ -276,7 +255,7 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
             }
         );
     }
-    // An MCP-only submitter can poll and cancel without provider/routing permissions.
+    // MCP diagnostic jobs use the same scoped query and cancellation contract.
     let registry = jobs.clone();
     let submitted_owner = owner.clone();
     let mcp = tokio::task::spawn_blocking(move || {
@@ -291,15 +270,10 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
     })
     .await?
     .unwrap();
-    let mut access: Value = serde_json::from_slice(&std::fs::read(&policy)?)?;
-    let original = access.clone();
-    access["principals"][0]["grants"][0] = json!({"platform_id":"platform","company_id":"company","host_id":"host",
-        "mcp_probe":[{"project_id":"project","app_id":"claude","record_id":"fixture","connection_revision":1}]});
-    std::fs::write(&policy, access.to_string())?;
     for cancel in [false, true] {
         assert_eq!(
             app.clone()
-                .oneshot(request(mcp.task_id.as_ref(), cancel, "project", "host", "claude", TOKEN))
+                .oneshot(request(mcp.task_id.as_ref(), cancel, "project", "host", "claude"))
                 .await?
                 .status(),
             StatusCode::OK
@@ -313,14 +287,6 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
         }
         tokio::task::yield_now().await;
     }
-    access["principals"][0]["grants"] = json!([]);
-    std::fs::write(&policy, access.to_string())?;
-    assert_eq!(
-        app.clone().oneshot(request(id, false, "project", "host", "claude", TOKEN)).await?.status(),
-        StatusCode::FORBIDDEN,
-        "revoked membership is checked again before lookup"
-    );
-    std::fs::write(&policy, original.to_string())?;
     assert_eq!(requests.load(Ordering::SeqCst), 2, "polling and cancelling never replay probes");
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
@@ -329,7 +295,7 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
     for cancel in [false, true] {
         assert_eq!(
             app.clone()
-                .oneshot(request(id, cancel, "project", "host", "claude", TOKEN))
+                .oneshot(request(id, cancel, "project", "host", "claude"))
                 .await?
                 .status(),
             StatusCode::NOT_FOUND

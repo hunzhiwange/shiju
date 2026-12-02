@@ -23,6 +23,7 @@ pub struct Origin<'a> {
 pub struct Effects {
     pub opened: bool,
     pub saved: bool,
+    pub bound_codex_provider: Option<String>,
     pub preference_failed: bool,
 }
 use iced::Task;
@@ -262,6 +263,9 @@ pub fn update<U: Usage>(state: &mut State<U>, notice: &mut Option<Notice>, effec
             binding.saving = false;
             match result {
                 Ok(()) => {
+                    if binding.service == AuthService::CodexOauth {
+                        effects.bound_codex_provider = Some(binding.provider_id.clone());
+                    }
                     state.binding = None;
                     state.usage.clear();
                     effects.saved = true;

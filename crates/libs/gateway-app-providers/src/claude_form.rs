@@ -52,14 +52,9 @@ pub async fn write(
     Extension(tenant): Extension<TenantScope>,
     db: Option<Extension<GlobalDatabase>>,
     headers: HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<
-        vw_api_app_aggregation::AggregationWriteQuery,
-    >,
-    #[cfg(target_os = "macos")] control: Option<
-        Extension<crate::PublicationControl>,
-    >,
     Path(id): Path<String>,
     method: axum::http::Method,
+    _: axum::extract::Query<crate::ProviderWriteQuery>,
     body: Result<Json<ClaudeFormWrite>, JsonRejection>,
 ) -> Response {
     let Ok(Json(req)) = body else {
@@ -75,11 +70,6 @@ pub async fn write(
         WriteInput::Form(req),
         kind,
         policy,
-        PublicationInput {
-            query,
-            #[cfg(target_os = "macos")]
-            routing: control.map(|Extension(c)| c),
-        },
     )
     .await
 }

@@ -19,11 +19,9 @@ vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }
 vw-api-usage = { path = "../libs/api-usage" }
 vw-api-external-session = { path = "../libs/api-external-session" }
-vw-api-app-failover = { path = "../libs/api-app-failover" }
 vw-api-app-diagnostics = { path = "../libs/api-app-diagnostics" }
 vw-api-mcp-management = { path = "../libs/api-mcp-management" }
 vw-api-mcp-inspect = { path = "../libs/api-mcp-inspect" }
-vw-api-app-routing = { path = "../libs/api-app-routing" }
 vw-api-app-aggregation = { path = "../libs/api-app-aggregation" }
 vw-api-app-operations = { path = "../libs/api-app-operations" }
 vw-api-app-provider-environment = { path = "../libs/api-app-provider-environment" }

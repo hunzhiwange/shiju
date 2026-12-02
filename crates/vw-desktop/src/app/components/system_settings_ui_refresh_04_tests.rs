@@ -399,6 +399,7 @@ async fn settings_help_gap_01_terminal_theme_moves_into_help() {
     let mut app = fixture();
     app.general_settings.general_settings_tab = GeneralSettingsTab::Terminal;
     app.terminal.font_size = 14.0;
+    let last_shell = crate::app::Shell::all().last().copied().expect("local shell");
     for locale in [
         DesktopLocale::SimplifiedChinese,
         DesktopLocale::TraditionalChinese,
@@ -445,7 +446,7 @@ async fn settings_help_gap_01_terminal_theme_moves_into_help() {
             assert!(scene.key(Key::Named(Named::End), None).is_empty());
             assert!(matches!(
                 scene.key(Key::Named(Named::Enter), None).as_slice(),
-                [Message::Terminal(TerminalMessage::ShellSelected(crate::app::Shell::Zsh))]
+                [Message::Terminal(TerminalMessage::ShellSelected(shell))] if *shell == last_shell
             ));
 
             let font = scene.control(general_fields::TERMINAL_FONT).bounds().center();

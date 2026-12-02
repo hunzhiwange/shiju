@@ -28,12 +28,8 @@ pub(crate) fn view_overlays<'a>(
     theme: &Theme,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    use crate::app::components::app_routing;
 
     let state = &app.apps_catalog;
-    let base = app_routing::outbound::overlay(i18n, state, base);
-    let base = app_routing::requests::overlay(i18n, state, base);
-    let base = app_routing::config::overlay(i18n, state, base);
     let base = crate::app::components::openclaw_catalog::overlay(i18n, &state.openclaw_catalog, base);
     let base = crate::app::components::workspace_files::overlay(i18n, &state.workspace_files, &state.host, base);
     let base = crate::app::components::daily_memory::overlay(i18n, &state.daily_memory, base);
@@ -51,23 +47,12 @@ pub(crate) fn view_overlays<'a>(
         &state.prompts.pi_files,
         base,
     );
-    use desktop_ui_controls::settings_navigation::ThirdPartyPage;
-    let base = if state.third_party_page == ThirdPartyPage::Settings
-    {
-        base
-    } else {
-        crate::app::components::agent_apps_high_availability_policy::overlay(i18n,
-            &state.high_availability,
-            base,
-        )
-    };
     let base = commands::overlay(i18n, state, base);
-    let base = launch::overlay(
+    launch::overlay(
         app, i18n, theme,
         preferences::overlay(state, i18n, theme,
             lifecycle::overlay(i18n, &state.lifecycle, &state.host, base)),
-    );
-    crate::app::components::app_routing::lifecycle::restore_overlay(i18n, state, base)
+    )
 }
 
 

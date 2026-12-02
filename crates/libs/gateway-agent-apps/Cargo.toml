@@ -79,14 +79,12 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "test-
 reqwest_012 = { package = "reqwest", version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
 rmcp = { version = "0.8.0", default-features = false, features = ["client"] }
 agent-client-protocol = { version = "0.10.4", features = ["unstable_session_usage", "unstable_session_resume"] }
-app-routing-services = { path = "../app-routing-services" }
 gateway-app-diagnostics = { path = "../gateway-app-diagnostics" }
 libc = "0.2"
 mcp-client = { path = "../mcp-client" }
 plugin-mcp = { path = "../plugin-mcp" }
 tool-mcp = { path = "../tool-mcp" }
 tokio-util = { version = "0.7", features = ["rt"] }
-vw-api-app-failover = { path = "../api-app-failover" }
 vw-api-tools = { path = "../api-tools" }
 
 agent-gateway = { path = "../agent-gateway", features = ["test-support"] }

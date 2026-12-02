@@ -1,9 +1,7 @@
 //! Final desktop composition for third-party resources and application details.
-#[path = "third_party_settings_page.rs"]
-mod settings_page;
 use super::system_settings_common::{
     icon_btn, icon_svg, rounded_action_btn_style, settings_divider, settings_muted_text_style,
-    settings_page_heading, settings_tab_button, settings_tab_row,
+    settings_page_heading,
 };
 use crate::app::{
     App, Message,
@@ -33,7 +31,6 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = &app.apps_catalog;
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let body: Element<'_, Message> = match state.third_party_page {
-        ThirdPartyPage::Settings => return workspace(app, settings_page::view(app)),
         ThirdPartyPage::AppsCatalog => {
             return workspace(app, super::system_settings_apps::view(state, i18n));
         }
@@ -99,16 +96,13 @@ fn agent_workspace(app: &App) -> Element<'_, Message> {
     let projection = system_settings_apps::view_state(state);
     let selected = state.rows.iter().find(|row| Some(row.entry.id) == state.expanded);
     let (header, body): (Element<'_, Message>, Element<'_, Message>) = if let Some(agent) = selected {
-        use super::app_routing::lifecycle as routing;
-        use super::system_settings_common::{settings_panel, settings_value_badge};
+        use super::system_settings_common::settings_value_badge;
         use desktop_apps_ui::catalog_state::AgentWorkspaceTab as Tab;
         use desktop_settings_apps::system_settings_apps::Action;
 
         let id = agent.entry.id;
         let tab = state.agent_workspace_tab;
         let configuration = tab == Tab::Configuration;
-        let routing_attached =
-            routing::attached_apps(state).is_some_and(|(apps, _)| apps.contains(&id));
         let title = || {
             let mut title = row![list::brand_icon(id, 22.0), text(&agent.entry.name).size(SETTINGS_PAGE_TITLE_SIZE)]
                 .spacing(10)
@@ -124,83 +118,14 @@ fn agent_workspace(app: &App) -> Element<'_, Message> {
                         .iter()
                         .find(|row| row.provider.id == *id)
                         .map_or(id.as_str(), |row| row.provider.name.as_str());
-                    let mode = if routing_attached { i18n.__("路由") } else { i18n.__("当前") };
+                    let mode = i18n.__("当前");
                     title = title.push(settings_value_badge(format!("{mode} · {label}")));
                 }
             }
             title.wrap()
         };
         let select = |target| message(AppsCatalogMessage::AgentWorkspaceTab(target));
-        let tabs = || {
-            use desktop_ui_controls::system_settings_common::help::settings_hover_help_label;
-            let modes: [(Tab, &str, bool); 2] = [
-                (Tab::Direct, i18n.__("直连"), true),
-                (Tab::Routing, i18n.__("路由"), routing::ROUTING_APPS.contains(&id)),
-            ];
-            let buttons = settings_tab_row(
-                modes.into_iter().filter(|(_, _, supported)| *supported).map(|(target, label, _)| {
-                    settings_tab_button(
-                        label,
-                        tab == target,
-                        (tab != target).then(|| select(target)),
-                    )
-                    .into()
-                }),
-            )
-            .spacing(2);
-            let segmented = container(buttons).padding(3).style(settings_content_panel_style);
-            let help = settings_hover_help_label(
-                text("").size(1),
-                column![
-                    text(i18n.__("连接模式")).size(14),
-                    text(i18n.__("直连 · 智能体直接连接供应商。")).size(13),
-                    text(i18n.__("路由 · 请求由路由服务转发，可配置备用队列。")).size(13),
-                ]
-                .spacing(6)
-                .into(),
-            );
-            row![segmented, help].spacing(6).align_y(Alignment::Center).wrap()
-        };
         if !configuration && has_inline_providers(app) {
-            let lead = match tab {
-                Tab::Routing => Some(
-                    column![
-                        routing::view(i18n, state),
-                        settings_panel(
-                            row![
-                        super::app_routing::config::timeout_button(i18n, id),
-                        super::app_routing::outbound::entry(i18n, id),
-                        super::app_routing::requests::entry(i18n, id),
-                        button(text(i18n.__("备用队列")).size(13)).padding([8, 12])
-                            .style(rounded_action_btn_style)
-                            .on_press(super::app_providers::list::map(
-                                desktop_provider_apps::components::list::ListMessage::Failover)),
-                    ]
-                            .spacing(8)
-                            .wrap()
-                        ),
-                    ]
-                    .spacing(10)
-                    .into(),
-                ),
-                Tab::Direct if routing_attached => Some(
-                    settings_panel(
-                        row![
-                            text(i18n.__("当前连接由路由服务管理"))
-                                .size(13)
-                                .width(Length::Fill),
-                            button(text(i18n.__("查看路由")).size(13))
-                                .padding([8, 12])
-                                .style(rounded_action_btn_style)
-                                .on_press(select(Tab::Routing)),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                    )
-                    .into(),
-                ),
-                _ => None,
-            };
             let tools = vec![
                 (
                     i18n.__("查看会话"),
@@ -226,10 +151,7 @@ fn agent_workspace(app: &App) -> Element<'_, Message> {
                 id,
                 title().into(),
                 desktop_provider_apps::components::list::Page {
-                    tabs: tabs().into(),
-                    lead,
                     can_launch,
-                    can_switch: tab == Tab::Direct && !routing_attached,
                     tools,
                     search: Some((
                         state.agent_provider_search_open || !app.app_providers.query.is_empty(),
@@ -253,7 +175,7 @@ fn agent_workspace(app: &App) -> Element<'_, Message> {
                     .on_press(providers::message(ListMessage::Open(agent.entry.id))),
             ]
             .spacing(10);
-            (column![title(), tabs()].spacing(12).into(), empty.into())
+            (title().into(), empty.into())
         } else {
             let actions = details::workspace_actions(i18n,
                 &projection,
@@ -356,9 +278,9 @@ fn workspace<'a>(app: &'a App, content: Element<'a, Message>) -> Element<'a, Mes
 }
 
 fn sidebar(app: &App) -> Element<'_, Message> {
-    let _i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let state = &app.apps_catalog;
-    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let locale = app.general_settings.desktop_locale;
+    let i18n = desktop_i18n::I18n::new(locale);
     let showing_usage = usage::is_visible(app);
     let mut agents = column![].spacing(2);
     for row in desktop_settings_apps::system_settings_apps::preferences::visible_rows(
@@ -381,9 +303,10 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     let mut resources = column![].spacing(2);
     for &(page, label) in ThirdPartyPage::ALL {
         let icon = match page {
-            ThirdPartyPage::Agents | ThirdPartyPage::AppsCatalog | ThirdPartyPage::Settings => continue,
-            ThirdPartyPage::Mcp => Icon::HddNetwork,
-            ThirdPartyPage::Skills => Icon::Box,
+            ThirdPartyPage::Agents
+            | ThirdPartyPage::AppsCatalog
+            | ThirdPartyPage::Mcp
+            | ThirdPartyPage::Skills => continue,
             ThirdPartyPage::Prompts => Icon::Box,
             ThirdPartyPage::Sessions => Icon::Clock,
             ThirdPartyPage::Authorization => Icon::ShieldLock,
@@ -427,16 +350,28 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     .spacing(6)
     .align_y(iced::Alignment::Center);
 
-    let footer = row![
-        sidebar_action(navigation_icon(Icon::Grid1x2), i18n.__("应用"), None, !showing_usage && state.third_party_page == ThirdPartyPage::AppsCatalog, message(AppsCatalogMessage::Navigate(ThirdPartyPage::AppsCatalog))),
-        sidebar_action(
-            navigation_icon(Icon::Bezier),
-            i18n.__("本地路由"),
-            None,
-            !showing_usage && state.third_party_page == ThirdPartyPage::Settings,
-            message(AppsCatalogMessage::Navigate(ThirdPartyPage::Settings)),
+    let mut footer = row![].spacing(4).width(Length::Fill);
+    for (page, label, icon) in [
+        (
+            ThirdPartyPage::AppsCatalog,
+            desktop_i18n::apps::app_catalog_label(locale),
+            Icon::Grid1x2,
         ),
-    ].spacing(4);
+        (ThirdPartyPage::Mcp, "MCP", Icon::HddNetwork),
+        (ThirdPartyPage::Skills, i18n.__("技能"), Icon::Box),
+    ] {
+        let content = row![navigation_icon(icon), text(label).size(13)]
+            .spacing(4)
+            .align_y(Alignment::Center);
+        footer = footer.push(
+            sidebar_button(
+                container(content).center_x(Length::Fill).center_y(Length::Fill),
+                !showing_usage && state.third_party_page == page,
+                message(AppsCatalogMessage::Navigate(page)),
+            )
+            .padding([0, 4]),
+        );
+    }
 
     container(column![
         header,
@@ -480,10 +415,19 @@ fn sidebar_action<'a>(
         content = content.push(Space::new().width(Length::Fill))
             .push(text(trailing).size(12).style(text::secondary));
     }
-    button(container(content).center_y(Length::Fill))
+    sidebar_button(container(content).center_y(Length::Fill), active, event)
+        .padding([0, 8])
+        .into()
+}
+
+fn sidebar_button<'a>(
+    content: impl Into<Element<'a, Message>>,
+    active: bool,
+    event: Message,
+) -> iced::widget::Button<'a, Message> {
+    button(content)
         .width(Length::Fill)
         .height(30)
-        .padding([0, 8])
         .style(move |theme, status| {
             let ink = theme.palette().text;
             let mut style = rounded_action_btn_style(theme, status);
@@ -498,7 +442,6 @@ fn sidebar_action<'a>(
             style
         })
         .on_press(event)
-        .into()
 }
 
 pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
@@ -526,11 +469,6 @@ pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
         ThirdPartyPage::Agents => ensure_agent_providers(app),
         ThirdPartyPage::AppsCatalog => settings::apps_catalog::update(app, AppsCatalogMessage::EnsureLoaded),
         ThirdPartyPage::Prompts => settings::apps_catalog::update(app, AppsCatalogMessage::EnsureLoaded),
-        ThirdPartyPage::Settings => {
-            let load = settings::apps_catalog::update(app, AppsCatalogMessage::EnsureLoaded);
-            use super::app_routing::lifecycle::{self, Event, Operation};
-            Task::batch([load, lifecycle::update(app, Event::Run(Operation::Refresh))])
-        }
         #[cfg(target_arch = "wasm32")]
         ThirdPartyPage::Skills => settings::skills::update(app, SettingsMessage::SkillsRefresh),
         #[cfg(not(target_arch = "wasm32"))]
@@ -571,8 +509,6 @@ pub(crate) fn invalidate(app: &mut App) {
     s.openclaw_defaults.invalidate();
     s.hermes_dashboard.invalidate();
     s.prompts.invalidate();
-    s.routing.invalidate();
-    s.high_availability.invalidate();
     s.connection_open = false;
     // Provider overlays retain their own request scope; dismiss their presentation.
     app.app_providers.scope = None;
@@ -610,10 +546,6 @@ pub(crate) fn standalone(app: &App) -> Element<'_, Message> {
             provider_help(app),
             base,
         );
-    }
-    if crate::app::message::agent_apps_high_availability::can_show(app) {
-        base =
-            super::agent_apps_high_availability::queue::overlay(i18n, &app.app_providers.failover, base);
     }
     if crate::app::message::agent_apps_diagnostics::model::can_show(app) {
         base = super::agent_apps_diagnostics::model_panel::overlay(i18n,

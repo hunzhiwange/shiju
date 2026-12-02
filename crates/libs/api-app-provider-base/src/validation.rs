@@ -18,21 +18,8 @@ pub enum ProviderApiKeyField {
     ApiKey,
 }
 
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProviderRequestOverrides {
-    #[serde(
-        default,
-        deserialize_with = "present_headers",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub headers: Option<BTreeMap<String, String>>,
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    pub body: Option<serde_json::Map<String, serde_json::Value>>,
-}
-
 /// Missing members preserve existing values on update; empty maps explicitly clear them.
-/// An empty overrides object clears the entire override; AuthToken restores the default key field.
+/// AuthToken restores the default key field.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderRequestOptions {
@@ -47,17 +34,10 @@ pub struct ProviderRequestOptions {
     pub request_headers: Option<BTreeMap<String, String>>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub api_key_field: Option<ProviderApiKeyField>,
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    pub local_proxy_request_overrides: Option<ProviderRequestOverrides>,
 }
 impl std::fmt::Debug for ProviderRequestOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ProviderRequestOptions([redacted])")
-    }
-}
-impl std::fmt::Debug for ProviderRequestOverrides {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ProviderRequestOverrides([redacted])")
     }
 }
 

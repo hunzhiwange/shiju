@@ -1,8 +1,7 @@
 use gateway_app_diagnostics::GatewayAppDiagnosticsClient;
 use crate::{app_providers::AppProviderStore, global_database::GlobalDatabase};
-use serde_json::{Value, json};
-use std::{os::unix::fs::PermissionsExt, time::Duration};
-use tokio::{io::{AsyncReadExt}, net::TcpListener};
+use std::time::Duration;
+use tokio::{io::AsyncReadExt, net::TcpListener};
 use vw_api_app_identity::AppId;
 use vw_api_app_diagnostics::*;
 use vw_api_app_provider_base::{AppProviderWrite, ProviderProtocol};
@@ -11,20 +10,10 @@ use vw_api_transport::id::TenantScope;
 /// Also exercise bootstrap-owned extensions in the real standalone gateway process.
 #[tokio::test]
 async fn diagnostic_macos_jobs_acceptance_gateway() -> anyhow::Result<()> {
-    use super::app_routing::lifecycle_api_tests::{
-        HOST, MANAGER, client, spawn_gateway, write_policy,
+    use super::diagnostic_gateway_fixture::{
+        HOST, MANAGER, client, spawn_gateway,
     };
     let root = tempfile::tempdir()?;
-    let credentials = root.path().join("credentials");
-    std::fs::create_dir(&credentials)?;
-    std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o700))?;
-    let policy = root.path().join("access.json");
-    write_policy(&policy, root.path(), 0);
-    let mut access: Value = serde_json::from_slice(&std::fs::read(&policy)?)?;
-    access["principals"][0]["grants"][0]["provider_config_read"] = json!(true);
-    access["principals"][0]["grants"][0]["routing_apps"] =
-        json!([{"project_id":"project","app_id":"claude"}]);
-    std::fs::write(&policy, access.to_string())?;
     let upstream = TcpListener::bind("127.0.0.1:0").await?;
     AppProviderStore::new(GlobalDatabase::for_home(root.path())?)
         .map_err(anyhow::Error::msg)?
@@ -42,7 +31,7 @@ async fn diagnostic_macos_jobs_acceptance_gateway() -> anyhow::Result<()> {
             },
         )
         .map_err(anyhow::Error::msg)?;
-    let (gateway, port) = spawn_gateway(root.path(), &policy).await;
+    let (gateway, port) = spawn_gateway(root.path()).await;
     let sdk = client(port, "owner");
     let scope = DiagnosticScopeQuery {
         project_id: "project".into(),

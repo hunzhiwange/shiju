@@ -91,7 +91,6 @@ impl KimiFiles {
         }
         if expected.pointer.is_some()
             || expected.mode_tenant.as_ref().is_some_and(|t| t != tenant)
-            || expected.mode.as_ref().is_some_and(|m| m.attached || m.mode != Mode::Direct)
         {
             return Err(WriteError::Conflict);
         }
@@ -114,9 +113,6 @@ impl KimiFiles {
                 pointer: None,
                 kimi_binding: binding,
                 mode: Some(ModeState {
-                    mode: Mode::Direct,
-                    attached: false,
-                    proxy_route: expected.mode.as_ref().and_then(|m| m.proxy_route.clone()),
                     contract: None,
                 }),
                 ..Default::default()

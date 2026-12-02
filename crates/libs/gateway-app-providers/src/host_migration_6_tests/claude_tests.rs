@@ -50,7 +50,6 @@ impl Fixture {
                 "/app-providers/{app}/{id}",
                 post(super::create::create).put(super::save).patch(super::update::update),
             )
-            .layer(axum::middleware::from_fn(super::publication))
             .layer(Extension(context))
             .layer(Extension(db.clone()))
             .layer(middleware::from_fn(gateway_types::tenant_scope::tenant_scope_middleware));

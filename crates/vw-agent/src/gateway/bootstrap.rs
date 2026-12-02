@@ -59,14 +59,12 @@ pub(crate) async fn run_gateway_until(
     shutdown: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
     let workbench = api::handlers::cli_workbench::LocalWorkbenchGateway::default();
-    let result = crate::app_routing::gateway_owner::run_with_routing(
-        // The gateway startup future contains large config and router state.
-        async |routing| {
-            Box::pin(serve_gateway(host, port, config, routing, workbench.clone())).await
-        },
-        shutdown,
-    )
-    .await;
+    // The gateway startup future contains large config and router state.
+    let result = tokio::select! {
+        biased;
+        result = shutdown => result,
+        result = Box::pin(serve_gateway(host, port, config, workbench.clone())) => result,
+    };
     workbench.shutdown().await;
     result
 }
@@ -108,9 +106,6 @@ async fn serve_gateway(
     host: &str,
     port: u16,
     mut config: Config,
-    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] routing: &Arc<
-        crate::app_routing::RoutingListener,
-    >,
     workbench: api::handlers::cli_workbench::LocalWorkbenchGateway,
 ) -> Result<()> {
     agent_gateway::bootstrap::validate_bind(host, &config)?;
@@ -178,8 +173,6 @@ async fn serve_gateway(
     let multimodal_config = config.multimodal.clone();
 
     let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<serde_json::Value>(256);
-    #[cfg(target_os = "macos")]
-    routing.set_failover_events(event_tx.clone());
     let channels = super::channel_reload::build_gateway_channels(&config.channels_config);
 
     let agent_gateway::bootstrap::GatewayAdmission { pairing, rate_limiter, idempotency_store } =
@@ -285,6 +278,20 @@ async fn serve_gateway(
     let app = crate::provider::connections::end_to_end_tests::with_copilot_gateway_fixture(app);
 
     #[cfg(target_os = "macos")]
+    let app = {
+        use super::agent_apps_diagnostic_jobs::DiagnosticJobs;
+        let state_dir = crate::global::paths().state.clone();
+        match tokio::task::spawn_blocking(move || {
+            DiagnosticJobs::open_on_execution_host(&state_dir)
+        })
+        .await
+        {
+            Ok(Some(jobs)) => app.layer(axum::Extension(jobs)),
+            _ => app,
+        }
+    };
+
+    #[cfg(target_os = "macos")]
     let refresh_service = api::handlers::agent_apps::init_usage_refresh().await;
     #[cfg(target_os = "macos")]
     let app = if let Some(refresh) = &refresh_service {
@@ -302,8 +309,6 @@ async fn serve_gateway(
         }
         std::future::pending::<()>().await;
     };
-    #[cfg(target_os = "macos")]
-    let app = api::handlers::app_routing::configure(app, routing, local_only).await;
     #[cfg(not(target_arch = "wasm32"))]
     crate::worktree::initialize_host();
     #[cfg(not(target_arch = "wasm32"))]
@@ -338,10 +343,6 @@ pub(super) fn client_router(
     dashboard_config_route: Router<AppState>,
 ) -> Router<AppState> {
     let handler_router = stateful_handler_router();
-    #[cfg(target_os = "macos")]
-    let handler_router = handler_router
-        .merge(super::router::app_routing_router().with_state(()))
-        .merge(api::handlers::app_routing::agent_apps_high_availability::router().with_state(()));
     let handler_router = handler_router
         // 认证（外层）-> 租户解析 -> 受保护的业务 handler。
         .layer(from_fn(middleware::tenant_scope_middleware))

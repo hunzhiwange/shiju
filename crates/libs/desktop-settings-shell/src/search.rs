@@ -144,6 +144,7 @@ pub fn localize_catalog(
     for entry in &mut entries {
         use desktop_i18n::settings_runtime::text as runtime_text;
         use desktop_i18n::settings_security::text as security_text;
+        use desktop_ui_controls::settings_navigation::ThirdPartyPage;
         match entry.target {
             SystemSettingsSearchTarget::Memory(tab) => {
                 entry.label =
@@ -162,6 +163,10 @@ pub fn localize_catalog(
             }
             SystemSettingsSearchTarget::Agents(AgentConfigTab::Runtime) => {
                 entry.label = runtime_text(locale, "运行时配置");
+                entry.parent_label = entry.original_parent_label.map(|label| i18n.__(label));
+            }
+            SystemSettingsSearchTarget::ThirdParty(ThirdPartyPage::AppsCatalog) => {
+                entry.label = desktop_i18n::apps::app_catalog_label(locale);
                 entry.parent_label = entry.original_parent_label.map(|label| i18n.__(label));
             }
             _ => {

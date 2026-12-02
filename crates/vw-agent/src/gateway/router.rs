@@ -116,11 +116,6 @@ pub(super) fn build_router_with_auth(cors_whitelist: Vec<String>, auth: Router) 
     )
 }
 
-#[cfg(target_os = "macos")]
-pub(super) fn app_routing_router() -> Router {
-    gateway_app_routing::server::router()
-}
-
 pub(crate) fn handler_router() -> Router {
     // 全局路由：健康检查、系统状态等
     let router = Router::new().merge(handlers::global::router());

@@ -21,6 +21,5 @@ pub enum RequestOptionsApplication {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RequestOptionsView {
     pub headers_configured: bool,
-    pub overrides_configured: bool,
     pub application: RequestOptionsApplication,
 }

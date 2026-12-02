@@ -117,7 +117,6 @@ impl CodexFiles {
             return Err(WriteError::Recovered);
         }
         if state.pointer.as_ref().is_some_and(|p| p.tenant != *tenant)
-            || state.mode.as_ref().is_some_and(|m| m.attached || m.mode != Mode::Direct)
         {
             return Err(WriteError::Conflict);
         }
@@ -142,10 +141,6 @@ impl CodexFiles {
                 official_logins: &[],
                 third_party_keys: &keys,
                 live_is_managed: false,
-                now: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_err(|_| WriteError::Io)?
-                    .as_secs() as i64,
             },
         )?;
         let result = super::codex::project_owned(
@@ -216,9 +211,6 @@ impl CodexFiles {
             PendingTarget {
                 pointer: Some(id.into()),
                 mode: Some(ModeState {
-                    mode: Mode::Direct,
-                    attached: false,
-                    proxy_route: state.mode.as_ref().and_then(|m| m.proxy_route.clone()),
                     contract: Some(Contract {
                         version: 1,
                         key: id.into(),

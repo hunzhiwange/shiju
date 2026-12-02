@@ -31,6 +31,7 @@ pub fn read(home: &Path, app: AppId, rows: Vec<AppProviderSummary>) -> ProviderC
             .map(|provider| ProviderCatalogRow {
                 provider,
                 native_member: ProviderMembership::Unknown,
+                isolated_launch_only: false,
             })
             .collect(),
         direct: if additive {
@@ -71,6 +72,7 @@ pub fn read(home: &Path, app: AppId, rows: Vec<AppProviderSummary>) -> ProviderC
                         configured: true,
                     },
                     native_member: ProviderMembership::Present,
+                    isolated_launch_only: false,
                 });
             }
             result.rows = rows.into_values().collect();

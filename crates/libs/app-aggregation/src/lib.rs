@@ -1,13 +1,8 @@
-//! Shared native provider configuration and failover guards.
+//! Shared native provider configuration.
 
 pub use app_aggregation_catalog::{model_ids, omo_read};
 
 pub const CATALOG_FILENAME: &str = "shiju-model-catalog.json";
-
-#[cfg(target_os = "macos")]
-pub mod failover_guard;
-#[cfg(all(test, target_os = "macos"))]
-mod failover_guard_tests;
 
 #[cfg(target_os = "macos")]
 pub mod omo_scope;

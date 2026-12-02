@@ -18,8 +18,6 @@ use tower::ServiceExt;
 use vw_api_app_identity::AppId;
 use vw_api_transport::id::TenantScope;
 
-const TOKEN: &str = "fixture-diagnostic-member-token-00001";
-
 #[tokio::test]
 async fn diagnostic_endpoints_api_is_read_only_and_scoped() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
@@ -48,29 +46,19 @@ async fn diagnostic_endpoints_api_is_read_only_and_scoped() -> anyhow::Result<()
     store.upsert(&tenant, "app_providers.records", "\"claude\":provider", &stored.to_string())?;
     let before = AppProviderStore::preview_record(&database, &tenant, AppId::Claude, "provider")
         .map_err(anyhow::Error::msg)?;
-    let policy = root.path().join("access.json");
-    std::fs::write(&policy, json!({
-        "principals":[{"id":"member","token_sha256":hex::encode(Sha256::digest(TOKEN)),"grants":[{
-            "platform_id":"platform","company_id":"company","host_id":"host",
-            "provider_config_read":true,"routing_manage":true,
-            "routing_apps":[{"project_id":"project","app_id":"claude"}]}]}],
-        "hosts":[{"id":"host","binding":"local","online":true,"home":root.path(),
-            "applications":root.path(),"search_paths":[]}]
-    }).to_string())?;
-    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600))?;
-    let app = crate::agent_apps_diagnostics::router_with_policy(Some(policy.clone()))
+    let app = crate::agent_apps_diagnostics::router_with_policy(None)
         .layer(Extension(tenant.clone()))
         .layer(Extension(database.clone()));
-    let request = |body: Value, project: &str, host: &str, app_id: &str, token: &str| {
+    let request = |body: Value, project: &str, host: &str, app_id: &str| {
         Request::builder().method("POST")
             .uri(format!("/agent-apps/diagnostics/endpoint-candidates/query?projectId={project}&targetHostId={host}&appId={app_id}"))
-            .header("content-type","application/json").header("x-agent-apps-token",token)
+            .header("content-type","application/json")
             .body(Body::from(body.to_string())).unwrap()
     };
     let body = json!({"providerId":"provider","presetName":"Kimi",
         "draftUrls":[" https://api.moonshot.cn/anthropic/// ",local_url]});
     let response =
-        app.clone().oneshot(request(body.clone(), "project", "host", "claude", TOKEN)).await?;
+        app.clone().oneshot(request(body.clone(), "project", "host", "claude")).await?;
     assert_eq!(
         response.status(),
         StatusCode::OK,
@@ -86,42 +74,23 @@ async fn diagnostic_endpoints_api_is_read_only_and_scoped() -> anyhow::Result<()
     assert_eq!(candidates[0]["sources"], json!(["draft", "saved_config", "preset", "custom"]));
     assert_eq!(candidates[0]["id"], hex::encode(Sha256::digest(b"https://api.moonshot.cn/anthropic")));
     assert_eq!(candidates[1]["displayUrl"], local_url);
-    for (project, host, app_id, token, expected) in [
-        ("foreign", "host", "claude", TOKEN, StatusCode::FORBIDDEN),
-        ("project", "foreign", "claude", TOKEN, StatusCode::FORBIDDEN),
-        ("project", "host", "codex", TOKEN, StatusCode::FORBIDDEN),
-        ("project", "host", "claude", "invalid", StatusCode::UNAUTHORIZED),
-    ] {
-        assert_eq!(
-            app.clone()
-                .oneshot(request(body.clone(), project, host, app_id, token))
-                .await?
-                .status(),
-            expected
-        );
-    }
-    let foreign_tenant = crate::agent_apps_diagnostics::router_with_policy(Some(policy.clone()))
+    assert_eq!(
+        app.clone()
+            .oneshot(request(body.clone(), "project", "host", "codex"))
+            .await?
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let foreign_tenant = crate::agent_apps_diagnostics::router_with_policy(None)
         .layer(Extension(TenantScope::new("platform", "foreign")?))
         .layer(Extension(database.clone()));
     assert_eq!(
         foreign_tenant
-            .oneshot(request(body.clone(), "project", "host", "claude", TOKEN))
+            .oneshot(request(body.clone(), "project", "host", "claude"))
             .await?
             .status(),
-        StatusCode::FORBIDDEN
+        StatusCode::NOT_FOUND
     );
-    let original_policy = std::fs::read(&policy)?;
-    let mut revoked: Value = serde_json::from_slice(&original_policy)?;
-    revoked["principals"][0]["grants"][0]["provider_config_read"] = json!(false);
-    std::fs::write(&policy, revoked.to_string())?;
-    assert_eq!(
-        app.clone()
-            .oneshot(request(body.clone(), "project", "host", "claude", TOKEN))
-            .await?
-            .status(),
-        StatusCode::FORBIDDEN
-    );
-    std::fs::write(&policy, original_policy)?;
     for invalid in [
         "file:///tmp/service",
         "https://user:secret@example.test/",
@@ -135,8 +104,7 @@ async fn diagnostic_endpoints_api_is_read_only_and_scoped() -> anyhow::Result<()
                     json!({"providerId":"provider","draftUrls":[invalid]}),
                     "project",
                     "host",
-                    "claude",
-                    TOKEN
+                    "claude"
                 ))
                 .await?
                 .status(),
@@ -145,7 +113,7 @@ async fn diagnostic_endpoints_api_is_read_only_and_scoped() -> anyhow::Result<()
     }
     assert_eq!(
         app.clone()
-            .oneshot(request(json!({"providerId":"missing"}), "project", "host", "claude", TOKEN))
+            .oneshot(request(json!({"providerId":"missing"}), "project", "host", "claude"))
             .await?
             .status(),
         StatusCode::NOT_FOUND
@@ -156,8 +124,7 @@ async fn diagnostic_endpoints_api_is_read_only_and_scoped() -> anyhow::Result<()
                 json!({"providerId":"provider","presetName":"missing"}),
                 "project",
                 "host",
-                "claude",
-                TOKEN
+                "claude"
             ))
             .await?
             .status(),

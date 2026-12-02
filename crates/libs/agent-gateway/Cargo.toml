@@ -87,7 +87,6 @@ gateway-task = { path = "../gateway-task" }
 app-diagnostics-runtime = { path = "../app-diagnostics-runtime" }
 gateway-project = { path = "../gateway-project" }
 agent-database = { path = "../agent-database" }
-app-settings-store = { path = "../app-settings-store" }
 app-operations = { path = "../app-operations" }
 vw-api-media = { path = "../api-media" }
 rusqlite = { workspace = true, features = ["bundled"] }
@@ -100,8 +99,6 @@ serde_json = "1"
 chrono = "0.4"
 uuid = { version = "1.11", features = ["v4", "serde"] }
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
 
 [dependencies.vw-agent-apps]
 path = "../../vw-agent-apps"
@@ -157,16 +154,12 @@ path = "../agent-providers"
 
 [dependencies.agent-app-services]
 path = "../agent-app-services"
-[dependencies.app-provider-services]
-path = "../app-provider-services"
 [dependencies.model-transport]
 path = "../model-transport"
 [dependencies.vw-api-app-auth]
 path = "../api-app-auth"
 [dev-dependencies.vw-api-app-provider-base]
 path = "../api-app-provider-base"
-[dev-dependencies.vw-api-app-failover]
-path = "../api-app-failover"
 [dependencies.reqwest]
 version = "0.13"
 default-features = false
@@ -189,21 +182,8 @@ version = "0.11"
 [dependencies.vw-api-app-provider-profiles]
 path = "../api-app-provider-profiles"
 
-[dependencies.app-routing-services]
-path = "../app-routing-services"
-[target.'cfg(target_os = "macos")'.dependencies.gateway-aggregation]
-path = "../gateway-aggregation"
-[target.'cfg(target_os = "macos")'.dependencies.vw-api-app-aggregation]
-path = "../api-app-aggregation"
-[target.'cfg(target_os = "macos")'.dependencies.hex]
-version = "0.4"
-[target.'cfg(target_os = "macos")'.dependencies.toml_edit]
-version = "0.22"
-
 [dependencies.app-access-service]
 path = "../app-access-service"
-[dependencies.vw-api-app-failover]
-path = "../api-app-failover"
 [dependencies.agent-security]
 path = "../agent-security"
 [dependencies.vw-api-tools]

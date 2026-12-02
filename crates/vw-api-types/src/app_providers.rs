@@ -40,7 +40,6 @@ pub mod claude_desktop;
 pub mod grok;
 
 
-pub mod desktop_mapping;
 
 pub mod hermes;
 pub mod openclaw;
@@ -62,7 +61,6 @@ pub mod import;
 
 pub mod mode_state;
 
-pub mod mode_apply;
 
 pub mod operations;
 

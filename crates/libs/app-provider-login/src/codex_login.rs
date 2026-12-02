@@ -17,7 +17,6 @@ pub struct LoginInput<'a> {
     pub official_logins: &'a [Value],
     pub third_party_keys: &'a [String],
     pub live_is_managed: bool,
-    pub now: i64,
 }
 /// Contains secrets; intentionally no Serialize or payload-bearing Debug.
 /// Append `changes()` to config/catalog changes in the ONE ProviderTransactions commit.
@@ -86,7 +85,6 @@ pub fn prepare(guard: &AppWriteGuard, input: LoginInput<'_>) -> Result<PreparedL
         leaving_official: input.leaving_official,
         target: input.target,
         stash,
-        now: input.now,
     });
     let next_auth = match planned.auth {
         None => auth.clone(),

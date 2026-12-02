@@ -85,10 +85,12 @@ pub fn menu(
     let enabled = !shutting_down && !loading && !switching;
     let snapshot = scope.filter(|s| supports(s.app)).and(snapshot);
     let signature = format!("{:?}:{:?}:{:?}:{enabled}", scope, generation, snapshot);
-    let rows = snapshot.map(|snapshot| snapshot.catalog.rows.iter().map(|row| {
-        let checked = matches!(&snapshot.catalog.in_use, ProviderSelection::Selected { id } if id == &row.provider.id);
-        (row.provider.id.clone(), format!("{}{}", if checked { "✓ " } else { "" }, row.provider.name))
-    }).collect());
+    let rows = snapshot.map(|snapshot| {
+        snapshot.catalog.rows.iter().filter(|row| !row.isolated_launch_only).map(|row| {
+            let checked = matches!(&snapshot.catalog.in_use, ProviderSelection::Selected { id } if id == &row.provider.id);
+            (row.provider.id.clone(), format!("{}{}", if checked { "✓ " } else { "" }, row.provider.name))
+        }).collect()
+    });
     (signature, enabled, rows)
 }
 
@@ -96,8 +98,10 @@ pub fn can_start(scope: Option<&Scope>, snapshot: Option<&crate::state::list::Sn
     shutting_down: bool, loading: bool, switching: bool) -> bool {
     !shutting_down && !loading && !switching
         && scope.is_some_and(|scope| supports(scope.app))
-        && snapshot.is_some_and(|snapshot| snapshot.catalog.rows.iter().any(|row| row.provider.id == id)
-            && !matches!(&snapshot.catalog.in_use, ProviderSelection::Selected { id: selected } if selected == id))
+        && snapshot.is_some_and(|snapshot| {
+            snapshot.catalog.rows.iter().any(|row| row.provider.id == id && !row.isolated_launch_only)
+                && !matches!(&snapshot.catalog.in_use, ProviderSelection::Selected { id: selected } if selected == id)
+        })
 }
 
 pub fn apply_result(snapshot: Option<&mut crate::state::list::Snapshot>, app: AppId,

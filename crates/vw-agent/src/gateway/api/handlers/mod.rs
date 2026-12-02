@@ -237,9 +237,6 @@ pub use gateway_agent_apps::agent_apps_error as agent_apps_error;
 #[cfg(test)]
 mod agent_apps_read_tests;
 
-#[cfg(target_os = "macos")]
-pub(crate) mod app_routing;
-
 pub(crate) mod agent_apps;
 
 pub(crate) mod agent_apps_auth_read;
@@ -288,8 +285,6 @@ pub(crate) use gateway_aggregation::aggregation_omp as aggregation_omp;
 #[cfg(any(test, not(target_os = "macos")))]
 pub(crate) use gateway_aggregation::aggregation_pi as aggregation_pi;
 
-#[cfg(target_os = "macos")]
-pub(crate) use gateway_aggregation::aggregation_read_snapshot as aggregation_read_snapshot;
 
 /// Authenticated recording transcription.
 pub(crate) mod voice;
@@ -304,11 +299,8 @@ mod voice_handoff_session_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod aggregation_omp_tests;
 
-#[cfg(target_os = "macos")]
-pub(crate) mod aggregation_resync;
 
 
-mod aggregation_desktop;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod agent_apps_diagnostics;
@@ -316,6 +308,8 @@ pub(crate) mod agent_apps_diagnostics;
 mod agent_apps_diagnostics_acceptance_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod agent_apps_diagnostics_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod diagnostic_gateway_fixture;
 
 
 #[cfg(test)]

@@ -77,8 +77,6 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         pi_directory: None,
         github_enterprise_authorities: Vec::new(),
         native_login_owners: Vec::new(),
-        #[cfg(target_os = "macos")]
-        routing_startup: None,
     })
 }
 

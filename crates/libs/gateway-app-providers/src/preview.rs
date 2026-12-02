@@ -134,7 +134,7 @@ async fn read(
                 request.meta = record.get("meta").filter(|v| !v.is_null()).cloned();
             }
             if let Some(options) = record.get("requestOptions") {
-                let saved = serde_json::from_value(options.clone())
+                let saved = vw_agent_apps::providers::request_options::read_stored(options)
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
                 // Validate saved fields even if this preview supplies a partial override.
                 vw_agent_apps::providers::validation::validate(app, &saved)
@@ -186,14 +186,7 @@ fn owner(
         return Ok(result);
     }
     let state = transactions.state(app).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if let Some(mode) = state.mode.filter(|m| m.attached) {
-        if state.mode_tenant.as_ref() != Some(tenant) {
-            result.unavailable = Some(PreviewUnavailable::Ownership);
-        } else {
-            result.exclusive =
-                Some(mode.contract.ok_or(StatusCode::SERVICE_UNAVAILABLE)?.exclusive);
-        }
-    } else if let Some(pointer) = state.pointer {
+    if let Some(pointer) = state.pointer {
         if pointer.tenant != *tenant {
             result.unavailable = Some(PreviewUnavailable::Ownership);
         } else {

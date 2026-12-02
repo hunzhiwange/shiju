@@ -1,22 +1,10 @@
 //! Mode observations and client-contract decisions share ProviderTransactions state.
 //! Values accepted here are executor-owned projections, never HTTP request payloads.
-use super::live::commit::{AppState, Contract, Mode};
-use serde::{Deserialize, Serialize};
+use super::live::commit::{AppState, Contract};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use {vw_api_app_identity::AppId, vw_api_transport::id::TenantScope};
 use vw_api_app_provider_environment::mode_state::*;
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StackState {
-    pub enabled: bool,
-    pub members: Vec<String>,
-    pub keys: BTreeMap<String, String>,
-}
-impl StackState {
-    pub fn is_empty(&self) -> bool {
-        !self.enabled && self.members.is_empty() && self.keys.is_empty()
-    }
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeStateError {
     Ownership,
@@ -24,8 +12,7 @@ pub enum ModeStateError {
     UnsupportedApplication,
 }
 /// Typed application identity prevents comparing contracts across applications.
-/// The contents must be the final client-facing projection, including proxy address,
-/// placeholder credential, exclusive values and published models when applicable.
+/// The contents must be the final client-facing configuration.
 pub enum ClientConfiguration {
     Claude { env: Map<String, Value>, top: Map<String, Value> },
     Gemini { env: Map<String, Value>, config: Value },
@@ -149,23 +136,10 @@ pub fn observe(
 ) -> Result<ProviderModeStatus, ModeStateError> {
     if state.pointer.as_ref().is_some_and(|p| p.tenant != *tenant)
         || state.mode.is_some() && state.mode_tenant.as_ref() != Some(tenant)
-        || state.stack_tenant.as_ref().is_some_and(|t| t != tenant)
-        || !state.stack.is_empty() && state.stack_tenant.as_ref() != Some(tenant)
     {
         return Err(ModeStateError::Ownership);
     }
-    let mode = if state.mode.as_ref().is_some_and(|m| m.mode == Mode::Proxy) {
-        ProviderMode::Proxy
-    } else {
-        ProviderMode::Direct
-    };
-    let direct = state.pointer.as_ref().map(|p| p.id.clone());
-    let route = state.mode.as_ref().and_then(|m| m.proxy_route.clone());
     Ok(ProviderModeStatus {
-        mode,
-        direct_provider: direct.clone(),
-        in_use_provider: if mode == ProviderMode::Proxy { route.clone() } else { direct },
-        proxy_route: route,
-        attached: state.mode.as_ref().is_some_and(|m| m.attached),
+        in_use_provider: state.pointer.as_ref().map(|provider| provider.id.clone()),
     })
 }

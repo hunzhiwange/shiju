@@ -8,12 +8,6 @@ impl ExecutionHostId {
         Ok(Self(id.into()))
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Direct,
-    Proxy,
-}
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Contract {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -24,38 +18,16 @@ pub struct Contract {
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModeState {
-    pub mode: Mode,
-    pub attached: bool,
-    pub proxy_route: Option<String>,
     pub contract: Option<Contract>,
 }
-/// Private executor proof of the last accepted aggregation projection. It can
-/// contain a listener credential, so it deliberately has no Debug implementation.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AggregationRecovery {
-    pub principal: String,
-    pub published: serde_json::Value,
-    /// A previously confirmed takeover applies only to this exact external pointer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accepted_external_catalog: Option<String>,
-}
-
-/// None preserves that part of state; direct pointer and proxy route are independent.
+/// Omitted values preserve the current provider state.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PendingTarget {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aggregation_recovery: Option<AggregationRecovery>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omo: Option<OmoSelection>,
     /// Set only by the executor after authorizing the physical project slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_scope: Option<vw_api_transport::ProjectScope>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codex_aggregation_settings:
-        Option<vw_api_app_aggregation::CodexSettingsValues>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stack: Option<crate::providers::mode_state::StackState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kimi_binding: Option<KimiBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,18 +69,9 @@ pub enum OmoSelection {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AppState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aggregation_recovery: Option<AggregationRecovery>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omo: Option<OmoSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_scope: Option<vw_api_transport::ProjectScope>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codex_aggregation_settings:
-        Option<vw_api_app_aggregation::CodexSettingsValues>,
-    #[serde(default, skip_serializing_if = "crate::providers::mode_state::StackState::is_empty")]
-    pub stack: crate::providers::mode_state::StackState,
-    #[serde(default)]
-    pub stack_tenant: Option<TenantScope>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub kimi_bindings: std::collections::BTreeMap<String, KimiBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

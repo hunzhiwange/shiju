@@ -1,23 +1,12 @@
 //! Native application provider records. Responses and errors never contain credentials.
+#[cfg(test)]
 use crate::{app_providers::AppProviderStore, global_database::GlobalDatabase};
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-use axum::{
-    Extension, Json, Router,
-    extract::{DefaultBodyLimit, Path, rejection::JsonRejection},
-    http::StatusCode,
-    response::Response,
-    routing::get,
-};
-#[cfg(any(test, target_arch = "wasm32"))]
-use axum::{
-    Extension, Json, Router,
-    extract::{DefaultBodyLimit, Path, rejection::JsonRejection},
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    routing::get,
-};
+use axum::{Router, extract::DefaultBodyLimit, routing::get};
+#[cfg(test)]
+use axum::{Extension, Json, extract::{Path, rejection::JsonRejection}, http::StatusCode, response::{IntoResponse, Response}};
+#[cfg(test)]
 use vw_api_app_identity::AppId;
-use vw_api_app_provider_base::AppProviderWrite;
+#[cfg(test)]
 use vw_api_transport::id::TenantScope;
 
 pub(crate) fn router() -> Router {
@@ -25,13 +14,9 @@ pub(crate) fn router() -> Router {
     let editor = editor_merge::Editor::new(policy.clone());
     let records = get(read)
         .put(save)
-        .post(create::create)
+        .post(gateway_app_providers::create::create)
         .patch(update::update)
         .layer(DefaultBodyLimit::max(16 * 1024));
-    #[cfg(target_os = "macos")]
-    let records = records.layer(axum::middleware::from_fn(
-        gateway_app_routing::server::lifecycle_api::local_application_control,
-    ));
     Router::new()
         .merge(catalog::router())
         .merge(basic::router())
@@ -55,7 +40,6 @@ pub(crate) fn router() -> Router {
         .merge(import::router())
         .merge(operations::router_with_editor(policy, editor))
         .merge(claude_desktop::router())
-        .merge(desktop_mapping::router())
         .merge(delete::router())
         .merge(duplicate::router())
         .merge(presentation::router())
@@ -69,37 +53,13 @@ pub(crate) fn router() -> Router {
 #[cfg(any(test, target_arch = "wasm32"))]
 use gateway_app_providers::{error, store};
 
-use gateway_app_providers::read;
-
-#[allow(clippy::too_many_arguments)]
-async fn save(
-    Extension(tenant): Extension<TenantScope>,
-    database: Option<Extension<GlobalDatabase>>,
-    Path((app, id)): Path<(AppId, String)>,
-    policy: Option<Extension<claude::Policy>>,
-    headers: axum::http::HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<
-        vw_api_app_aggregation::AggregationWriteQuery,
-    >,
-    #[cfg(target_os = "macos")] control: Option<Extension<super::app_routing::RoutingControl>>,
-    body: Result<
-        Json<vw_api_app_provider_base::claude::ClaudeOr<AppProviderWrite>>,
-        JsonRejection,
-    >,
-) -> Response {
-    gateway_app_providers::save(Extension(tenant), database, Path((app, id)), policy,
-        headers, axum::extract::Query(query),
-        #[cfg(target_os = "macos")]
-        Some(Extension(publication_host::control(control.map(|Extension(c)| c)))), body).await
-}
+use gateway_app_providers::{read, save};
 
 #[cfg(test)]
 #[path = "app_providers/catalog_tests.rs"]
 mod catalog_tests;
 
 mod catalog;
-
-mod create;
 
 mod update;
 #[cfg(test)]
@@ -188,10 +148,6 @@ mod grok;
 #[path = "../../../../../libs/gateway-app-providers/src/host_tests/grok_tests.rs"]
 mod grok_tests;
 
-pub(super) mod desktop_mapping;
-#[cfg(all(test, target_os = "macos"))]
-#[path = "../../../../../libs/gateway-app-providers/src/host_tests/desktop_mapping_tests.rs"]
-mod desktop_mapping_tests;
 
 mod hermes;
 #[cfg(all(test, target_os = "macos"))]
@@ -257,33 +213,3 @@ mod request_options;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "../../../../../libs/gateway-app-providers/src/host_tests/request_options_tests.rs"]
 mod request_options_tests;
-
-#[derive(Default)]
-struct PublicationInput {
-    query: vw_api_app_aggregation::AggregationWriteQuery,
-    #[cfg(target_os = "macos")]
-    routing: Option<super::app_routing::RoutingControl>,
-}
-#[cfg(target_os = "macos")]
-impl PublicationInput {
-    fn headers(&self, headers: axum::http::HeaderMap) -> Result<axum::http::HeaderMap, StatusCode> {
-        gateway_app_providers::PublicationInput { query: self.query.clone(),
-            routing: Some(publication_host::control(self.routing.clone())) }.headers(headers)
-    }
-}
-#[cfg(target_os = "macos")]
-fn publication_store(
-    store: AppProviderStore,
-    policy: Option<&std::path::Path>,
-    headers: &axum::http::HeaderMap,
-    tenant: &TenantScope,
-    host: &str,
-    app: AppId,
-    input: PublicationInput,
-) -> Result<AppProviderStore, StatusCode> {
-    gateway_app_providers::publication_store(store, policy, headers, tenant, host, app,
-        publication_host::input(input))
-}
-
-#[cfg(target_os = "macos")]
-mod publication_host;

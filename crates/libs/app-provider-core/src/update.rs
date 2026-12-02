@@ -1,9 +1,10 @@
 //! Catalog-only update; native re-projection is owned by application adapters.
 use super::{validate_identity, validate_profile};
+use app_provider_validation::request_options::read_stored;
+use vw_api_app_identity::AppId;
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_provider_base::create::ProviderSecretWrite;
 use vw_api_app_provider_base::update::AppProviderUpdate;
-use vw_api_app_identity::{AppId};
 
 /// Read only the established profile fields; retain opaque stored metadata on update.
 pub fn profile(stored: &serde_json::Value) -> Result<AppProviderWrite, String> {
@@ -14,11 +15,14 @@ pub fn profile(stored: &serde_json::Value) -> Result<AppProviderWrite, String> {
             stored.get(key).cloned().ok_or("invalid stored application provider profile")?,
         );
     }
-    if let Some(options) = stored.get("requestOptions") {
-        fields.insert("requestOptions".into(), options.clone());
-    }
-    serde_json::from_value(fields.into())
-        .map_err(|_| "invalid stored application provider profile".into())
+    let mut profile: AppProviderWrite = serde_json::from_value(fields.into())
+        .map_err(|_| "invalid stored application provider profile")?;
+    profile.request_options = stored
+        .get("requestOptions")
+        .filter(|options| !options.is_null())
+        .map(read_stored)
+        .transpose()?;
+    Ok(profile)
 }
 
 pub fn update(

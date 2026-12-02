@@ -67,8 +67,6 @@ pub enum DiagnosticProbeKind {
     Model,
     Streaming,
     Mcp,
-    OutboundProxy,
-    OutboundScan,
 }
 
 /// Server-issued identity returned on acceptance. IDs do not grant access to the job.
@@ -167,12 +165,6 @@ pub enum DiagnosticResult {
         scope: McpCatalogScope,
         generation: u64,
         item: McpConnectionCheckItem,
-    },
-    OutboundScan {
-        report: DiagnosticReport<vw_api_app_routing::RoutingOutboundScanEvidence>,
-    },
-    OutboundProxy {
-        report: DiagnosticReport<vw_api_app_routing::RoutingOutboundProbeEvidence>,
     },
 }
 

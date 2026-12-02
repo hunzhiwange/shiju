@@ -15,12 +15,6 @@ mod agent;
 pub(crate) mod agent_apps;
 pub mod agent_apps_diagnostic_executors;
 pub use agent_gateway::agent_apps_diagnostic_jobs as agent_apps_diagnostic_jobs;
-#[cfg(target_os = "macos")]
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use app_routing_services::failover_runtime as agent_apps_failover_runtime;
-#[cfg(target_os = "macos")]
-pub use agent_gateway::agent_apps_high_availability_service as agent_apps_high_availability_service;
-pub use app_settings_store::agent_apps_high_availability_store;
 pub mod api;
 pub(crate) mod approval_state;
 mod bootstrap;
@@ -78,12 +72,6 @@ use agent_gateway::request_policy::{request_timeout_middleware, skey_auth_middle
 #[cfg(test)]
 #[path = "../../../libs/agent-gateway/src/recovery_window_tests.rs"]
 mod recovery_window_tests;
-
-#[cfg(target_os = "macos")]
-pub(crate) mod aggregation_desktop_record;
-
-#[cfg(target_os = "macos")]
-pub(crate) mod aggregation_lifecycle;
 
 // Exercise production route registration from cross-module acceptance tests.
 #[cfg(all(test, not(target_arch = "wasm32")))]

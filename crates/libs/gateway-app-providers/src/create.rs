@@ -8,12 +8,7 @@ pub async fn create(
     Path((app, id)): Path<(AppId, String)>,
     policy: Option<Extension<super::claude::Policy>>,
     headers: axum::http::HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<
-        vw_api_app_aggregation::AggregationWriteQuery,
-    >,
-    #[cfg(target_os = "macos")] control: Option<
-        Extension<crate::PublicationControl>,
-    >,
+    _: axum::extract::Query<crate::ProviderWriteQuery>,
     body: Result<
         Json<vw_api_app_provider_base::claude::ClaudeOr<AppProviderCreate>>,
         JsonRejection,
@@ -35,11 +30,6 @@ pub async fn create(
                 id,
                 request,
                 super::claude::WriteKind::Create,
-                PublicationInput {
-                    query,
-                    #[cfg(target_os = "macos")]
-                    routing: control.map(|Extension(c)| c),
-                },
             )
             .await;
         }

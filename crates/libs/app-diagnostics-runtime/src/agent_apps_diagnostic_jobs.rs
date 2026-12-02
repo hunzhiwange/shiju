@@ -539,12 +539,6 @@ fn valid_result(kind: DiagnosticProbeKind, result: &DiagnosticResult) -> bool {
                 && valid_id(&item.id.0)
                 && item.connection_revision > 0;
         }
-        DiagnosticResult::OutboundScan { report } => {
-            (DiagnosticProbeKind::OutboundScan, &report.timings, true)
-        }
-        DiagnosticResult::OutboundProxy { report } => {
-            (DiagnosticProbeKind::OutboundProxy, &report.timings, true)
-        }
     };
     result_kind == kind && timings.len() <= MAX_TIMINGS_PER_RESULT && ids_valid
 }

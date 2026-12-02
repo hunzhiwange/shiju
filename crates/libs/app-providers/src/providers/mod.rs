@@ -5,7 +5,6 @@ pub mod catalog;
 #[cfg(all(test, target_os = "macos"))]
 mod catalog_tests;
 
-pub mod failover;
 
 pub use app_provider_core::create;
 
@@ -71,6 +70,7 @@ pub mod gemini;
 mod gemini_tests;
 
 pub mod claude_desktop;
+pub mod claude_desktop_import;
 pub mod grok;
 #[cfg(all(test, target_os = "macos"))]
 mod grok_tests;
@@ -78,9 +78,6 @@ mod grok_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod claude_desktop_tests;
 
-pub mod desktop_mapping;
-#[cfg(test)]
-mod desktop_mapping_tests;
 
 #[cfg(target_os = "macos")]
 pub use app_provider_native::providers::hermes;
@@ -115,8 +112,6 @@ mod import_tests;
 #[cfg(target_os = "macos")]
 pub use app_auth::providers::mode_state;
 
-#[cfg(target_os = "macos")]
-pub mod mode_apply;
 
 pub use app_auth::providers::operations;
 
@@ -124,11 +119,7 @@ pub use app_provider_core::basic;
 
 pub use app_provider_validation::request_options;
 
-#[cfg(target_os = "macos")]
-mod mode_apply_publication;
 
-#[cfg(all(test, target_os = "macos"))]
-mod mode_apply_publication_tests;
 
 #[cfg(all(test, target_os = "macos"))]
 mod hermes_catalog_tests;

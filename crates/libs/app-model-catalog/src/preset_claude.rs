@@ -2,8 +2,6 @@
 
 use super::preset_search::{PresetPlan, PresetRegion};
 use serde::Deserialize;
-use vw_api_app_provider_profiles::desktop_mapping::DesktopMappingMode;
-use vw_api_app_provider_profiles::desktop_mapping::DesktopModelRoute;
 use vw_api_app_provider_edit::universal::ClaudeModels;
 use vw_api_app_identity::{AppId};
 
@@ -54,13 +52,6 @@ pub enum ClaudePresetApiFormat {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ClaudeDesktopPresetRoute {
-    pub route_id: String,
-    pub target: DesktopModelRoute,
-}
-
-#[derive(Debug, Deserialize)]
 #[serde(tag = "appId", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum ClaudePreset {
     #[serde(rename = "claude")]
@@ -78,9 +69,8 @@ pub enum ClaudePreset {
     #[serde(rename = "claude-desktop")]
     Desktop {
         provider: ClaudePresetProvider,
-        mode: DesktopMappingMode,
         #[serde(default)]
-        routes: Vec<ClaudeDesktopPresetRoute>,
+        model_ids: Vec<String>,
     },
 }
 

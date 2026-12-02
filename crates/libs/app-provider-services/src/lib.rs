@@ -635,11 +635,6 @@ mod universal;
 
 mod universal_sync;
 
-mod failover;
-
-#[cfg(all(test, target_os = "macos"))]
-mod failover_tests;
-
 impl AppProviderStore {
     pub fn editor_save_record(
         &self,
@@ -705,7 +700,7 @@ mod gemini;
 mod claude_desktop;
 mod grok;
 
-mod desktop_mapping;
+mod claude_desktop_import;
 
 mod hermes;
 mod openclaw;
@@ -748,55 +743,10 @@ mod record_publication;
 #[cfg(all(test, target_os = "macos"))]
 mod record_publication_tests;
 
-#[cfg(target_os = "macos")]
-impl AppProviderStore {
-    pub fn with_resync(
-        mut self,
-        context: impl RecordPublication + 'static,
-    ) -> Self {
-        self.settings.1 = Some(std::sync::Arc::new(context));
-        self
-    }
-}
-
 impl AppProviderStore {
     pub fn database(&self) -> GlobalDatabase {
         self.database.clone()
     }
-    #[cfg(target_os = "macos")]
-    pub fn resync_configured(&self) -> bool {
-        self.settings.1.is_some()
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl AppProviderStore {
-    pub fn resync_context(
-        &self,
-    ) -> Option<std::sync::Arc<dyn RecordPublication>> {
-        self.settings.1.clone()
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl AppProviderStore {
-    pub fn publication_error(&self) -> Option<axum::http::StatusCode> {
-        self.settings
-            .1
-            .as_ref()
-            .and_then(|context| context.failure())
-    }
-}
-
-/// Authenticated project publication supplied by the gateway composition layer.
-/// Implementations retain project grants, routing and durable publication ownership.
-#[cfg(target_os = "macos")]
-pub trait RecordPublication: Send + Sync {
-    fn tenant_scope(&self) -> &TenantScope;
-    fn expected(&self) -> &vw_agent_apps::providers::live::commit::AppState;
-    fn replace(&self, key: &str, before: &str, after: &str) -> Result<bool, axum::http::StatusCode>;
-    fn failure(&self) -> Option<axum::http::StatusCode>;
-    fn record_failure(&self, status: axum::http::StatusCode);
 }
 
 pub mod account_access;

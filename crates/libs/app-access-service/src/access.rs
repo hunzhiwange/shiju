@@ -84,13 +84,13 @@ struct Grant {
     _legacy_claude_onboarding_projects: Option<serde::de::IgnoredAny>,
     #[cfg(target_os = "macos")]
     #[serde(default)]
-    aggregation_read: Vec<RoutingAppPermit>,
+    aggregation_read: Vec<ProjectAppPermit>,
     #[cfg(target_os = "macos")]
     #[serde(default)]
-    aggregation_write: Vec<RoutingAppPermit>,
+    aggregation_write: Vec<ProjectAppPermit>,
     #[cfg(target_os = "macos")]
     #[serde(default, rename = "aggregation_codex_restart")]
-    _legacy_codex_restart: Vec<RoutingAppPermit>,
+    _legacy_codex_restart: Vec<ProjectAppPermit>,
     #[serde(default)]
     provider_config_write: bool,
     #[serde(default)]
@@ -171,15 +171,6 @@ struct Grant {
     #[serde(default)]
     identities: Vec<IdentityPermit>,
     #[cfg(target_os = "macos")]
-    #[serde(default)]
-    routing_read: bool,
-    #[cfg(target_os = "macos")]
-    #[serde(default)]
-    routing_manage: bool,
-    #[cfg(target_os = "macos")]
-    #[serde(default)]
-    routing_apps: Vec<RoutingAppPermit>,
-    #[cfg(target_os = "macos")]
     #[serde(default, rename = "mcp_probe")]
     _legacy_mcp_probe: Option<serde::de::IgnoredAny>,
     #[cfg(target_os = "macos")]
@@ -188,10 +179,10 @@ struct Grant {
     /// Catalog reads include one-time inert import; no native mutation authority.
     #[cfg(target_os = "macos")]
     #[serde(default)]
-    prompts_read: Vec<RoutingAppPermit>,
+    prompts_read: Vec<ProjectAppPermit>,
     #[cfg(target_os = "macos")]
     #[serde(default)]
-    prompts_write: Vec<RoutingAppPermit>,
+    prompts_write: Vec<ProjectAppPermit>,
     platform_id: String,
     company_id: String,
     host_id: String,
@@ -200,7 +191,7 @@ struct Grant {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(dead_code, reason = "Preserve legacy policy schema and gateway adapter contracts")]
-struct RoutingAppPermit {
+struct ProjectAppPermit {
     project_id: ProjectId,
     app_id: AppId,
 }
@@ -480,19 +471,8 @@ pub struct Host {
     native_login_owners: Vec<NativeLoginOwner>,
     #[serde(default)]
     pub lifecycle: Option<Lifecycle>,
-    #[cfg(target_os = "macos")]
-    #[serde(default)]
-    routing_startup: Option<RoutingStartup>,
 }
 
-#[cfg(target_os = "macos")]
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RoutingStartup {
-    enabled: bool,
-    listen_address: Option<std::net::IpAddr>,
-    listen_port: u16,
-}
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lifecycle {
@@ -595,15 +575,8 @@ enum Capability<'a> {
     #[cfg(target_os = "macos")]
     PromptsWrite(&'a ProjectId, AppId),
     #[cfg(target_os = "macos")]
-    AggregationWrite(&'a ProjectId, AppId, bool),
+    AggregationWrite(&'a ProjectId, AppId),
     McpCatalogWrite(Option<&'a vw_api_transport::ProjectId>),
-    #[cfg(target_os = "macos")]
-    RoutingControl {
-        scope: &'a RoutingControlScope,
-        app: Option<(&'a ProjectId, AppId)>,
-        manage: bool,
-        provider_write: bool,
-    },
     #[cfg(target_os = "macos")]
     DiagnosticProbe(&'a DiagnosticScope),
     #[cfg(target_os = "macos")]
@@ -1070,125 +1043,6 @@ pub fn authorize_provider_discovery(
         .map(|a| (a.host, a.principal))
 }
 
-#[cfg(target_os = "macos")]
-pub struct RoutingControlScope {
-    pub tenant: TenantScope,
-    pub host: String,
-    pub bind: std::net::SocketAddr,
-}
-
-#[cfg(target_os = "macos")]
-pub struct RoutingSetup {
-    pub startup_address: Option<std::net::SocketAddr>,
-    pub control: Option<RoutingControlScope>,
-}
-
-/// One explicit administrator policy governs the gateway's single listener.
-#[cfg(target_os = "macos")]
-pub fn routing_setup(path: &Path) -> Result<RoutingSetup, PolicyError> {
-    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-
-    let bind = |config: Option<&RoutingStartup>| {
-        let ip = config
-            .and_then(|config| config.listen_address)
-            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
-            .to_canonical();
-        let port = config.map_or(15721, |config| config.listen_port);
-        if !ip.is_loopback() || (1..1024).contains(&port) {
-            return Err(PolicyError);
-        }
-        Ok(SocketAddr::new(ip, port))
-    };
-    let policy = load(path)?;
-    let mut enabled = policy.hosts.iter().filter(|host| {
-        host.online
-            && matches!(host.binding, Binding::Local)
-            && host.routing_startup.as_ref().is_some_and(|startup| startup.enabled)
-    });
-    let startup = enabled.next();
-    if enabled.next().is_some() {
-        return Err(PolicyError);
-    }
-    let startup_address = startup.map(|host| bind(host.routing_startup.as_ref())).transpose()?;
-
-    let mut grants = policy
-        .principals
-        .iter()
-        .flat_map(|principal| &principal.grants)
-        .filter(|grant| grant.routing_read || grant.routing_manage);
-    let control = if let Some(owner) = grants.next() {
-        if startup.is_some_and(|host| host.id != owner.host_id)
-            || grants.any(|grant| {
-                grant.platform_id != owner.platform_id
-                    || grant.company_id != owner.company_id
-                    || grant.host_id != owner.host_id
-            })
-        {
-            return Err(PolicyError);
-        }
-        let tenant = TenantScope::new(owner.platform_id.clone(), owner.company_id.clone())
-            .map_err(|_| PolicyError)?;
-        let host = policy.hosts.iter().find(|host| host.id == owner.host_id).ok_or(PolicyError)?;
-        vw_agent_apps::providers::validate_identity(&host.id).map_err(|_| PolicyError)?;
-        Some(RoutingControlScope {
-            tenant,
-            host: host.id.clone(),
-            bind: bind(host.routing_startup.as_ref())?,
-        })
-    } else {
-        None
-    };
-    Ok(RoutingSetup { startup_address, control })
-}
-
-#[cfg(target_os = "macos")]
-pub fn authorize_routing_control(
-    path: &Path,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    scope: &RoutingControlScope,
-    app: Option<(&ProjectId, AppId)>,
-    manage: bool,
-) -> Result<(Option<PathBuf>, String), StatusCode> {
-    authorize_scoped(
-        Some(path),
-        headers,
-        tenant,
-        target,
-        None,
-        Capability::RoutingControl { scope, app, manage, provider_write: false },
-    )
-    .map(|authorized| (authorized.host.credential_root, authorized.principal))
-}
-
-/// Authorize the provider write and the exact project/application route in one policy snapshot.
-#[cfg(target_os = "macos")]
-pub fn authorize_routing_mode(
-    path: &Path,
-    headers: &HeaderMap,
-    scope: &RoutingControlScope,
-    project: &vw_api_transport::ProjectScope,
-    host: &str,
-    app: AppId,
-) -> Result<(PathBuf, String), StatusCode> {
-    let authorization = authorize_scoped(
-        Some(path),
-        headers,
-        project.tenant_scope(),
-        host,
-        None,
-        Capability::RoutingControl {
-            scope,
-            app: Some((project.project_id(), app)),
-            manage: true,
-            provider_write: true,
-        },
-    )?;
-    let root = authorization.host.credential_root.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok((root, authorization.principal))
-}
-
 /// Startup consumes the same administrator-owned host identities and private
 /// roots as account execution. No request path, token or ambient HOME fallback.
 #[cfg(target_os = "macos")]
@@ -1352,14 +1206,13 @@ pub fn authorize_aggregation_write(
     project: &vw_api_transport::ProjectScope,
     target: &str,
     app: AppId,
-    attached: bool,
 ) -> Result<(PathBuf, Option<PathBuf>, String), StatusCode> {
     authorize_aggregation(
         path,
         headers,
         project,
         target,
-        Capability::AggregationWrite(project.project_id(), app, attached),
+        Capability::AggregationWrite(project.project_id(), app),
     )
     .map(|authorization| {
         (authorization.host.home, authorization.host.credential_root, authorization.principal)
@@ -1437,7 +1290,7 @@ pub fn authorize_pi_directory(
         project,
         target,
         if write {
-            Capability::AggregationWrite(project.project_id(), AppId::Pi, false)
+            Capability::AggregationWrite(project.project_id(), AppId::Pi)
         } else {
             Capability::AggregationRead(project.project_id(), AppId::Pi)
         },
@@ -1450,13 +1303,6 @@ pub fn authorize_pi_directory(
     })
 }
 
-#[cfg(target_os = "macos")]
-#[path = "aggregation_lifecycle_access.rs"]
-mod aggregation_lifecycle;
-#[cfg(target_os = "macos")]
-pub use aggregation_lifecycle::{
-    aggregation_lifecycle_host, authorize_aggregation_lifecycle,
-};
 
 /// Dashboard process control requires an explicit project grant on the target host.
 pub fn authorize_hermes_dashboard(

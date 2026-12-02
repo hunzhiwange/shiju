@@ -21,9 +21,6 @@ const CONFIG_FILE: &str = "claude_desktop_config.json";
 const META_FILE: &str = "_meta.json";
 
 #[cfg(target_os = "macos")]
-pub mod publication;
-
-#[cfg(target_os = "macos")]
 use std::{fs::File, path::Path};
 
 pub fn settings(profile: &ClaudeDesktopProfile) -> Result<Value, WriteError> {
@@ -54,21 +51,16 @@ pub fn settings(profile: &ClaudeDesktopProfile) -> Result<Value, WriteError> {
 pub fn generic_import() -> Result<Value, &'static str> {
     Err("claude_desktop.import_unsupported")
 }
-fn profile_fields(config: &ClaudeDesktopConfig, models: Option<&Value>) -> Map<String, Value> {
+fn profile_fields(config: &ClaudeDesktopConfig) -> Map<String, Value> {
     let ClaudeDesktopConfig::ThirdParty { base_url, auth_token } = config else {
         return Map::new();
     };
-    let mut fields = Map::from_iter([
+    Map::from_iter([
         ("inferenceProvider".into(), json!("gateway")),
         ("inferenceGatewayBaseUrl".into(), json!(base_url.trim())),
         ("inferenceGatewayApiKey".into(), json!(auth_token.trim())),
         ("inferenceGatewayAuthScheme".into(), json!("bearer")),
-    ]);
-    if let Some(models) = models {
-        fields.insert("inferenceModels".into(), models.clone());
-        fields.insert("modelDiscoveryEnabled".into(), json!(true));
-    }
-    fields
+    ])
 }
 
 fn patch(
@@ -198,7 +190,7 @@ impl ClaudeDesktopFiles {
         _: &super::live::commit::AppState,
     ) -> Result<(), WriteError> {
         settings(profile)?;
-        let fields = profile_fields(&profile.config, None);
+        let fields = profile_fields(&profile.config);
         for key in KEYS {
             let before = self.guard.read(std::ffi::OsStr::new(key))?;
             patch(before.as_deref(), key, &fields)?;
@@ -220,21 +212,15 @@ impl ClaudeDesktopFiles {
         if tx.recover_owned(tenant, &mut self.guard)?.is_some() {
             return Err(WriteError::Recovered);
         }
-        if state.mode.as_ref().is_some_and(|mode| mode.attached || mode.mode != Mode::Direct) {
-            return Err(WriteError::Conflict);
-        }
         settings(profile)?;
         self.commit_profile(
             tx,
             tenant,
             state,
-            &profile_fields(&profile.config, None),
+            &profile_fields(&profile.config),
             PendingTarget {
                 pointer: Some(id.into()),
                 mode: Some(ModeState {
-                    mode: Mode::Direct,
-                    attached: false,
-                    proxy_route: state.mode.as_ref().and_then(|m| m.proxy_route.clone()),
                     contract: Some(Contract {
                         version: 1,
                         key: id.into(),
@@ -256,23 +242,6 @@ impl ClaudeDesktopFiles {
         fields: &Map<String, Value>,
         target: super::live::commit::PendingTarget,
         unchanged: impl Fn() -> bool,
-    ) -> Result<(), WriteError> {
-        self.commit_profile_record(tx, tenant, state, fields, target, unchanged, None)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn commit_profile_record(
-        &mut self,
-        tx: &super::live::commit::ProviderTransactions,
-        tenant: &vw_api_transport::TenantScope,
-        state: &super::live::commit::AppState,
-        fields: &Map<String, Value>,
-        target: super::live::commit::PendingTarget,
-        unchanged: impl Fn() -> bool,
-        record: Option<(
-            &super::live::record_publication::ProviderRecordChange,
-            &dyn super::live::record_publication::ProviderRecordParticipant,
-        )>,
     ) -> Result<(), WriteError> {
         use super::live::{
             stage::{FileChange, WholeFile},
@@ -305,35 +274,7 @@ impl ClaudeDesktopFiles {
                 Err(WriteError::Conflict)
             }
         };
-        if let Some((change, participant)) = record {
-            let project = target.project_scope.as_ref().ok_or(WriteError::Conflict)?;
-            return tx.commit_project_record(
-                project,
-                &mut self.guard,
-                state,
-                &changes,
-                target.clone(),
-                change,
-                participant,
-                validate,
-            );
-        }
-        if let Some(project) = &target.project_scope {
-            if project.tenant_scope() != tenant {
-                return Err(WriteError::Conflict);
-            }
-            tx.commit_project_checked(
-                project,
-                &mut self.guard,
-                state,
-                false,
-                &changes,
-                target.clone(),
-                validate,
-            )
-        } else {
-            tx.commit_checked(tenant, &mut self.guard, &changes, target, validate)
-        }
+        tx.commit_checked(tenant, &mut self.guard, &changes, target, validate)
     }
 }
 
@@ -392,29 +333,3 @@ fn open_child(parent: &File, name: &str, create: bool) -> Result<Option<File>, W
     }
     Ok(Some(file))
 }
-
-#[cfg(target_os = "macos")]
-fn lock_profiles(
-    home: &Path,
-) -> Result<Option<super::live::write_guard::AppWriteGuard>, WriteError> {
-    use super::live::write_guard::{DirectoryTarget, lock_directories};
-    let mut directory = open_home(home)?;
-    for name in ["Library", "Application Support", "Claude-3p", "configLibrary"] {
-        let Some(child) = open_child(&directory, name, false)? else { return Ok(None) };
-        directory = child;
-    }
-    let targets = [("profile", format!("{PROFILE_ID}.json")), ("meta", META_FILE.to_string())]
-        .into_iter()
-        .map(|(key, name)| DirectoryTarget { key: key.into(), directory: 0, name: name.into() })
-        .collect();
-    lock_directories(vw_api_app_identity::AppId::ClaudeDesktop, directory, vec![], targets)
-        .map(Some)
-}
-
-#[cfg(all(test, target_os = "macos"))]
-#[path = "claude_desktop/publish_tests.rs"]
-mod publish_tests;
-
-#[cfg(all(test, target_os = "macos"))]
-#[path = "claude_desktop/project_tests.rs"]
-mod project_tests;

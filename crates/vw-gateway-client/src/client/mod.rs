@@ -24,16 +24,10 @@ mod agent_apps_auth_read;
 pub use agent_apps_auth_read::{
     AgentAppsAuthBinding, AgentAppsAuthCredentials, AgentAppsAuthReadError,
 };
-mod app_routing;
-pub use app_routing::AppRoutingError;
 mod agent_apps_lifecycle_api;
 pub use agent_apps_lifecycle_api::AgentAppsLifecycleError;
 #[cfg(test)]
 mod agent_apps_lifecycle_api_tests;
-mod agent_apps_high_availability_api;
-pub use gateway_app_failover::AgentAppsHighAvailabilityError;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod agent_apps_high_availability_api_tests;
 mod agent_apps_read_api;
 pub use agent_apps_read_api::AgentAppsReadError;
 mod agent_apps_api;
@@ -176,10 +170,9 @@ pub use self::workflow_api::{
 };
 use crate::endpoint::GatewayEndpoint;
 pub use provider_api::{
-    ProviderAuthMethodDto, ProviderAuthMethodsResponse, ProviderListResponse,
-    ProviderOAuthAuthorizationDto, ProviderConnectRequest, ProviderConnectResult,
-    ProviderConnectionChallenge, ProviderConnectionFlow, ProviderConnectionKind,
-    ProviderConnectionMethod, ProviderConnectionSummary,
+    ProviderConnectRequest, ProviderConnectResult, ProviderConnectionChallenge,
+    ProviderConnectionFlow, ProviderConnectionKind, ProviderConnectionMethod,
+    ProviderConnectionSummary, ProviderListResponse,
 };
 
 /// 网关客户端，封装统一的 reqwest 实例与端点配置。

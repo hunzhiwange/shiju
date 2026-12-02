@@ -201,7 +201,6 @@ fn execute(
         let state = tx.state(AppId::GrokBuild).map_err(|_| StatusCode::CONFLICT)?;
         if state.mode_tenant.as_ref().is_some_and(|t| t != &tenant)
             || state.pointer.as_ref().is_some_and(|p| p.tenant != tenant)
-            || state.mode.as_ref().is_some_and(|m| m.attached || m.mode != Mode::Direct)
         {
             return Err(StatusCode::CONFLICT);
         }

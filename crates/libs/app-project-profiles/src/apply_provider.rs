@@ -4,13 +4,11 @@ use vw_api_project_profiles::{
         ProjectProfileCategory, ProjectProfileItemResult, ProjectProfileItemStatus,
         ProjectProfilePayload,
     };
-use vw_api_app_provider_environment::mode_state::ProviderMode;
 use vw_api_app_provider_environment::mode_state::ProviderModeStatus;
 
 use super::snapshot::SnapshotScope;
 
-/// Sanitized executor failures, including incomplete route publication. Never
-/// turn a durable configuration commit with pending publication into success.
+/// Sanitized executor failures from native provider publication.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderApplyFailure {
     Missing,
@@ -55,10 +53,8 @@ impl ProviderApplyFailure {
 ///
 /// `switch` receives the observed preimage and MUST revalidate it, record version,
 /// project/physical-slot ownership and permissions under the existing domain
-/// locks before publishing. Direct mode uses the application's transaction/login
-/// adapter; proxy mode uses route publication and MUST NOT call a direct switch,
-/// detach, stop the proxy, or modify the direct pointer. Return a fresh observation
-/// only after all required publication succeeds. Unsupported adapters and pending
+/// locks before publishing. Use the application's transaction and login adapter
+/// and return a fresh observation after publication. Unsupported adapters and pending
 /// publication return explicit failures. Do not acquire a physical lock here and
 /// reenter an executor that acquires the same lock.
 ///
@@ -87,25 +83,11 @@ where
         app_provider_validation::validate_identity(id)
             .map_err(|_| ProviderApplyFailure::InvalidReference)?;
         let before = read(scope, id)?;
-        if !consistent(&before) {
-            return Err(ProviderApplyFailure::Conflict);
-        }
         if before.in_use_provider.as_deref() == Some(id) {
             return Ok(());
         }
         let after = switch(scope, id, &before)?;
-        // A callback claiming success cannot disguise a mode change, an altered
-        // inactive pointer or a detached proxy.
-        let inactive_preserved = match before.mode {
-            ProviderMode::Direct => after.proxy_route == before.proxy_route,
-            ProviderMode::Proxy => after.direct_provider == before.direct_provider,
-        };
-        if !consistent(&after)
-            || after.mode != before.mode
-            || after.attached != before.attached
-            || !inactive_preserved
-            || after.in_use_provider.as_deref() != Some(id)
-        {
+        if after.in_use_provider.as_deref() != Some(id) {
             return Err(ProviderApplyFailure::Conflict);
         }
         Ok(())
@@ -119,11 +101,4 @@ where
         },
         Err(reason) => reason.result(id),
     })
-}
-
-fn consistent(state: &ProviderModeStatus) -> bool {
-    match state.mode {
-        ProviderMode::Direct => !state.attached && state.in_use_provider == state.direct_provider,
-        ProviderMode::Proxy => state.in_use_provider == state.proxy_route,
-    }
 }

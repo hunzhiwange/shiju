@@ -9,7 +9,6 @@ vw-api-transport = { path = "../api-transport" }
 vw-api-task = { path = "../api-task" }
 vw-api-chat-identity = { path = "../api-chat-identity" }
 vw-api-app-identity = { path = "../api-app-identity" }
-vw-api-app-provider-profiles = { path = "../api-app-provider-profiles" }
 vw-api-app-provider-terminal = { path = "../api-app-provider-terminal" }
 vw-api-app-provider-edit = { path = "../api-app-provider-edit" }
 serde = { version = "1", features = ["derive"] }

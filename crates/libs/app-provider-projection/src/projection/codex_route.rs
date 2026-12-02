@@ -48,7 +48,7 @@ pub enum RouteAuth {
 /// `false` 而旁边留着 ChatGPT 登录，Codex 当成已登出（账号信息不显示、token 不刷新）。
 /// 所以只有凭据走自己的通道（Bearer、EnvKey）时才跟着「写完后盘上有没有登录」走；
 /// Headers、None 恒为 `false`，否则请求会回退去读 `auth.json` 里的官方登录，把它发给
-/// 第三方地址。官方镜像形态（统一会话历史、代理的官方路由）恒为 `true`，不经过这里。
+/// 第三方地址。官方镜像形态（统一会话历史）恒为 `true`，不经过这里。
 pub fn requires_openai_auth(auth: RouteAuth, login_on_disk: bool) -> bool {
     matches!(auth, RouteAuth::EnvKey | RouteAuth::Bearer) && login_on_disk
 }
@@ -86,9 +86,6 @@ pub struct RowInput<'a> {
     pub settings: &'a Value,
     /// 官方卡（`category == "official"`，或按 `is_codex_official_provider` 认出来的）。
     pub official: bool,
-    /// 代理注入凭据的 OAuth 卡（xai_oauth、github_copilot…）：本来就没有 Key，行里的
-    /// `requires_openai_auth = true` 是旧模板留下的。
-    pub proxy_injected_oauth: bool,
 }
 
 impl CodexProjection {
@@ -291,7 +288,7 @@ fn custom_route(
                 let requires = table_bool(&table, "requires_openai_auth");
                 let rerouted =
                     doc.get("openai_base_url").is_some() && doc.get("model_providers").is_none();
-                if (requires || rerouted) && !input.proxy_injected_oauth {
+                if requires || rerouted {
                     return Err(keyless_fallback_error());
                 }
                 if table.get("query_params").is_some()

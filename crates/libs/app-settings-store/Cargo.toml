@@ -9,9 +9,7 @@ doctest = false
 
 [dependencies]
 hex = "0.4"
-app-availability = { path = "../app-availability" }
 app-provider-validation = { path = "../app-provider-validation" }
-app-routing-policy = { path = "../app-routing-policy" }
 agent-database = { path = "../agent-database" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -20,7 +18,6 @@ thiserror = "2"
 postgres = { version = "0.19.12", features = ["with-chrono-0_4"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
 vw-api-transport = { path = "../api-transport" }
-vw-api-app-failover = { path = "../api-app-failover" }
 vw-api-app-identity = { path = "../api-app-identity" }
 vw-agent-apps = { path = "../../vw-agent-apps" }
 

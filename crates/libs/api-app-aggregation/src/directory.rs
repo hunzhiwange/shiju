@@ -40,30 +40,6 @@ pub struct OmoSlimState {
     pub other_fields: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DesktopMappingChange {
-    pub target_host_id: String,
-    pub project_id: ProjectId,
-    pub expected_revision: String,
-    pub mapping: vw_api_app_provider_profiles::desktop_mapping::DesktopMapping,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopMappingView {
-    pub revision: String,
-    pub form: vw_api_app_provider_profiles::desktop_mapping::DesktopFormView,
-}
-
-/// Optional revision and scope for existing provider-write routes.
-#[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AggregationWriteQuery {
-    pub target_host_id: Option<String>,
-    pub project_id: Option<ProjectId>,
-    pub expected_revision: Option<String>,
-}
-
 /// The active native profile is selected by the execution host, never the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

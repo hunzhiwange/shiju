@@ -14,9 +14,7 @@ use app_model_catalog::{
 };
 use iced::widget::text_editor::Content;
 use vw_api_app_identity::AppId;
-use vw_api_app_provider_profiles::{
-    codex_catalog::CodexModelMapping, desktop_mapping::DesktopMappingMode,
-};
+use vw_api_app_provider_profiles::codex_catalog::CodexModelMapping;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Category {
@@ -49,7 +47,6 @@ pub struct Picker {
     pub query: String,
     pub category: Category,
     pub family: Option<String>,
-    pub account_help: bool,
     pub catalog_request: String,
     pub catalog: Option<Result<Vec<ModelDevProviderPreset>, ()>>,
     pub catalog_provider: Option<usize>,
@@ -65,7 +62,6 @@ pub enum Event {
     BackToCatalog,
     Custom,
     Select(String),
-    OpenAuthorization,
     RetryCatalog,
     CatalogLoaded {
         scope: crate::Scope,
@@ -87,7 +83,6 @@ pub enum Preset {
 pub enum Availability {
     Official(&'static str),
     Direct,
-    Routing,
     Unavailable,
 }
 
@@ -243,9 +238,8 @@ impl Preset {
                 }
                 if provider.oauth_provider.is_some()
                     || provider.api_format != ClaudePresetApiFormat::Anthropic
-                    || matches!(p, ClaudePreset::Desktop { mode: DesktopMappingMode::Proxy, .. })
                 {
-                    return Availability::Routing;
+                    return Availability::Unavailable;
                 }
                 if provider.api_key_header && matches!(p, ClaudePreset::Desktop { .. }) {
                     return Availability::Unavailable;
@@ -257,7 +251,7 @@ impl Preset {
                     || p.auth_provider.is_some()
                     || p.api_format == Some(CodexPresetApiFormat::OpenaiChat) =>
             {
-                return Availability::Routing;
+                return Availability::Unavailable;
             }
             Self::GeminiGrok(p) => {
                 return p

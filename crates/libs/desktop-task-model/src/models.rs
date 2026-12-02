@@ -522,6 +522,8 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assigned_team: Option<String>,
     pub model: String,
     #[serde(default)]
@@ -575,6 +577,7 @@ impl Default for Task {
             assignee: "VibeWindow".to_string(),
             created_by: None,
             due_date: None,
+            scheduled_at: None,
             assigned_team: None,
             model: TASK_MODEL_AUTO.to_string(),
             agent: Some(TASK_AGENT_MAIN.to_string()),
@@ -619,6 +622,7 @@ impl Task {
             assignee: "VibeWindow".to_string(),
             created_by: None,
             due_date: None,
+            scheduled_at: None,
             assigned_team: None,
             model: TASK_MODEL_AUTO.to_string(),
             agent: Some(TASK_AGENT_MAIN.to_string()),

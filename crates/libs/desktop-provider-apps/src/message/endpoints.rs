@@ -8,9 +8,6 @@ pub enum Event {
     Url(String),
     FullUrl(bool),
     Headers(String),
-    Overrides(String),
-    UserAgentEnabled(bool),
-    UserAgent(String),
     Add,
     Remove(String, AppProviderEndpointKind),
     MarkUsed(String, AppProviderEndpointKind),
@@ -76,32 +73,17 @@ pub async fn save_options(
     token: String,
 ) -> Result<RequestOptionsView, String> {
     // Deserialize only the wire shape. All header/protocol policy stays on the execution host.
-    for draft in [&form.headers, &form.overrides] {
-        if !draft.trim().is_empty()
-            && !serde_json::from_str::<serde_json::Value>(draft)
-                .is_ok_and(|value| value.is_object())
+    let options = if form.headers.trim().is_empty() {
+        ProviderRequestOptions::default()
+    } else {
+        if !serde_json::from_str::<serde_json::Value>(&form.headers)
+            .is_ok_and(|value| value.is_object())
         {
             return Err("请求选项必须是单个 JSON 对象，草稿已保留。".into());
         }
-    }
-    let mut fields = Vec::new();
-    if !form.headers.trim().is_empty() {
-        fields.push(format!("\"requestHeaders\":{}", form.headers));
-    }
-    if !form.overrides.trim().is_empty() {
-        fields.push(format!("\"localProxyRequestOverrides\":{}", form.overrides));
-    }
-    let mut options: ProviderRequestOptions =
-        serde_json::from_str(&format!("{{{}}}", fields.join(",")))
-            .map_err(|_| "请求选项必须是有效 JSON 对象，字段类型或重复头名称无效；草稿已保留。")?;
-    if let Some(value) = form.user_agent {
-        // This is wire assembly only. Header validity and protected names remain host policy.
-        // Overrides are replaced as a group by the API, so retain the supplied body and headers.
-        let overrides = options.local_proxy_request_overrides.get_or_insert_with(Default::default);
-        let headers = overrides.headers.get_or_insert_with(Default::default);
-        headers.retain(|name, _| !name.trim().eq_ignore_ascii_case("user-agent"));
-        headers.insert("user-agent".into(), value);
-    }
+        serde_json::from_str(&format!("{{\"requestHeaders\":{}}}", form.headers))
+            .map_err(|_| "请求选项必须是有效 JSON 对象，字段类型或重复头名称无效；草稿已保留。")?
+    };
     gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_request_options_save(
             scope.app,
             &form.id,
@@ -203,9 +185,7 @@ pub fn update(state: &mut State, current: Option<(GatewayClient, Scope)>, token:
                     form.options = Some(view);
                     if saved {
                         form.headers.clear();
-                        form.overrides.clear();
-                        form.user_agent = None;
-                        form.notice = Some("请求选项已保存；未应用到原生应用或代理。".into());
+                        form.notice = Some("请求选项已保存，未应用。".into());
                         return super::provider_update::info("请求选项已保存，未应用");
                     }
                 }
@@ -283,11 +263,6 @@ pub fn update(state: &mut State, current: Option<(GatewayClient, Scope)>, token:
                 Event::Url(v) => form.url = v,
                 Event::FullUrl(v) => form.full_url = v,
                 Event::Headers(v) => form.headers = v,
-                Event::Overrides(v) => form.overrides = v,
-                Event::UserAgentEnabled(enabled) => {
-                    form.user_agent = enabled.then(String::new);
-                }
-                Event::UserAgent(v) => form.user_agent = Some(v),
                 _ => {}
             }
         }

@@ -8,73 +8,11 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
 };
 use {vw_api_app_identity::AppId, vw_api_transport::id::TenantScope};
-use vw_api_app_provider_environment::mode_state::*;
 fn tenant() -> TenantScope {
     TenantScope::new("p", "c").unwrap()
 }
 fn configuration() -> ClientConfiguration {
     ClientConfiguration::saved(AppId::Claude,&json!({"env":{"ANTHROPIC_BASE_URL":"https://fixture.example","ANTHROPIC_API_KEY":"fake-private-secret","ANTHROPIC_MODEL":"fixture","CLAUDE_CODE_DISABLE_ARTIFACT":"1"}}), false).unwrap()
-}
-fn mode() -> ModeState {
-    ModeState {
-        mode: Mode::Proxy,
-        attached: true,
-        proxy_route: Some("route".into()),
-        contract: Some(configuration().contract()),
-    }
-}
-#[test]
-fn cc04_mode_state_distinguishes_direct_route_and_stack() {
-    let root = tempfile::tempdir().unwrap();
-    let live = tempfile::tempdir().unwrap();
-    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(live.path().join("config"), b"user configuration").unwrap();
-    let tx = ProviderTransactions::new(root.path(), ExecutionHostId::new("host").unwrap()).unwrap();
-    let stack = StackState {
-        enabled: true,
-        members: vec!["route".into(), "member".into()],
-        keys: std::collections::BTreeMap::from([("member-key".into(), "member".into())]),
-    };
-    let mut guard = lock_app(AppId::Claude, live.path()).unwrap();
-    tx.commit(
-        &tenant(),
-        &mut guard,
-        &[],
-        PendingTarget {
-            pointer: Some("direct".into()),
-            mode: Some(mode()),
-            stack: Some(stack.clone()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    drop(guard);
-    let reopened =
-        ProviderTransactions::open_existing(root.path(), ExecutionHostId::new("host").unwrap())
-            .unwrap()
-            .unwrap();
-    let state = reopened.state(AppId::Claude).unwrap();
-    let status = observe(&state, &tenant()).unwrap();
-    assert_eq!(status.direct_provider.as_deref(), Some("direct"));
-    assert_eq!(status.in_use_provider.as_deref(), Some("route"));
-    assert!(status.attached);
-    assert_eq!(state.stack, stack);
-    let mut guard = lock_app(AppId::Claude, live.path()).unwrap();
-    tx.commit(
-        &tenant(),
-        &mut guard,
-        &[],
-        PendingTarget {
-            mode: Some(ModeState { mode: Mode::Direct, attached: false, ..mode() }),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let state = tx.state(AppId::Claude).unwrap();
-    let status = observe(&state, &tenant()).unwrap();
-    assert_eq!(status.in_use_provider.as_deref(), Some("direct"));
-    assert_eq!(state.stack, stack);
-    assert_eq!(fs::read(live.path().join("config")).unwrap(), b"user configuration");
 }
 #[test]
 fn cc04_mode_state_contract_is_canonical_and_application_scoped() {
@@ -120,132 +58,7 @@ fn cc04_mode_state_read_only_does_not_provision_or_touch_native_file() {
     assert_eq!(fs::read(path).unwrap(), b"unchanged");
 }
 #[test]
-fn cc04_mode_state_stack_keys_are_permanent_and_tenant_owned() {
-    let root = tempfile::tempdir().unwrap();
-    let live = tempfile::tempdir().unwrap();
-    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    let tx = ProviderTransactions::new(root.path(), ExecutionHostId::new("host").unwrap()).unwrap();
-    let mut guard = lock_app(AppId::Claude, live.path()).unwrap();
-    let mut stack = StackState {
-        enabled: true,
-        members: vec!["member".into()],
-        keys: std::collections::BTreeMap::from([("reserved".into(), "member".into())]),
-    };
-    tx.commit(
-        &tenant(),
-        &mut guard,
-        &[],
-        PendingTarget { stack: Some(stack.clone()), ..Default::default() },
-    )
-    .unwrap();
-    stack.members.clear();
-    stack.enabled = false;
-    tx.commit(
-        &tenant(),
-        &mut guard,
-        &[],
-        PendingTarget { stack: Some(stack.clone()), ..Default::default() },
-    )
-    .unwrap();
-    let before = tx.state(AppId::Claude).unwrap();
-    let mut reused = stack.clone();
-    reused.keys.insert("reserved".into(), "other".into());
-    let mut removed = stack.clone();
-    removed.keys.clear();
-    let mut duplicate = stack.clone();
-    duplicate.members = vec!["member".into(), "member".into()];
-    for value in [reused, removed, duplicate] {
-        assert!(
-            tx.commit(
-                &tenant(),
-                &mut guard,
-                &[],
-                PendingTarget { stack: Some(value), ..Default::default() }
-            )
-            .is_err()
-        );
-        assert!(tx.state(AppId::Claude).unwrap() == before);
-    }
-    assert!(
-        tx.commit(
-            &TenantScope::new("p", "other").unwrap(),
-            &mut guard,
-            &[],
-            PendingTarget { stack: Some(stack), ..Default::default() }
-        )
-        .is_err()
-    );
-    assert!(tx.state(AppId::Claude).unwrap() == before);
-    assert_eq!(
-        observe(&before, &TenantScope::new("p", "other").unwrap()),
-        Err(ModeStateError::Ownership)
-    );
-}
-#[test]
-fn cc04_mode_state_stack_intent_recovers_with_files_and_rejects_legacy_version() {
-    use super::live::{
-        commit::{HOOK, Phase},
-        stage::FileChange,
-        write_guard::{FilePrivacy, WriteError},
-    };
-    use std::ffi::OsStr;
-    let root = tempfile::tempdir().unwrap();
-    let live = tempfile::tempdir().unwrap();
-    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(live.path().join("config"), b"before").unwrap();
-    let tx = ProviderTransactions::new(root.path(), ExecutionHostId::new("host").unwrap()).unwrap();
-    let stack = StackState {
-        enabled: true,
-        members: vec!["member".into()],
-        keys: std::collections::BTreeMap::from([("key".into(), "member".into())]),
-    };
-    HOOK.with_borrow_mut(|hook| {
-        *hook = Some(Box::new(|tx, app, phase| {
-            if phase == Phase::Marked {
-                let intent = tx.pending(app)?.unwrap();
-                assert_eq!(intent.version, 4);
-                assert!(intent.target.stack.is_some());
-                return Err(WriteError::Io);
-            }
-            Ok(())
-        }))
-    });
-    let mut guard = lock_app(AppId::Claude, live.path()).unwrap();
-    let patch = |_: Option<&[u8]>| Ok(b"after".to_vec());
-    let result = tx.commit(
-        &tenant(),
-        &mut guard,
-        &[FileChange { name: OsStr::new("config"), privacy: FilePrivacy::Private, patch: &patch }],
-        PendingTarget { stack: Some(stack.clone()), ..Default::default() },
-    );
-    HOOK.with_borrow_mut(|hook| *hook = None);
-    assert!(matches!(result, Err(WriteError::Io)));
-    assert_eq!(fs::read(live.path().join("config")).unwrap(), b"before");
-    let path = root.path().join("provider-live/aG9zdA/claude.pending.json");
-    let bytes = fs::read(&path).unwrap();
-    let mut legacy: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    legacy["version"] = json!(3);
-    fs::write(&path, legacy.to_string()).unwrap();
-    assert!(tx.pending(AppId::Claude).is_err());
-    fs::write(&path, bytes).unwrap();
-    drop(guard);
-    let reopened =
-        ProviderTransactions::open_existing(root.path(), ExecutionHostId::new("host").unwrap())
-            .unwrap()
-            .unwrap();
-    let results = reopened.recover_on_startup();
-    assert_eq!(results.len(), 1);
-    assert!(results[0].1.is_ok());
-    assert_eq!(reopened.state(AppId::Claude).unwrap().stack, stack);
-    assert_eq!(fs::read(live.path().join("config")).unwrap(), b"after");
-    assert!(reopened.pending(AppId::Claude).unwrap().is_none());
-}
-#[test]
 fn cc04_mode_state_legacy_state_and_all_client_contracts_are_explicit() {
-    let state: AppState =
-        serde_json::from_value(json!({"pointer":null,"mode":null,"mode_tenant":null})).unwrap();
-    assert!(!state.stack.enabled);
-    assert!(state.stack.keys.is_empty());
     let configs = [
         ClientConfiguration::Gemini {
             env: Default::default(),
@@ -275,12 +88,7 @@ fn cc04_mode_state_legacy_state_and_all_client_contracts_are_explicit() {
 }
 
 #[test]
-fn cc04_mode_state_orphan_stack_is_rejected_and_contract_filters_exclusive_fields() {
-    let state = AppState {
-        stack: StackState { enabled: true, ..Default::default() },
-        ..Default::default()
-    };
-    assert_eq!(observe(&state, &tenant()), Err(ModeStateError::Ownership));
+fn cc04_mode_state_contract_filters_exclusive_fields() {
     let c = ClientConfiguration::Codex {
         config: json!({"model_context_window":128000,"model":"fixture"}),
         auth: json!({}),

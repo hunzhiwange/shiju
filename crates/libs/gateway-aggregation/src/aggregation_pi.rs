@@ -157,7 +157,7 @@ fn execute(
             .map_err(|_| (StatusCode::UNPROCESSABLE_ENTITY, "invalid_configuration"))
     };
     let revision = |native: &PiNativeDirectory| {
-        super::aggregation_read_snapshot::sign(
+        crate::sign_revision(
             &serde_json::to_vec(&(
                 "pi_directory_revision_v1",
                 &project,
@@ -230,7 +230,7 @@ fn execute(
     }
     // Keep the native lock until the response revision reflects the committed state.
     let after = tx.state(AppId::Pi).map_err(|_| unavailable())?;
-    let revision = super::aggregation_read_snapshot::sign(
+    let revision = crate::sign_revision(
         &serde_json::to_vec(&(
             "pi_directory_revision_v1",
             &project,

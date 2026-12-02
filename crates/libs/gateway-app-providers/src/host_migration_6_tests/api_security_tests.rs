@@ -106,16 +106,16 @@ impl Fixture {
         for make in [
             super::preview::router_with_policy,
             gateway_app_providers::operations::router_with_policy,
-            gateway_app_routing::server::provider_composition::claude::router_with_policy,
-            gateway_app_routing::server::provider_composition::codex_catalog::router_with_policy,
+            crate::claude::router_with_policy,
+            crate::codex_catalog::router_with_policy,
             super::gemini::router_with_policy,
             super::grok::router_with_policy,
             super::claude_desktop::router_with_policy,
             super::opencode::router_with_policy,
             super::openclaw::router_with_policy,
             super::hermes::router_with_policy,
-            gateway_app_routing::server::provider_composition::pi::router_with_policy,
-            gateway_app_routing::server::provider_composition::omp::router_with_policy,
+            crate::provider_composition::pi::router_with_policy,
+            crate::provider_composition::omp::router_with_policy,
             super::mcode::router_with_policy,
             super::kimi::router_with_policy,
             super::dsh::router_with_policy,
@@ -125,7 +125,6 @@ impl Fixture {
             super::editor_merge::router_with_policy,
             super::snippets::router_with_policy,
             super::import::router_with_policy,
-            gateway_app_routing::server::provider_composition::desktop_mapping::router_with_policy,
         ] {
             router = router.merge(make(Some(policy.clone())));
         }

@@ -92,15 +92,12 @@ vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }
 vw-api-usage = { path = "../libs/api-usage" }
 vw-api-external-session = { path = "../libs/api-external-session" }
-vw-api-app-failover = { path = "../libs/api-app-failover" }
 vw-api-app-diagnostics = { path = "../libs/api-app-diagnostics" }
 vw-api-mcp-management = { path = "../libs/api-mcp-management" }
 vw-api-mcp-inspect = { path = "../libs/api-mcp-inspect" }
-vw-api-app-routing = { path = "../libs/api-app-routing" }
 vw-api-app-aggregation = { path = "../libs/api-app-aggregation" }
 vw-api-app-operations = { path = "../libs/api-app-operations" }
 vw-api-app-provider-environment = { path = "../libs/api-app-provider-environment" }
-gateway-app-routing = { path = "../libs/gateway-app-routing" }
 vw-api-app-provider-edit = { path = "../libs/api-app-provider-edit" }
 vw-api-app-provider-extended = { path = "../libs/api-app-provider-extended" }
 vw-api-app-provider-terminal = { path = "../libs/api-app-provider-terminal" }
@@ -147,7 +144,6 @@ acp-access-policy = { path = "../libs/acp-access-policy" }
 config-agent = { path = "../libs/config-agent" }
 model-reasoning = { path = "../libs/model-reasoning" }
 gateway-app-settings = { path = "../libs/gateway-app-settings" }
-gateway-app-failover = { path = "../libs/gateway-app-failover" }
 gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 config-agent-profile = { path = "../libs/config-agent-profile" }
 model-protocols = { path = "../libs/model-protocols" }
@@ -334,7 +330,6 @@ session-store = { path = "../libs/session-store" }
 model-protocol = { path = "../libs/model-protocol" }
 model-transport = { path = "../libs/model-transport" }
 model-relay-http = { path = "../libs/model-relay-http" }
-app-routing-services = { path = "../libs/app-routing-services" }
 gateway-types = { path = "../libs/gateway-types" }
 gateway-voice = { path = "../libs/gateway-voice" }
 gateway-tools = { path = "../libs/gateway-tools" }
@@ -469,10 +464,6 @@ name = "cc04_accept_transactions"
 path = "tests/cc04_accept_transactions.rs"
 
 [[test]]
-name = "cc_route_030_outbound_scan"
-path = "tests/cc_route_030_outbound_scan.rs"
-
-[[test]]
 name = "model_protocol_014_messages"
 path = "tests/model_protocol_014_messages.rs"
 
@@ -508,7 +499,6 @@ channel-wecom = { path = "../libs/channel-wecom", features = ["test-support"] }
 task-scheduler = { path = "../libs/task-scheduler", features = ["test-support"] }
 
 [dev-dependencies]
-app-auth = { path = "../libs/app-auth", features = ["test-support"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tool-cron = { path = "../libs/tool-cron", features = ["test-support"] }
 gateway-cron = { path = "../libs/gateway-cron", features = ["test-support"] }

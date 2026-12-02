@@ -14,7 +14,6 @@ pub enum AppsCatalogMessage {
     Navigate(desktop_ui_controls::settings_navigation::ThirdPartyPage),
     ExternalSessions(crate::app::components::external_sessions::Event),
     ProjectProfiles(crate::app::message::project_profiles::Event),
-    Routing(crate::app::components::app_routing::lifecycle::Event),
     Prompts(super::prompts::Event),
     WorkspaceFiles(crate::app::components::workspace_files::Event),
     DailyMemory(crate::app::components::daily_memory::Event),
@@ -27,7 +26,6 @@ pub enum AppsCatalogMessage {
     HermesDashboard(crate::app::components::hermes_dashboard::Event),
     Launch(crate::app::components::system_settings_apps::launch::LaunchMessage),
     Preferences(crate::app::components::system_settings_apps::preferences::PreferencesMessage),
-    HighAvailability(crate::app::message::agent_apps_high_availability_policy::Event),
     Lifecycle(super::apps_lifecycle::LifecycleMessage),
     QueryInput(String),
     ToggleDetails(vw_api_app_identity::AppId),
@@ -146,12 +144,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             let load = workspace::ensure_agent_providers(app);
             let open = match tab {
                 Tab::Direct => Task::none(),
-                Tab::Routing => crate::app::components::app_routing::lifecycle::update(
-                    app,
-                    desktop_apps_ui::app_routing::lifecycle::Event::Run(
-                        desktop_apps_ui::app_routing::lifecycle::Operation::Refresh,
-                    ),
-                ),
                 Tab::Configuration => app
                     .apps_catalog
                     .expanded
@@ -167,7 +159,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         }
         AppsCatalogMessage::Navigate(page) => return crate::app::components::third_party_settings::navigate(app, page),
         AppsCatalogMessage::ExternalSessions(event) => return crate::app::components::external_sessions::update(app, event),
-        AppsCatalogMessage::Routing(event) => return crate::app::components::app_routing::lifecycle::update(app, event),
         AppsCatalogMessage::OpenClawCatalog(event) => return crate::app::components::openclaw_catalog::update(app, event),
         AppsCatalogMessage::OpenClawTools(event) => return crate::app::components::openclaw_tools::update(app, event),
         AppsCatalogMessage::OpenClawEnv(event) => return crate::app::components::openclaw_env::update(app, event),
@@ -249,9 +240,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::Drag(value) => {
             return crate::app::components::system_settings_apps::drag::update(app, value);
         }
-        AppsCatalogMessage::HighAvailability(event) => {
-            return crate::app::message::agent_apps_high_availability_policy::update(app, event);
-        }
         AppsCatalogMessage::Launch(message) => {
             return crate::app::components::system_settings_apps::launch::update(app, message);
         }
@@ -294,8 +282,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             app.apps_catalog.external_sessions.invalidate();
             app.apps_catalog.prompts.invalidate();
             app.app_providers.model_catalog = None;
-            app.apps_catalog.routing.invalidate();
-            app.apps_catalog.high_availability.invalidate();
             app.apps_catalog.hermes_dashboard.invalidate();
             app.apps_catalog.openclaw_catalog.invalidate();
             app.apps_catalog.openclaw_model.invalidate();
@@ -323,8 +309,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
                     tenant: client.endpoint().tenant_scope().clone(),
                     project: app.navigation_tabs.project_path.clone(),
                 });
-            app.apps_catalog.routing.invalidate();
-            app.apps_catalog.high_availability.invalidate();
             app.apps_catalog.hermes_dashboard.invalidate();
             app.apps_catalog.openclaw_catalog.invalidate();
             app.apps_catalog.openclaw_model.invalidate();
@@ -427,11 +411,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
                     navigation,
                     crate::app::components::system_settings_apps::preferences::update(
                         app, crate::app::components::system_settings_apps::preferences::PreferencesMessage::Load,
-                    ),
-                    crate::app::components::app_routing::lifecycle::update(
-                        app, crate::app::components::app_routing::lifecycle::Event::Run(
-                            crate::app::components::app_routing::lifecycle::Operation::Refresh,
-                        ),
                     ),
                 ]);
             }

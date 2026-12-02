@@ -15,14 +15,11 @@ pub mod models;
 
 pub mod usage;
 
-pub mod routing;
-
 // Aggregation services are owned by app-providers.
 pub mod aggregation;
 
 pub mod mcp;
 
-pub mod high_availability;
 
 pub use app_diagnostics as diagnostics;
 

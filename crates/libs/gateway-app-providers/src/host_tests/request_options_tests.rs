@@ -89,7 +89,11 @@ fn target() -> RequestOptionsTarget {
     RequestOptionsTarget { target_host_id: "host".into() }
 }
 fn request() -> RequestOptionsWrite {
-    serde_json::from_value(json!({"targetHostId":"host","options":{"requestHeaders":{"Authorization":"fake-sensitive-header","X-Title":"fixture"},"localProxyRequestOverrides":{"headers":{"X-Proxy":"fixture"},"body":{"temperature":0.2}}}})).unwrap()
+    serde_json::from_value(json!({
+        "targetHostId":"host",
+        "options":{"requestHeaders":{"Authorization":"fake-sensitive-header","X-Title":"fixture"}}
+    }))
+    .unwrap()
 }
 #[tokio::test]
 async fn cc04_ui_endpoints_options_survive_native_save_and_never_return_secrets() {
@@ -98,7 +102,7 @@ async fn cc04_ui_endpoints_options_survive_native_save_and_never_return_secrets(
         let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(app, "fixture", &request(), TOKEN)
             .await
             .unwrap();
-        assert!(result.headers_configured && result.overrides_configured);
+        assert!(result.headers_configured);
         assert_eq!(result.application, RequestOptionsApplication::NotApplied);
         let public = serde_json::to_string(&result).unwrap();
         assert!(!public.contains("fake-sensitive") && !public.contains("Authorization"));
@@ -174,13 +178,10 @@ async fn cc04_ui_endpoints_options_permissions_validation_and_explicit_clear() {
     invalid = request();
     invalid
         .options
-        .local_proxy_request_overrides
+        .request_headers
         .as_mut()
         .unwrap()
-        .headers
-        .as_mut()
-        .unwrap()
-        .insert("Authorization".into(), "secret".into());
+        .insert("Bad Header".into(), "fixture".into());
     assert!(
         gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &invalid, TOKEN)
             .await
@@ -196,15 +197,7 @@ async fn cc04_ui_endpoints_options_permissions_validation_and_explicit_clear() {
     let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &clear, TOKEN)
         .await
         .unwrap();
-    assert!(!result.headers_configured && result.overrides_configured);
-    let clear: RequestOptionsWrite = serde_json::from_value(
-        json!({"targetHostId":"host","options":{"localProxyRequestOverrides":{}}}),
-    )
-    .unwrap();
-    let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &clear, TOKEN)
-        .await
-        .unwrap();
-    assert!(!result.headers_configured && !result.overrides_configured);
+    assert!(!result.headers_configured);
 }
 
 #[tokio::test]

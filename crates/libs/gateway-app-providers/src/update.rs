@@ -7,12 +7,7 @@ pub async fn update(
     Path((app, id)): Path<(AppId, String)>,
     policy: Option<Extension<super::claude::Policy>>,
     headers: axum::http::HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<
-        vw_api_app_aggregation::AggregationWriteQuery,
-    >,
-    #[cfg(target_os = "macos")] control: Option<
-        Extension<super::PublicationControl>,
-    >,
+    _: axum::extract::Query<crate::ProviderWriteQuery>,
     body: Result<
         Json<vw_api_app_provider_base::claude::ClaudeOr<AppProviderUpdate>>,
         JsonRejection,
@@ -34,11 +29,6 @@ pub async fn update(
                 id,
                 request,
                 super::claude::WriteKind::Update,
-                PublicationInput {
-                    query,
-                    #[cfg(target_os = "macos")]
-                    routing: control.map(|Extension(c)| c),
-                },
             )
             .await;
         }

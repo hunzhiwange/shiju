@@ -1,5 +1,5 @@
 use super::desktop;
-use crate::{AgentAppsContext,Scope,state::desktop::Form};
+use crate::{AgentAppsContext,Scope};
 use std::io::{Read, Write};
 use {gateway_endpoint::{GatewayEndpoint}, {vw_gateway_client::GatewayClient, vw_api_app_identity::AppId}};
 fn fixture(
@@ -62,29 +62,6 @@ fn fixture(
         Some(value)
     });
     (client, scope, server)
-}
-#[tokio::test]
-async fn cc04_ui_desktop_mapping_validation_is_visible() {
-    let (client, scope, server) =
-        fixture("PUT /v1/app-providers/claude-desktop/fixture/model-mapping ", 422, "{}");
-    let mut form = Form::new("fixture".into());
-    form.mapping.routes.insert(
-        "bad-route".into(),
-        vw_api_app_provider_profiles::desktop_mapping::DesktopModelRoute {
-            model: "invalid model".into(),
-            label_override: Some("中文动态标签".into()),
-            supports_1m: false,
-        },
-    );
-    form.busy = true;
-    let result = desktop::save(client, scope, form.clone(), "fake-host-token".into()).await;
-    let body = server.join().unwrap().expect("映射必须通过 SDK 送达执行端校验");
-    assert_eq!(body["targetHostId"], "fixture-host");
-    assert_eq!(body["mapping"]["routes"]["bad-route"]["labelOverride"], "中文动态标签");
-    form.finish(result);
-    assert!(form.notice.as_deref().unwrap().contains("兼容校验"));
-    assert_eq!(form.mapping.routes["bad-route"].model, "invalid model");
-    assert!(!form.busy);
 }
 #[tokio::test]
 async fn cc04_ui_desktop_import_uses_compatibility_api() {

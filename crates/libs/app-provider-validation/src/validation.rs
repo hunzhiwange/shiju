@@ -1,5 +1,5 @@
 //! Common write validation. Errors contain no request data, paths or upstream parser details.
-use reqwest::header::{HeaderName, HeaderValue, USER_AGENT};
+use reqwest::header::{HeaderName, HeaderValue};
 use std::collections::BTreeMap;
 use vw_api_app_provider_base::validation::ProviderRequestOptions;
 use vw_api_app_identity::{AppId};
@@ -94,7 +94,7 @@ pub fn custom_user_agent(value: Option<&str>) -> Result<Option<HeaderValue>, &'s
         .transpose()
 }
 
-fn headers(input: &BTreeMap<String, String>, proxy: bool) -> Result<(), String> {
+fn headers(input: &BTreeMap<String, String>) -> Result<(), String> {
     let mut seen = std::collections::BTreeSet::new();
     if input.len() > 64 {
         return Err("too many provider request headers".into());
@@ -106,30 +106,18 @@ fn headers(input: &BTreeMap<String, String>, proxy: bool) -> Result<(), String> 
             || HeaderName::from_bytes(name.as_bytes()).is_err()
             || header_value(value).is_err()
             || !seen.insert(name.to_ascii_lowercase())
-            || (proxy && protected_header(&name.to_ascii_lowercase()))
         {
-            return Err("invalid or protected provider request header".into());
+            return Err("invalid provider request header".into());
         }
     }
     Ok(())
 }
 pub fn validate(app: AppId, options: &ProviderRequestOptions) -> Result<(), String> {
     if let Some(values) = &options.request_headers {
-        headers(values, false)?;
+        headers(values)?;
     }
     if options.api_key_field.is_some() && !matches!(app, AppId::Claude | AppId::Codex) {
         return Err("application does not support this key field selection".into());
-    }
-    if let Some(overrides) = &options.local_proxy_request_overrides {
-        if !matches!(app, AppId::Claude | AppId::Codex) {
-            return Err("application does not support proxy request overrides".into());
-        }
-        if let Some(values) = &overrides.headers {
-            headers(values, true)?;
-        }
-        if overrides.body.as_ref().is_some_and(|body| body.contains_key("stream")) {
-            return Err("proxy body cannot override protocol stream field".into());
-        }
     }
     if serde_json::to_vec(options).map_err(|_| "invalid provider request options")?.len()
         > 128 * 1024
@@ -138,7 +126,7 @@ pub fn validate(app: AppId, options: &ProviderRequestOptions) -> Result<(), Stri
     }
     Ok(())
 }
-/// Partial updates preserve each omitted common member; override objects replace atomically.
+/// Partial updates preserve each omitted member.
 pub fn merge(
     app: AppId,
     old: Option<&ProviderRequestOptions>,
@@ -155,32 +143,12 @@ pub fn merge(
     if let Some(field) = incoming.api_key_field {
         result.api_key_field = Some(field);
     }
-    if let Some(overrides) = &incoming.local_proxy_request_overrides {
-        result.local_proxy_request_overrides = Some(overrides.clone());
-    }
     validate(app, &result)?;
-    let normalize = |values: &mut BTreeMap<String, String>| {
+    if let Some(values) = &mut result.request_headers {
         *values = std::mem::take(values)
             .into_iter()
             .map(|(k, v)| (k.trim().to_ascii_lowercase(), v))
             .collect();
-    };
-    if let Some(values) = &mut result.request_headers {
-        normalize(values);
-    }
-    if let Some(overrides) = &mut result.local_proxy_request_overrides {
-        // Keep an explicit clear as {}, without persisting empty override members.
-        overrides.body = overrides.body.take().filter(|body| !body.is_empty());
-        if let Some(values) = &mut overrides.headers {
-            normalize(values);
-            let name = USER_AGENT.as_str();
-            if let Some(value) = values.get(name)
-                && custom_user_agent(Some(value))?.is_none()
-            {
-                values.remove(name);
-            }
-        }
-        overrides.headers = overrides.headers.take().filter(|values| !values.is_empty());
     }
     Ok(result)
 }
@@ -191,7 +159,7 @@ pub fn metadata(app: AppId, meta: Option<&serde_json::Value>) -> Result<(), Stri
         return Ok(());
     };
     let mut fields = serde_json::Map::new();
-    for name in ["requestHeaders", "apiKeyField", "localProxyRequestOverrides"] {
+    for name in ["requestHeaders", "apiKeyField"] {
         if let Some(value) = meta.get(name) {
             fields.insert(name.into(), value.clone());
         }
@@ -221,7 +189,7 @@ pub fn native_request(
                 ))
             })
             .collect::<Result<BTreeMap<_, _>, String>>()?;
-        headers(&values, false)?;
+        headers(&values)?;
     }
     Ok(())
 }

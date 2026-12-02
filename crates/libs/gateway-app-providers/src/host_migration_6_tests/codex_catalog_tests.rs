@@ -68,9 +68,9 @@ impl Fixture {
         std::fs::write(root.join(".codex/config.toml"), "# fixture comment\n").unwrap();
         let db_dir = tempfile::tempdir_in(&root).unwrap();
         let db = GlobalDatabase::for_home(db_dir.path()).unwrap();
-        let router = super::codex_catalog::router_with_policy(None, super::publication_control())
+        let router = super::codex_catalog::router_with_policy(None)
+            .merge(crate::catalog::router_with_policy(None))
             .layer(Extension(db.clone()))
-            .layer(middleware::from_fn(super::publication))
             .layer(middleware::from_fn(gateway_types::tenant_scope::tenant_scope_middleware))
             .layer(middleware::from_fn(require_gateway_pairing))
             .layer(Extension(gateway_pairing::pairing::PairingGuard::new(true, &[TOKEN.into()])));
@@ -608,6 +608,18 @@ async fn auth6_remove_codex_reference_is_private_and_global_switch_is_rejected()
     .unwrap();
     store.codex_save(&tenant, "bound", &profile, None, None).unwrap();
     store.bind_codex_account(scope, &root, "bound", None, Some(id)).unwrap();
+
+    let catalog = f.client.app_provider_catalog(AppId::Codex, HOST, TOKEN).await.unwrap();
+    assert_eq!(
+        catalog
+            .rows
+            .iter()
+            .filter(|row| row.isolated_launch_only)
+            .map(|row| row.provider.id.as_str())
+            .collect::<Vec<_>>(),
+        ["bound"],
+    );
+    assert!(!serde_json::to_string(&catalog).unwrap().contains(id));
 
     let config_before = std::fs::read(f.file()).unwrap();
     let global_auth = f.file().with_file_name("auth.json");

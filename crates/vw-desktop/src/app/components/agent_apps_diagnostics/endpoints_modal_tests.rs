@@ -282,7 +282,7 @@ fn diagnostic_desktop_endpoint_selection_requires_save() {
         let task = app.update(reply);
         let (reply, _) = drive(
             task,
-            serde_json::json!({"headersConfigured":false,"overridesConfigured":false,"application":"not_applied"}),
+            serde_json::json!({"headersConfigured":false,"application":"not_applied"}),
         );
         drop(app.update(reply));
         let task = app.update(crate::app::message::app_providers::endpoints::message(

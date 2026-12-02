@@ -284,7 +284,7 @@ impl ClaudeFile {
         claude_managed_login: Option<super::live::commit::ClaudeManagedLogin>,
     ) -> Result<(), WriteError> {
         use super::live::{
-            commit::{Contract, Mode, ModeState, PendingTarget},
+            commit::{Contract, ModeState, PendingTarget},
             stage::FileChange,
             write_guard::FilePrivacy,
         };
@@ -314,9 +314,6 @@ impl ClaudeFile {
             })
             .unwrap_or_default();
         let mode = ModeState {
-            mode: Mode::Direct,
-            attached: false,
-            proxy_route: state.mode.as_ref().and_then(|m| m.proxy_route.clone()),
             contract: Some(Contract {
                 version: 1,
                 key: id.into(),

@@ -1,4 +1,4 @@
-//! Application-provider HTTP routes. Host publication is injected at composition.
+//! Native application-provider HTTP routes.
 #![cfg(not(target_arch = "wasm32"))]
 use app_provider_services::AppProviderStore;
 use agent_database::GlobalDatabase;
@@ -9,6 +9,7 @@ use vw_api_transport::id::TenantScope;
 mod authorization;
 #[cfg(target_os = "macos")]
 pub mod paths;
+pub mod provider_composition;
 pub mod agy;
 pub mod basic;
 pub mod catalog;
@@ -17,7 +18,6 @@ pub mod claude_desktop;
 pub mod codex_catalog;
 pub mod create;
 pub mod delete;
-pub mod desktop_mapping;
 pub mod dsh;
 pub mod duplicate;
 pub mod editor_merge;
@@ -80,45 +80,13 @@ pub fn store(database: Option<Extension<GlobalDatabase>>) -> Result<AppProviderS
     AppProviderStore::new(database)
 }
 
-#[derive(Default)]
-pub struct PublicationInput {
-    pub query: vw_api_app_aggregation::AggregationWriteQuery,
-    #[cfg(target_os = "macos")]
-    pub routing: Option<PublicationControl>,
-}
-#[cfg(target_os = "macos")]
-impl PublicationInput {
-    pub fn headers(&self, headers: axum::http::HeaderMap) -> Result<axum::http::HeaderMap, StatusCode> {
-        if self.query.project_id.is_some() || self.query.expected_revision.is_some() {
-            self.routing.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?.0.headers(headers)
-        } else { Ok(headers) }
-    }
-}
-/// Existing host publication operation, with strongly typed tenant and provider inputs.
-#[cfg(target_os = "macos")]
-pub trait ProviderPublication: Send + Sync {
-    fn headers(&self, headers: axum::http::HeaderMap) -> Result<axum::http::HeaderMap, StatusCode>;
-    #[allow(clippy::too_many_arguments)]
-    fn configure(&self, store: AppProviderStore, database: &GlobalDatabase,
-        policy: Option<&std::path::Path>, headers: &axum::http::HeaderMap,
-        tenant: &TenantScope, host: &str, app: AppId,
-        query: vw_api_app_aggregation::AggregationWriteQuery) -> Result<AppProviderStore, StatusCode>;
-}
-#[cfg(target_os = "macos")]
-#[derive(Clone)]
-pub struct PublicationControl(pub std::sync::Arc<dyn ProviderPublication>);
-#[cfg(target_os = "macos")]
-pub fn publication_store(store: AppProviderStore, policy: Option<&std::path::Path>,
-    headers: &axum::http::HeaderMap, tenant: &TenantScope, host: &str, app: AppId,
-    input: PublicationInput) -> Result<AppProviderStore, StatusCode> {
-    let database = store.database();
-    input.routing.ok_or(StatusCode::SERVICE_UNAVAILABLE)?.0.configure(store, &database,
-        policy, headers, tenant, host, app, input.query)
-}
+// Provider mutations have no query parameters. Reject unsupported constraints
+// so a caller cannot turn an intended scoped write into an unscoped one.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderWriteQuery {}
 
-/// Provider-record GET, PUT and POST routes, including the legacy save API.
-/// Compose PATCH and specialized routes separately. Native scoped writes consume
-/// the host's `PublicationControl` extension on macOS.
+/// Provider-record GET, PUT and POST routes. Compose PATCH and specialized routes separately.
 pub fn router() -> Router {
     Router::new().route("/app-providers/{app}/{id}",
         get(read).put(save).post(create::create)
@@ -144,10 +112,7 @@ pub async fn save(
     Path((app, id)): Path<(AppId, String)>,
     policy: Option<Extension<claude::Policy>>,
     headers: axum::http::HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<
-        vw_api_app_aggregation::AggregationWriteQuery,
-    >,
-    #[cfg(target_os = "macos")] control: Option<Extension<PublicationControl>>,
+    _: axum::extract::Query<crate::ProviderWriteQuery>,
     body: Result<
         Json<vw_api_app_provider_base::claude::ClaudeOr<AppProviderWrite>>,
         JsonRejection,
@@ -169,11 +134,6 @@ pub async fn save(
                 id,
                 request,
                 claude::WriteKind::Save,
-                PublicationInput {
-                    query,
-                    #[cfg(target_os = "macos")]
-                    routing: control.map(|Extension(c)| c),
-                },
             )
             .await;
         }

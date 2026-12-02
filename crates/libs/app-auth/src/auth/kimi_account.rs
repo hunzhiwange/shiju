@@ -19,7 +19,7 @@ use super::{
 use crate::providers::{
     kimi::{self, KimiFiles},
     live::{
-        commit::{ExecutionHostId, Mode, ProviderTransactions},
+        commit::{ExecutionHostId, ProviderTransactions},
         write_guard::WriteError,
     },
 };
@@ -213,7 +213,6 @@ impl KimiDeviceAuth {
         let expected = native.transactions.state(AppId::Kimi).map_err(write_error)?;
         if expected.pointer.is_some()
             || expected.mode_tenant.as_ref().is_some_and(|tenant| tenant != scope.tenant)
-            || expected.mode.as_ref().is_some_and(|mode| mode.attached || mode.mode != Mode::Direct)
         {
             return Err(AuthErrorCode::Conflict);
         }

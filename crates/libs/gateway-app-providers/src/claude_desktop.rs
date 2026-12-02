@@ -14,6 +14,8 @@ pub fn router() -> Router {
 pub fn router_with_policy(path: Option<PathBuf>) -> Router {
     Router::new()
         .route("/app-providers/claude-desktop/live/import", post(import_live))
+        .route("/app-providers/claude-desktop/{id}/form/read", post(read_form))
+        .route("/app-providers/claude-desktop/providers/import-claude", post(import_claude))
         .route("/app-providers/claude-desktop/{id}/config", put(save))
         .route("/app-providers/claude-desktop/{id}/switch", post(switch))
         .route("/app-providers/claude-desktop/{id}/reapply", post(reapply))
@@ -179,7 +181,6 @@ fn execute(
         let state = tx.state(AppId::ClaudeDesktop).map_err(|_| StatusCode::CONFLICT)?;
         if state.mode_tenant.as_ref().is_some_and(|t| t != &tenant)
             || state.pointer.as_ref().is_some_and(|p| p.tenant != tenant)
-            || state.mode.as_ref().is_some_and(|m| m.attached || m.mode != Mode::Direct)
         {
             return Err(StatusCode::CONFLICT);
         }
@@ -242,19 +243,13 @@ fn execute(
     Ok(ClaudeDesktopResult { catalog_saved: write.is_some(), live })
 }
 
-#[cfg(target_os = "macos")]
 fn managed(row: &serde_json::Value) -> bool {
-    row.pointer("/meta/claudeDesktopMode").is_some_and(|v| v != "direct")
-        || row
+    row
             .pointer("/meta/apiFormat")
             .and_then(serde_json::Value::as_str)
             .is_some_and(|v| !v.is_empty() && v != "anthropic")
         || row.pointer("/meta/isFullUrl").is_some_and(|v| v == true)
         || row.pointer("/meta/providerType").is_some()
-        || row
-            .pointer("/meta/claudeDesktopModelRoutes")
-            .and_then(serde_json::Value::as_object)
-            .is_some_and(|v| !v.is_empty())
         || row.pointer("/meta/authBinding").is_some()
         || row.pointer("/meta/liveConfigManaged").is_some_and(|v| v == true)
 }
@@ -279,5 +274,95 @@ async fn import_live(
         Err(code) => (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"code":code})))
             .into_response(),
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
+async fn import_claude(
+    Extension(policy): Extension<Policy>,
+    Extension(tenant): Extension<TenantScope>,
+    database: Option<Extension<GlobalDatabase>>,
+    headers: HeaderMap,
+    body: Result<Json<ClaudeDesktopTarget>, JsonRejection>,
+) -> Response {
+    let Ok(Json(request)) = body else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if let Err(status) = crate::authorization::provider_editor_context(
+        policy.0.as_deref(), &headers, &tenant, &request.target_host_id, true,
+    ) {
+        return status.into_response();
+    }
+    match tokio::task::spawn_blocking(move || {
+        let store = store(database).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        store.desktop_import_claude(&tenant).map_err(|_| StatusCode::CONFLICT)
+    })
+    .await
+    {
+        Ok(Ok(imported)) => Json(DesktopImportResult { imported }).into_response(),
+        Ok(Err(status)) => status.into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+async fn read_form(
+    Extension(policy): Extension<Policy>,
+    Extension(tenant): Extension<TenantScope>,
+    database: Option<Extension<GlobalDatabase>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Result<Json<ClaudeDesktopTarget>, JsonRejection>,
+) -> Response {
+    let Ok(Json(request)) = body else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match tokio::task::spawn_blocking(move || {
+        let (_, root) = crate::authorization::provider_editor_context(
+            policy.0.as_deref(), &headers, &tenant, &request.target_host_id, false,
+        )?;
+        #[cfg(target_os = "macos")]
+        {
+            use vw_agent_apps::providers::live::commit::{ExecutionHostId, ProviderTransactions};
+            let host = ExecutionHostId::new(&request.target_host_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+            if let Some(tx) = ProviderTransactions::open_existing(&root, host)
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            {
+                let app = AppId::ClaudeDesktop;
+                let state = tx.state(app).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                let pending = tx.pending(app).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                if state.project_scope.is_some()
+                    || pending.is_some_and(|pending| pending.target.project_scope.is_some())
+                {
+                    return Err(StatusCode::CONFLICT);
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = root;
+        let row = store(database)
+            .and_then(|store| store.claude_desktop_record(&tenant, &id))
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let profile: ClaudeDesktopProfile = serde_json::from_value(
+            row.get("claude_desktop").cloned().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?,
+        )
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        vw_agent_apps::providers::claude_desktop::settings(&profile)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        let (base_url, official) = match profile.config {
+            ClaudeDesktopConfig::Official {} => (String::new(), true),
+            ClaudeDesktopConfig::ThirdParty { base_url, .. } => (base_url, false),
+        };
+        Ok::<_, StatusCode>(DesktopFormView {
+            name: profile.name,
+            base_url,
+            official,
+            direct_editable: !managed(&row),
+        })
+    })
+    .await
+    {
+        Ok(Ok(view)) => ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(view)).into_response(),
+        Ok(Err(status)) => status.into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }

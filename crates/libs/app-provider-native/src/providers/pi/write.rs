@@ -1,7 +1,7 @@
 //! Revision-checked edits of one provider in the authorized Pi directory.
 use super::{PiFiles, WriteError, form::directory_declaration, provider_entries};
 use crate::providers::live::{
-    commit::{Mode, ProviderTransactions},
+    commit::ProviderTransactions,
     patch_json::JsonPatch,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -82,7 +82,6 @@ impl PiFiles {
             return Err(RecoveryPending);
         }
         if expected.pointer.is_some()
-            || expected.mode.as_ref().is_some_and(|mode| mode.attached || mode.mode != Mode::Direct)
         {
             return Err(RevisionConflict);
         }
@@ -104,9 +103,6 @@ impl PiFiles {
             PendingTarget {
                 pointer: None,
                 mode: Some(ModeState {
-                    mode: Mode::Direct,
-                    attached: false,
-                    proxy_route: expected.mode.as_ref().and_then(|mode| mode.proxy_route.clone()),
                     contract: None,
                 }),
                 ..Default::default()
@@ -144,7 +140,6 @@ impl PiFiles {
             return Err(RevisionConflict);
         }
         if expected.pointer.is_some()
-            || expected.mode.as_ref().is_some_and(|mode| mode.attached || mode.mode != Mode::Direct)
         {
             return Err(RevisionConflict);
         }

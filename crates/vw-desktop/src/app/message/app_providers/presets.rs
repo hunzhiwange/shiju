@@ -37,19 +37,16 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             picker.query = query;
             picker.family = None;
             picker.catalog_provider = None;
-            picker.account_help = false;
             return to_top();
         }
         Event::Filter(category) => {
             picker.category = category;
             picker.family = None;
             picker.catalog_provider = None;
-            picker.account_help = false;
             return to_top();
         }
         Event::OpenVersions(family) => {
             picker.family = Some(family);
-            picker.account_help = false;
             return operation::snap_to(
                 desktop_provider_apps::components::presets::VERSIONS,
                 iced::widget::scrollable::RelativeOffset::START,
@@ -123,17 +120,6 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             return task;
         }
-        Event::OpenAuthorization => {
-            #[cfg(not(target_arch = "wasm32"))]
-            if picker.account_help
-                && list::current(app, scope.app).is_ok_and(|(_, current)| current == scope)
-            {
-                return crate::app::components::third_party_settings::navigate(
-                    app,
-                    desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization,
-                );
-            }
-        }
         Event::Custom | Event::Select(_) => {
             if !list::current(app, scope.app).is_ok_and(|(_, current)| current == scope) {
                 return Task::none();
@@ -168,13 +154,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                         }
                     }
                     Availability::Direct => return create(app, scope.app, Some(preset)),
-                    Availability::Routing if preset.account_label().is_some() => {
-                        if let Some(picker) = &mut app.app_providers.preset_picker {
-                            picker.account_help = true;
-                        }
-                        return to_top();
-                    }
-                    Availability::Routing | Availability::Unavailable => {}
+                    Availability::Unavailable => {}
                 }
             } else {
                 return create(app, scope.app, None);

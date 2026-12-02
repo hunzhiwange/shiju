@@ -26,13 +26,21 @@ async fn cc04_validation_sdk_save_never_exposes_raw_error_payload() {
         vec![(400, json!({"echo":"fixture-private-body"}))],
         TenantScope::new("p", "a").unwrap(),
     );
-    let profile:vw_api_app_provider_base::AppProviderWrite=serde_json::from_value(json!({"name":"fixture","protocol":"anthropic","apiKey":"fixture-private","baseUrl":"https://fixture.test","model":"fixture","requestOptions":{"localProxyRequestOverrides":{"body":{"pluginData":"fixture-private-body"}}}})).unwrap();
+    let profile: vw_api_app_provider_base::AppProviderWrite = serde_json::from_value(json!({
+        "name":"fixture",
+        "protocol":"anthropic",
+        "apiKey":"fixture-private",
+        "baseUrl":"https://fixture.test",
+        "model":"fixture",
+        "requestOptions":{"requestHeaders":{"X-Arbitrary":"fixture-private-body"}}
+    }))
+    .unwrap();
     let error =
         server.client().app_provider_save(AppId::Claude, "fixture", &profile).await.unwrap_err();
     assert!(error.contains("400"));
     assert!(!error.contains("fixture-private"));
     assert_eq!(
-        server.take_request().body["requestOptions"]["localProxyRequestOverrides"]["body"]["pluginData"],
+        server.take_request().body["requestOptions"]["requestHeaders"]["X-Arbitrary"],
         "fixture-private-body"
     );
     server.join();
@@ -71,7 +79,16 @@ async fn cc04_validation_sdk_common_options_never_enter_domain_logs() {
         vec![(400, json!({"echo":"fixture-private-body"})); 3],
         TenantScope::new("p", "a").unwrap(),
     );
-    let request:AppProviderCreate=serde_json::from_value(json!({"name":"fixture","protocol":"anthropic","apiKey":{"action":"replace","value":"fixture-private-key"},"baseUrl":"https://fixture.test","model":"fixture","addToLive":false,"requestOptions":{"requestHeaders":{"X-Arbitrary":"fixture-private-header"},"localProxyRequestOverrides":{"body":{"arbitrary":"fixture-private-body"}}}})).unwrap();
+    let request: AppProviderCreate = serde_json::from_value(json!({
+        "name":"fixture",
+        "protocol":"anthropic",
+        "apiKey":{"action":"replace","value":"fixture-private-key"},
+        "baseUrl":"https://fixture.test",
+        "model":"fixture",
+        "addToLive":false,
+        "requestOptions":{"requestHeaders":{"X-Arbitrary":"fixture-private-header"}}
+    }))
+    .unwrap();
     let profile:vw_api_app_provider_base::AppProviderWrite=serde_json::from_value(json!({"name":"fixture","protocol":"anthropic","apiKey":"fixture-private-key","baseUrl":"https://fixture.test","model":"fixture","requestOptions":request.request_options})).unwrap();
     let patch: vw_api_app_provider_base::update::AppProviderUpdate =
         serde_json::from_value(json!({"requestOptions":request.request_options})).unwrap();

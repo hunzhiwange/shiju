@@ -39,6 +39,14 @@ impl GatewayAppProviderClient {
             let request = self.transport.dynamic_host_client()
                 .get(format!("{}{}", self.transport.endpoint().base_url(), base))
                 .query(&[("targetHostId", host)]);
+            let request = if app == AppId::Codex {
+                request.header(
+                    vw_api_app_provider_edit::catalog::ISOLATED_LAUNCH_CATALOG_HEADER,
+                    "true",
+                )
+            } else {
+                request
+            };
             let response = gateway_http::apply_request_context(request, self.transport.endpoint())
                 .send()
                 .await

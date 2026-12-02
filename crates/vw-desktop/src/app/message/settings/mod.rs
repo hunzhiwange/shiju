@@ -30,6 +30,7 @@ mod memory;
 mod messages;
 mod model_routes;
 mod models;
+pub(crate) use models::{model_catalog_directory, models_refresh_task};
 mod multimodal;
 mod observability;
 pub(crate) mod plugin_install;

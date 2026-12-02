@@ -15,7 +15,6 @@ use vw_api_app_provider_edit::catalog::ProviderCatalog;
 use vw_api_app_provider_edit::catalog::ProviderCatalogRow;
 use vw_api_app_provider_edit::catalog::ProviderMembership;
 use vw_api_app_provider_edit::catalog::ProviderSelection;
-use vw_api_app_provider_profiles::desktop_mapping::DesktopModelRoute;
 use vw_api_app_identity::AppId;
 
 async fn renderer() -> Renderer {
@@ -157,6 +156,7 @@ fn list_fixture(app: AppId) -> ListState {
                         configured: true,
                     },
                     native_member: ProviderMembership::Present,
+                    isolated_launch_only: false,
                 }],
                 direct: ProviderSelection::Selected { id: "fixture-id".into() },
                 in_use: ProviderSelection::Unconfigured,
@@ -186,17 +186,8 @@ fn desktop_fixture() -> Form {
     let mut form = Form::new("fixture-id".into());
     form.create = false;
     form.name = provider_name();
-    form.mapping_editable = true;
     form.key = "fixture-secret".into();
     form.base_url = format!("https://example.invalid/{}", "模型/".repeat(25));
-    form.mapping.routes.insert(
-        "fixture-route".into(),
-        DesktopModelRoute {
-            model: "fixture-model".into(),
-            label_override: Some("显示名／顯示名稱 · Menu label".into()),
-            supports_1m: true,
-        },
-    );
     form
 }
 
@@ -213,28 +204,6 @@ fn key(name: Named) -> Event {
         text: None,
         repeat: false,
     })
-}
-
-#[derive(Default)]
-struct FormScroll(Option<(Rectangle, Vector)>);
-
-impl Operation for FormScroll {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn scrollable(
-        &mut self,
-        id: Option<&iced::advanced::widget::Id>,
-        bounds: Rectangle,
-        _content: Rectangle,
-        translation: Vector,
-        _state: &mut dyn Scrollable,
-    ) {
-        if id == Some(&iced::widget::Id::new("desktop-provider-form")) {
-            self.0 = Some((bounds, translation));
-        }
-    }
 }
 
 fn assert_centered(a: Rectangle, b: Rectangle) {
@@ -281,7 +250,7 @@ async fn ui_refresh_12_layout_and_interaction() {
         );
         for (view, page, buttons) in [
             (edit::overlay(&edit, Help::test(), base()), "edit", 2),
-            (desktop_view::overlay(&desktop, Help::test(), base()), "desktop", 4),
+            (desktop_view::overlay(&desktop, Help::test(), base()), "desktop", 3),
         ] {
             let mut scene = Scene::new(view, &mut renderer, Size::new(width, 760));
             assert_centered(scene.modal(&[0, 0]), scene.modal(&[0, 1]));
@@ -344,58 +313,14 @@ async fn ui_refresh_12_layout_and_interaction() {
         &mut renderer,
         Size::new(420, 760),
     );
-    let mut scroll = FormScroll::default();
-    scene.ui.operate(&renderer, &mut scroll);
-    let (body, offset) = scroll.0.expect("desktop form has one scroll viewport");
-    assert_eq!(offset.y, 0.0);
-    let cursor = mouse::Cursor::Available(body.center());
-    assert!(
-        scene
-            .send(
-                &mut renderer,
-                &[Event::Mouse(mouse::Event::WheelScrolled {
-                    delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -1500.0 },
-                })],
-                cursor
-            )
-            .is_empty()
-    );
-    scene.ui.operate(&renderer, &mut scroll);
-    let (scrolled_body, offset) = scroll.0.unwrap();
-    assert_eq!(body, scrolled_body);
-    assert!(offset.y > 0.0);
-    scene.capture(&mut renderer, &Theme::Dark, cursor, "desktop-dark-scrolled");
-    let model_path = [1, 0, 0, 6, 0, 2];
-    assert_centered(scene.modal(&model_path), scene.modal(&[1, 0, 0, 6, 0, 2, 0]));
-    let mut model = scene.modal(&model_path);
-    model.y -= offset.y;
-    assert!(body.contains(model.center()), "{body:?} vs {model:?}");
-    assert!(scene.click(&mut renderer, model.center()).is_empty());
-    let value = scene.send(
-        &mut renderer,
-        &[
-            key(Named::End),
-            Event::InputMethod(iced::advanced::input_method::Event::Commit("-updated".into())),
-            key(Named::Enter),
-            key(Named::Escape),
-        ],
-        mouse::Cursor::Available(model.center()),
-    );
-    assert!(
-        matches!(value.as_slice(),
-            [Message::Settings(SettingsMessage::AppProviders(ListMessage::Desktop(DesktopEvent::Model(id, model))))]
-            if id == "fixture-route" && model == "fixture-model-updated"
-        ),
-        "{value:?}"
-    );
     assert!(matches!(
-        scene.press(&mut renderer, &[2, 2]).as_slice(),
+        scene.press(&mut renderer, &[2, 1]).as_slice(),
         [Message::Settings(SettingsMessage::AppProviders(ListMessage::Desktop(
-            DesktopEvent::SaveMapping
+            DesktopEvent::SaveDirect
         )))]
     ));
     assert!(matches!(
-        scene.press(&mut renderer, &[2, 3]).as_slice(),
+        scene.press(&mut renderer, &[2, 2]).as_slice(),
         [Message::Settings(SettingsMessage::AppProviders(ListMessage::Desktop(
             DesktopEvent::Cancel
         )))]
@@ -415,7 +340,7 @@ async fn ui_refresh_12_preserves_values_and_disabled_states() {
         let form = app.app_providers.desktop.as_ref().unwrap();
         let mut scene =
             Scene::new(desktop_view::overlay(form, Help::test(), base()), &mut renderer, size);
-        let events = scene.press(&mut renderer, &[1, 0, 0, 3, 0, 2]);
+        let events = scene.press(&mut renderer, &[1, 0, 0, 2, 0, 2]);
         assert!(matches!(&events[..],
             [Message::Settings(SettingsMessage::AppProviders(ListMessage::Desktop(DesktopEvent::Official(value))))]
             if *value == official));
@@ -428,7 +353,6 @@ async fn ui_refresh_12_preserves_values_and_disabled_states() {
         drop(desktop::update(&mut app, event));
         let form = app.app_providers.desktop.as_ref().unwrap();
         assert_eq!(form.official, official);
-        assert_eq!(form.mapping, original.mapping);
         assert_eq!(form.key, original.key);
         assert_eq!(form.base_url, original.base_url);
     }
@@ -437,15 +361,13 @@ async fn ui_refresh_12_preserves_values_and_disabled_states() {
         let mut form = original.clone();
         form.busy = busy;
         form.direct_editable = busy;
-        form.mapping_editable = busy;
-        form.notice = Some("映射兼容校验失败／映射相容驗證失敗".into());
+        form.notice = Some("兼容校验失败／相容驗證失敗".into());
         let mut scene =
             Scene::new(desktop_view::overlay(&form, Help::test(), base()), &mut renderer, size);
-        for index in [1, 2] {
-            assert!(scene.press(&mut renderer, &[2, index]).is_empty());
-        }
+        assert!(scene.press(&mut renderer, &[2, 1]).is_empty());
         if busy {
             assert!(scene.press(&mut renderer, &[2, 0]).is_empty());
+            assert!(scene.press(&mut renderer, &[2, 2]).is_empty());
         }
         scene.capture(
             &mut renderer,

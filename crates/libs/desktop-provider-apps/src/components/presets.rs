@@ -108,7 +108,7 @@ pub fn card<'a>(
     if picker.category == Category::Account {
         cards = cards.push(
             text(i18n.__(
-                "账号登录使用已有账号，无需填写 API Key。标有「需要路由」的供应商须通过路由使用。",
+                "账号登录使用已有账号，无需填写 API Key。",
             ))
             .size(13)
             .style(settings_muted_text_style),
@@ -137,25 +137,11 @@ pub fn card<'a>(
     }
     if picker.category == Category::Local {
         let hint = if app == AppId::ClaudeDesktop {
-            "请在执行主机启动推理服务并加载模型。Claude Desktop 的本地预设需要路由。"
+            "请在执行主机启动推理服务并加载模型。"
         } else {
             "请在执行主机启动推理服务并加载模型。服务未启用鉴权时，必填的 API Key 可使用占位值。"
         };
         cards = cards.push(text(i18n.__(hint)).size(13).style(settings_muted_text_style));
-    }
-    if picker.account_help {
-        let detail = text(i18n.__("此入口暂不能创建路由供应商。")).size(13).width(Length::Fill);
-        #[cfg(not(target_arch = "wasm32"))]
-        let detail = row![
-            detail,
-            button(text(i18n.__("前往账号授权")).size(13))
-                .padding([8, 12])
-                .style(rounded_action_btn_style)
-                .on_press(Event::OpenAuthorization),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center);
-        cards = cards.push(settings_panel(detail));
     }
     let mut tiles = Vec::new();
     if show_custom {
@@ -190,10 +176,7 @@ pub fn card<'a>(
                 .collect::<Vec<_>>()
                 .join(" · "),
             preset_icon(first.preset, name),
-            versions
-                .iter()
-                .all(|version| version.preset.availability() == Availability::Routing)
-                .then(|| i18n.__("需要路由")),
+            None,
             Some(Event::OpenVersions(family.id.clone())),
         ));
     }
@@ -414,11 +397,6 @@ fn versions_card<'a>(
         settings_close_button(Event::Close),
     );
     let mut versions = column![].spacing(8).width(Length::Fill);
-    if hit.group.versions.iter().all(|entry| entry.preset.availability() == Availability::Routing) {
-        versions = versions.push(
-            text(i18n.__("此入口暂不能创建路由供应商。")).size(13).style(settings_muted_text_style),
-        );
-    }
     let mut indices: Vec<_> = (0..hit.group.versions.len()).collect();
     if let PresetMatch::Versions(matched) = &hit.matched {
         indices.sort_by_key(|index| !matched.contains(index));
@@ -468,9 +446,6 @@ fn version_card<'a>(
             (Some(i18n.__("需补全地址")), true)
         }
         Availability::Direct => (None, true),
-        Availability::Routing => {
-            (Some(i18n.__("需要路由")), entry.preset.account_label().is_some())
-        }
         Availability::Unavailable => (Some(i18n.__("此预设不可直连")), false),
     };
     let detail = if let Some(label) = entry.preset.account_label() {

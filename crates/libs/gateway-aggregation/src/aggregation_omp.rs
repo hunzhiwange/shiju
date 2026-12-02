@@ -114,8 +114,7 @@ fn execute(
                 &project,
                 &query.target_host_id,
                 AppId::Omp,
-                false,
-            )
+        )
         } else {
             app_access_service::access::authorize_aggregation_read(
                 policy.as_deref(),

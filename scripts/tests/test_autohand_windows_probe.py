@@ -83,16 +83,23 @@ class AutoHandWindowsProbeTests(unittest.TestCase):
         context = context_with_sources()
         with (
             patch.object(autohand, "verify_install") as install,
+            patch.object(autohand, "verify_native_diagnostics") as diagnostics,
+            patch.object(autohand, "verify_cli_local_turn") as turn,
             self.assertRaisesRegex(
                 verifier.Failure, "^autohand_windows_reviewed_session_model_unavailable$",
             ),
         ):
             autohand.run(context)
         install.assert_called_once_with(context, verifier)
+        diagnostics.assert_called_once_with(context, verifier, install.return_value)
+        turn.assert_called_once_with(context, verifier, install.return_value, "fixture")
         route = "/session/fixture/acp-model-source" + context.query
-        for source in ("cli_local", "session_model"):
+        for selection in (
+            {"source": "cli_local"},
+            {"source": "session_model", "model": "coexistence-fixture/selected-model"},
+        ):
             context.request.assert_any_call(
-                route, {"agent": "autohand", "selection": {"source": source}},
+                route, {"agent": "autohand", "selection": selection},
                 method="PUT",
             )
 
@@ -106,3 +113,38 @@ class AutoHandWindowsProbeTests(unittest.TestCase):
         context = context_with_sources(rejected=False)
         with self.assertRaisesRegex(verifier.Failure, "^autohand_session_model_not_rejected$"):
             autohand.verify_sources(context, verifier.check)
+
+    def test_code_mode_observation_requires_the_exact_prompt_and_both_entries(self):
+        probe = autohand.CodeModeModel("fixture-prompt", "fixture-answer")
+        body = {
+            "model": autohand.fixture.MODEL,
+            "messages": [{"role": "system", "content": "fixture-prompt"}],
+            "tools": [{"function": {"name": "tool_search", "parameters": {
+                "required": ["query"], "properties": {"query": {"type": "string"}},
+            }}}, {"function": {"name": "run_tool_script"}}],
+        }
+        self.assertNotEqual(probe.response(body)[0]["content"], "fixture-answer")
+        self.assertFalse(probe.saw_catalog)
+        body["messages"][0]["role"] = "user"
+        script = body["tools"].pop()
+        self.assertNotEqual(probe.response(body)[0]["content"], "fixture-answer")
+        self.assertFalse(probe.saw_catalog)
+        body["tools"].append(script)
+        delta, finish = probe.response(body)
+        self.assertEqual(finish, "tool_calls")
+        call = delta["tool_calls"][0]
+        self.assertEqual(call["function"]["name"], "tool_search")
+        self.assertEqual(json.loads(call["function"]["arguments"]), {"query": "read_file"})
+        self.assertTrue(probe.saw_catalog)
+        body["messages"].append({"role": "tool", "tool_call_id": "wrong", "content": "read_file"})
+        with self.assertRaisesRegex(AssertionError, "missing or ambiguous correlated tool result"):
+            probe.response(body)
+        self.assertFalse(probe.search_completed)
+        body["messages"][-1]["tool_call_id"] = call["id"]
+        self.assertEqual(probe.response(body), ({"content": "fixture-answer"}, "stop"))
+        self.assertTrue(probe.search_completed)
+
+    def test_code_mode_observation_rejects_a_different_model(self):
+        probe = autohand.CodeModeModel("fixture-prompt", "fixture-answer")
+        with self.assertRaisesRegex(AssertionError, "unexpected AutoHand fixture model"):
+            probe.response({"model": "wrong"})

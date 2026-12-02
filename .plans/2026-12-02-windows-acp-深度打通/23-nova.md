@@ -48,3 +48,11 @@
 已补网关拒绝探针和测试用例。Cargo、单元测试、打包及实机验证均留待统一回归。详情、最小共享修复及复跑命令见 [Nova Windows 回执](../../docs/dev/acp/windows/nova.md)。
 
 复查共享工作区，Windows 仍仅提供 ZIP/PE 和 GLM 专用 Node 入口。Nova Linux 投影接线仍限定 Linux。已补现有归档的包装器与 bundle 摘要、安装诊断和技能门禁断言。待提供双架构受审 Node/固定依赖接线及供应商许可的会话扩展方案。
+
+## 2026-12-03 接续实施
+
+- 使用 `do-task-plans-speed`，本轮仅实施与编写测试，不执行 Cargo、单元测试、打包或实机验收。
+- 已复查持久回执、独占合约、当前共享 Windows 分派和 Nova 补丁。首个生产断点仍为 `check_install_target` 对 Nova `Pending` 的拒绝。共享入口现支持 ZIP/PE 与单文件 PE，但尚无固定 Node 加 npm 全依赖的组合安装；GLM 专用入口与 Linux 投影均不能直接复用于本 key。
+- 修复非忽略协议夹具硬编码 `python3`：Windows 改用 `py.exe -3 -u`。新增 HTTP、SSE MCP 拒绝用例，连同 stdio 断言拒绝后未发送建会话和 prompt 请求。现有生命周期、权限拒绝、owner approval 和失败终态用例复用该平台入口。仅调整本 key 独占测试与回执，未开放 Windows 能力。
+- 已评估原版 npm 组合安装、GLM Node 复用、Linux 投影迁移；分别受缺完整固定依赖与安装合约、key 专用门禁、平台和会话扩展许可限制。所需输入为双架构受审 Node 与全部固定依赖摘要、任务 53 的组合安装接线，以及供应商允许 Windows 会话扩展的依据或受支持方案。无上述输入不能安全启用目标能力，继续保持 `已阻塞`，保留编号卡。
+- 本轮实际测试数 0。复跑命令沿用持久回执，所有运行验证留待统一回归。

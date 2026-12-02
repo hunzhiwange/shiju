@@ -29,8 +29,16 @@ fn windows_nova_unreviewed_npm_entry_cannot_select_a_model_source() {
     }
 }
 
-async fn run_peer(deny: bool, mount_mcp: bool) {
-    use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};
+fn python_peer(script: &std::path::Path, arguments: &[String]) -> vw_acp::AcpAgentConfig {
+    let (command, mut args) =
+        if cfg!(windows) { ("py.exe", vec!["-3".into()]) } else { ("python3", Vec::new()) };
+    args.extend(["-u".into(), script.display().to_string()]);
+    args.extend_from_slice(arguments);
+    vw_acp::AcpAgentConfig { command: command.into(), args, env: Default::default() }
+}
+
+async fn run_peer(deny: bool, mcp: Option<serde_json::Value>) {
+    use vw_acp::{AcpClient, PromptRequest, SessionStrategy};
     let directory = tempfile::tempdir().unwrap();
     let script = directory.path().join("peer.py");
     let capture = directory.path().join("frames.jsonl");
@@ -66,27 +74,17 @@ for line in sys.stdin:
 "#).unwrap();
     let client = AcpClient::new(
         "nova",
-        AcpAgentConfig {
-            command: "python3".into(),
-            args: vec![
-                "-u".into(),
-                script.display().to_string(),
-                capture.display().to_string(),
-                if deny { "deny" } else { "allow" }.into(),
-            ],
-            env: Default::default(),
-        },
+        python_peer(
+            &script,
+            &[capture.display().to_string(), if deny { "deny" } else { "allow" }.into()],
+        ),
     )
     .with_permission_mode(vw_acp::PermissionMode::DenyAll);
-    let client = if mount_mcp {
+    let mount_mcp = mcp.is_some();
+    let client = if let Some(server) = mcp {
         client
             .with_permission_mode(vw_acp::PermissionMode::ApproveAll)
-            .with_mcp_servers(vec![
-                serde_json::from_value(serde_json::json!({
-                    "name": "selected", "command": "/unused-mcp", "args": [], "env": []
-                }))
-                .unwrap(),
-            ])
+            .with_mcp_servers(vec![serde_json::from_value(server).unwrap()])
     } else {
         client
     };
@@ -96,6 +94,7 @@ for line in sys.stdin:
         client.close().await.unwrap();
         let frames = std::fs::read_to_string(capture).unwrap();
         assert!(!frames.contains("session/new"), "{frames}");
+        assert!(!frames.contains("session/prompt"), "{frames}");
         return;
     }
     tokio::time::timeout(std::time::Duration::from_secs(15), async {
@@ -170,17 +169,45 @@ for line in sys.stdin:
 
 #[tokio::test]
 async fn acp_onboarding_nova_session_lifecycle() {
-    run_peer(false, false).await;
+    run_peer(false, None).await;
 }
 
 #[tokio::test]
 async fn acp_onboarding_nova_permission_denial() {
-    run_peer(true, false).await;
+    run_peer(true, None).await;
 }
 
 #[tokio::test]
 async fn acp_onboarding_nova_unmanaged_mcp_is_rejected() {
-    run_peer(false, true).await;
+    run_peer(
+        false,
+        Some(serde_json::json!({
+            "name": "selected", "command": "unused-mcp", "args": [], "env": []
+        })),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn acp_onboarding_nova_unmanaged_http_mcp_is_rejected() {
+    run_peer(
+        false,
+        Some(serde_json::json!({
+            "type": "http", "name": "selected", "url": "http://127.0.0.1:1/mcp", "headers": []
+        })),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn acp_onboarding_nova_unmanaged_sse_mcp_is_rejected() {
+    run_peer(
+        false,
+        Some(serde_json::json!({
+            "type": "sse", "name": "selected", "url": "http://127.0.0.1:1/sse", "headers": []
+        })),
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -312,14 +339,7 @@ r=json.loads(sys.stdin.readline())
 print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':{'protocolVersion':1,'agentCapabilities':{},'authMethods':[]}}),flush=True)
 for line in sys.stdin: pass
 "#).unwrap();
-    let client = vw_acp::AcpClient::new(
-        "nova",
-        vw_acp::AcpAgentConfig {
-            command: "python3".into(),
-            args: vec!["-u".into(), script.display().to_string()],
-            env: Default::default(),
-        },
-    );
+    let client = vw_acp::AcpClient::new("nova", python_peer(&script, &[]));
     let error = client.create_session(directory.path()).await.unwrap_err();
     assert!(error.to_string().contains("mandatory owner approval"));
     client.close().await.unwrap();
@@ -396,14 +416,7 @@ for line in sys.stdin:
  else: result={}
  if 'id' in r: print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
 "#).unwrap();
-        let client = vw_acp::AcpClient::new(
-            "nova",
-            vw_acp::AcpAgentConfig {
-                command: "python3".into(),
-                args: vec!["-u".into(), script.display().to_string(), status.into()],
-                env: Default::default(),
-            },
-        );
+        let client = vw_acp::AcpClient::new("nova", python_peer(&script, &[status.into()]));
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(15),
             client.run_prompt(

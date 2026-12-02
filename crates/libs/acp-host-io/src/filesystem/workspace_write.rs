@@ -1,5 +1,6 @@
 //! Descriptor-relative writes for the trusted desktop workspace.
 
+#[cfg(not(windows))]
 use std::io;
 use std::path::{Component, Path};
 
@@ -103,7 +104,7 @@ fn name_c_string(name: &std::ffi::OsStr) -> io::Result<std::ffi::CString> {
     std::ffi::CString::new(name.as_bytes()).map_err(|_| io::ErrorKind::InvalidInput.into())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub(super) fn write(_root: &Path, _relative: &Path, _content: &[u8]) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

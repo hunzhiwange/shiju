@@ -6,6 +6,8 @@
 //! 这里重点处理路径边界、写入前确认、返回值转换等胶水工作，
 //! 以确保上层运行时不需要直接依赖具体的文件系统细节。
 
+#[cfg(windows)]
+pub(crate) mod windows_workspace;
 mod workspace_write;
 
 use std::future::Future;
@@ -45,7 +47,12 @@ pub struct FileSystemHandlersOptions {
 #[derive(Clone)]
 pub struct FileSystemHandlers {
     root_dir: PathBuf,
+    #[cfg(not(windows))]
     skill_read_roots: Vec<PathBuf>,
+    #[cfg(windows)]
+    skill_read_roots: Vec<(PathBuf, windows_workspace::Identity)>,
+    #[cfg(windows)]
+    root_identity: Option<windows_workspace::Identity>,
     permission_mode: PermissionMode,
     full_access: bool,
     on_operation: Option<FileSystemOperationCallback>,
@@ -54,10 +61,17 @@ pub struct FileSystemHandlers {
 
 impl FileSystemHandlers {
     pub fn new(options: FileSystemHandlersOptions) -> Self {
+        #[cfg(not(windows))]
         let root_dir = normalize_absolute_path(&options.cwd);
+        #[cfg(windows)]
+        let root_dir = windows_workspace::normalize(&options.cwd).unwrap_or_default();
+        #[cfg(windows)]
+        let root_identity = windows_workspace::root_identity(&root_dir).ok();
         Self {
             root_dir,
             skill_read_roots: Vec::new(),
+            #[cfg(windows)]
+            root_identity,
             permission_mode: options.permission_mode,
             full_access: options.full_access,
             on_operation: options.on_operation,
@@ -67,7 +81,21 @@ impl FileSystemHandlers {
 
     /// Scoped mount sources permit reads only; writes and terminal policy stay unchanged.
     pub fn with_skill_read_roots(mut self, roots: Vec<PathBuf>) -> Self {
-        self.skill_read_roots = roots;
+        #[cfg(not(windows))]
+        {
+            self.skill_read_roots = roots;
+        }
+        #[cfg(windows)]
+        {
+            self.skill_read_roots = roots
+                .into_iter()
+                .filter_map(|root| {
+                    let root = windows_workspace::normalize(&root).ok()?;
+                    let identity = windows_workspace::root_identity(&root).ok()?;
+                    Some((root, identity))
+                })
+                .collect();
+        }
         self
     }
 
@@ -83,6 +111,10 @@ impl FileSystemHandlers {
         &self,
         params: &ReadTextFileRequest,
     ) -> Result<ReadTextFileResponse, ErrorSource> {
+        #[cfg(windows)]
+        let WindowsTarget { path: file_path, root, identity, relative } =
+            self.resolve_windows_read(&params.path)?;
+        #[cfg(not(windows))]
         let file_path = match self.resolve_path_within_root(&params.path) {
             Ok(path) => path,
             Err(error) => {
@@ -112,7 +144,13 @@ impl FileSystemHandlers {
                 )) as ErrorSource);
             }
 
+            #[cfg(not(windows))]
             let content = tokio::fs::read_to_string(&file_path).await?;
+            #[cfg(windows)]
+            let content = tokio::task::spawn_blocking(move || {
+                windows_workspace::read(&root, identity, &relative)
+            })
+            .await??;
             let sliced = slice_content(&content, params.line, params.limit);
             Ok(read_text_file_response(sliced))
         }
@@ -147,6 +185,10 @@ impl FileSystemHandlers {
                 "ACP workspace writes require a path without parent traversal",
             )));
         }
+        #[cfg(windows)]
+        let WindowsTarget { path: file_path, root, identity, relative } =
+            self.resolve_windows_write(&params.path, workspace)?;
+        #[cfg(not(windows))]
         let file_path = if workspace
             .is_some_and(|root| params.path.is_absolute() && params.path.starts_with(root))
         {
@@ -154,6 +196,7 @@ impl FileSystemHandlers {
         } else {
             self.resolve_path_within_root(&params.path)?
         };
+        #[cfg(not(windows))]
         let scoped_write = if let Some(workspace) = workspace {
             let relative = file_path
                 .strip_prefix(workspace)
@@ -180,24 +223,48 @@ impl FileSystemHandlers {
         });
 
         let result = async {
+            #[cfg(windows)]
+            let pending_write = if self.permission_mode != PermissionMode::DenyAll {
+                Some(
+                    tokio::task::spawn_blocking(move || {
+                        windows_workspace::PendingWrite::prepare(&root, identity, &relative)
+                    })
+                    .await?
+                    .map_err(workspace_write_denied)?,
+                )
+            } else {
+                None
+            };
             if !self.is_write_approved(&file_path, &preview).await? {
                 return Err(Box::new(permission_denied_error(
                     "Permission denied for fs/write_text_file",
                 )) as ErrorSource);
             }
 
-            if let Some((workspace, relative)) = scoped_write {
-                workspace_write::write(workspace, relative, params.content.as_bytes()).map_err(
-                    |error| {
-                        permission_denied_error(format!("ACP workspace write rejected: {error}"))
-                    },
-                )?;
-                return Ok(write_text_file_response());
+            #[cfg(windows)]
+            {
+                let pending_write = pending_write.expect("approved writes have a prepared target");
+                let content = params.content.clone();
+                tokio::task::spawn_blocking(move || pending_write.write(content.as_bytes()))
+                    .await?
+                    .map_err(workspace_write_denied)?;
             }
-            if let Some(parent) = file_path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
+            #[cfg(not(windows))]
+            {
+                if let Some((workspace, relative)) = scoped_write {
+                    workspace_write::write(workspace, relative, params.content.as_bytes())
+                        .map_err(|error| {
+                            permission_denied_error(format!(
+                                "ACP workspace write rejected: {error}"
+                            ))
+                        })?;
+                    return Ok(write_text_file_response());
+                }
+                if let Some(parent) = file_path.parent() {
+                    tokio::fs::create_dir_all(parent).await?;
+                }
+                tokio::fs::write(&file_path, params.content.as_bytes()).await?;
             }
-            tokio::fs::write(&file_path, params.content.as_bytes()).await?;
             Ok(write_text_file_response())
         }
         .await;
@@ -228,6 +295,80 @@ impl FileSystemHandlers {
         }
     }
 
+    #[cfg(windows)]
+    fn resolve_windows_read(&self, raw_path: &Path) -> Result<WindowsTarget, ErrorSource> {
+        let path = windows_workspace::normalize(raw_path)?;
+        if self.full_access {
+            return WindowsTarget::unrestricted(path);
+        }
+        if let Some(relative) = windows_workspace::relative_to(&path, &self.root_dir)
+            .filter(|_| !self.root_dir.as_os_str().is_empty())
+        {
+            return Ok(WindowsTarget {
+                path,
+                root: self.root_dir.clone(),
+                identity: Some(self.windows_root_identity()?),
+                relative,
+            });
+        }
+        for (root, identity) in &self.skill_read_roots {
+            if let Some(relative) = windows_workspace::relative_to(&path, root) {
+                return Ok(WindowsTarget {
+                    path,
+                    root: root.clone(),
+                    identity: Some(*identity),
+                    relative,
+                });
+            }
+        }
+        Err(outside_cwd(&path))
+    }
+
+    #[cfg(windows)]
+    fn resolve_windows_write(
+        &self,
+        raw_path: &Path,
+        workspace: Option<&Path>,
+    ) -> Result<WindowsTarget, ErrorSource> {
+        let path = windows_workspace::normalize(raw_path)?;
+        if let Some(workspace) = workspace {
+            let root = windows_workspace::normalize(workspace)?;
+            let relative = windows_workspace::relative_to(&path, &root)
+                .filter(|relative| workspace_write::ordinary_path(relative))
+                .ok_or_else(|| {
+                    permission_denied_error(
+                        "ACP write target is outside the ordinary workspace files",
+                    )
+                })?;
+            let cwd_identity = self.windows_root_identity()?;
+            let identity = windows_workspace::relative_to(&root, &self.root_dir)
+                .filter(|relative| relative.as_os_str().is_empty())
+                .map(|_| cwd_identity);
+            return Ok(WindowsTarget { path, root, identity, relative });
+        }
+        if self.full_access {
+            return WindowsTarget::unrestricted(path);
+        }
+        let relative = windows_workspace::relative_to(&path, &self.root_dir)
+            .filter(|_| !self.root_dir.as_os_str().is_empty())
+            .ok_or_else(|| outside_cwd(&path))?;
+        Ok(WindowsTarget {
+            path,
+            root: self.root_dir.clone(),
+            identity: Some(self.windows_root_identity()?),
+            relative,
+        })
+    }
+
+    #[cfg(windows)]
+    fn windows_root_identity(&self) -> Result<windows_workspace::Identity, ErrorSource> {
+        self.root_identity.ok_or_else(|| {
+            Box::new(permission_denied_error("ACP workspace root could not be verified"))
+                as ErrorSource
+        })
+    }
+
+    #[cfg(not(windows))]
     fn resolve_path_within_root(&self, raw_path: &Path) -> Result<PathBuf, ErrorSource> {
         if !raw_path.is_absolute() {
             return Err(format!("Path must be absolute: {}", raw_path.display()).into());
@@ -269,6 +410,33 @@ impl FileSystemHandlers {
     }
 }
 
+#[cfg(windows)]
+struct WindowsTarget {
+    path: PathBuf,
+    root: PathBuf,
+    identity: Option<windows_workspace::Identity>,
+    relative: PathBuf,
+}
+
+#[cfg(windows)]
+impl WindowsTarget {
+    fn unrestricted(path: PathBuf) -> Result<Self, ErrorSource> {
+        let root = path.ancestors().last().expect("absolute path includes a drive root").to_owned();
+        let relative = path.strip_prefix(&root)?.to_owned();
+        Ok(Self { path, root, identity: None, relative })
+    }
+}
+
+#[cfg(windows)]
+fn outside_cwd(path: &Path) -> ErrorSource {
+    format!("Path is outside allowed cwd subtree: {}", path.display()).into()
+}
+
+#[cfg(windows)]
+fn workspace_write_denied(error: std::io::Error) -> PermissionDeniedError {
+    permission_denied_error(format!("ACP workspace write rejected: {error}"))
+}
+
 fn permission_denied_error(message: impl Into<String>) -> PermissionDeniedError {
     PermissionDeniedError::new(
         message,
@@ -286,6 +454,7 @@ fn now_iso() -> String {
         .expect("RFC3339 formatting should succeed for UTC timestamps")
 }
 
+#[cfg(not(windows))]
 fn normalize_absolute_path(path: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
     for component in path.components() {
@@ -302,6 +471,7 @@ fn normalize_absolute_path(path: &Path) -> PathBuf {
     normalized
 }
 
+#[cfg(not(windows))]
 fn is_within_root(root_dir: &Path, target_path: &Path) -> bool {
     target_path == root_dir || target_path.starts_with(root_dir)
 }

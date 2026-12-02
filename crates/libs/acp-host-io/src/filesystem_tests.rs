@@ -8,8 +8,8 @@ use std::sync::Arc;
 use agent_client_protocol::{ReadTextFileRequest, WriteTextFileRequest};
 use parking_lot::Mutex;
 
-use acp_types::errors::ErrorSource;
 use super::filesystem::{FileSystemHandlers, FileSystemHandlersOptions};
+use acp_types::errors::ErrorSource;
 use acp_types::types::{
     ClientOperation, ClientOperationMethod, ClientOperationStatus, NonInteractivePermissionPolicy,
     PermissionMode,
@@ -684,4 +684,348 @@ async fn acp_skill_mount_claude_reads_only_selected_source_and_preserves_write_d
     })
     .with_skill_read_roots(vec![source.path().canonicalize().unwrap()]);
     assert!(denied.read_text_file(&ReadTextFileRequest::new("s", &file)).await.is_err());
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::*;
+    use std::fs;
+    use std::io::{self, Write};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use crate::filesystem::windows_workspace::{PendingWrite, normalize, root_identity};
+
+    fn approved(root: &Path) -> FileSystemHandlers {
+        FileSystemHandlers::new(FileSystemHandlersOptions {
+            cwd: root.to_owned(),
+            permission_mode: PermissionMode::ApproveAll,
+            ..Default::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn windows_acp_workspace_approved_long_unicode_path_and_existing_file() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("Workspace");
+        fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let handlers = approved(&root);
+        let mut target = root.with_file_name("wORKSPACE");
+        for _ in 0..5 {
+            target.push("测试目录".repeat(14));
+        }
+        target.push("数据.txt");
+        assert!(target.as_os_str().to_string_lossy().len() > 260);
+        for content in ["第一版很长", "第二版"] {
+            handlers
+                .write_text_file_with_policy(
+                    &WriteTextFileRequest::new("s", &target, content),
+                    Some(&root),
+                )
+                .await
+                .expect("approved write to local NTFS");
+            assert_eq!(fs::read_to_string(&target).unwrap(), content);
+            let read =
+                handlers.read_text_file(&ReadTextFileRequest::new("s", &target)).await.unwrap();
+            assert_eq!(read.content, content);
+        }
+    }
+
+    #[tokio::test]
+    async fn windows_acp_workspace_denies_other_drives_streams_devices_and_root_escape() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("workspace");
+        fs::create_dir(&root).unwrap();
+        let outside = fixture.path().join("outside.txt");
+        fs::write(&outside, "outside sentinel").unwrap();
+        let local = root.join("local.txt");
+        let stream = root.join("local.txt:secret");
+        fs::write(&local, "inside sentinel").unwrap();
+        fs::write(&stream, "stream sentinel").unwrap();
+        let handlers = approved(&root);
+
+        let drive = normalize(&root).unwrap().to_string_lossy().as_bytes()[0];
+        let other_drive = if drive == b'Q' { 'X' } else { 'Q' };
+        let denied = [
+            outside.clone(),
+            root.join("..").join("outside.txt"),
+            root.join("CoM¹.txt"),
+            root.join("local.txt."),
+            root.join(".git").join("config"),
+            stream.clone(),
+            PathBuf::from(format!("{other_drive}:\\outside.txt")),
+            PathBuf::from(r"\\invalid-server\share\outside.txt"),
+            PathBuf::from(r"\\?\UNC\invalid-server\share\outside.txt"),
+            PathBuf::from(r"\\.\NUL"),
+            PathBuf::from(r"\\?\GLOBALROOT\Device\Null"),
+            PathBuf::from("C:drive-relative.txt"),
+        ];
+        for path in &denied {
+            let result = handlers
+                .write_text_file_with_policy(
+                    &WriteTextFileRequest::new("s", path, "changed"),
+                    Some(&root),
+                )
+                .await;
+            assert!(result.is_err(), "write unexpectedly accepted {path:?}");
+            // Scoped writes also reject dotfiles. Reads retain their existing access policy.
+            if path != &root.join(".git").join("config") {
+                assert!(
+                    handlers.read_text_file(&ReadTextFileRequest::new("s", path)).await.is_err()
+                );
+            }
+        }
+        assert_eq!(fs::read(&outside).unwrap(), b"outside sentinel");
+        assert_eq!(fs::read(&local).unwrap(), b"inside sentinel");
+        assert_eq!(fs::read(&stream).unwrap(), b"stream sentinel");
+    }
+
+    #[tokio::test]
+    async fn windows_acp_workspace_denied_approval_creates_no_parent() {
+        let fixture = tempfile::tempdir().unwrap();
+        let target = fixture.path().join("missing").join("file.txt");
+        let seen = Arc::new(AtomicBool::new(false));
+        let confirmation = Arc::clone(&seen);
+        let handlers = FileSystemHandlers::new(FileSystemHandlersOptions {
+            cwd: fixture.path().to_owned(),
+            permission_mode: PermissionMode::ApproveReads,
+            confirm_write: Some(Arc::new(move |_, _| {
+                confirmation.store(true, Ordering::SeqCst);
+                Box::pin(async { Ok(false) })
+            })),
+            ..Default::default()
+        });
+        assert!(
+            handlers
+                .write_text_file_with_policy(
+                    &WriteTextFileRequest::new("s", &target, "unapproved"),
+                    Some(fixture.path()),
+                )
+                .await
+                .is_err()
+        );
+        assert!(seen.load(Ordering::SeqCst));
+        assert!(!target.parent().unwrap().exists());
+    }
+
+    #[tokio::test]
+    async fn windows_acp_workspace_rejects_directory_reparse_points_file_reparse_points_and_hard_links()
+     {
+        use std::os::windows::fs::MetadataExt;
+
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("workspace");
+        let foreign = fixture.path().join("foreign");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&foreign).unwrap();
+        let outside = foreign.join("outside.txt");
+        fs::write(&outside, "outside sentinel").unwrap();
+
+        let junction = root.join("junction");
+        create_junction(&junction, &foreign);
+        let reparse_file = root.join("reparse.txt");
+        fs::File::create(&reparse_file).unwrap();
+        // A GUID reparse record on a regular file exercises the file check without
+        // requiring the Developer Mode or symlink privilege.
+        const TEST_REPARSE_TAG: u32 = 0x0000_0042;
+        let mut record = TEST_REPARSE_TAG.to_le_bytes().to_vec();
+        record.extend_from_slice(&[1, 0, 0, 0]);
+        record.extend_from_slice(&[
+            0xca, 0x31, 0x5e, 0x2d, 0x68, 0x43, 0x44, 0x50, 0xad, 0x26, 0x6d, 0xe1, 0x3f, 0x2f,
+            0xa9, 0x18,
+        ]);
+        record.push(1);
+        set_reparse_point(&reparse_file, &record);
+        for path in [&junction, &reparse_file] {
+            assert_ne!(
+                fs::symlink_metadata(path).unwrap().file_attributes()
+                    & FILE_ATTRIBUTE_REPARSE_POINT,
+                0
+            );
+        }
+        let hard_link = root.join("hard.txt");
+        fs::hard_link(&outside, &hard_link).unwrap();
+
+        let handlers = approved(&root);
+        for path in [junction.join("outside.txt"), reparse_file, hard_link] {
+            assert!(handlers.read_text_file(&ReadTextFileRequest::new("s", &path)).await.is_err());
+            assert!(
+                handlers
+                    .write_text_file_with_policy(
+                        &WriteTextFileRequest::new("s", path, "changed"),
+                        Some(&root)
+                    )
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(fs::read(&outside).unwrap(), b"outside sentinel");
+    }
+
+    #[tokio::test]
+    async fn windows_acp_workspace_does_not_follow_parent_replaced_during_approval() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("workspace");
+        let foreign = fixture.path().join("foreign");
+        let parent = root.join("nested");
+        let target = parent.join("file.txt");
+        fs::create_dir_all(&parent).unwrap();
+        fs::create_dir(&foreign).unwrap();
+        fs::write(&target, "inside sentinel").unwrap();
+        let outside = foreign.join("file.txt");
+        fs::write(&outside, "outside sentinel").unwrap();
+
+        let attempted = Arc::new(AtomicBool::new(false));
+        let confirmation = Arc::clone(&attempted);
+        let handlers = FileSystemHandlers::new(FileSystemHandlersOptions {
+            cwd: root.clone(),
+            permission_mode: PermissionMode::ApproveReads,
+            confirm_write: Some(Arc::new(move |_, _| {
+                confirmation.store(true, Ordering::SeqCst);
+                assert!(
+                    fs::rename(&parent, parent.with_file_name("moved")).is_err(),
+                    "an already verified parent can be renamed while approval is pending"
+                );
+                Box::pin(async { Ok(true) })
+            })),
+            ..Default::default()
+        });
+        handlers
+            .write_text_file_with_policy(
+                &WriteTextFileRequest::new("s", &target, "approved"),
+                Some(&root),
+            )
+            .await
+            .unwrap();
+        assert!(attempted.load(Ordering::SeqCst));
+        assert_eq!(fs::read(&target).unwrap(), b"approved");
+        assert_eq!(fs::read(&outside).unwrap(), b"outside sentinel");
+
+        let missing = root.join("was-missing");
+        let junction = missing.clone();
+        let handlers = FileSystemHandlers::new(FileSystemHandlersOptions {
+            cwd: root.clone(),
+            permission_mode: PermissionMode::ApproveReads,
+            confirm_write: Some(Arc::new(move |_, _| {
+                create_junction(&junction, &foreign);
+                Box::pin(async { Ok(true) })
+            })),
+            ..Default::default()
+        });
+        assert!(
+            handlers
+                .write_text_file_with_policy(
+                    &WriteTextFileRequest::new("s", missing.join("file.txt"), "changed"),
+                    Some(&root),
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read(&outside).unwrap(), b"outside sentinel");
+    }
+
+    #[tokio::test]
+    async fn windows_acp_workspace_rejects_root_identity_change() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("workspace");
+        fs::create_dir(&root).unwrap();
+        let handlers = approved(&root);
+        fs::rename(&root, fixture.path().join("original")).unwrap();
+        fs::create_dir(&root).unwrap();
+        let target = root.join("file.txt");
+        fs::write(&target, "replacement root").unwrap();
+        assert!(handlers.read_text_file(&ReadTextFileRequest::new("s", &target)).await.is_err());
+        assert!(
+            handlers
+                .write_text_file_with_policy(
+                    &WriteTextFileRequest::new("s", &target, "changed"),
+                    Some(&root)
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"replacement root");
+    }
+
+    #[test]
+    fn windows_acp_workspace_partial_write_preserves_original_file() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = normalize(fixture.path()).unwrap();
+        let target = root.join("existing.txt");
+        fs::write(&target, "original contents").unwrap();
+        let identity = root_identity(&root).unwrap();
+
+        let mut changed = false;
+        let error = PendingWrite::prepare(&root, Some(identity), Path::new("existing.txt"))
+            .unwrap()
+            .update(|file| {
+                file.set_len(0)?;
+                file.write_all(b"partial")?;
+                changed = true;
+                Err(io::Error::other("injected write failure"))
+            })
+            .unwrap_err();
+        assert!(changed, "{error}");
+        assert_eq!(fs::read(&target).unwrap(), b"original contents");
+    }
+
+    fn create_junction(path: &Path, target: &Path) {
+        use std::os::windows::ffi::OsStrExt;
+
+        const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xa000_0003;
+        let target = normalize(target).unwrap();
+        let print: Vec<u16> = target.as_os_str().encode_wide().collect();
+        let substitute: Vec<u16> = r"\??\".encode_utf16().chain(print.iter().copied()).collect();
+        let substitute_len = (substitute.len() * 2) as u16;
+        let print_len = (print.len() * 2) as u16;
+        let data_len = 8 + substitute_len + 2 + print_len + 2;
+        let mut record = IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes().to_vec();
+        for field in [data_len, 0, 0, substitute_len, substitute_len + 2, print_len] {
+            record.extend_from_slice(&field.to_le_bytes());
+        }
+        for unit in substitute.into_iter().chain([0]).chain(print).chain([0]) {
+            record.extend_from_slice(&unit.to_le_bytes());
+        }
+        fs::create_dir(path).unwrap();
+        set_reparse_point(path, &record);
+    }
+
+    fn set_reparse_point(path: &Path, record: &[u8]) {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use std::ptr::null_mut;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        };
+        use windows_sys::Win32::System::IO::DeviceIoControl;
+
+        const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00a4;
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+            .unwrap();
+        let mut returned = 0;
+        // SAFETY: The fixture owns the handle and all input and output buffers are live.
+        let result = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_SET_REPARSE_POINT,
+                record.as_ptr().cast(),
+                record.len() as u32,
+                null_mut(),
+                0,
+                &mut returned,
+                null_mut(),
+            )
+        };
+        assert_ne!(
+            result,
+            0,
+            "setting a reparse point on {path:?}: {}",
+            io::Error::last_os_error()
+        );
+    }
 }

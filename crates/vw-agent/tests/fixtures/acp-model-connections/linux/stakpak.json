@@ -1,0 +1,76 @@
+{
+  "platform": "linux",
+  "key": "stakpak",
+  "hosts": {
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/stakpak-0.3.88-linux-cli-local/stakpak",
+        "version": "0.3.88",
+        "sha256": "0e549ba092f298ba7bebc57da1da8a8cb47ab9a71acbaca5d896a233d0c7c3c1"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "stakpak-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/stakpak-0.3.88-linux-cli-local/stakpak",
+        "version": "0.3.88",
+        "sha256": "5329d4d44afbc9df57d4c99fd9f066750bce81c73d0e459171e6610640321663"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "stakpak-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

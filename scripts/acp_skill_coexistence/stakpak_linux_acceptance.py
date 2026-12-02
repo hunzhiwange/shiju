@@ -201,7 +201,7 @@ def check_gates(context, query, server):
                               "reason": "unsupported_cli"} in caps)
     sid = new_session(context, phase, query, allowed=True)
     reject(context, phase, f"/session/{sid}/acp-model-source" + query,
-           "no verified entry point for the selected model source",
+           "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体",
            {"agent": AGENT, "selection": {"source": "session_model",
                                           "model": f"fixture/{stakpak.MODEL}"}}, "PUT")
     grant(context, "approval", query, sid, False)

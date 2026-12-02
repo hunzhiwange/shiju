@@ -25,6 +25,26 @@ fn acp_linux_stakpak_exposes_only_cli_local() {
 }
 
 #[test]
+fn acp_linux_stakpak_keeps_chat_protocol_with_responses_model() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("stakpak", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
+}
+
+#[test]
+fn acp_linux_stakpak_requires_full_grant_for_native_cli() {
+    assert!(acp_client::AcpClient::ensure_desktop_native_access("stakpak", false).is_err());
+    assert!(acp_client::AcpClient::ensure_desktop_native_access("stakpak", true).is_ok());
+}
+
+#[test]
 fn acp_linux_stakpak_refuses_relay_credentials_for_explicit_overlay() {
     let config = agent_config::schema::AcpAgentConfig {
         command: "/fixture/acp-runtime/stakpak-0.3.88-model-source-v4/stakpak".into(),

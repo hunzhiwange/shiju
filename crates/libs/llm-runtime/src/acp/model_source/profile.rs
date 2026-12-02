@@ -104,7 +104,13 @@ impl AcpLaunchProfile {
         config: &AcpAgentConfig,
         identity: RelayIdentity,
     ) -> anyhow::Result<Self> {
-        anyhow::ensure!(!config.env.contains_key(REFERENCE_ENV), "reserved ACP launch environment");
+        anyhow::ensure!(
+            !config.env.keys().any(|key| {
+                key.eq_ignore_ascii_case(REFERENCE_ENV)
+                    || key.eq_ignore_ascii_case(acp_client::CONNECTION_RELAY_ENV)
+            }),
+            "reserved ACP launch environment"
+        );
         #[cfg(not(any(unix, windows)))]
         {
             let _ = identity;
@@ -190,6 +196,10 @@ impl AcpLaunchProfile {
     pub fn config(&self) -> &AcpAgentConfig {
         &self.config
     }
+
+    pub fn isolate_connection_environment(&mut self) {
+        self.config.env.insert(acp_client::CONNECTION_RELAY_ENV.into(), "1".into());
+    }
     #[allow(dead_code)] // Shared boundary used by the subsequent CLI drivers.
     pub fn directory(&self) -> &Path {
         self.directory.path()
@@ -269,7 +279,8 @@ impl AcpLaunchProfile {
                 !matches!(
                     key.to_ascii_uppercase().as_str(),
                     "HOME" | "USERPROFILE" | "VW_ACP_LAUNCH_REFERENCE"
-                ) && !key.is_empty()
+                ) && !key.eq_ignore_ascii_case(acp_client::CONNECTION_RELAY_ENV)
+                    && !key.is_empty()
                     && !key.contains(['=', '\0'])
                     && !value.contains('\0'),
                 "unsafe ACP environment override"

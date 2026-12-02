@@ -18,6 +18,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 #[cfg(test)]
 use llm_runtime::prompt::*;
+#[cfg(test)]
 pub(super) async fn resolve_model(model: Option<String>) -> Result<provider::Model, String> {
     ensure_host();
     llm_runtime::prompt::resolve_model(model).await
@@ -112,8 +113,11 @@ pub fn send_prompt(
 #[path = "../../../../libs/llm-runtime/src/prompt_tests.rs"]
 mod prompt_tests;
 
-#[cfg(test)]
-async fn resolve_model_for_options(model: Option<String>, options: &Value) -> Result<provider::Model, String> {
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub(super) async fn resolve_model_for_options(
+    model: Option<String>,
+    options: &Value,
+) -> Result<provider::Model, String> {
     ensure_host();
     llm_runtime::prompt::resolve_model_for_options(model, options).await
 }

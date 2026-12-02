@@ -5,7 +5,7 @@ mod mimo_mcp;
 pub(crate) mod profile;
 use crate::{
     config::schema::AcpAgentConfig,
-    model_relay::{ProviderRelayBackend, RelayIdentity, RelayServer},
+    model_relay::{RelayIdentity, RelayServer, managed_model_backend},
     project::instance,
     provider::provider,
 };
@@ -52,8 +52,19 @@ async fn prepare_with_mounts(
     };
     // Resolve the current catalog on every issue/reissue; persisted launch records
     // cannot supply a Provider snapshot or resurrect removed models.
-    let resolved = provider::get_model(&model.provider_id, &model.id).await?;
-    let identity = launch_identity(context.project.id.clone(), agent, model, session);
+    let resolved = if let Some(connection) = model.connection() {
+        provider::get_provider_for_connection(&model.provider_id, &connection.id)
+            .await?
+            .and_then(|mut provider| provider.models.remove(&model.id))
+            .ok_or_else(|| anyhow::anyhow!("ACP model connection is unavailable"))?
+    } else {
+        provider::get_model(&model.provider_id, &model.id).await?
+    };
+    llm_runtime::prompt::validate_acp_model_snapshot(model, &resolved)
+        .map_err(anyhow::Error::msg)?;
+    let protocol = llm_runtime::prompt::validate_acp_model_connection(&resolved, Some(agent))
+        .map_err(anyhow::Error::msg)?;
+    let identity = launch_identity(context.project.id.clone(), agent, &resolved, session);
     let mut copilot_launch = None;
     if agent == "copilot" {
         use llm_runtime::acp::model_source::drivers::copilot::PROJECT_SKILLS_ENV;
@@ -108,7 +119,9 @@ async fn prepare_with_mounts(
     }
     let catalog = projection.as_ref().filter(|_| agent == "vtcode")
         .map(|projection| projection.tools.clone()).unwrap_or_default();
-    let backend = std::sync::Arc::new(ProviderRelayBackend::new()?);
+    let backend = managed_model_backend(&resolved, profile.binding.identity(), protocol)
+        .await
+        .map_err(anyhow::Error::msg)?;
     #[cfg(target_os = "linux")]
     let server = if agent == "vtcode" {
         // The launch and mount validators above must have accepted the fixed
@@ -167,6 +180,9 @@ async fn prepare_with_mounts(
         let project_directory = instance::directory();
         let configuration_directory = if agent == "copilot" { &project_directory } else { &directory };
         llm_runtime::acp::model_source::configure_profile(agent, &mut profile, &endpoint, configuration_directory, openclaw_mcp).await?;
+    }
+    if protocol.is_some() {
+        profile.isolate_connection_environment();
     }
     Ok(profile)
 }

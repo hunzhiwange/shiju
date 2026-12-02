@@ -1,11 +1,28 @@
 //! Bind source selection to the trusted host catalog and tenant.
 impl llm_runtime::acp::source_selection::SelectionHost for super::request::RuntimeHost {
     fn annotate_model_source(options: &mut vw_api_acp_model::acp_session::AcpSessionOptions, agent: &str) { super::controls::annotate_model_source(options, agent); }
-    fn resolve_model(model: Option<String>) -> llm_runtime::acp::host::HostFuture<'static, Result<model_types::Model, String>> {
-        Box::pin(super::super::prompt::resolve_model(model))
+    fn resolve_model(
+        model: Option<String>,
+        agent: &str,
+    ) -> llm_runtime::acp::host::HostFuture<'_, Result<model_types::Model, String>> {
+        Box::pin(async move {
+            let options =
+                serde_json::json!({"acp_agent": agent, "acp_model_source": "session_model"});
+            super::super::prompt::resolve_model_for_options(model, &options).await
+        })
     }
-    fn provider(id: &str) -> llm_runtime::acp::host::HostFuture<'_, anyhow::Result<Option<model_types::Info>>> {
-        Box::pin(async move { Ok(crate::provider::provider::get_provider(id).await?) })
+    fn provider(
+        model: &model_types::Model,
+    ) -> llm_runtime::acp::host::HostFuture<'_, anyhow::Result<Option<model_types::Info>>> {
+        use crate::provider::provider;
+        Box::pin(async move {
+            let id = &model.provider_id;
+            Ok(if let Some(connection) = model.connection() {
+                provider::get_provider_for_connection(id, &connection.id).await?
+            } else {
+                provider::get_provider(id).await?
+            })
+        })
     }
 }
 pub(crate) async fn select(session: &str, directory: &str, update: vw_api_acp_model::acp_model_source::AcpModelSourceUpdate) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {

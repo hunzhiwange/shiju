@@ -75,8 +75,11 @@ pub fn resolve_request_model<H: RunnerHost>(
             .and_then(|key| config.agents.get(key))
             .filter(|agent| !agent.provider.trim().is_empty() && !agent.model.trim().is_empty())
             .map(|agent| model_selection::ModelReference::new(&agent.provider, &agent.model));
+        let supports_connection =
+            llm_runtime::prompt::acp_model_connection_filter(req.options["acp_agent"].as_str());
         let candidates_for_selection = candidates
             .iter()
+            .filter(|model| !acp_requested || supports_connection(model))
             .map(|model| model_selection::ModelCandidate { provider_id: &model.provider_id, model })
             .collect::<Vec<_>>();
         let decision = model_selection::select_auto_model(
@@ -118,10 +121,25 @@ pub fn resolve_request_model<H: RunnerHost>(
         }
     };
 
-    Ok(ResolvedRequestModel::new(
-        format!("{}/{}", selected.provider_id, selected.id),
-        selected.limit,
-    ))
+    let model_ref = format!("{}/{}", selected.provider_id, selected.id);
+    let limit = selected.limit.clone();
+    if acp_requested
+        && llm_runtime::prompt::validate_acp_model_connection(
+            &selected,
+            req.options["acp_agent"].as_str(),
+        )?
+        .is_some()
+    {
+        // Pass the admitted revision to the worker. Its relay rechecks the catalog.
+        let _ = llm_runtime::prompt::TURN_CONNECTION_MODELS.try_with(|models| {
+            models
+                .lock()
+                .expect("turn model lock")
+                .entry(Some(model_ref.clone()))
+                .or_insert(selected);
+        });
+    }
+    Ok(ResolvedRequestModel::new(model_ref, limit))
 }
 
 pub fn ensure_persistent_request_message_id<H: RunnerHost>(

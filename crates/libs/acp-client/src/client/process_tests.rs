@@ -139,6 +139,46 @@ async fn finalize_child_returns_exit_summary_and_stderr_for_quiet_client() {
     assert_eq!(finalized.stderr_output, "first line\nsecond line\n");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn managed_acp_bound_connection_admission_child_only_receives_relay_auth() {
+    const CHILD: &str = "SHIJU_TEST_CONNECTION_RELAY_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let status = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "client::process_tests::managed_acp_bound_connection_admission_child_only_receives_relay_auth",
+            ])
+            .env(CHILD, "1")
+            .env("OPENAI_API_KEY", "fixture-inherited")
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let script = r#"
+test -z "${OPENAI_API_KEY+x}" &&
+test -z "${VWACP_AUTH_OPENAI_API_KEY+x}" &&
+test -z "${VW_ACP_CONNECTION_RELAY+x}" &&
+test "$SHIJU_TEST_RELAY_TOKEN" = "fixture-relay-token"
+"#;
+    let client = client_with_config(AcpAgentConfig {
+        command: "/bin/sh".into(),
+        args: shell_args(script, vec![]),
+        env: HashMap::from([
+            ("VW_ACP_LAUNCH_REFERENCE".into(), "fixture-reference".into()),
+            (crate::CONNECTION_RELAY_ENV.into(), "1".into()),
+            ("SHIJU_TEST_RELAY_TOKEN".into(), "fixture-relay-token".into()),
+        ]),
+    })
+    .with_auth_credentials(HashMap::from([("openai_api_key".into(), "fixture-client".into())]));
+    let ProcessHandles { child, stderr_task } = client.spawn_child().unwrap();
+    let finalized = client.finalize_child(child, stderr_task).await;
+    assert_eq!(finalized.summary.exit_code, Some(0));
+}
+
 #[tokio::test]
 async fn finalize_child_returns_stderr_for_verbose_client() {
     let client = shell_client(shell_args("printf 'verbose stderr\\n' >&2; exit 3", vec![]))

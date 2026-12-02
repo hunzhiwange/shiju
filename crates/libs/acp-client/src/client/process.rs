@@ -200,6 +200,8 @@ impl AcpClient {
             ));
         }
         let mut env = self.config.env.clone();
+        let connection_relay = env.remove(crate::CONNECTION_RELAY_ENV).is_some()
+            && env.contains_key("VW_ACP_LAUNCH_REFERENCE");
         if managed_iflow {
             // Keep the reviewed Node launcher and request-owned model settings.
             // Neither configured injection nor inherited credentials reach it.
@@ -364,7 +366,7 @@ impl AcpClient {
                 env.insert("CLAUDE_CODE_EXECUTABLE".into(), engine.into());
             }
         }
-        if self.kilocode_sandbox.is_none() && self.hermes_sandbox.is_none() && self.opencode_sandbox.is_none() && !managed_iflow && !managed_claude && !managed_auggie && !managed_cursor && !managed_droid && !managed_private_provider {
+        if self.kilocode_sandbox.is_none() && self.hermes_sandbox.is_none() && self.opencode_sandbox.is_none() && !managed_iflow && !managed_claude && !managed_auggie && !managed_cursor && !managed_droid && !managed_private_provider && !connection_relay {
             for (key, value) in build_agent_environment(&self.auth_credentials) {
                 insert_auth_env_if_missing(&mut env, key, value);
             }
@@ -570,7 +572,7 @@ impl AcpClient {
         if self.agent_name == "copilot" {
             cmd.env_remove("COPILOT_ALLOW_ALL");
         }
-        if self.droid_sandbox.is_none() && self.openclaw_sandbox.is_none() && (managed_iflow || managed_claude || managed_auggie || managed_cursor || managed_droid || managed_private_provider) {
+        if self.droid_sandbox.is_none() && self.openclaw_sandbox.is_none() && (managed_iflow || managed_claude || managed_auggie || managed_cursor || managed_droid || managed_private_provider || connection_relay) {
             // Do not inherit OAuth, cloud backends, Node injection or proxy credentials.
             // Keep the OS runtime paths. VT Code overrides its home in the child overlay.
             let runtime = [

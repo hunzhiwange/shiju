@@ -91,12 +91,21 @@ pub(super) fn verify_session_model_config(
     agent: &str,
     config: &agent_config::schema::AcpAgentConfig,
 ) -> anyhow::Result<()> {
+    verify_session_model_config_for_connection(agent, config, false)
+}
+
+fn verify_session_model_config_for_connection(
+    agent: &str,
+    config: &agent_config::schema::AcpAgentConfig,
+    bound: bool,
+) -> anyhow::Result<()> {
     validate_linux_session_model_target(agent)?;
     if let Some(driver) = drivers::linux_driver(agent) {
         return driver.verify(agent, config);
     }
     #[cfg(windows)]
     {
+        let _ = bound;
         let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
         if backend == "glm-acp-agent" {
             verify_glm_launch_arguments(&config.args)?;
@@ -107,14 +116,21 @@ pub(super) fn verify_session_model_config(
         return Ok(());
     }
     #[cfg(not(windows))]
-    verify_non_windows_session_model_launch(agent, &config.command, &config.args)
+    verify_non_windows_session_model_launch(agent, &config.command, &config.args, bound)
 }
 
 #[cfg(not(windows))]
-fn verify_non_windows_session_model_launch(agent: &str, command: &str, args: &[String]) -> anyhow::Result<()> {
+fn verify_non_windows_session_model_launch(
+    agent: &str, command: &str, args: &[String], bound: bool,
+) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    if bound {
+        acp_agent_registry::verify_bound_model_executable(agent, command)
+            .map_err(anyhow::Error::msg)?;
+    }
     // Claude verifies its native engine when spawning. DimCode and Dirac
     // retain their original launchers when the session has no MCP mount.
-    if !matches!(agent, "claude" | "dimcode" | "dirac") {
+    if !(cfg!(target_os = "macos") && bound) && !matches!(agent, "claude" | "dimcode" | "dirac") {
         acp_agent_registry::verify_reviewed_agent_executable(agent, command)
             .map_err(anyhow::Error::msg)?;
     }
@@ -143,7 +159,11 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
         resolved.status == "active" && !crate::prompt::is_acp_model(resolved),
         "ACP launch requires an active non-ACP model"
     );
-    verify_session_model_config(agent, config)?;
+    let bound = resolved.connection().is_some();
+    if bound {
+        validate_connection_environment(agent, config)?;
+    }
+    verify_session_model_config_for_connection(agent, config, bound)?;
     let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, config, identity)?;
     profile.apply_model(resolved);
     if LINUX_GNU {
@@ -151,6 +171,20 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
     }
     profile.state_root = Some(state_root());
     Ok(profile)
+}
+
+pub(crate) fn validate_connection_environment(
+    agent: &str,
+    config: &agent_config::schema::AcpAgentConfig,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        config.env.keys().all(|key| matches!((agent, key.as_str()),
+            ("copilot", drivers::copilot::PROJECT_SKILLS_ENV)
+                | ("openclaw", drivers::openclaw::RESTRICTED_ENV | "SHIJU_OPENCLAW_SKILL_ROOT")
+        )),
+        "Bound ACP launches require a gateway-owned model environment"
+    );
+    Ok(())
 }
 
 /// Finish the reviewed driver configuration after the host binds its actual relay.

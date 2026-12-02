@@ -35,17 +35,26 @@ pub async fn select<H: SelectionHost>(
             model.model = None;
         }
         AcpModelSource::SessionModel => {
-            let resolved = H::resolve_model(model.model.clone()).await?;
+            let resolved = H::resolve_model(model.model.clone(), &update.agent).await?;
             if model.provider_id.as_ref().is_some_and(|id| *id != resolved.provider_id) {
                 return Err("ACP model Provider identity mismatch".into());
             }
-            let provider = H::provider(&resolved.provider_id)
+            let provider = H::provider(&resolved)
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or("Provider is unavailable")?;
-            let auth = agent_auth::get(&resolved.provider_id);
-            super::request::validate_session_model(&resolved, &provider, auth.as_ref())
-                .map_err(|e| e.to_string())?;
+            let auth = if resolved.connection().is_none() {
+                agent_auth::get(&resolved.provider_id)
+            } else {
+                None
+            };
+            super::request::validate_session_model(
+                &update.agent,
+                &resolved,
+                &provider,
+                auth.as_ref(),
+            )
+            .map_err(|e| e.to_string())?;
             let (_, command) = super::config::lookup_acp_command(
                 &config,
                 &resolved,
@@ -95,6 +104,11 @@ pub async fn select<H: SelectionHost>(
 /// Trusted catalog resolution for the existing source-selection call path.
 pub trait SelectionHost: super::host::Host {
     fn annotate_model_source(options: &mut AcpSessionOptions, agent: &str);
-    fn resolve_model(model: Option<String>) -> super::host::HostFuture<'static, Result<model_types::Model, String>>;
-    fn provider(id: &str) -> super::host::HostFuture<'_, anyhow::Result<Option<model_types::Info>>>;
+    fn resolve_model(
+        model: Option<String>,
+        agent: &str,
+    ) -> super::host::HostFuture<'_, Result<model_types::Model, String>>;
+    fn provider(
+        model: &model_types::Model,
+    ) -> super::host::HostFuture<'_, anyhow::Result<Option<model_types::Info>>>;
 }

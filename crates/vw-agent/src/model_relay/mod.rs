@@ -15,10 +15,8 @@ mod protocol_bridge_stream;
 pub(crate) mod routing;
 mod transport;
 pub use transport::ProviderRelayBackend;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub(crate) use transport::managed_codex_backend;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use transport::start_connection_relay;
+pub(crate) use transport::{managed_model_backend, start_connection_relay};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use transport::{chat_url, official_deepseek_messages_url};
 

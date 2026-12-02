@@ -342,7 +342,14 @@ async fn stream_inner<H: Host>(
                 );
             }
 
-    // 保留请求来源及按 CLI 能力解析的默认值，Provider/model/variant 不能覆盖它。
+    // Preserve the session's selected agent and source over model and variant defaults.
+    if let Some(agent) = input_options
+        .get("acp_agent")
+        .and_then(Value::as_str)
+        .filter(|agent| !agent.trim().is_empty())
+    {
+        merged_options["acp_agent"] = json!(agent);
+    }
     if request_options_value_enable_acp(&merged_options)
         || super::prompt::is_acp_model(&input.model)
     {
@@ -526,15 +533,18 @@ async fn stream_inner<H: Host>(
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let relay = match connection {
-            Some(_) if is_acp_adapter => {
-                let error = message::AssistantError::ProviderAuthError {
-                    provider_id: input.model.provider_id.clone(),
-                    message: "Use the official client's local model source for this connection".into(),
-                };
-                on_event(StreamEvent::Error(error.clone()));
-                return Err(Error::Api(error));
-            }
+        if is_acp_adapter
+            && !cli_local
+            && let Err(reason) = super::prompt::validate_acp_model_connection(
+                &input.model,
+                input_options["acp_agent"].as_str(),
+            )
+        {
+            let error = message::AssistantError::Unknown { message: reason.into() };
+            on_event(StreamEvent::Error(error.clone()));
+            return Err(Error::Api(error));
+        }
+        let relay = match connection.filter(|_| !is_acp_adapter) {
             Some(_) => match H::start_connection_relay(&input.model, &input.session_id).await {
                 Ok(relay) => Some(relay),
                 Err(error) => {

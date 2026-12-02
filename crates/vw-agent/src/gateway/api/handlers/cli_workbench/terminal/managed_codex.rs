@@ -9,7 +9,7 @@ use uuid::Uuid;
 use vw_agent_apps::sessions::providers::codex::native_reference;
 
 use super::*;
-use crate::model_relay::{RelayServer, managed_codex_backend};
+use crate::model_relay::{RelayServer, managed_model_backend};
 
 const ENGINE: &str = "@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex";
 // The native binary from @openai/codex@0.165.0-darwin-arm64.
@@ -185,13 +185,13 @@ pub(super) async fn prepare(
                         gateway_types::ApiError::bad_request("gateway model unavailable")
                     })?;
                 }
-                let backend = managed_codex_backend(&resolved, profile.binding.identity())
+                let backend = managed_model_backend(&resolved, profile.binding.identity(), None)
                     .await
                     .map_err(|status| gateway_types::ApiError {
                         status,
                         message: "model relay unavailable".into(),
                     })?;
-                let relay = RelayServer::start(profile.binding.clone(), backend, context)
+                let relay = RelayServer::start_model(profile.binding.clone(), backend, context)
                     .await
                     .map_err(|_| gateway_types::ApiError::internal("model relay unavailable"))?;
                 let endpoint = format!("http://{}", relay.address());

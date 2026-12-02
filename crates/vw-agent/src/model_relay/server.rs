@@ -1,5 +1,6 @@
 //! Application context adapter for the independent HTTP service.
 use super::{RelayBinding, RelayIdentity, generation::GenerationProtocol};
+use super::transport::{ConnectionBackend, ModelRelayBackend};
 use axum::{http::StatusCode, response::{IntoResponse, Response}};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -8,19 +9,20 @@ pub use model_relay_http::{RelayBackend, RelayRequest};
 pub struct RelayServer(model_relay_http::RelayServer);
 impl RelayServer {
     pub async fn start(binding: Arc<RelayBinding>, backend: Arc<dyn RelayBackend>, context: crate::project::instance::Context) -> anyhow::Result<Self> {
-        Self::start_with_routes(binding, backend, context, axum::Router::new()).await
+        Self::start_model(binding, ModelRelayBackend::Legacy(backend), context).await
     }
-    pub(crate) async fn start_with_routes(
+    pub(crate) async fn start_model(
         binding: Arc<RelayBinding>,
-        backend: Arc<dyn RelayBackend>,
+        backend: ModelRelayBackend,
         context: crate::project::instance::Context,
-        routes: axum::Router,
     ) -> anyhow::Result<Self> {
-        Self::start_with_routes_and_vtcode_catalog(binding, backend, context, routes, Vec::new()).await
+        Self::start_with_routes_and_vtcode_catalog(
+            binding, backend, context, axum::Router::new(), Vec::new(),
+        ).await
     }
     pub(crate) async fn start_with_routes_and_vtcode_catalog(
         binding: Arc<RelayBinding>,
-        backend: Arc<dyn RelayBackend>,
+        backend: ModelRelayBackend,
         context: crate::project::instance::Context,
         routes: axum::Router,
         catalog: Vec<String>,
@@ -32,20 +34,22 @@ impl RelayServer {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) async fn start_ordinary(
         binding: Arc<RelayBinding>,
-        backend: Arc<dyn RelayBackend>,
+        backend: Arc<ConnectionBackend>,
         context: crate::project::instance::Context,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             context.project.id == binding.identity().project && !context.directory.is_empty(),
             "relay project mismatch"
         );
-        let host = Arc::new(RelayContext { context, backend, ordinary: true });
+        let host = Arc::new(RelayContext {
+            context, backend: ModelRelayBackend::Bound(backend), ordinary: true,
+        });
         model_relay_http::RelayServer::start(binding, host.clone(), host).await.map(Self)
     }
     #[cfg(unix)]
     pub(crate) async fn start_vtcode_unix(
         binding: Arc<RelayBinding>,
-        backend: Arc<dyn RelayBackend>,
+        backend: ModelRelayBackend,
         context: crate::project::instance::Context,
         routes: axum::Router,
         catalog: Vec<String>,
@@ -59,13 +63,14 @@ impl RelayServer {
 }
 struct RelayContext {
     context: crate::project::instance::Context,
-    backend: Arc<dyn RelayBackend>,
+    backend: ModelRelayBackend,
     ordinary: bool,
 }
 #[async_trait::async_trait]
 impl model_relay_http::RelayHost for RelayContext {
     fn accepts_messages_key(&self, identity: &RelayIdentity) -> bool {
         self.ordinary && identity.provider == "github-copilot"
+            || matches!(&self.backend, ModelRelayBackend::Bound(backend) if backend.supports_messages_key())
     }
 
     fn usage(&self, identity: &RelayIdentity, protocol: GenerationProtocol) -> anyhow::Result<agent_usage::relay::RequestUsage> {
@@ -95,14 +100,16 @@ impl model_relay_http::RelayHost for RelayContext {
         crate::session::ui_store::with_tenant_scope(
             identity.tenant.clone(),
             crate::project::instance::provide_context(self.context.clone(), async {
-                let model = crate::provider::provider::get_model(
-                    &identity.provider,
-                    &identity.model,
-                )
-                .await
-                .map_err(|_| StatusCode::FORBIDDEN)?;
-                if model.status != "active" {
-                    return Err(StatusCode::FORBIDDEN);
+                match &self.backend {
+                    ModelRelayBackend::Bound(backend) => backend.validate_model(identity).await?,
+                    ModelRelayBackend::Legacy(_) => {
+                        let model = crate::provider::provider::get_model(
+                            &identity.provider, &identity.model,
+                        ).await.map_err(|_| StatusCode::FORBIDDEN)?;
+                        if model.status != "active" {
+                            return Err(StatusCode::FORBIDDEN);
+                        }
+                    }
                 }
                 super::kiro::control(kiro_target, json, &identity.model)
                     .map(|value| axum::Json(value).into_response())
@@ -118,12 +125,16 @@ impl RelayBackend for RelayContext {
         crate::session::ui_store::with_tenant_scope(
             identity.tenant.clone(),
             crate::project::instance::provide_context(self.context.clone(), async {
-                if !self.ordinary {
-                    crate::provider::provider::get_model(&identity.provider, &identity.model)
-                        .await
-                        .map_err(|_| StatusCode::FORBIDDEN)?;
+                let request = RelayRequest { path, body };
+                match &self.backend {
+                    ModelRelayBackend::Bound(backend) => backend.execute(identity, request, cancel).await,
+                    ModelRelayBackend::Legacy(backend) => {
+                        crate::provider::provider::get_model(&identity.provider, &identity.model)
+                            .await
+                            .map_err(|_| StatusCode::FORBIDDEN)?;
+                        backend.execute(identity, request, cancel).await
+                    }
                 }
-                self.backend.execute(identity, RelayRequest { path, body }, cancel).await
             }),
         ).await
     }

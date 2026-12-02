@@ -351,7 +351,7 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
     let identity = super::lifecycle::session_identity(&H::tenant(), session, directory);
     let scoped = format!("{session}:acp-source-{}:{identity}", selection.generation);
     let profile = if source == AcpModelSource::SessionModel {
-        super::request::validate_session_model(model, provider, auth)
+        super::request::validate_session_model(&backend, model, provider, auth)
             .map_err(|_| ReopenError::AuthorizationRequired)?;
         Some(
             H::prepare_launch(&backend, &config, model, &scoped)

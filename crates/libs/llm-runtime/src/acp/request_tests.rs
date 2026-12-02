@@ -138,25 +138,167 @@ fn close_client_after_request_option_rejects_explicit_null() {
     }
 }
 
+fn bound_model(provider_id: &str, adapter: &str) -> provider::Model {
+    let mut model = test_model(provider_id);
+    model.api.url = "http://127.0.0.1:3210/v1".into();
+    model.api.adapter = adapter.into();
+    model.capabilities.catalog_execution = Some(provider::CatalogExecutionCapabilities {
+        input: None,
+        tool_calls_unsupported: false,
+        connection: Some(provider::ModelConnectionRef {
+            id: "selected-connection".into(),
+            revision: "selected-revision".into(),
+        }),
+    });
+    model
+}
+
+fn bound_provider(model: &provider::Model) -> provider::Info {
+    let mut info = test_provider(None);
+    info.id = model.provider_id.clone();
+    info.models.insert(model.id.clone(), model.clone());
+    info
+}
+
+#[test]
+fn managed_acp_bound_connection_admission_checks_native_protocol() {
+    use crate::prompt::{acp_model_connection_filter, native_acp_connection_protocol};
+    use model_protocols::ModelProtocol::{Chat, Gemini, Messages, Responses};
+
+    for (agent, adapter, expected) in [
+        ("claude", "anthropic", Messages),
+        ("kiro", "openai-responses", Responses),
+        ("glm-acp-agent", "openai-compatible", Chat),
+        ("gemini", "google", Gemini),
+    ] {
+        let model = bound_model("bound-provider", adapter);
+        assert_eq!(native_acp_connection_protocol(&model, agent), Ok(expected));
+    }
+
+    let mut model = bound_model("bound-provider", "anthropic");
+    let mut info = bound_provider(&model);
+    // Claude is outside the old Codex/OpenCode allowlist. Its existing macOS
+    // arm64 driver uses Messages with the same selected Provider and no legacy key.
+    let supported = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    assert_eq!(acp_model_connection_filter(Some("claude"))(&model), supported);
+    assert_eq!(validate_session_model("claude", &model, &info, None).is_ok(), supported);
+    assert!(!acp_model_connection_filter(Some("unreviewed-agent"))(&model));
+    assert!(!acp_model_connection_filter(None)(&model));
+    info.key = Some("fixture-legacy-key".into());
+    assert!(validate_session_model("unreviewed-agent", &model, &info, None).is_err());
+    assert!(native_acp_connection_protocol(&model, "codex").is_err());
+
+    model.capabilities.catalog_execution.as_mut().unwrap().tool_calls_unsupported = true;
+    assert!(native_acp_connection_protocol(&model, "claude").is_err());
+    model.capabilities.catalog_execution.as_mut().unwrap().tool_calls_unsupported = false;
+    model.api.protocols = Some(Vec::new());
+    assert!(native_acp_connection_protocol(&model, "claude").is_err());
+    model.api.protocols = Some(vec![model_protocols::ProtocolEndpoint {
+        protocol: Messages,
+        url: format!("{}/messages", model.api.url),
+        deployment: model.api.url.clone(),
+        authentication: model_protocols::ProtocolAuthentication::None {},
+        models: model_protocols::ProtocolModelScope::All {},
+        evidence: vec![model_protocols::ProtocolEvidence {
+            kind: model_protocols::ProtocolEvidenceKind::Configuration,
+            source: "loopback fixture".into(),
+            reference: "Messages operation".into(),
+            checked_at: "2026-12-02".into(),
+        }],
+    }]);
+    assert!(native_acp_connection_protocol(&model, "claude").is_err());
+}
+
+#[test]
+fn managed_acp_bound_connection_admission_rejects_changed_connection_and_deployment() {
+    use crate::prompt::validate_acp_model_snapshot;
+
+    fn connection(model: &mut provider::Model) -> &mut provider::ModelConnectionRef {
+        model.capabilities.catalog_execution.as_mut().unwrap().connection.as_mut().unwrap()
+    }
+
+    let model = bound_model("bound-provider", "anthropic");
+    let mut info = bound_provider(&model);
+    let mut current = model.clone();
+    assert_eq!(validate_acp_model_snapshot(&model, &current), Ok(()));
+    let mut legacy = test_provider(Some("fixture-legacy-key"));
+    legacy.id = model.provider_id.clone();
+    assert!(validate_session_model("claude", &model, &legacy, None).is_err());
+
+    connection(&mut current).revision = "rotated-revision".into();
+    assert!(validate_acp_model_snapshot(&model, &current).is_err());
+    info.models.insert(model.id.clone(), current.clone());
+    assert!(validate_session_model("claude", &model, &info, None).is_err());
+
+    current = model.clone();
+    connection(&mut current).id = "switched-connection".into();
+    assert!(validate_acp_model_snapshot(&model, &current).is_err());
+    current = model.clone();
+    current.api.url = "http://127.0.0.1:3210/another-deployment".into();
+    assert!(validate_acp_model_snapshot(&model, &current).is_err());
+    current = model.clone();
+    current.capabilities.catalog_execution.as_mut().unwrap().connection = None;
+    assert!(validate_acp_model_snapshot(&model, &current).is_err());
+}
+
+#[tokio::test]
+async fn managed_acp_bound_connection_admission_preserves_cli_local() {
+    let bound = bound_model("bound-provider", "anthropic");
+    let selected = Some(format!("{}/{}", bound.provider_id, bound.id));
+    let models = std::sync::Arc::new(std::sync::Mutex::new(HashMap::from([
+        (selected.clone(), bound),
+    ])));
+    let route = crate::prompt::TURN_CONNECTION_MODELS.scope(
+        models,
+        crate::prompt::resolve_model_for_options(
+            selected,
+            &json!({"acp_agent": "claude", "acp_model_source": "cli_local"}),
+        ),
+    ).await.expect("CLI-local selection bypasses the gateway catalog and turn binding");
+    assert_eq!(route.provider_id, "acp");
+    assert_eq!(route.id, "claude");
+    assert!(route.connection().is_none());
+}
+
+#[test]
+fn managed_acp_bound_connection_admission_rejects_configured_credentials() {
+    use crate::acp::model_source::validate_connection_environment;
+
+    let mut config = agent_config::schema::AcpAgentConfig::default();
+    assert!(validate_connection_environment("claude", &config).is_ok());
+    config.env.insert("ANTHROPIC_API_KEY".into(), "fixture-key".into());
+    assert!(validate_connection_environment("claude", &config).is_err());
+    config.env.clear();
+    config.env.insert(acp_client::CONNECTION_RELAY_ENV.into(), "1".into());
+    assert!(validate_connection_environment("claude", &config).is_err());
+}
+
 #[test]
 fn agent_model_inheritance_validates_credentials_and_model_snapshot() {
     let mut model = test_model("github-copilot");
     let info = test_provider(Some("fixture-provider-key"));
-    assert!(super::validate_session_model(&model, &info, None).is_ok());
+    assert!(super::validate_session_model("claude", &model, &info, None).is_ok());
     assert!(
-        super::validate_session_model(&model, &test_provider(Some(auth::OAUTH_DUMMY_KEY)), None)
-            .is_err()
+        super::validate_session_model(
+            "claude",
+            &model,
+            &test_provider(Some(auth::OAUTH_DUMMY_KEY)),
+            None
+        )
+        .is_err()
     );
     let api = auth::Info::Api(auth::ApiInfo { key: "fixture-api-key".into() });
-    assert!(super::validate_session_model(&model, &test_provider(None), Some(&api)).is_ok());
+    assert!(
+        super::validate_session_model("claude", &model, &test_provider(None), Some(&api)).is_ok()
+    );
     model.api.adapter = "acp".into();
-    assert!(super::validate_session_model(&model, &info, None).is_err());
+    assert!(super::validate_session_model("claude", &model, &info, None).is_err());
     model.api.adapter = "openai-compatible".into();
     model.status = "disabled".into();
-    assert!(super::validate_session_model(&model, &info, None).is_err());
+    assert!(super::validate_session_model("claude", &model, &info, None).is_err());
     model.status = "active".into();
     model.provider_id = "different-provider".into();
-    assert!(super::validate_session_model(&model, &info, None).is_err());
+    assert!(super::validate_session_model("claude", &model, &info, None).is_err());
 }
 
 #[cfg(unix)]

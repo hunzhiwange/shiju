@@ -767,11 +767,20 @@ pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<()
         return windows::verify_launch(agent, command, None, None).map(|_| ());
     }
     #[cfg(not(windows))]
-    verify_reviewed_non_windows_executable(agent, command)
+    verify_reviewed_non_windows_executable(agent, command, false)
+}
+
+#[cfg(target_os = "macos")]
+pub fn verify_bound_model_executable(agent: &str, command: &str) -> Result<(), String> {
+    verify_reviewed_non_windows_executable(agent, command, true)
 }
 
 #[cfg(not(windows))]
-fn verify_reviewed_non_windows_executable(agent: &str, command: &str) -> Result<(), String> {
+fn verify_reviewed_non_windows_executable(
+    agent: &str,
+    command: &str,
+    require_contract: bool,
+) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if !matches!(linux_profiles::profile(agent), linux_profiles::Profile::Existing) {
         return match reviewed_agent_command(agent)? {
@@ -797,7 +806,13 @@ fn verify_reviewed_non_windows_executable(agent: &str, command: &str) -> Result<
             Err("Claude managed launch requires an installed verified ACP adapter".into())
         };
     }
-    let Some(mut contract) = contract(agent) else { return Ok(()) };
+    let Some(mut contract) = contract(agent) else {
+        return if require_contract {
+            Err("ACP connection requires a reviewed executable contract".into())
+        } else {
+            Ok(())
+        };
+    };
     let executable = Path::new(command)
         .canonicalize()
         .map_err(|_| "Reviewed ACP executable is unavailable; install it on the gateway host")?;

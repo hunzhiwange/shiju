@@ -83,7 +83,7 @@ pub async fn do_stream_request_acp<H: Host>(
     } else {
         let source = H::model_source(merged_options).map_err(acp_option_error)?;
         if source == AcpModelSource::SessionModel {
-            validate_session_model(model, provider_info, auth_info)?;
+            validate_session_model(&acp_agent_name, model, provider_info, auth_info)?;
             super::model_source::validate_linux_session_model_target(&acp_agent_name)
                 .map_err(to_api_error)?;
         }
@@ -1789,9 +1789,9 @@ pub(super) fn validate_linux_skill_launch(
         .map_err(to_api_error)
 }
 
-/// Validate the captured client model before touching a CLI process. Credentials stay
-/// in the Provider/auth snapshot; CLI-local execution does not consult this boundary.
+/// Check the selected model against current provider metadata before preparing a managed launch.
 pub fn validate_session_model(
+    agent: &str,
     model: &provider::Model,
     provider_info: &provider::Info,
     auth_info: Option<&auth::Info>,
@@ -1801,6 +1801,17 @@ pub fn validate_session_model(
     }
     if model.provider_id != provider_info.id {
         return Err(to_api_error("ACP session_model Provider identity mismatch"));
+    }
+    if crate::prompt::validate_acp_model_connection(model, Some(agent))
+        .map_err(to_api_error)?
+        .is_some()
+    {
+        let current = provider_info
+            .models
+            .get(&model.id)
+            .ok_or_else(|| to_api_error("ACP model connection is unavailable"))?;
+        crate::prompt::validate_acp_model_snapshot(model, current).map_err(to_api_error)?;
+        return Ok(());
     }
     let has_credentials =
         provider_info.key.as_deref().is_some_and(|value| is_usable_copilot_token(value.trim()))

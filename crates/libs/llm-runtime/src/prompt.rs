@@ -192,6 +192,83 @@ pub fn is_acp_model(model: &provider::Model) -> bool {
         )
 }
 
+/// Resolve the wire protocol that a reviewed ACP launch may use with a bound connection.
+pub fn validate_acp_model_connection(
+    model: &provider::Model,
+    agent: Option<&str>,
+) -> Result<Option<model_protocols::ModelProtocol>, &'static str> {
+    if model.connection().is_none() {
+        return Ok(None);
+    }
+    native_acp_connection_protocol(model, reviewed_connection_agent(agent)?).map(Some)
+}
+
+fn reviewed_connection_agent(agent: Option<&str>) -> Result<&str, &'static str> {
+    use crate::acp::model_source::drivers;
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+    let agent = agent.map(str::trim).ok_or("ACP model connection requires a reviewed agent")?;
+    if acp_agent_registry::agent_registry::built_in_agent_display_name(agent).is_none()
+        || !drivers::capabilities(agent)
+            .contains(&AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel })
+    {
+        return Err("ACP model connection requires a reviewed session-model launch on this platform");
+    }
+    Ok(agent)
+}
+
+/// Reuse one host capability result across a catalog scan.
+pub fn acp_model_connection_filter(agent: Option<&str>) -> impl Fn(&provider::Model) -> bool {
+    let reviewed = std::cell::OnceCell::new();
+    move |model| {
+        model.connection().is_none()
+            || reviewed
+                .get_or_init(|| reviewed_connection_agent(agent))
+                .is_ok_and(|agent| native_acp_connection_protocol(model, agent).is_ok())
+    }
+}
+
+pub(crate) fn native_acp_connection_protocol(
+    model: &provider::Model,
+    agent: &str,
+) -> Result<model_protocols::ModelProtocol, &'static str> {
+    use model_transport::routing_selection::{Execution, select};
+    use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
+
+    if model.status != "active" || is_acp_model(model) || !model.capabilities.toolcall {
+        return Err("ACP model connection requires an active non-ACP model with tool support");
+    }
+    let source = crate::acp::model_source::drivers::source_protocol(agent, &model.api)
+        .map_err(|_| "ACP driver has no verified protocol for the selected model connection")?;
+    let route = select(model, source, &[Text, Streaming, Tools], &[], Execution::Relay)
+        .map_err(|_| "ACP driver has no matching native protocol for the selected model connection")?;
+    if matches!(route.endpoint.authentication, model_protocols::ProtocolAuthentication::None {}) {
+        return Err("ACP model connection requires an authenticated protocol endpoint");
+    }
+    Ok(source)
+}
+
+pub fn validate_acp_model_snapshot(
+    expected: &provider::Model,
+    current: &provider::Model,
+) -> Result<(), &'static str> {
+    let connection_is_current = match (expected.connection(), current.connection()) {
+        (None, None) => return Ok(()),
+        (Some(expected), Some(current)) => {
+            current.id == expected.id && current.revision == expected.revision
+        }
+        _ => false,
+    };
+    if current.status != "active"
+        || expected.provider_id != current.provider_id
+        || expected.id != current.id
+        || expected.api != current.api
+        || !connection_is_current
+    {
+        return Err("ACP model connection or deployment changed");
+    }
+    Ok(())
+}
+
 pub async fn resolve_auto_model(
     message: &str,
     options: &Value,
@@ -199,10 +276,13 @@ pub async fn resolve_auto_model(
 ) -> Result<provider::Model, String> {
     let config = agent_config::runtime::get().await;
     let providers = provider::list().await.map_err(crate::host::get().catalog_error)?;
+    let acp = request_options_enable_acp(options);
+    let supports_connection = acp_model_connection_filter(options["acp_agent"].as_str());
     let candidates = providers
         .values()
         .flat_map(|provider| provider.models.values())
         .filter(|model| !is_acp_model(model))
+        .filter(|model| !acp || supports_connection(model))
         .cloned()
         .collect::<Vec<_>>();
     let agent = options.get("agent").and_then(Value::as_str).and_then(|key| config.agents.get(key));
@@ -307,7 +387,8 @@ pub async fn resolve_model_for_options(
     model: Option<String>,
     options: &Value,
 ) -> Result<provider::Model, String> {
-    if request_options_enable_acp(options) {
+    let acp = request_options_enable_acp(options);
+    if acp {
         acp_model_source(options)?;
     }
     if request_bypasses_auto_selector(model.as_deref(), options) {
@@ -317,6 +398,9 @@ pub async fn resolve_model_for_options(
     if let Ok(Some(pinned)) = TURN_CONNECTION_MODELS.try_with(|models| {
         models.lock().expect("turn model lock").get(&model).cloned()
     }) {
+        if acp {
+            validate_acp_model_connection(&pinned, options["acp_agent"].as_str())?;
+        }
         return Ok(pinned);
     }
 
@@ -324,11 +408,14 @@ pub async fn resolve_model_for_options(
         resolve_auto_model("", options, true).await?
     } else {
         let resolved = resolve_model(model.clone()).await?;
-        if request_options_enable_acp(options) && is_acp_model(&resolved) {
+        if acp && is_acp_model(&resolved) {
             return Err("ACP session_model requires a real non-ACP Provider/model".to_string());
         }
         resolved
     };
+    if acp {
+        validate_acp_model_connection(&resolved, options["acp_agent"].as_str())?;
+    }
     if resolved.connection().is_some()
         && let Ok(pinned) = TURN_CONNECTION_MODELS.try_with(|models| {
             models.lock().expect("turn model lock").entry(model).or_insert_with(|| resolved.clone()).clone()

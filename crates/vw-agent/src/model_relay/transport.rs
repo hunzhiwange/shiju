@@ -42,30 +42,28 @@ impl RelayBackend for ProviderRelayBackend {
     }
 }
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub(crate) async fn managed_codex_backend(
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum ModelRelayBackend {
+    Legacy(std::sync::Arc<dyn RelayBackend>),
+    Bound(std::sync::Arc<ConnectionBackend>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn managed_model_backend(
     model: &model_types::Model,
     identity: &RelayIdentity,
-) -> Result<std::sync::Arc<dyn RelayBackend>, StatusCode> {
-    if let Some(connection) = model.connection() {
-        let backend = ConnectionBackend {
-            transport: model_transport::provider_transport::ProviderTransport::new()
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
-            binding: model_transport::ConnectionRelayIdentity {
-                relay: identity.clone(),
-                connection_id: connection.id.clone(),
-                revision: connection.revision.clone(),
-            },
-            expected_api: model.api.clone(),
-            chatgpt_local: crate::provider::connections::chatgpt::local(),
-            #[cfg(any(test, feature = "model-connection-test-support"))]
-            upstream_fixture: None,
-        };
-        backend.current_model().await?;
-        return Ok(std::sync::Arc::new(backend));
+    protocol: Option<model_protocols::ModelProtocol>,
+) -> Result<ModelRelayBackend, StatusCode> {
+    if model.connection().is_some() {
+        let backend = ConnectionBackend::new(model, identity, protocol)?;
+        backend.validate_model(identity).await?;
+        return Ok(ModelRelayBackend::Bound(std::sync::Arc::new(backend)));
+    }
+    if protocol.is_some() {
+        return Err(StatusCode::FORBIDDEN);
     }
     let backend = ProviderRelayBackend::new().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(std::sync::Arc::new(backend))
+    Ok(ModelRelayBackend::Legacy(std::sync::Arc::new(backend)))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -74,11 +72,10 @@ pub(crate) async fn start_connection_relay(
     session: &str,
 ) -> Result<llm_runtime::aisdk::host::SessionRelay, llm_runtime::Error> {
     use model_protocols::ModelProtocol;
-    use model_transport::{ConnectionRelayIdentity, routing_selection::client_protocol};
+    use model_transport::routing_selection::client_protocol;
     use std::{sync::Arc, time::Duration};
 
     let error = |status| connection_error(&model.provider_id, status);
-    let connection = model.connection().ok_or_else(|| error(StatusCode::FORBIDDEN))?;
     let project =
         crate::project::instance::project().ok_or_else(|| error(StatusCode::FORBIDDEN))?;
     let context = crate::project::instance::Context {
@@ -94,24 +91,9 @@ pub(crate) async fn start_connection_relay(
         model: model.id.clone(),
         generation: 0,
     };
-    let connection = ConnectionRelayIdentity {
-        relay: identity.clone(),
-        connection_id: connection.id.clone(),
-        revision: connection.revision.clone(),
-    };
+    let backend = ConnectionBackend::new(model, &identity, None).map_err(error)?;
     let binding = super::RelayBinding::new(identity, Duration::from_secs(900))
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?;
-    let backend = ConnectionBackend {
-        transport: model_transport::provider_transport::ProviderTransport::new()
-            .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?,
-        binding: connection,
-        expected_api: model.api.clone(),
-        chatgpt_local: crate::provider::connections::chatgpt::local(),
-        #[cfg(any(test, feature = "model-connection-test-support"))]
-        upstream_fixture: crate::provider::connections::end_to_end_tests::UPSTREAM
-            .try_with(|address| *address)
-            .ok(),
-    };
     let model = backend.current_model().await.map_err(error)?;
     let protocol = client_protocol(&model.api).map_err(error)?;
     let kimi_messages = protocol == ModelProtocol::Messages
@@ -191,10 +173,11 @@ fn connection_error(provider: &str, status: StatusCode) -> llm_runtime::Error {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-struct ConnectionBackend {
+pub(crate) struct ConnectionBackend {
     transport: model_transport::provider_transport::ProviderTransport,
     binding: model_transport::ConnectionRelayIdentity,
     expected_api: model_types::ApiInfo,
+    protocol: Option<model_protocols::ModelProtocol>,
     chatgpt_local: crate::provider::connections::chatgpt::Local,
     #[cfg(any(test, feature = "model-connection-test-support"))]
     upstream_fixture: Option<std::net::SocketAddr>,
@@ -202,6 +185,49 @@ struct ConnectionBackend {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl ConnectionBackend {
+    pub(super) fn supports_messages_key(&self) -> bool {
+        self.protocol == Some(model_protocols::ModelProtocol::Messages)
+    }
+
+    pub(super) async fn validate_model(&self, identity: &RelayIdentity) -> Result<(), StatusCode> {
+        if identity != &self.binding.relay {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        crate::provider::connections::chatgpt::with_local(
+            self.chatgpt_local.clone(),
+            self.current_model(),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    fn new(
+        model: &model_types::Model,
+        identity: &RelayIdentity,
+        protocol: Option<model_protocols::ModelProtocol>,
+    ) -> Result<Self, StatusCode> {
+        let connection = model.connection().ok_or(StatusCode::FORBIDDEN)?;
+        if model.provider_id != identity.provider || model.id != identity.model {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(Self {
+            transport: model_transport::provider_transport::ProviderTransport::new()
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+            binding: model_transport::ConnectionRelayIdentity {
+                relay: identity.clone(),
+                connection_id: connection.id.clone(),
+                revision: connection.revision.clone(),
+            },
+            expected_api: model.api.clone(),
+            protocol,
+            chatgpt_local: crate::provider::connections::chatgpt::local(),
+            #[cfg(any(test, feature = "model-connection-test-support"))]
+            upstream_fixture: crate::provider::connections::end_to_end_tests::UPSTREAM
+                .try_with(|address| *address)
+                .ok(),
+        })
+    }
+
     async fn current_model(&self) -> Result<model_types::Model, StatusCode> {
         let identity = &self.binding.relay;
         if crate::session::ui_store::current_tenant_scope() != identity.tenant
@@ -220,7 +246,14 @@ impl ConnectionBackend {
             _ => StatusCode::SERVICE_UNAVAILABLE,
         })?
         .ok_or(StatusCode::FORBIDDEN)?;
-        let model = provider.models.get(&identity.model).ok_or(StatusCode::FORBIDDEN)?;
+        let model = provider.models.get(&identity.model)
+            .filter(|model| {
+                provider.id == identity.provider
+                    && model.provider_id == identity.provider
+                    && model.id == identity.model
+                    && model.status == "active"
+            })
+            .ok_or(StatusCode::FORBIDDEN)?;
         if model.api != self.expected_api
             || !model.connection().is_some_and(|connection| {
                 connection.id == self.binding.connection_id
@@ -245,11 +278,23 @@ impl RelayBackend for ConnectionBackend {
         if identity != &self.binding.relay {
             return Err(StatusCode::FORBIDDEN);
         }
+        if let Some(protocol) = self.protocol {
+            use model_protocols::ModelProtocol::{Chat, Gemini, Messages, Responses};
+            if !matches!((protocol, request.path),
+                (Chat, "/v1/chat/completions")
+                    | (Messages, "/v1/messages")
+                    | (Responses, "/v1/responses")
+                    | (Gemini, "/v1beta/generateContent" | "/v1beta/streamGenerateContent"
+                        | "/v1beta/models" | "/v1beta/model"))
+            {
+                return Err(StatusCode::FORBIDDEN);
+            }
+        }
         crate::provider::connections::chatgpt::with_local(self.chatgpt_local.clone(), async {
             if self.binding.relay.provider == crate::provider::connections::gitlab_oauth::PROVIDER {
-                let model = self.current_model().await?;
+                let current = self.current_model().await?;
                 if let Some(response) = crate::provider::connections::gitlab_oauth::relay(
-                    &self.binding, &model, request.path, &request.body, cancel.clone(),
+                    &self.binding, &current, request.path, &request.body, cancel.clone(),
                 )
                 .await?
                 {
@@ -259,10 +304,13 @@ impl RelayBackend for ConnectionBackend {
             if self.binding.relay.provider == crate::provider::connections::bedrock_profile::PROVIDER
                 && crate::provider::connections::bedrock_profile::uses_sigv4(&self.expected_api)
             {
-                let model = self.current_model().await?;
+                let current = self.current_model().await?;
                 return crate::provider::connections::bedrock_profile::relay(
-                    &self.binding, crate::project::instance::directory(), &model, request, cancel,
+                    &self.binding, crate::project::instance::directory(), &current, request, cancel,
                 ).await;
+            }
+            if self.protocol.is_some() {
+                self.current_model().await?;
             }
             let credential = tokio::select! {
                 biased;

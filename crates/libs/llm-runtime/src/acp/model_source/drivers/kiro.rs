@@ -144,3 +144,7 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
 #[cfg(all(test, target_os = "linux"))]
 #[path = "kiro_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, windows))]
+#[path = "kiro_windows_tests.rs"]
+mod windows_tests;

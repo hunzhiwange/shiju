@@ -13,7 +13,7 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, danger_action_btn_style, primary_action_btn_style,
     provider_logo_svg, rounded_action_btn_style, settings_divider, settings_group_card,
     settings_muted_text_style,
-    settings_panel, settings_section_content, settings_value_badge,
+    settings_panel, settings_section_content, settings_success_badge, settings_value_badge,
 };
 use desktop_i18n::settings_models::connection_text::text as connection_text;
 use desktop_i18n::settings_models::messages::render as owned_text;
@@ -203,7 +203,18 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
         let mut connected_panel = column![];
 
         for (index, p) in connected.iter().enumerate() {
-            let source_badge = settings_value_badge(p.source_label.display(style.locale));
+            let source_label = p.source_label.display(style.locale);
+            let is_in_use = !is_shiju_official_provider_id(&p.id)
+                && s.connections.iter().any(|connection| {
+                    connection.provider_id == p.id
+                        && connection.selected
+                        && connection.inference_available != Some(false)
+                });
+            let source_badge = if is_in_use {
+                settings_success_badge(source_label)
+            } else {
+                settings_value_badge(source_label)
+            };
             let is_confirming_disconnect =
                 s.disconnect_confirm_provider_id.as_deref() == Some(p.id.as_str());
             let controls: Element<'_, Message> = if is_confirming_disconnect {

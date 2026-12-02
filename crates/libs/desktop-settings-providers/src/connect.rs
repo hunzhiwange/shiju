@@ -10,7 +10,7 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, danger_action_btn_style, primary_action_btn_style,
     rounded_action_btn_style, settings_close_button, settings_divider, settings_error_banner,
     settings_modal_header, settings_modal_layout, settings_muted_text_style,
-    settings_segment_button_style, settings_text_input, settings_value_badge,
+    settings_segment_button_style, settings_success_badge, settings_text_input, settings_value_badge,
 };
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, row, text};
@@ -61,7 +61,7 @@ pub fn modal<'a>(
         if connection.inference_available == Some(false) {
             controls = controls.push(settings_value_badge(label("需要重新授权")));
         } else if connection.selected {
-            controls = controls.push(settings_value_badge(label("使用中")));
+            controls = controls.push(settings_success_badge(label("使用中")));
         } else {
             controls = controls.push(
                 button(text(label("选用")).size(SETTINGS_CONTROL_TEXT_SIZE))
@@ -70,7 +70,7 @@ pub fn modal<'a>(
                             .then(|| event(ConnectionEvent::Use(connection.connection_id.clone()))),
                     )
                     .padding([8, 12])
-                    .style(rounded_action_btn_style),
+                    .style(primary_action_btn_style),
             );
         }
 

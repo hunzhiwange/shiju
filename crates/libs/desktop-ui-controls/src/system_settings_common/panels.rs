@@ -606,6 +606,23 @@ pub fn settings_value_badge<Message: Clone + 'static>(
         .into()
 }
 
+pub fn settings_success_badge<Message: Clone + 'static>(
+    value: impl ToString,
+) -> Element<'static, Message> {
+    container(text(value.to_string()).size(13))
+        .padding([7, 12])
+        .style(|theme: &Theme| {
+            let success = theme.extended_palette().success.base;
+            container::Style {
+                text_color: Some(success.text),
+                background: Some(success.color.into()),
+                border: Border { radius: 999.0.into(), ..Default::default() },
+                ..Default::default()
+            }
+        })
+        .into()
+}
+
 /// 将字段提示紧贴在对应控件下方，避免提示脱离字段落到面板底部。
 pub fn settings_control_with_hint<'a, Message: Clone + 'a>(
     control: impl Into<Element<'a, Message>>,

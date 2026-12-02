@@ -70,6 +70,32 @@ fn glm_state_directory_concurrent_binding_reuse() {
     assert_eq!(configured_home(profile(root.path())), first);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn acp_macos_glm_uses_a_private_binding_directory_and_chat_relay() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let root = state_root();
+    let mut launch = profile(root.path());
+    configure(&mut launch, ENDPOINT).unwrap();
+
+    let config = launch.config();
+    assert!(config.args.is_empty());
+    assert_eq!(config.env["ACP_GLM_BASE_URL"], format!("{ENDPOINT}/v1"));
+    assert_eq!(config.env["ACP_GLM_MODEL"], "fixture-model");
+    assert_eq!(config.env["ACP_GLM_AVAILABLE_MODELS"], "fixture-model");
+    assert!(config.env["Z_AI_API_KEY"] == launch.binding.bearer_token());
+    let private = binding_directory(&launch);
+    assert_eq!(Path::new(&config.env["ACP_GLM_SESSION_DIR"]), private);
+    assert_eq!(config.env["XDG_CONFIG_HOME"], config.env["ACP_GLM_SESSION_DIR"]);
+    for directory in [private.parent().unwrap(), private.as_path()] {
+        let metadata = directory.symlink_metadata().unwrap();
+        assert!(metadata.is_dir());
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
+        assert_eq!(metadata.uid(), unsafe { libc::geteuid() });
+    }
+}
+
 fn assert_unpublished(mut profile: AcpLaunchProfile) {
     let initial_env = profile.config().env.clone();
     let initial_args = profile.config().args.clone();
@@ -78,6 +104,16 @@ fn assert_unpublished(mut profile: AcpLaunchProfile) {
     assert!(profile.config().env == initial_env);
     assert_eq!(profile.config().args, initial_args);
     assert_eq!(profile.config().command, "glm-acp-agent");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn acp_macos_glm_rejects_legacy_arguments_before_creating_state() {
+    let root = state_root();
+    let mut launch = profile(root.path());
+    launch.append_arguments(&["-y".into(), "glm-acp-agent@1.17.1".into()]).unwrap();
+    assert_unpublished(launch);
+    assert!(!root.path().join("acp-glm-state").exists());
 }
 
 #[cfg(windows)]

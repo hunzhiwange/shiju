@@ -187,6 +187,49 @@ fn acp_macos_vibe_intel_keeps_client_model_binding_gated() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn acp_windows_vibe_pending_runtime_blocks_both_model_sources() {
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceCapability as Capability,
+        AcpModelSourceRejectionReason as Reason,
+    };
+
+    let capabilities = super::super::capabilities("vibe");
+    for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
+        assert!(capabilities.contains(&Capability::Unsupported {
+            source,
+            reason: Reason::UnsupportedCli,
+        }));
+        let error =
+            acp_agent_registry::verify_windows_acp_launch("vibe", "vibe-acp", &[], session_model)
+                .unwrap_err();
+        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn acp_windows_vibe_dispatches_wire_protocol_by_selected_model() {
+    use ModelProtocol::{Chat, Messages, Responses};
+
+    for (adapter, path, expected) in [
+        ("openai-compatible", "/v1", Chat),
+        ("openai", "/v1/responses/", Responses),
+        ("openai-responses", "/v1", Responses),
+        ("anthropic", "/v1", Messages),
+        ("google", "/v1beta", Chat),
+    ] {
+        let api = model_types::ApiInfo {
+            protocols: None,
+            id: "fixture-vibe-model".into(),
+            url: format!("https://example.invalid{path}"),
+            adapter: adapter.into(),
+        };
+        assert_eq!(super::super::source_protocol("vibe", &api).unwrap(), expected, "{adapter}");
+    }
+}
+
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",

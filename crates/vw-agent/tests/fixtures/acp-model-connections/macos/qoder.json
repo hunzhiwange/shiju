@@ -1,0 +1,139 @@
+{
+  "platform": "macos",
+  "key": "qoder",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/qoder-1.1.88-model-source-v2/node_modules/.bin/qodercli",
+        "version": "1.1.88",
+        "sha256": "a1f407619fbc3fcf771a2512c385ec318680b407dd1c113d45ec713cd20bd225"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-qoder-model",
+            "model_output_limit": 4096,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-qoder-model",
+              "turns": [
+                {
+                  "prompt": "Read the file qoder-bound-probe.txt in the current workspace.",
+                  "reply": "QODER_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qoder-read","object":"chat.completion.chunk","created":1,"model":"fixture-qoder-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_qoder_bound_read","type":"function","function":{"name":"Read","arguments":"{\"file_path\":\"__QODER_BOUND_READ_PATH__\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-qoder-read","object":"chat.completion.chunk","created":1,"model":"fixture-qoder-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qoder-first","object":"chat.completion.chunk","created":1,"model":"fixture-qoder-model","choices":[{"index":0,"delta":{"role":"assistant","content":"QODER_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-qoder-first","object":"chat.completion.chunk","created":1,"model":"fixture-qoder-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_qoder_bound_read",
+                        "name": "Read",
+                        "contains": "QODER_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue the same conversation and report the second fixture marker.",
+                  "reply": "QODER_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qoder-second","object":"chat.completion.chunk","created":1,"model":"fixture-qoder-model","choices":[{"index":0,"delta":{"role":"assistant","content":"QODER_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-qoder-second","object":"chat.completion.chunk","created":1,"model":"fixture-qoder-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_qoder_bound_read",
+                        "name": "Read",
+                        "contains": "QODER_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for the current request to be cancelled.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qoder-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-qoder-model","choices":[{"index":0,"delta":{"role":"assistant","content":"QODER_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-qoder-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

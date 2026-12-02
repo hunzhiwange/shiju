@@ -27,6 +27,9 @@ mod droid_macos;
 #[path = "acp_bound_kiro_macos.rs"]
 mod kiro_macos;
 
+#[path = "acp_bound_qoder_macos.rs"]
+mod qoder_macos;
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "acp_bound_nova_macos.rs"]
 mod nova_macos;
@@ -138,7 +141,14 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
         let Some(runtime) = &spec.runtime else {
             if let (
                 Scenario::Bound { cases },
-                "cursor" | "droid" | "gemini" | "kilocode" | "kiro" | "openclaw" | "vibe",
+                "cursor"
+                    | "droid"
+                    | "gemini"
+                    | "kilocode"
+                    | "kiro"
+                    | "openclaw"
+                    | "qoder"
+                    | "vibe",
                 "x86_64-apple-darwin",
             ) = (&spec.scenario, key, host.as_str())
             {
@@ -303,7 +313,7 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
         return stage.join("workspace");
     }
 
-    if matches!((platform, key), ("macos", "cursor" | "gemini" | "kilocode" | "kiro")) {
+    if matches!((platform, key), ("macos", "cursor" | "gemini" | "kilocode" | "kiro" | "qoder")) {
         return stage.join("workspace");
     }
     // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
@@ -327,6 +337,7 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     let deepagents = (platform, key) == ("macos", "deepagents");
     let droid = (platform, key) == ("macos", "droid");
     let kiro = (platform, key) == ("macos", "kiro") && cfg!(target_arch = "aarch64");
+    let qoder = (platform, key) == ("macos", "qoder") && cfg!(target_arch = "aarch64");
     let child_case = std::env::var_os(CHILD_CASE);
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     if (platform, key) == ("macos", "cursor") && child_case.is_some() {
@@ -344,6 +355,10 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     if kiro && child_case.is_some() {
         bytes = kiro_macos::resolve_tool_path(&bytes, &std::env::current_dir().unwrap())
             .expect("resolve the isolated Kiro fixture tool path");
+    }
+    if qoder && child_case.is_some() {
+        bytes = qoder_macos::resolve_tool_path(&bytes, &std::env::current_dir().unwrap())
+            .expect("resolve the isolated Qoder fixture tool path");
     }
     let mut card = parse_card(&bytes, platform, key).expect("ACP connection fixture");
     let native = native_host().expect("a native release target is required");
@@ -469,6 +484,9 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         }
         if kiro {
             kiro_macos::prepare(&workspace).expect("prepare the Kiro workspace probe");
+        }
+        if qoder {
+            qoder_macos::prepare(&workspace).expect("prepare the Qoder workspace probe");
         }
         if native == "aarch64-apple-darwin" && key == "auggie" {
             fs::write(workspace.join("auggie-bound-probe.txt"), b"AUGGIE_BOUND_TOOL_RESULT\n")

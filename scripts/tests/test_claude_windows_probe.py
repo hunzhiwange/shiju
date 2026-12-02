@@ -1,10 +1,12 @@
 """Unit coverage for the Claude Windows candidate and gateway gates."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import json
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -22,7 +24,7 @@ def rejection(reason):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": []}),
+        json.dumps({"supported": False, "commands": [], "unavailable_reason": claude.NO_ARTIFACT}),
         rejection(claude.NO_ARTIFACT),
         json.dumps({claude.AGENT: {"command": "", "args": []}}),
         json.dumps({claude.AGENT: False}),
@@ -41,6 +43,7 @@ def make_context(architecture, replies):
     context.query = "?directory=workspace"
     context.request = Mock(side_effect=replies)
     context.new_session = Mock(return_value="fixture")
+    context._report = {}
     return context
 
 
@@ -54,11 +57,15 @@ class ClaudeWindowsProbeTests(unittest.TestCase):
                 self.assertEqual(context.request.call_count, 7)
                 self.assertEqual(context.request.call_args_list[1].kwargs, {"method": "POST"})
                 for call, source in zip(context.request.call_args_list[-2:], claude.SOURCES):
+                    selection = {"source": source}
+                    if source == "session_model":
+                        selection["model"] = claude.FIXTURE_MODEL
                     self.assertEqual(call.args, (
                         "/session/fixture/acp-model-source?directory=workspace",
-                        {"agent": claude.AGENT, "selection": {"source": source}},
+                        {"agent": claude.AGENT, "selection": selection},
                     ))
                     self.assertEqual(call.kwargs, {"method": "PUT"})
+                self.assertEqual(context._report["claude_candidate"], {"archives_checked": False})
 
     def test_pending_npx_entry_is_detected_before_model_selection(self):
         replies = gateway_replies()
@@ -78,6 +85,24 @@ class ClaudeWindowsProbeTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(verifier.Failure, "^claude_session_model_not_rejected$"):
                 claude.run(context)
+
+    def test_pending_candidate_cannot_advertise_verified_identity(self):
+        for field, value in (("verified_cli_release", "0.26.0"),
+                             ("verified_platform", "Darwin arm64")):
+            with self.subTest(field=field), patch.dict("os.environ", {}, clear=True):
+                replies = gateway_replies()
+                replies[4] = json.dumps({**json.loads(replies[4]), field: value})
+                context = make_context("arm64", replies)
+                with self.assertRaisesRegex(verifier.Failure, "^claude_unreviewed_identity_advertised$"):
+                    claude.run(context)
+                context.new_session.assert_not_called()
+
+    def test_stock_probe_requires_archives(self):
+        context = make_context("x64", [])
+        with patch.dict("os.environ", {claude.STOCK_NODE_ENV: "node.exe"}, clear=True):
+            with self.assertRaisesRegex(verifier.Failure, "^claude_stock_requires_pinned_archives$"):
+                claude.run(context)
+        context.request.assert_not_called()
 
     def test_effort_candidate_rejects_conversion_and_wrong_engine_architecture(self):
         contract = json.loads((verifier.ROOT / claude.CONTRACT).read_text(encoding="utf-8"))
@@ -111,3 +136,76 @@ class ClaudeWindowsProbeTests(unittest.TestCase):
             archive.write_bytes(b"changed")
             with self.assertRaisesRegex(verifier.Failure, "^claude_candidate_archive_digest_mismatch$"):
                 claude.check_archives(verifier, directory, [artifact])
+
+    def test_engine_extraction_rejects_links_and_digest_mismatch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            archive_path = directory / "sdk.tgz"
+            entry = directory / "cli.js"
+            artifact = {"url": "https://example.invalid/sdk.tgz",
+                        "files": {"cli.js": hashlib.sha256(b"fixed").hexdigest()}}
+            member = tarfile.TarInfo("package/cli.js")
+            member.type = tarfile.SYMTYPE
+            member.linkname = "other.js"
+            with tarfile.open(archive_path, "w:gz") as archive:
+                archive.addfile(member)
+            with self.assertRaisesRegex(verifier.Failure, "^claude_stock_engine_archive_layout_mismatch$"):
+                claude.extract_engine(verifier, directory, artifact, entry)
+            self.assertFalse(entry.exists())
+
+            write_archive(archive_path, "cli.js", b"wrong")
+            with self.assertRaisesRegex(verifier.Failure, "^claude_stock_engine_digest_mismatch$"):
+                claude.extract_engine(verifier, directory, artifact, entry)
+
+    def test_stock_engine_versions_use_native_job_and_private_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            node = directory / "node.exe"
+            node.write_bytes(b"node")
+            legacy = write_archive(directory / "sdk.tgz", "cli.js", b"legacy")
+            effort = write_archive(directory / "engine.tgz", "claude.exe", b"effort")
+            commands = []
+            stdout = ("v24.22.3", "2.1.96 (Claude Code)", "2.1.119 (Claude Code)")
+            private = directory / "Claude stock engine"
+            env = {"HOME": str(private / "home"), "USERPROFILE": str(private / "home"),
+                   "SystemRoot": str(directory / "Windows")}
+
+            @contextmanager
+            def native_process(command, cwd, process_env, log, report):
+                self.assertEqual(cwd, private)
+                self.assertEqual(process_env["HOME"], env["HOME"])
+                self.assertEqual(process_env["PATH"], str(directory / "Windows" / "System32"))
+                log.write_text(stdout[len(commands)], encoding="utf-8")
+                commands.append(command)
+                yield SimpleNamespace(handle=1, wait=lambda timeout: 0), None
+                report.update(remaining_processes=0, process_exit_code=0)
+
+            pe = Mock(return_value="arm64")
+            checks = SimpleNamespace(check=verifier.check, linked=verifier.linked,
+                                     sha256=verifier.sha256, pe_architecture=pe,
+                                     native_architecture=Mock(return_value="arm64"),
+                                     native_process=native_process,
+                                     private_environment=Mock(return_value=dict(env)))
+            context = SimpleNamespace(architecture="arm64", root=directory)
+            report = {}
+            claude.check_stock_versions(context, checks, directory, node, legacy, effort, report)
+            self.assertEqual(commands, [
+                [str(node), "--version"],
+                [str(node), str(private / "cli.js"), "--version"],
+                [str(private / "claude.exe"), "--version"],
+            ])
+            self.assertEqual([row["version"] for row in report.values()],
+                             ["24.22.3", "2.1.96", "2.1.119"])
+            self.assertTrue(all(row["architecture"] == "arm64" and row["remaining_processes"] == 0
+                                for row in report.values()))
+            self.assertEqual([call.args[0] for call in pe.call_args_list],
+                             [node, private / "claude.exe"])
+
+
+def write_archive(path, name, payload):
+    member = tarfile.TarInfo(f"package/{name}")
+    member.size = len(payload)
+    with tarfile.open(path, "w:gz") as archive:
+        archive.addfile(member, io.BytesIO(payload))
+    return {"url": f"https://example.invalid/{path.name}",
+            "files": {name: hashlib.sha256(payload).hexdigest()}}

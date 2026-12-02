@@ -3,7 +3,10 @@
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import sys
+import tarfile
 from urllib.error import HTTPError
 
 
@@ -14,6 +17,9 @@ NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 FIRST_BLOCKER = "claude_managed_npm_install_unavailable"
 CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/claude.json"
+ARCHIVES_ENV = "SHIJU_ACP_WINDOWS_CLAUDE_ARCHIVES"
+STOCK_NODE_ENV = "SHIJU_ACP_WINDOWS_CLAUDE_STOCK_NODE"
+FIXTURE_MODEL = "coexistence-fixture/claude-sonnet-4-6"
 
 
 def candidate_artifacts(verifier, architecture):
@@ -35,7 +41,7 @@ def candidate_artifacts(verifier, architecture):
         and "claude.exe" in effort["engine"]["files"],
         "claude_candidate_route_or_identity_changed",
     )
-    return (legacy["adapter"], legacy["sdk"], effort["adapter"], effort["sdk"], effort["engine"])
+    return legacy, effort
 
 
 def check_archives(verifier, directory, artifacts):
@@ -50,12 +56,70 @@ def check_archives(verifier, directory, artifacts):
         check(verifier.sha256(path) == artifact["sha256"], "claude_candidate_archive_digest_mismatch")
 
 
+def extract_engine(verifier, directory, artifact, entry):
+    filename = artifact["url"].rsplit("/", 1)[-1]
+    with tarfile.open(directory / filename, mode="r:gz") as archive:
+        members = [member for member in archive.getmembers()
+                   if member.name == f"package/{entry.name}"]
+        verifier.check(len(members) == 1 and members[0].isfile(),
+                       "claude_stock_engine_archive_layout_mismatch")
+        with archive.extractfile(members[0]) as source, entry.open("xb") as output:
+            shutil.copyfileobj(source, output)
+    verifier.check(verifier.sha256(entry) == artifact["files"][entry.name],
+                   "claude_stock_engine_digest_mismatch")
+
+
+def observe_version(context, verifier, command, directory, env, report, pattern, category):
+    log = directory / (category + ".log")
+    with verifier.native_process(command, directory, env, log, report) as (child, _):
+        report["architecture"] = verifier.native_architecture(child.handle)
+        verifier.check(report["architecture"] == context.architecture,
+                       "claude_stock_process_architecture_mismatch")
+        verifier.check(child.wait(timeout=20) == 0, f"claude_stock_{category}_version_failed")
+    verifier.check(report.get("remaining_processes") == 0, "claude_stock_cleanup_unverified")
+    match = re.fullmatch(pattern, log.read_text(encoding="utf-8", errors="replace").strip())
+    verifier.check(match is not None, f"claude_stock_{category}_version_mismatch")
+    report["version"] = match[1]
+
+
+def check_stock_versions(context, verifier, directory, node, legacy_sdk, effort_engine, report):
+    check = verifier.check
+    check(node.is_absolute() and node.is_file() and not verifier.linked(node)
+          and node.name.casefold() == "node.exe", "claude_stock_node_path_invalid")
+    node = node.resolve(strict=True)
+    check(verifier.pe_architecture(node) == context.architecture,
+          "claude_stock_node_architecture_mismatch")
+
+    private = context.root / "Claude stock engine"
+    private.mkdir()
+    env = verifier.private_environment(private)
+    env.update(PATH=str(Path(env["SystemRoot"]) / "System32"),
+               DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    report["node"] = {"sha256": verifier.sha256(node)}
+    observe_version(context, verifier, [str(node), "--version"], private, env, report["node"],
+                    r"v((?:1[89]|[2-9]\d|\d{3,})\.\d+\.\d+)", "node")
+
+    legacy, effort = private / "cli.js", private / "claude.exe"
+    extract_engine(verifier, directory, legacy_sdk, legacy)
+    extract_engine(verifier, directory, effort_engine, effort)
+    check(verifier.pe_architecture(effort) == context.architecture,
+          "claude_stock_engine_architecture_mismatch")
+    for tier, command, version, artifact, entry in (
+        ("legacy", [str(node), str(legacy)], "2.1.96", legacy_sdk, legacy),
+        ("effort", [str(effort)], "2.1.119", effort_engine, effort),
+    ):
+        report[tier] = {"sha256": artifact["files"][entry.name]}
+        observe_version(context, verifier, [*command, "--version"], private, env, report[tier],
+                        rf"({re.escape(version)}) \(Claude Code\)", tier)
+
+
 def reject(context, check, route, method, reason, category, body=None):
     try:
         context.request(route, body, method=method)
     except HTTPError as error:
         with error:
-            check(error.code == 400 and json.load(error).get("error") == reason, category)
+            check(error.code == 400 and json.loads(error.read(4096)).get("error") == reason,
+                  category)
     else:
         check(False, category)
 
@@ -64,13 +128,20 @@ def run(context):
     # The executable verifier owns Failure when invoked as __main__.
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
-    artifacts = candidate_artifacts(verifier, context.architecture)
-    archive_dir = os.environ.get("SHIJU_ACP_WINDOWS_CLAUDE_ARCHIVES")
+    legacy, effort = candidate_artifacts(verifier, context.architecture)
+    archive_dir = os.environ.get(ARCHIVES_ENV)
+    stock_node = os.environ.get(STOCK_NODE_ENV)
+    check(not stock_node or archive_dir, "claude_stock_requires_pinned_archives")
+    report = context._report["claude_candidate"] = {"archives_checked": False}
     if archive_dir:
-        check_archives(verifier, Path(archive_dir), artifacts)
+        check_archives(verifier, Path(archive_dir),
+                       (legacy["adapter"], legacy["sdk"], effort["adapter"], effort["sdk"],
+                        effort["engine"]))
+        report["archives_checked"] = True
 
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
+    check(instructions["supported"] is False and instructions["commands"] == []
+          and instructions.get("unavailable_reason") == NO_ARTIFACT,
           "claude_unreviewed_install_advertised")
     reject(context, check, INSTALL, "POST", NO_ARTIFACT, "claude_install_not_rejected")
     spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
@@ -85,9 +156,18 @@ def run(context):
           and {row["source"] for row in sources} == set(SOURCES)
           and all(row["status"] == "unsupported" and row["reason"] == "unsupported_cli"
                   for row in sources), "claude_unreviewed_model_source_advertised")
+    check(options.get("verified_cli_release") is None and options.get("verified_platform") is None,
+          "claude_unreviewed_identity_advertised")
     route = f"/session/{context.new_session()}/acp-model-source" + context.query
     for source in SOURCES:
+        selection = {"source": source}
+        if source == "session_model":
+            selection["model"] = FIXTURE_MODEL
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"claude_{source}_not_rejected",
-               {"agent": AGENT, "selection": {"source": source}})
+               {"agent": AGENT, "selection": selection})
 
+    if stock_node:
+        report["stock"] = {}
+        check_stock_versions(context, verifier, Path(archive_dir), Path(stock_node),
+                             legacy["sdk"], effort["engine"], report["stock"])
     check(False, FIRST_BLOCKER)

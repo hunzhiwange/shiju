@@ -17,9 +17,13 @@
 
 ## 统一回归
 
+2026-12-03 接续核对：前序提交 `681af0a854` 已交付正式 v5 冷安装、`cli_local` 会话和私有 v6 候选探针；不再将这些探针的实现列为缺口。当前 `deepagents::supports_session_view_target` 仍只允许 Darwin ARM64，Linux `validate_linux_session_model_target` 在入口核验和中继配置前拒绝，故 v5 安装或复制 v6 overlay 不能替代受审 `session_model` 入口。新增两项独立单测覆盖裸命令、v5 和 v6 显式入口携带选模参数时仍拒绝，以及 API key Chat 与 ChatGPT Responses 元数据均保持真实 Chat wire。已有双架构绑定夹具和生产门控断言保留。
+
+可独立回归的分支是 v5 安装与 `cli_local`、API key/ChatGPT 选模拒绝及零推理、私有 v6 协议探针。正向绑定仍缺两种 GNU 架构的正式受审 v6 启动合同、入口/依赖身份核验与网关私有中继及宿主文件/工具隔离接线和回执，由前序 Linux 任务 17 提供，跨平台共有驱动接线归任务 136。已有候选不具备等价生产资格。本轮未运行 Cargo、测试或实机验收，新增单测留待统一回归；没有新增成功回执。
+
 在两种 GNU 原生主机分别运行 `rustc -vV`，记录 OS、Rust host、源码版本、Node 与适配器版本。将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向无凭据的安装树，保留完整 v5 npm 安装和相对入口链接，在 `bin/node` 放对应架构的原生 Node。绑定用例每架构预期精确命中 1 项，运行 API key 和 ChatGPT 两个隔离场景。留存退出码、实际命中数和脱敏的 `acp-bound-runtime`、`acp-bound-result`。选模拒绝时没有推理请求，请求协议和认证布尔值不适用。`cli_local` 和候选探针沿用任务 17 的统一回归命令，真实账户在已授权的私有环境单独留证。
 
 ```sh
-python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_deepagents_production_gates_stay_closed_for_the_v6_candidate
+python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_deepagents_
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_linux_deepagents -- --ignored --exact --nocapture
 ```

@@ -1,0 +1,34 @@
+--- a/mcp.py
++++ b/mcp.py
+@@ -57,9 +57,2 @@
+-    send(child.stdin, frame)
+-    with selectors.DefaultSelector() as selector:
+-        selector.register(child.stdout, selectors.EVENT_READ)
+-        if not selector.select(timeout=15):
+-            raise ValueError('Stakpak native initialization timed out')
+-    reply = read(child.stdout)
+-    if reply.get('id') != frame['id'] or reply.get('method'):
+-        raise ValueError('Stakpak native initialization response is invalid')
+-    return reply
++    from windows_stdio import initialize as pipe_initialize
++    return pipe_initialize(child, frame, send)
+@@ -213,17 +206,2 @@
+-    buffers = {'host': bytearray(), 'native': bytearray()}
+-    with selectors.DefaultSelector() as selector:
+-        selector.register(host, selectors.EVENT_READ, 'host')
+-        selector.register(child.stdout, selectors.EVENT_READ, 'native')
+-        while True:
+-            for key, _ in selector.select():
+-                data = os.read(key.fd, 65536)
+-                if not data:
+-                    return
+-                buffer = buffers[key.data]
+-                buffer.extend(data)
+-                lines = buffer.split(b'\n')
+-                buffers[key.data] = lines.pop()
+-                if len(buffers[key.data]) > LIMIT or any(len(line) > LIMIT for line in lines):
+-                    raise ValueError('Stakpak ACP frame exceeds limit')
+-                for line in lines:
+-                    yield key.data, json.loads(line)
++    from windows_stdio import frames as pipe_frames
++    yield from pipe_frames(child, host)

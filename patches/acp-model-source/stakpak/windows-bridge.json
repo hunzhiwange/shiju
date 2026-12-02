@@ -1,0 +1,14 @@
+{
+  "version": "0.3.88",
+  "status": "not_deployed",
+  "requires_overlay": "linux-managed-overlay.json",
+  "bridge_patch": {
+    "file": "windows-bridge.patch",
+    "sha256": "c9d561fc591b7d6cfcd2051bb462a1e133382c698e23a2b99939140e048ee64e",
+    "input_sha256": "735234df2a013bc942b8cc45b12859c03055b4d9d41e7ca31e0583f791bfff0b",
+    "output_sha256": "68841c90b6f61f012a4f6602043c2d3abe072ef8df0340f207c94458a3addb84"
+  },
+  "files": {
+    "windows_stdio.py": "be31a834af8234ade747c5edfc7c32ae0dfaea27ca36ef4b7bfe68dafdffe382"
+  }
+}

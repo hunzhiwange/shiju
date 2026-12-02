@@ -14,9 +14,9 @@
 
 ## 任务 53 接手的共享断点
 
-1. `acp-client/src/client/process.rs` 的 Windows 已核验入口仍走通用 Job 启动。第 9 卡的 `acp-host-io::isolated_stdio::windows` 提供无网络 LPAC 和私有管道。Stakpak 的 Darwin 启动器调用 Seatbelt，桥把匿名 stdout 管道交给 `selectors.DefaultSelector`，在 Windows 上不能按该方式等待。最小改法是经现有受控启动和私有 IPC 接入 Windows 桥，使用有界管道读取和 Job 收尾。宿主负责模型和 MCP HTTP 转发，保持工作区与私有运行目录的授权边界，禁止将 LPAC 放开到任意回环或外部地址。分别核对首次挂载重启、旧进程退出、握手身份、cwd、TOML 及缓存位置，拒绝借用用户的同名配置。
+1. `acp-client/src/client/process.rs` 的 Windows 已核验入口仍走通用 Job 启动。第 9 卡的 `acp-host-io::isolated_stdio::windows` 提供无网络 LPAC 和私有管道。Stakpak 的 Darwin 启动器调用 Seatbelt，基线桥把匿名 stdout 管道交给 `selectors.DefaultSelector`，在 Windows 上不能按该方式等待。本轮已提供独立 Windows 管道补丁，尚未装配到生产制品。最小改法是经现有受控启动和私有 IPC 接入 Windows 桥，使用有界管道读取和 Job 收尾。宿主负责模型和 MCP HTTP 转发，保持工作区与私有运行目录的授权边界，禁止将 LPAC 放开到任意回环或外部地址。分别核对首次挂载重启、旧进程退出、握手身份、cwd、TOML 及缓存位置，拒绝借用用户的同名配置。
 2. `llm-runtime/src/acp/skill_mounts/mod.rs` 在 Windows 拒绝技能目录挂载，当前 Stakpak 驱动也在生成私有配置前拒绝 Windows。待固定补丁制品具备受控启动后，沿用当前租户选集创建只读技能视图，确保项目同名项优先、快照不可写、撤除后旧 URI 不可用。桥对已批准的调用按会话、参数和原 ID 消费一次，工具标题碰撞必须拒绝，保留官方工具。批准轮对私有临时文件验证创建和替换后的哈希，拒绝轮核对原哈希和下游零调用。重启、撤权、跨会话旧 ID 和取消均需重新取证。
-3. `llm-runtime/src/acp/controls.rs::annotate_model_source` 可能在 Windows 能力关闭时仍用历史 release 填充 `verified_cli_release` 和 `Darwin arm64`。在 Windows 只从对应架构的已验证入口及实际支持能力生成版本和平台字段，缺证时省略。按架构核对网关回读后再启用能力。ARM64 需先提供固定源码构建的原生 PE ZIP、归档及入口摘要，再进入共享安装器。
+3. 本轮复核 `llm-runtime/src/acp/controls.rs::annotate_model_source`，共享实现已在 Windows 清空 `verified_cli_release` 和 `verified_platform`，不再投射历史 `Darwin arm64` 身份；本卡无需重复修改。仍需按架构核对网关回读后再启用能力。ARM64 需先提供固定源码构建的原生 PE ZIP、归档及入口摘要，再进入共享安装器。
 4. 探针复用共享 HTTP 助手，为安装请求单独设置 320 秒上限，其余网关请求沿用默认超时。安装取消、重试、重启发现及 MSI 启动 PATH 差异仍待取证。
 
 ## 本轮接入的原版对照
@@ -36,4 +36,20 @@ py -3 -m unittest discover -s scripts/tests -p test_stakpak_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_stakpak_
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_stakpak windows_stakpak_
 py -3 scripts/verify_acp_windows.py --agent stakpak --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
+```
+
+## 本轮补齐 Windows 管道实现（未部署）
+
+新增 `patches/acp-model-source/stakpak/windows_stdio.py` 和 `windows-bridge.patch`，以 `PeekNamedPipe` 查询可读字节再有界读取，不再对 Windows 匿名管道注册 selector。不创建读取线程、不复制句柄，由原进程宿主继续负责 Job 和句柄回收。握手期限覆盖完整 JSON 行，避免收到首字节后永久阻塞；单帧上限 4 MiB，拒绝截断、非对象和超限帧。握手后同批读取的帧保留给中继，重启时换新 reader，防止旧进程帧进入新会话。中继轮流读取两个来源。
+
+此补丁消费 `linux-managed-overlay.json` 中的桥接输出，以复用按会话/调用 ID/精确参数消费一次的审批修复。先按该清单应用 `linux-bridge.patch`，再按 `windows-bridge.json` 的输入摘要应用 `windows-bridge.patch`；同目录放入清单固定的 `windows_stdio.py`，核对输出和文件摘要。上游 Rust 审批补丁同样属于必要输入。`linux-managed-overlay.json` 这里只作为固定补丁依赖，不代表 Windows 获得 Linux 沙箱能力。原始 Darwin 桥和既有 Linux 清单均保持原身份。
+
+新增 `mcp_windows_test.py` 中 7 个用例：分片/合并帧、整帧握手超时、EOF/截断、帧限制、双向中继、重启隔离，以及真实 Windows 匿名管道握手后余帧。最后一项仅在 Windows 执行。本轮仅通过源码 AST 语法、两层补丁应用和固定摘要核对；未运行这些用例、Cargo、打包或实机验收。
+
+首个生产断点仍是受审 Windows 入口未装配隔离启动、受控模型/MCP 转发和技能投影；该管道补丁仅是此启动链的必要组成部分，`status: not_deployed`，不得据此开启模型或技能能力。Windows x64 合约仍是官方原包，ARM64 仍无当前可消费的固定原生制品。需要任务 53 接入完整受控启动链和按摘要装配的制品，随后统一回归；不能直接把本辅助模块作为不受隔离的启动入口。
+
+追加回归命令（从仓库根运行）：
+
+```powershell
+py -3 -m unittest discover -s patches/acp-model-source/stakpak -p mcp_windows_test.py
 ```

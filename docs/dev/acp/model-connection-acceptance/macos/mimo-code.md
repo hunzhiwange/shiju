@@ -13,9 +13,9 @@
 
 Intel 夹具通过 `PUT /session/{id}/acp-model-source` 提交两个已选连接。生产选模在解析模型、选择协议和准备启动前执行 `validate_source_capability`，将 `UnsupportedCli` 映射为公开错误。两例均由公共验收入口断言 HTTP 拒绝和零推理请求。另有 Intel 专用单元用例覆盖同一能力校验。
 
-任务 136 已提供独立工作区接线和无制品拒绝入口。当前 `fixture_workspace` 对 MiMo 仍返回暂存根。Apple 芯片的受审可执行文件与私有临时目录因此位于聊天工作区内，触发 MiMo 的重叠检查。Apple 芯片仍需要公共验收入口为 MiMo 选择独立工作区。
+任务 136 将网关 HOME 与聊天工作区设为暂存根下的两个同级目录。受审可执行文件、配置和私有启动临时目录均位于 HOME，满足 MiMo 驱动的路径重叠检查。共有夹具合同覆盖工作目录和关键环境变量。 [MiMo 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mimo_code.rs) · [共有夹具](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-回归时分别用 `rustc -vV` 核对原生目标，再运行以下命令。每个架构命中 1 项。Intel 用例可直接复跑，预期生成两条选模拒绝回执。Apple 芯片需先接好独立工作区，并将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向包含受审二进制与构建收据的专用目录。记录实际主机、源码版本、退出码、布尔回执和适用的制品元数据。Apple 芯片还需核对工具回放的消息位置、撤权拒绝及辅助请求行为。真实账户及 `cli_local` 隔离对照需单独回归。
+回归时分别用 `rustc -vV` 核对原生目标，再运行以下命令。每个架构预期命中 1 项。Intel 用例预期生成两条选模拒绝回执。Apple 芯片将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向包含受审二进制与构建收据的无凭据专用目录。记录实际主机、源码版本、退出码、布尔回执和适用的制品元数据。Apple 芯片还需核对工具回放的消息位置、撤权拒绝及辅助请求行为。真实账户及 `cli_local` 隔离对照需单独回归。
 
 ```sh
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_mimo_code -- --ignored --exact --nocapture

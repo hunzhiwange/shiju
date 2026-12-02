@@ -13,13 +13,13 @@
 
 [Junie 自定义模型](https://junie.jetbrains.com/docs/custom-llm-models.html) · [Junie ACP 参数](https://junie.jetbrains.com/docs/parameters.html) · [既有原生技能验收](../../skill-coexistence/junie.md)
 
-现有共享授权修复按已审 ACP 和原生认证端点准入。夹具经正式网关验证 Chat API key 的两轮回复、`agent_skill_read_doc` 调用及工具结果 ID、取消关闭上游流、撤权后零新增推理请求。工具用例请求一个不存在的合成技能，断言错误工具结果按同一 ID 回放。ChatGPT 对照使用 GPT-6.1 Sol 和 Responses 上游。当前绑定选模未启用 Chat 转 Responses，预期在选模阶段拒绝且零推理请求。这些均为预期，真实 Junie 消息位置、终止工具处理与辅助模型请求数量待核对。现有回环技能探针同时处理流式和非流式请求，公共绑定夹具当前只接受流式推理。若辅助请求实际为非流式，应由公共验收入口补上对应断言与响应。
+现有共享授权修复按已审 ACP 和原生认证端点准入。夹具经正式网关验证 Chat API key 的两轮回复、`agent_skill_read_doc` 调用及工具结果 ID、取消关闭上游流、撤权后零新增推理请求。工具用例请求一个不存在的合成技能，断言错误工具结果按同一 ID 回放。ChatGPT 对照使用 GPT-6.1 Sol 和 Responses 上游。当前绑定选模未启用 Chat 转 Responses，预期在选模阶段拒绝且零推理请求。这些均为预期，真实 Junie 消息位置、终止工具处理与辅助模型请求的数量和流式形态待核对。共有夹具支持显式声明非流式 Chat，以实际请求形态确定 Junie 是否需要新增专门断言。
 
 Intel 两例通过 `PUT /session/{id}/acp-model-source` 提交已选连接。生产选模在解析模型、检查协议和启动适配器之前调用 `validate_source_capability`，将 `UnsupportedCli` 映射为公开的平台拒绝。共有验收入口断言网关拒绝及零推理请求，Intel 单元用例覆盖同一能力校验。若后续支持 Intel 受管启动，仍需补查受审清单、私有启动及同端口隔离。
 
-任务 136 已接通无制品拒绝入口。Apple 芯片的 Junie 夹具仍使用隔离根作为工作区。Junie 的 Seatbelt 允许写入工作区，回归前需由公共验收入口为 Junie 选用独立子工作区，使受审制品和私有启动目录位于工作区之外。
+任务 136 已接通无制品拒绝入口，并将网关 HOME 与聊天工作区设为暂存根下的两个同级目录。受审应用与启动根位于 HOME。Junie 的 Seatbelt 允许写入工作区和私有状态目录，工作区授权因此避开受审应用与其余启动文件。 [Junie 启动器](../../../../../patches/acp-model-source/junie/launcher.py) · [共有夹具](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-回归时先在两种原生目标执行 `rustc -vV`。每个架构的定向集成入口预期命中 1 项。Intel 可直接复跑，预期生成两条选模拒绝回执。Apple 芯片需先接好独立工作区，再按正式安装合同准备无凭据的 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，并核验签名包及版本。回执保留源码版本、实际退出码、有效断言数及已触发请求的协议和布尔鉴权结果。
+回归时先在两种原生目标执行 `rustc -vV`。每个架构的定向集成入口预期命中 1 项。Intel 用例预期生成两条选模拒绝回执。Apple 芯片按正式安装合同准备无凭据的 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，核验签名包及版本。回执保留源码版本、实际退出码、有效断言数及已触发请求的协议和布尔鉴权结果。
 
 ```sh
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime junie_macos_

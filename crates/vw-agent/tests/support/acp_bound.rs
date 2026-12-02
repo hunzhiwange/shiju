@@ -39,6 +39,7 @@ mod nova_macos;
 mod employee_fixture;
 
 const CHILD_CASE: &str = "SHIJU_ACP_BOUND_CHILD_CASE";
+const CHILD_STAGE: &str = "SHIJU_ACP_BOUND_CHILD_STAGE";
 const RUNTIME_ROOT: &str = "SHIJU_ACP_BOUND_RUNTIME_ROOT";
 const CROSS_BACKEND_CHILD: &str = "SHIJU_ACP_BOUND_CROSS_BACKEND_CHILD";
 
@@ -51,7 +52,14 @@ pub async fn cross_backend_regression() {
     for &(_, platform, key) in registrations {
         let path = fixture_path(platform, key);
         let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        parse_card(&bytes, platform, key).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let card = parse_card(&bytes, platform, key)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert_eq!(
+            card.hosts.len(),
+            2,
+            "{} must cover both release architectures",
+            path.display()
+        );
     }
     #[cfg(windows)]
     {
@@ -381,6 +389,14 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
     stage.to_path_buf()
 }
 
+fn fixture_layout(stage: &Path, platform: &str, key: &str) -> (PathBuf, PathBuf) {
+    if matches!((platform, key), ("macos", "mimo-code" | "junie")) {
+        // MiMo checks runtime overlap. Junie's launcher grants writes under workspace.
+        return (stage.join("home"), stage.join("workspace"));
+    }
+    (stage.to_path_buf(), fixture_workspace(stage, platform, key))
+}
+
 pub async fn run(test: &str, platform: &str, key: &str) {
     let path = fixture_path(platform, key);
     let mut bytes =
@@ -416,20 +432,26 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     assert_eq!(host_platform(&native), Some(platform), "run this fixture on its native platform");
     let host = card.hosts.get_mut(&native).expect("card has no case for this native target");
     if let Some(index) = child_case {
-        let stage = PathBuf::from(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap());
+        let stage = PathBuf::from(std::env::var_os(CHILD_STAGE).expect("isolated ACP staging root"));
+        let (home, workspace) = fixture_layout(&stage, platform, key);
+        assert_eq!(
+            std::env::var_os("VIBEWINDOW_TEST_ROOT").as_deref(),
+            Some(home.as_os_str()),
+            "child must use its isolated fixture HOME"
+        );
         assert_eq!(
             std::env::current_dir().unwrap().canonicalize().unwrap(),
-            fixture_workspace(&stage, platform, key),
+            workspace,
             "child must run in its isolated workspace"
         );
         println!("\nacp-bound-stage process");
         let entry = host.runtime.as_mut().map(|runtime| {
             if runtime.version.is_empty() {
-                let review = employee_runtime_review(&stage, &native);
+                let review = employee_runtime_review(&home, &native);
                 runtime.version = review.version;
                 runtime.sha256 = review.sha256;
             }
-            verified_entry(&stage, key, runtime)
+            verified_entry(&home, key, runtime)
         });
         let _ = rustls::crypto::ring::default_provider().install_default();
         let index: usize = index.to_str().unwrap().parse().unwrap();
@@ -503,7 +525,9 @@ pub async fn run(test: &str, platform: &str, key: &str) {
             tempfile::tempdir()
         }
         .expect("create isolated ACP staging tree");
-        let home = directory.path().canonicalize().unwrap();
+        let stage = directory.path().canonicalize().unwrap();
+        let (home, workspace) = fixture_layout(&stage, platform, key);
+        fs::create_dir_all(&home).unwrap();
         // Copy executable material only. Never inherit the caller's config or accounts.
         if let Some(source) = &source {
             for part in ["bin", "config/acp-runtime"] {
@@ -516,7 +540,6 @@ pub async fn run(test: &str, platform: &str, key: &str) {
             }
         }
         fs::write(home.join("models.json"), "{}").unwrap();
-        let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
         if native == "aarch64-apple-darwin" {
             match key {
@@ -595,7 +618,8 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         command
             .env_clear()
             .args([test, "--ignored", "--exact", "--nocapture"])
-            .env(CHILD_CASE, OsString::from(index.to_string()));
+            .env(CHILD_CASE, OsString::from(index.to_string()))
+            .env(CHILD_STAGE, &stage);
         isolated_env(&mut command, &home, &workspace);
         let output = tokio::time::timeout(Duration::from_secs(240), command.output())
             .await
@@ -654,6 +678,26 @@ pub fn contract(registrations: &[(&str, &str, &str)]) {
             })
             .collect();
         assert_eq!(registered, registry.keys().map(String::as_str).collect());
+    }
+    let stage = tempfile::tempdir().unwrap();
+    for key in ["mimo-code", "junie"] {
+        let (home, workspace) = fixture_layout(stage.path(), "macos", key);
+        assert_eq!(home.parent(), Some(stage.path()));
+        assert_eq!(workspace.parent(), Some(stage.path()));
+        assert_ne!(home, workspace);
+        let mut command = tokio::process::Command::new("unused");
+        isolated_env(&mut command, &home, &workspace);
+        let command = command.as_std();
+        assert_eq!(command.get_current_dir(), Some(workspace.as_path()));
+        for (name, expected) in [
+            ("HOME", home.clone()),
+            ("VIBEWINDOW_TEST_ROOT", home.clone()),
+            ("TMPDIR", home.join("t")),
+            ("VIBEWINDOW_CONFIG_DIR", home.join("config")),
+        ] {
+            let actual = command.get_envs().find_map(|(key, value)| (key == name).then_some(value));
+            assert_eq!(actual.flatten(), Some(expected.as_os_str()));
+        }
     }
     let card = serde_json::json!({"platform":"macos","key":"employee-acp","hosts":{
         "aarch64-apple-darwin": {"scenario":{"kind":"employee"},"runtime":{

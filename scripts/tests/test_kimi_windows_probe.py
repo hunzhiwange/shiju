@@ -16,9 +16,12 @@ from acp_windows import kimi
 import verify_acp_windows as verifier
 
 
-def rejection(status=400):
+def rejection(
+    status=400,
+    message="当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体",
+):
     return HTTPError("", status, "", {}, io.BytesIO(
-        json.dumps({"error": kimi.NO_MODEL_SOURCE}).encode()
+        json.dumps({"error": message}).encode()
     ))
 
 
@@ -164,6 +167,16 @@ class KimiWindowsProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(verifier.Failure, "^kimi_cli_local_not_rejected$"):
             kimi.verify_model_gates(context, verifier.check)
         context.request.side_effect = [json.dumps(model_options()), rejection(), "{}"]
+        with self.assertRaisesRegex(verifier.Failure, "^kimi_session_model_not_rejected$"):
+            kimi.verify_model_gates(context, verifier.check)
+
+    def test_legacy_message_is_not_a_current_model_source_rejection(self):
+        context = Mock(query="?directory=workspace")
+        context.new_session.return_value = "fixture"
+        legacy = rejection(
+            message="This CLI has no verified entry point for the selected model source"
+        )
+        context.request.side_effect = [json.dumps(model_options()), rejection(), legacy]
         with self.assertRaisesRegex(verifier.Failure, "^kimi_session_model_not_rejected$"):
             kimi.verify_model_gates(context, verifier.check)
 

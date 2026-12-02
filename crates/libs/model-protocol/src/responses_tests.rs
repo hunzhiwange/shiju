@@ -245,6 +245,28 @@ fn acp_model_source_relay_responses_native_complete_inline_ids_are_not_lookups()
 }
 
 #[test]
+fn responses_replays_inline_sdk_assistant_message_with_null_id() {
+    let (model, identity) = native_fixture();
+    let input = json!({"model":"model","input":[{
+        "type":"message", "role":"assistant", "id":null, "status":null,
+        "content":[{"type":"output_text", "text":"prior reply", "annotations":[], "logprobs":[]}]
+    }]});
+    let bytes = serde_json::to_vec(&input).unwrap();
+    let result = super::responses::native(&model, &identity, &bytes, &Default::default()).unwrap();
+    assert_eq!(result["input"], json!([{
+        "type":"message", "role":"assistant",
+        "content":[{"type":"output_text", "text":"prior reply", "annotations":[]}]
+    }]));
+
+    let reference = json!({"model":"model","input":[{"type":"item_reference","id":null}]});
+    let bytes = serde_json::to_vec(&reference).unwrap();
+    assert_eq!(
+        super::responses::native(&model, &identity, &bytes, &Default::default()),
+        Err(axum::http::StatusCode::BAD_REQUEST)
+    );
+}
+
+#[test]
 fn acp_model_source_relay_responses_native_real_references_remain_identity_bound() {
     use axum::http::StatusCode;
     let (model, identity) = native_fixture();

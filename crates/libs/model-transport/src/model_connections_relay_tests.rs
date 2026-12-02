@@ -610,7 +610,8 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     assert_eq!(outgoing["store"], false);
     assert_eq!(outgoing["stream"], true);
     assert!(outgoing.get("temperature").is_none());
-    let tool = &outgoing["tools"][0]["tools"][0];
+    let tool = &outgoing["tools"][0];
+    assert_eq!(tool["type"], "function");
     assert_eq!(tool["strict"], true);
     assert_eq!(tool["parameters"]["properties"]["answers"], json!({
         "type":"object", "additionalProperties":false, "properties":{}, "required":[],
@@ -1110,10 +1111,65 @@ mod model_connection_acp_bound_protocol_bridge {
     }
 
     #[tokio::test]
+    async fn codex_chatgpt_replays_encrypted_reasoning_after_a_tool_call() {
+        let (address, mut requests, server) = responses_api().await;
+        let transport = ProviderTransport::new().unwrap();
+        let mut bound = subscription_binding();
+        bound.relay.session.push_str(":codex");
+        let mut model = responses_model(address);
+        model.capabilities.reasoning = true;
+        let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let execute = |input: Value| {
+            let (transport, bound, model, credential) = (&transport, &bound, &model, &credential);
+            with_loopback_chatgpt(address, async move {
+                let body = json!({"model":"selected","stream":true,"store":false,"input":input});
+                transport.execute_bound(
+                    bound,
+                    model,
+                    credential,
+                    "/v1/responses",
+                    body.to_string().as_bytes(),
+                    CancellationToken::new(),
+                ).await
+            })
+        };
+        let reasoning = json!({"type":"reasoning","id":"rs_fixture","encrypted_content":"fixture-ciphertext",
+            "summary":[{"type":"summary_text","text":"Inspect the source."}]});
+        let input = json!([
+            {"type":"message","role":"user","content":"Look up the value."},
+            reasoning,
+            {"type":"function_call","id":"fc_fixture","call_id":CALL_ID,"name":"lookup",
+                "arguments":"{}","status":"completed"},
+            {"type":"function_call_output","id":"fco_fixture","call_id":CALL_ID,"output":"found"}
+        ]);
+        let events = wire(execute(input).await.unwrap()).await;
+        assert!(events.contains("response.completed"));
+        let (_, _, outgoing) = requests.try_recv().unwrap();
+        assert_eq!(outgoing["store"], false);
+        assert_eq!(outgoing["input"][1], reasoning);
+        assert_eq!(outgoing["input"][2]["call_id"], outgoing["input"][3]["call_id"]);
+
+        for item in [
+            json!({"type":"reasoning","id":"rs_fixture","summary":[]}),
+            json!({"type":"reasoning","id":"rs_fixture","encrypted_content":"fixture-ciphertext",
+                "summary":[{"type":"summary_text","text":"summary","id":"foreign"}]}),
+        ] {
+            assert_eq!(execute(json!([item])).await.unwrap_err(), StatusCode::FORBIDDEN);
+        }
+        assert_eq!(
+            execute(json!([{"type":"item_reference","id":"rs_fixture"}])).await.unwrap_err(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        );
+        assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn preserves_native_responses_and_bound_messages_on_their_authorized_routes() {
         let (address, mut requests, server) = responses_api().await;
         let transport = ProviderTransport::new().unwrap();
-        let bound = subscription_binding();
+        let mut bound = subscription_binding();
+        bound.relay.session.push_str(":ordinary");
         let model = responses_model(address);
         let api_key = BoundCredential::api_key("fixture-api-key".into()).unwrap();
         let plan = BoundCredential::chatgpt("fixture-subscription").unwrap();
@@ -1132,14 +1188,41 @@ mod model_connection_acp_bound_protocol_bridge {
                     .await
             })
         };
-        let native = json!({"model":"selected","input":"look up","stream":true,
-            "tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]});
-        let events = wire(execute(&plan, "/v1/responses", native).await.unwrap()).await;
+        let parameters = json!({"type":"object","properties":{"key":{
+            "oneOf":[{"type":"string"},{"type":"integer"}]
+        }},"additionalProperties":false,"required":["key"]});
+        let namespace = json!({"type":"namespace","name":"catalog","description":"Catalog tools",
+            "tools":[{"type":"function","name":"search","strict":false,
+                "parameters":{"type":"object"}}]});
+        let mut native = json!({"model":"selected","input":[{"role":"user","content":"look up"}],
+            "stream":true,"tool_choice":{"type":"function","name":"lookup"},
+            "tools":[{"type":"function","name":"lookup","strict":true,"parameters":parameters},
+                namespace]});
+        let events = wire(execute(&plan, "/v1/responses", native.clone()).await.unwrap()).await;
         assert!(events.contains("response.completed") && events.contains(CALL_ID));
         let (uri, headers, outgoing) = requests.try_recv().unwrap();
         assert_eq!(uri.to_string(), "/v1/responses");
         assert_eq!(headers["authorization"], "Bearer fixture-subscription");
-        assert_eq!(outgoing["tools"][0]["type"], "namespace");
+        assert_eq!(outgoing["tools"], json!([
+            {"type":"function","name":"lookup","strict":false,"parameters":parameters},
+            namespace,
+        ]));
+        assert_eq!(outgoing["tool_choice"], native["tool_choice"]);
+
+        native["input"].as_array_mut().unwrap().extend([
+            json!({"type":"function_call","call_id":CALL_ID,"name":"lookup",
+                "namespace":"shiju","arguments":"{}"}),
+            json!({"type":"function_call_output","call_id":CALL_ID,"output":"found"}),
+            json!({"type":"function_call","call_id":"call_catalog","name":"search",
+                "namespace":"catalog","arguments":"{}"}),
+            json!({"type":"function_call_output","call_id":"call_catalog","output":"found"}),
+        ]);
+        let events = wire(execute(&plan, "/v1/responses", native).await.unwrap()).await;
+        assert!(events.contains("response.completed"));
+        let (_, _, outgoing) = requests.try_recv().unwrap();
+        assert!(outgoing["input"][1].get("namespace").is_none());
+        assert_eq!(outgoing["input"][1]["call_id"], outgoing["input"][2]["call_id"]);
+        assert_eq!(outgoing["input"][3]["namespace"], "catalog");
 
         let mut messages = messages_request();
         let first = wire(execute(&api_key, MESSAGES, messages.clone()).await.unwrap()).await;

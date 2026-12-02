@@ -519,7 +519,15 @@ impl ProviderTransport {
             url.set_path(&path);
             url.query_pairs_mut().append_pair("alt", "sse");
         }
-        let mut headers = credential.headers(&route.endpoint, &url)?;
+        let mut headers = credential.headers(&route.endpoint, &url).inspect_err(|status| {
+            if let Some(subscription) = credential.responses_subscription() {
+                tracing::warn!(
+                    subscription,
+                    status = status.as_u16(),
+                    "Subscription Responses endpoint authorization failed"
+                );
+            }
+        })?;
         if identity.provider == "openrouter"
             && route.target == P::Chat
             && matches!(&credential, CredentialSource::Bound(_))
@@ -536,25 +544,41 @@ impl ProviderTransport {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
         }
+        let claude_session = identity.session.ends_with(":claude");
+        let official_responses = route.target == P::Responses
+            && url.as_str() == "https://api.openai.com/v1/responses";
+        let claude_chatgpt = chatgpt_plan && messages_request && claude_session && official_responses;
+        let upstream_streaming = streaming_requested || claude_chatgpt;
         if chatgpt_plan {
             crate::routing_selection::validate_chatgpt_plan(
                 &route,
                 &required,
                 streaming_requested,
-            )?;
+                claude_chatgpt,
+            )
+            .inspect_err(|status| {
+                tracing::warn!(
+                    status = status.as_u16(),
+                    streaming = streaming_requested,
+                    ?required,
+                    "ChatGPT Responses route rejected"
+                );
+            })?;
             if native_responses {
-                prepare_chatgpt_plan(&mut input, true)?;
+                prepare_chatgpt_plan(&mut input, true, identity).inspect_err(|status| {
+                    tracing::warn!(
+                        status = status.as_u16(),
+                        "ChatGPT Responses normalization failed"
+                    );
+                })?;
             }
         }
-        let claude_session = identity.session.ends_with(":claude");
-        let claude_chatgpt = chatgpt_plan && claude_session;
         // The direct Messages bridge preserves text and tool ordering on the OpenAI
         // Responses API. A bound Claude SDK also uses it with the ChatGPT plan.
         let messages_responses = messages_request
             && matches!(&credential, CredentialSource::Bound(_))
             && (!chatgpt_plan || claude_chatgpt)
-            && route.target == P::Responses
-            && url.as_str() == "https://api.openai.com/v1/responses";
+            && official_responses;
         let mut search = model_protocol::hosted_search::Search::default();
         let thinking = (messages_request
             && !native
@@ -604,7 +628,21 @@ impl ProviderTransport {
         } else if native_responses {
             let normalized = chatgpt_plan.then(|| input.to_string());
             let body = normalized.as_deref().map_or(body, str::as_bytes);
-            model_protocol::responses::native(model, identity, body, &self.references)?
+            let prepare =
+                if chatgpt_plan && official_responses && identity.session.ends_with(":codex") {
+                    model_protocol::responses::native_openai_stateless
+                } else {
+                    model_protocol::responses::native
+                };
+            prepare(model, identity, body, &self.references).inspect_err(|status| {
+                if let Some(subscription) = credential.responses_subscription() {
+                    tracing::warn!(
+                        subscription,
+                        status = status.as_u16(),
+                        "Subscription Responses request failed relay validation"
+                    );
+                }
+            })?
         } else if responses_request {
             let mut input =
                 serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -681,6 +719,9 @@ impl ProviderTransport {
                     .as_object_mut()
                     .ok_or(StatusCode::BAD_REQUEST)?
                     .remove("max_output_tokens");
+                // Claude also makes non-streaming requests. The subscription expects
+                // SSE, so convert the final response back to JSON for those callers.
+                converted["stream"] = true.into();
             }
             converted["model"] = model.api.id.clone().into();
             converted
@@ -733,7 +774,7 @@ impl ProviderTransport {
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
         }
         if chatgpt_plan && route.conversion_required {
-            prepare_chatgpt_plan(&mut body, false)?;
+            prepare_chatgpt_plan(&mut body, false, identity)?;
         }
         if vertex.is_some() && route.target == P::Messages {
             let body = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
@@ -888,7 +929,7 @@ impl ProviderTransport {
             &self.client, url, headers, &body, model_headers, &cancel, credential,
         ).await?;
         use reqwest::header::{CONTENT_TYPE, HeaderValue};
-        if chatgpt_plan && streaming && !response.headers().contains_key(CONTENT_TYPE) {
+        if chatgpt_plan && upstream_streaming && !response.headers().contains_key(CONTENT_TYPE) {
             // ChatGPT plan Responses can send SSE without Content-Type. The
             // response decoders still validate framing and completion.
             response
@@ -900,6 +941,7 @@ impl ProviderTransport {
                 response,
                 identity.model.clone(),
                 streaming,
+                upstream_streaming,
                 cancel,
                 search,
             )
@@ -967,9 +1009,13 @@ impl ProviderTransport {
     }
 }
 
-fn prepare_chatgpt_plan(input: &mut serde_json::Value, native: bool) -> Result<(), StatusCode> {
+fn prepare_chatgpt_plan(
+    input: &mut serde_json::Value,
+    native: bool,
+    identity: &RelayIdentity,
+) -> Result<(), StatusCode> {
     use serde_json::{Value, json};
-    const NAMESPACE: &str = "shiju";
+    const LEGACY_NAMESPACE: &str = "shiju";
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
     if ["conversation", "previous_response_id"]
         .iter()
@@ -1007,7 +1053,33 @@ fn prepare_chatgpt_plan(input: &mut serde_json::Value, native: bool) -> Result<(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    object.insert("store".into(), false.into());
+    let sdk_request = native && identity.session.ends_with(":ordinary");
+    let mut tools = object.remove("tools");
+    if let Some(tools) = &mut tools {
+        for tool in tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)? {
+            match tool["type"].as_str() {
+                // The SDK defaults ordinary functions to strict mode, which rejects
+                // schemas with constructs outside the Responses strict subset.
+                Some("function") if sdk_request => tool["strict"] = false.into(),
+                Some("function") => prepare_chatgpt_function(tool),
+                Some("namespace") if native => {
+                    if let Some(functions) = tool.get_mut("tools").and_then(Value::as_array_mut) {
+                        for function in functions {
+                            prepare_chatgpt_function(function);
+                        }
+                    }
+                }
+                Some("custom" | "web_search" | "web_search_preview") if native => {}
+                _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+            }
+        }
+    }
+    let replay_tools = tools.as_ref().and_then(Value::as_array).filter(|tools| {
+        native
+            && !tools
+                .iter()
+                .any(|tool| tool["type"] == "namespace" && tool["name"] == LEGACY_NAMESPACE)
+    });
     let items = object.get_mut("input").ok_or(StatusCode::BAD_REQUEST)?;
     if let Some(text) = items.as_str() {
         *items = json!([{"role":"user","content":text}]);
@@ -1019,53 +1091,30 @@ fn prepare_chatgpt_plan(input: &mut serde_json::Value, native: bool) -> Result<(
         if item["role"] == "system" {
             item["role"] = "developer".into();
         }
+        // Older turns recorded the namespace added by the relay to flat tools.
+        if item["namespace"] == LEGACY_NAMESPACE
+            && item["name"].is_string()
+            && replay_tools.is_some_and(|tools| {
+                tools.iter().any(|tool| {
+                    tool["name"] == item["name"]
+                        && matches!(
+                            (item["type"].as_str(), tool["type"].as_str()),
+                            (Some("function_call"), Some("function"))
+                                | (Some("custom_tool_call"), Some("custom"))
+                        )
+                })
+            })
+            && let Some(item) = item.as_object_mut()
+        {
+            item.remove("namespace");
+        }
     }
+    object.insert("store".into(), false.into());
     if !native {
         object.entry("instructions").or_insert_with(|| "".into());
     }
-    if let Some(tools) = object.get_mut("tools") {
-        let tools = tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
-        if !native {
-            for tool in tools {
-                if tool["type"] != "function" {
-                    return Err(StatusCode::UNPROCESSABLE_ENTITY);
-                }
-                prepare_chatgpt_function(tool);
-            }
-            return Ok(());
-        }
-        let mut local = Vec::new();
-        let mut grouped = Vec::new();
-        for mut tool in std::mem::take(tools) {
-            match tool["type"].as_str() {
-                Some("function" | "custom") => {
-                    prepare_chatgpt_function(&mut tool);
-                    local.push(tool);
-                }
-                Some("namespace") => {
-                    if let Some(functions) = tool.get_mut("tools").and_then(Value::as_array_mut) {
-                        for function in functions {
-                            prepare_chatgpt_function(function);
-                        }
-                    }
-                    grouped.push(tool);
-                }
-                Some("web_search" | "web_search_preview") => grouped.push(tool),
-                _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
-            }
-        }
-        let choice_name = object.get("tool_choice").and_then(|choice| choice["name"].as_str());
-        let local_choice = choice_name
-            .is_some_and(|name| local.iter().any(|tool| tool["name"].as_str() == Some(name)));
-        if !local.is_empty() {
-            grouped.push(json!({"type":"namespace","name":NAMESPACE,
-                "description":"ShiJu tools","tools":local}));
-        }
-        object.insert("tools".into(), Value::Array(grouped));
-        if local_choice {
-            object.get_mut("tool_choice").expect("existing tool choice")["namespace"] =
-                NAMESPACE.into();
-        }
+    if let Some(tools) = tools {
+        object.insert("tools".into(), tools);
     }
     Ok(())
 }

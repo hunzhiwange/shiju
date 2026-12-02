@@ -30,6 +30,7 @@ pub struct Decoder {
     search: super::hosted_search::Search,
     hosted: BTreeMap<u64, Vec<Value>>,
     id: Option<String>,
+    final_message: Option<Value>,
     pub done: bool,
     lines: super::sse_framing::Lines,
     data: String,
@@ -46,6 +47,7 @@ impl Decoder {
             search: Default::default(),
             hosted: BTreeMap::new(),
             id: None,
+            final_message: None,
             done: false,
             lines: Default::default(),
             data: String::new(),
@@ -344,6 +346,7 @@ impl Decoder {
             out.push_str(&event(json!({"type":"message_delta","delta":{
                 "stop_reason":final_message["stop_reason"],"stop_sequence":null},"usage":final_message["usage"]})));
             out.push_str(&event(json!({"type":"message_stop"})));
+            self.final_message = Some(final_message);
             self.done = true;
             return Ok(out);
         }
@@ -469,14 +472,7 @@ pub async fn with_search(
     cancel: CancellationToken,
     search: super::hosted_search::Search,
 ) -> Result<Response, StatusCode> {
-    if !response
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("text/event-stream"))
-    {
-        return Err(INVALID);
-    }
+    require_event_stream(&response)?;
     let mut decoder = Decoder::new(model);
     decoder.search = search;
     let stream = futures_util::stream::unfold(
@@ -513,4 +509,37 @@ pub async fn with_search(
         .header("content-type", "text/event-stream")
         .body(Body::from_stream(stream))
         .map_err(|_| INVALID)
+}
+
+/// Collect a Responses stream for a Messages client that requested a JSON response.
+pub async fn collect(
+    response: Response,
+    model: String,
+    cancel: CancellationToken,
+    search: super::hosted_search::Search,
+) -> Result<Value, StatusCode> {
+    require_event_stream(&response)?;
+    let mut decoder = Decoder::new(model);
+    decoder.search = search;
+    let mut stream = response.into_body().into_data_stream();
+    while !decoder.done {
+        let next = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
+            next = stream.next() => next,
+        };
+        let bytes = next.ok_or(INVALID)?.map_err(|_| INVALID)?;
+        decoder.push(&bytes)?;
+    }
+    decoder.final_message.ok_or(INVALID)
+}
+
+fn require_event_stream(response: &Response) -> Result<(), StatusCode> {
+    response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"))
+        .then_some(())
+        .ok_or(INVALID)
 }

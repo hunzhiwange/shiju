@@ -435,6 +435,87 @@ async fn model_connections_management_selection_is_scoped_and_methods_coexist() 
     assert_eq!(alice(&app, "GET", path, Value::Null).await.1, json!([]));
 }
 
+#[test]
+fn chatgpt_selection_survives_reopen_and_respects_directory_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.db");
+    let open = || ConnectionStore::new(GlobalDatabase::new(&path).unwrap(), root.path()).unwrap();
+    let tenant = TenantScope::default();
+    let first = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/first" };
+    let next = ConnectionOwner { directory: "/next", ..first };
+    let fresh = ConnectionOwner { directory: "/fresh", ..first };
+    let store = open();
+    let chatgpt = store
+        .save_managed(&first, "openai", CHATGPT_METHOD_ID, "fixture".into(), ACCOUNT.into())
+        .unwrap();
+    assert!(!store.list(&next).unwrap()[0].selected);
+    assert!(store.select(&first, &chatgpt.connection_id).unwrap().selected);
+    drop(store);
+
+    let store = open();
+    assert!(store.list(&next).unwrap()[0].selected);
+    let selections = store.catalog_connections(&next).unwrap();
+    let inherited = selections["openai"].as_ref().unwrap();
+    assert_eq!(inherited.summary.connection_id, chatgpt.connection_id);
+    assert!(inherited.summary.selected);
+    assert!(store.catalog_connections(&first).unwrap()["openai"] == selections["openai"]);
+    let other_host = ConnectionOwner { host: "other-host", ..first };
+    assert!(store.catalog_connections(&other_host).unwrap().is_empty());
+
+    let key = store.save_api_key(&next, "openai", API_KEY_METHOD_ID, SECRET, true).unwrap();
+    assert_eq!(
+        store.catalog_connections(&next).unwrap()["openai"].as_ref().unwrap().summary.connection_id,
+        key.connection_id,
+    );
+    assert!(store.disconnect(&next, &key.connection_id).unwrap());
+    assert!(store.catalog_connections(&next).unwrap()["openai"].is_none());
+    assert!(store.list(&fresh).unwrap()[0].selected);
+
+    assert!(store.disconnect(&first, &chatgpt.connection_id).unwrap());
+    assert!(store.catalog_connections(&fresh).unwrap()["openai"].is_none());
+}
+
+#[test]
+fn chatgpt_selection_restores_only_an_unambiguous_legacy_choice() {
+    use app_settings_store::settings_store::GatewaySettingsStore;
+
+    let root = tempfile::tempdir().unwrap();
+    let database = GlobalDatabase::new(root.path().join("settings.db")).unwrap();
+    let store = ConnectionStore::new(database.clone(), root.path()).unwrap();
+    let settings = GatewaySettingsStore::new(database).unwrap();
+    let tenant = TenantScope::default();
+    let owner = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/after-restart" };
+    let key = serde_json::to_string(&(tenant.user_id().as_ref(), HOST)).unwrap();
+    let namespace = "model_provider.connections";
+    let legacy = json!({
+        "connections": [{
+            "id": "chatgpt", "provider_id": "openai", "method_id": CHATGPT_METHOD_ID,
+            "credential": {"kind": "managed", "principal": "fixture", "account_id": ACCOUNT},
+        }],
+        "selections": {
+            "/before-restart": {"openai": "chatgpt"},
+            "/previous": {"openai": "chatgpt"},
+        },
+    });
+    settings.upsert(&tenant, namespace, &key, &legacy.to_string()).unwrap();
+    assert!(store.list_with_credentials(&owner).unwrap()[0].0.selected);
+    assert!(store.connection(&owner, "chatgpt").unwrap().0.selected);
+    assert_eq!(
+        store.catalog_connections(&owner).unwrap()["openai"]
+            .as_ref()
+            .unwrap()
+            .summary
+            .connection_id,
+        "chatgpt",
+    );
+
+    let mut revoked = legacy;
+    revoked["selections"]["/previous"]["openai"] = json!("");
+    settings.upsert(&tenant, namespace, &key, &revoked.to_string()).unwrap();
+    assert!(!store.list(&owner).unwrap()[0].selected);
+    assert!(store.catalog_connections(&owner).unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn model_connections_management_cancelled_flow_cannot_publish() {
     let (app, _root) = app();

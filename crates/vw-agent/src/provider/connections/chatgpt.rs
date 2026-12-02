@@ -29,7 +29,7 @@ use vw_agent_apps::auth::{
 use vw_api_app_auth::{AuthAccount, AuthFlow, AuthFlowId, AuthLoginMethod, AuthStartRequest};
 use vw_api_transport::{TenantScope, TimestampMs};
 
-pub(crate) const METHOD_ID: &str = "chatgpt-token-sharing";
+pub(crate) use gateway_provider::CHATGPT_METHOD_ID as METHOD_ID;
 const PROVIDER: &str = "openai";
 const SERVICE: AuthService = AuthService::ChatGpt;
 const CALLBACK: &str = "/auth/callback";

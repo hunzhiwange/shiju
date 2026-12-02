@@ -407,11 +407,14 @@ fn is_inline_message_content(value: &Value, role: &str) -> bool {
                 })
                 && part.get("detail").is_none_or(|v| v.is_null() || v.is_string())
         } else {
-            object_keys(part, &["type", "text", "annotations"]).is_ok()
+            object_keys(part, &["type", "text", "annotations", "logprobs"]).is_ok()
                 && (part["type"] == "input_text"
                     || (role == "assistant" && part["type"] == "output_text"))
                 && part["text"].is_string()
                 && part.get("annotations").is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
+                && part.get("logprobs").is_none_or(|v| {
+                    part["type"] == "output_text" && v.as_array().is_some_and(Vec::is_empty)
+                })
         }
     })
 }
@@ -462,6 +465,47 @@ pub fn native(
     bytes: &[u8],
     references: &References,
 ) -> Result<Value, StatusCode> {
+    prepare_native(model, identity, bytes, references, false)
+}
+
+/// The authorized OpenAI endpoint can verify complete encrypted reasoning inline.
+pub fn native_openai_stateless(
+    model: &model_types::Model,
+    identity: &RelayIdentity,
+    bytes: &[u8],
+    references: &References,
+) -> Result<Value, StatusCode> {
+    prepare_native(model, identity, bytes, references, true)
+}
+
+fn is_inline_encrypted_reasoning(item: &Value) -> bool {
+    fn text_parts(value: &Value, kind: &str) -> bool {
+        value.as_array().is_some_and(|parts| {
+            parts.iter().all(|part| {
+                object_keys(part, &["type", "text"]).is_ok()
+                    && part["type"] == kind
+                    && part["text"].is_string()
+            })
+        })
+    }
+
+    item["type"] == "reasoning"
+        && object_keys(item, &["type", "id", "summary", "encrypted_content", "content", "status"])
+            .is_ok()
+        && item["id"].as_str().is_some_and(|id| !id.is_empty() && id.len() <= 1024)
+        && item["encrypted_content"].as_str().is_some_and(|content| !content.is_empty())
+        && text_parts(&item["summary"], "summary_text")
+        && (item["content"].is_null() || text_parts(&item["content"], "reasoning_text"))
+        && (item["status"].is_null() || item["status"] == "completed")
+}
+
+fn prepare_native(
+    model: &model_types::Model,
+    identity: &RelayIdentity,
+    bytes: &[u8],
+    references: &References,
+    openai_stateless: bool,
+) -> Result<Value, StatusCode> {
     let mut body: Value = serde_json::from_slice(bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
     let object = body.as_object().ok_or(StatusCode::BAD_REQUEST)?;
     if object.get("model").and_then(Value::as_str) != Some(identity.model.as_str()) {
@@ -507,15 +551,26 @@ pub fn native(
             return Err(UNSUPPORTED);
         }
     }
+    let inline_encrypted_reasoning = openai_stateless && body["store"] == false;
     let scope = ReferenceScope(identity.clone());
     if let Some(items) = body["input"].as_array_mut() {
         for item in items {
             if let Some(id) = item.get("id") {
-                let id = id.as_str().ok_or(StatusCode::BAD_REQUEST)?;
-                if !id.is_empty() && is_complete_inline_item(item) {
-                    item.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("id");
-                } else {
-                    references.check_item(&scope, id)?;
+                if (id.is_null() || id.as_str().is_some_and(|id| !id.is_empty()))
+                    && is_complete_inline_item(item)
+                {
+                    let item = item.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+                    item.remove("id");
+                    if item.get("status").is_some_and(Value::is_null) {
+                        item.remove("status");
+                    }
+                    if let Some(parts) = item.get_mut("content").and_then(Value::as_array_mut) {
+                        for part in parts.iter_mut().filter_map(Value::as_object_mut) {
+                            part.remove("logprobs");
+                        }
+                    }
+                } else if !(inline_encrypted_reasoning && is_inline_encrypted_reasoning(item)) {
+                    references.check_item(&scope, id.as_str().ok_or(StatusCode::BAD_REQUEST)?)?;
                 }
             }
             match item["type"].as_str() {

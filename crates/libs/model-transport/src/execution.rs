@@ -1,5 +1,6 @@
 //! Authorized request execution and byte-preserving Chat responses.
 use axum::{http::{StatusCode, header}, response::Response};
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use crate::credential::CredentialSource;
 use crate::upstream;
@@ -49,6 +50,18 @@ pub(super) async fn send(
         // transient provider failures without exposing upstream bodies or headers.
         let status = response.status();
         let fallback = if status.is_client_error() { status } else { StatusCode::BAD_GATEWAY };
+        if matches!(
+            status,
+            StatusCode::BAD_REQUEST
+                | StatusCode::UNAUTHORIZED
+                | StatusCode::FORBIDDEN
+                | StatusCode::UNPROCESSABLE_ENTITY
+                | StatusCode::TOO_MANY_REQUESTS
+        ) && let Some(subscription) = credential.responses_subscription()
+        {
+            log_subscription_rejection(response, cancel, body, subscription).await;
+            return Err(fallback);
+        }
         if credential.is_tencent_coding() || credential.is_tencent_token() {
             return Err(crate::tencent_coding::error_status(response, cancel)
                 .await
@@ -59,10 +72,93 @@ pub(super) async fn send(
     Ok(response)
 }
 
+async fn log_subscription_rejection(
+    response: reqwest::Response,
+    cancel: &CancellationToken,
+    request: &serde_json::Value,
+    subscription: &str,
+) {
+    let status = response.status().as_u16();
+    let payload = tokio::time::timeout(
+        Duration::from_millis(250),
+        axum::body::to_bytes(upstream::response_body(response, cancel.clone()), 8 * 1024),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .and_then(|body| serde_json::from_slice::<serde_json::Value>(&body).ok());
+    let error = payload.as_ref().and_then(|body| body.get("error"));
+    // Provider error messages and nested parameter names can echo request data.
+    let code = payload
+        .as_ref()
+        .into_iter()
+        .flat_map(|value| [&value["error"]["code"], &value["detail"]["code"], &value["detail"], &value["code"]])
+        .filter_map(serde_json::Value::as_str)
+        .find(|code| {
+            matches!(
+                *code,
+                "context_length_exceeded"
+                    | "invalid_json"
+                    | "invalid_type"
+                    | "invalid_value"
+                    | "missing_required_parameter"
+                    | "model_not_found"
+                    | "subscription_sharing_invalid_user"
+                    | "subscription_sharing_route_not_supported"
+                    | "subscription_sharing_unsupported_capability"
+                    | "subscription_sharing_usage_limit_exceeded"
+                    | "subscription_sharing_usage_unavailable"
+                    | "subscription_sharing_user_not_eligible"
+                    | "subscription_sharing_user_unavailable"
+                    | "subscription_sharing_workplace_individual_usage_limit_exceeded"
+                    | "chatpass_v2_scope_not_authorized"
+                    | "chatpass_v2_invalid_authorization_context"
+                    | "unknown_parameter"
+                    | "unsupported_parameter"
+                    | "unsupported_value"
+            )
+        })
+        .unwrap_or("unknown");
+    let field = error
+        .and_then(|error| error["param"].as_str())
+        .and_then(|param| param.split(['.', '[']).next())
+        .filter(|field| {
+            matches!(
+                *field,
+                "include"
+                    | "input"
+                    | "instructions"
+                    | "max_output_tokens"
+                    | "model"
+                    | "parallel_tool_calls"
+                    | "prompt_cache_key"
+                    | "reasoning"
+                    | "store"
+                    | "stream"
+                    | "text"
+                    | "tool_choice"
+                    | "tools"
+            )
+        })
+        .unwrap_or("unknown");
+    tracing::warn!(
+        subscription,
+        status,
+        error_code = code,
+        request_field = field,
+        input_items = request["input"].as_array().map_or(0, Vec::len),
+        tool_entries = request["tools"].as_array().map_or(0, Vec::len),
+        has_instructions = request.get("instructions").is_some(),
+        has_reasoning = request.get("reasoning").is_some(),
+        "Subscription Responses request rejected by upstream"
+    );
+}
+
 pub(super) async fn messages_responses(
     upstream_response: reqwest::Response,
     model: String,
     streaming: bool,
+    upstream_streaming: bool,
     cancel: CancellationToken,
     search: model_protocol::hosted_search::Search,
 ) -> Result<Response, StatusCode> {
@@ -80,14 +176,19 @@ pub(super) async fn messages_responses(
         .await;
     }
 
-    const LIMIT: usize = 4 * 1024 * 1024;
-    let bytes = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
-        bytes = to_bytes(body, LIMIT) => bytes.map_err(|_| StatusCode::BAD_GATEWAY)?,
+    let message = if upstream_streaming {
+        let response = response.body(body).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        model_protocol::messages_responses_stream::collect(response, model, cancel, search).await?
+    } else {
+        const LIMIT: usize = 4 * 1024 * 1024;
+        let bytes = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
+            bytes = to_bytes(body, LIMIT) => bytes.map_err(|_| StatusCode::BAD_GATEWAY)?,
+        };
+        let value = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        model_protocol::messages_responses_result::with_search(&value, &model, &search)?
     };
-    let value = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_GATEWAY)?;
-    let message = model_protocol::messages_responses_result::with_search(&value, &model, &search)?;
     Response::builder()
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(message.to_string()))

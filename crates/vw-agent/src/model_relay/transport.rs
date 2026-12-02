@@ -318,9 +318,18 @@ impl RelayBackend for ConnectionBackend {
                 () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
                 credential = crate::provider::connections::relay::credential(
                     &self.binding, crate::project::instance::directory(),
-                ) => credential?,
+                ) => credential,
             };
-            let model = self.current_model().await?;
+            let credential = credential.inspect_err(|status| {
+                if identity.provider == "openai" {
+                    tracing::warn!(status = status.as_u16(), "OpenAI relay credential resolution failed");
+                }
+            })?;
+            let model = self.current_model().await.inspect_err(|status| {
+                if identity.provider == "openai" {
+                    tracing::warn!(status = status.as_u16(), "OpenAI relay bound model validation failed");
+                }
+            })?;
             let execute = self.transport.execute_bound(
                 &self.binding, &model, &credential, request.path, &request.body, cancel,
             );

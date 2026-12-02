@@ -33,6 +33,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 ring = "0.17.14"
 tokio = { version = "1", features = ["macros", "time"] }
 tokio-util = "0.7.18"
+tracing = "0.1"
 vw-api-transport = { path = "../api-transport" }
 vw-api-apps-usage = { path = "../api-apps-usage" }
 

@@ -12996,6 +12996,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+ "tracing",
  "vw-agent-apps",
  "vw-api-apps-usage",
  "vw-api-transport",
@@ -20122,8 +20123,8 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vibewindow-aisdk"
-version = "0.7.4"
-source = "git+https://github.com/hunzhiwange/aisdk.git?tag=v0.7.4#71ff3d208e381cc94cccba1557a3a7371eeb705f"
+version = "0.7.5"
+source = "git+https://github.com/hunzhiwange/aisdk.git?tag=v0.7.5#60972ae58ec1e41c8ff2413cf462dea7b2381246"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -20145,7 +20146,7 @@ dependencies = [
 [[package]]
 name = "vibewindow-aisdk-macros"
 version = "0.3.0"
-source = "git+https://github.com/hunzhiwange/aisdk.git?tag=v0.7.4#71ff3d208e381cc94cccba1557a3a7371eeb705f"
+source = "git+https://github.com/hunzhiwange/aisdk.git?tag=v0.7.5#60972ae58ec1e41c8ff2413cf462dea7b2381246"
 dependencies = [
  "proc-macro2",
  "quote",

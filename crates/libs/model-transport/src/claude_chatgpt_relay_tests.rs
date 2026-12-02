@@ -71,7 +71,10 @@ fn responses_frames(request: &Value) -> String {
         .unwrap()
         .iter()
         .any(|item| item["type"] == "function_call_output");
-    let output = if continuation {
+    let output = if request["text"]["format"]["type"] == "json_schema" {
+        json!({"type":"message","id":"msg_json","role":"assistant","status":"completed",
+            "content":[{"type":"output_text","text":r#"{"key":"value"}"#,"annotations":[]}]})
+    } else if continuation {
         json!({"type":"message","id":"msg_reply","role":"assistant","status":"completed",
             "content":[{"type":"output_text","text":"Found the value.","annotations":[]}]})
     } else {
@@ -194,12 +197,28 @@ async fn claude_chatgpt_relay_streams_tools_within_the_bound_responses_contract(
     assert_eq!(second[second.len() - 2]["delta"]["stop_reason"], "end_turn");
     assert_eq!(second.last().unwrap()["type"], "message_stop");
 
+    let mut structured = messages_request();
+    let schema = json!({"type":"object","properties":{"key":{"type":"string"}},
+        "required":["key"],"additionalProperties":false});
+    structured["stream"] = false.into();
+    structured["output_config"] = json!({"format":{"type":"json_schema","schema":schema}});
+    let json_response = execute(&binding, &model, structured).await.unwrap();
+    assert_eq!(json_response.headers()["content-type"], "application/json");
+    let (_, outgoing) = requests.try_recv().unwrap();
+    assert_eq!(outgoing["stream"], true);
+    assert_eq!(outgoing["text"]["format"]["schema"], schema);
+    let response = to_bytes(json_response.into_body(), 8192).await.unwrap();
+    let response: Value = serde_json::from_slice(&response).unwrap();
+    assert_eq!(response["model"], MODEL);
+    assert_eq!(response["content"][0]["text"], r#"{"key":"value"}"#);
+    assert_eq!(response["stop_reason"], "end_turn");
+
     for (field, value) in [
         ("temperature", json!(0.2)),
         ("top_p", json!(0.5)),
         ("thinking", json!({"type":"disabled"})),
         ("max_tokens", json!(129)),
-        ("stream", json!(false)),
+        ("output_config", json!({"effort":"high"})),
         (
             "messages",
             json!([{"role":"user","content":[{"type":"image","source":{

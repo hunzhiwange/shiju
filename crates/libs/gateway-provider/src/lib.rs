@@ -22,8 +22,8 @@ pub use connection_routes::{
     ScopedConnectionRequest,
 };
 pub use connection_store::{
-    ApiKeyTarget, AzureCliBinding, ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
-    VertexAdcBinding,
+    ApiKeyTarget, AzureCliBinding, CHATGPT_METHOD_ID, ConnectionCredential, ConnectionOwner,
+    ConnectionStore, SelectedConnection, VertexAdcBinding,
 };
 pub use provider::provider::CatalogError as SettingsProviderError;
 

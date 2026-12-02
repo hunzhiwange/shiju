@@ -750,6 +750,16 @@ impl CredentialSource<'_> {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::ChatGpt(_))))
     }
 
+    pub(super) fn responses_subscription(&self) -> Option<&'static str> {
+        if self.is_chatgpt_plan() {
+            Some("chatgpt-token-sharing")
+        } else if self.codex_quota().is_some() {
+            Some("codex-oauth")
+        } else {
+            None
+        }
+    }
+
     #[cfg(feature = "test-support")]
     pub(super) fn is_alibaba_token(&self) -> bool {
         matches!(self, Self::Bound(BoundCredential(BoundAuth::AlibabaToken { .. })))

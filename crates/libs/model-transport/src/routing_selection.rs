@@ -190,14 +190,16 @@ pub(super) fn validate_chatgpt_plan(
     route: &ProtocolRoute,
     required: &[RouteCapability],
     streaming: bool,
+    claude_messages: bool,
 ) -> Result<(), StatusCode> {
     use RouteCapability as C;
     if route.target != ModelProtocol::Responses
-        || !streaming
+        || (!streaming && !claude_messages)
         || (route.conversion_required
-            && required
-                .iter()
-                .any(|capability| !matches!(capability, C::Text | C::Tools | C::Streaming)))
+            && required.iter().any(|capability| {
+                !matches!(capability, C::Text | C::Tools | C::Streaming)
+                    && !(claude_messages && *capability == C::StructuredOutput)
+            }))
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }

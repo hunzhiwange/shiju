@@ -1,4 +1,4 @@
-//! A scoped store for connection references and project selections.
+//! A scoped store for connection references and selections.
 
 use std::{collections::BTreeMap, path::Path};
 
@@ -12,6 +12,8 @@ use uuid::Uuid;
 use vw_api_transport::id::TenantScope;
 
 const NAMESPACE: &str = "model_provider.connections";
+const OPENAI_PROVIDER_ID: &str = "openai";
+pub const CHATGPT_METHOD_ID: &str = "chatgpt-token-sharing";
 
 pub struct ConnectionStore {
     settings: GatewaySettingsStore,
@@ -96,9 +98,69 @@ struct Records {
     selections: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     selection_revisions: BTreeMap<String, BTreeMap<String, String>>,
+    // Default for this owner when a directory has no OpenAI selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chatgpt_selection: Option<ChatGptSelection>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ChatGptSelection {
+    id: String,
+    revision: String,
+}
+
+impl Record {
+    fn is_chatgpt(&self) -> bool {
+        self.provider_id == OPENAI_PROVIDER_ID
+            && self.method_id == CHATGPT_METHOD_ID
+            && matches!(self.credential, ConnectionCredential::Managed { .. })
+    }
 }
 
 impl Records {
+    fn selection_revision(&self, directory: &str, provider_id: &str) -> &str {
+        self.selection_revisions
+            .get(directory)
+            .and_then(|revisions| revisions.get(provider_id))
+            .map(String::as_str)
+            .unwrap_or_default()
+    }
+
+    fn selection(&self, directory: &str, provider_id: &str) -> Option<(&str, &str)> {
+        if let Some(id) =
+            self.selections.get(directory).and_then(|providers| providers.get(provider_id))
+        {
+            return Some((id, self.selection_revision(directory, provider_id)));
+        }
+        if provider_id == OPENAI_PROVIDER_ID {
+            let selection = self.chatgpt_selection.as_ref()?;
+            return Some((&selection.id, &selection.revision));
+        }
+        None
+    }
+
+    fn restore_chatgpt_selection(&mut self) {
+        if self.chatgpt_selection.is_some() {
+            return;
+        }
+        // Older stores only recorded directory selections. Restore a default when
+        // their OpenAI choices agree on a saved ChatGPT connection.
+        let mut choices = self.selections.iter().filter_map(|(directory, providers)| {
+            providers.get(OPENAI_PROVIDER_ID).map(|id| (directory, id))
+        });
+        let Some((directory, id)) = choices.next() else {
+            return;
+        };
+        if choices.all(|(_, other)| other == id)
+            && self.connections.iter().any(|record| record.id == *id && record.is_chatgpt())
+        {
+            self.chatgpt_selection = Some(ChatGptSelection {
+                id: id.clone(),
+                revision: self.selection_revision(directory, OPENAI_PROVIDER_ID).to_owned(),
+            });
+        }
+    }
+
     fn summary(&self, record: &Record, directory: &str) -> ProviderConnectionSummary {
         let (inference_available, account_provider, billing_unit) = match &record.credential {
             ConnectionCredential::PoeOAuth { expires_at_ms, .. } => (
@@ -127,10 +189,8 @@ impl Records {
             provider_id: record.provider_id.clone(),
             method_id: record.method_id.clone(),
             selected: self
-                .selections
-                .get(directory)
-                .and_then(|providers| providers.get(&record.provider_id))
-                == Some(&record.id),
+                .selection(directory, &record.provider_id)
+                .is_some_and(|(id, _)| id == record.id),
         }
     }
 
@@ -144,17 +204,29 @@ impl Records {
                 id.clear();
             }
         }
+        if let Some(selection) = &mut self.chatgpt_selection
+            && selection.id == record.id
+        {
+            // Preserve revocation for directories that inherited this connection.
+            selection.id.clear();
+        }
     }
 
-    fn select(&mut self, directory: &str, provider_id: &str, id: &str) {
+    fn select(&mut self, directory: &str, position: usize) {
+        let record = &self.connections[position];
+        let revision = Uuid::new_v4().to_string();
         self.selections
             .entry(directory.to_owned())
             .or_default()
-            .insert(provider_id.to_owned(), id.to_owned());
+            .insert(record.provider_id.clone(), record.id.clone());
+        if record.is_chatgpt() {
+            self.chatgpt_selection =
+                Some(ChatGptSelection { id: record.id.clone(), revision: revision.clone() });
+        }
         self.selection_revisions
             .entry(directory.to_owned())
             .or_default()
-            .insert(provider_id.to_owned(), Uuid::new_v4().to_string());
+            .insert(record.provider_id.clone(), revision);
     }
 }
 
@@ -183,18 +255,21 @@ impl ConnectionStore {
         owner: &ConnectionOwner<'_>,
     ) -> Result<BTreeMap<String, Option<SelectedConnection>>, ApiError> {
         let records = self.read(owner)?;
-        let Some(selections) = records.selections.get(owner.directory) else {
-            return Ok(BTreeMap::new());
-        };
-        let revisions = records.selection_revisions.get(owner.directory);
-        let mut selected =
-            selections.keys().map(|id| (id.clone(), None)).collect::<BTreeMap<_, _>>();
+        let mut selected = records
+            .selections
+            .get(owner.directory)
+            .into_iter()
+            .flat_map(|providers| providers.keys())
+            .map(|id| (id.clone(), None))
+            .collect::<BTreeMap<_, _>>();
+        if records.chatgpt_selection.is_some() {
+            selected.entry(OPENAI_PROVIDER_ID.to_owned()).or_insert(None);
+        }
         for record in &records.connections {
-            if selections.get(&record.provider_id) == Some(&record.id) {
-                let selection_revision = revisions
-                    .and_then(|revisions| revisions.get(&record.provider_id))
-                    .map(String::as_str)
-                    .unwrap_or_default();
+            if let Some((id, selection_revision)) =
+                records.selection(owner.directory, &record.provider_id)
+                && id == record.id
+            {
                 selected.insert(
                     record.provider_id.clone(),
                     Some(SelectedConnection {
@@ -546,8 +621,7 @@ impl ConnectionStore {
                 records.connections.len() - 1
             };
             if select {
-                let id = records.connections[position].id.clone();
-                records.select(owner.directory, provider_id, &id);
+                records.select(owner.directory, position);
             }
             Ok(records.summary(&records.connections[position], owner.directory))
         })
@@ -564,8 +638,7 @@ impl ConnectionStore {
                 .iter()
                 .position(|record| record.id == id)
                 .ok_or_else(missing)?;
-            let provider_id = records.connections[position].provider_id.clone();
-            records.select(owner.directory, &provider_id, id);
+            records.select(owner.directory, position);
             Ok(records.summary(&records.connections[position], owner.directory))
         })
     }
@@ -636,10 +709,8 @@ impl ConnectionStore {
 
     fn read(&self, owner: &ConnectionOwner<'_>) -> Result<Records, ApiError> {
         let key = owner_key(owner)?;
-        match self.settings.get(owner.tenant, NAMESPACE, &key).map_err(|_| unavailable())? {
-            Some(value) => serde_json::from_str(&value).map_err(|_| unavailable()),
-            None => Ok(Records::default()),
-        }
+        let value = self.settings.get(owner.tenant, NAMESPACE, &key).map_err(|_| unavailable())?;
+        Self::decode(value.as_deref()).map_err(|_| unavailable())
     }
 
     fn update<T>(
@@ -650,14 +721,19 @@ impl ConnectionStore {
         let key = owner_key(owner)?;
         self.settings
             .update_with_preimages(owner.tenant, NAMESPACE, &key, &[], |current| {
-                let mut records: Records =
-                    current.map(serde_json::from_str).transpose()?.unwrap_or_default();
+                let mut records = Self::decode(current)?;
                 match update(&mut records) {
                     Ok(result) => Ok((Ok(result), Some(serde_json::to_string(&records)?))),
                     Err(error) => Ok((Err(error), None)),
                 }
             })
             .map_err(|_| unavailable())?
+    }
+
+    fn decode(value: Option<&str>) -> serde_json::Result<Records> {
+        let mut records: Records = value.map(serde_json::from_str).transpose()?.unwrap_or_default();
+        records.restore_chatgpt_selection();
+        Ok(records)
     }
 }
 

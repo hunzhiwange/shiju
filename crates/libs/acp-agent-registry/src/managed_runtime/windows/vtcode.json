@@ -1,7 +1,19 @@
 {
   "key": "vtcode",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "vtcode",
+    "version": "0.183.0",
+    "bin": "vtcode.exe",
+    "args": ["acp"],
+    "archive_url": "https://github.com/vinhnx/VTCode/releases/download/0.183.0/vtcode-0.183.0-x86_64-pc-windows-msvc.zip",
+    "archive_sha256": "148842adb45798b6da097124c884f3f23805a3cb0af46f3293f3e0950df9af64",
+    "files": {
+      "vtcode.exe": "ed46491ffe0c9c659e8cb78c4b467a740a3574b48d863984f44f2034ffd448b5"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
     "status": "pending"

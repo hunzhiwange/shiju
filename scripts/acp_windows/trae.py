@@ -15,7 +15,7 @@ CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/trae.json
 CDN = "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli"
 INSTALL = f"/desktop/acp-install/{AGENT}"
 SOURCES = ("cli_local", "session_model")
-NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
+NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 DEEP_BLOCKER = "trae_windows_reviewed_private_launch_unavailable"
 
 

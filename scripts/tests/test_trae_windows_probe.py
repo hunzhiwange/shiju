@@ -15,7 +15,7 @@ from acp_windows import trae
 import verify_acp_windows as verifier
 
 
-def rejected(reason=trae.NO_MODEL_SOURCE):
+def rejected(reason="当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"):
     return HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": reason}).encode()))
 
 
@@ -77,11 +77,20 @@ class TraeWindowsProbeTests(unittest.TestCase):
             self.assertEqual(call.args, (route, {"agent": trae.AGENT, "selection": selection}))
             self.assertEqual(call.kwargs, {"method": "PUT"})
 
-        for reply in ("{}", rejected("Unknown provider")):
-            with self.subTest(reply=reply):
-                context.request.side_effect = [capabilities(), rejected(), reply]
-                with self.assertRaisesRegex(verifier.Failure, "^trae_session_model_selection_not_rejected$"):
-                    trae.verify_sources(context, verifier.check)
+        for index, source in enumerate(trae.SOURCES):
+            for reply in (
+                "{}",
+                rejected("Unknown provider"),
+                rejected("This CLI has no verified entry point for the selected model source"),
+            ):
+                with self.subTest(source=source, reply=reply):
+                    replies = [rejected(), rejected()]
+                    replies[index] = reply
+                    context.request.side_effect = [capabilities(), *replies]
+                    with self.assertRaisesRegex(
+                        verifier.Failure, f"^trae_{source}_selection_not_rejected$"
+                    ):
+                        trae.verify_sources(context, verifier.check)
 
     def test_stock_handshake_checks_version_and_reports_authentication_state(self):
         with tempfile.TemporaryDirectory() as directory:

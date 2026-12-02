@@ -1,32 +1,32 @@
 --- a/dist/main.mjs
 +++ b/dist/main.mjs
-@@ -1695,7 +1695,15 @@
--function buildEnv(overrides) {
--	if (overrides === void 0) return;
--	return {
--		...process.env,
--		...overrides
--	};
--}
+@@ -1693,0 +1694,10 @@
++}
 +function isShiJuManagedKimiLinux() {
 +	return process.platform === "linux" && Boolean(process.env.VW_ACP_LAUNCH_REFERENCE);
 +}
-+function buildEnv(overrides) {
-+	if (overrides === void 0 && !isShiJuManagedKimiLinux()) return;
-+	const env = {
-+		...process.env,
-+		...overrides
-+	};
++function clearShiJuManagedKimiEnvironment(env) {
 +	if (isShiJuManagedKimiLinux()) {
 +		delete env.VW_ACP_LAUNCH_REFERENCE;
 +		delete env.VW_KIMI_RELAY_TOKEN;
 +	}
 +	return env;
-+}
-@@ -331733,1 +331741,5 @@
+@@ -1696,2 +1706,2 @@
+-	if (overrides === void 0) return;
+-	return {
++	if (overrides === void 0 && !isShiJuManagedKimiLinux()) return;
++	return clearShiJuManagedKimiEnvironment({
+@@ -1700 +1710 @@
+-	};
++	});
+@@ -331733 +331743,5 @@
 -			if (!this.connection.terminalEnabled || !isBashToolInvocation(args, options)) return this.local.spawn(command, args, {
 +			const bashInvocation = isBashToolInvocation(args, options);
 +			if (isShiJuManagedKimiLinux() && bashInvocation && !this.connection.terminalEnabled) {
 +				throw new Error("Managed Kimi Bash requires the host ACP terminal");
 +			}
 +			if (!this.connection.terminalEnabled || !bashInvocation) return this.local.spawn(command, args, {
+@@ -331741 +331755,2 @@
+-				env: envRecordToAcp(options?.env),
++				env: envRecordToAcp(options?.env === void 0 ? void 0 :
++					clearShiJuManagedKimiEnvironment({ ...options.env })),

@@ -202,3 +202,7 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
 #[cfg(all(test, unix))]
 #[path = "kimi_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "kimi_linux_tests.rs"]
+mod linux_tests;

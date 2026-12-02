@@ -61,9 +61,20 @@ test("managed Bash requires a host terminal and propagates host rejection", asyn
         async createTerminal(request) {
             assert.equal(request.sessionId, "session");
             assert.deepEqual(Array.from(request.args), args);
+            assert.deepEqual(
+                Object.fromEntries(request.env.map(({ name, value }) => [name, value])),
+                { NO_COLOR: "1", TERM: "dumb", KEEP: "forwarded" },
+            );
             throw denied;
         },
     });
-    await assert.rejects(process.spawn("/bin/bash", args, options), { message: denied.message });
+    const env = {
+        ...options.env,
+        KEEP: "forwarded",
+        VW_ACP_LAUNCH_REFERENCE: "reference",
+        VW_KIMI_RELAY_TOKEN: "fixture",
+    };
+    await assert.rejects(process.spawn("/bin/bash", args, { env }), { message: denied.message });
+    assert.equal(env.VW_KIMI_RELAY_TOKEN, "fixture");
     assert.equal(localCalls, 0);
 });

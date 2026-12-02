@@ -10,6 +10,6 @@
   ],
   "source_sha256": "acd6894e2e2db50d37c449eefe9d3549a0177bd2d12cf17a8e1da94c60eb359f",
   "patch": "linux-managed-process.patch",
-  "patch_sha256": "c6bd28123b60ca322ae7b898b6a4e040965d75e5bd8f4fcec8d380deadf88a80",
-  "patched_sha256": "98935a5502e694c765a2f9ae9a90a6bef130ee007b4a94e8fadf22892340c85e"
+  "patch_sha256": "9c1f5e64d196bc2cac721fe3489cd09f75a9bcf7273427351dbb232c7d919261",
+  "patched_sha256": "0f0651d425aefa2ffd9ab8116a4520ffacbda1ef2db7e0c499502666f6cbe509"
 }

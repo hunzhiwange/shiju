@@ -98,3 +98,247 @@ fn model_protocol_023_native_stream_rejects_oversized_frames() {
     let mut decoder = Decoder::new(P::Messages, "bound".into());
     assert!(decoder.push(&vec![b'x'; LIMIT + 1]).is_err());
 }
+
+fn responses_tool_turn() -> Vec<Value> {
+    let reasoning = json!({"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":null});
+    let message = json!({"type":"message","id":"msg_1","role":"assistant","status":"completed",
+        "content":[{"type":"output_text","text":"正在查询","annotations":[],"logprobs":[]}]});
+    let first = json!({"type":"function_call","id":"fc_1","call_id":"call_lookup","name":"lookup",
+        "arguments":"{ \"query\":\"中文\" }","status":"completed"});
+    let second = json!({"type":"function_call","id":"fc_2","call_id":"call_echo","name":"echo",
+        "arguments":"{\"n\":1.00}","status":"completed"});
+    let start = |call: &Value| {
+        let mut item = call.clone();
+        item["arguments"] = "".into();
+        item["status"] = "in_progress".into();
+        item
+    };
+    vec![
+        json!({"type":"response.created","response":{"id":"resp_1","model":"api","status":"in_progress"}}),
+        json!({"type":"response.output_item.added","output_index":0,"item":reasoning}),
+        json!({"type":"response.output_item.done","output_index":0,"item":reasoning}),
+        json!({"type":"response.output_item.added","output_index":1,"item":{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[]}}),
+        json!({"type":"response.content_part.added","output_index":1,"item_id":"msg_1","content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}),
+        json!({"type":"response.output_text.delta","output_index":1,"item_id":"msg_1","content_index":0,"delta":"正在"}),
+        json!({"type":"response.output_text.delta","output_index":1,"item_id":"msg_1","content_index":0,"delta":"查询"}),
+        json!({"type":"response.output_text.done","output_index":1,"item_id":"msg_1","content_index":0,"text":"正在查询"}),
+        json!({"type":"response.content_part.done","output_index":1,"item_id":"msg_1","content_index":0,"part":message["content"][0]}),
+        json!({"type":"response.output_item.done","output_index":1,"item":message}),
+        json!({"type":"response.output_item.added","output_index":2,"item":start(&first)}),
+        json!({"type":"response.output_item.added","output_index":3,"item":start(&second)}),
+        json!({"type":"response.function_call_arguments.delta","output_index":2,"item_id":"fc_1","delta":"{ \"query\":"}),
+        json!({"type":"response.function_call_arguments.delta","output_index":3,"item_id":"fc_2","delta":"{\"n\":1."}),
+        json!({"type":"response.function_call_arguments.delta","output_index":2,"item_id":"fc_1","delta":"\"中文\" }"}),
+        json!({"type":"response.function_call_arguments.delta","output_index":3,"item_id":"fc_2","delta":"00}"}),
+        json!({"type":"response.function_call_arguments.done","output_index":3,"item_id":"fc_2","arguments":second["arguments"]}),
+        json!({"type":"response.output_item.done","output_index":3,"item":second}),
+        json!({"type":"response.function_call_arguments.done","output_index":2,"item_id":"fc_1","arguments":first["arguments"]}),
+        json!({"type":"response.output_item.done","output_index":2,"item":first}),
+        json!({"type":"response.completed","response":{"id":"resp_1","model":"api","status":"completed",
+            "output":[reasoning,message,first,second],"usage":{"input_tokens":11,"output_tokens":7,
+                "total_tokens":18,"input_tokens_details":{"cached_tokens":3},
+                "output_tokens_details":{"reasoning_tokens":2}}}}),
+    ]
+}
+
+fn responses_wire(events: &[Value]) -> String {
+    events
+        .iter()
+        .enumerate()
+        .map(|(sequence, event)| {
+            let mut event = event.clone();
+            event["sequence_number"] = sequence.into();
+            format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())
+        })
+        .collect()
+}
+
+async fn bridged_responses(events: &[Value]) -> (Vec<Value>, String) {
+    let chunks = responses_wire(events)
+        .into_bytes()
+        .into_iter()
+        .map(|byte| Ok::<_, std::io::Error>(Bytes::from(vec![byte])));
+    let native = reqwest::Response::from(
+        axum::http::Response::builder()
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .body(reqwest::Body::wrap_stream(futures_util::stream::iter(chunks)))
+            .unwrap(),
+    );
+    let chat = response(native, P::Responses, "bound".into(), true, CancellationToken::new())
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let chunks = chat
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|line| *line != "[DONE]")
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    (chunks, chat)
+}
+
+#[tokio::test]
+async fn acp_bound_chat_responses_tool_roundtrip() {
+    let mut request = json!({"model":"api","stream":true,"stream_options":{"include_usage":true},
+    "parallel_tool_calls":true,"messages":[{"role":"user","content":"查资料"}],"tools":[
+        {"type":"function","function":{"name":"lookup","parameters":{"type":"object",
+            "properties":{"query":{"type":"string"}}}}},
+        {"type":"function","function":{"name":"echo","strict":true,"parameters":{
+            "type":"object","properties":{"n":{"type":"number"}},"required":["n"],"additionalProperties":false}}}
+    ]});
+    let native = crate::protocol_bridge::request(P::Responses, &request).unwrap();
+    assert_eq!(native["tools"][0]["strict"], false);
+    assert_eq!(native["tools"][1]["strict"], true);
+    assert_eq!(native["parallel_tool_calls"], true);
+    assert_eq!(native["store"], false);
+
+    let events = responses_tool_turn();
+    let (chunks, wire) = bridged_responses(&events).await;
+    let text: String = chunks
+        .iter()
+        .filter_map(|chunk| chunk["choices"][0]["delta"]["content"].as_str())
+        .collect();
+    assert_eq!(text, "正在查询");
+    assert!(chunks.iter().all(|chunk| chunk["model"] == "bound"));
+    let terminal = chunks.last().unwrap();
+    assert_eq!(terminal["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(
+        terminal["usage"],
+        json!({"prompt_tokens":11,"completion_tokens":7,"total_tokens":18,
+        "prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":2}})
+    );
+    assert!(wire.ends_with("data: [DONE]\n\n"));
+    let mut calls = terminal["choices"][0]["delta"]["tool_calls"].as_array().unwrap().clone();
+    for (index, call) in calls.iter_mut().enumerate() {
+        let item = &events.last().unwrap()["response"]["output"][index + 2];
+        assert_eq!(call["index"], json!(index));
+        assert_eq!(call["id"], item["call_id"]);
+        assert_eq!(call["function"]["arguments"], item["arguments"]);
+        call.as_object_mut().unwrap().remove("index");
+    }
+    request["messages"].as_array_mut().unwrap().extend([
+        json!({"role":"assistant","content":text,"tool_calls":calls}),
+        json!({"role":"tool","tool_call_id":"call_echo","content":"原样"}),
+        json!({"role":"tool","tool_call_id":"call_lookup","content":"找到"}),
+    ]);
+    let next = crate::protocol_bridge::request(P::Responses, &request).unwrap();
+    assert_eq!(next["input"][1]["role"], "assistant");
+    assert_eq!(next["input"][1]["content"], "正在查询");
+    assert_eq!(next["input"][2]["arguments"], "{ \"query\":\"中文\" }");
+    assert_eq!(next["input"][3]["arguments"], "{\"n\":1.00}");
+    assert_eq!(next["input"][2]["call_id"], next["input"][5]["call_id"]);
+    assert_eq!(next["input"][3]["call_id"], next["input"][4]["call_id"]);
+    assert_eq!(next["input"][4]["output"], "原样");
+    assert_eq!(next["input"][5]["output"], "找到");
+
+    let (chunks, wire) = bridged_responses(&[
+        json!({"type":"response.created","response":{"id":"resp_2","model":"api","status":"in_progress"}}),
+        json!({"type":"response.output_text.delta","output_index":0,"item_id":"msg_2","content_index":0,"delta":"已找到资料"}),
+        json!({"type":"response.completed","response":{"id":"resp_2","model":"api","status":"completed",
+            "output":[{"type":"message","id":"msg_2","role":"assistant","status":"completed",
+                "content":[{"type":"output_text","text":"已找到资料","annotations":[]}]}],
+            "usage":{"input_tokens":18,"output_tokens":4,"total_tokens":22}}}),
+    ]).await;
+    assert!(wire.contains("已找到资料"));
+    assert_eq!(chunks.last().unwrap()["choices"][0]["finish_reason"], "stop");
+    assert_eq!(chunks.last().unwrap()["usage"]["total_tokens"], 22);
+    assert!(wire.ends_with("data: [DONE]\n\n"));
+}
+
+#[test]
+fn acp_bound_chat_responses_tool_roundtrip_rejects_unverified_calls() {
+    let events = responses_tool_turn();
+    let mut wrong_fragment = events.clone();
+    wrong_fragment
+        .iter_mut()
+        .find(|event| event["type"] == "response.function_call_arguments.delta")
+        .unwrap()["item_id"] = "fc_2".into();
+    let mut wrong_delta = events.clone();
+    wrong_delta
+        .iter_mut()
+        .find(|event| event["type"] == "response.function_call_arguments.delta")
+        .unwrap()["delta"] = "{ \"changed\":".into();
+    let mut wrong_terminal = events.clone();
+    wrong_terminal.last_mut().unwrap()["response"]["output"][2]["call_id"] = "changed".into();
+    let mut wrong_arguments = events.clone();
+    wrong_arguments.last_mut().unwrap()["response"]["output"][3]["arguments"] = "{\"n\":1}".into();
+    let mut open_tool = events.clone();
+    open_tool.remove(open_tool.len() - 2);
+    let mut partial_call = events.clone();
+    partial_call.last_mut().unwrap()["response"]["output"][2]["status"] = "incomplete".into();
+    let mut wrong_usage = events.clone();
+    wrong_usage.last_mut().unwrap()["response"]["usage"]["total_tokens"] = 19.into();
+    let mut trailing = events.clone();
+    trailing.push(events[1].clone());
+    let truncated = events[..events.len() - 1].to_vec();
+    for events in [
+        wrong_fragment,
+        wrong_delta,
+        wrong_terminal,
+        wrong_arguments,
+        open_tool,
+        partial_call,
+        wrong_usage,
+        trailing,
+        truncated,
+    ] {
+        let mut decoder = Decoder::new(P::Responses, "bound".into());
+        let result = decoder.push(responses_wire(&events).as_bytes()).and_then(|out| {
+            assert!(!out.contains("tool_calls"));
+            assert!(!out.contains("[DONE]"));
+            decoder.finish()
+        });
+        assert_eq!(result, Err(BAD));
+    }
+}
+
+#[test]
+fn acp_bound_chat_responses_tool_roundtrip_rejects_state_that_chat_cannot_replay() {
+    let events = responses_tool_turn();
+    for item in [
+        json!({"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"opaque"}),
+        json!({"type":"reasoning","id":"rs_1","summary":[],"content":[{"type":"reasoning_text","text":"opaque"}]}),
+        json!({"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"summary"}]}),
+        json!({"type":"reasoning","id":"rs_1","summary":[],"signature":"opaque"}),
+        json!({"type":"web_search_call","id":"ws_1","status":"completed"}),
+    ] {
+        let mut streamed = events.clone();
+        streamed[2]["item"] = item.clone();
+        assert!(
+            Decoder::new(P::Responses, "bound".into())
+                .push(responses_wire(&streamed).as_bytes())
+                .is_err()
+        );
+        let mut native = events.last().unwrap()["response"].clone();
+        native["output"][0] = item;
+        assert_eq!(
+            crate::protocol_bridge::response(P::Responses, &native),
+            Err(StatusCode::UNPROCESSABLE_ENTITY)
+        );
+    }
+    let mut reasoning_event = events.clone();
+    reasoning_event.insert(
+        2,
+        json!({"type":"response.reasoning_summary_text.delta","item_id":"rs_1",
+        "output_index":0,"summary_index":0,"delta":"summary"}),
+    );
+    assert!(
+        Decoder::new(P::Responses, "bound".into())
+            .push(responses_wire(&reasoning_event).as_bytes())
+            .is_err()
+    );
+    let mut request = json!({"model":"api","messages":[{"role":"user","content":"查资料"}],
+        "tools":[{"type":"web_search"}]});
+    assert_eq!(
+        crate::protocol_bridge::request(P::Responses, &request),
+        Err(StatusCode::UNPROCESSABLE_ENTITY)
+    );
+    request.as_object_mut().unwrap().remove("tools");
+    request["messages"][0]["signature"] = "opaque".into();
+    assert_eq!(
+        crate::protocol_bridge::request(P::Responses, &request),
+        Err(StatusCode::UNPROCESSABLE_ENTITY)
+    );
+}

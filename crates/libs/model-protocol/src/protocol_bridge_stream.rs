@@ -1,15 +1,46 @@
 //! Native SSE to Chat deltas; no successful terminal is emitted before validated EOF.
+use super::protocol_bridge::{responses_item, responses_text};
 use axum::{
     body::Bytes,
     http::{StatusCode, header},
 };
 use futures_util::StreamExt;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tokio_util::sync::CancellationToken;
 use model_protocols::ModelProtocol as P;
 const LIMIT: usize = 4 * 1024 * 1024;
 const BAD: StatusCode = StatusCode::BAD_GATEWAY;
+
+struct ResponsesTool {
+    id: String,
+    call_id: String,
+    name: String,
+    arguments: String,
+    arguments_done: bool,
+    item_done: bool,
+}
+
+impl ResponsesTool {
+    fn matches_item(&self, item: &Value) -> bool {
+        item["id"].as_str() == Some(self.id.as_str())
+            && item["call_id"].as_str() == Some(self.call_id.as_str())
+            && item["name"].as_str() == Some(self.name.as_str())
+    }
+
+    fn confirm_arguments(&mut self, arguments: &Value) -> Result<(), StatusCode> {
+        let arguments = arguments.as_str().ok_or(BAD)?;
+        if self.arguments_done || !self.arguments.is_empty() {
+            if self.arguments != arguments {
+                return Err(BAD);
+            }
+        } else {
+            self.arguments.push_str(arguments);
+        }
+        self.arguments_done = true;
+        Ok(())
+    }
+}
 
 pub struct Decoder {
     target: P,
@@ -20,6 +51,7 @@ pub struct Decoder {
     size: usize,
     native: Value,
     tool_json: BTreeMap<u64, String>,
+    responses_tools: BTreeMap<u64, ResponsesTool>,
     text: String,
     started: bool,
 }
@@ -34,6 +66,7 @@ impl Decoder {
             size: 0,
             native: Value::Null,
             tool_json: BTreeMap::new(),
+            responses_tools: BTreeMap::new(),
             text: String::new(),
             started: false,
         }
@@ -66,6 +99,84 @@ impl Decoder {
         out.push_str(&format!("data: {}\n\n",json!({"id":"relay-native","object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":delta,"finish_reason":reason}],"usage":usage})));
         out
     }
+
+    fn responses_output_item(&mut self, event: &Value, done: bool) -> Result<(), StatusCode> {
+        let item = &event["item"];
+        responses_item(item).map_err(|_| BAD)?;
+        if item["type"] != "function_call" {
+            return Ok(());
+        }
+        let index = event["output_index"].as_u64().ok_or(BAD)?;
+        if done {
+            let tool = self
+                .responses_tools
+                .get_mut(&index)
+                .filter(|tool| !tool.item_done && tool.matches_item(item))
+                .ok_or(BAD)?;
+            if !item["status"].is_null() && item["status"] != "completed" {
+                return Err(BAD);
+            }
+            tool.confirm_arguments(&item["arguments"])?;
+            tool.item_done = true;
+        } else {
+            let field = |key: &str| {
+                item[key].as_str().filter(|value| !value.is_empty()).map(str::to_owned).ok_or(BAD)
+            };
+            let tool = ResponsesTool {
+                id: field("id")?,
+                call_id: field("call_id")?,
+                name: field("name")?,
+                arguments: item["arguments"].as_str().ok_or(BAD)?.to_owned(),
+                arguments_done: false,
+                item_done: false,
+            };
+            if self.responses_tools.insert(index, tool).is_some() {
+                return Err(BAD);
+            }
+        }
+        Ok(())
+    }
+
+    fn responses_arguments(&mut self, event: &Value, done: bool) -> Result<(), StatusCode> {
+        let index = event["output_index"].as_u64().ok_or(BAD)?;
+        let tool = self
+            .responses_tools
+            .get_mut(&index)
+            .filter(|tool| {
+                !tool.arguments_done && event["item_id"].as_str() == Some(tool.id.as_str())
+            })
+            .ok_or(BAD)?;
+        if done {
+            if event.get("name").is_some_and(|name| name.as_str() != Some(tool.name.as_str())) {
+                return Err(BAD);
+            }
+            tool.confirm_arguments(&event["arguments"])?;
+        } else {
+            tool.arguments.push_str(event["delta"].as_str().ok_or(BAD)?);
+        }
+        Ok(())
+    }
+
+    fn verify_responses_tools(&self) -> Result<(), StatusCode> {
+        let mut item_ids = BTreeSet::new();
+        for (index, item) in self.native["output"].as_array().ok_or(BAD)?.iter().enumerate() {
+            if item["type"] == "function_call" {
+                let tool = self.responses_tools.get(&(index as u64)).ok_or(BAD)?;
+                if !tool.item_done
+                    || !tool.matches_item(item)
+                    || item["arguments"].as_str() != Some(tool.arguments.as_str())
+                    || !item_ids.insert(tool.id.as_str())
+                {
+                    return Err(BAD);
+                }
+            }
+        }
+        if item_ids.len() != self.responses_tools.len() {
+            return Err(BAD);
+        }
+        Ok(())
+    }
+
     fn frame(&mut self, v: Value) -> Result<String, StatusCode> {
         let mut text = String::new();
         match self.target {
@@ -132,18 +243,19 @@ impl Decoder {
                 Some("response.completed" | "response.incomplete") => {
                     self.native = v["response"].clone()
                 }
-                Some(
-                    "response.created"
-                    | "response.in_progress"
-                    | "response.output_item.added"
-                    | "response.output_item.done"
-                    | "response.content_part.added"
-                    | "response.content_part.done"
-                    | "response.output_text.done"
-                    | "response.function_call_arguments.delta"
-                    | "response.function_call_arguments.done",
-                ) => {}
-                // Reasoning/hosted tools and opaque events cannot be silently dropped.
+                Some("response.output_item.added") => self.responses_output_item(&v, false)?,
+                Some("response.output_item.done") => self.responses_output_item(&v, true)?,
+                Some("response.function_call_arguments.delta") => {
+                    self.responses_arguments(&v, false)?
+                }
+                Some("response.function_call_arguments.done") => {
+                    self.responses_arguments(&v, true)?
+                }
+                Some("response.content_part.added" | "response.content_part.done") => {
+                    responses_text(&v["part"]).map_err(|_| BAD)?;
+                }
+                Some("response.created" | "response.in_progress") => {}
+                Some("response.output_text.done") => {}
                 _ => return Err(BAD),
             },
             P::Gemini => {
@@ -192,6 +304,9 @@ impl Decoder {
         self.observer.finish().map_err(|_| BAD)?;
         if !self.pending.is_empty() || !self.data.is_empty() || !self.tool_json.is_empty() {
             return Err(BAD);
+        }
+        if self.target == P::Responses {
+            self.verify_responses_tools()?;
         }
         let chat = super::protocol_bridge::response(self.target, &self.native)?;
         let message = &chat["choices"][0]["message"];

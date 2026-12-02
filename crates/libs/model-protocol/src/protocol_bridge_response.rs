@@ -1,5 +1,6 @@
 //! Decode materialized native outputs. Opaque state and partial tools fail closed.
-use super::*;
+use super::{Result, UNSUPPORTED, UPSTREAM, chat_result, keys, string};
+use serde_json::{Value, json};
 fn tool(id: &str, name: &str, args: Value) -> Result<Value> {
     if id.is_empty() || name.is_empty() || !args.is_object() {
         return Err(UPSTREAM);
@@ -59,6 +60,53 @@ pub(super) fn messages(v: &Value) -> Result<Value> {
     }
     chat_result(string(v, "id")?, string(v, "model")?, content, calls, reason, mapped)
 }
+fn absent_or_empty_array(value: &Value) -> bool {
+    value.is_null() || value.as_array().is_some_and(Vec::is_empty)
+}
+
+pub(crate) fn responses_text(part: &Value) -> Result<&str> {
+    keys(part, &["type", "text", "annotations", "logprobs"])?;
+    if part["type"] != "output_text"
+        || !absent_or_empty_array(&part["annotations"])
+        || !absent_or_empty_array(&part["logprobs"])
+    {
+        return Err(UNSUPPORTED);
+    }
+    part["text"].as_str().ok_or(UPSTREAM)
+}
+
+pub(crate) fn responses_item(item: &Value) -> Result<()> {
+    match item["type"].as_str() {
+        Some("message") => {
+            keys(item, &["type", "id", "role", "status", "content", "phase"])?;
+            if item["role"] != "assistant" {
+                return Err(UPSTREAM);
+            }
+            for part in item["content"].as_array().ok_or(UPSTREAM)? {
+                responses_text(part)?;
+            }
+        }
+        Some("function_call") => {
+            keys(item, &["type", "id", "call_id", "name", "arguments", "status", "namespace"])?;
+            if !item["namespace"].is_null() {
+                return Err(UNSUPPORTED);
+            }
+        }
+        Some("reasoning") => {
+            keys(item, &["type", "id", "status", "summary", "content", "encrypted_content"])?;
+            // An empty reasoning item contains no replayable state in this stateless bridge.
+            if !absent_or_empty_array(&item["summary"])
+                || !absent_or_empty_array(&item["content"])
+                || !item["encrypted_content"].is_null()
+            {
+                return Err(UNSUPPORTED);
+            }
+        }
+        _ => return Err(UNSUPPORTED),
+    }
+    Ok(())
+}
+
 pub(super) fn responses(v: &Value) -> Result<Value> {
     let reason = match v["status"].as_str() {
         Some("completed") => "stop",
@@ -68,40 +116,29 @@ pub(super) fn responses(v: &Value) -> Result<Value> {
     let mut content = String::new();
     let mut calls = Vec::new();
     for item in v["output"].as_array().ok_or(UPSTREAM)? {
+        responses_item(item)?;
         match item["type"].as_str() {
             Some("message") => {
-                if item["role"] != "assistant" {
-                    return Err(UPSTREAM);
-                }
                 for part in item["content"].as_array().ok_or(UPSTREAM)? {
-                    keys(part, &["type", "text", "annotations", "logprobs"])?;
-                    if part["type"] != "output_text"
-                        || ["annotations", "logprobs"].iter().any(|k| {
-                            part.get(*k).is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty()))
-                        })
-                    {
-                        return Err(UNSUPPORTED);
-                    }
                     content.push_str(part["text"].as_str().ok_or(UPSTREAM)?);
                 }
             }
             Some("function_call") => {
-                if item.get("namespace").is_some_and(|v| !v.is_null()) {
-                    return Err(UNSUPPORTED);
+                if !item["status"].is_null() && item["status"] != "completed" {
+                    return Err(UPSTREAM);
                 }
-                let args: Value =
-                    serde_json::from_str(string(item, "arguments")?).map_err(|_| UPSTREAM)?;
-                let mut call = tool(string(item, "call_id")?, string(item, "name")?, args)?;
-                // Keep the provider's argument bytes, including number precision/formatting.
-                call["function"]["arguments"] = item["arguments"].clone();
-                calls.push(call);
+                // chat_result validates the argument JSON without changing its wire form.
+                calls.push(json!({"id":item["call_id"],"type":"function",
+                    "function":{"name":item["name"],"arguments":item["arguments"]}}));
             }
+            Some("reasoning") => {}
             _ => return Err(UNSUPPORTED),
         }
     }
     let reason = if reason == "stop" && !calls.is_empty() { "tool_calls" } else { reason };
     let mut mapped = usage(&v["usage"], "input_tokens", "output_tokens")?;
     for (source, target) in [
+        ("total_tokens", "total_tokens"),
         ("input_tokens_details", "prompt_tokens_details"),
         ("output_tokens_details", "completion_tokens_details"),
     ] {

@@ -8,6 +8,7 @@ use model_protocols::ModelProtocol;
 mod decode;
 #[path = "protocol_bridge_request.rs"]
 mod encode;
+pub(crate) use decode::{responses_item, responses_text};
 const INVALID: StatusCode = StatusCode::BAD_REQUEST;
 const UNSUPPORTED: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 const UPSTREAM: StatusCode = StatusCode::BAD_GATEWAY;
@@ -218,7 +219,11 @@ fn chat_result(
     let input = usage["prompt_tokens"].as_u64().ok_or(UPSTREAM)?;
     let output = usage["completion_tokens"].as_u64().ok_or(UPSTREAM)?;
     let mut usage = usage;
-    usage["total_tokens"] = input.checked_add(output).ok_or(UPSTREAM)?.into();
+    let total = input.checked_add(output).ok_or(UPSTREAM)?;
+    if usage.get("total_tokens").is_some_and(|reported| reported.as_u64() != Some(total)) {
+        return Err(UPSTREAM);
+    }
+    usage["total_tokens"] = total.into();
     let mut message = json!({"role":"assistant","content":content});
     if !calls.is_empty() {
         message["tool_calls"] = calls.into();

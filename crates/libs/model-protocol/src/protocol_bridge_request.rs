@@ -171,7 +171,12 @@ pub(super) fn responses(chat: &Value) -> Result<Value> {
             continue;
         }
         if !t.is_empty() {
-            input.push(json!({"type":"message","role":role,"content":[{"type":if role=="assistant"{"output_text"}else{"input_text"},"text":t}]}));
+            let content = if role == "assistant" {
+                json!(t)
+            } else {
+                json!([{"type":"input_text","text":t}])
+            };
+            input.push(json!({"type":"message","role":role,"content":content}));
         }
         if let Some(calls) = m["tool_calls"].as_array() {
             for call in calls {
@@ -186,6 +191,10 @@ pub(super) fn responses(chat: &Value) -> Result<Value> {
             .into_iter()
             .map(|mut f| {
                 f["type"] = "function".into();
+                if f.get("strict").is_none() {
+                    // Responses can normalize omitted strictness and make optional properties required.
+                    f["strict"] = false.into();
+                }
                 f
             })
             .collect::<Vec<_>>()

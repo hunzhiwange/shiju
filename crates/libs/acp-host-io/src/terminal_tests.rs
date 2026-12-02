@@ -396,11 +396,14 @@ async fn run_terminal_process_stops_when_command_channel_closes() {
     let root = unique_temp_dir("closed-command");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create temp root");
-    let mut child = build_spawn_command("sh", &HashMap::new());
+    let mut child = build_spawn_command(
+        "sh",
+        &["-c", "sleep 30"],
+        Some(&root),
+        &HashMap::new(),
+    )
+    .unwrap();
     child
-        .arg("-c")
-        .arg("sleep 30")
-        .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -422,11 +425,14 @@ async fn kill_child_process_returns_when_signal_cannot_be_sent() {
     let root = unique_temp_dir("signal-missing");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create temp root");
-    let mut child = build_spawn_command("sh", &HashMap::new());
+    let mut child = build_spawn_command(
+        "sh",
+        &["-c", "true"],
+        Some(&root),
+        &HashMap::new(),
+    )
+    .unwrap();
     child
-        .arg("-c")
-        .arg("true")
-        .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -447,11 +453,14 @@ async fn kill_child_process_returns_when_terminal_already_exited() {
     let root = unique_temp_dir("already-exited");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create temp root");
-    let mut child = build_spawn_command("sh", &HashMap::new());
+    let mut child = build_spawn_command(
+        "sh",
+        &["-c", "sleep 30"],
+        Some(&root),
+        &HashMap::new(),
+    )
+    .unwrap();
     child
-        .arg("-c")
-        .arg("sleep 30")
-        .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -475,11 +484,14 @@ async fn kill_child_process_escalates_to_kill_when_term_is_ignored() {
     let root = unique_temp_dir("signal-kill");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create temp root");
-    let mut child = build_spawn_command("perl", &HashMap::new());
+    let mut child = build_spawn_command(
+        "perl",
+        &["-e", "$|=1; $SIG{TERM}='IGNORE'; print \"ready\\n\"; while (1) { sleep 1 }"],
+        Some(&root),
+        &HashMap::new(),
+    )
+    .unwrap();
     child
-        .arg("-e")
-        .arg("$|=1; $SIG{TERM}='IGNORE'; print \"ready\\n\"; while (1) { sleep 1 }")
-        .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

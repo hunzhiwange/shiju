@@ -190,20 +190,25 @@ pub async fn run_installer(
     let invocation =
         if cfg!(windows) { format!("{program} {args:?}") } else { shell_line(program, args) };
     log.steps.push(invocation);
-    let mut command =
-        acp_host_io::spawn_command_options::build_spawn_command(program, &Default::default());
+    let launch_error = |error| {
+        format!("无法启动 {program}，请检查网关主机上的运行环境与 PATH（{error}）")
+    };
+    let mut command = acp_host_io::spawn_command_options::build_spawn_command(
+        program,
+        args,
+        None,
+        &Default::default(),
+    )
+    .map_err(launch_error)?;
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command
-        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|error| {
-            format!("无法启动 {program}，请检查网关主机上的运行环境与 PATH（{error}）")
-        })?;
+        .map_err(launch_error)?;
     let mut tree = InstallerTree(child.id());
     let mut stdout = OutputTail::default();
     let mut stderr = OutputTail::default();

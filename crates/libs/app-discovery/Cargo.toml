@@ -13,6 +13,7 @@ app-providers = { path = "../app-providers" }
 vw-api-app-identity = { path = "../api-app-identity" }
 base64 = "0.23"
 sha2 = "0.11"
+shell-command = { path = "../shell-command" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -117,7 +117,7 @@ impl AcpClient {
             crate::verify_reviewed_agent_executable(&self.agent_name, self.config.command.trim())
                 .map_err(AcpError::Initialize)?;
         }
-        let args = self.launch_args()?;
+        let mut args = self.launch_args()?;
         let managed_iflow = self.managed_linux_iflow();
         if managed_iflow {
             if args != ["--experimental-acp", "--shiju-model-source"]
@@ -480,30 +480,54 @@ impl AcpClient {
             if !args.is_empty() {
                 return Err(AcpError::Initialize("Unsupported managed GLM launch arguments".into()));
             }
-            let node_name = if cfg!(windows) { "node.exe" } else { "node" };
-            let node = shell_command::resolve_executable(node_name)
-                .filter(|path| path.is_absolute())
-                .ok_or_else(|| AcpError::Initialize("Managed GLM requires Node.js".into()))?;
-            let mut command = build_spawn_command(node, &env);
-            command.arg(entry);
+            #[cfg(windows)]
+            let mut command = {
+                // Reviewed GLM uses Node from the gateway's PATH. A child override
+                // applies to the environment only, after Node has been pinned.
+                let mut command = build_spawn_command(
+                    "node.exe",
+                    &[entry],
+                    directory,
+                    &Default::default(),
+                )
+                .map_err(AcpError::Spawn)?;
+                command.envs(&env);
+                command
+            };
+            #[cfg(not(windows))]
+            let mut command = {
+                let node = shell_command::resolve_executable("node")
+                    .filter(|path| path.is_absolute())
+                    .ok_or_else(|| AcpError::Initialize("Managed GLM requires Node.js".into()))?;
+                let mut command = build_spawn_command(node, &args, directory, &env)
+                    .map_err(AcpError::Spawn)?;
+                command.arg(entry);
+                command
+            };
             command.env_remove("NODE_OPTIONS").env_remove("NODE_PATH");
             command
         } else {
             let executable = self.config.command.trim();
+            let launch_args = std::mem::take(&mut args);
+            #[cfg(any(windows, target_os = "linux"))]
+            let reviewed = requires_review
+                .then(|| Path::new(executable).canonicalize())
+                .transpose()
+                .map_err(AcpError::Spawn)?;
+            #[cfg(any(windows, target_os = "linux"))]
+            let executable = reviewed.as_deref().unwrap_or_else(|| Path::new(executable));
             #[cfg(target_os = "linux")]
-            let command = if requires_review {
-                // Launch the file reviewed above even when the child has a different cwd or PATH.
-                let executable = Path::new(executable).canonicalize().map_err(AcpError::Spawn)?;
-                build_spawn_command(executable, &env)
-            } else if env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
-                let mut command = shell_command::tokio_command(executable);
-                command.envs(&env);
+            let command = if !requires_review && env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
+                let mut command = shell_command::tokio_command(self.config.command.trim());
+                command.args(&launch_args).envs(&env);
                 command
             } else {
-                build_spawn_command(executable, &env)
+                build_spawn_command(executable, &launch_args, directory, &env)
+                    .map_err(AcpError::Spawn)?
             };
             #[cfg(not(target_os = "linux"))]
-            let command = build_spawn_command(executable, &env);
+            let command = build_spawn_command(executable, &launch_args, directory, &env)
+                .map_err(AcpError::Spawn)?;
             command
         };
         if self.agent_name == "copilot" {

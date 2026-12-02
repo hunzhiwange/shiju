@@ -1,5 +1,6 @@
 //! Windows execution-host path rules. Inputs must come from the authorized host.
-use std::path::PathBuf;
+use shell_command::windows_path::{executable_candidate, executable_candidates};
+use std::path::{Path, PathBuf};
 
 /// Merge process, user, machine and package-manager directories in priority order.
 pub fn merge_paths(parts: &[&str]) -> Vec<String> {
@@ -35,49 +36,23 @@ pub fn find_executable(
     {
         return None;
     }
-    let extensions: Vec<_> = pathext
-        .unwrap_or(".COM;.EXE;.BAT;.CMD")
-        .split(';')
-        .map(str::trim)
-        .filter(|ext| {
-            [".com", ".exe", ".bat", ".cmd"].iter().any(|allowed| ext.eq_ignore_ascii_case(allowed))
-        })
-        .collect();
-    for directory in directories {
-        let normalized = directory.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
-        if !directory.is_absolute()
-            || normalized.trim_end_matches('/').ends_with("/microsoft/windowsapps")
-        {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(directory) else {
-            continue;
-        };
-        let mut files: Vec<_> = entries.filter_map(Result::ok).map(|entry| entry.path()).collect();
-        files.sort();
-        for extension in &extensions {
-            let name = format!("{tool}{extension}");
-            if let Some(path) = files.iter().find(|path| {
-                path.is_file()
-                    && path.file_name().is_some_and(|file| file.eq_ignore_ascii_case(&name))
-            }) {
-                if tool.eq_ignore_ascii_case("opencode") {
-                    for sidecar in [
-                        directory.join("opencode-cli.exe"),
-                        directory.join("resources/opencode-cli.exe"),
-                    ] {
-                        if sidecar.is_file() {
-                            return Some(sidecar);
-                        }
-                    }
-                    if directory.join("resources/app.asar").is_file() {
-                        continue;
-                    }
+    for path in executable_candidates(Path::new(tool), directories.iter().cloned(), pathext) {
+        if tool.eq_ignore_ascii_case("opencode") {
+            let directory = path.parent()?;
+            for sidecar in
+                [directory.join("opencode-cli.exe"), directory.join("resources/opencode-cli.exe")]
+            {
+                if executable_candidate(&sidecar) {
+                    return Some(sidecar);
                 }
-                return Some(path.clone());
+            }
+            if directory.join("resources/app.asar").is_file() {
+                continue;
             }
         }
+        return Some(path);
     }
+
     None
 }
 

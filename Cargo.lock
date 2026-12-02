@@ -2165,6 +2165,7 @@ dependencies = [
  "base64 0.23.1",
  "libc",
  "sha2 0.11.0",
+ "shell-command",
  "tempfile",
  "vw-api-app-identity",
 ]

@@ -187,10 +187,8 @@ impl TerminalManager {
                 )) as ErrorSource);
             }
 
-            let mut child = build_spawn_command(command.clone(), &env);
+            let mut child = build_spawn_command(command, &args, Some(&cwd), &env)?;
             child
-                .args(&args)
-                .current_dir(&cwd)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

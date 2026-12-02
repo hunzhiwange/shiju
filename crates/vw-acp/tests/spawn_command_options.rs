@@ -101,7 +101,8 @@ async fn build_spawn_command_uses_augmented_shell_path() {
     let _home_guard = EnvGuard::set_os("HOME", home.as_os_str());
     let _path_guard = EnvGuard::set_os("PATH", OsStr::new("/usr/bin:/bin"));
 
-    let mut command = build_spawn_command("vw-acp-path-script", &HashMap::new());
+    let mut command =
+        build_spawn_command("vw-acp-path-script", &[] as &[&str], None, &HashMap::new()).unwrap();
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
 
     let mut child = command.spawn().expect("command should spawn via profile PATH");

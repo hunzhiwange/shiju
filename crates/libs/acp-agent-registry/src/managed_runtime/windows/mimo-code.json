@@ -1,9 +1,33 @@
 {
   "key": "mimo-code",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "mimo",
+    "version": "0.1.17",
+    "bin": "mimo.exe",
+    "archive_url": "https://github.com/XiaomiMiMo/MiMo-Code/releases/download/v0.1.17/mimocode-windows-x64.zip",
+    "archive_sha256": "0592e55bd48b1441227a00a8bbf5f5a967023d3e01960b799c59ca50abfcda4d",
+    "files": {
+      "mimo.exe": "6660d301a5d934f6c87ea5039a2a5bf52fe8e088c6c66c40c0ca50c86f575650"
+    },
+    "args": ["acp", "--pure"],
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "mimo",
+    "version": "0.1.17",
+    "bin": "mimo.exe",
+    "archive_url": "https://github.com/XiaomiMiMo/MiMo-Code/releases/download/v0.1.17/mimocode-windows-arm64.zip",
+    "archive_sha256": "d8be2fd1e24435f2982bceacfa08e8dfe25a9cf66217e29d1521a5633e78e552",
+    "files": {
+      "mimo.exe": "3a0c7826b3156193daff3f8bad90c1c3802fcd7646ab63ed4ecc1a3be884b1e4"
+    },
+    "args": ["acp", "--pure"],
+    "cli_local": false,
+    "session_model": false
   }
 }

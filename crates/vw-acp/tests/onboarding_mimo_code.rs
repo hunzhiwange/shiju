@@ -7,14 +7,40 @@ fn acp_onboarding_mimo_code_registry_contract() {
     assert_eq!(spec.display_name, "MiMo Code");
     assert_eq!(vw_acp::resolve_agent_spec("mimo-code"), Some(spec.clone()));
     assert!(spec.env.is_empty());
-    if spec.command == "npx" {
+    if spec.command.is_empty() {
+        assert!(cfg!(windows) || cfg!(target_os = "linux"));
+        assert!(spec.args.is_empty());
+    } else if spec.command == "npx" {
+        assert!(!cfg!(windows));
         assert_eq!(spec.args, ["-y", "@mimo-ai/cli@0.1.17", "acp"]);
     } else {
         assert_eq!(std::path::Path::new(&spec.command).file_stem().unwrap(), "mimo");
-        assert_eq!(spec.args, ["acp"]);
+        if cfg!(windows) {
+            assert!(std::path::Path::new(&spec.command).is_absolute());
+            assert_eq!(spec.args, ["acp", "--pure"]);
+        } else {
+            assert_eq!(spec.args, ["acp"]);
+        }
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_mimo_code_installer_does_not_enable_either_model_source() {
+    assert!(acp_agent_registry::builtin_agent_install_supported("mimo-code"));
+    assert_eq!(acp_agent_registry::windows_acp_model_sources("mimo-code"), (false, false));
+    let spec = vw_acp::resolve_agent_spec("mimo-code").unwrap();
+    for session_model in [false, true] {
+        let error = acp_agent_registry::verify_windows_acp_launch(
+            "mimo-code", &spec.command, &spec.args, session_model,
+        ).unwrap_err();
+        assert_eq!(error, "Windows ACP has no reviewed launch for the selected model source");
+    }
+}
+
+// This peer stands in for MiMo on hosts that permit explicit fixture commands
+// under a built-in key. Windows requires the reviewed PE for that key.
+#[cfg(not(windows))]
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};
     let directory = tempfile::tempdir().unwrap();
@@ -123,11 +149,13 @@ for line in sys.stdin:
     }
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_mimo_code_session_lifecycle() {
     run_peer(false).await;
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_mimo_code_permission_denial() {
     run_peer(true).await;

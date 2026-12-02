@@ -13,7 +13,7 @@ fn mimo_code_routes_only_through_the_reviewed_chat_transport() {
 }
 
 #[test]
-fn mimo_code_rejects_an_unreviewed_binary_before_exposing_credentials() {
+fn windows_mimo_code_rejects_an_unreviewed_launch_before_exposing_credentials() {
     let config = agent_config::schema::AcpAgentConfig {
         command: "mimo".into(),
         args: vec!["acp".into()],
@@ -34,9 +34,15 @@ fn mimo_code_rejects_an_unreviewed_binary_before_exposing_credentials() {
         error.unwrap_err().to_string(),
         "Managed MiMo Code requires reviewed Linux process and MCP sandboxing"
     );
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "Managed MiMo Code requires a reviewed Windows process and MCP sandbox"
+    );
+    #[cfg(not(any(target_os = "linux", windows)))]
     assert!(error.is_err());
     assert!(!profile.config().env.contains_key("SHIJU_MIMO_RELAY_TOKEN"));
+    assert!(!profile.directory().join("mimocode.json").exists());
 }
 
 #[cfg(all(

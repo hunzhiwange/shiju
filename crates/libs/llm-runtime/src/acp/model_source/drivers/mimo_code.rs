@@ -21,6 +21,10 @@ pub fn configure_with_mcp(
     tool_names: &[String],
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
+        !cfg!(windows),
+        "Managed MiMo Code requires a reviewed Windows process and MCP sandbox"
+    );
+    anyhow::ensure!(
         !cfg!(target_os = "linux"),
         "Managed MiMo Code requires reviewed Linux process and MCP sandboxing"
     );

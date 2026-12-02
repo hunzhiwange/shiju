@@ -49,6 +49,25 @@ fn autohand_checks_direct_tool_launch_overrides() {
 }
 
 #[test]
+fn acp_linux_autohand_requires_the_paired_launch_overrides_in_order() {
+    for args in [
+        &["--acp", "--set", "features.codeMode=false"][..],
+        &["--acp", "--set", "ui.completionReportEnabled=false"][..],
+        &[
+            "--acp",
+            "--set",
+            "ui.completionReportEnabled=false",
+            "--set",
+            "features.codeMode=false",
+        ][..],
+    ] {
+        let mut profile = profile_with_args(args);
+        assert!(autohand::configure(&mut profile, "http://127.0.0.1:12345").is_err());
+        assert!(!profile.directory().join("config.json").exists());
+    }
+}
+
+#[test]
 fn autohand_private_model_configuration_is_revoked() {
     let mut profile = profile();
     autohand::configure(&mut profile, "http://127.0.0.1:12345").unwrap();

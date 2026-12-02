@@ -68,3 +68,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     )?;
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "autohand_linux_tests.rs"]
+mod linux_tests;

@@ -1,0 +1,163 @@
+{
+  "platform": "macos",
+  "key": "vtcode",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/vtcode-0.183.0-model-source-v3/vtcode",
+        "version": "0.183.0",
+        "sha256": "1b27c8fd3ee3b58f461db5d61dfccbf4a89c4a03a1efd98c75a9dd828c9d1670"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "vtcode-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/vtcode-chat-fixture",
+              "turns": [
+                {
+                  "prompt": "Reply with the fixture marker.",
+                  "reply": "VTCODE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": false
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-vtcode-first",
+                          "object": "chat.completion",
+                          "model": "vtcode-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "message": {
+                                "role": "assistant",
+                                "content": "VTCODE_BOUND_FIRST"
+                              },
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "List the files in the current workspace, then reply with the second fixture marker.",
+                  "reply": "VTCODE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": false
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-vtcode-tool",
+                          "object": "chat.completion",
+                          "model": "vtcode-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "message": {
+                                "role": "assistant",
+                                "content": null,
+                                "tool_calls": [
+                                  {
+                                    "id": "call_vtcode_bound_list",
+                                    "type": "function",
+                                    "function": {
+                                      "name": "list_files",
+                                      "arguments": "{\"path\":\".\",\"mode\":\"list\"}"
+                                    }
+                                  }
+                                ]
+                              },
+                              "finish_reason": "tool_calls"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": false,
+                        "/messages/4/tool_calls/0/id": "call_vtcode_bound_list",
+                        "/messages/4/tool_calls/0/function/name": "list_files",
+                        "/messages/5/role": "tool",
+                        "/messages/5/tool_call_id": "call_vtcode_bound_list"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-vtcode-second",
+                          "object": "chat.completion",
+                          "model": "vtcode-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "message": {
+                                "role": "assistant",
+                                "content": "VTCODE_BOUND_SECOND"
+                              },
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this model request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": false
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-vtcode-cancel",
+                          "object": "chat.completion",
+                          "model": "vtcode-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "message": {
+                                "role": "assistant",
+                                "content": "VTCODE_BOUND_CANCEL"
+                              },
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -15,9 +15,9 @@ Linux 深度接入任务 25 固定源码 `4914194ae9f56b0046210ca90ef6f927988e72
 
 ## 统一回归
 
-双架构选模拒绝夹具已对应预登记的 `acp_bound_linux_harn`。当前共有解析器要求 Linux Harn 提供可由生产发现的受审制品元数据，直接加载会报 `missing reviewed runtime metadata`。任务 136 汇总无制品的适配器接线时需允许 Linux Harn 使用缺省 runtime，严格限于选模拒绝场景。该负向用例可独立于候选安装回归。新增的 Linux 单测已由现有 Harn 驱动测试模块登记。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/linux/harn.json) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [Linux 单测](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/harn_linux_tests.rs)
+双架构选模拒绝夹具已对应预登记的 `acp_bound_linux_harn`。2026-12-03 复核共享提交 `20f8c0ed88`：共有解析器已允许非数字员工的 Bound 场景省略 runtime，通过 `validate_prelaunch_rejections` 限定为连接或选模阶段拒绝；回复和聊天阶段拒绝仍须制品。Harn 两种架构的 API key、ChatGPT 用例均为选模拒绝，旧 `missing reviewed runtime metadata` 阻塞已消除。无 runtime 时入口不读取 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，真实网关选择拒绝分支仍检查预期错误和零上游推理请求。该负向用例已实施、待统一回归，可独立于候选安装推进。五项 Linux 单测已由现有 Harn 驱动测试模块登记。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/linux/harn.json) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [Linux 单测](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/harn_linux_tests.rs)
 
-在两种原生 GNU 主机分别用 `rustc -vV` 核对宿主。单测过滤预期命中 5 项。共有接线补齐后，定向集成命令预期命中 1 项，内含两种选模拒绝。分别保存仓库版本、原生 host、命令、退出码、实际命中数和脱敏请求结果。
+在两种原生 GNU 主机分别用 `rustc -vV` 核对宿主。单测过滤预期命中 5 项。定向集成命令预期命中 1 项，内含两种选模拒绝。分别保存仓库版本、原生 host、命令、退出码、实际命中数和脱敏请求结果。
 
 ```sh
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_harn_
@@ -25,3 +25,11 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ```
 
 本轮执行 0 项测试。红灯、绿灯、候选实机回环与真实账户均待验，目前无原生退出码、实际请求协议或认证布尔值。真实账户回执仅在获授权的私有环境采集。
+
+## 本次接续结论（2026-12-03）
+
+本次只静态核对现有实现、夹具、正式入口和前序交付，不新增重复代码或测试。任务 25 编号卡已清理，按当前生产 profile、候选契约和前序静态记录核对交付；卡片删除不等于取得原生验收回执。当前工作区没有 `target/acp-linux-evidence`，Linux profile 仍为 `Unavailable`，驱动表没有 Harn 注册，不能以候选 launcher 摘要代替原生引擎审查。
+
+- 可独立推进：两种 GNU 原生架构各运行五项门控单测和一项集成用例（含 API key、ChatGPT 两个选模拒绝场景）。无需候选制品、真实账户或付费请求；本次未运行。
+- 正向实施仍受阻：每种 GNU 架构分别缺固定源码的受审 `harn-native` 引擎摘要、同架构构建收据、正式入口发现及隔离回执。前序负责补齐冷安装、失败重试和流式会话隔离证据；随后由共有驱动所有者按同架构证据接入正式 profile 与 Linux driver，本卡再补正向夹具及工具回放、取消和撤权回归。现有候选直连探针提供协议对照，无法替代正式网关的受审入口。
+- 真实账户分支继续等待私有环境的明确授权及脱敏回执；不阻断上述负向回归。未宣称正向连接、Chat → Responses 协议拒绝或真实账户已经通过。

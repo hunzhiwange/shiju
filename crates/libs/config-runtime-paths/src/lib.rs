@@ -1,8 +1,11 @@
 //! Shared runtime directory names used by VibeWindow crates.
 //! 定义各 crate 共享的运行目录名称，并按构建配置选择开发或生产路径。
-//! 所有辅助函数只负责拼接路径，不访问文件系统或创建目录。
+//! 路径拼接函数不访问文件系统。Windows 私有目录操作位于独立模块。
 
 use std::path::{Path, PathBuf};
+
+#[cfg(windows)]
+pub mod windows_private_dir;
 
 /// 用户配置目录下的运行时兼容配置文件名；生产系统配置存储在数据库中。
 pub const CONFIG_JSON_FILENAME: &str = "shiju.json";

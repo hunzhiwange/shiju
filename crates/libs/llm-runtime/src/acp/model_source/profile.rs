@@ -70,7 +70,10 @@ pub fn launch_reference(
 /// Dropping the profile revokes HTTP access before removing its private files.
 pub struct AcpLaunchProfile {
     config: AcpAgentConfig,
+    #[cfg(not(windows))]
     directory: tempfile::TempDir,
+    #[cfg(windows)]
+    directory: super::windows_private_dir::PrivateTempDir,
     pub binding: Arc<RelayBinding>,
     server: Option<RelayServer>,
     pub gateway: Option<super::gateway::OwnedGateway>,
@@ -139,11 +142,10 @@ impl AcpLaunchProfile {
                 .map(PathBuf::from)
                 .filter(|root| root.is_absolute())
                 .ok_or_else(|| anyhow::anyhow!("Missing Windows local application data directory"))?;
-            let directory = tempfile::Builder::new()
-                .prefix("shiju-acp-launch-")
-                .tempdir_in(local_app_data)?;
-            super::windows_private_dir::secure_new_temporary_directory(directory.path())?;
-            directory
+            super::windows_private_dir::secure_new_temporary_directory(
+                &local_app_data,
+                "shiju-acp-launch-",
+            )?
         };
         #[cfg(any(unix, windows))]
         {
@@ -329,7 +331,11 @@ impl AcpLaunchProfile {
             verify_private_directory(self.directory.path())?;
         }
         let path = self.directory.path().join(name);
+        #[cfg(windows)]
+        super::windows_private_dir::validate_file_name(std::ffi::OsStr::new(name))?;
         let mut file = tempfile::NamedTempFile::new_in(self.directory.path())?;
+        #[cfg(windows)]
+        super::windows_private_dir::verify_credential_file(file.as_file())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;

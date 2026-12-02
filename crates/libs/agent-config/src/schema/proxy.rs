@@ -135,7 +135,14 @@ pub fn apply_proxy_to_process_env(config: &ProxyConfig) {
     set_proxy_env_pair("ALL_PROXY", config.all_proxy.as_deref());
 
     let no_proxy_joined = {
-        let list = config.normalized_no_proxy();
+        let mut list = config.normalized_no_proxy();
+        if cfg!(target_os = "macos")
+            && config.has_any_proxy_url()
+            && !list.iter().any(|entry| matches!(entry.as_str(), "127.0.0.1" | "*"))
+        {
+            // The model SDK reads process proxy settings for the gateway's local relay.
+            list.push("127.0.0.1".into());
+        }
         (!list.is_empty()).then(|| list.join(","))
     };
     set_proxy_env_pair("NO_PROXY", no_proxy_joined.as_deref());

@@ -310,6 +310,16 @@ fn process_env_application_sets_clears_and_restores_every_proxy_key() {
         assert_eq!(std::env::var(key).unwrap(), "127.0.0.1,localhost");
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        let mut config = config.clone();
+        config.no_proxy = vec!["internal.example".into()];
+        apply_proxy_to_process_env(&config);
+        for key in ["NO_PROXY", "no_proxy"] {
+            assert_eq!(std::env::var(key).unwrap(), "internal.example,127.0.0.1");
+        }
+    }
+
     apply_proxy_to_process_env(&ProxyConfig::default());
     for key in PROXY_ENV_KEYS {
         assert!(std::env::var_os(key).is_none(), "{key} should be removed for empty config");

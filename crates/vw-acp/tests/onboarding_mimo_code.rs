@@ -38,6 +38,53 @@ fn windows_mimo_code_installer_does_not_enable_either_model_source() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_mimo_code_native_access_rechecks_the_current_grant() {
+    for granted in [false, true, false] {
+        let result = vw_acp::AcpClient::ensure_desktop_native_access("mimo-code", granted);
+        if granted {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(vw_acp::AcpError::Initialize(ref message))
+                if message == "mimo-code on Windows requires a current full access grant for native tools"));
+        }
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_mimo_code_rejects_both_sources_before_executing_an_override() {
+    for managed in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let command = root.path().join("mimo.cmd");
+        let marker = root.path().join("executed.txt");
+        std::fs::write(&command, "@echo off\r\necho executed>\"%~dp0executed.txt\"\r\n").unwrap();
+        let mut env = std::collections::HashMap::new();
+        if managed {
+            env.insert("VW_ACP_LAUNCH_REFERENCE".into(), "fixture-mimo-reference".into());
+        }
+        let client = vw_acp::AcpClient::new(
+            "mimo-code",
+            vw_acp::AcpAgentConfig {
+                command: command.display().to_string(),
+                args: vec!["acp".into(), "--pure".into()],
+                env,
+            },
+        );
+        // No desktop context: the production artifact gate must still apply.
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client.create_session(root.path()),
+        ).await.expect("MiMo launch rejection deadline");
+        assert!(matches!(result, Err(vw_acp::AcpError::Initialize(ref message))
+            if message == "Windows ACP has no reviewed launch for the selected model source"));
+        assert!(!client.has_active_prompt());
+        client.close().await.unwrap();
+        assert!(!marker.exists(), "rejected MiMo override must never execute");
+    }
+}
+
 // This peer stands in for MiMo on hosts that permit explicit fixture commands
 // under a built-in key. Windows requires the reviewed PE for that key.
 #[cfg(not(windows))]

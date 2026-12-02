@@ -30,10 +30,11 @@ pub fn run(args: Vec<String>) {
     use webview_toolbar::window_regions;
 
     let target = normalize_url(args.first().map(String::as_str).unwrap_or(DEFAULT_TARGET));
-    let locale = webview_launch::launch_locale(&args[1..]);
+    let launch_args = args.get(1..).unwrap_or_default();
+    let locale = webview_launch::launch_locale(launch_args);
     let i18n = desktop_i18n::I18n::new(locale);
     let dialog_i18n = std::rc::Rc::new(std::cell::Cell::new(i18n));
-    let options = parse_launch_options(&args[1..]);
+    let options = parse_launch_options(launch_args);
     let shiju_app_set_cookie = if options.shiju_app_set_cookie_stdin {
         let stdin = io::stdin();
         match read_shiju_app_set_cookie_for_target(&target, &mut stdin.lock()) {
@@ -72,8 +73,6 @@ pub fn run(args: Vec<String>) {
     webview_native_menu::install_edit_menu(proxy.clone(), &url, locale);
     crate::control_pipe::spawn(&proxy, embedded_mode || read_only_address);
 
-    let wb = crate::launch::window_builder(&options, embedded_mode);
-
     let data_path = webview_data_dir();
     let log_path = data_path.join("vw-webview.log");
     {
@@ -92,7 +91,7 @@ pub fn run(args: Vec<String>) {
     }
     append_log(&log_path, &launch_log_summary(&target, &options));
 
-    let window = match wb.build(&event_loop) {
+    let window = match crate::launch::build_window(&event_loop, &options, embedded_mode) {
         Ok(w) => w,
         Err(e) => {
             let msg = format!("Failed to create window: {e:?}\nLog: {log_path:?}");

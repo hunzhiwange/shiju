@@ -1,9 +1,11 @@
-use tao::window::{Fullscreen, WindowBuilder};
-use webview_launch::LaunchOptions;
+use tao::event_loop::EventLoopWindowTarget;
 #[cfg(target_os = "macos")]
 use tao::platform::macos::WindowBuilderExtMacOS;
 #[cfg(target_os = "windows")]
 use tao::platform::windows::WindowBuilderExtWindows;
+use tao::window::{Fullscreen, Window, WindowBuilder};
+use webview_core::events::UserEvent;
+use webview_launch::LaunchOptions;
 
 #[cfg(target_os = "macos")]
 pub(crate) fn reopen_bundled_desktop(log_path: &std::path::Path) {
@@ -33,7 +35,11 @@ pub(crate) fn reopen_bundled_desktop(log_path: &std::path::Path) {
     });
 }
 
-pub(crate) fn window_builder(options: &LaunchOptions, embedded_mode: bool) -> WindowBuilder {
+pub(crate) fn build_window(
+    event_loop: &EventLoopWindowTarget<UserEvent>,
+    options: &LaunchOptions,
+    embedded_mode: bool,
+) -> Result<Window, tao::error::OsError> {
     let mut wb = WindowBuilder::new()
         .with_title(options.window_title.clone())
         .with_visible(false);
@@ -47,8 +53,10 @@ pub(crate) fn window_builder(options: &LaunchOptions, embedded_mode: bool) -> Wi
         {
             wb = wb.with_undecorated_shadow(false);
         }
-    } else {
+    } else if options.shiju_app_set_cookie_stdin {
         wb = wb.with_fullscreen(Some(Fullscreen::Borderless(None)));
+    } else if !cfg!(target_os = "macos") {
+        wb = wb.with_maximized(true);
     }
 
     let size_w = options.width.unwrap_or(1280) as f64;
@@ -58,5 +66,20 @@ pub(crate) fn window_builder(options: &LaunchOptions, embedded_mode: bool) -> Wi
         wb = wb.with_position(tao::dpi::LogicalPosition::new(px as f64, py as f64));
     }
 
-    wb
+    let window = wb.build(event_loop)?;
+    #[cfg(target_os = "macos")]
+    if !embedded_mode && !options.shiju_app_set_cookie_stdin {
+        use objc2::MainThreadOnly;
+        use objc2_app_kit::{NSScreen, NSWindow};
+        use tao::platform::macos::WindowExtMacOS;
+
+        // Tao owns this NSWindow and builds it on the main thread.
+        let native = unsafe { &*window.ns_window().cast::<NSWindow>() };
+        if let Some(screen) = native.screen().or_else(|| NSScreen::mainScreen(native.mtm())) {
+            // AppKit's default zoom frame can leave a margin around the window.
+            native.setFrame_display(screen.visibleFrame(), false);
+        }
+    }
+
+    Ok(window)
 }

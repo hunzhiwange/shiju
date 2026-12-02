@@ -1,11 +1,11 @@
 # Nova macOS 模型连接静态记录
 
-本轮在源码基线 `1723ba697c` 上编写定向回归。Cargo 检查、编译、红灯、绿灯、原生验收与真实账户验收均未执行，实际运行 0 项。主机、退出码、实际制品摘要、请求协议和认证结果待原生回归采集。
+Apple 芯片夹具基于 `1723ba697c`，Intel 夹具沿用 `20f8c0ed88` 接入的启动前拒绝入口。Cargo 检查、编译、红灯、绿灯、原生验收与真实账户验收均未执行，实际运行 0 项。主机、退出码和适用分支的制品摘要、请求协议及认证结果待原生回归采集。
 
 | 原生目标 | 当前生产合同 | 待验证据 |
 | --- | --- | --- |
 | `aarch64-apple-darwin` | Nova 1.1.65 受管 v3。入口为 `config/acp-runtime/nova-1.1.65-model-source-v3/node_modules/@compass-ai/nova/scripts/bin-wrapper.mjs`，参数为 `acp`，入口合同 SHA-256 为 `82f4ea07714bc0227d9c7206420acc1fdb41cd2f4a2886d1146db47af456119b`。生产发现须核对完整制品合同。 | 已选 API key 的 Messages 两轮、工具调用与结果 ID 回放、取消、撤权以及 ChatGPT 的选模拒绝。 |
-| `x86_64-apple-darwin` | 生产能力表关闭 `session_model`，保留 `cli_local`。当前缺 Intel 受管启动与模型连接回执。 | 定向单测复核选模门控。CLI 本地来源另用已授权配置隔离复核。 |
+| `x86_64-apple-darwin` | 生产选模在解析模型或准备适配器前以 `UnsupportedCli` 拒绝 `session_model`，保留 `cli_local`。 | Messages API key 和 ChatGPT 回环授权均预期在网关选模阶段被拒，推理上游零请求。CLI 本地来源另用已授权配置隔离复核。 |
 
 旧准入统一拒绝带连接绑定的 ACP 模型。当前共享准入按驱动的原生协议及文本、流式、工具能力检查连接。Nova 受管驱动以 Messages 调用私有回环中继。已授权的 Messages API key 作为正向对照。当前 ChatGPT 的 Responses 端点在原生协议准入处预期被拒，上游推理请求数为零。生产驱动保留私有令牌、制品与环境校验。 [共享准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [能力门控](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [Nova 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/nova.rs) · [制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/contracts.json)
 
@@ -19,10 +19,10 @@
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_nova -- --ignored --exact --nocapture
 ```
 
-Intel 当前运行定向门控回归，预期命中 1 项。
+Intel 使用同一网关命令，预期命中 1 项，分别建立并选中合成 API key 连接和回环 ChatGPT 连接。两种场景都断言选模返回生产平台错误、推理上游零请求。Intel 分支无需 Nova 制品、Node 或测试同意文件。定向单测另检查选模能力校验的两个来源，预期命中 1 项。 [生产选模校验](../../../../../crates/libs/llm-runtime/src/acp/source_selection.rs)
 
 ```sh
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_macos_nova_intel_keeps_session_model_gated
 ```
 
-分别记录实际源码、原生 host、制品版本与摘要、退出码和测试数。Apple 芯片另留存脱敏的协议、认证、取消、撤权与零推理拒绝回执。CLI 本地来源按现有独立登录与隔离流程补验。真实账户单独在获授权的私有环境验证。 [CLI 本地来源历史记录](../../../evidence/acp-onboarding-nova.md)
+分别记录实际源码、原生 host、退出码和测试数。Intel 留存两个选模拒绝及零推理回执。Apple 芯片另留存制品版本与摘要、脱敏的协议、认证、取消、撤权与零推理拒绝回执。CLI 本地来源按现有独立登录与隔离流程补验。真实账户单独在获授权的私有环境验证。 [CLI 本地来源历史记录](../../../evidence/acp-onboarding-nova.md)

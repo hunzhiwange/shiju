@@ -116,6 +116,7 @@ pub enum TaskBoardMessage {
         tasks: Vec<Task>,
     },
     CreateTask,
+    Creation(crate::creation::Event),
     CreateTaskSubmitted,
     AddTaskFromInput(String),
     AddTaskFromInputWithOptions {
@@ -219,9 +220,6 @@ pub enum TaskBoardMessage {
     UpdateEditingTaskReasoningEffort(Option<vw_api_chat_identity::ReasoningEffortDto>),
     UpdateEditingTaskPrompt(String),
     SaveEditingTask,
-    ToggleEditingTaskLabel(String),
-    ClearEditingTaskLabels,
-    SaveEditingTaskLabels,
     EditingTaskPropertyChanged {
         task_id: String,
         field_id: String,
@@ -232,6 +230,7 @@ pub enum TaskBoardMessage {
         project_path: String,
         task_id: String,
         field_id: String,
+        submission: Option<crate::detail::PropertySubmission>,
         generation: u64,
         result: Result<Option<AgentSchedulerTaskPropertyValue>, String>,
     },
@@ -332,6 +331,10 @@ pub enum TaskBoardMessage {
     AgentSchedulerCommandInFlightStatusTick {
         project_path: String,
         task_id: String,
+    },
+    ScheduledTasksRefresh {
+        project_path: String,
+        refresh_at_ms: u64,
     },
     AgentSchedulerStatusLoaded {
         project_path: String,

@@ -33,6 +33,9 @@ pub fn task_lifecycle_allows_dispatch(
     task: &StoredAgentTask,
     workflow: &TaskPoolWorkflowSnapshotDto,
 ) -> bool {
+    if !crate::scheduler::one_shot::allows_dispatch(task) {
+        return false;
+    }
     match task_lifecycle_dispatch_eligibility(task, workflow) {
         Ok(eligibility) if eligibility.eligible => true,
         Ok(eligibility) => {

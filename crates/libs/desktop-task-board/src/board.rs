@@ -52,6 +52,23 @@ pub fn task_title(task: &Task) -> String {
     preview
 }
 
+pub fn scheduled_at_label(value: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(value).map_or_else(
+        |_| value.to_owned(),
+        |date| date.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string(),
+    )
+}
+
+fn schedule_marker<'a, M: 'a>(task: &Task, i18n: desktop_i18n::I18n) -> Option<Element<'a, M>> {
+    let label = format!("{} · {}", i18n.__("定时触发"), scheduled_at_label(task.scheduled_at.as_deref()?));
+    Some(iced::widget::tooltip(
+        desktop_ui_controls::system_settings_common::icon_svg(Icon::Clock, 13.0),
+        container(text(label).size(12)).padding(6)
+            .style(desktop_ui_controls::system_settings_common::settings_panel_style),
+        iced::widget::tooltip::Position::Top,
+    ).into())
+}
+
 pub fn task_status_marker<'a, M: 'a>(status: TaskStatus) -> Element<'a, M> {
     let (accent, light) = task_status_tag_colors(status);
     container(Space::new().width(9).height(9))
@@ -756,7 +773,10 @@ fn build_task_card<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     .align_y(Alignment::Center);
 
     let title_text = text(content).size(13).wrapping(iced::widget::text::Wrapping::Word);
-    let title_row = row![container(title_text).width(Length::Fill)].width(Length::Fill);
+    let title_row = row![container(title_text).width(Length::Fill)]
+        .extend(schedule_marker(task, desktop_i18n::I18n::new(app.desktop_locale)))
+        .spacing(5)
+        .width(Length::Fill);
 
     let auto_model = task.model == "auto";
     let model_icon_svg = if task.model == desktop_task_model::TASK_MODEL_ACP_NATIVE {

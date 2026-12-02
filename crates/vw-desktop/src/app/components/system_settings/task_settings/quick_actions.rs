@@ -144,11 +144,14 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 state.actions = actions;
                 state.editor = None;
                 if mutation {
-                    app.show_localized_toast(
-                        crate::app::state::ToastKind::Success,
-                        "已更新任务快捷操作",
-                        vec![],
-                    )
+                    Task::batch([
+                        crate::app::views::task_board::modals::quick_actions::load_sidebar(app),
+                        app.show_localized_toast(
+                            crate::app::state::ToastKind::Success,
+                            "已更新任务快捷操作",
+                            vec![],
+                        ),
+                    ])
                 } else {
                     Task::none()
                 }

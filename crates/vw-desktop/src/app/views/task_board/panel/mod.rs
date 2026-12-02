@@ -1,4 +1,5 @@
 use crate::app::{App, Message};
+mod create;
 mod executor_selector;
 mod logs_modal;
 mod model_selector;
@@ -42,6 +43,32 @@ fn map(message: desktop_task_board::panel::PanelMessage) -> Message {
  desktop_task_board::panel::PanelMessage::OpenUrl(s) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::OpenUrl(s)),
  desktop_task_board::panel::PanelMessage::Selection { session_id, message_idx, text_idx, text } => Message::ChatMarkdownSelectionChanged { session_id, message_idx, text_idx, text } }
 }
+pub(super) fn build_create_panel(app: &App) -> iced::Element<'_, Message> {
+    if app.task_board.task_board_is_import_mode {
+        build_panel(app, false, false)
+    } else {
+        create::view(app)
+    }
+}
+
+fn create_execution_controls(app: &App) -> iced::Element<'_, Message> {
+    use iced::widget::row;
+
+    let executor = desktop_task_board::panel::executor_selector::build_draft_agent_selector(
+        executor_selector::input(app),
+        &app.agents_settings.entries,
+    )
+    .map(Message::TaskBoard);
+    let model = desktop_task_board::model_selector::build_model_selector(model_selector::view(app), false)
+        .map(model_selector::map);
+    row![executor, model]
+        .extend(reasoning_selector::domain_build(app, false, false).map(|selector| selector.map(Message::TaskBoard)))
+        .spacing(6)
+        .align_y(iced::Alignment::Center)
+        .wrap()
+        .into()
+}
+
 #[cfg(test)]
 pub fn build_task_panel(app: &App, edit: bool) -> iced::Element<'_, Message> {
     build_panel(app, edit, false)
@@ -95,11 +122,15 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
 pub(super) fn task_labels<'a>(app: &'a App, task: &'a desktop_task_model::Task) -> iced::Element<'a, Message> {
     use crate::app::components::system_settings_common::*;
     use crate::app::message::TaskBoardMessage;
+    use desktop_task_board::detail::Event;
     use iced::widget::{button, checkbox, column, container, row, scrollable, text};
 
     let board = &app.task_board;
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    let pending = board.task_label_save_in_progress.is_some();
+    let editable = !task.archived
+        && !task.deleted
+        && !board.detail.write_pending()
+        && board.task_label_save_in_progress.is_none();
     let ids = board.task_board_draft.label_ids.as_ref().unwrap_or(&task.label_ids);
     let choices = board.task_labels.iter().filter_map(|label| {
         let selected = ids.contains(&label.id);
@@ -113,26 +144,22 @@ pub(super) fn task_labels<'a>(app: &'a App, task: &'a desktop_task_model::Task) 
             label.name.clone()
         };
         let checkbox = checkbox(selected).label(label_text).style(settings_checkbox_style);
-        let checkbox = if pending {
-            checkbox
+        let checkbox = if editable {
+            checkbox.on_toggle(move |selected| {
+                TaskBoardMessage::Detail(Event::SetLabel { id: id.clone(), selected }).into()
+            })
         } else {
-            checkbox.on_toggle(move |_| Message::TaskBoard(TaskBoardMessage::ToggleEditingTaskLabel(id.clone())))
+            checkbox
         };
         Some(checkbox.into())
     }).collect::<Vec<iced::Element<'_, Message>>>();
     let clear = button(text(i18n.__("清空")).size(12))
         .padding([6, 10])
         .style(rounded_action_btn_style)
-        .on_press_maybe((!pending && !ids.is_empty()).then_some(
-            Message::TaskBoard(TaskBoardMessage::ClearEditingTaskLabels),
+        .on_press_maybe((editable && !ids.is_empty()).then_some(
+            TaskBoardMessage::Detail(Event::ClearLabels).into(),
         ));
-    let save = button(text(i18n.__("保存标签")).size(12))
-        .padding([6, 10])
-        .style(primary_action_btn_style)
-        .on_press_maybe((!pending && board.task_board_draft.label_ids.is_some()).then_some(
-            Message::TaskBoard(TaskBoardMessage::SaveEditingTaskLabels),
-        ));
-    let header = row![settings_field_label(i18n.__("标签")), clear, save]
+    let header = row![settings_field_label(i18n.__("标签")), clear]
         .spacing(8).align_y(iced::Alignment::Center);
     column![
         header,

@@ -318,6 +318,7 @@ async fn serve_gateway(
     let usage_scans = gateway_external_sessions::usage_scan::run();
     tokio::select! {
         () = usage_scans => {}
+        () = api::handlers::agent_scheduler::run_one_shot_schedule() => {}
         result = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()) => result?,
         result = super::channel_reload::watch_gateway_channels(state, config) => result?,
         () = usage_refresh => {}

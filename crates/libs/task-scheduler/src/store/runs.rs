@@ -205,14 +205,20 @@ impl AgentSchedulerStore {
             return Ok(None);
         }
 
+        let next_scheduled_at = if crate::scheduler::one_shot::scheduled_at(&task).is_some() {
+            None
+        } else {
+            task.next_scheduled_at.as_deref()
+        };
         let assigned = tx.execute(
             "UPDATE scheduler_tasks
-             SET status = ?1, updated_at_ms = ?2
-             WHERE platform_id = ?3 AND company_id = ?4 AND project_id = ?5 AND id = ?6
+             SET status = ?1, updated_at_ms = ?2, next_scheduled_at = ?3
+             WHERE platform_id = ?4 AND company_id = ?5 AND project_id = ?6 AND id = ?7
                AND kind = 'finite' AND status = 'queued'",
             params![
                 AgentTaskStatus::Assigned.as_str(),
                 request.lease_acquired_at_ms.0,
+                next_scheduled_at,
                 platform_id,
                 company_id,
                 project_id,

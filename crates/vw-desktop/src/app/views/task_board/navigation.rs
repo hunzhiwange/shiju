@@ -14,7 +14,8 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     let create = entry(
         Icon::Plus,
         i18n.__("新建"),
-        app.navigation_tabs.project_path.as_ref().map(|_| TaskBoardMessage::CreateTask.into()),
+        (app.navigation_tabs.project_path.is_some() || !app.workspace_state.recent_projects.is_empty())
+            .then_some(TaskBoardMessage::CreateTask.into()),
         false,
         true,
     );

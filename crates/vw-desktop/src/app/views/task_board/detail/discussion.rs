@@ -421,14 +421,18 @@ fn body_text(value: &str) -> iced::widget::Text<'_> {
 }
 
 fn avatar<'a>(name: &str) -> Element<'a, Message> {
+    avatar_with_size(name, 26)
+}
+
+pub(in crate::app::views::task_board) fn avatar_with_size<'a>(name: &str, size: u16) -> Element<'a, Message> {
     let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-    container(heading(initial, 12))
-        .center_x(26)
-        .center_y(26)
-        .style(|theme: &Theme| container::Style {
+    container(heading(initial, if size < 24 { 10 } else { 12 }))
+        .center_x(f32::from(size))
+        .center_y(f32::from(size))
+        .style(move |theme: &Theme| container::Style {
             text_color: Some(theme.palette().text),
             background: Some(theme.palette().primary.scale_alpha(0.16).into()),
-            border: Border::default().rounded(13),
+            border: Border::default().rounded(f32::from(size) / 2.0),
             ..Default::default()
         })
         .into()
@@ -468,7 +472,7 @@ fn icon_button(
     )
 }
 
-fn with_tooltip<'a>(
+pub(in crate::app::views::task_board) fn with_tooltip<'a>(
     control: impl Into<Element<'a, Message>>,
     label: &'static str,
 ) -> Element<'a, Message> {

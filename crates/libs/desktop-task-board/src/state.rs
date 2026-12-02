@@ -13,6 +13,8 @@ pub use crate::work_views::TaskBoardViewMode;
 pub struct State {
     pub work_prefs_project: Option<String>,
     pub detail: crate::detail::State,
+    pub create: crate::creation::State,
+    pub detail_sidebar: crate::detail::SidebarPreferences,
     pub blocked_task_dependencies: HashMap<String, Vec<String>>,
     pub saved_work_views: Vec<crate::work_views::SavedWorkView>,
     pub selected_work_view: Option<String>,
@@ -56,6 +58,7 @@ pub struct State {
     /// 任务看板是否正在加载
     pub task_board_loading: bool,
     pub task_board_workflow_generation: u64,
+    pub scheduled_tasks_refresh: Option<(String, u64)>,
     /// 任务看板当前视图模式
     pub task_board_view_mode: TaskBoardViewMode,
     pub work_display: WorkDisplay,
@@ -222,6 +225,7 @@ impl State {
             // ========== 任务板基础状态 ==========
             work_prefs_project: None,
             detail: Default::default(),
+            detail_sidebar: Default::default(),
             blocked_task_dependencies: HashMap::new(),
             saved_work_views: Vec::new(),
             selected_work_view: None,
@@ -263,6 +267,7 @@ impl State {
             show_task_board: false,
             task_board_loading: false,
             task_board_workflow_generation: 0,
+            scheduled_tasks_refresh: None,
             task_board_view_mode: TaskBoardViewMode::List,
             work_display: WorkDisplay { hide_empty_statuses: true, ..Default::default() },
             work_toolbar_menu: None,
@@ -291,6 +296,7 @@ impl State {
 
             // ========== 任务草稿和执行 ==========
             task_board_draft: desktop_task_model::models::TaskDraft::default(),
+            create: crate::creation::State::default(),
             task_board_last_model: "auto".to_string(),
             task_board_last_acp_agent: acp_agent.clone(),
             task_board_selected_tasks: std::collections::HashSet::new(),

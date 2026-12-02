@@ -319,6 +319,15 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = crate::app::cli_workbench::terminal_overlay(self, root_content);
         let root_content = views::task_board::with_create_modal(self, root_content);
+        let root_content = if self.navigation_tabs.screen == Screen::TaskBoard
+            && !self.navigation_panels.show_system_settings
+            && self.task_board.task_board_create_modal_open
+            && self.task_board.create.editor == Some(desktop_task_board::creation::Field::PropertyDefinition)
+        {
+            components::system_settings::task_settings::properties::overlay(self, root_content)
+        } else {
+            root_content
+        };
         let root_content = views::task_board::with_search_modal(self, root_content);
 
         // 如果显示了"关于"模态框，则在根内容之上叠加

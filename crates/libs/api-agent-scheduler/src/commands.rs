@@ -274,6 +274,10 @@ pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assigned_team: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispatch_blocker: Option<AgentSchedulerDispatchBlockerDto>,

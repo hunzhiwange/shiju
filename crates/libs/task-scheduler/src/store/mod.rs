@@ -22,6 +22,8 @@ pub mod outbox;
 mod postgres;
 pub mod resources;
 pub mod runs;
+mod scheduled;
+pub use scheduled::DueOneShotTask;
 pub(super) mod schema;
 pub mod tasks;
 

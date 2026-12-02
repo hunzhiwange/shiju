@@ -1,6 +1,6 @@
 use super::{
     BoardView, build_task_card, kanban_board, kanban_columns, now_ms, sort_task_cards,
-    task_status_marker, task_title, with_task_menu,
+    schedule_marker, task_status_marker, task_title, with_task_menu,
 };
 use crate::message::TaskBoardMessage;
 use crate::work_views::{
@@ -258,7 +258,11 @@ fn append_rows<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     }
     for &task in tasks {
         let assignee = if task.assignee.trim().is_empty() { "—" } else { &task.assignee };
-        let title = text(task_title(task)).size(14).wrapping(text::Wrapping::None);
+        let title = row![container(text(task_title(task)).size(14).wrapping(text::Wrapping::None))
+            .width(Length::Fill).clip(true)]
+            .extend(schedule_marker(task, I18n::new(app.desktop_locale)))
+            .spacing(6)
+            .align_y(Alignment::Center);
         let id =
             text(&task.id).size(11).wrapping(text::Wrapping::None).style(settings_muted_text_style);
         let content: Element<'_, M> = if table {

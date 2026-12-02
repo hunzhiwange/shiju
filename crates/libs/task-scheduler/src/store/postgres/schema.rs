@@ -287,6 +287,10 @@ CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_assignee
 ON scheduler_tasks(platform_id, company_id, project_id, assigned_to, status, id);
 CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_next_scheduled_at
 ON scheduler_tasks(platform_id, company_id, project_id, next_scheduled_at, id);
+CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_one_shot_due
+ON scheduler_tasks(next_scheduled_at, platform_id, company_id, project_id, id)
+WHERE kind = 'finite' AND schedule = 'at' AND status IN ('draft', 'queued')
+  AND next_scheduled_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_scheduler_task_dependencies_predecessor
 ON scheduler_task_dependencies(
     platform_id, company_id, project_id, predecessor_task_id, successor_task_id

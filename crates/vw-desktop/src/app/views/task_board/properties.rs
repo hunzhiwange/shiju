@@ -36,7 +36,7 @@ fn find_option<'a>(property: Option<&'a Property>, id: &str) -> Option<&'a Prope
     property?.options.iter().find(|option| option.id == id)
 }
 
-fn selected_label(i18n: I18n, property: Option<&Property>, id: &str) -> String {
+pub(super) fn selected_label(i18n: I18n, property: Option<&Property>, id: &str) -> String {
     find_option(property, id)
         .map_or_else(|| i18n.__("选项已不存在").into(), |option| option_label(i18n, option))
 }
@@ -59,18 +59,7 @@ pub(super) fn value_label(i18n: I18n, property: Option<&Property>, value: &Value
     }
 }
 
-pub(super) fn task_summary<'a>(
-    app: &'a App,
-    task: &'a desktop_task_model::Task,
-) -> impl Iterator<Item = (&'a str, String)> + 'a {
-    let i18n = I18n::new(app.general_settings.desktop_locale);
-    app.task_board.task_properties.iter().filter_map(move |property| {
-        let value = task.properties.get(&property.id)?;
-        Some((property.name.as_str(), value_label(i18n, Some(property), value)))
-    })
-}
-
-fn option_color(property: &Property, id: &str) -> Option<iced::Color> {
+pub(super) fn option_color(property: &Property, id: &str) -> Option<iced::Color> {
     find_option(Some(property), id)?.color.as_deref().and_then(catalog::palette_color)
 }
 

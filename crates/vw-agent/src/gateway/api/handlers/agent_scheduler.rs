@@ -7,6 +7,11 @@ type SharedAgentSchedulerGateway = Arc<dyn gateway_agent_scheduler::AgentSchedul
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     router_with_gateway(Arc::new(StoreBackedAgentSchedulerGateway::default()))
 }
+
+pub(crate) async fn run_one_shot_schedule() {
+    StoreBackedAgentSchedulerGateway::default().run_one_shot_schedule().await;
+}
+
 fn router_with_gateway<S: Clone + Send + Sync + 'static>(gateway: SharedAgentSchedulerGateway) -> Router<S> {
     let router = gateway_agent_scheduler::router_with_gateway(gateway);
     #[cfg(test)]

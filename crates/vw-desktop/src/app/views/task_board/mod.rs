@@ -94,9 +94,14 @@ pub(in crate::app) fn with_create_modal<'a>(
         return base;
     }
 
+    let close = if app.task_board.create.editor.is_some() {
+        TaskBoardMessage::Creation(desktop_task_board::creation::Event::EditField(None))
+    } else {
+        TaskBoardMessage::CreateTaskCancelled
+    };
     desktop_ui_controls::system_settings_common::settings_modal_overlay_with_escape(
         base,
-        Message::TaskBoard(TaskBoardMessage::CreateTaskCancelled),
-        panel::build_panel(app, false, false),
+        close.into(),
+        panel::build_create_panel(app),
     )
 }

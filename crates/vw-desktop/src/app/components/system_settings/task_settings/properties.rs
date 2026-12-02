@@ -83,6 +83,7 @@ pub enum Picker {
 pub enum Event {
     Refresh,
     New,
+    NewOfKind(Kind),
     Edit(String),
     NameChanged(String),
     KindChanged(Kind),
@@ -120,6 +121,27 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
         state.saving = false;
         match result {
             Ok(properties) => {
+                use desktop_task_board::creation::{Event as CreateEvent, Field as CreateField};
+                let create = &mut app.task_board.create;
+                let created = if app.task_board.task_board_create_modal_open
+                    && create.project_path.as_deref() == Some(project_path.as_str())
+                {
+                    create.properties.clone_from(&properties);
+                    app.task_board.task_board_draft.property_changes.retain(|id, _| {
+                        properties.iter().any(|property| &property.id == id && !property.archived)
+                    });
+                    if changed && create.editor == Some(CreateField::PropertyDefinition) {
+                        create.editor = Some(CreateField::Properties);
+                        state.draft.as_ref().and_then(|draft| {
+                            properties.iter().find(|property| property.name == draft.name.trim()
+                                && !property.archived).map(|property| property.id.clone())
+                        })
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 state.properties = properties;
                 if changed {
                     state.draft = None;
@@ -133,11 +155,17 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                     app.task_board.task_properties_generation = generation;
                 }
                 if changed && selected {
-                    return app.show_localized_toast(
+                    let toast = app.show_localized_toast(
                         crate::app::state::ToastKind::Success,
                         "属性目录已保存",
                         vec![],
                     );
+                    return match created {
+                        Some(id) => Task::batch([toast, Task::done(
+                            crate::app::message::TaskBoardMessage::Creation(CreateEvent::EditProperty(id)).into(),
+                        )]),
+                        None => toast,
+                    };
                 }
             }
             Err(error) => {
@@ -155,7 +183,7 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
     };
     let state = &mut app.task_property_settings;
     if state.project_path.as_deref() != Some(project_path.as_str()) {
-        if !matches!(event, Event::Refresh) {
+        if !matches!(event, Event::Refresh | Event::NewOfKind(_)) {
             return Task::none();
         }
         *state = State { project_path: Some(project_path.clone()), ..State::default() };
@@ -236,12 +264,13 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             })
         }
-        Event::New => {
+        Event::New | Event::NewOfKind(_) => {
+            let kind = if let Event::NewOfKind(kind) = event { kind } else { Kind::SingleSelect };
             state.error = None;
             state.draft = Some(Draft {
                 original: None,
                 name: String::new(),
-                kind: Kind::SingleSelect,
+                kind,
                 icon: PropertyIcon::default(),
                 description: text_editor::Content::new(),
                 options: vec![new_option()],
@@ -279,6 +308,13 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Close => {
             state.draft = None;
             state.error = None;
+            if app.task_board.create.editor == Some(desktop_task_board::creation::Field::PropertyDefinition)
+                && app.task_board.create.project_path.as_deref() == Some(project_path.as_str())
+                && !app.navigation_panels.show_system_settings
+            {
+                app.task_board.create.editor = Some(desktop_task_board::creation::Field::Properties);
+                return operation::focus(desktop_task_board::creation::INPUT_ID);
+            }
             return Task::none();
         }
         event => {
@@ -356,10 +392,10 @@ fn new_option() -> OptionDraft {
     OptionDraft { color: Some(catalog::DEFAULT_COLOR.to_owned()), ..Default::default() }
 }
 
-const KINDS: [Kind; 11] = [
+pub(in crate::app) const KINDS: [Kind; 11] = [
+    Kind::SingleSelect,
     Kind::Text,
     Kind::Number,
-    Kind::SingleSelect,
     Kind::MultiSelect,
     Kind::Date,
     Kind::Checkbox,
@@ -370,7 +406,7 @@ const KINDS: [Kind; 11] = [
     Kind::LinkList,
 ];
 
-fn kind_label(i18n: I18n, kind: Kind) -> &'static str {
+pub(in crate::app) fn kind_label(i18n: I18n, kind: Kind) -> &'static str {
     i18n.__(match kind {
         Kind::SingleSelect => "单选",
         Kind::MultiSelect => "多选",

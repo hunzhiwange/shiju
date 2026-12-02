@@ -163,6 +163,7 @@ fn apply_work_item_read_model(
     task.assignee = read_model.assignee.clone().unwrap_or_default();
     task.created_by.clone_from(&read_model.created_by);
     task.due_date.clone_from(&read_model.due_date);
+    task.scheduled_at.clone_from(&read_model.scheduled_at);
     task.assigned_team.clone_from(&read_model.assigned_team);
     if let Some(created_at_ms) = read_model.created_at_ms {
         task.created_at_ms = timestamp_ms_to_u64(created_at_ms);
@@ -171,7 +172,7 @@ fn apply_work_item_read_model(
     task.properties.clone_from(&read_model.properties);
 }
 
-fn task_from_agent_scheduler_snapshot(
+pub fn task_from_agent_scheduler_snapshot(
     snapshot: &vw_api_agent_scheduler::AgentSchedulerTaskBoardTaskDto,
 ) -> Task {
     let mut task = Task::default();

@@ -1,0 +1,520 @@
+use super::{
+    MAIN_AGENT_KEY, next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
+    sync_task_board_gateway_snapshot,
+};
+use crate::app::components::system_settings::task_settings::{catalog, properties};
+use crate::app::message::{TaskBoardMessage, ViewMessage};
+use crate::app::{App, Message};
+use chrono::{Datelike, Local, Months, NaiveDate, NaiveTime, TimeZone};
+use desktop_settings_shell::SystemTab;
+use desktop_task_board::creation::{Event, Field, INPUT_ID, ScheduleDraft};
+use desktop_task_board::update::{forms, projection};
+use desktop_task_board::{draft, helpers};
+use desktop_task_model::workflow::TaskPoolWorkflowStepHandoffDto;
+use iced::Task;
+use iced::widget::{operation, text_editor};
+use vw_api_agent_scheduler::{
+    AgentSchedulerCreateTaskRequest, AgentSchedulerTaskBoardCreateDetailsDto,
+    AgentSchedulerTaskLabelMutation, AgentSchedulerTaskPropertyKind as Kind,
+    AgentSchedulerTaskPropertyValue as Value, TASK_BOARD_CREATE_DETAILS_METADATA_KEY,
+    TASK_LABEL_IDS_METADATA_KEY,
+};
+
+fn message(event: Event) -> Message {
+    TaskBoardMessage::Creation(event).into()
+}
+
+pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
+    let board = &mut app.task_board;
+    if !board.task_board_create_modal_open {
+        return Task::none();
+    }
+    let state = &mut board.create;
+    match event {
+        Event::Submitted { generation, result } if state.submit_request == generation => {
+            state.submitting = false;
+            return match result {
+                Ok(()) => finish(app),
+                Err(error) => {
+                    state.error = Some(error.clone());
+                    app.show_error_toast(error)
+                }
+            };
+        }
+        Event::ProjectLoaded { generation, result } if state.project_request == generation => {
+            state.candidates_loading = false;
+            match result {
+                Ok(snapshot) => {
+                    if let Some(settings) = state.settings.as_mut() {
+                        settings.apply_workflow_snapshot(snapshot.read_model.workflow);
+                    }
+                    state.labels = snapshot.read_model.labels;
+                    state.properties = snapshot.read_model.properties;
+                    state.candidate_tasks = snapshot
+                        .tasks
+                        .iter()
+                        .map(projection::task_from_agent_scheduler_snapshot)
+                        .filter(|task| !task.archived && !task.deleted)
+                        .collect();
+                }
+                Err(error) => state.candidates_error = Some(error),
+            }
+            return Task::none();
+        }
+        Event::LabelCreated { generation, name, result }
+            if state.label_request == Some(generation) =>
+        {
+            state.label_request = None;
+            match result {
+                Ok(labels) => {
+                    if let Some(label) =
+                        labels.iter().find(|label| label.name == name && !label.archived)
+                    {
+                        let ids = board.task_board_draft.label_ids.get_or_insert_with(Vec::new);
+                        if !ids.contains(&label.id) {
+                            ids.push(label.id.clone());
+                        }
+                    }
+                    state.labels = labels;
+                    if state.editor == Some(Field::Labels) && state.input.trim() == name {
+                        state.input.clear();
+                    }
+                }
+                Err(error) => return app.show_error_toast(error),
+            }
+            return Task::none();
+        }
+        _ if state.submitting || board.task_board_is_import_mode => return Task::none(),
+        Event::EditField(field) => {
+            state.editor = field;
+            state.input.clear();
+            state.property_id = None;
+            state.calendar_month = match field {
+                Some(Field::StartDate) => parse_date(state.start_date.as_deref()),
+                Some(Field::DueDate) => parse_date(state.due_date.as_deref()),
+                Some(Field::Schedule) => {
+                    parse_date(state.schedule.as_ref().and_then(|draft| draft.date.as_deref()))
+                }
+                _ => None,
+            };
+            if matches!(
+                field,
+                Some(
+                    Field::Status
+                        | Field::Assignee
+                        | Field::Labels
+                        | Field::Project
+                        | Field::Parent
+                        | Field::Children
+                        | Field::Properties
+                )
+            ) {
+                return operation::focus(INPUT_ID);
+            }
+        }
+        Event::Input(input) => state.input = input,
+        Event::ShiftCalendar(offset) => {
+            let date = state.calendar_month.unwrap_or_else(|| Local::now().date_naive());
+            let month = date.with_day(1).unwrap_or(date);
+            let step = Months::new(offset.unsigned_abs());
+            state.calendar_month = Some(
+                if offset < 0 {
+                    month.checked_sub_months(step)
+                } else {
+                    month.checked_add_months(step)
+                }
+                .unwrap_or(month),
+            );
+        }
+        Event::PickProject(path) => return pick_project(app, path),
+        Event::PickStatus(status) => {
+            if state
+                .settings
+                .as_ref()
+                .unwrap_or(&board.task_board_settings)
+                .workflow()
+                .is_some_and(|flow| flow.status_enabled(status))
+            {
+                state.status = Some(status);
+                state.error = None;
+                state.editor = None;
+            }
+        }
+        Event::PickPriority(priority) => {
+            board.task_board_draft.priority = priority.to_string();
+            state.editor = None;
+        }
+        Event::PickAssignee(assignee) => {
+            board.task_board_draft.assignee = assignee;
+            state.editor = None;
+        }
+        Event::ToggleLabel(id)
+            if state.labels.iter().any(|label| label.id == id && !label.archived) =>
+        {
+            let ids = board.task_board_draft.label_ids.get_or_insert_with(Vec::new);
+            if let Some(index) = ids.iter().position(|existing| existing == &id) {
+                ids.remove(index);
+            } else {
+                ids.push(id);
+            }
+        }
+        Event::CreateLabel => return create_label(app),
+        Event::ManageLabels => return manage_catalog(app, SystemTab::TaskLabels),
+        Event::ManageProperties => return manage_catalog(app, SystemTab::TaskProperties),
+        Event::SetDate(field, date) => {
+            let value = date.map(|date| date.to_string());
+            match field {
+                Field::StartDate => state.start_date = value,
+                Field::DueDate => state.due_date = value,
+                Field::Schedule => {
+                    state.schedule.get_or_insert_with(ScheduleDraft::default).date = value
+                }
+                _ => return Task::none(),
+            }
+            state.error = None;
+            if field != Field::Schedule {
+                state.editor = None;
+            }
+        }
+        Event::SetParent(parent)
+            if parent.as_ref().is_none_or(|id| {
+                !state.child_ids.contains(id)
+                    && state.candidate_tasks.iter().any(|task| task.id == *id)
+            }) =>
+        {
+            state.parent_id = parent;
+            state.editor = None;
+        }
+        Event::ToggleChild(id)
+            if state.parent_id.as_ref() != Some(&id)
+                && state.candidate_tasks.iter().any(|task| task.id == id) =>
+        {
+            if let Some(index) = state.child_ids.iter().position(|existing| existing == &id) {
+                state.child_ids.remove(index);
+            } else {
+                state.child_ids.push(id);
+            }
+        }
+        Event::EditProperty(id)
+            if state.properties.iter().any(|property| property.id == id && !property.archived) =>
+        {
+            let value = board.task_board_draft.property_changes.get(&id).and_then(Option::as_ref);
+            state.editor = Some(Field::Custom);
+            state.input = match value {
+                Some(Value::Number(value) | Value::Link(value)) => value.clone(),
+                _ => String::new(),
+            };
+            state.property_id = Some(id);
+            state.calendar_month = match value {
+                Some(Value::Date(date)) => parse_date(Some(date)),
+                _ => None,
+            };
+            state.property_text = match value {
+                Some(Value::Text(text)) => text_editor::Content::with_text(text),
+                _ => text_editor::Content::new(),
+            };
+            return operation::focus(INPUT_ID);
+        }
+        Event::EditPropertyText(action) if state.editor == Some(Field::Custom) => {
+            state.property_text.perform(action);
+        }
+        Event::SetProperty(id, value) if state.property_id.as_ref() == Some(&id) => {
+            let Some(kind) = state
+                .properties
+                .iter()
+                .find(|property| property.id == id && !property.archived)
+                .map(|property| property.kind)
+            else {
+                return Task::none();
+            };
+            if let Some(value) = value {
+                board.task_board_draft.property_changes.insert(id, Some(value));
+            } else {
+                board.task_board_draft.property_changes.remove(&id);
+            }
+            if matches!(kind, Kind::TextList | Kind::LinkList) {
+                state.input.clear();
+            } else if !matches!(kind, Kind::MultiSelect | Kind::MultiMember) {
+                state.editor = None;
+                state.property_id = None;
+            }
+        }
+        Event::CreateProperty(kind)
+            if state.project_path.is_some() && !state.candidates_loading =>
+        {
+            state.editor = Some(Field::PropertyDefinition);
+            return properties::update(app, properties::Event::NewOfKind(kind));
+        }
+        Event::ToggleSchedule(enabled) => {
+            state.schedule = enabled.then(|| state.schedule.take().unwrap_or_default());
+            state.editor = enabled.then_some(Field::Schedule);
+            state.error = None;
+        }
+        Event::SetScheduleTime(time) if state.schedule.is_some() => {
+            if let Some(schedule) = state.schedule.as_mut() {
+                schedule.time = time;
+            }
+            state.error = None;
+        }
+        _ => {}
+    }
+    Task::none()
+}
+
+fn parse_date(date: Option<&str>) -> Option<NaiveDate> {
+    date.and_then(|date| date.parse().ok())
+}
+
+fn pick_project(app: &mut App, path: String) -> Task<Message> {
+    if app.navigation_tabs.project_path.as_ref() != Some(&path)
+        && !app.workspace_state.recent_projects.contains(&path)
+    {
+        return Task::none();
+    }
+    let board = &mut app.task_board;
+    let state = &mut board.create;
+    state.editor = None;
+    if state.project_path.as_ref() == Some(&path) {
+        if state.candidates_error.is_some() {
+            return load_project(app, path);
+        }
+        return Task::none();
+    }
+    state.project_path = Some(path.clone());
+    state.settings = Some(desktop_workspace::projects::project_board_settings(
+        &app.workspace_state.recent_projects_meta,
+        &path,
+    ));
+    state.status = None;
+    state.parent_id = None;
+    state.child_ids.clear();
+    state.candidate_tasks.clear();
+    state.labels.clear();
+    state.properties.clear();
+    state.property_id = None;
+    state.label_request = None;
+    state.error = None;
+    state.retry_request = None;
+    board.task_board_draft.label_ids = None;
+    board.task_board_draft.property_changes.clear();
+    load_project(app, path)
+}
+
+fn load_project(app: &mut App, path: String) -> Task<Message> {
+    let state = &mut app.task_board.create;
+    let generation = next_agent_scheduler_status_generation();
+    state.project_request = generation;
+    state.candidates_error = None;
+    state.candidates_loading = true;
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+                .agent_scheduler_status(&scope)
+                .await
+                .map(Box::new)
+        },
+        move |result| message(Event::ProjectLoaded { generation, result }),
+    )
+}
+
+fn create_label(app: &mut App) -> Task<Message> {
+    let state = &mut app.task_board.create;
+    let name = state.input.trim().to_owned();
+    let Some(path) = state
+        .project_path
+        .clone()
+        .filter(|_| state.label_request.is_none() && !state.candidates_loading && !name.is_empty())
+    else {
+        return Task::none();
+    };
+    let generation = next_agent_scheduler_status_generation();
+    state.label_request = Some(generation);
+    let mutation = AgentSchedulerTaskLabelMutation::Create {
+        name: name.clone(),
+        color: catalog::DEFAULT_COLOR.to_owned(),
+        description: String::new(),
+    };
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            client.agent_scheduler_mutate_task_labels(&scope, &mutation).await
+        },
+        move |result| message(Event::LabelCreated { generation, name: name.clone(), result }),
+    )
+}
+
+fn manage_catalog(app: &mut App, tab: SystemTab) -> Task<Message> {
+    let Some(path) = app.task_board.create.project_path.clone() else {
+        return Task::none();
+    };
+    app.task_board.create.editor = None;
+    app.task_settings_project = Some(path);
+    crate::app::message::view::update(app, ViewMessage::OpenSystemSettingsTab(tab))
+}
+
+pub(super) fn submit(app: &mut App) -> Task<Message> {
+    let board = &mut app.task_board;
+    let state = &mut board.create;
+    if !board.task_board_create_modal_open
+        || state.submitting
+        || state.candidates_loading
+        || state.label_request.is_some()
+        || state.candidates_error.is_some()
+    {
+        return Task::none();
+    }
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    let (Some(path), Some(settings)) = (state.project_path.clone(), state.settings.as_ref()) else {
+        state.error = Some(i18n.__("请选择项目后创建任务").to_owned());
+        return Task::none();
+    };
+    if board.task_board_draft.description.trim().is_empty() {
+        return operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID);
+    }
+    let Some(workflow) = settings.workflow() else {
+        state.error = Some(i18n.__("无法加载项目工作流").to_owned());
+        return Task::none();
+    };
+    let status = state
+        .status
+        .and_then(|status| workflow.status_definition(status))
+        .or_else(|| {
+            workflow.statuses.iter().find(|status| status.key == workflow.initial_status_key)
+        })
+        .filter(|status| status.enabled);
+    let Some(status) = status else {
+        state.error = Some(i18n.__("请选择可用的任务状态").to_owned());
+        return Task::none();
+    };
+    if state
+        .start_date
+        .as_ref()
+        .zip(state.due_date.as_ref())
+        .is_some_and(|(start, due)| start > due)
+    {
+        state.error = Some(i18n.__("截止日期不能早于开始日期").to_owned());
+        return Task::none();
+    }
+    let mut scheduled_at = None;
+    let mut schedule_in_past = false;
+    if let Some(schedule) = state.schedule.as_ref() {
+        if status.is_terminal {
+            state.error = Some(i18n.__("请选择非终态以设置定时任务").to_owned());
+            return Task::none();
+        }
+        let scheduled = parse_date(schedule.date.as_deref())
+            .zip(NaiveTime::parse_from_str(schedule.time.trim(), "%H:%M").ok())
+            .and_then(|(date, time)| Local.from_local_datetime(&date.and_time(time)).single());
+        let Some(scheduled) = scheduled else {
+            state.error = Some(i18n.__("请输入有效的未来日期和时间").to_owned());
+            return Task::none();
+        };
+        schedule_in_past = scheduled <= Local::now();
+        scheduled_at = Some(scheduled.to_rfc3339());
+    }
+    let Some(mut task) =
+        forms::task_from_draft(&board.task_board_draft, status.status, MAIN_AGENT_KEY)
+    else {
+        return Task::none();
+    };
+    task.assignee.clone_from(&board.task_board_draft.assignee);
+    if workflow.steps.iter().any(|step| {
+        step.status_key == status.key
+            && matches!(step.handoff, TaskPoolWorkflowStepHandoffDto::Agent { .. })
+    }) {
+        draft::set_task_executor_selection(&mut task, None);
+    }
+    let mut request =
+        helpers::execution::agent_scheduler_create_task_request(&task, &settings.workflow_id);
+    request.title.clone_from(&task.description);
+    request.metadata["task_board.status_key"] = serde_json::json!(status.key);
+    if let Some(ids) = board.task_board_draft.label_ids.as_ref() {
+        request.metadata[TASK_LABEL_IDS_METADATA_KEY] = serde_json::json!(ids);
+    }
+    let details = AgentSchedulerTaskBoardCreateDetailsDto {
+        start_date: state.start_date.clone(),
+        due_date: state.due_date.clone(),
+        parent_task_id: state.parent_id.clone(),
+        child_task_ids: state.child_ids.clone(),
+        properties: board.task_board_draft.property_changes.clone(),
+    };
+    request.metadata[TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = serde_json::json!(details);
+    request.next_scheduled_at = scheduled_at;
+    let request = retry_request(request, state.retry_request.as_ref());
+    if schedule_in_past && state.retry_request.as_ref() != Some(&request) {
+        state.error = Some(i18n.__("请输入有效的未来日期和时间").to_owned());
+        return Task::none();
+    }
+    state.retry_request = Some(request.clone());
+    let generation = next_agent_scheduler_status_generation();
+    state.submit_request = generation;
+    state.submitting = true;
+    state.error = None;
+    state.editor = None;
+    Task::perform(
+        async move {
+            let scope = resolve_task_board_scheduler_scope(&path).await?;
+            let client = crate::app::config::gateway_client()?;
+            gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
+                .agent_scheduler_create_task(&scope, &request)
+                .await
+                .map(|_| ())
+        },
+        move |result| message(Event::Submitted { generation, result }),
+    )
+}
+
+fn retry_request(
+    request: AgentSchedulerCreateTaskRequest,
+    previous: Option<&AgentSchedulerCreateTaskRequest>,
+) -> AgentSchedulerCreateTaskRequest {
+    let Some(previous) = previous else {
+        return request;
+    };
+    let mut retry = request.clone();
+    retry.task_id.clone_from(&previous.task_id);
+    retry.spec_uri.clone_from(&previous.spec_uri);
+    retry.meta_uri.clone_from(&previous.meta_uri);
+    retry.created_at_ms = previous.created_at_ms;
+    if &retry == previous { retry } else { request }
+}
+
+fn finish(app: &mut App) -> Task<Message> {
+    let board = &mut app.task_board;
+    let project = board.create.project_path.clone();
+    let current = project.as_ref() == app.navigation_tabs.project_path.as_ref();
+    let refresh = project
+        .clone()
+        .filter(|_| current)
+        .map(sync_task_board_gateway_snapshot)
+        .unwrap_or_else(Task::none);
+    let next = if board.task_board_close_after_create {
+        board.task_board_create_modal_open = false;
+        board.create = Default::default();
+        draft::reset_create_draft(
+            &mut board.task_board_draft,
+            &mut board.task_board_prompt_editor,
+            board.task_board_last_model.clone(),
+            board.task_board_last_acp_agent.clone(),
+        );
+        Task::none()
+    } else {
+        if board.task_board_clear_prompt_after_create {
+            board.task_board_draft.description.clear();
+            board.task_board_draft.prompt.clear();
+            board.task_board_prompt_editor = text_editor::Content::new();
+        }
+        board.create.parent_id = None;
+        board.create.child_ids.clear();
+        board.create.schedule = None;
+        board.create.retry_request = None;
+        let reload = project.map(|path| load_project(app, path)).unwrap_or_else(Task::none);
+        Task::batch([reload, operation::focus(desktop_task_board::panel::CREATE_TITLE_INPUT_ID)])
+    };
+    let feedback =
+        app.show_localized_toast(crate::app::state::ToastKind::Success, "任务已创建", vec![]);
+    Task::batch([refresh, next, feedback])
+}

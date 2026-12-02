@@ -9,7 +9,7 @@ use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Length, Theme};
 
-pub(super) const DEFAULT_COLOR: &str = "#4D7CFE";
+pub(in crate::app) const DEFAULT_COLOR: &str = "#4D7CFE";
 const PRESETS: [&str; 8] =
     [DEFAULT_COLOR, "#14B8A6", "#22C55E", "#EAB308", "#F97316", "#EF4444", "#EC4899", "#64748B"];
 

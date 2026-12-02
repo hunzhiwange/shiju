@@ -27,8 +27,9 @@ use super::tasks::{
     ScheduleAction, Sort, TaskConfirmation, Trigger, message, row_schedule_action,
 };
 use super::view::{
-    Item, Palette, Tone, action, card, divider, format_time, icon, label, page_header, page_notice,
-    segment, segmented, status_label, strong, table_header_style, task_ref, tint_style,
+    Item, Palette, Tone, action, card, count_badge, divider, format_time, icon, label, page_header,
+    page_notice, segment, segmented, status_label, strong, table_header_style, task_ref,
+    tint_style,
 };
 use crate::app::Message;
 
@@ -112,16 +113,16 @@ fn filters(i18n: desktop_i18n::I18n, center: &Center, width: f32) -> Item<'_> {
             message(E::Phase(phase)),
         ));
     }
-    let count = |statuses: &[&str]| {
-        counts.map_or_else(|| "—".into(), |counts| counts.sum(statuses).to_string())
-    };
+    let count = |statuses: &[&str]| counts.map(|counts| counts.sum(statuses) as u64);
     let phases = segmented(phases.wrap().into());
-    let completed = label(
-        i18n.format("成功 %s · 失败或驳回 %s", &[format!("{}", count(&["SUCCEEDED"])).into(), format!("{}", count(FAILED)).into()]).expect("valid workbench template"),
-        12,
-        Tone::Muted,
-    );
-    let overview = row![phases, completed].spacing(10).align_y(Alignment::Center).wrap();
+    let overview = row![
+        phases,
+        count_badge(i18n.__("成功"), count(&["SUCCEEDED"]), Icon::Check, Tone::Green),
+        count_badge(i18n.__("失败或驳回"), count(FAILED), Icon::X, Tone::Red),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .wrap();
     let keyword = settings_text_input(i18n.__("搜索任务编号、名称或流程"), &center.keyword)
         .on_input(|value| message(E::Keyword(value)))
         .on_submit(message(E::Query))

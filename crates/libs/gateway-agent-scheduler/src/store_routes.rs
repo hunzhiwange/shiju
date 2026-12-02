@@ -1,6 +1,10 @@
 //! Store-backed scheduler gateway API actions.
 use super::*;
-use vw_api_agent_scheduler::{AgentSchedulerTaskDetailChange, AgentSchedulerTaskDetailDto};
+use task_scheduler::store::tasks::TaskBoardCreateInputError;
+use vw_api_agent_scheduler::{
+    AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskDetailChange,
+    AgentSchedulerTaskDetailDto, TASK_BOARD_CREATE_DETAILS_METADATA_KEY,
+};
 #[async_trait]
 impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentSchedulerGateway<H> {
     async fn create_task(
@@ -18,6 +22,11 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let dispatch_lock = self.project_dispatch_lock(&context);
         let _dispatch_guard = dispatch_lock.lock().await;
         let mut task = new_task_from_request(request)?;
+        let details = task.metadata.as_object_mut()
+            .and_then(|metadata| metadata.remove(TASK_BOARD_CREATE_DETAILS_METADATA_KEY))
+            .map(serde_json::from_value::<AgentSchedulerTaskBoardCreateDetailsDto>)
+            .transpose()
+            .map_err(|error| ApiError::bad_request(format!("invalid task board create details: {error}")))?;
         let task_id = task.id.clone();
         let existed =
             self.store.load_task(&context, &task_id).map_err(map_scheduler_error)?.is_some();
@@ -39,9 +48,17 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             let metadata = task.metadata.as_object_mut().ok_or_else(|| ApiError::bad_request("task metadata must be an object"))?;
             metadata.remove("task_board.active_run_id");
             task.status = task_scheduler::task_board::apply_workflow_status(&workflow, &key, metadata).map_err(map_bad_request)?;
+            task_scheduler::scheduler::one_shot::validate_new(&task).map_err(map_bad_request)?;
         }
-        let stored = self.store.create_task(&context, task).map_err(map_scheduler_error)?;
-        if !existed {
+        let (stored, created) = self.store.create_task_with_board_details(&context, task, details)
+            .map_err(|error| {
+                if error.is::<TaskBoardCreateInputError>() {
+                    map_bad_request(error)
+                } else {
+                    map_scheduler_error(error)
+                }
+            })?;
+        if created {
             append_task_created_event(&self.store, &context, &stored)?;
             if stored.status == AgentTaskStatus::Queued { self.wake_after_handoff(&context)?; }
         }

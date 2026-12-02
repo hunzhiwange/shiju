@@ -1,6 +1,26 @@
 use serde::{Deserialize, Serialize};
 use vw_api_transport::common::TimestampMs;
 
+use crate::AgentSchedulerTaskPropertyChanges;
+
+/// Initial task board details supplied in the scoped task create request metadata.
+pub const TASK_BOARD_CREATE_DETAILS_METADATA_KEY: &str = "task_board.create_details";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentSchedulerTaskBoardCreateDetailsDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub child_task_ids: Vec<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub properties: AgentSchedulerTaskPropertyChanges,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskDetailDto {
     pub created_at_ms: TimestampMs,
@@ -9,6 +29,10 @@ pub struct AgentSchedulerTaskDetailDto {
     pub assignee: Option<String>,
     pub priority: Option<u32>,
     pub collaboration: AgentSchedulerTaskCollaborationDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub child_task_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_agent: Option<String>,
     #[serde(default)]

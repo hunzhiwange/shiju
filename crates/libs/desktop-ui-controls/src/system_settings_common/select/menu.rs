@@ -18,7 +18,7 @@ pub(super) fn content(
     selected: Option<usize>,
     keyboard: Option<usize>,
     row_height: f32,
-    option_tooltips: bool,
+    option_tooltips: Option<&[String]>,
 ) -> Element<'static, usize> {
     let items = labels.iter().enumerate().map(|(index, label)| {
         let mark: Element<'static, usize> = if selected == Some(index) {
@@ -44,8 +44,8 @@ pub(super) fn content(
             button: button.into(),
             keyboard_highlight: keyboard.map(|focused| focused == index),
         });
-        if option_tooltips {
-            let label = text(label.clone())
+        if let Some(details) = option_tooltips.and_then(|tooltips| tooltips.get(index)) {
+            let label = text(details.clone())
                 .size(13)
                 .shaping(text::Shaping::Advanced)
                 .wrapping(text::Wrapping::WordOrGlyph);

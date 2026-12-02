@@ -1,28 +1,35 @@
 use crate::app::components::system_settings_common::{
-    primary_action_btn_style, rounded_action_btn_style, settings_close_button,
+    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_modal_header, settings_muted_text_style,
 };
 use crate::app::i18n::I18n;
+use crate::app::message::ViewMessage;
 use crate::app::message::task_quick_actions::{self as domain, Origin};
+use crate::app::views::task_board::style::{muted_icon, quiet_action};
 use crate::app::{App, Message, Screen};
+use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::quick_actions::task_quick_action_draft;
+use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::panels::{
     settings_modal_layout_with_scroll_id, settings_modal_overlay_with_escape,
 };
-use iced::widget::{button, column, operation, row, scrollable, text};
-use iced::{Element, Length, Task};
+use iced::widget::{button, column, container, operation, row, scrollable, text};
+use iced::{Alignment, Element, Length, Task};
 use task_file_store::task_quick_actions::{self as catalog, TaskQuickAction};
 use vw_api_project::ProjectDto;
 use vw_api_transport::ProjectId;
 
 const TITLE: &str = "任务快捷操作";
 const TASK_UNAVAILABLE: &str = "任务已不可访问，未打开快捷操作草稿";
+const ACTION_UNAVAILABLE: &str = "快捷操作已更新或归档，请重新选择";
 const BODY_SCROLL: &str = "task-quick-action-preview";
 
 #[derive(Clone, Debug)]
 pub enum Event {
-    Open { project_path: String, task_id: String },
+    Open { project_path: String, task_id: String, action_id: Option<u64> },
     Loaded(u64, Result<Choices, &'static str>),
+    RetryCatalog,
+    CatalogLoaded(u64, CatalogResult),
     Select(u64),
     Confirm,
     Confirmed(u64, Result<ProjectDto, &'static str>),
@@ -33,12 +40,24 @@ pub enum Event {
 pub(crate) struct State {
     request: u64,
     dialog: Option<Dialog>,
+    catalog_request: u64,
+    sidebar: Option<Sidebar>,
 }
 
 impl State {
     pub(crate) fn close(&mut self) {
         self.dialog = None;
+        self.sidebar = None;
     }
+}
+
+type CatalogResult = Result<Vec<(u64, String)>, &'static str>;
+
+struct Sidebar {
+    origin: Origin,
+    task_id: String,
+    gateway_user_generation: u64,
+    actions: Option<CatalogResult>,
 }
 
 struct Dialog {
@@ -48,7 +67,7 @@ struct Dialog {
 }
 
 enum Stage {
-    Loading,
+    Loading(Option<u64>),
     Choose(Choices),
     Preview {
         choices: Choices,
@@ -110,9 +129,43 @@ async fn task_context(
     Ok((project, Context { title: task.read_model.title, description: task.prompt }))
 }
 
-fn open(app: &mut App, project_path: String, task_id: String) -> Task<Message> {
+pub(crate) fn load_sidebar(app: &mut App) -> Task<Message> {
+    let (Some(project_path), Some(task)) = (
+        app.navigation_tabs.project_path.as_deref(),
+        app.task_board.task_board_viewing_logs.as_ref(),
+    ) else {
+        return Task::none();
+    };
+    if app.navigation_tabs.screen != Screen::TaskBoard {
+        return Task::none();
+    }
+    let origin = Origin::new(app, project_path);
+    let state = &mut app.task_quick_actions.board;
+    state.catalog_request = state.catalog_request.wrapping_add(1);
+    let request = state.catalog_request;
+    state.sidebar = Some(Sidebar {
+        origin: origin.clone(),
+        task_id: task.id.clone(),
+        gateway_user_generation: app.session_state.gateway_user_generation,
+        actions: None,
+    });
+    Task::perform(
+        async move {
+            let (_, project) = origin.resolve().await?;
+            let actions = origin.catalog(&project, catalog::list).await?;
+            Ok(actions.into_iter().map(|action| (action.id, action.name)).collect())
+        },
+        move |result| message(Event::CatalogLoaded(request, result)),
+    )
+}
+
+fn open(app: &mut App, project_path: String, task_id: String, action_id: Option<u64>) -> Task<Message> {
     let origin = Origin::new(app, &project_path);
-    let dialog = Dialog { origin: origin.clone(), task_id: task_id.clone(), stage: Stage::Loading };
+    let dialog = Dialog {
+        origin: origin.clone(),
+        task_id: task_id.clone(),
+        stage: Stage::Loading(action_id),
+    };
     if !current(&dialog, app) {
         return domain::warning(app, "项目已切换，未打开快捷操作草稿");
     }
@@ -131,11 +184,35 @@ fn open(app: &mut App, project_path: String, task_id: String) -> Task<Message> {
     )
 }
 
+fn preview(i18n: I18n, task_id: &str, choices: Choices, id: u64) -> Option<Stage> {
+    let action = choices.actions.iter().find(|action| action.id == id)?.clone();
+    let draft = task_quick_action_draft(
+        i18n,
+        task_id,
+        choices.context.title.as_deref(),
+        &choices.context.description,
+        &action.prompt,
+    );
+    Some(Stage::Preview { choices, action, draft, verifying: false })
+}
+
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::Open { project_path, task_id } => return open(app, project_path, task_id),
+        Event::Open { project_path, task_id, action_id } => {
+            return open(app, project_path, task_id, action_id);
+        }
+        Event::RetryCatalog => return load_sidebar(app),
+        Event::CatalogLoaded(request, result) => {
+            let board = &mut app.task_quick_actions.board;
+            if board.catalog_request == request
+                && let Some(sidebar) = &mut board.sidebar
+            {
+                sidebar.actions = Some(result);
+            }
+            return Task::none();
+        }
         Event::Close => {
-            app.task_quick_actions.board.close();
+            app.task_quick_actions.board.dialog = None;
             return Task::none();
         }
         Event::Loaded(request, _) | Event::Confirmed(request, _)
@@ -147,7 +224,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         return Task::none();
     };
     if !current(dialog, app) {
-        app.task_quick_actions.board.close();
+        app.task_quick_actions.board.dialog = None;
         return domain::warning(app, "项目或页面已切换，未打开快捷操作草稿");
     }
 
@@ -157,30 +234,34 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         return Task::none();
     };
     match event {
-        Event::Loaded(_, result) => match result {
-            Ok(choices) => dialog.stage = Stage::Choose(choices),
-            Err(error) => {
-                state.dialog = None;
-                return domain::warning(app, error);
+        Event::Loaded(_, result) => {
+            let Stage::Loading(action_id) = dialog.stage else {
+                return Task::none();
+            };
+            let stage = result.and_then(|choices| {
+                if let Some(id) = action_id {
+                    preview(i18n, &dialog.task_id, choices, id)
+                        .ok_or(ACTION_UNAVAILABLE)
+                } else {
+                    Ok(Stage::Choose(choices))
+                }
+            });
+            match stage {
+                Ok(stage) => dialog.stage = stage,
+                Err(error) => {
+                    state.dialog = None;
+                    if error == ACTION_UNAVAILABLE {
+                        return Task::batch([load_sidebar(app), domain::warning(app, error)]);
+                    }
+                    return domain::warning(app, error);
+                }
             }
-        },
+        }
         Event::Select(id) => {
             if let Stage::Choose(choices) = &dialog.stage
-                && let Some(action) = choices.actions.iter().find(|action| action.id == id)
+                && let Some(stage) = preview(i18n, &dialog.task_id, choices.clone(), id)
             {
-                let draft = task_quick_action_draft(
-                    i18n,
-                    &dialog.task_id,
-                    choices.context.title.as_deref(),
-                    &choices.context.description,
-                    &action.prompt,
-                );
-                dialog.stage = Stage::Preview {
-                    choices: choices.clone(),
-                    action: action.clone(),
-                    draft,
-                    verifying: false,
-                };
+                dialog.stage = stage;
                 return operation::snap_to(BODY_SCROLL, scrollable::RelativeOffset::START);
             }
         }
@@ -204,7 +285,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     }
                     let actions = origin.catalog(&project, catalog::list).await?;
                     if !actions.contains(&action) {
-                        return Err("快捷操作已更新或归档，请重新选择");
+                        return Err(ACTION_UNAVAILABLE);
                     }
                     Ok(project)
                 },
@@ -221,10 +302,13 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Ok(project) => crate::app::message::chat::session::run_task_quick_action(
                     app, origin.path, project, draft,
                 ),
+                Err(ACTION_UNAVAILABLE) => {
+                    Task::batch([load_sidebar(app), domain::warning(app, ACTION_UNAVAILABLE)])
+                }
                 Err(error) => domain::warning(app, error),
             };
         }
-        Event::Open { .. } | Event::Close => {}
+        Event::Open { .. } | Event::Close | Event::RetryCatalog | Event::CatalogLoaded(..) => {}
     }
     Task::none()
 }
@@ -238,8 +322,96 @@ pub(crate) fn entry<'a>(app: &App, task_id: &str) -> Option<Element<'a, Message>
     Some(button(text(i18n.__(TITLE)).size(13))
         .padding([8, 12])
         .style(rounded_action_btn_style)
-        .on_press(message(Event::Open { project_path, task_id: task_id.to_owned() }))
+        .on_press(message(Event::Open { project_path, task_id: task_id.to_owned(), action_id: None }))
         .into())
+}
+
+pub(in crate::app::views::task_board) fn sidebar_entries<'a>(
+    app: &'a App,
+    task_id: &str,
+) -> (Option<usize>, Option<Element<'a, Message>>) {
+    if !detail_open(app, task_id) {
+        return (None, None);
+    }
+    let sidebar = app.task_quick_actions.board.sidebar.as_ref().filter(|sidebar| {
+        sidebar.task_id == task_id
+            && sidebar.gateway_user_generation == app.session_state.gateway_user_generation
+            && sidebar.origin.visible_in(app, app.navigation_tabs.project_path.as_deref())
+    });
+    let Some(sidebar) = sidebar else {
+        return (None, entry(app, task_id));
+    };
+    if app.task_board.detail.quick_actions_collapsed {
+        let count = match &sidebar.actions {
+            Some(Ok(actions)) if !actions.is_empty() => Some(actions.len()),
+            _ => None,
+        };
+        return (count, None);
+    }
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let status = |label: &'static str| {
+        container(
+            text(i18n.__(label))
+                .size(12)
+                .style(settings_muted_text_style)
+                .wrapping(text::Wrapping::WordOrGlyph),
+        )
+        .padding([5, 7])
+    };
+    let (count, content) = match &sidebar.actions {
+        None => (None, status("正在加载快捷操作…").into()),
+        Some(Err(error)) => (
+            None,
+            column![
+                status(error),
+                sidebar_action(Icon::ArrowClockwise, i18n.__("重试"), message(Event::RetryCatalog)),
+            ]
+            .spacing(2)
+            .into(),
+        ),
+        Some(Ok(actions)) if actions.is_empty() => (
+            None,
+            sidebar_action(
+                Icon::Gear,
+                i18n.__("管理快捷操作"),
+                Message::View(ViewMessage::OpenSystemSettingsTab(
+                    desktop_settings_shell::SystemTab::TaskQuickActions,
+                )),
+            ),
+        ),
+        Some(Ok(actions)) => {
+            let items = actions.iter().map(|(id, name)| {
+                sidebar_action(
+                    Icon::Play,
+                    name,
+                    message(Event::Open {
+                        project_path: sidebar.origin.path.clone(),
+                        task_id: task_id.to_owned(),
+                        action_id: Some(*id),
+                    }),
+                )
+            });
+            (Some(actions.len()), column(items).spacing(2).width(Length::Fill).into())
+        }
+    };
+    (count, Some(content))
+}
+
+fn sidebar_action(icon: Icon, label: &str, message: Message) -> Element<'static, Message> {
+    button(
+        row![
+            icon_svg(icon, 14.0).style(muted_icon),
+            SingleLineLabel::new(label.to_owned(), 13.0),
+            icon_svg(Icon::ChevronRight, 12.0).style(muted_icon),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([6, 7])
+    .style(quiet_action)
+    .on_press(message)
+    .into()
 }
 
 pub(crate) fn view_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
@@ -262,7 +434,7 @@ pub(crate) fn view_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
             .on_press(close.clone())
     ].spacing(8);
     match &dialog.stage {
-        Stage::Loading => body = body.push(text(i18n.__("正在加载快捷操作…"))),
+        Stage::Loading(_) => body = body.push(text(i18n.__("正在加载快捷操作…"))),
         Stage::Choose(choices) => {
             if let Some(title) = &choices.context.title {
                 body = body.push(text(title));

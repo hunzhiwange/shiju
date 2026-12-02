@@ -50,6 +50,17 @@ pub(in crate::app) fn project_path(app: &App) -> Option<&str> {
             .as_deref()
             .filter(|selected| projects(app).any(|path| path == *selected))
             .or_else(|| projects(app).next())
+    } else if app.task_board.task_board_create_modal_open
+        && app.task_board.create.editor == Some(desktop_task_board::creation::Field::PropertyDefinition)
+    {
+        app.task_board.create.project_path.as_deref()
+    } else if matches!(
+        app.task_board.detail.editor,
+        Some(desktop_task_board::detail::Field::PropertyDefinition
+            | desktop_task_board::detail::Field::LabelDefinition)
+    ) && app.navigation_tabs.project_path.as_deref() == Some(app.task_board.detail.project.as_str())
+    {
+        app.navigation_tabs.project_path.as_deref()
     } else {
         workspace_project(app)
     }

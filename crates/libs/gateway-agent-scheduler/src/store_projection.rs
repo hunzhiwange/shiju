@@ -47,10 +47,18 @@ pub(super) fn new_task_from_request(
     request: AgentSchedulerCreateTaskRequest,
 ) -> Result<NewAgentTask, ApiError> {
     let status = task_status_from_dto(request.status.unwrap_or(AgentTaskStatusDto::Queued));
+    let kind = task_kind_from_dto(request.kind);
+    let mut schedule = request.schedule;
+    let mut next_scheduled_at = request.next_scheduled_at;
+    if kind == AgentTaskKind::Finite && let Some(timestamp) = next_scheduled_at.as_deref() {
+        use task_scheduler::scheduler::one_shot;
+        next_scheduled_at = Some(one_shot::normalize_timestamp(timestamp).map_err(map_bad_request)?);
+        schedule = Some(one_shot::SCHEDULE_KIND.to_owned());
+    }
     Ok(NewAgentTask {
         id: TaskId::new(request.task_id).map_err(map_bad_request)?,
         title: non_empty(request.title, "task title")?,
-        kind: task_kind_from_dto(request.kind),
+        kind,
         status,
         spec_uri: non_empty(request.spec_uri, "task spec uri")?,
         meta_uri: non_empty(request.meta_uri, "task meta uri")?,
@@ -59,9 +67,9 @@ pub(super) fn new_task_from_request(
         room_id: request.room_id,
         project_room_id: request.project_room_id,
         delegated_to_team: optional_team_id(request.delegated_to_team)?,
-        schedule: request.schedule,
+        schedule,
         timezone: request.timezone,
-        next_scheduled_at: request.next_scheduled_at,
+        next_scheduled_at,
         last_executed_at: request.last_executed_at,
         dag: Vec::new(),
         metadata: request.metadata,
@@ -305,6 +313,11 @@ pub(super) fn task_board_task_read_model(
         created_at_ms: Some(task.created_at_ms),
         due_date: metadata.get(task_scheduler::task_board::detail::COLLABORATION_KEY)
             .and_then(|collaboration| string_field(collaboration, "due_date")),
+        scheduled_at: matches!(task.status, AgentTaskStatus::Draft | AgentTaskStatus::Queued)
+            .then(|| task_scheduler::scheduler::one_shot::scheduled_at(task))
+            .flatten()
+            .map(str::to_owned),
+        parent_task_id: task_scheduler::task_board::detail::parent_task_id(metadata).map(str::to_owned),
         dispatch_blocker: None,
         title: Some(task.title.clone()),
         workflow_id: string_field(metadata, "task_board.workflow_id"),

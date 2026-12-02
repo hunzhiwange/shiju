@@ -8,7 +8,8 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params, 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use vw_api_agent_scheduler::{
-    AgentSchedulerTaskLabelDto, AgentSchedulerTaskPropertyChanges, AgentSchedulerTaskPropertyDto,
+    AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskLabelDto,
+    AgentSchedulerTaskPropertyChanges, AgentSchedulerTaskPropertyDto,
     AgentSchedulerTaskPropertyKind, AgentSchedulerTaskPropertyValue, AgentSchedulerTaskPropertyValues,
     TASK_LABEL_IDS_METADATA_KEY, TASK_PROPERTY_VALUES_METADATA_KEY,
 };
@@ -26,6 +27,9 @@ use super::{
     open_locked_initialized_connection, postgres_provider, scope_params,
 };
 
+pub(super) mod create_details;
+pub use create_details::TaskBoardCreateInputError;
+use create_details::{prepare_creation, prepare_relations};
 
 const TASK_COLUMNS: &str = "id, kind, status, title, spec_uri, meta_uri, assigned_to, team_id, \
 room_id, project_room_id, delegated_to_team, schedule, timezone, next_scheduled_at, \
@@ -154,8 +158,18 @@ impl AgentSchedulerStore {
     pub fn create_task(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
-        mut task: NewAgentTask,
+        task: NewAgentTask,
     ) -> Result<StoredAgentTask> {
+        self.create_task_with_board_details(context, task, None)
+            .map(|(stored, _)| stored)
+    }
+
+    pub fn create_task_with_board_details(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        mut task: NewAgentTask,
+        details: Option<AgentSchedulerTaskBoardCreateDetailsDto>,
+    ) -> Result<(StoredAgentTask, bool)> {
         validate_new_task(&task)?;
         if task.metadata.get(crate::task_board::detail::COLLABORATION_KEY).is_some() {
             bail!("use the task detail API to change collaboration data");
@@ -163,24 +177,29 @@ impl AgentSchedulerStore {
         if task.metadata.get(TASK_PROPERTY_VALUES_METADATA_KEY).is_some() {
             bail!("use property_changes to set task properties");
         }
-        if let Some(value) = task.metadata.get(TASK_LABEL_IDS_METADATA_KEY) {
-            let ids = serde_json::from_value(value.clone()).context("invalid task label IDs")?;
-            let labels = self.load_task_labels(context)?;
-            let ids = validate_task_label_ids(ids, &labels, &Value::Null)?;
-            task.metadata[TASK_LABEL_IDS_METADATA_KEY] = json!(ids);
+        if task.metadata.get(crate::task_board::detail::PARENT_TASK_KEY).is_some() {
+            bail!("use task board create details to set task relationships");
         }
         if let Some(store) = postgres_provider(self, context)? {
-            return store.create_task(context, task);
+            return store.create_task(context, task, details);
         }
         let scope = context.storage_scope()?;
         let (platform_id, company_id, project_id) = scope_params(&scope);
         let (_guard, mut conn) = open_locked_initialized_connection(self, context)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(stored) = load_task_with_conn(&tx, context, &task.id)? {
+            return Ok((stored, false));
+        }
+        let (parent, children) =
+            prepare_creation(&mut task, details, |key| load_meta(&tx, &scope, key))?;
+        let children = prepare_relations(&mut task, parent, children, |id| {
+            load_task_with_conn(&tx, context, id)
+        })?;
         let dag_json = serialize_dag(&task.dag)?;
         let metadata_json =
             serde_json::to_string(&task.metadata).context("serialize task metadata")?;
         tx.execute(
-            "INSERT OR IGNORE INTO scheduler_tasks (
+            "INSERT INTO scheduler_tasks (
                  platform_id, company_id, project_id, id, kind, status, title, spec_uri, meta_uri,
                  assigned_to, team_id, room_id, project_room_id, delegated_to_team, schedule,
                  timezone, next_scheduled_at, last_executed_at, dag_json, metadata_json,
@@ -214,11 +233,26 @@ impl AgentSchedulerStore {
                 task.created_at_ms.0,
             ],
         )?;
+        for child in children {
+            let updated = tx.execute(
+                "UPDATE scheduler_tasks SET metadata_json = ?1, updated_at_ms = ?2
+                 WHERE platform_id = ?3 AND company_id = ?4 AND project_id = ?5 AND id = ?6",
+                params![
+                    serde_json::to_string(&child.metadata)?,
+                    child.updated_at_ms.0,
+                    platform_id,
+                    company_id,
+                    project_id,
+                    child.id.as_str(),
+                ],
+            )?;
+            anyhow::ensure!(updated == 1, "task disappeared while assigning its parent");
+        }
         let stored = load_task_with_conn(&tx, context, &task.id)?
             .with_context(|| format!("task disappeared after create: {}", task.id.as_str()))?;
         tx.commit()?;
 
-        Ok(stored)
+        Ok((stored, true))
     }
 
     pub fn load_task(
@@ -231,6 +265,30 @@ impl AgentSchedulerStore {
         }
         let conn = open_initialized_connection(self, context)?;
         load_task_with_conn(&conn, context, task_id)
+    }
+
+    pub(crate) fn list_child_task_ids(
+        &self,
+        context: &(impl AgentSchedulerStorageContext + ?Sized),
+        task_id: &TaskId,
+    ) -> Result<Vec<String>> {
+        if let Some(store) = postgres_provider(self, context)? {
+            return store.list_child_task_ids(context, task_id);
+        }
+        let scope = context.storage_scope()?;
+        let (platform_id, company_id, project_id) = scope_params(&scope);
+        let conn = open_initialized_connection(self, context)?;
+        let mut statement = conn.prepare(
+            "SELECT id FROM scheduler_tasks
+             WHERE platform_id = ?1 AND company_id = ?2 AND project_id = ?3
+               AND status NOT IN ('cancelled', 'archived')
+               AND json_extract(metadata_json, '$.\"task_board.parent_task_id\"') = ?4
+               AND COALESCE(json_type(metadata_json, '$.\"task_board.archived\"'), '') != 'true'
+               AND COALESCE(json_type(metadata_json, '$.\"task_board.deleted\"'), '') != 'true'
+             ORDER BY id",
+        )?;
+        Ok(statement.query_map(params![platform_id, company_id, project_id, task_id.as_str()],
+            |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn list_active_tasks(
@@ -837,6 +895,7 @@ pub(super) fn preserve_task_board_fields(current: &Value, metadata: &mut Value) 
         TASK_PROPERTY_VALUES_METADATA_KEY,
         crate::task_board::detail::COLLABORATION_KEY,
         crate::task_board::detail::CREATOR_KEY,
+        crate::task_board::detail::PARENT_TASK_KEY,
         "assignee",
     ] {
         if let Some(value) = current.get(key) {

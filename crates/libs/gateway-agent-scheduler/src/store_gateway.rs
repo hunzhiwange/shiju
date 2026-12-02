@@ -221,6 +221,43 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
 }
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
+    /// Wakes persisted task schedules independently of connected clients.
+    pub async fn run_one_shot_schedule(&self) {
+        let mut clock = tokio::time::interval(std::time::Duration::from_secs(5));
+        clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            clock.tick().await;
+            if let Err(error) = self.release_one_shot_schedule().await {
+                tracing::warn!(%error, "could not poll scheduled tasks");
+            }
+        }
+    }
+
+    async fn release_one_shot_schedule(&self) -> Result<()> {
+        let store = self.store.clone();
+        let due = tokio::task::spawn_blocking(move || store.due_one_shot_tasks()).await??;
+        for task in due {
+            let task_id = task.task_id.clone();
+            let result = if task.status == AgentTaskStatus::Draft {
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || {
+                    store.release_due_one_shot_task(&task.context, &task.task_id)
+                }).await?
+            } else {
+                let lock = self.project_dispatch_lock(&task.context);
+                let _guard = lock.lock().await;
+                self.run_local_task(
+                    task.context, task.task_id, current_timestamp_ms(),
+                    DEFAULT_PROJECT_WAKE_MAX_CONCURRENT,
+                ).await.map(|_| ()).map_err(|error| anyhow::anyhow!(error.to_string()))
+            };
+            if let Err(error) = result {
+                tracing::warn!(task_id = task_id.as_str(), %error, "could not release scheduled task");
+            }
+        }
+        Ok(())
+    }
+
     fn task_graph_snapshot(
         &self,
         project_id: String,

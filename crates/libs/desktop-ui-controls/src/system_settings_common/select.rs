@@ -72,8 +72,14 @@ pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString 
         roomy_menu: false,
         open_on_right_click: false,
         align_menu_right: false,
-        option_tooltips: false,
+        option_tooltips: OptionTooltips::None,
     }
+}
+
+enum OptionTooltips {
+    None,
+    Labels,
+    Custom(Vec<String>),
 }
 
 pub struct SettingsSelect<'a, T, Message> {
@@ -95,7 +101,7 @@ pub struct SettingsSelect<'a, T, Message> {
     roomy_menu: bool,
     open_on_right_click: bool,
     align_menu_right: bool,
-    option_tooltips: bool,
+    option_tooltips: OptionTooltips,
 }
 
 impl<T, Message> SettingsSelect<'_, T, Message> {
@@ -168,7 +174,13 @@ impl<T, Message> SettingsSelect<'_, T, Message> {
 
     /// Show each option's full label when hovered.
     pub fn option_tooltips(mut self) -> Self {
-        self.option_tooltips = true;
+        self.option_tooltips = OptionTooltips::Labels;
+        self
+    }
+
+    /// Show custom text when an option is hovered.
+    pub fn format_option_tooltips(mut self, tooltip: impl Fn(&T) -> String) -> Self {
+        self.option_tooltips = OptionTooltips::Custom(self.options.iter().map(tooltip).collect());
         self
     }
 
@@ -509,12 +521,17 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             return None;
         }
         let row_height = if self.roomy_menu { 42.0 } else { menu::ROW_HEIGHT };
+        let option_tooltips = match &self.option_tooltips {
+            OptionTooltips::None => None,
+            OptionTooltips::Labels => Some(self.labels.as_slice()),
+            OptionTooltips::Custom(tooltips) => Some(tooltips.as_slice()),
+        };
         let content = menu::content(
             &self.labels,
             self.selected,
             state.menu.keyboard_option,
             row_height,
-            self.option_tooltips,
+            option_tooltips,
         );
         tree.children[1].diff(content.as_widget());
         Some(overlay::Element::new(Box::new(menu::SelectMenu {

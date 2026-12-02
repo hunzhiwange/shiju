@@ -1113,3 +1113,79 @@ fn workflow_handoff_same_step_and_stale_run_match_across_storage_backends() -> R
         Ok(())
     })
 }
+
+#[test]
+fn task_board_creation_keeps_properties_and_hierarchy_atomic_on_both_backends() -> Result<()> {
+    use vw_api_agent_scheduler::{
+        AgentSchedulerTaskBoardCreateDetailsDto, AgentSchedulerTaskPropertyDto,
+        AgentSchedulerTaskPropertyKind, AgentSchedulerTaskPropertyValue,
+        TASK_PROPERTY_VALUES_METADATA_KEY,
+    };
+
+    for_each_task_store_provider(|store, context| {
+        let top = store.create_task(context, finite_task("top")?)?;
+        let child = store.create_task(context, finite_task("child")?)?;
+        store.edit_task_properties(context, |properties| {
+            properties.push(AgentSchedulerTaskPropertyDto {
+                id: "verified".into(),
+                name: "Verified".into(),
+                kind: AgentSchedulerTaskPropertyKind::Checkbox,
+                icon: Default::default(),
+                description: String::new(),
+                options: Vec::new(),
+                archived: false,
+            });
+            Ok(())
+        })?;
+        let (middle, created) = store.create_task_with_board_details(
+            context,
+            finite_task("middle")?,
+            Some(AgentSchedulerTaskBoardCreateDetailsDto {
+                start_date: Some("2026-12-02".into()),
+                due_date: Some("2026-12-03".into()),
+                parent_task_id: Some("top".into()),
+                child_task_ids: vec!["child".into()],
+                properties: [("verified".into(), Some(AgentSchedulerTaskPropertyValue::Checkbox(true)))].into(),
+            }),
+        )?;
+        assert!(created);
+        assert_eq!(
+            middle.metadata[TASK_PROPERTY_VALUES_METADATA_KEY]["verified"]["value"],
+            json!(true)
+        );
+        let service = crate::task_board::AgentTaskBoardService::new(store);
+        let detail = service.task_detail(context, &middle.id)?.expect("middle task");
+        assert_eq!(detail.collaboration.start_date.as_deref(), Some("2026-12-02"));
+        assert_eq!(detail.collaboration.due_date.as_deref(), Some("2026-12-03"));
+        assert_eq!(detail.parent_task_id.as_deref(), Some("top"));
+        assert_eq!(detail.child_task_ids, vec!["child".to_string()]);
+
+        let rejected = TaskId::new("cycle")?;
+        assert!(store.create_task_with_board_details(
+            context,
+            finite_task(rejected.as_str())?,
+            Some(AgentSchedulerTaskBoardCreateDetailsDto {
+                parent_task_id: Some("child".into()),
+                child_task_ids: vec!["top".into()],
+                ..Default::default()
+            }),
+        ).is_err());
+        assert!(store.load_task(context, &rejected)?.is_none());
+        assert_eq!(store.list_child_task_ids(context, &top.id)?, vec!["middle".to_string()]);
+
+        let (_, created) = store.create_task_with_board_details(
+            context,
+            finite_task("top")?,
+            Some(AgentSchedulerTaskBoardCreateDetailsDto {
+                child_task_ids: vec!["child".into()],
+                ..Default::default()
+            }),
+        )?;
+        assert!(!created);
+        assert_eq!(
+            service.task_detail(context, &child.id)?.expect("child task").parent_task_id.as_deref(),
+            Some("middle")
+        );
+        Ok(())
+    })
+}

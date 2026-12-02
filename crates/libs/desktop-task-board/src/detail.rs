@@ -6,15 +6,88 @@ use vw_api_agent_scheduler::{
 
 pub const COMMENT_EDITOR_ID: &str = "task-detail-comment";
 pub const ATTACHMENT_INPUT_ID: &str = "task-detail-attachment";
+pub const PROPERTY_INPUT_ID: &str = "task-detail-property";
+pub const SIDEBAR_PREFS_KEY: &str = "task_detail_sidebar";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarSection {
+    QuickActions,
+    PullRequests,
+    Execution,
+    Details,
+}
+
+impl SidebarSection {
+    pub const ALL: [Self; 4] =
+        [Self::QuickActions, Self::PullRequests, Self::Execution, Self::Details];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::QuickActions => "快捷操作",
+            Self::PullRequests => "Pull Request",
+            Self::Execution => "执行日志",
+            Self::Details => "详情",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SidebarPreferences {
+    order: Vec<SidebarSection>,
+    hidden: Vec<SidebarSection>,
+}
+
+impl SidebarPreferences {
+    pub fn sections(&self) -> Vec<SidebarSection> {
+        let mut sections = Vec::with_capacity(SidebarSection::ALL.len());
+        for section in self.order.iter().copied().chain(SidebarSection::ALL) {
+            if !sections.contains(&section) {
+                sections.push(section);
+            }
+        }
+        sections
+    }
+
+    pub fn visible(&self, section: SidebarSection) -> bool {
+        !self.hidden.contains(&section)
+    }
+
+    pub fn set_visible(&mut self, section: SidebarSection, visible: bool) {
+        match (self.visible(section), visible) {
+            (true, false) => self.hidden.push(section),
+            (false, true) => self.hidden.retain(|hidden| *hidden != section),
+            _ => {}
+        }
+    }
+
+    pub fn move_to(&mut self, section: SidebarSection, target: SidebarSection) {
+        if section == target {
+            return;
+        }
+        let mut sections = self.sections();
+        let Some(from) = sections.iter().position(|entry| *entry == section) else { return };
+        let Some(to) = sections.iter().position(|entry| *entry == target) else { return };
+        sections.remove(from);
+        sections.insert(to, section);
+        self.order = if sections == SidebarSection::ALL { Vec::new() } else { sections };
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    Status,
     Assignee,
     Priority,
     StartDate,
     DueDate,
     PullRequest,
     Properties,
+    Custom,
+    PropertyDefinition,
+    LabelDefinition,
+    Sidebar,
     Labels,
     Attachment,
 }
@@ -35,14 +108,46 @@ pub enum Event {
     AddAttachment,
     RemoveAttachment(usize),
     EditField(Option<Field>),
+    EditProperty(String),
+    CreateProperty(vw_api_agent_scheduler::AgentSchedulerTaskPropertyKind),
+    CreateLabel,
+    LabelCreated { task_id: String, label_id: String },
+    SetLabel { id: String, selected: bool },
+    ClearLabels,
+    PickProperty {
+        field_id: String,
+        value: Option<vw_api_agent_scheduler::AgentSchedulerTaskPropertyValue>,
+    },
+    EditPropertyText(text_editor::Action),
+    SubmitPropertyInput(String),
+    AppendPropertyItem(String),
     FieldInput(String),
+    PickField(Field, String),
+    PickStatus(desktop_task_model::TaskStatus),
+    ShiftCalendar(i32),
+    DragSidebarSection(SidebarSection),
+    DropSidebarSection(SidebarSection),
+    MoveSidebarSection(SidebarSection, SidebarSection),
+    SetSidebarSectionVisible(SidebarSection, bool),
+    CancelSidebarDrag,
+    ResetSidebar,
     SaveField,
     ClearField,
     UnlinkPullRequest(String),
+    ToggleProperties,
+    ToggleQuickActions,
+    ToggleDetails,
     ToggleActivity,
     ShowExecution,
     ToggleRun(String),
     Loaded { request: u64, result: Result<AgentSchedulerTaskDetailDto, String> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropertySubmission {
+    Selection,
+    Input,
+    ListItem,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +177,14 @@ pub struct State {
     pub reply_mode: Option<AgentSchedulerTaskReplyMode>,
     pub restart_turn_id: Option<String>,
     pub editor: Option<Field>,
+    pub property_id: Option<String>,
+    pub calendar_month: Option<chrono::NaiveDate>,
+    pub property_text: text_editor::Content,
+    pub sidebar_drag: Option<SidebarSection>,
     pub input: String,
+    pub properties_collapsed: bool,
+    pub quick_actions_collapsed: bool,
+    pub details_collapsed: bool,
     pub activity_expanded: bool,
     pub expanded_run: Option<String>,
 }

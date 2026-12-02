@@ -183,7 +183,7 @@ fn draft_agent_choices<'a>(
     choices
 }
 
-pub(super) fn build_draft_agent_selector<'a>(
+pub fn build_draft_agent_selector<'a>(
     app: ExecutorView<'a>,
     entries: &'a [DelegateAgentSettingsEntry],
 ) -> Element<'a, Message> {

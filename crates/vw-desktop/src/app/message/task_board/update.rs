@@ -4,12 +4,15 @@ use crate::app::message::ViewMessage;
 use crate::app::{App, AppTab, Message, Screen};
 use crate::app::state::{MAIN_AGENT_KEY, TaskBoardDetailTab};
 use desktop_task_board as taskboard;
+use taskboard::detail::{Field, PROPERTY_INPUT_ID, PropertySubmission};
 
 use super::helpers::*;
 use super::*;
 
 #[path = "update/detail.rs"]
 mod detail_update;
+#[path = "update/creation.rs"]
+mod creation;
 
 #[path = "update/execution_results.rs"]
 mod execution_results_update;
@@ -47,10 +50,14 @@ pub(crate) fn activate_tab(app: &mut App, project_changed: bool) -> iced::Task<M
     app.task_board.task_board_loading = true;
     let preferences = super::work_view_prefs::update(app, &TaskBoardMessage::LoadTasks)
         .unwrap_or_else(iced::Task::none);
+    #[cfg(not(target_arch = "wasm32"))]
+    let quick_actions = crate::app::views::task_board::modals::quick_actions::load_sidebar(app);
     iced::Task::batch([
         preferences,
         maybe_schedule_worktree_snapshot_refresh(app, true),
         sync_task_board_gateway_snapshot(path),
+        #[cfg(not(target_arch = "wasm32"))]
+        quick_actions,
     ])
 }
 
@@ -61,6 +68,7 @@ pub(crate) fn close_tab(app: &mut App) {
     app.task_board.work_sidebar_menu = None;
     app.task_board.work_sidebar_views_hovered = false;
     app.task_board.work_sidebar_hovered_view = None;
+    app.task_board.scheduled_tasks_refresh = None;
     #[cfg(not(target_arch = "wasm32"))]
     app.task_quick_actions.board.close();
     taskboard::update::local::close_board(
@@ -125,6 +133,31 @@ fn schedule_agent_scheduler_status_followup_ticks(
     }
 }
 
+fn refresh_when_schedule_is_due(app: &mut App, project_path: &str) -> iced::Task<Message> {
+    let board = &mut app.task_board;
+    let due = board.task_board_tasks.iter().filter(|task| !task.archived && !task.deleted).filter_map(|task| {
+        let timestamp = task.scheduled_at.as_deref()?;
+        let date = chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
+        u64::try_from(date.timestamp_millis()).ok()
+    }).min();
+    let Some(due) = due else {
+        board.scheduled_tasks_refresh = None;
+        return iced::Task::none();
+    };
+    let now = runtime_time::now_ms();
+    let refresh_at_ms = due.saturating_add(6_000).clamp(now + 6_000, now + 86_400_000);
+    if board.scheduled_tasks_refresh.as_ref().is_some_and(|(project, pending)| {
+        project == project_path && *pending <= refresh_at_ms
+    }) {
+        return iced::Task::none();
+    }
+    board.scheduled_tasks_refresh = Some((project_path.to_owned(), refresh_at_ms));
+    crate::app::message::after(
+        std::time::Duration::from_millis(refresh_at_ms - now),
+        TaskBoardMessage::ScheduledTasksRefresh { project_path: project_path.to_owned(), refresh_at_ms }.into(),
+    )
+}
+
 /// 执行 update 对应的领域操作。
 ///
 /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
@@ -135,6 +168,13 @@ pub fn update(
 ) -> iced::Task<crate::app::Message> {
     let message = match message {
         TaskBoardMessage::Detail(event) => return detail_update::update(app, event),
+        TaskBoardMessage::Creation(event) => return creation::update(app, event),
+        TaskBoardMessage::CreateTaskSubmitted if !app.task_board.task_board_is_import_mode => {
+            return creation::submit(app);
+        }
+        TaskBoardMessage::CreateTaskCancelled if app.task_board.create.submitting => {
+            return iced::Task::none();
+        }
         TaskBoardMessage::AdvancedWorkFilter(action) => {
             return super::advanced_filter::update(app, action);
         }
@@ -197,7 +237,15 @@ pub fn update(
         app.task_board.task_board_model_popover = false;
     }
     if matches!(&message, TaskBoardMessage::CreateTask) {
+        if app.task_board.task_board_create_modal_open {
+            return iced::Task::none();
+        }
+        app.task_board.create = Default::default();
+        app.task_board.task_board_is_import_mode = false;
         app.task_board.work_search = None;
+    }
+    if matches!(&message, TaskBoardMessage::CreateTaskCancelled) {
+        app.task_board.create = Default::default();
     }
     if matches!(
         &message,
@@ -336,85 +384,7 @@ pub fn update(
             return iced::Task::none();
         }
         TaskBoardMessage::SaveEditingTaskProperty { task_id, field_id } => {
-            let board = &mut app.task_board;
-            if board.task_property_save_in_progress.is_some()
-                || board.task_board_editing_task_id.as_ref() != Some(task_id)
-            {
-                return iced::Task::none();
-            }
-            let (Some(project_path), Some(value)) = (
-                app.navigation_tabs.project_path.clone(),
-                board.task_board_draft.property_changes.get(field_id).cloned(),
-            ) else {
-                return iced::Task::none();
-            };
-            let generation = next_agent_scheduler_status_generation();
-            board.task_property_save_in_progress = Some(generation);
-            let result_project = project_path.clone();
-            let (task_id, field_id) = (task_id.clone(), field_id.clone());
-            let (result_task, result_field) = (task_id.clone(), field_id.clone());
-            return iced::Task::perform(
-                async move {
-                    persist_task_property_via_gateway(&project_path, &task_id, &field_id, value).await
-                },
-                move |result| Message::TaskBoard(TaskBoardMessage::EditingTaskPropertySaved {
-                    project_path: result_project.clone(),
-                    task_id: result_task.clone(),
-                    field_id: result_field.clone(),
-                    generation,
-                    result,
-                }),
-            );
-        }
-        TaskBoardMessage::ToggleEditingTaskLabel(id) => {
-            let board = &mut app.task_board;
-            if board.task_label_save_in_progress.is_some() {
-                return iced::Task::none();
-            }
-            if let Some(task) = board.task_board_tasks.iter().find(|task| {
-                board.task_board_editing_task_id.as_ref() == Some(&task.id)
-            }) {
-                let ids = board.task_board_draft.label_ids.get_or_insert_with(|| task.label_ids.clone());
-                if ids.contains(id) {
-                    ids.retain(|selected| selected != id);
-                } else if board.task_labels.iter().any(|label| !label.archived && &label.id == id) {
-                    ids.push(id.clone());
-                }
-            }
-            return iced::Task::none();
-        }
-        TaskBoardMessage::ClearEditingTaskLabels => {
-            let board = &mut app.task_board;
-            if board.task_board_editing_task_id.is_some() && board.task_label_save_in_progress.is_none() {
-                board.task_board_draft.label_ids = Some(Vec::new());
-            }
-            return iced::Task::none();
-        }
-        TaskBoardMessage::SaveEditingTaskLabels => {
-            let board = &mut app.task_board;
-            let (Some(project_path), Some(task_id), Some(label_ids)) = (
-                app.navigation_tabs.project_path.clone(),
-                board.task_board_editing_task_id.clone(),
-                board.task_board_draft.label_ids.clone(),
-            ) else {
-                return iced::Task::none();
-            };
-            if board.task_label_save_in_progress.is_some() {
-                return iced::Task::none();
-            }
-            let generation = next_agent_scheduler_status_generation();
-            board.task_label_save_in_progress = Some(generation);
-            let result_path = project_path.clone();
-            let result_task_id = task_id.clone();
-            return iced::Task::perform(
-                async move { persist_task_labels_via_gateway(&project_path, &task_id, label_ids).await },
-                move |result| Message::TaskBoard(TaskBoardMessage::EditingTaskLabelsSaved {
-                    project_path: result_path.clone(),
-                    task_id: result_task_id.clone(),
-                    generation,
-                    result,
-                }),
-            );
+            return save_editing_task_property(app, task_id, field_id, None);
         }
         TaskBoardMessage::SelectWorkView(view) => {
             app.task_board.switch_work_view(*view);
@@ -595,6 +565,9 @@ pub fn update(
     ) {
         Ok(effect) => {
             let task = apply_local_effect(app, effect);
+            if focus_create_title && app.task_board.create.project_path.is_none() {
+                app.task_board.task_board_draft.assignee.clear();
+            }
             if focus_create_title
                 && app.task_board.task_board_create_modal_open
                 && !app.task_board.task_board_is_import_mode
@@ -998,7 +971,9 @@ pub fn update(
             maybe_schedule_worktree_snapshot_refresh(app, true)
         }
 
-        TaskBoardMessage::EditingTaskPropertySaved { project_path, task_id, field_id, generation, result } => {
+        TaskBoardMessage::EditingTaskPropertySaved {
+            project_path, task_id, field_id, submission, generation, result,
+        } => {
             if !task_board_project_matches(app, &project_path)
                 || app.task_board.task_property_save_in_progress != Some(generation)
             {
@@ -1006,9 +981,21 @@ pub fn update(
             }
             let board = &mut app.task_board;
             board.task_property_save_in_progress = None;
+            let editing_task = board.task_board_editing_task_id.as_ref() == Some(&task_id);
+            let open = editing_task
+                && board.detail.editor == Some(Field::Custom)
+                && board.detail.property_id.as_ref() == Some(&field_id);
             let value = match result {
                 Ok(value) => value,
-                Err(error) => return app.show_error_toast(error),
+                Err(error) => {
+                    if editing_task
+                        && submission.is_some()
+                        && !(open && submission == Some(PropertySubmission::Input))
+                    {
+                        board.task_board_draft.property_changes.remove(&field_id);
+                    }
+                    return app.show_error_toast(error);
+                }
             };
             let update = |task: &mut Task| {
                 if let Some(value) = value.as_ref() {
@@ -1023,14 +1010,27 @@ pub fn update(
             if let Some(task) = board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id) {
                 update(task);
             }
-            if board.task_board_editing_task_id.as_ref() == Some(&task_id) {
+            if editing_task {
                 board.task_board_draft.property_changes.remove(&field_id);
             }
-            board.task_board_workflow_generation = next_agent_scheduler_status_generation();
-            iced::Task::batch([
-                sync_agent_scheduler_status(project_path),
-                app.show_localized_toast(crate::app::state::ToastKind::Success, "任务属性已保存", vec![]),
-            ])
+            let feedback = match submission {
+                Some(PropertySubmission::Input) if open => {
+                    detail_update::close_property_picker(&mut board.detail);
+                    iced::Task::none()
+                }
+                Some(PropertySubmission::ListItem) if open => {
+                    board.detail.input.clear();
+                    iced::widget::operation::focus(PROPERTY_INPUT_ID)
+                }
+                Some(_) => iced::Task::none(),
+                None => app.show_localized_toast(
+                    crate::app::state::ToastKind::Success,
+                    "任务属性已保存",
+                    vec![],
+                ),
+            };
+            app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
+            iced::Task::batch([sync_agent_scheduler_status(project_path), feedback])
         }
 
         TaskBoardMessage::EditingTaskLabelsSaved { project_path, task_id, generation, result } => {
@@ -1041,6 +1041,9 @@ pub fn update(
             }
             let board = &mut app.task_board;
             board.task_label_save_in_progress = None;
+            if !board.task_board_create_modal_open {
+                board.task_board_draft.label_ids = None;
+            }
             let label_ids = match result {
                 Ok(label_ids) => label_ids,
                 Err(error) => return app.show_error_toast(error),
@@ -1051,16 +1054,21 @@ pub fn update(
             if let Some(task) = board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id) {
                 task.label_ids = label_ids;
             }
-            if board.task_board_editing_task_id.as_ref() == Some(&task_id) {
-                board.task_board_draft.label_ids = None;
-            }
             board.task_board_workflow_generation = next_agent_scheduler_status_generation();
-            iced::Task::batch([
-                sync_agent_scheduler_status(project_path),
-                app.show_localized_toast(crate::app::state::ToastKind::Success, "任务标签已保存", vec![]),
-            ])
+            sync_agent_scheduler_status(project_path)
         }
 
+        TaskBoardMessage::ScheduledTasksRefresh { project_path, refresh_at_ms } => {
+            if app.task_board.scheduled_tasks_refresh.as_ref() != Some(&(project_path.clone(), refresh_at_ms)) {
+                return iced::Task::none();
+            }
+            app.task_board.scheduled_tasks_refresh = None;
+            if app.navigation_tabs.screen == Screen::TaskBoard && task_board_project_matches(app, &project_path) {
+                sync_task_board_gateway_snapshot(project_path)
+            } else {
+                iced::Task::none()
+            }
+        }
         TaskBoardMessage::AgentSchedulerStatusLoaded { project_path, generation, result } => {
             if !task_board_project_matches(app, &project_path)
                 || generation < app.task_board.task_board_workflow_generation
@@ -1113,9 +1121,15 @@ pub fn update(
             let task_ids = updated_tasks.iter().map(|task| task.id.clone()).collect::<Vec<_>>();
             let followup_ticks =
                 schedule_agent_scheduler_status_followup_ticks(app, &updated_tasks);
+            let due_refresh = if app.navigation_tabs.screen == Screen::TaskBoard {
+                refresh_when_schedule_is_due(app, &project_path)
+            } else {
+                iced::Task::none()
+            };
             iced::Task::batch(vec![
                 sync_agent_scheduler_logs(project_path, response_project_id, generation, task_ids),
                 followup_ticks,
+                due_refresh,
                 close_missing_detail(app),
             ])
         }
@@ -1206,6 +1220,47 @@ pub fn update(
     }
 }
 
+fn save_editing_task_property(
+    app: &mut App,
+    task_id: &str,
+    field_id: &str,
+    submission: Option<PropertySubmission>,
+) -> iced::Task<Message> {
+    let board = &mut app.task_board;
+    if board.task_property_save_in_progress.is_some()
+        || board.task_board_editing_task_id.as_deref() != Some(task_id)
+    {
+        return iced::Task::none();
+    }
+    let (Some(project_path), Some(value)) = (
+        app.navigation_tabs.project_path.clone(),
+        board.task_board_draft.property_changes.get(field_id).cloned(),
+    ) else {
+        return iced::Task::none();
+    };
+    let generation = next_agent_scheduler_status_generation();
+    board.task_property_save_in_progress = Some(generation);
+    let result_project = project_path.clone();
+    let (task_id, field_id) = (task_id.to_owned(), field_id.to_owned());
+    let (result_task, result_field) = (task_id.clone(), field_id.clone());
+    iced::Task::perform(
+        async move {
+            persist_task_property_via_gateway(&project_path, &task_id, &field_id, value).await
+        },
+        move |result| {
+            TaskBoardMessage::EditingTaskPropertySaved {
+                project_path: result_project.clone(),
+                task_id: result_task.clone(),
+                field_id: result_field.clone(),
+                submission,
+                generation,
+                result,
+            }
+            .into()
+        },
+    )
+}
+
 fn close_missing_detail(app: &mut crate::app::App) -> iced::Task<Message> {
     let board = &app.task_board;
     if board.task_board_viewing_logs.as_ref().is_some_and(|viewing| {
@@ -1238,7 +1293,15 @@ fn apply_local_effect(
             let mark_read = super::work_view_prefs::mark_task_read(app, &task.id);
             set_viewing_logs(app, Some(task));
             let load = detail_update::open(app);
-            iced::Task::batch([mark_read, load, apply_local_effect(app, LocalEffect::SyncLogs)])
+            #[cfg(not(target_arch = "wasm32"))]
+            let quick_actions = crate::app::views::task_board::modals::quick_actions::load_sidebar(app);
+            iced::Task::batch([
+                mark_read,
+                load,
+                apply_local_effect(app, LocalEffect::SyncLogs),
+                #[cfg(not(target_arch = "wasm32"))]
+                quick_actions,
+            ])
         }
         LocalEffect::SyncLogs => {
             flush_running_task_logs_throttled(app, true, web_time::Instant::now());

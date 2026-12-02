@@ -35,6 +35,7 @@ impl State {
 
 struct Draft {
     original: Option<AgentSchedulerTaskLabelDto>,
+    task_id: Option<String>,
     name: String,
     color: String,
     description: text_editor::Content,
@@ -45,6 +46,10 @@ struct Draft {
 pub enum Event {
     Refresh,
     New,
+    NewForTask {
+        name: String,
+        task_id: String,
+    },
     Edit(String),
     NameChanged(String),
     ColorChanged(String),
@@ -76,7 +81,32 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
         state.saving = false;
         match result {
             Ok(labels) => {
+                use desktop_task_board::detail::{Event as DetailEvent, Field};
+                let return_to_task = changed
+                    && selected
+                    && app.task_board.detail.editor == Some(Field::LabelDefinition)
+                    && app.task_board.detail.project == project_path
+                    && !app.navigation_panels.show_system_settings;
+                let created = if return_to_task {
+                    state.draft.as_ref().and_then(|draft| {
+                        let task_id = draft.task_id.as_ref()?;
+                        let tag = labels
+                            .iter()
+                            .find(|tag| tag.name == draft.name.trim() && !tag.archived)?;
+                        Some((task_id.clone(), tag.id.clone()))
+                    })
+                } else {
+                    None
+                };
                 state.labels = labels;
+                if app.task_board.task_board_create_modal_open
+                    && app.task_board.create.project_path.as_deref() == Some(project_path.as_str())
+                {
+                    app.task_board.create.labels.clone_from(&state.labels);
+                    if let Some(ids) = app.task_board.task_board_draft.label_ids.as_mut() {
+                        ids.retain(|id| state.labels.iter().any(|label| &label.id == id && !label.archived));
+                    }
+                }
                 if changed {
                     state.draft = None;
                 }
@@ -89,11 +119,18 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                     app.task_board.task_labels_generation = catalog_generation;
                 }
                 if changed && selected {
-                    return app.show_localized_toast(
+                    let toast = app.show_localized_toast(
                         crate::app::state::ToastKind::Success,
                         "标签目录已保存",
                         vec![],
                     );
+                    if let Some((task_id, label_id)) = created {
+                        let message = crate::app::message::TaskBoardMessage::Detail(
+                            DetailEvent::LabelCreated { task_id, label_id },
+                        );
+                        return Task::batch([toast, Task::done(message.into())]);
+                    }
+                    return toast;
                 }
             }
             Err(error) => {
@@ -111,7 +148,7 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
     };
     let state = &mut app.task_label_settings;
     if state.project_path.as_ref() != Some(&project_path) {
-        if !matches!(&event, Event::Refresh) {
+        if !matches!(&event, Event::Refresh | Event::NewForTask { .. }) {
             return Task::none();
         }
         *state = State { project_path: Some(project_path.clone()), ..State::default() };
@@ -133,11 +170,17 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
 
     let mutation = match event {
         Event::Refresh => None,
-        Event::New => {
+        Event::New | Event::NewForTask { .. } => {
+            let (name, task_id) = if let Event::NewForTask { name, task_id } = event {
+                (name, Some(task_id))
+            } else {
+                (String::new(), None)
+            };
             state.error = None;
             state.draft = Some(Draft {
                 original: None,
-                name: String::new(),
+                task_id,
+                name,
                 color: catalog::DEFAULT_COLOR.to_owned(),
                 description: text_editor::Content::new(),
                 picker_open: false,
@@ -150,6 +193,7 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
                 state.error = None;
                 state.draft = Some(Draft {
                     original: Some(label.clone()),
+                    task_id: None,
                     name: label.name.clone(),
                     color: label.color.clone(),
                     description: text_editor::Content::with_text(&label.description),
@@ -186,6 +230,14 @@ pub(in crate::app) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Close => {
             state.draft = None;
             state.error = None;
+            use desktop_task_board::detail::{Field, PROPERTY_INPUT_ID};
+            if app.task_board.detail.editor == Some(Field::LabelDefinition)
+                && app.task_board.detail.project == project_path
+                && !app.navigation_panels.show_system_settings
+            {
+                app.task_board.detail.editor = Some(Field::Labels);
+                return operation::focus(PROPERTY_INPUT_ID);
+            }
             return Task::none();
         }
         Event::Save => {

@@ -1,9 +1,81 @@
 {
   "key": "codex",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "adapter": {
+        "name": "@agentclientprotocol/codex-acp",
+        "version": "2.5.0",
+        "url": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.5.0.tgz",
+        "size": 393763,
+        "sha256": "9206b1543a9e997e7ffcf1be3d5dab60dc3d43b672f1de6dd30ff2a7ca1c280e",
+        "integrity": "sha512-7e/4OhJwpvSTqsjiokoVYRV7O1XGem1CAsQgO1opmGYbRD5LvmydwDlJrldzQYO5TcPWueGzQ2Jdvyvp6l3qDw==",
+        "files": {
+          "package.json": "64d3735ebe0d4865bf5615070ad80da93bf3e6a38a5f7c8823b95e92b8d822a1",
+          "dist/index.js": "15de6b2dd5203876a48b12861378bcf87040d623ab2159e05052dc9d54c32b16"
+        }
+      },
+      "engine": {
+        "name": "@openai/codex",
+        "version": "0.165.0-win32-x64",
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.165.0-win32-x64.tgz",
+        "size": 173677955,
+        "sha256": "53ebec84d5a380bbb654a796e695576a4dbd2c228ec9bc02982f2013f261969d",
+        "integrity": "sha512-f5LMyugPSnAovnTnR1N+SNHSTfWZ+ym5A4H3zZHz/zhuMGMGZD8IxUdlSUlEbiENYyPXrJ8G3Jh+CLyzTfQB6Q==",
+        "files": {
+          "package.json": "16775a5465fe24528ea0d466a21fbc2d246d4b646918e83c583c9d152662abd3",
+          "vendor/x86_64-pc-windows-msvc/bin/codex.exe": "d4b2e6a054ea1dfe53217f9d8942c5f8a9f4b76171a1e0bb76ced5759915300a",
+          "vendor/x86_64-pc-windows-msvc/bin/codex-code-mode-host.exe": "c15b0ec7c44be4bef2516c251cc8b9f3f4ab9f8727cf2d567d1f183fd415ef2d",
+          "vendor/x86_64-pc-windows-msvc/codex-resources/codex-command-runner.exe": "8f1a9d4217a34d6b44df81c25999ff9b98bb8d0e3c179aa070fcd84b3ce7a9d3",
+          "vendor/x86_64-pc-windows-msvc/codex-resources/codex-windows-sandbox-setup.exe": "a39f42dc697919e650cd24f82daaecd6121e41e3f4d56373fef4f4177f8eee02",
+          "vendor/x86_64-pc-windows-msvc/codex-path/rg.exe": "14231169855ec5205cf5a1b6f1db358ff4aed4247c86b69ce8aae647c77f6680",
+          "vendor/x86_64-pc-windows-msvc/codex-package.json": "c185c29fb98569b72922445466320bbb767c7fb87acae90d96c4e315d80cb524"
+        }
+      },
+      "patch_inputs": {
+        "codex-acp-2.5.0-model-source.patch": "56672d364c4524f3041a798f35e92388b814298a142698d44651f3f8ccce2836",
+        "codex-acp-2.5.0-windows-engine.patch": "1356093637ffe1d4da43f981e062cfcfdf1d0707f21e643cd6f04a16dc03ecfb"
+      },
+      "patched_entry_sha256": "289ef5606eb359f7498faed83234a18562442e966480987a003e11c046cb6d37"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "adapter": {
+        "name": "@agentclientprotocol/codex-acp",
+        "version": "2.5.0",
+        "url": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.5.0.tgz",
+        "size": 393763,
+        "sha256": "9206b1543a9e997e7ffcf1be3d5dab60dc3d43b672f1de6dd30ff2a7ca1c280e",
+        "integrity": "sha512-7e/4OhJwpvSTqsjiokoVYRV7O1XGem1CAsQgO1opmGYbRD5LvmydwDlJrldzQYO5TcPWueGzQ2Jdvyvp6l3qDw==",
+        "files": {
+          "package.json": "64d3735ebe0d4865bf5615070ad80da93bf3e6a38a5f7c8823b95e92b8d822a1",
+          "dist/index.js": "15de6b2dd5203876a48b12861378bcf87040d623ab2159e05052dc9d54c32b16"
+        }
+      },
+      "engine": {
+        "name": "@openai/codex",
+        "version": "0.165.0-win32-arm64",
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.165.0-win32-arm64.tgz",
+        "size": 161890597,
+        "sha256": "1552083d87ed064880f652cadcdf472e1f3acfde2f6f2c73965a9d591c3b3217",
+        "integrity": "sha512-6HLE44VQECPITRZN85NCV/w268Fw/083VKe+5ReOKO9wlL6Kyq1j1mLP2vZ3rmr0goG/HOykrJpZZT0aUD1ntg==",
+        "files": {
+          "package.json": "0708b4a6ec73531bae6483a22ab6016201ae52359fd1f379ef1bcd48ee054d63",
+          "vendor/aarch64-pc-windows-msvc/bin/codex.exe": "f8a536fc74dc05de2ea84c0fff9f92e95fd78e076cc0dc578c837f6ff00daa1d",
+          "vendor/aarch64-pc-windows-msvc/bin/codex-code-mode-host.exe": "1806aaed7f32a4367661cc215d4b73af57bb7cc88dec4d8b2037e9ff09a8da7f",
+          "vendor/aarch64-pc-windows-msvc/codex-resources/codex-command-runner.exe": "d73c4944b03ffc1f8b60b7261a1033337c2e11b42b76b183aa2a77ae524d5e1a",
+          "vendor/aarch64-pc-windows-msvc/codex-resources/codex-windows-sandbox-setup.exe": "9caf2c4755e13367f61142ae7e18c5e8dfab0e5a431cffe37df66f2ef30cf730",
+          "vendor/aarch64-pc-windows-msvc/codex-path/rg.exe": "d33a29a9ef03c9f4c03be9e8d88498e6e2d2e566d64cdbdef97f9afc8f13120c",
+          "vendor/aarch64-pc-windows-msvc/codex-package.json": "511ab5d77b6cb7c009131e5cffcabfef9c56315c63cdf7522fac9b0ba7e4d5c6"
+        }
+      },
+      "patch_inputs": {
+        "codex-acp-2.5.0-model-source.patch": "56672d364c4524f3041a798f35e92388b814298a142698d44651f3f8ccce2836",
+        "codex-acp-2.5.0-windows-engine.patch": "1356093637ffe1d4da43f981e062cfcfdf1d0707f21e643cd6f04a16dc03ecfb"
+      },
+      "patched_entry_sha256": "289ef5606eb359f7498faed83234a18562442e966480987a003e11c046cb6d37"
+    }
   }
 }

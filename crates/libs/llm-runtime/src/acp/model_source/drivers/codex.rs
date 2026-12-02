@@ -175,7 +175,12 @@ pub fn ensure_private_history(
     profile: &AcpLaunchProfile,
     history: &std::path::Path,
 ) -> anyhow::Result<()> {
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        let _ = profile;
+        ensure_windows_private_history(history)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (profile, history);
         anyhow::bail!("Codex history ACL verification unavailable on this platform");
@@ -203,3 +208,17 @@ pub fn ensure_private_history(
         Ok(())
     }
 }
+
+#[cfg(windows)]
+fn ensure_windows_private_history(history: &std::path::Path) -> anyhow::Result<()> {
+    use super::super::windows_private_dir::create_or_verify;
+
+    let root = history.parent().ok_or_else(|| anyhow::anyhow!("Codex history root is missing"))?;
+    create_or_verify(root)?;
+    create_or_verify(history)?;
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[path = "codex_windows_tests.rs"]
+mod windows_tests;

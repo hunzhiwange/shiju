@@ -1,0 +1,60 @@
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -28094,6 +28094,12 @@
+ // src/CodexJsonRpcConnection.ts
+ var require2 = createRequire(import.meta.url);
+ var DRAINED_MARKER_METHOD = "codex-acp/stdoutDrained";
++function reviewedWindowsCodexEngine(codexPath) {
++  if (codexPath || !["x64", "arm64"].includes(process.arch)) {
++    throw new Error("Windows Codex requires the reviewed native engine");
++  }
++  return fileURLToPath(new URL("../engine/bin/codex.exe", import.meta.url));
++}
+ function startCodexConnection(codexPath, env, appServerStartupArgs = ["app-server"], options = {}) {
+   const sourceEnv = env ?? process.env;
+   // Managed launches never inherit account, proxy, or Node injection credentials.
+@@ -28118,6 +28124,9 @@
+       for (const key of ["name", "base_url", "wire_api", "env_key", "requires_openai_auth", "request_max_retries", "stream_max_retries"]) {
+         values.push([`model_providers.${provider}.${key}`, routing[key]]);
+       }
++      if (process.platform === "win32" && config.web_search === "disabled") {
++        values.push(["web_search", "disabled"]);
++      }
+       const overrides = values.flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]);
+       if (overrides.some((value) => value.includes(process.env["SHIJU_CODEX_RELAY_TOKEN"]))) {
+         throw new Error("Managed Codex credentials cannot appear in argv");
+@@ -28127,8 +28136,10 @@
+     }
+   }
+   let codex;
+-  if (codexPath) {
+-    codex = process.platform === "win32" ? (0, import_cross_spawn.default)(codexPath, appServerStartupArgs, { env: spawnEnv }) : spawn(codexPath, appServerStartupArgs, { env: spawnEnv });
++  if (process.platform === "win32") {
++    codex = spawn(reviewedWindowsCodexEngine(codexPath), appServerStartupArgs, { env: spawnEnv, windowsHide: true });
++  } else if (codexPath) {
++    codex = spawn(codexPath, appServerStartupArgs, { env: spawnEnv });
+   } else {
+     const bundledCodexPath = require2.resolve("@openai/codex/bin/codex.js");
+     codex = spawn(process.execPath, [bundledCodexPath, ...appServerStartupArgs], { env: spawnEnv });
+@@ -54021,7 +54032,7 @@
+ `);
+ }
+ async function login(options) {
+-  const codexPath = process.env["CODEX_PATH"] ?? "codex";
++  const codexPath = process.env["CODEX_PATH"] ?? (process.platform === "win32" ? void 0 : "codex");
+   logger.log("Starting Codex connection...");
+   const codexConnection = startCodexConnection(codexPath);
+   const appServerClient = new CodexAppServerClient(codexConnection.connection);
+@@ -54100,8 +54111,11 @@
+     env: process.env,
+     stdio: "inherit"
+   };
++  if (process.platform === "win32") {
++    return spawn2(reviewedWindowsCodexEngine(codexPath), args, options);
++  }
+   if (codexPath) {
+-    return spawn2(codexPath, args, { ...options, shell: process.platform === "win32" });
++    return spawn2(codexPath, args, options);
+   }
+   const bundledCodexPath = createRequire2(import.meta.url).resolve("@openai/codex/bin/codex.js");
+   return spawn2(process.execPath, [bundledCodexPath, ...args], options);

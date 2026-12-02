@@ -1,8 +1,15 @@
 #[test]
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn acp_skill_mount_codex_accepts_native_contract() {
     assert!(super::super::validate("codex", true).is_ok());
     assert!(super::super::validate("codex", false).is_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_codex_requires_review_before_enabling_skill_mounts() {
+    assert!(super::super::validate("codex", false).is_ok());
+    assert!(super::super::validate("codex", true).is_err());
 }
 
 #[cfg(target_os = "linux")]

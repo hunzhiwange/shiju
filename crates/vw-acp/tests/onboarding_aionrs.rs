@@ -5,6 +5,7 @@ use std::process::Command;
 fn acp_onboarding_aionrs_registry_contract() {
     let spec = vw_acp::resolve_agent_spec("aionrs").unwrap();
     assert_eq!(spec.display_name, "aionrs");
+    #[cfg(not(windows))]
     assert!(std::path::Path::new(&spec.command).file_stem().unwrap() == "aionrs-acp");
     assert!(spec.args.is_empty());
     for platform in [config_acp_install::AcpInstallPlatform::Unix, config_acp_install::AcpInstallPlatform::Windows] {
@@ -70,6 +71,9 @@ fn windows_aionrs_unreviewed_install_and_launch_are_gated() {
     let reason = builtin_agent_install_unavailable_reason("aionrs").unwrap();
     assert_eq!(reason, "当前 Windows 架构暂无受审 ACP 托管制品");
     assert_eq!(reviewed_agent_command("aionrs").unwrap(), None);
+    let spec = vw_acp::resolve_agent_spec("aionrs").unwrap();
+    assert!(spec.command.is_empty());
+    assert!(spec.args.is_empty());
     assert_eq!(windows_acp_model_sources("aionrs"), (false, false));
     for session_model in [false, true] {
         let error = verify_windows_acp_launch(

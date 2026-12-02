@@ -1,6 +1,6 @@
 # AionRS Windows 回执
 
-任务 11 已阻塞。Windows x64 和 ARM64 的内置合约均保留 `pending`。固定版本 0.2.11 的发行 API 返回空二进制制品列表，发行页的两个下载项均为源码。固定源码采用 Apache-2.0，提交为 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`。本轮重新下载该提交的 tar.gz 并核对 SHA-256 为 `102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688`。两种 Windows 架构均缺可审计的桥接及引擎 PE 制品、摘要、签名或等效完整性证据。 [官方发行](https://github.com/iOfficeAI/aionrs/releases/tag/v0.2.11) · [发行 API](https://api.github.com/repos/iOfficeAI/aionrs/releases/tags/v0.2.11) · [固定源码清单](https://github.com/iOfficeAI/aionrs/blob/8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/Cargo.toml)
+任务 11 已阻塞。Windows x64 和 ARM64 的内置合约均保留 `pending`。固定版本 0.2.11 的发行 API 返回空二进制制品列表，发行页的两个下载项均为源码。固定源码采用 Apache-2.0，提交为 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`。首次实施时已下载该提交的 tar.gz 并核对 SHA-256 为 `102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688`。两种 Windows 架构均缺可审计的桥接及引擎 PE 制品、摘要、签名或等效完整性证据。 [官方发行](https://github.com/iOfficeAI/aionrs/releases/tag/v0.2.11) · [发行 API](https://api.github.com/repos/iOfficeAI/aionrs/releases/tags/v0.2.11) · [固定源码清单](https://github.com/iOfficeAI/aionrs/blob/8e61a90329fa9f67c4fdf7e97fe02c24dba33f75/Cargo.toml)
 
 | 验收轴 | x64 | ARM64 |
 | --- | --- | --- |
@@ -20,9 +20,11 @@
 
 ## 快速实施与待回归
 
-网关探针通过生产路由检查安装能力、HTTP 400 的受审制品缺失原因和两个模型来源的拒绝状态。符合预期的负向基线仍以 `aionrs_reviewed_windows_artifacts_missing` 结束，深度验收退出码预期为 1。受管驱动在生成私有配置之前拒绝 Windows，桥在收到 Darwin 沙箱变量时在启动 ACP 之前返回错误。
+复查到共享提交 `9dc492249c` 为安装查询新增了 `unavailable_reason`。受管合约、私有 IPC、技能挂载和桥的打包入口仍存在上述断点，跟踪文件及本地构建输出也未发现可用的双架构制品入口。复查沿用首次取得的固定发行与源码证据。
 
-已编写两个 Windows Rust 用例和四个 Python 用例。本轮未运行 Cargo、单元测试、打包或实机验收。两种架构已执行的用例、原生通过用例、回环与真实模型轮次均为 0，清理未观测。
+网关探针通过生产路由检查安装查询的不可用原因是否与 HTTP 400 一致，并核对默认命令为空、安装发现为否及两个模型来源的拒绝状态。符合预期的负向基线以 `aionrs_reviewed_windows_artifacts_missing` 结束，深度验收退出码预期为 1。受管驱动在生成私有配置之前拒绝 Windows，桥在收到 Darwin 沙箱变量时在启动 ACP 之前返回错误。
+
+已编写两个 Windows Rust 用例和七个 Python 用例，Windows 默认规格断言已按待定合约修正。本轮未运行 Cargo、单元测试、打包或实机验收。两种架构已执行的用例、原生通过用例、回环与真实模型轮次均为 0，清理未观测。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_aionrs_windows_probe.py

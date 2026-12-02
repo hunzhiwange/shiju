@@ -6,6 +6,8 @@ from urllib.error import HTTPError
 
 AGENT = "aionrs"
 INSTALL = f"/desktop/acp-install/{AGENT}"
+DEFAULTS = "/global/config/acp/defaults"
+INSTALLED = "/global/config/acp/installed"
 MODEL_SOURCE = f"/acp-model-source/{AGENT}"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 
@@ -16,6 +18,7 @@ def run(context):
     install = json.loads(context.request(INSTALL))
     check(install["supported"] is False and install["commands"] == [],
           "aionrs_unreviewed_install_advertised")
+    check(install.get("unavailable_reason") == NO_ARTIFACT, "aionrs_install_diagnostic_reason")
     try:
         context.request(INSTALL, method="POST")
     except HTTPError as error:
@@ -25,6 +28,12 @@ def run(context):
             check(body.get("error") == NO_ARTIFACT, "aionrs_install_rejection_reason")
     else:
         check(False, "aionrs_unreviewed_install_allowed")
+
+    defaults = json.loads(context.request(DEFAULTS)).get(AGENT, {})
+    check(defaults.get("command") == "" and defaults.get("args", []) == [],
+          "aionrs_unreviewed_launch_advertised")
+    installed = json.loads(context.request(INSTALLED))
+    check(installed.get(AGENT) is False, "aionrs_unreviewed_install_discovered")
 
     sources = json.loads(context.request(MODEL_SOURCE))["model_source_capabilities"]
     check(len(sources) == 2 and {row["source"] for row in sources} == {"cli_local", "session_model"}

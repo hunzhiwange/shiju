@@ -28,16 +28,21 @@ REVISION = f"qoder-{VERSION}-model-source-v2"
 MCP_TOOL = "mcp__coexistence__read_probe"
 MCP_TITLE = "read_probe (coexistence)"
 MANAGED = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime"
+PATCHES = ROOT / "patches/acp-model-source/qoder"
+NPM_TARGETS = {"x86_64": "x64", "aarch64": "arm64"}
+
+
+def linux_manifest():
+    return json.loads((PATCHES / "linux.json").read_text())
 
 
 def launch(env):
     system, machine = platform.system(), platform.machine()
-    linux_arch = {"x86_64": "x64", "aarch64": "arm64"}.get(machine)
+    linux_arch = NPM_TARGETS.get(machine)
     linux = system == "Linux" and linux_arch is not None and platform.libc_ver()[0] == "glibc"
     require(linux or (system, machine) == ("Darwin", "arm64"), "unreviewed Qoder platform")
     manifest = MANAGED / "contracts.json"
-    patches = ROOT / "patches/acp-model-source/qoder"
-    contract = (json.loads((patches / "linux.json").read_text()) if linux
+    contract = (linux_manifest() if linux
                 else json.loads(manifest.read_text())["qoder"])
     require(contract["version"] == VERSION, "unexpected Qoder contract version")
     revision = contract["revision"] if linux else REVISION
@@ -55,7 +60,7 @@ def launch(env):
         assets = Path(env["TMPDIR"]) / "qoder-assets"
         assets.mkdir(mode=0o700)
         shutil.copy2(manifest, assets)
-        shutil.copytree(patches, assets / "qoder")
+        shutil.copytree(PATCHES, assets / "qoder")
         try:
             result = subprocess.run(
                 [sys.executable, str(MANAGED / "install.py"), str(assets), str(target), "qoder"],
@@ -63,6 +68,11 @@ def launch(env):
         except subprocess.TimeoutExpired as error:
             raise AssertionError("Qoder managed installation timed out") from error
         require(result.returncode == 0, "Qoder managed installation failed")
+        if linux:
+            result = subprocess.run(
+                [sys.executable, "-I", str(assets / "qoder/apply-linux.py"), str(package)],
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            require(result.returncode == 0, "Qoder Linux overlay failed")
     hashes = {file: hashlib.sha256((package / file).read_bytes()).hexdigest()
               for file in contract["files"]}
     require(hashes == contract["files"], "Qoder artifact digest mismatch")
@@ -111,7 +121,8 @@ def linux_mcp_stdio(expected_call, attachment, audit):
         request = json.loads(line)
         if request.get("method") == "tools/call":
             call_id = request["params"].get("_meta", {}).get("shijuCallId")
-            require(call_id == Path(expected_call).read_text(), "Qoder MCP invocation ID changed")
+            require(isinstance(call_id, str) and re.fullmatch(r"call_[a-f0-9]{24}", call_id)
+                    and call_id == Path(expected_call).read_text(), "Qoder MCP invocation ID changed")
         response = rpc(request, attachment, audit, "stdio")
         if response is not None:
             print(json.dumps(response), flush=True)
@@ -253,10 +264,13 @@ class Handler(ProviderHandler):
                                               else "invalid Qoder model envelope")
             self.send_error(422, "probe rejected model request")
             return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        self.chunk(body["model"], dict(delta, role="assistant"), None)
-        self.chunk(body["model"], {}, finish)
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.chunk(body["model"], dict(delta, role="assistant"), None)
+            self.chunk(body["model"], {}, finish)
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass

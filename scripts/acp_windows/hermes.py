@@ -1,12 +1,11 @@
 """Verify the pinned Hermes inputs and Windows gateway launch gates."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 from urllib.error import HTTPError
-from zipfile import ZipFile
+from zipfile import BadZipFile, Path as ZipPath, ZipFile
 
 
 AGENT = "hermes"
@@ -60,16 +59,24 @@ def candidate_for(verifier, architecture):
     return candidate
 
 
-def check_input(verifier, directory, candidate, kind):
+def check_input(verifier, directory, candidate, kind, architecture):
     path = directory / candidate["filename"]
     check = verifier.check
     check(path.is_file() and not verifier.linked(path), f"hermes_{kind}_input_missing_or_linked")
     check(path.stat().st_size == candidate["size"], f"hermes_{kind}_input_size_mismatch")
     check(verifier.sha256(path) == candidate["sha256"], f"hermes_{kind}_input_digest_mismatch")
     if kind == "python":
-        with ZipFile(path) as archive:
-            digest = hashlib.sha256(archive.read("python.exe")).hexdigest()
-        check(digest == candidate["exe_sha256"], "hermes_python_exe_digest_mismatch")
+        try:
+            with ZipFile(path) as archive:
+                check(archive.namelist().count("python.exe") == 1,
+                      "hermes_python_exe_missing_or_duplicate")
+                executable = ZipPath(archive, at="python.exe")
+                check(verifier.sha256(executable) == candidate["exe_sha256"],
+                      "hermes_python_exe_digest_mismatch")
+                check(verifier.pe_architecture(executable) == architecture,
+                      "hermes_python_exe_architecture_mismatch")
+        except BadZipFile:
+            check(False, "hermes_python_input_invalid_zip")
 
 
 def run(context):
@@ -84,12 +91,14 @@ def run(context):
         artifacts = {"python": candidate["python"], **candidate["wheels"]}
         verified = context._report.setdefault("hermes_verified_inputs", {})
         for kind, artifact in artifacts.items():
-            check_input(verifier, directory, artifact, kind)
+            check_input(verifier, directory, artifact, kind, context.architecture)
             verified[kind] = {"version": artifact["version"], "sha256": artifact["sha256"]}
 
     instructions = json.loads(context.request(INSTALL))
     check(instructions["supported"] is False and instructions["commands"] == [],
           "hermes_unreviewed_install_advertised")
+    check(instructions.get("unavailable_reason") == NO_ARTIFACT,
+          "hermes_install_unavailable_reason_mismatch")
     reject(context, check, INSTALL, "POST", NO_ARTIFACT, "hermes_install_not_rejected")
     spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
     installed = json.loads(context.request("/global/config/acp/installed"))
@@ -103,9 +112,14 @@ def run(context):
     check(options["connected"] is False and len(capabilities) == len(expected)
           and all(item in capabilities for item in expected),
           "hermes_unreviewed_model_source_advertised")
+    check(options.get("verified_cli_release") is None and options.get("verified_platform") is None,
+          "hermes_unverified_platform_metadata_advertised")
     route = f"/session/{context.new_session()}/acp-model-source" + context.query
     for source in SOURCES:
+        selection = {"source": source}
+        if source == "session_model":
+            selection["model"] = "hermes-fixture/selected-model"
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"hermes_{source}_not_rejected",
-               {"agent": AGENT, "selection": {"source": source}})
+               {"agent": AGENT, "selection": selection})
 
     check(False, FIRST_BLOCKER)

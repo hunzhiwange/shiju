@@ -7,7 +7,9 @@ pub(super) fn configure(
     config: &mut AcpAgentConfig,
     view: Option<&super::MountedSkills>,
 ) -> Result<(), super::Error> {
-    if config.env.contains_key(ROOT_ENV) {
+    if config.env.contains_key(ROOT_ENV)
+        || (cfg!(windows) && config.env.keys().any(|name| name.eq_ignore_ascii_case(ROOT_ENV)))
+    {
         return Err(super::super::acp_option_error(
             "conflicting Hermes skill directory environment",
         ));

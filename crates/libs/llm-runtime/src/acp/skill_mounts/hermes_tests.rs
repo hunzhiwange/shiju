@@ -15,6 +15,17 @@ fn acp_skill_mount_hermes_empty_selection_and_conflicting_override_fail_closed()
     assert!(super::configure(&mut config, None).is_err());
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_hermes_skill_environment_rejects_a_case_variant() {
+    let mut config = agent_config::schema::AcpAgentConfig::default();
+    let key = "Shiju_Hermes_Skill_Root";
+    config.env.insert(key.into(), "untrusted".into());
+    assert!(super::configure(&mut config, None).is_err());
+    assert_eq!(config.env[key], "untrusted");
+    assert!(!config.env.contains_key(super::ROOT_ENV));
+}
+
 #[test]
 fn acp_skill_mount_hermes_unreviewed_executable_is_rejected_before_environment_changes() {
     let root = tempfile::tempdir().unwrap();

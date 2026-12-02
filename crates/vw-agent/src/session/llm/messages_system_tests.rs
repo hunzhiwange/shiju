@@ -8,23 +8,21 @@ fn build_system_messages_merges_non_empty_sources_in_order() {
     let model = test_model("test-provider", "custom-model", "openai-compatible");
     let input = test_input(model);
 
-    let system = build_system_messages(&input, false);
+    let system = build_system_messages(&input);
 
     llm_runtime::system_message_contract::merged_sources(&system);
 }
 
 #[test]
-fn build_system_messages_does_not_duplicate_unified_prompt_for_codex() {
-    // Stable marker from unified.txt; must appear once regardless of is_codex.
+fn build_system_messages_includes_unified_prompt_once_for_openai() {
     const UNIFIED_MARKER: &str = crate::app::agent::session::system::UNIFIED_PROMPT_MARKER;
 
     let model = test_model("openai", "gpt-5-test", "openai");
     let input = test_input(model);
 
-    let without_codex = build_system_messages(&input, false).join("\n");
-    let with_codex = build_system_messages(&input, true).join("\n");
+    let joined = build_system_messages(&input).join("\n");
 
-    llm_runtime::system_message_contract::unified_once(&without_codex, &with_codex, UNIFIED_MARKER);
+    llm_runtime::system_message_contract::unified_once(&joined, UNIFIED_MARKER);
 }
 
 #[test]
@@ -38,7 +36,7 @@ fn build_system_messages_keeps_pre_rendered_runtime_prompt_once() {
     );
     input.system = vec![rendered, "session system".to_string()];
 
-    let joined = build_system_messages(&input, false).join("\n");
+    let joined = build_system_messages(&input).join("\n");
 
     llm_runtime::system_message_contract::rendered_runtime_once(&joined, crate::session::system::UNIFIED_PROMPT_MARKER);
 }
@@ -53,7 +51,7 @@ fn build_system_messages_filters_blank_optional_sources_and_keeps_provider_promp
     input.system = vec![String::new(), " \n".to_string()];
     input.user.system = Some("\t".to_string());
 
-    let system = build_system_messages(&input, false);
+    let system = build_system_messages(&input);
 
     llm_runtime::system_message_contract::provider_only(system, provider_prompt);
 }

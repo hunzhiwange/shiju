@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import secrets
 import signal
 import sqlite3
 import subprocess
@@ -158,8 +157,8 @@ def configured_accounts(roots):
     return accounts
 
 
-def http(base, path, token, body=None, method=None):
-    headers = {'x-agent-apps-token': token, 'Content-Type': 'application/json',
+def http(base, path, body=None, method=None):
+    headers = {'Content-Type': 'application/json',
                'x-platform-id': '10000', 'x-company-id': '100000000'}
     request = urllib.request.Request(base + path, headers=headers,
                                     data=json.dumps(body).encode() if body is not None else None,
@@ -178,18 +177,18 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def diagnostic(base, token, provider, model, kind, protocol, private, number):
-    query = '?projectId=service-audit&targetHostId=service-audit&appId=claude'
+def diagnostic(base, provider, model, kind, protocol, private, number):
+    query = '?projectId=service-audit&targetHostId=desktop-local&appId=claude'
     path = '/v1/agent-apps/diagnostics/jobs'
     body = {'kind': kind, 'providerId': provider, 'modelId': model}
     if kind == 'model':
         body['protocol'] = protocol
-    status, job = http(base, path + query, token, body)
+    status, job = http(base, path + query, body)
     if status != 202:
         return {'status': 'gateway_rejected', 'gateway_http_status': status}
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
-        status, snapshot = http(base, path + '/' + job['taskId'] + query, token)
+        status, snapshot = http(base, path + '/' + job['taskId'] + query)
         if status != 200:
             return {'status': 'gateway_rejected', 'gateway_http_status': status}
         if snapshot['state']['status'] not in ('queued', 'running', 'cancelling'):
@@ -207,13 +206,12 @@ def diagnostic(base, token, provider, model, kind, protocol, private, number):
             actual.update(gateway_http_status=status, job_state=snapshot['state']['status'])
             return actual
         time.sleep(0.2)
-    http(base, path + '/' + job['taskId'] + '/cancel' + query, token, {})
+    http(base, path + '/' + job['taskId'] + '/cancel' + query, {})
     raise RuntimeError('diagnostic deadline exceeded; gateway shutdown required')
 
 
 @contextmanager
 def gateway(binary, private, accounts):
-    token = secrets.token_urlsafe(32)
     home = private / 'home'; home.mkdir(mode=0o700)
     config = home / '.shiju-harness-dev'; config.mkdir(mode=0o700)
     (config / 'database').mkdir(mode=0o700)
@@ -230,16 +228,9 @@ def gateway(binary, private, accounts):
                                ('10000', '100000000', 'app_providers.records', '"claude":audit-%d' % index, json.dumps(row), int(time.time() * 1000)))
     os.chmod(db, 0o600)
     private_json(config / 'shiju.json', {'gateway': {'host': '127.0.0.1', 'port': 0, 'auth_enabled': False}})
-    policy = private / 'access.json'
-    private_json(policy, {'principals': [{'id': 'service-audit', 'token_sha256': hashlib.sha256(token.encode()).hexdigest(),
-                  'grants': [{'platform_id': '10000', 'company_id': '100000000', 'host_id': 'service-audit',
-                              'provider_config_read': True, 'routing_manage': True,
-                              'routing_apps': [{'project_id': 'service-audit', 'app_id': 'claude'}]}]}],
-                 'hosts': [{'id': 'service-audit', 'binding': 'local', 'online': True, 'home': str(home),
-                            'applications': str(home), 'search_paths': [], 'credential_root': str(home)}]})
     environment = os.environ.copy()
-    environment.update(VIBEWINDOW_TEST_ROOT=str(home), VIBEWINDOW_CONFIG_DIR=str(config),
-                       SHIJU_AGENT_APPS_ACCESS_FILE=str(policy))
+    environment.pop('SHIJU_AGENT_APPS_ACCESS_FILE', None)
+    environment.update(VIBEWINDOW_TEST_ROOT=str(home), VIBEWINDOW_CONFIG_DIR=str(config))
     # SQLite snapshot and source credentials are private; CLI output is private too.
     log = private / 'gateway.log'
     descriptor = os.open(str(log), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -260,7 +251,7 @@ def gateway(binary, private, accounts):
                 time.sleep(0.2)
             if base is None:
                 raise RuntimeError('private gateway startup deadline exceeded')
-            yield base, token, {'address': base, 'pid': process.pid, 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}
+            yield base, {'address': base, 'pid': process.pid, 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}
         finally:
             process.terminate()
             try:
@@ -316,7 +307,7 @@ def run_service(args):
     with exclusive(lock), tempfile.TemporaryDirectory(prefix='shiju-protocol-service-') as directory:
         private = Path(directory); os.chmod(private, 0o700)
         relay_binary = compile_relay(binary.parent.parent.resolve())
-        with gateway(binary.resolve(), private, accounts) as (base, token, binding):
+        with gateway(binary.resolve(), private, accounts) as (base, binding):
             for index, account in enumerate(accounts):
                 public = {key: value for key, value in account.items() if key not in ('credential', 'endpoint')}
                 public['account_binding'] = hashlib.sha256(json.dumps({k: account[k] for k in ('config_root', 'platform', 'company', 'provider_id', 'endpoint')}, sort_keys=True).encode()).hexdigest()
@@ -338,14 +329,14 @@ def run_service(args):
                 else:
                     attempts = []
                     for protocol in PROTOCOLS:
-                        result = diagnostic(base, token, 'audit-%d' % index, account['model_api_id'], 'model', protocol, private, len(observations) * 10 + len(attempts))
+                        result = diagnostic(base, 'audit-%d' % index, account['model_api_id'], 'model', protocol, private, len(observations) * 10 + len(attempts))
                         result.update(kind='model', source_protocol=protocol, upstream_protocol='chat')
                         attempts.append(result)
                         # Account failures do not cause protocol/endpoint guessing.
                         if result['status'] in ('unauthorized', 'rate_limited'):
                             break
                     if attempts[0]['status'] == 'passed':
-                        result = diagnostic(base, token, 'audit-%d' % index, account['model_api_id'], 'streaming', None, private, len(observations) * 10 + len(attempts))
+                        result = diagnostic(base, 'audit-%d' % index, account['model_api_id'], 'streaming', None, private, len(observations) * 10 + len(attempts))
                         result.update(kind='streaming', source_protocol='chat', upstream_protocol='chat'); attempts.append(result)
                     public.update(status='diagnostic_observed', attempts=attempts)
                     if attempts[0]['status'] not in ('unauthorized', 'rate_limited', 'gateway_rejected'):

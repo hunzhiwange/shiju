@@ -2,7 +2,7 @@
 use super::{UNSUPPORTED, object_keys};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use vw_agent_apps::routing::compaction_replay::replay_text;
+use crate::compaction_replay::replay_text;
 
 pub(super) fn replay_compaction(item: &Value) -> Result<Option<Value>, StatusCode> {
     object_keys(item, &["type", "id", "encrypted_content"])?;

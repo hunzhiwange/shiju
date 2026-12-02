@@ -9,7 +9,7 @@ pub struct State {
     order: BTreeMap<String, usize>,
     calls: BTreeMap<String, (String, String, usize)>,
     legacy: Option<bool>,
-    pub inline_think: vw_agent_apps::routing::inline_think::InlineThinkSplitter,
+    pub inline_think: crate::inline_think::InlineThinkSplitter,
 }
 
 impl State {

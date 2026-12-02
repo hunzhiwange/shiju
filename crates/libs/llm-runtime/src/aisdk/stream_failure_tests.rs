@@ -370,6 +370,19 @@ async fn stream_chunk_failure_variants_return_api_errors() {
     }
 }
 
+#[test]
+fn responses_metadata_requires_a_bound_id_and_object() {
+    let url = "http://127.0.0.1/v1/responses";
+    let payload = |id: Value, metadata: Value| {
+        let frame = json!({"type":"response.metadata", "response_id":id,
+            "sequence_number":4, "metadata":metadata});
+        format!("NotSupported({:?})", frame.to_string())
+    };
+    assert!(super::is_responses_stream_metadata(url, &payload(json!("resp_1"), json!({}))));
+    assert!(!super::is_responses_stream_metadata(url, &payload(json!(""), json!({}))));
+    assert!(!super::is_responses_stream_metadata(url, &payload(json!("resp_1"), Value::Null)));
+}
+
 #[tokio::test]
 async fn stream_returns_aborted_when_abort_flag_is_already_set() {
     let (model, _) = FakeModel::with_items(vec![Ok(vec![AiStreamChunk::Delta(

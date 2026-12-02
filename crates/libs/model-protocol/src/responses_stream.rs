@@ -292,7 +292,7 @@ impl Decoder {
         let item = json!({
             "type": "compaction",
             "id": format!("cmp_{}", uuid::Uuid::new_v4().simple()),
-            "encrypted_content": vw_agent_apps::routing::compaction_replay::encode_summary(&self.text),
+            "encrypted_content": crate::compaction_replay::encode_summary(&self.text),
         });
         let mut out = self.emit(json!({
             "type":"response.output_item.done","output_index":0,"item":item

@@ -54,7 +54,7 @@ impl Context {
                     && block["id"].as_str().is_some_and(|id| {
                         self.references
                             .check_item(
-                                &ReferenceScope::Session(self.identity.clone()),
+                                &ReferenceScope(self.identity.clone()),
                                 &format!("shiju-thinking-tool:{id}"),
                             )
                             .is_ok()
@@ -69,7 +69,7 @@ impl Context {
                 // exact message previously issued in this deployment may replay
                 // without it; stripping a signed block still fails closed.
                 let issued = self.references.resolve(
-                    &ReferenceScope::Session(self.identity.clone()),
+                    &ReferenceScope(self.identity.clone()),
                     &format!("shiju-unreasoned-v1:{}", self.digest(message)),
                 );
                 if signed_tools
@@ -124,7 +124,7 @@ impl Context {
             }
             let saved = self
                 .references
-                .resolve(&ReferenceScope::Session(self.identity.clone()), receipt)?;
+                .resolve(&ReferenceScope(self.identity.clone()), receipt)?;
             let (deadline, expected) = saved.split_once(':').ok_or(StatusCode::FORBIDDEN)?;
             if deadline.parse::<i64>().map_err(|_| StatusCode::FORBIDDEN)?
                 < runtime_time::unix_seconds()
@@ -199,7 +199,7 @@ impl Context {
         if thought.is_empty() && !tools.is_empty() {
             let normalized = json!({"role":"assistant","content":result["content"]});
             self.references.remember(
-                &ReferenceScope::Session(self.identity.clone()),
+                &ReferenceScope(self.identity.clone()),
                 &format!("shiju-unreasoned-v1:{}", self.digest(&normalized)),
                 &(runtime_time::unix_seconds() + 900).to_string(),
             )?;
@@ -215,13 +215,13 @@ impl Context {
             getrandom::fill(&mut nonce).map_err(|_| StatusCode::BAD_GATEWAY)?;
             let receipt = format!("shiju-bridge-v1:{}", hex::encode(nonce));
             self.references.remember(
-                &ReferenceScope::Session(self.identity.clone()),
+                &ReferenceScope(self.identity.clone()),
                 &receipt,
                 &format!("{}:{digest}", runtime_time::unix_seconds() + 900),
             )?;
             for id in tools {
                 self.references.remember_item(
-                    &ReferenceScope::Session(self.identity.clone()),
+                    &ReferenceScope(self.identity.clone()),
                     &format!("shiju-thinking-tool:{id}"),
                 )?;
             }

@@ -147,14 +147,8 @@ fn agent_model_inheritance_validates_credentials_and_model_snapshot() {
         super::validate_session_model(&model, &test_provider(Some(auth::OAUTH_DUMMY_KEY)), None)
             .is_err()
     );
-    let oauth = auth::Info::Oauth(auth::OauthInfo {
-        access: String::new(),
-        refresh: "fixture-refresh".into(),
-        expires: 0,
-        account_id: None,
-        enterprise_url: None,
-    });
-    assert!(super::validate_session_model(&model, &test_provider(None), Some(&oauth)).is_ok());
+    let api = auth::Info::Api(auth::ApiInfo { key: "fixture-api-key".into() });
+    assert!(super::validate_session_model(&model, &test_provider(None), Some(&api)).is_ok());
     model.api.adapter = "acp".into();
     assert!(super::validate_session_model(&model, &info, None).is_err());
     model.api.adapter = "openai-compatible".into();

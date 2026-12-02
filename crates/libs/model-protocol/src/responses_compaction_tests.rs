@@ -5,7 +5,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use vw_agent_apps::routing::compaction_replay::replay_text;
+use crate::compaction_replay::replay_text;
 
 async fn stream(finish: &str) -> Vec<Value> {
     let request = Request::from_responses(json!({"model":"published","stream":true,"input":[

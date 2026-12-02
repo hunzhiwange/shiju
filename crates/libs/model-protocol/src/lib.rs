@@ -2,9 +2,14 @@
 pub mod alpha_search;
 pub mod chat;
 pub mod compaction;
+mod compaction_replay;
+#[cfg(test)]
+mod compaction_replay_tests;
 pub mod image_edit;
 pub mod image_generation;
 pub mod inline_think;
+#[cfg(test)]
+mod inline_think_tests;
 pub mod kiro;
 
 #[cfg(test)]
@@ -13,6 +18,10 @@ mod image_edit_tests;
 pub mod validation;
 pub mod sse_framing;
 pub mod gemini;
+mod gemini_schema;
+pub mod moonshot_schema;
+#[cfg(test)]
+mod moonshot_schema_tests;
 pub mod late_arguments;
 pub mod hosted_search;
 #[cfg(test)]

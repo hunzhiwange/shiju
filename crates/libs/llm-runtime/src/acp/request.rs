@@ -1811,11 +1811,6 @@ pub fn validate_session_model(
             })
             || match auth_info {
                 Some(auth::Info::Api(info)) => is_usable_copilot_token(info.key.trim()),
-                // Refresh remains the responsibility of the existing Provider transport.
-                Some(auth::Info::Oauth(info)) => {
-                    !info.access.trim().is_empty() || !info.refresh.trim().is_empty()
-                }
-                Some(auth::Info::Wellknown(info)) => !info.token.trim().is_empty(),
                 None => false,
             };
     if !has_credentials {

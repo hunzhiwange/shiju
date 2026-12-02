@@ -2,27 +2,10 @@
 
 use crate::RelayIdentity;
 use http::StatusCode;
-use {
-    vw_api_app_identity::AppId,
-    vw_api_transport::id::ProjectScope,
-};
 
-/// Trusted application scope supplied by the verified routing owner, never by request headers.
+/// The session relay identity owns the upstream references it creates.
 #[derive(Clone, PartialEq, Eq)]
-pub struct ApplicationReferenceScope {
-    pub project: ProjectScope,
-    pub host: String,
-    pub app: AppId,
-    pub account: String,
-    pub provider: String,
-    pub credential_generation: u64,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub enum ReferenceScope {
-    Session(RelayIdentity),
-    Application(ApplicationReferenceScope),
-}
+pub struct ReferenceScope(pub RelayIdentity);
 
 const REFERENCE_LIMIT: usize = 4096;
 struct Reference {

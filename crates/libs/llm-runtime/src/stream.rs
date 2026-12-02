@@ -301,13 +301,8 @@ async fn stream_inner<H: Host>(
         cli_local,
     )?;
 
-    // 检测是否为 Codex 模式（OpenAI provider + OAuth 认证）
-    // Codex 模式有特殊的参数处理逻辑
-    let is_codex =
-        input.model.provider_id == "openai" && matches!(auth_info, Some(auth::Info::Oauth(_)));
-
     // 构建系统消息，包括 agent 指令、上下文和工具定义
-    let system_msgs = build_system_messages(&input, is_codex);
+    let system_msgs = build_system_messages(&input);
 
     // ========== 配置选项合并 ==========
     // 按照优先级从低到高合并配置：
@@ -357,13 +352,6 @@ async fn stream_inner<H: Host>(
             .unwrap_or_else(|| json!(if cli_local { "cli_local" } else { "session_model" }));
     }
 
-    // Codex 模式特殊处理：移除 instructions 选项
-    // Codex API 不支持该参数，必须从合并后的选项中删除
-    if is_codex
-        && let Some(obj) = merged_options.as_object_mut() {
-            obj.remove("instructions");
-        }
-
     // ========== 提取 LLM 参数 ==========
 
     // Temperature 参数：控制生成文本的随机性
@@ -383,10 +371,10 @@ async fn stream_inner<H: Host>(
     let top_p = input.agent.top_p.or_else(|| merged_options.get("top_p").and_then(Value::as_f64));
 
     // Max output tokens 参数：控制生成的最大 token 数
-    // - Codex 和 GitHub Copilot 不支持此参数
+    // - GitHub Copilot 不支持此参数
     // - 支持多个配置键名：max_output_tokens、max_completion_tokens、max_tokens
     // - 逻辑：取默认限制和覆盖限制的最小值
-    let max_output_tokens = if is_codex || input.model.provider_id.contains("github-copilot") {
+    let max_output_tokens = if input.model.provider_id.contains("github-copilot") {
         None
     } else {
         // 获取模型的默认输出限制（来自 provider 配置）

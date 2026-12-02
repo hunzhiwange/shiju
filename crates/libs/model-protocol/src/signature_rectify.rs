@@ -65,7 +65,7 @@ pub fn repair(
             for item in items {
                 let kind = item["type"].as_str().unwrap_or("").to_owned();
                 if matches!(kind.as_str(), "compaction" | "context_compaction") && (third_party || message.contains("compaction")) {
-                    let replay = vw_agent_apps::routing::compaction_replay::replay_text(item["encrypted_content"].as_str().unwrap_or(""));
+                    let replay = crate::compaction_replay::replay_text(item["encrypted_content"].as_str().unwrap_or(""));
                     if let Some(text) = replay {
                         *item = json!({"type":"message","role":"user","content":[{"type":"input_text","text":text}]});
                     }

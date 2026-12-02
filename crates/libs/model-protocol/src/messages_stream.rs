@@ -33,7 +33,7 @@ struct Decoder {
     resident: bool,
     thinking: Option<String>,
     content: String,
-    inline_think: vw_agent_apps::routing::inline_think::InlineThinkSplitter,
+    inline_think: crate::inline_think::InlineThinkSplitter,
     reasoning_open: bool,
     block_index: usize,
 }

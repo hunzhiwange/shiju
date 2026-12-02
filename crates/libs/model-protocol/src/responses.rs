@@ -14,6 +14,22 @@ mod codex_chat;
 pub use codex_chat::{codex_chat_effort, configure_codex_chat};
 
 const UNSUPPORTED: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
+
+/// Canonicalize strict function schemas for the ChatGPT plan endpoint.
+pub fn normalize_strict_function_schema(schema: &mut Value) {
+    super::moonshot_schema::visit_schema_objects(schema, &mut |node| {
+        // Defaults are annotations. The tool implementation still applies them.
+        node.remove("default");
+        if node.get("type").is_some_and(|kind| kind == "object")
+            && node.get("additionalProperties").is_some_and(|value| value == false)
+            && !node.contains_key("properties")
+        {
+            node.insert("properties".into(), json!({}));
+            node.entry("required").or_insert_with(|| json!([]));
+        }
+    });
+}
+
 pub fn response_id() -> String {
     format!("resp_{}", uuid::Uuid::new_v4().simple())
 }
@@ -491,7 +507,7 @@ pub fn native(
             return Err(UNSUPPORTED);
         }
     }
-    let scope = ReferenceScope::Session(identity.clone());
+    let scope = ReferenceScope(identity.clone());
     if let Some(items) = body["input"].as_array_mut() {
         for item in items {
             if let Some(id) = item.get("id") {
@@ -563,7 +579,7 @@ pub fn native_output(
         return Err(StatusCode::BAD_GATEWAY);
     }
     let upstream = string(&body, "id")?.to_owned();
-    let scope = ReferenceScope::Session(identity.clone());
+    let scope = ReferenceScope(identity.clone());
     if let Some(previous) = body.get("previous_response_id").filter(|v| !v.is_null()) {
         body["previous_response_id"] =
             references.public(&scope, previous.as_str().ok_or(StatusCode::BAD_GATEWAY)?)?.into();

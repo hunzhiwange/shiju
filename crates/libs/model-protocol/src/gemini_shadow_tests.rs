@@ -3,7 +3,7 @@ use model_relay_state::{ReferenceScope, RelayIdentity};
 use serde_json::json;
 
 fn context() -> Context {
-    Context { store: Default::default(), scope: ReferenceScope::Session(RelayIdentity {
+    Context { store: Default::default(), scope: ReferenceScope(RelayIdentity {
         tenant: Default::default(), project: "project".into(), session: "session".into(),
         provider: "provider".into(), model: "model".into(), generation: 1,
     }), session: "conversation".into(), cancelled: Default::default() }
@@ -31,7 +31,7 @@ fn cc_route_050_rejects_other_sessions_mutations_and_revocation() {
     let mut other = ctx.clone();
     other.session = "other".into();
     assert!(other.replay(&mut request.clone()).is_err());
-    if let ReferenceScope::Session(identity) = &mut other.scope { identity.generation += 1; }
+    other.scope.0.generation += 1;
     assert!(other.replay(&mut request.clone()).is_err());
     let mut changed = request.clone();
     changed["contents"][0]["parts"][0]["functionCall"]["name"] = "other".into();

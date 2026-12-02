@@ -107,7 +107,7 @@ fn model_protocol_015_receipts_cannot_cross_identity_deployment_or_backend() {
 #[test]
 fn model_protocol_015_expired_and_missing_receipts_fail_closed() {
     let refs = Arc::new(References::default());
-    refs.remember(&ReferenceScope::Session(identity()), "shiju-bridge-v1:expired", "0:expired")
+    refs.remember(&ReferenceScope(identity()), "shiju-bridge-v1:expired", "0:expired")
         .unwrap();
     let context = Context::new(&identity(), "deployment".into(), refs);
     let mut input = replay(&context.result(&response(), "selected").unwrap());
@@ -329,7 +329,7 @@ fn model_protocol_015_unreasoned_expired_or_malformed_receipt_is_rejected() {
         let references = Arc::new(References::default());
         references
             .remember(
-                &ReferenceScope::Session(identity()),
+                &ReferenceScope(identity()),
                 &format!("shiju-unreasoned-v1:{digest}"),
                 deadline,
             )

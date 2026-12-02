@@ -83,9 +83,6 @@ pub(super) fn deployment_bearer(
             Some(auth::Info::Api(api)) if usable(&api.key) => {
                 Some((api.key.trim().to_string(), "auth.api".to_string()))
             }
-            Some(auth::Info::Oauth(o)) if usable(&o.access) => {
-                Some((o.access.trim().to_string(), "auth.oauth".to_string()))
-            }
             _ => None,
         })
 }
@@ -98,7 +95,7 @@ pub(super) fn deployment_bearer(
 /// # 参数
 ///
 /// * `provider_info` - 提供商配置信息，包含 ID、密钥配置、环境变量等
-/// * `auth_info` - 可选的认证信息，支持 API Key 或 OAuth Token
+/// * `auth_info` - 可选的供应商 API 密钥
 /// * `headers` - 自定义 HTTP 请求头（注：当前 AI SDK 不支持自定义 headers）
 /// * `merged_options` - 合并后的请求选项（JSON 格式）
 /// * `model` - 模型配置，包含 API 适配器、URL、模型 ID 等
@@ -122,7 +119,7 @@ pub(super) fn deployment_bearer(
 /// Bearer Token 的获取按以下优先级顺序：
 /// 1. 提供商配置中的 `key` 字段
 /// 2. 提供商配置的 `env` 环境变量列表中第一个非空值
-/// 3. `auth_info` 中的 API Key 或 OAuth Access Token
+/// 3. `auth_info` 中的 API Key
 ///
 /// # 错误
 ///
@@ -186,14 +183,6 @@ pub async fn do_stream_request_aisdk(
         }));
     }
 
-    // 验证认证信息是否为空，生成对应的错误提示消息
-    // 用于在后续无法获取有效 token 时提供更详细的错误原因
-    let auth_error_message = match auth_info {
-        Some(auth::Info::Api(api)) if api.key.trim().is_empty() => Some("API key 为空"),
-        Some(auth::Info::Oauth(o)) if o.access.trim().is_empty() => Some("OAuth access token 为空"),
-        _ => None,
-    };
-
     // 按优先级顺序获取 Bearer Token：
     // 1. 提供商配置中的 key 字段
     // 2. 提供商环境变量列表中第一个非空值
@@ -212,7 +201,7 @@ pub async fn do_stream_request_aisdk(
                 message: if model.connection().is_some() {
                     "Model connection relay is unavailable".into()
                 } else {
-                    auth_error_message.unwrap_or("API key 为空").to_string()
+                    "API key 为空".into()
                 },
             },
         ));

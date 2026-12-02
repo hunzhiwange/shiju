@@ -117,7 +117,7 @@ async fn signed_tools_require_session_shadow_and_preserve_replay() {
     assert!(!rejected.iter().any(|v| v["type"] == "message_stop"));
     let context = super::gemini_shadow::Context {
         store: Default::default(),
-        scope: ReferenceScope::Session(RelayIdentity {
+        scope: ReferenceScope(RelayIdentity {
             tenant: Default::default(), project: "project".into(), session: "session".into(),
             provider: "provider".into(), model: "client".into(), generation: 1,
         }),

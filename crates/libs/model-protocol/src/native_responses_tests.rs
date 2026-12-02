@@ -14,14 +14,14 @@ fn cc_route_036_native_responses_expected_behavior() {
         provider: "provider".into(),
         model: "m".into(),
     };
-    let scope = ReferenceScope::Session(identity.clone());
+    let scope = ReferenceScope(identity.clone());
     let references = References::default();
     let request =
         json!({"previous_response_id":"resp_1","input":[{"type":"item_reference","id":"item_1"}]});
     assert_eq!(check(&request, &references, &scope), Err(StatusCode::FORBIDDEN));
     remember(&json!({"id":"resp_1","output":[{"id":"item_1"}]}), &references, &scope).unwrap();
     assert_eq!(check(&request, &references, &scope), Ok(()));
-    let other = ReferenceScope::Session(RelayIdentity { session: "other".into(), ..identity });
+    let other = ReferenceScope(RelayIdentity { session: "other".into(), ..identity });
     assert_eq!(check(&request, &references, &other), Err(StatusCode::FORBIDDEN));
     assert_eq!(
         check(&json!({"input":[{"type":"item_reference","id":"foreign"}]}), &references, &scope),
@@ -39,7 +39,7 @@ async fn cc_route_036_stream_records_references_without_changing_bytes() {
         provider: "provider".into(),
         model: "m".into(),
     };
-    let scope = ReferenceScope::Session(identity);
+    let scope = ReferenceScope(identity);
     let references = std::sync::Arc::new(References::default());
     let wire = format!(
         "data: {}\n\n",

@@ -32,7 +32,7 @@ async fn cc_route_078_native_summary_emits_replayable_compaction() {
     assert_eq!(events[0]["type"], "response.output_item.done");
     let item = &events[0]["item"];
     assert_eq!(item["type"], "compaction");
-    assert!(vw_agent_apps::routing::compaction_replay::replay_text(item["encrypted_content"].as_str().unwrap()).unwrap().ends_with("\n摘要"));
+    assert!(crate::compaction_replay::replay_text(item["encrypted_content"].as_str().unwrap()).unwrap().ends_with("\n摘要"));
     assert_eq!(events[1]["response"]["output"][1], *item);
 }
 

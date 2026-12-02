@@ -45,7 +45,7 @@ pub fn convert(body: &Value) -> Result<Value, StatusCode> {
         for tool in tools {
             if let Some(functions) = tool["functionDeclarations"].as_array_mut() {
                 for function in functions {
-                    *function = vw_agent_apps::routing::gemini_schema::build_gemini_function_declaration(
+                    *function = crate::gemini_schema::build_gemini_function_declaration(
                         function["name"].as_str().ok_or(StatusCode::BAD_REQUEST)?,
                         function["description"].as_str(),
                         function["parametersJsonSchema"].clone(),

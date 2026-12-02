@@ -179,7 +179,7 @@ fn acp_model_source_relay_responses_references_bind_every_identity_dimension() {
         model: "model".into(),
         generation: 1,
     };
-    let scope = ReferenceScope::Session(id.clone());
+    let scope = ReferenceScope(id.clone());
     references.remember(&scope, "local", "upstream").unwrap();
     assert_eq!(references.resolve(&scope, "local").unwrap(), "upstream");
     assert!(references.resolve(&scope, "upstream").is_err());
@@ -194,7 +194,7 @@ fn acp_model_source_relay_responses_references_bind_every_identity_dimension() {
             _ => other.generation = 2,
         }
         assert_eq!(
-            references.resolve(&ReferenceScope::Session(other), "local"),
+            references.resolve(&ReferenceScope(other), "local"),
             Err(axum::http::StatusCode::FORBIDDEN)
         );
     }

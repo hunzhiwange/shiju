@@ -10,5 +10,4 @@ doctest = false
 [dependencies]
 http = "1"
 parking_lot = "0.12"
-vw-api-app-identity = { path = "../api-app-identity" }
 vw-api-transport = { path = "../api-transport" }

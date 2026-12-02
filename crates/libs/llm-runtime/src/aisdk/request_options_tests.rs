@@ -31,7 +31,6 @@ impl super::super::host::Host for UnreachableHost {
 }
 
 const API_KEY_EMPTY: &str = "API key 为空";
-const OAUTH_ACCESS_TOKEN_EMPTY: &str = "OAuth access token 为空";
 
 struct EnvGuard {
     key: &'static str,
@@ -269,61 +268,15 @@ async fn blank_provider_key_is_ignored_and_preserves_provider_id_in_error() {
 }
 
 #[tokio::test]
-async fn wellknown_auth_is_rejected_without_emitting_events() {
-    let provider = test_provider(None, vec![]);
-    let auth = auth::Info::Wellknown(auth::WellKnownInfo {
-        key: "well-known-key".to_string(),
-        token: "well-known-token".to_string(),
-    });
-    let headers = HashMap::new();
-    let model = test_model("not a url");
-    let messages = user_messages();
-    let tools = empty_tools();
-    let mut events = Vec::new();
-
-    let result = do_stream_request_aisdk(
-        &UnreachableHost,
-        &provider,
-        Some(&auth),
-        &headers,
-        &json!({}),
-        &model,
-        &messages,
-        &tools,
-        None,
-        None,
-        None,
-        0,
-        None,
-        &mut |event| events.push(event),
-    )
-    .await;
-
-    assert_provider_auth_error(result, API_KEY_EMPTY);
-    assert!(events.is_empty());
-}
-
-#[tokio::test]
-async fn empty_api_and_oauth_auth_report_specific_messages() {
+async fn empty_api_auth_reports_missing_key() {
     let headers = HashMap::new();
     let provider = test_provider(None, vec![]);
 
     let api = auth::Info::Api(auth::ApiInfo { key: "  ".to_string() });
-    let oauth = auth::Info::Oauth(auth::OauthInfo {
-        refresh: "refresh".to_string(),
-        access: "  ".to_string(),
-        expires: 0,
-        account_id: None,
-        enterprise_url: None,
-    });
 
     assert_provider_auth_error(
         call_request(&provider, Some(&api), &headers, &json!({})).await,
         API_KEY_EMPTY,
-    );
-    assert_provider_auth_error(
-        call_request(&provider, Some(&oauth), &headers, &json!({})).await,
-        OAUTH_ACCESS_TOKEN_EMPTY,
     );
 }
 
@@ -370,18 +323,10 @@ async fn provider_env_skips_missing_and_blank_values_before_later_token() {
 }
 
 #[tokio::test]
-async fn api_and_oauth_auth_fallbacks_reach_dispatch_when_non_empty() {
+async fn api_auth_fallback_reaches_dispatch_when_non_empty() {
     let headers = HashMap::new();
     let provider = test_provider(None, vec![]);
     let api = auth::Info::Api(auth::ApiInfo { key: " api-token ".to_string() });
-    let oauth = auth::Info::Oauth(auth::OauthInfo {
-        refresh: "refresh".to_string(),
-        access: " oauth-token ".to_string(),
-        expires: 0,
-        account_id: Some("account".to_string()),
-        enterprise_url: None,
-    });
 
     assert_invalid_base_url(call_request(&provider, Some(&api), &headers, &json!({})).await);
-    assert_invalid_base_url(call_request(&provider, Some(&oauth), &headers, &json!({})).await);
 }

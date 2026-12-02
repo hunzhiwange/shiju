@@ -11,20 +11,10 @@ pub fn merged_sources(system: &[String]) {
     assert!(!joined.contains("\n \n"));
 }
 
-pub fn unified_once(without_codex: &str, with_codex: &str, marker: &str) {
-    let without_count = without_codex.matches(marker).count();
-    let with_count = with_codex.matches(marker).count();
-    eprintln!("unified marker count without_codex={without_count} with_codex={with_count}");
-    eprintln!(
-        "joined lengths without_codex={} with_codex={}",
-        without_codex.len(),
-        with_codex.len()
-    );
-
-    assert_eq!(without_count, 1, "non-codex path should include unified prompt once");
-    assert_eq!(with_count, 1, "codex path must not duplicate unified prompt");
-    assert!(with_codex.contains("agent prompt"));
-    assert!(with_codex.contains("session system"));
+pub fn unified_once(joined: &str, marker: &str) {
+    assert_eq!(joined.matches(marker).count(), 1);
+    assert!(joined.contains("agent prompt"));
+    assert!(joined.contains("session system"));
 }
 
 pub fn rendered_runtime_once(joined: &str, marker: &str) {

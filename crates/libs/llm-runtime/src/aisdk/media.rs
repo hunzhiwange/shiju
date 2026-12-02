@@ -125,9 +125,7 @@ pub struct MediaEndpoint {
 
 pub fn credential(provider: &model_types::Info) -> Option<String> {
     let auth = agent_auth::get(&provider.id);
-    // OAuth sessions for chat products do not authorize the public media API.
-    let auth = auth.as_ref().filter(|auth| matches!(auth, agent_auth::Info::Api(_)));
-    let (bearer, _) = super::request::deployment_bearer(provider, auth)?;
+    let (bearer, _) = super::request::deployment_bearer(provider, auth.as_ref())?;
     reqwest::header::HeaderValue::from_str(&format!("Bearer {bearer}")).ok()?;
     (bearer != agent_auth::OAUTH_DUMMY_KEY).then_some(bearer)
 }

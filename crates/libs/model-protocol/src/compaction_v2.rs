@@ -89,7 +89,7 @@ impl Decoder {
             return Ok(event("response.failed", json!({"type":"response.failed","response":response})));
         }
         let item = json!({"type":"compaction","id":format!("cmp_{}",uuid::Uuid::new_v4().simple()),
-            "encrypted_content":vw_agent_apps::routing::compaction_replay::encode_summary(&summary)});
+            "encrypted_content":crate::compaction_replay::encode_summary(&summary)});
         let index = self.next_index.max(response["output"].as_array().map_or(0, |v| v.len() as u64));
         let mut out = event("response.output_item.done", json!({"type":"response.output_item.done","output_index":index,"item":item}));
         if !response["output"].is_array() { response["output"] = json!([]); }

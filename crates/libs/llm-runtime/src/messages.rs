@@ -30,14 +30,9 @@ use super::types::StreamInput;
 /// 3. 输入中的系统消息
 /// 4. 用户自定义的系统消息
 ///
-/// Codex OAuth 路径不再二次注入系统提示正文：`provider` 与
-/// `instructions` 已是同一正文，重复追加会导致整文翻倍。`is_codex`
-/// 仍保留给调用方做选项/token 等处理，本函数对提示正文无额外操作。
-///
 /// # 参数
 ///
 /// * `input` - 流输入数据，包含 agent 配置、模型信息和系统消息
-/// * `is_codex` - 是否为 Codex 模式（仅用于日志；不二次追加统一提示）
 ///
 /// # 返回值
 ///
@@ -54,10 +49,10 @@ use super::types::StreamInput;
 ///     user: UserInfo { system: Some("用户规则".to_string()), ... },
 ///     ...
 /// };
-/// let system_msgs = build_system_messages(&input, false);
+/// let system_msgs = build_system_messages(&input);
 /// // system_msgs 将包含所有合并后的系统消息
 /// ```
-pub fn build_system_messages(input: &StreamInput, is_codex: bool) -> Vec<String> {
+pub fn build_system_messages(input: &StreamInput) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
 
     // 添加 Agent 的基础提示词（如果存在）
@@ -70,7 +65,6 @@ pub fn build_system_messages(input: &StreamInput, is_codex: bool) -> Vec<String>
         .clone_logger()
         .tag("providerID", &input.model.provider_id)
         .tag("modelID", &input.model.api.id)
-        .tag("is_codex", &is_codex.to_string())
         .debug("build_system_messages: before provider prompt", None);
 
     // 主会话会在知道真实工具与技能后预先渲染统一提示；旧入口则在这里

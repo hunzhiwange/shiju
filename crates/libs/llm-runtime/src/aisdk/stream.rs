@@ -110,6 +110,18 @@ fn is_responses_stream_metadata(request_url: &str, message: &str) -> bool {
                 && event["content_index"].is_u64()
                 && event["part"]["type"] == "output_text"
         }
+        Some("response.metadata") => {
+            event["response_id"].as_str().is_some_and(|id| !id.is_empty())
+                && event["sequence_number"].is_u64()
+                && event["metadata"].is_object()
+                && event["error"].is_null()
+        }
+        Some("response.reasoning_summary_part.added" | "response.reasoning_summary_part.done") => {
+            event["item_id"].is_string()
+                && event["output_index"].is_u64()
+                && event["summary_index"].is_u64()
+                && event["part"]["type"] == "summary_text"
+        }
         _ => false,
     }
 }

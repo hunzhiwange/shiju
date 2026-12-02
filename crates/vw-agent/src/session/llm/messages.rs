@@ -3,9 +3,9 @@
 pub use llm_runtime::messages::has_tool_calls;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub use llm_runtime::messages::{build_chat_messages, resolve_tools, has_tool_calls};
-pub fn build_system_messages(input: &super::types::StreamInput, is_codex: bool) -> Vec<String> {
+pub fn build_system_messages(input: &super::types::StreamInput) -> Vec<String> {
     super::prompt::ensure_host();
-    llm_runtime::messages::build_system_messages(input, is_codex)
+    llm_runtime::messages::build_system_messages(input)
 }
 #[cfg(test)]
 #[path = "../../../../libs/llm-runtime/src/messages_tests.rs"]

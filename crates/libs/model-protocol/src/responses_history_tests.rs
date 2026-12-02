@@ -5,7 +5,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 fn scope(generation: u64) -> ReferenceScope {
-    ReferenceScope::Session(RelayIdentity {
+    ReferenceScope(RelayIdentity {
         tenant: vw_api_transport::TenantScope::default(),
         project: "project".into(),
         provider: "provider".into(),

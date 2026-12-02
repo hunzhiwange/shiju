@@ -203,7 +203,7 @@ def gateway_gates(context, query, session, mcp, skill, audit):
                                    "reason": "unsupported_cli"} in capabilities)
     context.check("cli_local", {"source": "cli_local", "status": "supported"} in capabilities)
     rejected(context, "session_model", source_route, {"agent": AGENT, "selection": {"source": "session_model"}},
-             "no verified entry point for the selected model source", method="PUT")
+             "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体", method="PUT")
     selected = get(context, "cli_local", source_route, {"agent": AGENT, "selection": {"source": "cli_local"}},
                    method="PUT")
     context.check("cli_local", selected["selected_model"] == {"source": "cli_local"})

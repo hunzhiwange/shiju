@@ -90,3 +90,7 @@ fn history_directory(profile: &AcpLaunchProfile) -> anyhow::Result<std::path::Pa
         Ok(history)
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "cursor_linux_tests.rs"]
+mod linux_tests;

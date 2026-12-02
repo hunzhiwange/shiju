@@ -22,6 +22,34 @@ API_PATH = "/v1"
 TRANSPORT = "stdio"
 MCP_TOOL = "coexistence__read_probe"
 NATIVE_DIR = ".agents/skills"
+LEGACY_PATCH_SHA256 = "3a47bbbdcf861d680ff051879d81d23ef872d035a01a0549f9cedecd65b54e06"
+
+
+def artifact_identity(source, target=None, *, allow_legacy=False):
+    require(source.is_file(), "reviewed Goose executable unavailable")
+    registry = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json"
+    contract = json.loads(registry.read_text())["goose"]
+    receipt = json.loads(source.with_name("build-receipt.json").read_text())
+    # An explicit artifact can reproduce the pre-fix behavior with the old gateway.
+    legacy = allow_legacy and not target and receipt.get("patch_sha256") == LEGACY_PATCH_SHA256
+    require(all(receipt.get(key) == contract[key] for key in ("version", "source_sha256"))
+            and (legacy or receipt.get("patch_sha256") == contract["patch_sha256"]),
+            "Goose build receipt differs from reviewed contract")
+    if target:
+        require(receipt.get("target") == target and receipt.get("entry") == source.name,
+                "Goose build receipt is for a different target or entry")
+        patch = ROOT / "patches/acp-model-source/goose/linux-session.patch"
+        require(receipt.get("linux_patch_sha256") == hashlib.sha256(patch.read_bytes()).hexdigest(),
+                "Goose security patch differs from the Linux build receipt")
+    sha256 = hashlib.sha256()
+    with source.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            sha256.update(block)
+    require(sha256.hexdigest() == receipt.get("sha256"), "Goose executable digest differs from build receipt")
+    identity = {key: receipt[key] for key in ("version", "source_sha256", "patch_sha256", "sha256")}
+    if target:
+        identity.update(target=target, entry=source.name, linux_patch_sha256=receipt["linux_patch_sha256"])
+    return identity
 
 
 def launch(env):
@@ -36,35 +64,13 @@ def launch(env):
     default = home / "acp-runtime" / runtime_name / "goose"
     override = os.environ.get("ACP_COEXISTENCE_GOOSE_BIN")
     source = Path(override or default).resolve()
-    require(source.is_file(), "reviewed Goose executable unavailable")
-    registry = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json"
-    contract = json.loads(registry.read_text())["goose"]
-    receipt = json.loads(source.with_name("build-receipt.json").read_text())
-    # An explicit artifact can reproduce the pre-fix behavior with the old gateway.
-    old_patch = "3a47bbbdcf861d680ff051879d81d23ef872d035a01a0549f9cedecd65b54e06"
-    legacy = not linux and bool(override) and receipt.get("patch_sha256") == old_patch
-    require(all(receipt.get(key) == contract[key] for key in ("version", "source_sha256"))
-            and (legacy or receipt.get("patch_sha256") == contract["patch_sha256"]),
-            "Goose build receipt differs from reviewed contract")
-    if linux:
-        require(receipt.get("target") == target, "Goose build receipt is for a different target")
-        patch = ROOT / "patches/acp-model-source/goose/linux-session.patch"
-        require(receipt.get("linux_patch_sha256") == hashlib.sha256(patch.read_bytes()).hexdigest(),
-                "Goose security patch differs from the Linux build receipt")
-    if legacy:
+    identity = artifact_identity(source, target, allow_legacy=bool(override))
+    if identity["patch_sha256"] == LEGACY_PATCH_SHA256:
         runtime_name = "goose-v1.57.0-model-source-v1"
     runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / runtime_name
     runtime.mkdir(parents=True, mode=0o700)
     entry = runtime / "goose"
     shutil.copy2(source, entry)
-    sha256 = hashlib.sha256()
-    with entry.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            sha256.update(block)
-    require(sha256.hexdigest() == receipt.get("sha256"), "Goose executable digest differs from build receipt")
-    identity = {key: receipt[key] for key in ("version", "source_sha256", "patch_sha256", "sha256")}
-    if linux:
-        identity.update(target=target, entry=entry.name, linux_patch_sha256=receipt["linux_patch_sha256"])
     (runtime / "build-receipt.json").write_text(json.dumps(identity))
     try:
         version = subprocess.run([str(entry), "--version"], env=env, capture_output=True, timeout=20)

@@ -1,0 +1,13 @@
+{
+  "version": "v1.57.0",
+  "targets": {
+    "x86_64": {
+      "archive_sha256": "10eb96cb6a159b6e1d38eeedbef6ab64cd28168aad91948f1fa5c34eefdf98e3",
+      "executable_sha256": "28fdc727834cf9df430c4ed8325897afe41a0efaa7cd7f6c2ed13d75a0296dee"
+    },
+    "aarch64": {
+      "archive_sha256": "c32605acfd560aeb2adbf17ec359cc0217e28022a7e647b35a6af5dcfca91749",
+      "executable_sha256": "9f595d283227a1196333655c7012ec5f7daf5fead63150545b377baf74da0edb"
+    }
+  }
+}

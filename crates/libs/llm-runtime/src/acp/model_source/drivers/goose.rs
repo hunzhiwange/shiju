@@ -49,3 +49,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.append_arguments(&["--shiju-model-source".into()])?;
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "goose_linux_tests.rs"]
+mod linux_tests;

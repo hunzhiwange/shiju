@@ -1,0 +1,145 @@
+{
+  "platform": "macos",
+  "key": "mimo-code",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo",
+        "version": "0.1.17",
+        "sha256": "c086c1bd5c4ada962880f7636de5b07fc442db19edccf3e383887f6f3c47f7ae"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "deepseek-v4.1-flash-1017",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Inspect the fixture workspace with the read tool.",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/1/role": "user"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-mimo-tool",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "deepseek-v4.1-flash-1017",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                  {
+                                    "index": 0,
+                                    "id": "call_mimo_fixture_read",
+                                    "type": "function",
+                                    "function": {"name": "read", "arguments": "{\"file_path\":\".\"}"}
+                                  }
+                                ]
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-mimo-tool",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "deepseek-v4.1-flash-1017",
+                          "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
+                        },
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/messages/2/tool_calls/0/id": "call_mimo_fixture_read",
+                        "/messages/2/tool_calls/0/function/name": "read",
+                        "/messages/3/role": "tool",
+                        "/messages/3/tool_call_id": "call_mimo_fixture_read"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-mimo-first",
+                          "object": "chat.completion.chunk",
+                          "created": 2,
+                          "model": "deepseek-v4.1-flash-1017",
+                          "choices": [{"index": 0, "delta": {"role": "assistant", "content": "MIMO_FIXTURE_FIRST"}, "finish_reason": "stop"}]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ],
+                  "reply": "MIMO_FIXTURE_FIRST"
+                },
+                {
+                  "prompt": "Continue in the same session.",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/3/tool_call_id": "call_mimo_fixture_read",
+                        "/messages/4/content": "MIMO_FIXTURE_FIRST",
+                        "/messages/5/role": "user"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-mimo-second",
+                          "object": "chat.completion.chunk",
+                          "created": 3,
+                          "model": "deepseek-v4.1-flash-1017",
+                          "choices": [{"index": 0, "delta": {"role": "assistant", "content": "MIMO_FIXTURE_SECOND"}, "finish_reason": "stop"}]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ],
+                  "reply": "MIMO_FIXTURE_SECOND"
+                },
+                {
+                  "prompt": "Start a reply that the fixture will cancel.",
+                  "requests": [
+                    {
+                      "frames": [
+                        {
+                          "id": "chatcmpl-mimo-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 4,
+                          "model": "deepseek-v4.1-flash-1017",
+                          "choices": [{"index": 0, "delta": {"role": "assistant", "content": "MIMO_FIXTURE_PENDING"}, "finish_reason": null}]
+                        }
+                      ]
+                    }
+                  ],
+                  "reply": "",
+                  "cancel": true
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

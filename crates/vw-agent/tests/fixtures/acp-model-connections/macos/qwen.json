@@ -1,0 +1,145 @@
+{
+  "platform": "macos",
+  "key": "qwen",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/qwen-0.26.7-model-source-v2/node_modules/.bin/qwen",
+        "version": "0.26.7",
+        "sha256": "89c392458627a27448ffaed32102554f0cb72a70f4ec1e60527fa56068afb387"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "qwen3-coder-plus",
+            "model_output_limit": 4096,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/qwen3-coder-plus",
+              "turns": [
+                {
+                  "prompt": "Use glob to locate models.json in the current workspace.",
+                  "reply": "QWEN_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qwen-glob","object":"chat.completion.chunk","created":1,"model":"qwen3-coder-plus","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_qwen_bound_glob","type":"function","function":{"name":"glob","arguments":"{\"pattern\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-qwen-glob","object":"chat.completion.chunk","created":1,"model":"qwen3-coder-plus","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_qwen_bound_glob",
+                        "name": "glob",
+                        "contains": "Found 1 file(s) matching \"models.json\""
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qwen-first","object":"chat.completion.chunk","created":1,"model":"qwen3-coder-plus","choices":[{"index":0,"delta":{"role":"assistant","content":"QWEN_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-qwen-first","object":"chat.completion.chunk","created":1,"model":"qwen3-coder-plus","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue using the preceding glob result.",
+                  "reply": "QWEN_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_qwen_bound_glob",
+                        "name": "glob",
+                        "contains": "Found 1 file(s) matching \"models.json\""
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qwen-second","object":"chat.completion.chunk","created":1,"model":"qwen3-coder-plus","choices":[{"index":0,"delta":{"role":"assistant","content":"QWEN_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-qwen-second","object":"chat.completion.chunk","created":1,"model":"qwen3-coder-plus","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-qwen-cancel","object":"chat.completion.chunk","created":1,"model":"qwen3-coder-plus","choices":[{"index":0,"delta":{"role":"assistant","content":"QWEN_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/qwen-0.26.7-model-source-v2/node_modules/.bin/qwen",
+        "version": "0.26.7",
+        "sha256": "89c392458627a27448ffaed32102554f0cb72a70f4ec1e60527fa56068afb387"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "qwen3-coder-plus",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

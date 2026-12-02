@@ -17,6 +17,7 @@ const patch = new URL('./glm-acp-agent-1.17.1-skills.patch', import.meta.url);
 const linuxPatch = new URL('./glm-acp-agent-1.17.1-linux-host-mcp.patch', import.meta.url);
 const linuxContract = new URL('./linux-host-mcp.json', import.meta.url);
 const managedLinux = process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch);
+const windows = process.platform === 'win32';
 const packageName = 'glm-acp-agent';
 const tools = ['fixture_lookup', 'fixture_error', 'fixture_denied', 'fixture_other'];
 const toolSchema = { type: 'object', properties: {} };
@@ -36,8 +37,12 @@ async function install(directory) {
         await copyFile(linuxPatch, join(assets, 'glm-linux-session-model.patch'));
     }
     // The production installer checks the npm integrity and both sets of file hashes.
-    await exec('python3', [fileURLToPath(new URL('install.py', installer)), assets, runtime, packageName,
-        ...(managedLinux ? ['', '--glm-linux-v4'] : [])], { timeout: 80_000 });
+    await exec(windows ? 'py' : 'python3', [
+        ...(windows ? ['-3'] : []), fileURLToPath(new URL('install.py', installer)),
+        assets, runtime, packageName,
+        ...(windows ? [process.execPath] : []),
+        ...(managedLinux ? ['', '--glm-linux-v4'] : []),
+    ], { timeout: 80_000 });
     return join(runtime, 'node_modules');
 }
 
@@ -149,6 +154,7 @@ test('GLM managed entrypoint keeps official tools alongside scoped MCP catalogs'
             ACP_GLM_STREAM_IDLE_TIMEOUT_MS: '5000',
             Z_AI_API_KEY: 'fixture-token',
             ...(managedLinux && { VW_ACP_LAUNCH_REFERENCE: 'vw-session-model:fixture' }),
+            ...(windows && { SHIJU_GLM_SKILL_VIEW: '[]' }),
         },
         stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -171,17 +177,23 @@ test('GLM managed entrypoint keeps official tools alongside scoped MCP catalogs'
         async sessionUpdate({ update }) { updates.push(update); },
         async requestPermission({ toolCall, options }) {
             approvals.push(toolCall.toolCallId);
-            const mcp = managedLinux && toolCall.title.startsWith('mcp__');
+            const mcp = (managedLinux && toolCall.title.startsWith('mcp__')) ||
+                (windows && turn.calls.some(([name]) => name === toolCall.title && name.startsWith('fixture_')));
             const approved = (mcp && turn.id !== 'approval-denied') ||
                 (managedLinux && toolCall.rawInput?.command === envCheck);
-            if (mcp && approved)
+            if (managedLinux && mcp && approved)
                 grants.set(toolCall.toolCallId, { title: toolCall.title, input: toolCall.rawInput });
             const kind = approved ? 'allow_once' : 'reject_once';
             return { outcome: { outcome: 'selected', optionId: options.find(option => option.kind === kind).optionId } };
         },
     }), ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)));
 
-    await client.initialize({ protocolVersion: 1, clientCapabilities: {} });
+    const initialized = await client.initialize({ protocolVersion: 1, clientCapabilities: {} });
+    assert.equal(initialized.protocolVersion, 1);
+    assert.equal(initialized.agentInfo.version, '1.17.1');
+    assert.equal(initialized.agentCapabilities.loadSession, true);
+    assert.equal(initialized.agentCapabilities.mcpCapabilities.http, true);
+    assert.ok(initialized.authMethods.some(method => method.id === 'z-ai-api-key'));
     const mount = (name, policy) => ({
         type: 'http', name, url: `${endpoint}${managedLinux ? '/shiju-vtcode-mcp' : '/mcp'}/${name}`,
         headers: managedLinux ? [{ name: 'Authorization', value: `Bearer ${projectionToken}` }] : [],
@@ -189,8 +201,8 @@ test('GLM managed entrypoint keeps official tools alongside scoped MCP catalogs'
     });
     const unrestricted = mount('a');
     const allowed = mount('a', {
-        allow: ['mcp__a__fixture_lookup', 'fixture_error', 'fixture_denied'],
-        deny: ['fixture_denied'],
+        allow: ['mcp__a__fixture_lookup', 'fixture_error', 'fixture_denied', 'mcp__a__fixture_other'],
+        deny: ['mcp__a__fixture_denied', 'fixture_other'],
     });
     const sibling = mount('b', { allow: ['fixture_sibling'], deny: [] });
     const denied = mount('a', { allow: [], deny: ['fixture_denied'] });
@@ -229,7 +241,7 @@ test('GLM managed entrypoint keeps official tools alongside scoped MCP catalogs'
             assert.equal(updates.findLast(update => update.toolCallId === toolCallId)?.status, status, toolCallId);
         }
         const expectedApprovals = calls.flatMap(([name], index) => (
-            (managedLinux && (expectedMcpCalls.includes(name) || name === 'run_command' ||
+            ((managedLinux || windows) && (expectedMcpCalls.includes(name) || name === 'run_command' ||
                 (id === 'approval-denied' && name === 'fixture_lookup'))) ||
             (rejectedWrite && name === 'write_file')
         ) ? [`call_${id}_${index}`] : []);
@@ -270,12 +282,14 @@ test('GLM managed entrypoint keeps official tools alongside scoped MCP catalogs'
     await checkTurn(source, 'revoked', [], [read, ['fixture_lookup', {}]], [],
         [nativeResult, [new RegExp(`unknown tool "${exposed('fixture_lookup')}"`), 'failed']]);
 
+    if (managedLinux || windows) {
+        await checkTurn(mounted, 'approval-denied', ['fixture_lookup', 'fixture_error', 'fixture_sibling'],
+            [['fixture_lookup', {}]], [], [[/rejected by user/, 'failed']]);
+    }
     if (managedLinux) {
         await assert.rejects(newSession([{ name: 'raw', command: process.execPath, args: ['--version'], env: [] }]));
         await assert.rejects(newSession([{ ...unrestricted, url: `${endpoint}/mcp/a` }]));
         await assert.rejects(newSession([{ ...unrestricted, headers: [{ name: 'Authorization', value: 'Bearer fixture-token' }] }]));
-        await checkTurn(mounted, 'approval-denied', ['fixture_lookup', 'fixture_error', 'fixture_sibling'],
-            [['fixture_lookup', {}]], [], [[/rejected by user/, 'failed']]);
         await checkTurn(source, 'isolated', [], [
             ['web_search', { query: 'fixture' }],
             ['run_command', { command: envCheck }],

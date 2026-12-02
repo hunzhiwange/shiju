@@ -19,7 +19,7 @@ pub fn projected_mcp_tool_name(server: &str, tool: &str) -> anyhow::Result<Strin
 #[cfg(any(unix, windows))]
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
-        profile.config().args.is_empty() || profile.config().args == ["-y", "glm-acp-agent@1.17.1"],
+        profile.config().args.is_empty(),
         "GLM Agent custom launch arguments are not verified"
     );
     let url = reqwest::Url::parse(endpoint)?;

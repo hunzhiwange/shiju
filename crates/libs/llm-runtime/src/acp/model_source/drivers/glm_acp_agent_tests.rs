@@ -80,6 +80,16 @@ fn assert_unpublished(mut profile: AcpLaunchProfile) {
     assert_eq!(profile.config().command, "glm-acp-agent");
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_glm_acp_agent_rejects_legacy_npx_arguments_before_creating_state() {
+    let root = state_root();
+    let mut launch = profile(root.path());
+    launch.append_arguments(&["-y".into(), "glm-acp-agent@1.17.1".into()]).unwrap();
+    assert_unpublished(launch);
+    assert!(!root.path().join("acp-glm-state").exists());
+}
+
 fn binding_directory(profile: &AcpLaunchProfile) -> PathBuf {
     use super::super::super::profile::REFERENCE_ENV;
     let reference = profile.config().env[REFERENCE_ENV].strip_prefix("vw-session-model:").unwrap();

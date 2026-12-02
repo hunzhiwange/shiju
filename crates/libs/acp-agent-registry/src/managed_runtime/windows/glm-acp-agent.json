@@ -1,9 +1,31 @@
 {
   "key": "glm-acp-agent",
   "x86_64": {
-    "status": "glm_compat"
+    "status": "glm_compat",
+    "npm": {
+      "version": "1.17.1",
+      "runtime_revision": 3,
+      "archive_url": "https://registry.npmjs.org/glm-acp-agent/-/glm-acp-agent-1.17.1.tgz",
+      "archive_size": 219159,
+      "archive_sha256": "e51ff3161f1cc825826135a978833eb57e0beec11f9f70be374fcb70f5d88b4a",
+      "integrity": "sha512-rA/E3e4jRBFAstPh97hSnG5pcgpCn3HNZuIgvKBGCbgTlB8bS0riwPnSdfe0QU4bJfcEw7UUQt5WJbBRS8fsdA==",
+      "entry": "dist/index.js",
+      "entry_sha256": "d0d9237bffcbd5017a0085aa3c4625c29e2b750f87c358fa9c455d3cd4cdbd98",
+      "patch_sha256": "e2db663f36df65fc742dc51d02f1566360dd7306f21619ae3ecf498ecb927c01"
+    }
   },
   "aarch64": {
-    "status": "glm_compat"
+    "status": "glm_compat",
+    "npm": {
+      "version": "1.17.1",
+      "runtime_revision": 3,
+      "archive_url": "https://registry.npmjs.org/glm-acp-agent/-/glm-acp-agent-1.17.1.tgz",
+      "archive_size": 219159,
+      "archive_sha256": "e51ff3161f1cc825826135a978833eb57e0beec11f9f70be374fcb70f5d88b4a",
+      "integrity": "sha512-rA/E3e4jRBFAstPh97hSnG5pcgpCn3HNZuIgvKBGCbgTlB8bS0riwPnSdfe0QU4bJfcEw7UUQt5WJbBRS8fsdA==",
+      "entry": "dist/index.js",
+      "entry_sha256": "d0d9237bffcbd5017a0085aa3c4625c29e2b750f87c358fa9c455d3cd4cdbd98",
+      "patch_sha256": "e2db663f36df65fc742dc51d02f1566360dd7306f21619ae3ecf498ecb927c01"
+    }
   }
 }

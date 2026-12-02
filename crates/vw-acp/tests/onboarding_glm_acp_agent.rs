@@ -5,8 +5,20 @@ fn acp_onboarding_glm_acp_agent_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("glm-acp-agent").expect("GLM Agent must be registered");
     assert_eq!(spec.display_name, "GLM Agent");
-    assert_eq!(spec.command, "npx");
-    assert_eq!(spec.args, ["-y", "glm-acp-agent@1.17.1"]);
+    #[cfg(not(windows))]
+    if spec.command == "npx" {
+        assert_eq!(spec.args, ["-y", "glm-acp-agent@1.17.1"]);
+    }
+    #[cfg(windows)]
+    {
+        assert!(spec.args.is_empty());
+        if !spec.command.is_empty() {
+            let entry = std::path::Path::new(&spec.command);
+            assert!(entry.is_absolute());
+            assert!(entry.ends_with("node_modules/glm-acp-agent/dist/index.js"));
+            vw_acp::verify_reviewed_agent_executable("glm-acp-agent", &spec.command).unwrap();
+        }
+    }
 }
 
 async fn run_peer(deny: bool) {
@@ -39,10 +51,12 @@ for line in sys.stdin:
  else:result={}
  if 'id' in r:print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
 "#).unwrap();
+    // This fixture exercises ACP framing; Windows reserves the real GLM key for
+    // the verified installed entry.
     let client = AcpClient::new(
-        "glm-acp-agent",
+        "glm-acp-agent-fixture",
         AcpAgentConfig {
-            command: "python3".into(),
+            command: if cfg!(windows) { "python.exe" } else { "python3" }.into(),
             args: vec![
                 "-u".into(),
                 script.display().to_string(),

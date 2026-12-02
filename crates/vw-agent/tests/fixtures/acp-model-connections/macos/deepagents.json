@@ -1,0 +1,144 @@
+{
+  "platform": "macos",
+  "key": "deepagents",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/deepagents-0.1.42-model-source-v5/node_modules/.bin/deepagents-acp",
+        "version": "0.1.42",
+        "sha256": "55aace3a7b5eb077e8cb6314465f6fb965d8ee844d134e7f361bbca6f5396d4c"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-deepagents-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Read the synthetic workspace probe and report its contents.",
+                  "reply": "DEEPAGENTS_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-deepagents-read","object":"chat.completion.chunk","created":1,"model":"fixture-deepagents-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_deepagents_bound_read","type":"function","function":{"name":"read_file","arguments":"{\"file_path\":\"__DEEPAGENTS_BOUND_READ_PATH__\",\"offset\":0,\"limit\":100}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-deepagents-read","object":"chat.completion.chunk","created":1,"model":"fixture-deepagents-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-deepagents-first","object":"chat.completion.chunk","created":1,"model":"fixture-deepagents-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"DEEPAGENTS_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-deepagents-first","object":"chat.completion.chunk","created":1,"model":"fixture-deepagents-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_deepagents_bound_read",
+                        "name": "read_file",
+                        "contains": "DEEPAGENTS_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue the same conversation using the previous tool result.",
+                  "reply": "DEEPAGENTS_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-deepagents-second","object":"chat.completion.chunk","created":1,"model":"fixture-deepagents-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"DEEPAGENTS_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-deepagents-second","object":"chat.completion.chunk","created":1,"model":"fixture-deepagents-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_deepagents_bound_read",
+                        "name": "read_file",
+                        "contains": "DEEPAGENTS_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this response open for the cancellation probe.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-deepagents-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-deepagents-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"DEEPAGENTS_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/deepagents-0.1.42-model-source-v5/node_modules/.bin/deepagents-acp",
+        "version": "0.1.42",
+        "sha256": "55aace3a7b5eb077e8cb6314465f6fb965d8ee844d134e7f361bbca6f5396d4c"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-deepagents-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

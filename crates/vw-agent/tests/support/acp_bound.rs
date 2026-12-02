@@ -11,6 +11,9 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use vw_agent::provider::model_connection_test_support::acp_bound as suite;
 
+#[path = "acp_bound_deepagents_macos.rs"]
+mod deepagents_macos;
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "acp_bound_nova_macos.rs"]
 mod nova_macos;
@@ -272,7 +275,7 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
     // Corust and Cortex also reject HOME. Keep Nova's consent and the staged
     // Hermes runtime outside their fixture workspaces.
     if platform == "macos"
-        && matches!(key, "auggie" | "corust-agent" | "cortex-code" | "hermes" | "nova")
+        && matches!(key, "auggie" | "corust-agent" | "cortex-code" | "deepagents" | "hermes" | "nova")
     {
         return stage.join("workspace");
     }
@@ -281,13 +284,19 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
 
 pub async fn run(test: &str, platform: &str, key: &str) {
     let path = fixture_path(platform, key);
-    let bytes =
+    let mut bytes =
         fs::read(&path).unwrap_or_else(|error| panic!("card fixture {}: {error}", path.display()));
+    let deepagents = (platform, key) == ("macos", "deepagents");
+    let child_case = std::env::var_os(CHILD_CASE);
+    if deepagents && child_case.is_some() {
+        bytes = deepagents_macos::resolve_tool_path(&bytes, &std::env::current_dir().unwrap())
+            .expect("resolve the isolated DeepAgents fixture tool path");
+    }
     let mut card = parse_card(&bytes, platform, key).expect("ACP connection fixture");
     let native = native_host().expect("a native release target is required");
     assert_eq!(host_platform(&native), Some(platform), "run this fixture on its native platform");
     let host = card.hosts.get_mut(&native).expect("card has no runtime for this native target");
-    if let Some(index) = std::env::var_os(CHILD_CASE) {
+    if let Some(index) = child_case {
         let stage = PathBuf::from(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap());
         assert_eq!(
             std::env::current_dir().unwrap().canonicalize().unwrap(),
@@ -378,6 +387,9 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        if deepagents {
+            deepagents_macos::prepare(&workspace).expect("prepare the DeepAgents workspace probe");
+        }
         if native == "aarch64-apple-darwin" && key == "auggie" {
             fs::write(workspace.join("auggie-bound-probe.txt"), b"AUGGIE_BOUND_TOOL_RESULT\n")
                 .expect("prepare Auggie workspace probe");

@@ -1,10 +1,14 @@
 //! Query changes are atomic and always invalidate pagination.
 use desktop_assets::assets::{Icon, get_icon, get_provider_icon};
 use desktop_ui_controls::system_settings_common::{
-    SETTINGS_CONTROL_HEIGHT, SettingsSelectLabel, icon_svg, rounded_action_btn_style,
+    SETTINGS_CONTROL_HEIGHT, SettingsSelectLabel, rounded_action_btn_style,
     settings_modal_card_style,
 };
-use desktop_ui_controls::{overlays::BelowOverlay, tooltip::tooltip_dark_style};
+use desktop_ui_controls::{
+    icons::{icon_svg, themed_svg_handle},
+    overlays::BelowOverlay,
+    tooltip::tooltip_dark_style,
+};
 use iced::{
     Element, Length, Theme,
     widget::{Space, button, column, container, row, rule, scrollable, svg, text, tooltip},
@@ -108,22 +112,22 @@ pub(super) fn primary_filters<'a>(i18n: desktop_i18n::I18n,
     .align_y(iced::Alignment::Center);
     for (id, label) in APPS {
         let icon = match id {
-            "claude" => get_icon(Icon::AppClaudeCode),
-            "codex" => get_icon(Icon::AppCodex),
-            "gemini" => get_icon(Icon::AppGeminiCli),
-            "opencode" => get_icon(Icon::AppOpenCode),
-            "pi" | "omp" => get_icon(Icon::AppPi),
-            "kimi" => get_icon(Icon::AppKimiCode),
-            "grokbuild" => get_provider_icon("xai"),
-            "mcode" => get_provider_icon("minimax"),
-            "dsh" => get_provider_icon("deepseek"),
-            "agy" => get_icon(Icon::AppAntigravity),
-            _ => get_provider_icon("agent"),
+            "claude" => svg(get_icon(Icon::AppClaudeCode)).width(18).height(18),
+            "codex" => svg(get_icon(Icon::AppCodex)).width(18).height(18),
+            "gemini" => svg(get_icon(Icon::AppGeminiCli)).width(18).height(18),
+            "opencode" => icon_svg(Icon::AppOpenCode, 18.0),
+            "pi" | "omp" => icon_svg(Icon::AppPi, 18.0),
+            "kimi" => svg(get_icon(Icon::AppKimiCode)).width(18).height(18),
+            "grokbuild" => themed_svg_handle(get_provider_icon("xai"), 18.0),
+            "mcode" => svg(get_provider_icon("minimax")).width(18).height(18),
+            "dsh" => svg(get_provider_icon("deepseek")).width(18).height(18),
+            "agy" => svg(get_icon(Icon::AppAntigravity)).width(18).height(18),
+            _ => themed_svg_handle(get_provider_icon("agent"), 18.0),
         };
         let selected = query.filter.app.as_deref() == Some(id);
         apps = apps.push(
             tooltip(
-                button(container(svg(icon).width(18).height(18)).center_y(Length::Fill))
+                button(container(icon).center_y(Length::Fill))
                     .height(30)
                     .padding([4, 7])
                     .style(move |theme, status| filter_button(theme, status, selected))

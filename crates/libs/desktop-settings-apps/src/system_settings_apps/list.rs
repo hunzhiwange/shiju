@@ -368,7 +368,7 @@ pub fn brand_icon<M: 'static>(app: AppId, size: f32) -> Element<'static, M> {
         AppId::Codex | AppId::Gemini => (None, false),
         AppId::OpenCode => (Some(Icon::AppOpenCode), true),
         AppId::OpenClaw => (Some(Icon::AppOpenClaw), false),
-        AppId::Pi | AppId::Omp => (Some(Icon::AppPi), false),
+        AppId::Pi | AppId::Omp => (Some(Icon::AppPi), true),
         AppId::Kimi => (Some(Icon::AppKimiCode), false),
         AppId::Agy => (Some(Icon::AppAntigravity), false),
         _ => (None, false),

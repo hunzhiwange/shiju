@@ -1,6 +1,6 @@
 //! Shared metric selection and summary strip; callers pass the same metric to charts.
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::{icon_svg, rounded_action_btn_style};
+use desktop_ui_controls::{icons::icon_svg, system_settings_common::rounded_action_btn_style};
 use gateway_usage_read::UsageSummary;
 use iced::{
     Element, Font, Length,

@@ -5,9 +5,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use desktop_assets::assets::Icon;
+use desktop_assets::assets::{Icon, find_provider_icon, get_provider_icon};
 use desktop_i18n::I18n;
 use desktop_ui_controls::{
+    icons::themed_svg_handle,
     selectable_text::markdown_selection::SelectionMessage,
     system_settings_common::help::settings_selectable_help_label,
     text_editor_context_menu::TextContextEffect,
@@ -558,13 +559,15 @@ fn table_content(state: &State, i18n: I18n, viewport_width: f32) -> Element<'_, 
                             .first()
                             .map(|s| s.app.as_str())
                             .unwrap_or("agent");
+                        let icon = match app {
+                            "agent" | "xai" => themed_svg_handle(get_provider_icon(app), 14.0),
+                            _ => match find_provider_icon(app) {
+                                Some(handle) => iced::widget::svg(handle).width(14).height(14),
+                                None => themed_svg_handle(get_provider_icon("agent"), 14.0),
+                            },
+                        };
                         cells = cells.push(
-                            row![
-                                iced::widget::svg(desktop_assets::assets::get_provider_icon(app))
-                                    .width(14)
-                                    .height(14),
-                                text(value).size(13)
-                            ]
+                            row![icon, text(value).size(13)]
                             .spacing(6)
                             .align_y(iced::Alignment::Center)
                             .width(width),

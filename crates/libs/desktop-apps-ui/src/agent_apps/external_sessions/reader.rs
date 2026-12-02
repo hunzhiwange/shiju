@@ -1,7 +1,7 @@
 //! Scoped, cancellable history reading. Turn boundaries come from the host projection.
 use crate::AgentAppsContext;
 use super::{Event, details, find, images, message};
-use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::{icons::icon_svg, system_settings_common::*};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::{overlays::BelowOverlay, single_line_label::SingleLineLabel};
 use gateway_external_session::AgentAppsReadError;

@@ -1,7 +1,7 @@
 //! Local calendar drafts. Only a returned range commits a query; callers refresh on Some.
 use chrono::{DateTime, Datelike, Duration, Local, Months, NaiveDate, NaiveDateTime, TimeZone};
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::{overlays::BelowOverlay, system_settings_common::*};
+use desktop_ui_controls::{icons::icon_svg, overlays::BelowOverlay, system_settings_common::*};
 use iced::{
     Element, Length, Theme,
     widget::{Space, button, checkbox, column, container, row, rule, scrollable, text, text_input},

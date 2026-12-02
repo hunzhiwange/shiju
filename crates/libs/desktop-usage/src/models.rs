@@ -4,6 +4,7 @@ use vw_gateway_client::GatewayClient;
 type Message = Event;
 use desktop_i18n::I18n;
 use desktop_ui_controls::{
+    icons::icon_svg,
     selectable_text::markdown_selection::SelectionMessage,
     system_settings_common::{*, help::settings_selectable_help_label},
 };

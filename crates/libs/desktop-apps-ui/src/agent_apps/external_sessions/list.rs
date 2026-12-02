@@ -1,6 +1,6 @@
 //! Catalog presentation only; host discovery and pagination stay in the SDK.
 use super::{Event, State, message, delete};
-use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::{icons::icon_svg, system_settings_common::*};
 use super::Event as Message;
 
 use chrono::{Local, TimeZone};

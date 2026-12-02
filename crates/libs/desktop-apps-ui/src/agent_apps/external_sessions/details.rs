@@ -2,7 +2,7 @@
 use gateway_external_session::AgentAppsReadError;
 use std::collections::{BTreeMap, BTreeSet};
 use super::{Event as ParentEvent, find, images, message, reader};
-use desktop_ui_controls::system_settings_common::*;
+use desktop_ui_controls::{icons::icon_svg, system_settings_common::*};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_ui_controls::{

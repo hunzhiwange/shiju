@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Query},
     response::{IntoResponse, Response},
 };
-use acp_agent_registry::{builtin_agent_install_supported, builtin_agent_install_unavailable_reason};
+use acp_agent_registry::builtin_agent_install_unavailable_reason;
 use gateway_desktop_settings::{AcpInstallInstructions, AcpInstallReport};
 use gateway_types::ApiError;
 use std::sync::{Arc, Mutex};
@@ -28,10 +28,12 @@ impl Drop for InstallGuard {
 }
 
 pub(super) async fn install_get(Path(agent): Path<String>) -> Json<AcpInstallInstructions> {
+    let unavailable_reason = builtin_agent_install_unavailable_reason(&agent);
     Json(AcpInstallInstructions {
-        supported: builtin_agent_install_supported(&agent),
+        supported: unavailable_reason.is_none(),
         shell: if cfg!(windows) { "PowerShell" } else { "POSIX shell" }.into(),
         commands: acp_agent_registry::manual_install_commands(&agent),
+        unavailable_reason,
     })
 }
 

@@ -1,6 +1,14 @@
 //! App navigation search keeps source labels and stable identifiers searchable.
 use super::I18n;
 
+pub fn acp_install_availability(supported: bool, unavailable_reason: Option<&str>) -> &str {
+    if supported {
+        "网关支持一键安装"
+    } else {
+        unavailable_reason.unwrap_or("网关不提供一键安装")
+    }
+}
+
 pub fn matches_navigation(i18n: I18n, source: &str, query: &str) -> bool {
     let query = query.trim().to_lowercase();
     let identifier = match source {

@@ -101,7 +101,7 @@ impl AcpSettingsState {
             .get(agent)
             .and_then(Option::as_ref)
             .and_then(|result| result.as_ref().ok())
-            .map_or_else(|| config_acp_install::acp_install_supported(agent), |info| info.supported)
+            .is_some_and(|info| info.supported)
     }
 }
 

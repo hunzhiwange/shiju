@@ -107,6 +107,25 @@ pub struct ConfirmedSource {
     pub model: Option<(String, bool)>,
 }
 
+fn confirmed_source(options: &AcpSessionOptions) -> ConfirmedSource {
+    let mut source = options.acp_model_source;
+    let model = options.selected_model.as_ref().and_then(|selection| {
+        source = selection.source;
+        selection.model.as_ref().map(|model| {
+            let display = match &selection.provider_id {
+                Some(provider)
+                    if model != "auto" && !model.starts_with(&format!("{provider}/")) =>
+                {
+                    format!("{provider}/{model}")
+                }
+                _ => model.clone(),
+            };
+            (display, model == "auto")
+        })
+    });
+    ConfirmedSource { source, model }
+}
+
 impl AcpOptionsState {
     /// None denotes a stale response or a busy session whose confirmed projection is unchanged.
     pub fn apply_source_loaded(
@@ -128,23 +147,9 @@ impl AcpOptionsState {
         if is_requesting {
             return Ok(None);
         }
-        let mut source = options.acp_model_source;
-        let model = options.selected_model.as_ref().and_then(|selection| {
-            source = selection.source;
-            selection.model.as_ref().map(|model| {
-                let display = match &selection.provider_id {
-                    Some(provider)
-                        if model != "auto" && !model.starts_with(&format!("{provider}/")) =>
-                    {
-                        format!("{provider}/{model}")
-                    }
-                    _ => model.clone(),
-                };
-                (display, model == "auto")
-            })
-        });
+        let confirmed = confirmed_source(&options);
         self.options = options;
-        Ok(Some(ConfirmedSource { source, model }))
+        Ok(Some(confirmed))
     }
 
     pub fn source_save_matches(
@@ -250,6 +255,19 @@ pub async fn load_or_select_options(
 }
 
 impl<R> crate::session::agent::SessionRuntimeState<R> {
+    pub fn apply_acp_options_loaded(
+        &mut self,
+        result: Result<AcpSessionOptions, String>,
+    ) -> Result<(), String> {
+        self.acp_options_state.apply_loaded_options(result)?;
+        let options = &self.acp_options_state.options;
+        // An options response without a binding still updates capability and access evidence.
+        if options.selected_model.is_some() {
+            self.apply_confirmed_source(confirmed_source(options));
+        }
+        Ok(())
+    }
+
     /// Reserve the refresh generation and isolate unstarted fork capabilities.
     pub fn begin_acp_source_refresh(
         &mut self,
@@ -286,13 +304,17 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
             self.request_lifecycle.is_requesting,
             result,
         )? {
-            self.acp_model_source = confirmed.source;
-            if let Some((model, auto_model)) = confirmed.model {
-                self.model = model;
-                self.auto_model = auto_model;
-            }
+            self.apply_confirmed_source(confirmed);
         }
         Ok(())
+    }
+
+    fn apply_confirmed_source(&mut self, confirmed: ConfirmedSource) {
+        self.acp_model_source = confirmed.source;
+        if let Some((model, auto_model)) = confirmed.model {
+            self.model = model;
+            self.auto_model = auto_model;
+        }
     }
 }
 

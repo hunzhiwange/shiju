@@ -117,7 +117,22 @@ pub fn with_modal<'a, Message: Clone + 'static>(
     emit: fn(Action) -> Message,
 ) -> Element<'a, Message> {
     let close = emit(Action::AcpOptionsClose);
-    let mut fields = column![access, source].spacing(16).width(Length::Fill);
+    let mut fields = column![access].spacing(16).width(Length::Fill);
+    if let Some(status) = &runtime.acp_options.access_status {
+        fields = fields.push(
+            text(i18n.__(&status.explanation))
+                .size(13)
+                .style(settings_muted_text_style),
+        );
+    }
+    fields = fields.push(source);
+    if started && !runtime.acp_options.connected {
+        fields = fields.push(
+            text(i18n.__("ACP 会话当前未连接"))
+                .size(13)
+                .style(settings_muted_text_style),
+        );
+    }
     // Managed sessions can expose saved reasoning options between connections.
     let options =
         runtime.acp_options.options.iter().filter(|option| option.kind != AcpOptionKind::Mode);

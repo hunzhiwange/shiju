@@ -48,6 +48,7 @@ async fn windows_acp_install_rejects_unknown_keys_and_authenticated_host() {
         let Json(instructions) = install_get(Path(agent.into())).await;
         assert!(!instructions.supported);
         assert!(instructions.commands.is_empty());
+        assert_eq!(instructions.unavailable_reason.as_deref(), Some(message));
         let error = install_post(Path(agent.into()), Query(InstallQuery::default()))
             .await.unwrap_err();
         assert_eq!(error.message, message);
@@ -61,4 +62,5 @@ async fn windows_acp_install_glm_uses_the_managed_installer() {
     let Json(instructions) = install_get(Path("glm-acp-agent".into())).await;
     assert!(instructions.supported);
     assert!(instructions.commands.is_empty());
+    assert!(instructions.unavailable_reason.is_none());
 }

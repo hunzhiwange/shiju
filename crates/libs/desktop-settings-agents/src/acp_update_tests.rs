@@ -555,6 +555,7 @@ fn saved_configuration_change_invalidates_previous_connection_result() {
 #[test]
 fn acp_install_tracks_busy_state_and_releases_after_failure() {
     let (mut app, _) = Fixture::new();
+    confirm_gateway_install_support(&mut app, "codex");
     let _ = update(&mut app, SettingsMessage::Acp(AcpMessage::InstallAgent("codex".into())));
     assert_eq!(app.acp_settings.installing_agent.as_deref(), Some("codex"));
     let _ = update(&mut app, SettingsMessage::Acp(AcpMessage::InstallAgent("gemini".into())));
@@ -573,6 +574,72 @@ fn acp_install_tracks_busy_state_and_releases_after_failure() {
     let report = &app.acp_settings.install_reports["codex"];
     assert!(!report.success);
     assert_eq!(report.message, "installation failed");
+}
+
+fn confirm_gateway_install_support(app: &mut Fixture, agent: &str) {
+    let instructions = serde_json::from_value(serde_json::json!({
+        "supported": true,
+        "shell": "PowerShell",
+        "commands": []
+    })).unwrap();
+    app.acp_settings.install_instructions.insert(agent.into(), Some(Ok(instructions)));
+}
+
+#[test]
+fn windows_acp_diagnostics_blocks_install_until_the_gateway_confirms_support() {
+    let (mut app, _) = Fixture::new();
+    let attempt = || SettingsMessage::Acp(AcpMessage::InstallAgent("codex".into()));
+    let _ = update(&mut app, attempt());
+    assert!(app.acp_settings.install_id.is_none());
+
+    let unavailable = serde_json::from_value(serde_json::json!({
+        "supported": false,
+        "shell": "PowerShell",
+        "commands": [],
+        "unavailable_reason": "当前 Windows 架构暂无受审 ACP 托管制品"
+    })).unwrap();
+    app.acp_settings.install_instructions.insert("codex".into(), Some(Ok(unavailable)));
+    let _ = update(&mut app, attempt());
+    assert!(app.acp_settings.install_id.is_none());
+
+    confirm_gateway_install_support(&mut app, "codex");
+    let _ = update(&mut app, attempt());
+    assert!(app.acp_settings.install_id.is_some());
+}
+
+#[test]
+fn windows_acp_diagnostics_cancelled_install_rejects_late_success_and_can_retry() {
+    let (mut app, _) = Fixture::new();
+    confirm_gateway_install_support(&mut app, "codex");
+    let attempt = || SettingsMessage::Acp(AcpMessage::InstallAgent("codex".into()));
+    let _ = update(&mut app, attempt());
+    let id = app.acp_settings.install_id.clone().unwrap();
+    let _ = update(&mut app, SettingsMessage::Acp(AcpMessage::CancelInstall));
+    assert!(app.acp_settings.cancelling_install);
+    assert_eq!(app.acp_settings.install_id.as_deref(), Some(id.as_str()));
+    assert!(!app.acp_settings.install_reports.contains_key("codex"));
+
+    let complete = |success, message: &str| SettingsMessage::Acp(AcpMessage::InstallCompleted {
+        id: id.clone(),
+        agent: "codex".into(),
+        result: Ok(gateway_desktop_settings::AcpInstallReport {
+            success,
+            message: message.into(),
+            steps: Vec::new(),
+        }),
+    });
+    let _ = update(&mut app, complete(false, gateway_desktop_settings::ACP_INSTALL_CANCELLED));
+    assert!(app.acp_settings.install_reports["codex"].cancelled());
+    assert!(!app.acp_settings.install_reports["codex"].succeeded());
+    assert!(app.acp_settings.install_status_loading);
+    assert!(!app.acp_settings.cancelling_install);
+    let _ = update(&mut app, complete(true, "late response"));
+    assert!(app.acp_settings.install_reports["codex"].cancelled());
+
+    let _ = update(&mut app, attempt());
+    assert_ne!(app.acp_settings.install_id.as_deref(), Some(id.as_str()));
+    assert!(app.acp_settings.install_id.is_some());
+    assert!(!app.acp_settings.install_reports.contains_key("codex"));
 }
 
 #[test]

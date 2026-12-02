@@ -119,7 +119,7 @@ pub(super) fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             let Some(runtime) = app.session_state.session_runtime_states.get_mut(&session_id) else {
                 return Task::none();
             };
-            match runtime.acp_options_state.apply_loaded_options(result) {
+            match runtime.apply_acp_options_loaded(result) {
                 Ok(()) => Task::none(),
                 Err(error) => app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(error))),
             }
@@ -134,6 +134,7 @@ pub(super) fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             if runtime.is_employee_chat()
                 || runtime.acp_agent.is_none()
                 || runtime.request_lifecycle.is_requesting
+                || runtime.full_access_saving
                 || runtime.acp_options_state.pending
                 || runtime.acp_options_state.source_pending.is_some()
             {

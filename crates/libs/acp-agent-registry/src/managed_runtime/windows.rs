@@ -113,7 +113,7 @@ fn select(agent: &str, arch: &str) -> Result<(Target, (&'static [u8], &'static [
     let target = match arch {
         "x86_64" => contract.x86_64,
         "aarch64" => contract.aarch64,
-        _ => return Err(NO_ARTIFACT.into()),
+        _ => return Err("当前网关架构不支持 Windows ACP 托管安装".into()),
     };
     match &target {
         Target::AuthenticatedHost if agent != crate::EMPLOYEE_ACP_BACKEND => {

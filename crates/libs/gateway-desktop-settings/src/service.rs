@@ -8,6 +8,8 @@ pub struct AcpInstallInstructions {
     pub supported: bool,
     pub shell: String,
     pub commands: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -15,6 +17,16 @@ pub struct AcpInstallReport {
     pub success: bool,
     pub message: String,
     pub steps: Vec<String>,
+}
+
+impl AcpInstallReport {
+    pub fn cancelled(&self) -> bool {
+        self.message == crate::ACP_INSTALL_CANCELLED
+    }
+
+    pub fn succeeded(&self) -> bool {
+        self.success && !self.cancelled()
+    }
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]

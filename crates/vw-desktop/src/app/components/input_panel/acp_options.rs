@@ -14,7 +14,8 @@ pub(super) fn state<'a>(app: &App, runtime: &'a crate::app::state::SessionRuntim
     shared::OptionsState {
         i18n: I18n::new(app.general_settings.desktop_locale), acp_agent: runtime.acp_agent.as_deref(),
         acp_options: &runtime.acp_options_state.options, acp_model_source: runtime.acp_model_source,
-        is_requesting: runtime.request_lifecycle.is_requesting, acp_options_pending: runtime.acp_options_state.pending,
+        is_requesting: runtime.request_lifecycle.is_requesting,
+        acp_options_pending: runtime.acp_options_state.pending || runtime.full_access_saving,
         source_pending: runtime.acp_options_state.source_pending.is_some(),
         full_access_enabled: runtime.full_access_enabled,
     }
@@ -22,7 +23,8 @@ pub(super) fn state<'a>(app: &App, runtime: &'a crate::app::state::SessionRuntim
 pub(super) fn entry<'a>(app: &'a App, runtime: Option<&crate::app::state::SessionRuntimeState>) -> Option<Element<'a, Message>> {
     let runtime = runtime.filter(|runtime| runtime.acp_agent.is_some() && runtime.draft.is_none())?;
     shared::entry(I18n::new(app.general_settings.desktop_locale), true,
-        !runtime.request_lifecycle.is_requesting && !runtime.acp_options_state.pending && runtime.acp_options_state.source_pending.is_none(), emit)
+        !runtime.request_lifecycle.is_requesting && !runtime.full_access_saving
+            && !runtime.acp_options_state.pending && runtime.acp_options_state.source_pending.is_none(), emit)
 }
 pub(super) fn reasoning_control(app: &App, runtime: &crate::app::state::SessionRuntimeState) -> Option<Element<'static, Message>> {
     app.session_state.active_session_id.as_ref()?;

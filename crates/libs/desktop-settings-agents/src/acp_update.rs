@@ -147,10 +147,17 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             Task::none()
         }
         AcpMessage::ToggleCardDetails(agent) => {
-            if !app.state.expanded_cards.remove(&agent) {
-                app.state.expanded_cards.insert(agent);
+            if app.state.expanded_cards.remove(&agent) {
+                return Task::none();
             }
-            Task::none()
+            app.state.expanded_cards.insert(agent.clone());
+            if crate::acp::built_in_agent_display_name(&agent).is_some()
+                && agent != acp_agent_registry::EMPLOYEE_ACP_BACKEND
+            {
+                load_install_instructions(app, agent)
+            } else {
+                Task::none()
+            }
         }
         AcpMessage::ToggleInstallDetails(agent) => {
             if !app.state.install_expanded.insert(agent.clone()) {
@@ -168,7 +175,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 return Task::none();
             }
             if !app.state.install_supported(&agent) {
-                return app.show_error_toast("该 ACP 暂无一键安装命令，请使用官方安装器");
+                return Task::none();
             }
             let id = operation_id();
             app.state.install_id = Some(id.clone());
@@ -178,7 +185,6 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             app.state.install_expanded.insert(agent.clone());
             app.state.install_reports.remove(&agent);
             app.state.copied_install_reports.remove(&agent);
-            let instructions = load_install_instructions(app, agent.clone());
             let client = app.client.clone();
             let install = Task::perform(
                 async move {
@@ -191,7 +197,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 },
                 |(id, agent, result)| Message::Acp(AcpMessage::InstallCompleted { id, agent, result }),
             );
-            Task::batch([instructions, install, progress])
+            Task::batch([install, progress])
         }
         AcpMessage::CancelInstall => {
             let (Some(agent), Some(id)) = (app.state.installing_agent.clone(), app.state.install_id.clone()) else {
@@ -202,7 +208,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             }
             app.state.cancelling_install = true;
             let client = app.client.clone();
-            Task::perform(
+            Task::future(
                 async move {
                     let result = tokio::time::timeout(Duration::from_secs(12), async {
                         let client = gateway_desktop_settings::GatewayDesktopSettingsClient::new(client?.transport().clone());
@@ -215,17 +221,13 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                         }
                         Err("网关未确认取消 ACP 安装".into())
                     }).await.unwrap_or_else(|_| Err("等待网关确认取消超时".into()));
-                    (id, agent, result)
-                },
-                |(id, agent, result)| match result {
-                    Ok(()) => Message::Acp(AcpMessage::InstallCompleted {
-                        id,
-                        agent,
-                        result: Err(gateway_desktop_settings::ACP_INSTALL_CANCELLED.into()),
-                    }),
-                    Err(message) => Message::Acp(AcpMessage::InstallCancelFailed { id, message }),
+                    result.err().map(|message| {
+                        Message::Acp(AcpMessage::InstallCancelFailed { id, message })
+                    })
                 },
             )
+            // DELETE acknowledges the request. Only the install response supplies its outcome.
+            .then(|message| message.map_or_else(Task::none, Task::done))
         }
         AcpMessage::InstallProgressLoaded { id, mut progress } => {
             let Some(agent) = app.state.installing_agent.clone() else {
@@ -264,18 +266,14 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 message,
                 steps: Vec::new(),
             });
-            let task = if report.message == gateway_desktop_settings::ACP_INSTALL_CANCELLED {
+            let task = if report.cancelled() || report.succeeded() {
                 app.show_info_toast(report.message.clone())
-            } else if report.success {
-                let refresh = refresh_install_status(app);
-                let toast = app.show_info_toast(report.message.clone());
-                Task::batch([refresh, toast])
             } else {
                 app.state.install_expanded.insert(agent.clone());
                 app.show_error_toast("ACP 安装失败，请查看安装详情")
             };
             app.state.install_reports.insert(agent, report);
-            task
+            Task::batch([task, refresh_install_status(app)])
         }
         AcpMessage::DiagnosticCancelled => Task::none(),
         AcpMessage::StartDiagnostic | AcpMessage::TestAgent(_) => {
@@ -479,7 +477,16 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             let loaded = result.is_ok();
             let finish = update(app, AcpMessage::Loaded(result));
             if loaded {
-                Task::batch([finish, refresh_install_status(app)])
+                let agents = app.state.expanded_cards.iter()
+                    .filter(|agent| {
+                        agent.as_str() != acp_agent_registry::EMPLOYEE_ACP_BACKEND
+                            && crate::acp::built_in_agent_display_name(agent).is_some()
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let mut tasks = vec![finish, refresh_install_status(app)];
+                tasks.extend(agents.into_iter().map(|agent| load_install_instructions(app, agent)));
+                Task::batch(tasks)
             } else {
                 finish
             }
@@ -690,8 +697,8 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
 }
 
 fn load_install_instructions(app: &mut Update, agent: String) -> Task<Message> {
-    // An empty entry denotes an in-flight request. Reopening after an error retries it.
-    if matches!(app.state.install_instructions.get(&agent), Some(None | Some(Ok(_)))) {
+    // An empty entry denotes an in-flight request. Reopening rechecks gateway capability.
+    if matches!(app.state.install_instructions.get(&agent), Some(None)) {
         return Task::none();
     }
     app.state.install_instructions.insert(agent.clone(), None);

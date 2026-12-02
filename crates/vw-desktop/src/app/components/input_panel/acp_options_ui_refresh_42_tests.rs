@@ -535,3 +535,66 @@ pub(in crate::app::components::input_panel) async fn verify_effort_entry(test: &
         [Message::Chat(ChatMessage::AcpOptionsClose)]
     ));
 }
+
+#[tokio::test]
+async fn windows_acp_options_refresh_preserves_session_model_and_replaces_permission_evidence() {
+    use vw_api_acp_model::acp_model_source::AcpSessionModelSelection;
+    use vw_api_acp_model::acp_session::{AcpAccessStatus, AcpAccessSupport};
+
+    if !isolated("windows_acp_options_refresh_preserves_session_model_and_replaces_permission_evidence") {
+        return;
+    }
+    let mut app = fixture();
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::English;
+    let runtime = app.current_session_runtime_mut();
+    runtime.draft = None;
+    let mut options = runtime.acp_options_state.options.clone();
+    options.acp_model_source = AcpModelSource::SessionModel;
+    options.selected_model = Some(AcpSessionModelSelection {
+        source: AcpModelSource::SessionModel,
+        provider_id: Some("fixture".into()),
+        model: Some("model-03".into()),
+    });
+    options.access_status = Some(AcpAccessStatus {
+        requested: true,
+        backend: "codex".into(),
+        version: None,
+        support: AcpAccessSupport::Native,
+        explanation: "当前原生权限控制已确认；仍受后端与组织策略约束".into(),
+    });
+    let refresh = |app: &mut App, result| {
+        let _ = chat::update(app, ChatMessage::AcpOptionsOpen);
+        let _ = chat::update(app, ChatMessage::AcpOptionsLoaded {
+            session_id: "fixture-a".into(),
+            result,
+        });
+    };
+    refresh(&mut app, Ok(options.clone()));
+    assert_eq!(app.current_session_runtime().model, "fixture/model-03");
+    refresh(&mut app, Err("gateway unavailable".into()));
+    let failed = app.current_session_runtime();
+    assert_eq!(failed.model, "fixture/model-03");
+    assert_eq!(failed.acp_options_state.options.access_status.unwrap().support, AcpAccessSupport::Failed);
+
+    // Simulate a gateway readback after revocation with no model binding in this receipt.
+    options.selected_model = None;
+    options.access_status = Some(AcpAccessStatus {
+        requested: false,
+        backend: "codex".into(),
+        version: None,
+        support: AcpAccessSupport::Unavailable,
+        explanation: "按工作区安全边界审批；后端原生工具可能有额外限制".into(),
+    });
+    refresh(&mut app, Ok(options));
+    let confirmed = app.current_session_runtime();
+    assert_eq!(confirmed.acp_model_source, AcpModelSource::SessionModel);
+    assert_eq!(confirmed.model, "fixture/model-03");
+    assert!(!confirmed.acp_options_state.options.access_status.unwrap().requested);
+    assert!(!confirmed.acp_options_state.pending);
+
+    let mut renderer = renderer().await;
+    let base = container(Space::new()).width(Length::Fill).height(Length::Fill).into();
+    let mut ui = scene(with_modal(&app, base), &mut renderer, Size::new(1120, 700));
+    let layout = bounds(&mut ui, &renderer);
+    label(&layout, "Approvals follow workspace safety boundaries. Native tools may have additional restrictions.");
+}

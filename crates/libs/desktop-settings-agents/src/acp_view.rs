@@ -155,7 +155,11 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
         content = content
             .push(settings_divider())
             .push(installation_section(input, &agent, builtin))
-            .push(text(tr(setup_hint(&agent))).size(12).style(settings_muted_text_style))
+            .push(text(tr(if builtin {
+                "请在网关主机完成 ACP 所需的登录或配置。"
+            } else {
+                setup_hint(&agent)
+            })).size(12).style(settings_muted_text_style))
             .push(
                 container(
                     row![
@@ -200,7 +204,8 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
 }
 
 fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Element<'a, Event> {
-    let tr = |label: &'static str| I18n::new(input.locale).__(label);
+    let i18n = I18n::new(input.locale);
+    let tr = |label: &'static str| i18n.__(label);
     if !builtin {
         return text(tr("请自行安装自定义 ACP。"))
             .size(12)
@@ -212,6 +217,14 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
     let instructions = state.install_instructions.get(agent).and_then(Option::as_ref);
     let installing = state.installing_agent.as_deref() == Some(agent);
     let supported = state.install_supported(agent);
+    let availability = match instructions {
+        Some(Ok(info)) => desktop_i18n::apps::acp_install_availability(
+            info.supported,
+            info.unavailable_reason.as_deref(),
+        ),
+        Some(Err(_)) => "无法读取网关安装命令",
+        None => "正在读取网关安装命令…",
+    };
     let mut actions = row![
         button(text(tr(if expanded { "收起安装详情" } else { "展开安装详情" })).size(13))
             .padding([7, 14])
@@ -220,7 +233,13 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
     ].spacing(8);
     if supported || installing {
         actions = actions.push(
-            button(text(tr(if installing { "安装中…" } else { "一键安装" })).size(13))
+            button(text(tr(if installing {
+                "安装中…"
+            } else if state.install_reports.get(agent).is_some_and(|report| !report.succeeded()) {
+                "重试安装"
+            } else {
+                "一键安装"
+            })).size(13))
                 .padding([7, 14])
                 .style(rounded_action_btn_style)
                 .on_press_maybe(state.installing_agent.is_none()
@@ -246,7 +265,7 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
             text(title).size(12),
             tr("网关按操作系统选择并执行安装程序，无需复制命令。"),
         ).wrap(),
-        text(tr("在网关主机安装，安装后仍需完成认证。"))
+        text(i18n.__(availability))
             .size(12).style(settings_muted_text_style),
         actions.align_y(Alignment::Center).wrap(),
     ].spacing(8).width(Length::Fill);
@@ -283,14 +302,14 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
             transcript.push_str("\n\n");
         }
         transcript.push_str(&report.message);
-        let status = if report.message == gateway_desktop_settings::ACP_INSTALL_CANCELLED {
+        let status = if report.cancelled() {
             "ACP 安装已取消"
-        } else if report.success {
+        } else if report.succeeded() {
             "安装完成"
         } else {
             "安装失败"
         };
-        let copy = if report.success { "复制安装输出" } else { "复制安装错误" };
+        let copy = if report.succeeded() || report.cancelled() { "复制安装输出" } else { "复制安装错误" };
         let copy_label = if state.copied_install_reports.contains_key(agent) {
             tr("已复制")
         } else {
@@ -319,22 +338,14 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
                 ));
             }
         }
-        Some(Ok(info)) => {
-            let hint = if info.supported {
-                "该 ACP 由网关准备安装资源并校验，暂无独立手动命令。"
-            } else {
-                "该网关平台没有内置安装命令，请使用官方安装说明。"
-            };
-            section = section.push(text(tr(hint)).size(12).style(settings_muted_text_style));
-        }
-        Some(Err(error)) => {
-            section = section.push(text(tr("无法读取网关安装命令")).size(12))
-                .push(text(error.as_str()).size(12).style(settings_muted_text_style));
-        }
-        None => {
-            section = section.push(text(tr("正在读取网关安装命令…"))
+        Some(Ok(info)) if info.supported => {
+            section = section.push(text(tr("该 ACP 由网关准备安装资源并校验，暂无独立手动命令。"))
                 .size(12).style(settings_muted_text_style));
         }
+        Some(Err(error)) => {
+            section = section.push(text(error.as_str()).size(12).style(settings_muted_text_style));
+        }
+        _ => {}
     }
     section.into()
 }

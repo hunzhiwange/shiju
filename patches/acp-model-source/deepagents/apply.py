@@ -1,12 +1,11 @@
 """Patch only the reviewed DeepAgents ACP CLI in a disposable managed install."""
 import hashlib
 from pathlib import Path
-import shutil
 import sys
 
 root = Path(sys.argv[1])
 entry = root / 'dist/cli.js'
-source = entry.read_text()
+source = entry.read_text(encoding='utf-8')
 expected = '6574016c7212831f66c79a2412e7de56c75363293c182fdc311749b8bb251238'
 if hashlib.sha256(entry.read_bytes()).hexdigest() != expected:
     raise SystemExit('Unreviewed DeepAgents CLI; refusing patch')
@@ -88,14 +87,13 @@ replace('const defaultMemoryPaths = [path.join(workspaceRoot, ".deepagents", "AG
 replace('skills: config.skills,', 'skills: [],')
 replace('return new FilesystemBackend({ rootDir: this.workspaceRoot });',
         'throw new Error("DeepAgents requires host-mediated filesystem capabilities");')
-entry.write_text(source)
-shutil.copy2(Path(__file__).with_name('guard.mjs'), root / 'dist/shiju-guard.mjs')
-
-for name in ('mcp.mjs', 'mcp.py', 'skills.mjs'):
-    shutil.copy2(Path(__file__).with_name(name), root / ('dist/shiju-' + name))
+entry.write_bytes(source.encode('utf-8'))
+for name in ('guard.mjs', 'mcp.mjs', 'mcp.py', 'skills.mjs'):
+    helper = Path(__file__).with_name(name).read_text(encoding='utf-8')
+    (root / ('dist/shiju-' + name)).write_bytes(helper.encode('utf-8'))
 # Reuse the stdio transport without incorporating the Cortex ACP bridge.
-bridge = (Path(__file__).parents[1] / 'cortex-code/mcp_bridge.py').read_text()
+bridge = (Path(__file__).parents[1] / 'cortex-code/mcp_bridge.py').read_text(encoding='utf-8')
 stdio, marker, _ = bridge.partition('\nclass Bridge:')
 if not marker:
     raise SystemExit('Reviewed stdio transport boundary is missing')
-(root / 'dist/shiju-stdio.py').write_text(stdio.rstrip() + '\n')
+(root / 'dist/shiju-stdio.py').write_bytes((stdio.rstrip() + '\n').encode('utf-8'))

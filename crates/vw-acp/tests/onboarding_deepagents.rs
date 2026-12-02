@@ -5,8 +5,35 @@ fn acp_onboarding_deepagents_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("deepagents").expect("DeepAgents must be registered");
     assert_eq!(spec.display_name, "DeepAgents");
-    assert_eq!(spec.command, "npx");
-    assert_eq!(spec.args, ["-y", "deepagents-acp@0.1.42"]);
+    if cfg!(windows) {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+    } else if spec.command == "npx" {
+        assert_eq!(spec.args, ["-y", "deepagents-acp@0.1.42"]);
+    } else {
+        assert_eq!(
+            std::path::Path::new(&spec.command).file_name().unwrap(),
+            "deepagents-acp"
+        );
+        assert!(spec.args.is_empty());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_deepagents_rejects_stock_npm_entry_for_both_model_sources() {
+    use acp_agent_registry::{
+        builtin_agent_install_supported, verify_windows_acp_launch, windows_acp_model_sources,
+    };
+
+    assert!(!builtin_agent_install_supported("deepagents"));
+    assert_eq!(windows_acp_model_sources("deepagents"), (false, false));
+    let args = ["-y".into(), "deepagents-acp@0.1.42".into()];
+    for session_model in [false, true] {
+        let error =
+            verify_windows_acp_launch("deepagents", "npx.cmd", &args, session_model).unwrap_err();
+        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+    }
 }
 
 async fn run_peer(deny: bool) {
@@ -42,7 +69,7 @@ for line in sys.stdin:
     let client = AcpClient::new(
         "fixture",
         AcpAgentConfig {
-            command: "python3".into(),
+            command: if cfg!(windows) { "python.exe" } else { "python3" }.into(),
             args: vec![
                 "-u".into(),
                 script.display().to_string(),
@@ -139,6 +166,10 @@ async fn acp_onboarding_deepagents_unreviewed_launch_rejected() {
     );
     let directory = tempfile::tempdir().unwrap();
     let result = client.create_session(directory.path()).await;
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().to_lowercase().contains("reviewed"));
+    let error = result.unwrap_err().to_string();
+    if cfg!(windows) {
+        assert!(error.contains("当前 Windows 架构暂无受审 ACP 托管制品"));
+    } else {
+        assert!(error.to_lowercase().contains("reviewed"));
+    }
 }

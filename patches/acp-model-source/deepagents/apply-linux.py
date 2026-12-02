@@ -1,7 +1,6 @@
 """Add the Linux projection client to a staged, reviewed DeepAgents v5 package."""
 import hashlib
 from pathlib import Path
-import shutil
 import sys
 
 V5 = {
@@ -16,10 +15,10 @@ def replace(source, old, new):
     return source.replace(old, new)
 
 
-def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: apply-linux.py <staged-deepagents-package>")
-    dist = Path(sys.argv[1]).resolve(strict=True) / "dist"
+def apply_projection(package, platform):
+    if platform not in {"linux", "win32"}:
+        raise ValueError("Unsupported DeepAgents projection target")
+    dist = package.resolve(strict=True) / "dist"
     for name, digest in V5.items():
         path = dist / name
         if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
@@ -27,9 +26,9 @@ def main():
     entry = dist / "cli.js"
     mcp = dist / "shiju-mcp.mjs"
     cli_source = replace(
-        entry.read_text(),
+        entry.read_text(encoding="utf-8"),
         "title: formatToolCallTitle(toolCall.name, toolCall.args),\n\t\t\t\t\tkind:",
-        'title: process.platform === "linux" && session.mcpTools?.has(toolCall.name)\n'
+        f'title: process.platform === "{platform}" && session.mcpTools?.has(toolCall.name)\n'
         "\t\t\t\t\t\t? toolCall.name : formatToolCallTitle(toolCall.name, toolCall.args),\n"
         "\t\t\t\t\tkind:",
     )
@@ -37,11 +36,11 @@ def main():
         cli_source,
         'if (optionId === "allow-always") {',
         'if (optionId === "allow-always") {\n'
-        '\t\t\t\tif (process.platform === "linux" && session.mcpTools?.has(toolCall.name)) return "reject";',
+        f'\t\t\t\tif (process.platform === "{platform}" && session.mcpTools?.has(toolCall.name)) return "reject";',
     )
-    mcp_source = 'import { linuxSelection, runProjectedMcp } from "./shiju-linux-mcp.mjs";\n' + mcp.read_text()
+    mcp_source = 'import { linuxSelection, runProjectedMcp } from "./shiju-linux-mcp.mjs";\n' + mcp.read_text(encoding="utf-8")
     mcp_source = replace(mcp_source, "if (!servers.length) return [];",
-                         'if (!servers.length) return [];\n  if (process.platform === "linux") return linuxSelection(servers);')
+                         f'if (!servers.length) return [];\n  if (process.platform === "{platform}") return linuxSelection(servers);')
     mcp_source = replace(mcp_source, "  signal?.throwIfAborted();",
                          "  signal?.throwIfAborted();\n  if (request.server.url) return runProjectedMcp(request, signal);")
     mcp_source = replace(mcp_source, "const server = { name, command, args };",
@@ -52,9 +51,16 @@ def main():
                          "if (!server.url && !allowedTool(policy, name, nameForModel)) continue;")
     mcp_source = replace(mcp_source, "name, arguments: args }, config.signal);",
                          "name, arguments: args, callId: config.toolCall.id }, config.signal);")
-    entry.write_text(cli_source)
-    mcp.write_text(mcp_source)
-    shutil.copyfile(Path(__file__).with_name("linux-mcp.mjs"), dist / "shiju-linux-mcp.mjs")
+    entry.write_bytes(cli_source.encode("utf-8"))
+    mcp.write_bytes(mcp_source.encode("utf-8"))
+    client = Path(__file__).with_name("linux-mcp.mjs").read_text(encoding="utf-8")
+    (dist / "shiju-linux-mcp.mjs").write_bytes(client.encode("utf-8"))
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: apply-linux.py <staged-deepagents-package>")
+    apply_projection(Path(sys.argv[1]), "linux")
 
 
 if __name__ == "__main__":

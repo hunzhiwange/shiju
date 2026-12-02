@@ -1,0 +1,157 @@
+{
+  "platform": "macos",
+  "key": "copilot",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/copilot-1.0.105-model-source-v2/node_modules/.bin/copilot",
+        "version": "1.0.105",
+        "sha256": "19f4cb854302397bdd880f5cde12ed069d373a630dce3f09a60e62b8ac8fcc4c"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/copilot-bound-fixture",
+              "turns": [
+                {
+                  "prompt": "Use the view tool to read models.json in the current workspace.",
+                  "reply": "COPILOT_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-copilot-view","object":"chat.completion.chunk","created":1,"model":"copilot-bound-fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_copilot_bound_view","type":"function","function":{"name":"view","arguments":"{\"path\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-copilot-view","object":"chat.completion.chunk","created":1,"model":"copilot-bound-fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-copilot-first","object":"chat.completion.chunk","created":1,"model":"copilot-bound-fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"COPILOT_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-copilot-first","object":"chat.completion.chunk","created":1,"model":"copilot-bound-fixture","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_copilot_bound_view",
+                        "name": "view",
+                        "contains": "{}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue the conversation using the earlier file contents.",
+                  "reply": "COPILOT_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-copilot-second","object":"chat.completion.chunk","created":1,"model":"copilot-bound-fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"COPILOT_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-copilot-second","object":"chat.completion.chunk","created":1,"model":"copilot-bound-fixture","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_copilot_bound_view",
+                        "name": "view",
+                        "contains": "{}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-copilot-pending","object":"chat.completion.chunk","created":1,"model":"copilot-bound-fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"COPILOT_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "model_temperature": true,
+            "model_output_limit": 8192
+          },
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/copilot",
+        "version": "1.0.105",
+        "sha256": "83e8dfacc3e79e55e4ab723edaf5b9a38d83aec85e9e115a131b973c98265801"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

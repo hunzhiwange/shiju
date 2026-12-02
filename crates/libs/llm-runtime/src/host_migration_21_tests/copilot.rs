@@ -34,6 +34,68 @@ fn acp_model_source_copilot_explicit_tool_list_preserves_private_launch() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn acp_model_source_copilot_native_messages_and_unreviewed_responses() {
+    use crate::acp::model_source::drivers::source_protocol;
+    use model_protocols::ModelProtocol;
+
+    let config = agent_config::schema::AcpAgentConfig {
+        command: "copilot".into(),
+        args: ["--acp", "--stdio"].map(str::to_owned).to_vec(),
+        ..Default::default()
+    };
+    let mut profile = AcpLaunchProfile::new(
+        &config,
+        RelayIdentity {
+            tenant: vw_api_transport::TenantScope::default(),
+            project: "p".into(),
+            session: "copilot-macos-native-protocols".into(),
+            provider: "provider".into(),
+            model: "chosen".into(),
+            generation: 0,
+        },
+    )
+    .unwrap();
+    profile.model_supports_tool_call = true;
+    profile.model_supports_temperature = true;
+    let providers_path = profile.directory().join("providers.json");
+    for (adapter, path) in [("openai-responses", "/v1"), ("openai-compatible", "/v1/responses")] {
+        let api = model_types::ApiInfo {
+            protocols: None,
+            id: "chosen".into(),
+            adapter: adapter.into(),
+            url: format!("https://example.invalid{path}"),
+        };
+        assert!(source_protocol("copilot", &api).is_err(), "{adapter} {path}");
+        profile.model_api = Some(api);
+        assert!(configure(&mut profile, "http://127.0.0.1:12345", "").is_err());
+        assert!(!providers_path.exists());
+        assert!(!profile.config().env.contains_key("COPILOT_HOME"));
+    }
+
+    let messages = model_types::ApiInfo {
+        protocols: None,
+        id: "chosen".into(),
+        adapter: "anthropic".into(),
+        url: "https://example.invalid/v1/messages".into(),
+    };
+    assert_eq!(source_protocol("copilot", &messages).unwrap(), ModelProtocol::Messages);
+    profile.model_api = Some(messages);
+    configure(&mut profile, "http://127.0.0.1:12345", "").unwrap();
+
+    let providers: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(providers_path).unwrap()).unwrap();
+    let provider = &providers["providers"][0];
+    assert_eq!(provider["type"], "anthropic");
+    assert_eq!(provider["baseUrl"], "http://127.0.0.1:12345");
+    assert!(provider["apiKey"].as_str() == Some(profile.binding.bearer_token()));
+    assert_eq!(profile.config().env["COPILOT_MODEL"], "vibewindow/chosen");
+    let history = std::fs::read_link(profile.directory().join("session-state")).unwrap();
+    drop(profile);
+    std::fs::remove_dir_all(history).unwrap();
+}
+
 fn verify_private_byok_launch(reasoning: bool, declared_effort: bool, extra_args: &[&str]) {
     let config = agent_config::schema::AcpAgentConfig {
         command: "copilot".into(),

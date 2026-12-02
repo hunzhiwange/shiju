@@ -46,8 +46,22 @@ fn acp_linux_stakpak_requires_full_grant_for_native_cli() {
 
 #[test]
 fn acp_linux_stakpak_refuses_relay_credentials_for_explicit_overlay() {
+    assert_relay_credentials_rejected(
+        "/fixture/acp-runtime/stakpak-0.3.88-model-source-v4/stakpak",
+    );
+}
+
+#[test]
+fn acp_linux_stakpak_refuses_relay_credentials_for_stock_cli() {
+    // A verified CLI-local install does not supply managed process isolation.
+    assert_relay_credentials_rejected(
+        "/fixture/acp-runtime/stakpak-0.3.88-linux-cli-local/stakpak",
+    );
+}
+
+fn assert_relay_credentials_rejected(command: &str) {
     let config = agent_config::schema::AcpAgentConfig {
-        command: "/fixture/acp-runtime/stakpak-0.3.88-model-source-v4/stakpak".into(),
+        command: command.into(),
         args: vec!["acp".into()],
         ..Default::default()
     };

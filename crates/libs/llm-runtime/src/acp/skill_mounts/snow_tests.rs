@@ -1,7 +1,26 @@
 #[test]
 fn acp_skill_mount_snow_accepts_reviewed_directory_contract() {
+    #[cfg(not(windows))]
     assert!(super::super::validate("snow", true).is_ok());
     assert!(super::super::validate("snow", false).is_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_snow_skill_selection_requires_reviewed_platform_gate() {
+    assert!(super::super::validate("snow", true).is_err());
+    assert!(super::super::validate("snow", false).is_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_snow_rejects_case_insensitive_skill_root_override() {
+    let alias = super::ROOT_ENV.to_ascii_lowercase();
+    let mut config = agent_config::schema::AcpAgentConfig::default();
+    config.env.insert(alias.clone(), "external".into());
+    assert!(super::configure(&mut config, None).is_err());
+    assert_eq!(config.env[&alias], "external");
+    assert!(!config.env.contains_key(super::ROOT_ENV));
 }
 
 #[test]

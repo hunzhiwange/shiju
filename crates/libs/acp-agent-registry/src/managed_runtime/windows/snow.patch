@@ -1,0 +1,524 @@
+--- a/bundle/cli.mjs
++++ b/bundle/cli.mjs
+@@ -538633,5 +538633,5 @@
+       }
+       for (const entry of entries) {
+-        if (entry.isDirectory()) {
++        if (entry.isDirectory() || (currentDir === baseSkillsDir && entry.isSymbolicLink() && process.env.SHIJU_SNOW_SKILL_ROOT === baseSkillsDir)) {
+           if (entry.name === "templates" || entry.name === "examples" || entry.name === "node_modules" || entry.name.startsWith(".")) {
+             continue;
+@@ -538689,4 +538689,14 @@
+   if (projectSnowSkillsDir) {
+     await loadSkillsFromDirectory(skills, projectSnowSkillsDir, "project", "snow");
++  }
++  const sessionRoot = process.env.SHIJU_SNOW_SKILL_ROOT;
++  if (sessionRoot) {
++    const sessionSkills = new Map();
++    await loadSkillsFromDirectory(sessionSkills, sessionRoot, "project", "snow");
++    for (const [id, skill] of sessionSkills) {
++      if (!skills.has(id)) {
++        skills.set(id, skill);
++      }
++    }
+   }
+   return skills;
+@@ -559111,5 +559121,5 @@
+   return raw;
+ }
+-async function executeToolCall(toolCall, abortSignal, onTokenUpdate, onSubAgentMessage, requestToolConfirmation, isToolAutoApproved, yoloMode, addToAlwaysApproved, onUserInteractionNeeded, sessionId, workingDirectory) {
++async function executeToolCall(toolCall, abortSignal, onTokenUpdate, onSubAgentMessage, requestToolConfirmation, isToolAutoApproved, yoloMode, addToAlwaysApproved, onUserInteractionNeeded, sessionId, workingDirectory, approveRetry) {
+   let result2;
+   let executionError = null;
+@@ -559387,4 +559397,9 @@
+             repairedArguments = parsedArguments;
+           } catch {
++            break;
++          }
++          if (approveRetry && !await approveRetry({
++            ...toolCall, function: { ...toolCall.function, arguments: decision.argumentsJson }
++          })) {
+             break;
+           }
+@@ -574491,4 +574506,10 @@
+   } catch (error44) {
+     log106.debug("Codebase search tools not available:", error44);
++  }
++  // The gateway owns external MCP selection for the reviewed ACP entry.
++  if (process.argv.includes("--acp")) {
++    toolsCache = { tools: allTools, servicesInfo, cacheHints, lastUpdate: Date.now(),
++      configHash: await generateConfigHash() };
++    return;
+   }
+   try {
+@@ -735357,4 +735378,6 @@
+ import { Readable as Readable3, Writable } from "stream";
+ import { randomUUID as randomUUID15 } from "crypto";
++import { realpathSync as shijuSnowRealpath } from "node:fs";
++import { win32 as shijuSnowPath } from "node:path";
+ var log168, ACP_PROTOCOL_VERSION, AcpManager, acpManager;
+ var init_acpManager = __esm({
+@@ -735378,4 +735401,5 @@
+     ACP_PROTOCOL_VERSION = 1;
+     AcpManager = class {
++      activeMcpClients = new Set();
+       constructor() {
+         Object.defineProperty(this, "connection", {
+@@ -735400,5 +735424,9 @@
+         const stream = ndJsonStream(writable, readable);
+         this.connection = new AgentSideConnection((conn) => this.createAgentHandler(conn), stream);
+-        await this.connection.closed;
++        try {
++          await this.connection.closed;
++        } finally {
++          await this.stop();
++        }
+       }
+       /**
+@@ -735409,6 +735437,10 @@
+           // 初始化
+           initialize: async (_req) => {
++            const configDir = process.env.SNOW_CONFIG_DIR;
++            if (!configDir || !shijuSnowPath.isAbsolute(configDir) || shijuSnowPath.parse(configDir).root.length < 2) {
++              throw new Error("Managed Snow ACP requires a private absolute SNOW_CONFIG_DIR");
++            }
+             const capabilities = {
+-              loadSession: true,
++              loadSession: false,
+               promptCapabilities: {
+                 image: true,
+@@ -735437,4 +735469,7 @@
+           // 创建新会话
+           newSession: async (req) => {
++            if (shijuSnowRealpath.native(req.cwd) !== shijuSnowRealpath.native(process.cwd())) {
++              throw new Error("Snow ACP session directory differs from its launch directory");
++            }
+             const sessionId = randomUUID15();
+             this.sessions.set(sessionId, {
+@@ -735446,43 +735481,7 @@
+               messages: []
+             });
+-            if (req.cwd) {
+-              try {
+-                process.chdir(req.cwd);
+-              } catch (error44) {
+-                log168.debug("Failed to change directory for new ACP session", { cwd: req.cwd, sessionId, error: error44 });
+-              }
+-            }
+             return {
+               sessionId
+             };
+-          },
+-          // 加载已有会话
+-          loadSession: async (req) => {
+-            const sessionId = req.sessionId;
+-            const internalSession = await sessionManager.loadSession(sessionId);
+-            let messages = [];
+-            if (internalSession) {
+-              sessionManager.setCurrentSession(internalSession);
+-              messages = internalSession.messages.map((msg) => ({
+-                role: msg.role,
+-                content: msg.content || ""
+-              }));
+-            }
+-            this.sessions.set(sessionId, {
+-              id: sessionId,
+-              cwd: req.cwd,
+-              mcpServers: req.mcpServers || [],
+-              controller: null,
+-              prompting: false,
+-              messages
+-            });
+-            if (req.cwd) {
+-              try {
+-                process.chdir(req.cwd);
+-              } catch (error44) {
+-                log168.debug("Failed to change directory for loaded ACP session", { cwd: req.cwd, sessionId, error: error44 });
+-              }
+-            }
+-            return {};
+           },
+           // 处理用户提示
+@@ -735491,4 +735490,7 @@
+             if (!session) {
+               throw new Error(`Session not found: ${req.sessionId}`);
++            }
++            if ([...this.sessions.values()].some((active) => active.prompting)) {
++              throw new Error("Snow ACP already has a prompt in progress");
+             }
+             let userContent = "";
+@@ -735505,14 +735507,21 @@
+             session.prompting = true;
+             let cancelled = false;
++            let completed = false;
++            const historyLength = session.messages.length;
+             controller.signal.addEventListener("abort", () => {
+               cancelled = true;
+             });
+             try {
+-              const stopReason = await this.handlePrompt(session, userContent, imageUrls, controller, conn, () => cancelled);
+-              return {
+-                stopReason: cancelled ? "cancelled" : stopReason
+-              };
++              const clients = new Set();
++              try {
++                const mounted = await this.discoverSessionMcp(session, controller.signal, clients);
++                const stopReason = await this.handlePrompt(session, userContent, imageUrls, controller, conn, () => cancelled, mounted);
++                completed = !cancelled && stopReason === "end_turn";
++                return { stopReason: cancelled ? "cancelled" : stopReason };
++              } finally {
++                await this.closeSessionMcp(clients);
++              }
+             } catch (error44) {
+-              if (error44 instanceof Error && (error44.message === "Request aborted" || error44.message === "User cancelled")) {
++              if (controller.signal.aborted || (error44 instanceof Error && (error44.message === "Request aborted" || error44.message === "User cancelled"))) {
+                 return {
+                   stopReason: "cancelled"
+@@ -735521,4 +735530,7 @@
+               throw error44;
+             } finally {
++              if (!completed) {
++                session.messages.length = historyLength;
++              }
+               session.controller = null;
+               session.prompting = false;
+@@ -735537,5 +735549,105 @@
+        * 处理 prompt 请求
+        */
+-      async handlePrompt(session, userContent, imageUrls, controller, conn, isCancelled) {
++      async discoverSessionMcp(session, signal, clients) {
++        const mounted = new Map();
++        const services = new Set();
++        for (const server of session.mcpServers) {
++          if (!server.command || server.type || services.has(server.name)) {
++            throw new Error("Snow ACP requires uniquely named stdio MCP servers");
++          }
++          services.add(server.name);
++          const client = createMCPClient(server.name);
++          clients.add(client);
++          this.activeMcpClients.add(client);
++          const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
++          discoverySignal.throwIfAborted();
++          let onAbort;
++          try {
++            await Promise.race([
++              new Promise((_, reject) => {
++                onAbort = () => reject(discoverySignal.reason);
++                discoverySignal.addEventListener("abort", onAbort, { once: true });
++              }),
++              client.connect(new StdioClientTransport({
++                command: server.command,
++                args: server.args,
++                cwd: session.cwd,
++                env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
++                stderr: "ignore"
++              }))
++            ]);
++          } finally {
++            discoverySignal.removeEventListener("abort", onAbort);
++          }
++          let cursor;
++          do {
++            const page = await client.listTools(cursor ? { cursor } : {}, { signal: discoverySignal });
++            for (const tool of page.tools) {
++              const name = `${server.name}-${tool.name}`;
++              if (mounted.has(name) || !/^[a-zA-Z0-9_-]{1,64}$/.test(name)) {
++                throw new Error("Invalid or duplicate Snow ACP MCP tool name: " + name);
++              }
++              mounted.set(name, {
++                client,
++                toolName: tool.name,
++                serviceName: server.name,
++                definition: {
++                  type: "function",
++                  function: { name, description: tool.description, parameters: tool.inputSchema }
++                }
++              });
++            }
++            cursor = page.nextCursor;
++          } while (cursor);
++        }
++        return mounted;
++      }
++      async closeSessionMcp(clients) {
++        await Promise.allSettled(Array.from(clients, async (client) => {
++          if (this.activeMcpClients.delete(client)) {
++            await client.close();
++          }
++        }));
++      }
++      async callSessionMcp(session, conn, call, tool, signal) {
++        const { name, arguments: args } = call.function;
++        const fields = { toolCallId: call.id, title: name };
++        const update = (status, rawOutput, rawInput) => conn.sessionUpdate({
++          sessionId: session.id,
++          update: { sessionUpdate: "tool_call_update", ...fields, status, rawOutput, rawInput }
++        });
++        try {
++          const rawInput = JSON.parse(args || "{}");
++          if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
++            throw new Error("Invalid Snow MCP arguments");
++          }
++          const { outcome } = await conn.requestPermission({
++            sessionId: session.id,
++            toolCall: { ...fields, rawInput },
++            options: [
++              { optionId: "approve_once", name: "Approve once", kind: "allow_once" },
++              { optionId: "reject_once", name: "Reject", kind: "reject_once" }
++            ]
++          });
++          signal.throwIfAborted();
++          if (outcome.outcome !== "selected" || outcome.optionId !== "approve_once") {
++            throw new Error("Permission denied by user");
++          }
++          await update("in_progress", void 0, rawInput);
++          signal.throwIfAborted();
++          const result = await tool.client.callTool({ name: tool.toolName, arguments: rawInput }, { signal });
++          init_tokenLimiter();
++          const limited = await wrapToolResultWithTokenLimit(result.structuredContent ?? result.content, name);
++          const output = typeof limited === "string" ? limited : JSON.stringify(limited);
++          await update(result.isError ? "failed" : "completed", output);
++          return output;
++        } catch (error) {
++          signal.throwIfAborted();
++          const message = error instanceof Error ? error.message : String(error);
++          await update("failed", message);
++          return message;
++        }
++      }
++      async handlePrompt(session, userContent, imageUrls, controller, conn, isCancelled, mounted) {
+         if (userContent.trim() || imageUrls.length > 0) {
+           const userMessage = {
+@@ -735557,5 +735669,11 @@
+         const config5 = getSnowConfig();
+         const model = config5.advancedModel || "claude-sonnet-4-20250514";
+-        const mcpTools14 = await collectAllMCPTools();
++        const mcpTools14 = [...await collectAllMCPTools()];
++        for (const tool of mcpTools14) {
++          if (mounted.has(tool.function.name)) {
++            throw new Error("Snow ACP MCP tool conflicts with an existing tool: " + tool.function.name);
++          }
++        }
++        mcpTools14.push(...Array.from(mounted.values(), ({ definition }) => definition));
+         let fullContent = "";
+         const toolCalls = [];
+@@ -735676,6 +735794,17 @@
+             case "chat":
+             default: {
++              const mountedNames = [...new Set(Array.from(mounted.values(), ({ serviceName }) => serviceName))];
++              const system = [
++                "## ACP request constraints",
++                "The native tool workflows below apply within the current user's tool scope. Keep all native security and approval requirements.",
++                "The user may expressly require only a named session-mounted MCP service. Determine availability solely from the session MCP inventory and supplied tool definitions.",
++                "Do not make any tool call to confirm an absent service. When the user gives a fallback for that case, your entire visible reply must be that fallback, with no prefix, progress update, explanation, quotation marks, or suffix.",
++                "Host-mounted MCP service names (JSON data): " + JSON.stringify(mountedNames),
++                "",
++                getSystemPromptForMode(false, false, true)
++              ].join("\n");
+               const stream = createStreamingChatCompletion({
+-                messages: session.messages,
++                messages: [{ role: "system", content: system }, ...session.messages],
++                toolSearchDisabled: true,
+                 model,
+                 max_tokens: config5.maxTokens || 4096,
+@@ -735712,41 +735841,45 @@
+         if (toolCalls.length > 0) {
+           const workingDirectory = session.cwd || process.cwd();
+-          const permissionsConfig = loadPermissionsConfig(workingDirectory);
+-          const approvedToolsSet = new Set(permissionsConfig.alwaysApprovedTools);
+-          const isToolAutoApproved = (toolName) => approvedToolsSet.has(toolName) || toolName.startsWith("todo-") || toolName.startsWith("subagent-") || toolName === "askuser-ask_question" || toolName === "tool_search";
+-          const addToAlwaysApproved = (toolName) => {
+-            addMultipleToolsToPermissions(workingDirectory, [toolName]);
+-            approvedToolsSet.add(toolName);
+-          };
+           for (const toolCall of toolCalls) {
+             if (isCancelled()) {
+               return "cancelled";
+             }
+-            await this.sendToolCallUpdate(conn, session.id, toolCall, "pending", void 0);
+-            let approved = isToolAutoApproved(toolCall.function.name);
+-            if (!approved) {
+-              approved = await this.requestToolPermission(session.id, toolCall, conn, workingDirectory);
+-            }
+-            if (!approved) {
+-              await this.sendToolCallUpdate(conn, session.id, toolCall, "failed", "Permission denied by user");
++            const mountedTool = mounted.get(toolCall.function.name);
++            if (mountedTool) {
++              const content = await this.callSessionMcp(session, conn, toolCall, mountedTool, controller.signal);
++              session.messages.push({ role: "tool", content, tool_call_id: toolCall.id });
+               continue;
+             }
+-            await this.sendToolCallUpdate(conn, session.id, toolCall, "running", void 0);
++            if (!mcpTools14.some(({ function: tool }) => tool.name === toolCall.function.name)) {
++              const content = "Tool unavailable in this Snow ACP session";
++              session.messages.push({ role: "tool", content, tool_call_id: toolCall.id });
++              await this.sendToolCallUpdate(conn, session.id, toolCall, "failed", content);
++              continue;
++            }
++            const allowed = await this.requestToolPermission(session.id, toolCall, conn, controller.signal);
++            if (!allowed) {
++              const content = "Permission denied by user";
++              session.messages.push({ role: "tool", content, tool_call_id: toolCall.id });
++              await this.sendToolCallUpdate(conn, session.id, toolCall, "failed", content);
++              continue;
++            }
++            await this.sendToolCallUpdate(conn, session.id, toolCall, "in_progress", void 0);
++            controller.signal.throwIfAborted();
+             try {
+-              const result2 = await executeToolCall(toolCall, controller.signal, void 0, void 0, void 0, isToolAutoApproved, false, addToAlwaysApproved, void 0, void 0, workingDirectory);
+-              if (result2) {
+-                session.messages.push({
+-                  role: "tool",
+-                  content: result2.content,
+-                  tool_call_id: toolCall.id
+-                });
+-                await this.sendToolCallUpdate(conn, session.id, toolCall, "completed", result2.content);
+-              }
++              const confirmNested = (call) => this.requestToolPermission(
++                session.id, { ...call, id: randomUUID15() }, conn, controller.signal
++              );
++              const result2 = await executeToolCall(toolCall, controller.signal, void 0, void 0, confirmNested, () => false, false, void 0, void 0, void 0, workingDirectory, confirmNested);
++              const content = result2?.content ?? "Snow tool returned no result";
++              session.messages.push({ role: "tool", content, tool_call_id: toolCall.id });
++              await this.sendToolCallUpdate(conn, session.id, toolCall, result2 ? "completed" : "failed", content);
+             } catch (error44) {
+-              const errorMessage = error44 instanceof Error ? error44.message : "Unknown error";
+-              await this.sendToolCallUpdate(conn, session.id, toolCall, "failed", errorMessage);
+-            }
+-          }
+-          return this.handlePrompt(session, "", [], controller, conn, isCancelled);
++              controller.signal.throwIfAborted();
++              const content = error44 instanceof Error ? error44.message : "Unknown error";
++              session.messages.push({ role: "tool", content, tool_call_id: toolCall.id });
++              await this.sendToolCallUpdate(conn, session.id, toolCall, "failed", content);
++            }
++          }
++          return this.handlePrompt(session, "", [], controller, conn, isCancelled, mounted);
+         }
+         return "end_turn";
+@@ -735761,5 +735894,5 @@
+           title: toolCall.function.name,
+           status,
+-          result: result2
++          rawOutput: result2
+         };
+         await conn.sessionUpdate({
+@@ -735776,83 +735909,42 @@
+        * 请求工具权限
+        */
+-      async requestToolPermission(sessionId, toolCall, conn, workingDirectory) {
++      async requestToolPermission(sessionId, toolCall, conn, signal) {
+         if (!this.connection) {
+           return false;
+         }
+-        let isSensitive = false;
+-        if (toolCall.function.name === "terminal-execute") {
+-          try {
+-            const args2 = JSON.parse(toolCall.function.arguments);
+-            if (args2.command && typeof args2.command === "string") {
+-              const result2 = isSensitiveCommand(args2.command);
+-              isSensitive = result2.isSensitive;
+-            }
+-          } catch (error44) {
+-            log168.debug("Failed to parse terminal arguments for sensitivity check", { toolCallId: toolCall.id, error: error44 });
+-          }
+-        }
+-        const options3 = [
+-          {
+-            optionId: "approve_once",
+-            name: "Approve once",
+-            kind: "allow_once"
+-          }
+-        ];
+-        if (!isSensitive) {
+-          options3.push({
+-            optionId: "approve_always",
+-            name: "Always approve",
+-            kind: "allow_always"
++        signal.throwIfAborted();
++        let approved = false;
++        try {
++          const rawInput = JSON.parse(toolCall.function.arguments || "{}");
++          if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
++            return false;
++          }
++          const { outcome } = await conn.requestPermission({
++            sessionId,
++            toolCall: { toolCallId: toolCall.id, title: toolCall.function.name, rawInput },
++            options: [
++              { optionId: "approve_once", name: "Approve once", kind: "allow_once" },
++              { optionId: "reject_once", name: "Reject", kind: "reject_once" }
++            ]
+           });
+-        }
+-        options3.push({
+-          optionId: "reject_once",
+-          name: "Reject",
+-          kind: "reject_once"
+-        });
+-        try {
+-          const hookContext = {
+-            toolName: toolCall.function.name,
+-            args: toolCall.function.arguments,
+-            isSensitive,
+-            allTools: void 0
+-          };
+-          const hookResult = await unifiedHooksExecutor.executeHooks("toolConfirmation", hookContext);
+-          const autoResult = extractHookProvidedConfirmation(hookResult);
+-          if (autoResult) {
+-            if (autoResult === "approve" || autoResult === "approve_always") {
+-              if (autoResult === "approve_always") {
+-                addToolToPermissions(workingDirectory, toolCall.function.name);
+-              }
+-              return true;
+-            }
+-            return false;
+-          }
+-        } catch (error44) {
+-          log168.debug("Failed to execute toolConfirmation hook in ACP permission check", { toolCallId: toolCall.id, error: error44 });
+-        }
+-        const toolCallUpdate = {
+-          toolCallId: toolCall.id,
+-          title: toolCall.function.name
+-        };
+-        try {
+-          const response = await conn.requestPermission({
+-            sessionId,
+-            options: options3,
+-            toolCall: toolCallUpdate
+-          });
+-          if (response.outcome.outcome === "cancelled") {
+-            return false;
+-          }
+-          const selectedOptionId = response.outcome.optionId;
+-          const approved = selectedOptionId === "approve_once" || selectedOptionId === "approve_always";
+-          if (approved && selectedOptionId === "approve_always") {
+-            addToolToPermissions(workingDirectory, toolCall.function.name);
+-          }
+-          return approved;
++          approved = outcome.outcome === "selected" && outcome.optionId === "approve_once";
+         } catch (error44) {
+           log168.debug("Failed to request tool permission via ACP connection", { toolCallId: toolCall.id, error: error44 });
++        }
++        signal.throwIfAborted();
++        if (!approved) {
+           return false;
+         }
++        const toolName = toolCall.function.name;
++        const args = toolCall.function.arguments;
++        const command = JSON.parse(args || "{}").command;
++        const isSensitive = toolName === "terminal-execute" && typeof command === "string"
++          && isSensitiveCommand(command).isSensitive;
++        const hookResult = await unifiedHooksExecutor.executeHooks(
++          "toolConfirmation", { toolName, args, isSensitive, allTools: void 0 }
++        );
++        signal.throwIfAborted();
++        const confirmation = extractHookProvidedConfirmation(hookResult);
++        return !confirmation || confirmation === "approve" || confirmation === "approve_always";
+       }
+       /**
+@@ -735883,4 +735975,5 @@
+           }
+         }
++        await this.closeSessionMcp(this.activeMcpClients);
+         this.sessions.clear();
+         this.connection = null;

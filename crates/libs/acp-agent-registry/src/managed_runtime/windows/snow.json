@@ -1,9 +1,159 @@
 {
   "key": "snow",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry": "bundle/cli.mjs",
+      "args": [
+        "--acp"
+      ],
+      "node": {
+        "minimum": 22,
+        "machine": "x64"
+      },
+      "archives": {
+        "snow-ai": {
+          "version": "0.9.14",
+          "url": "https://registry.npmjs.org/snow-ai/-/snow-ai-0.9.14.tgz",
+          "size": 11385883,
+          "sha256": "c586029734b85a0f71c8beb58a4f47b4d5f587bec852796e999b8547ee184079",
+          "integrity": "sha512-hVawSqfpwqSJgTAPVNp7Lw7gUoBpP89eKIC/lN5f6dvU8HWQtIo0M3BUhqByPmSUM8jZr1bbKF3CbQ9ur0pRaw==",
+          "license": "MIT",
+          "members": {
+            "package.json": {
+              "sha256": "4b59a358a33cc9c374ddf13e103e62039eaebe4b68ea9610fd1db094e34b01ab"
+            },
+            "LICENSE": {
+              "sha256": "2b0463825bf55ab8c45a8e0f9ce59223d8ad58c5e657e278bb2f7cdc2e51d1dd"
+            },
+            "bundle/cli.mjs": {
+              "sha256": "bcc0a6cf468a245729605bcf75fd762fd13cb48553d342b31121cafc3153d905"
+            },
+            "scripts/postinstall.cjs": {
+              "sha256": "f27f88f78ddf30a70e778d1ce8ecc99d65eaf56cfa8482be868e8b97fffa600d"
+            }
+          }
+        },
+        "@vscode/ripgrep": {
+          "version": "1.18.0",
+          "url": "https://registry.npmjs.org/@vscode/ripgrep/-/ripgrep-1.18.0.tgz",
+          "size": 2221,
+          "sha256": "6d12c8978be61caa15721b226583b52d1a0397a3a1745296f7c7cfa387249069",
+          "integrity": "sha512-ns5lWe44tSfbTMbVUsyB+I1819PVSw4AdpgK0RNkzfWfwy6+3IUNSxwSrfTno1/oWaS/hERNz+XLWVyga2aJBQ==",
+          "license": "MIT",
+          "members": {
+            "package.json": {
+              "sha256": "215d02d16768da13248a4a79bc999d51b6629222f36b83b2a7cf0479fecc9618"
+            },
+            "LICENSE": {
+              "sha256": "ccf06b70760761ae1437395117bcf911501e3dc85385d84c7eba20d5dfab55dd"
+            },
+            "lib/index.js": {
+              "sha256": "107cf2aa0eaf6e9fb1a23cfe74cdbd322b1628af1812d05d9d46b650c4cc4c5d"
+            }
+          }
+        },
+        "@vscode/ripgrep-win32-x64": {
+          "version": "1.18.0",
+          "url": "https://registry.npmjs.org/@vscode/ripgrep-win32-x64/-/ripgrep-win32-x64-1.18.0.tgz",
+          "size": 2111160,
+          "sha256": "725006b9662fa0f73cb0dc7d62b666524b80cfe125214ca75dab5293ef9e4203",
+          "integrity": "sha512-KNPvtElldqILHdnAetujPaowkNbpqJy3ssIGGN6F6Kve9Qi+nNLI2DN01O83JjCEVQbCzl8Ov3QZ9Eov3BR8Dg==",
+          "license": "MIT",
+          "members": {
+            "package.json": {
+              "sha256": "30ace0312c036e473902c568312c1ff1190f0e9f40640d95e6695b2fad893301"
+            },
+            "LICENSE": {
+              "sha256": "ccf06b70760761ae1437395117bcf911501e3dc85385d84c7eba20d5dfab55dd"
+            },
+            "bin/rg.exe": {
+              "sha256": "f9dde63498b3193f098355dbec97af99dc4f6b8fa0df5ed04114a03012c042cb",
+              "machine": "x64"
+            }
+          }
+        }
+      },
+      "patch_sha256": "0f570a7ec3ad52b037d43ca6fcc3ab4f0ed6814c128ef4f2a82130b80f9f2b40",
+      "patched_entry_sha256": "07480f1361ae6a5a6aed0ad5cdfa5d495b1beaa1ee9669c7c65df01b95268e5c"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry": "bundle/cli.mjs",
+      "args": [
+        "--acp"
+      ],
+      "node": {
+        "minimum": 22,
+        "machine": "arm64"
+      },
+      "archives": {
+        "snow-ai": {
+          "version": "0.9.14",
+          "url": "https://registry.npmjs.org/snow-ai/-/snow-ai-0.9.14.tgz",
+          "size": 11385883,
+          "sha256": "c586029734b85a0f71c8beb58a4f47b4d5f587bec852796e999b8547ee184079",
+          "integrity": "sha512-hVawSqfpwqSJgTAPVNp7Lw7gUoBpP89eKIC/lN5f6dvU8HWQtIo0M3BUhqByPmSUM8jZr1bbKF3CbQ9ur0pRaw==",
+          "license": "MIT",
+          "members": {
+            "package.json": {
+              "sha256": "4b59a358a33cc9c374ddf13e103e62039eaebe4b68ea9610fd1db094e34b01ab"
+            },
+            "LICENSE": {
+              "sha256": "2b0463825bf55ab8c45a8e0f9ce59223d8ad58c5e657e278bb2f7cdc2e51d1dd"
+            },
+            "bundle/cli.mjs": {
+              "sha256": "bcc0a6cf468a245729605bcf75fd762fd13cb48553d342b31121cafc3153d905"
+            },
+            "scripts/postinstall.cjs": {
+              "sha256": "f27f88f78ddf30a70e778d1ce8ecc99d65eaf56cfa8482be868e8b97fffa600d"
+            }
+          }
+        },
+        "@vscode/ripgrep": {
+          "version": "1.18.0",
+          "url": "https://registry.npmjs.org/@vscode/ripgrep/-/ripgrep-1.18.0.tgz",
+          "size": 2221,
+          "sha256": "6d12c8978be61caa15721b226583b52d1a0397a3a1745296f7c7cfa387249069",
+          "integrity": "sha512-ns5lWe44tSfbTMbVUsyB+I1819PVSw4AdpgK0RNkzfWfwy6+3IUNSxwSrfTno1/oWaS/hERNz+XLWVyga2aJBQ==",
+          "license": "MIT",
+          "members": {
+            "package.json": {
+              "sha256": "215d02d16768da13248a4a79bc999d51b6629222f36b83b2a7cf0479fecc9618"
+            },
+            "LICENSE": {
+              "sha256": "ccf06b70760761ae1437395117bcf911501e3dc85385d84c7eba20d5dfab55dd"
+            },
+            "lib/index.js": {
+              "sha256": "107cf2aa0eaf6e9fb1a23cfe74cdbd322b1628af1812d05d9d46b650c4cc4c5d"
+            }
+          }
+        },
+        "@vscode/ripgrep-win32-arm64": {
+          "version": "1.18.0",
+          "url": "https://registry.npmjs.org/@vscode/ripgrep-win32-arm64/-/ripgrep-win32-arm64-1.18.0.tgz",
+          "size": 1974934,
+          "sha256": "d234572a1a7f2e76ab9ee4ad0dc707ed0506d5673e9cefc084bbcff3485295ea",
+          "integrity": "sha512-vfTIjq1OHnzUjxZcHVQAMbnggp8dpGf+0QKFOZHwWPqFwXxQC8eCWM+5NUdoJ6yrElCeMzoUTXoK/LdZaniB+Q==",
+          "license": "MIT",
+          "members": {
+            "package.json": {
+              "sha256": "ad9e56ace695d0bf2d0f77db3839070e9e141d049d06220e1fda65fd82639cd3"
+            },
+            "LICENSE": {
+              "sha256": "ccf06b70760761ae1437395117bcf911501e3dc85385d84c7eba20d5dfab55dd"
+            },
+            "bin/rg.exe": {
+              "sha256": "0015ba7dfb2d8b62c39332d64e50c6e85f75230125e10c50a950ed14995c79bf",
+              "machine": "arm64"
+            }
+          }
+        }
+      },
+      "patch_sha256": "0f570a7ec3ad52b037d43ca6fcc3ab4f0ed6814c128ef4f2a82130b80f9f2b40",
+      "patched_entry_sha256": "07480f1361ae6a5a6aed0ad5cdfa5d495b1beaa1ee9669c7c65df01b95268e5c"
+    }
   }
 }

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import platform
 import shutil
 import tarfile
@@ -21,6 +22,15 @@ def install_native(archive, staging):
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise ValueError("Corust 0.6.0 has no reviewed archive for this Linux architecture")
     contract = json.loads(Path(__file__).with_name("linux-x64.json").read_text())
+    minimum = contract["minimum_glibc"]
+    try:
+        libc = os.confstr("CS_GNU_LIBC_VERSION") or ""
+    except (OSError, ValueError):
+        libc = ""
+    name, _, version = libc.partition(" ")
+    if (name != "glibc" or not all(part.isdecimal() for part in version.split("."))
+            or tuple(map(int, version.split("."))) < tuple(map(int, minimum.split(".")))):
+        raise ValueError(f"Corust {contract['version']} requires glibc {minimum} or newer")
     if digest(archive) != contract["archive_sha256"]:
         raise ValueError("Corust Linux archive checksum mismatch")
     entry = contract["bin"]

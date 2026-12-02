@@ -71,3 +71,7 @@ pub fn configure(
     profile.session_model_id = Some(model);
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "corust_linux_tests.rs"]
+mod linux_tests;

@@ -195,10 +195,12 @@ class Probe:
 
 
 class Handler(ProviderHandler):
+    CHAT_PATH = "/v1/chat/completions"
+
     def do_POST(self):
         probe = self.server.probe
         try:
-            require(self.path == "/v1/chat/completions", "unexpected Corust model endpoint")
+            require(self.path == self.CHAT_PATH, "unexpected Corust model endpoint")
             require(self.headers.get("Authorization") == "Bearer " + self.server.key,
                     "unauthenticated Corust model request")
             size = int(self.headers["Content-Length"])

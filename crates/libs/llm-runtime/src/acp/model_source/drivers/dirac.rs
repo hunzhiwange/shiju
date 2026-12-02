@@ -122,6 +122,15 @@ mod windows_tests;
 #[path = "dirac_macos_tests.rs"]
 mod macos_tests;
 
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "dirac_linux_tests.rs"]
+mod linux_tests;
+
 #[cfg(not(any(unix, windows)))]
 pub fn configure(_profile: &mut AcpLaunchProfile, _endpoint: &str) -> anyhow::Result<()> {
     anyhow::bail!("Dirac state ACL is not verified on this platform")

@@ -17,6 +17,25 @@ fn acp_linux_claude_managed_source_is_gated_in_discovery_and_launch() {
 }
 
 #[test]
+fn acp_linux_claude_keeps_messages_as_the_client_protocol() {
+    for (adapter, url) in [
+        ("anthropic", "https://example.invalid/v1"),
+        ("openai-responses", "https://example.invalid/v1/responses"),
+    ] {
+        let api = model_types::ApiInfo {
+            id: "fixture-model".into(),
+            url: url.into(),
+            adapter: adapter.into(),
+            protocols: None,
+        };
+        assert_eq!(
+            super::super::source_protocol("claude", &api).unwrap(),
+            model_protocols::ModelProtocol::Messages
+        );
+    }
+}
+
+#[test]
 fn acp_linux_claude_selected_mounts_require_separate_linux_review() {
     for agent in ["claude", "claude code"] {
         assert!(skill_mounts::validate(agent, false).is_ok());

@@ -147,7 +147,7 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
             }
             return Err("missing reviewed runtime metadata");
         };
-        let local_review = platform == "macos"
+        let local_review = matches!(platform, "macos" | "linux")
             && runtime.discovery == Discovery::Employee
             && runtime.version.is_empty()
             && runtime.sha256.is_empty();
@@ -381,12 +381,12 @@ pub async fn run(test: &str, platform: &str, key: &str) {
                     debug_assertions
                 ))]
                 {
-                    #[cfg(target_os = "macos")]
-                    let submissions = employee_fixture::run_macos_bound(entry.as_deref().unwrap()).await;
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(any(target_os = "macos", target_os = "linux"))]
+                    let submissions = employee_fixture::run_bound(entry.as_deref().unwrap()).await;
+                    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
                     let submissions = employee_fixture::run(entry.as_deref().unwrap()).await;
                     assert!(submissions > 0, "employee upstream did not receive a turn");
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", target_os = "linux"))]
                     println!(
                         "acp-bound-result external_model_cleared=true external_inference_requests=0"
                     );
@@ -579,6 +579,12 @@ pub fn contract(registrations: &[(&str, &str, &str)]) {
     assert_eq!(
         card.hosts.keys().map(String::as_str).collect::<Vec<_>>(),
         ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+    );
+    let linux_employee = include_bytes!("../fixtures/acp-model-connections/linux/employee-acp.json");
+    let card = parse_card(linux_employee, "linux", "employee-acp").unwrap();
+    assert_eq!(
+        card.hosts.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
     );
     assert!(!reviewed_metadata("0.8.10", ""));
     assert!(!relative(Path::new("../runtime")));

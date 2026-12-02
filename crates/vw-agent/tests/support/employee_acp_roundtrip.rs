@@ -24,9 +24,9 @@ use vw_api_transport::{
     COMPANY_ID_HEADER, DEFAULT_COMPANY_ID, DEFAULT_PLATFORM_ID, PLATFORM_ID_HEADER, TenantScope,
 };
 
-#[cfg(target_os = "macos")]
-#[path = "employee_acp_macos.rs"]
-mod macos;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "employee_acp_external_model.rs"]
+mod external_model;
 
 #[cfg(unix)]
 const SEED_BINARY: &str = "SHIJU_EMPLOYEE_ACP_FIXTURE_BINARY";
@@ -593,13 +593,14 @@ async fn events(response: reqwest::Response) -> (String, Vec<Value>) {
     (session.expect("chat returned a ShiJu session ID"), events)
 }
 
+#[allow(dead_code)] // The model-connection target uses the extended fixture on macOS and Linux.
 pub async fn run(binary: &Path) -> usize {
     run_inner(binary, false).await
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[allow(dead_code)] // The CLI integration target also includes this shared fixture.
-pub async fn run_macos_bound(binary: &Path) -> usize {
+pub async fn run_bound(binary: &Path) -> usize {
     run_inner(binary, true).await
 }
 
@@ -685,9 +686,9 @@ async fn run_inner(binary: &Path, _check_external_model: bool) -> usize {
             .collect();
         assert_eq!(chunks, [prefix, " private-marker"]);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     if _check_external_model {
-        macos::assert_external_model_cleared(&chat, &gateway, &private).await;
+        external_model::assert_external_model_cleared(&chat, &gateway, &private).await;
     }
     // Only the private employee has a record so far. Retain its path to simulate
     // a process-keyed reference written by the previous implementation.

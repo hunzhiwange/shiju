@@ -1,0 +1,14 @@
+{
+  "platform": "linux",
+  "key": "employee-acp",
+  "hosts": {
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {"discovery": "employee", "entry": "bin/shiju"},
+      "scenario": {"kind": "employee"}
+    },
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {"discovery": "employee", "entry": "bin/shiju"},
+      "scenario": {"kind": "employee"}
+    }
+  }
+}

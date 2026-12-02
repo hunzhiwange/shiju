@@ -3,6 +3,10 @@ use std::collections::HashMap;
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
+        !cfg!(windows),
+        "Poolside session_model requires a reviewed Windows Docker and host isolation launcher"
+    );
+    anyhow::ensure!(
         !cfg!(target_os = "linux"),
         "Poolside managed model source requires Linux isolation for native skill discovery and stdio MCP"
     );
@@ -39,3 +43,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.session_model_id = Some(model);
     Ok(())
 }
+
+#[cfg(all(test, windows))]
+#[path = "poolside_windows_tests.rs"]
+mod windows_tests;

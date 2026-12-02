@@ -5,13 +5,21 @@ fn acp_onboarding_poolside_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("poolside").expect("Poolside must be registered");
     assert_eq!(spec.display_name, "Poolside");
-    assert_eq!(
-        std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
-        "pool"
-    );
     assert_eq!(vw_acp::resolve_agent_spec("poolside"), Some(spec.clone()));
     assert!(spec.env.is_empty());
-    assert_eq!(spec.args, ["acp"]);
+    #[cfg(windows)]
+    {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+    }
+    #[cfg(not(windows))]
+    {
+        assert_eq!(
+            std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
+            "pool"
+        );
+        assert_eq!(spec.args, ["acp"]);
+    }
 }
 
 async fn run_peer(deny: bool) {
@@ -47,7 +55,7 @@ for line in sys.stdin:
     let client = AcpClient::new(
         "poolside",
         AcpAgentConfig {
-            command: "python3".into(),
+            command: if cfg!(windows) { "python.exe" } else { "python3" }.into(),
             args: vec![
                 "-u".into(),
                 script.display().to_string(),

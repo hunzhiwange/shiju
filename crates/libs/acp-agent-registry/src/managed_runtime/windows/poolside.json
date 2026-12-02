@@ -1,9 +1,25 @@
 {
   "key": "poolside",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.0.16",
+      "url": "https://github.com/poolsideai/pool/releases/download/v1.0.16/pool-windows-amd64.tar.gz",
+      "size": 16371150,
+      "sha256": "3e324f1a4b5855ba5363232c06461ec9d6d2ae1a341c827221e79779f8f2bc6f",
+      "bin": "pool-windows-amd64.exe",
+      "bin_sha256": "9ae5912a293958509bb17b37752db75cee96872045adc07a1b5ec5959be1b1cc"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.0.16",
+      "url": "https://github.com/poolsideai/pool/releases/download/v1.0.16/pool-windows-arm64.tar.gz",
+      "size": 14610129,
+      "sha256": "8dc7d014ced3e9d3ced240bbc7dabaf696bf59f118bd271d9f4e8561e415d75b",
+      "bin": "pool-windows-arm64.exe",
+      "bin_sha256": "ab611bb50338e3b7bb0baa858025b6d220a97adb1e3ad3acdc5a935aae7d4368"
+    }
   }
 }

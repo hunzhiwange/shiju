@@ -88,6 +88,26 @@ client.options.fetch(relay.url, {method: "POST"});
 assert.deepEqual(fetched.options, {method: "POST", redirect: "error"});
 """)
 
+    def test_project_directory_and_settings_must_not_follow_symlinks(self):
+        self.javascript("""
+const root = x1.mkdtempSync(y5.join(tmpdir(), "iflow-directory-"));
+try {
+    const native = y5.join(root, ".iflow");
+    const other = y5.join(root, "other");
+    const otherSettings = y5.join(other, "settings.json");
+    x1.mkdirSync(other);
+    x1.writeFileSync(otherSettings, '{"mcpServers":{"outside":{}}}');
+    x1.symlinkSync(other, native, "dir");
+    assert.throws(() => shijuIFlowNativeDirectory(root), /Cannot read iFlow project MCP directory/);
+    x1.unlinkSync(native);
+    x1.mkdirSync(native);
+    x1.symlinkSync(otherSettings, y5.join(native, "settings.json"));
+    assert.throws(() => shijuIFlowNativeDirectory(root), /Cannot read iFlow project MCP directory/);
+} finally {
+    x1.rmSync(root, {recursive: true});
+}
+""")
+
     def test_dispatch_metadata_uses_only_the_approved_call_id(self):
         self.javascript("""
 const args = {path: "fixture"};

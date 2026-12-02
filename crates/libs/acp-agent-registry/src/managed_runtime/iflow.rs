@@ -72,12 +72,26 @@ pub(super) fn verify(runtime: &Path, contract: &Contract) -> Result<(), String> 
         }
     }
     let rg = fs::metadata(package.join(&target.ripgrep)).map_err(|_| "Missing iFlow ripgrep")?;
-    let shim = modules.join(".bin/iflow");
-    if rg.permissions().mode() & 0o111 == 0
-        || !shim.metadata().is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
-        || shim.canonicalize().ok() != Some(package.join(&manifest.bin))
+    if rg.permissions().mode() & 0o111 == 0 {
+        return Err("iFlow Linux ripgrep is not executable".into());
+    }
+    verify_shim(&modules, &package.join(&manifest.bin))
+}
+
+fn verify_shim(modules: &Path, entry: &Path) -> Result<(), String> {
+    let bin = modules.join(".bin");
+    let shim = bin.join("iflow");
+    if bin.canonicalize().ok().as_deref() != Some(bin.as_path())
+        || shim.canonicalize().ok().as_deref() != Some(entry)
+        || !shim
+            .metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
     {
         return Err("iFlow Linux executable does not match the reviewed entry".into());
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "iflow_linux_tests.rs"]
+mod tests;

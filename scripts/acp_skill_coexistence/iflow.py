@@ -54,15 +54,22 @@ def launch(env):
 
 
 def launch_linux(env):
-    manifest = json.loads((ROOT / "patches/acp-model-source/iflow/linux-mcp-artifacts.json").read_text())
-    target = manifest["targets"].get(platform.machine())
-    require(target is not None, "unreviewed iFlow Linux architecture")
+    manifest = linux_manifest()
+    require(platform.machine() in manifest["targets"], "unreviewed iFlow Linux architecture")
     source = os.environ.get("IFLOW_COEXISTENCE_RUNTIME")
     require(source, "set IFLOW_COEXISTENCE_RUNTIME to the reviewed Linux installation")
-
-    revision = manifest["revision"]
-    runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / revision
+    runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / manifest["revision"]
     shutil.copytree(Path(source).resolve(strict=True), runtime, symlinks=True)
+    return verify_linux_runtime(env, runtime, manifest)
+
+
+def linux_manifest():
+    return json.loads((ROOT / "patches/acp-model-source/iflow/linux-mcp-artifacts.json").read_text())
+
+
+def verify_linux_runtime(env, runtime, manifest):
+    target = manifest["targets"].get(platform.machine())
+    require(target is not None, "unreviewed iFlow Linux architecture")
     modules = runtime / "node_modules"
     package = modules / manifest["package"]
     entry = package / manifest["bin"]
@@ -75,8 +82,11 @@ def launch_linux(env):
     lock_path = runtime / "package-lock.json"
     require(digest(lock_path) == manifest["lock_sha256"], "unreviewed iFlow dependency lock")
     lock = json.loads(lock_path.read_text())["packages"]
-    integrity = lock["node_modules/" + manifest["package"]]["integrity"]
+    archive = lock["node_modules/" + manifest["package"]]
+    integrity = archive["integrity"]
     require(integrity == manifest["integrity"], "iFlow npm archive integrity mismatch")
+    require(archive["resolved"] == manifest["archive"] and archive["version"] == manifest["version"],
+            "unexpected iFlow npm archive")
     observed = {name: digest(package / name) for name in manifest["patched_files"]}
     require(observed == manifest["patched_files"], "iFlow managed bundle mismatch")
 
@@ -86,14 +96,16 @@ def launch_linux(env):
     pty_digest = digest(modules / target["pty_package"] / "pty.node")
     require(ripgrep_digest == target["ripgrep_sha256"] and pty_digest == target["pty_sha256"],
             "iFlow Linux native dependency mismatch")
-    require(command.resolve(strict=True) == entry, "unexpected iFlow entrypoint")
+    require(command.parent.resolve(strict=True) == command.parent
+            and command.resolve(strict=True) == entry and os.access(command, os.X_OK),
+            "unexpected iFlow entrypoint")
     version = subprocess.run([str(command), "--version"], cwd=runtime, env=env,
                              capture_output=True, timeout=15, check=False)
     require(version.returncode == 0 and version.stdout.strip().decode() == manifest["version"],
             "iFlow entry did not report the pinned version")
     args = ["--experimental-acp"]
     return {"command": str(command), "args": args}, {
-        "version": version.stdout.strip().decode(), "revision": revision,
+        "version": version.stdout.strip().decode(), "revision": manifest["revision"],
         "entry": manifest["bin"], "args": args, "sha256": observed, "integrity": integrity,
         "ripgrep_sha256": ripgrep_digest, "pty_sha256": pty_digest,
     }
@@ -312,6 +324,7 @@ def verify_skill_restore(gateway_bin):
         AGENT_PROFILE, PROVIDER, interactive_turn, make_skill, model_server, readback,
     )
 
+    receipts = []
     with tempfile.TemporaryDirectory(prefix="shiju-iflow-restore-") as directory:
         root = Path(directory).resolve()
         env = environment(root)
@@ -373,8 +386,10 @@ def verify_skill_restore(gateway_bin):
                 # The managed process can close before live status is polled.
                 # Read the persisted access setting and require this turn's approvals above.
                 readback(url, query, sid, "iflow", model_id, access, require_live_access=False)
+                receipts.append((phase, tuple(approvals)))
                 previous = current
             skill_mount_revision(gateway_bin, root, env, workspace, sid, expected=1)
+    return receipts
 
 
 if __name__ == "__main__":

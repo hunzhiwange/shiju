@@ -36,7 +36,7 @@ struct Card {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Host {
-    runtime: Runtime,
+    runtime: Option<Runtime>,
     scenario: Scenario,
 }
 
@@ -122,7 +122,15 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
         if host_platform(host) != Some(platform) {
             return Err("host belongs to a different platform");
         }
-        let runtime = &spec.runtime;
+        let Some(runtime) = &spec.runtime else {
+            if let (Scenario::Bound { cases }, "vibe", "x86_64-apple-darwin") =
+                (&spec.scenario, key, host.as_str())
+            {
+                suite::validate_selection_rejections(cases)?;
+                continue;
+            }
+            return Err("missing reviewed runtime metadata");
+        };
         let local_review = platform == "macos"
             && runtime.discovery == Discovery::Employee
             && runtime.version.is_empty()
@@ -295,7 +303,7 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     let mut card = parse_card(&bytes, platform, key).expect("ACP connection fixture");
     let native = native_host().expect("a native release target is required");
     assert_eq!(host_platform(&native), Some(platform), "run this fixture on its native platform");
-    let host = card.hosts.get_mut(&native).expect("card has no runtime for this native target");
+    let host = card.hosts.get_mut(&native).expect("card has no case for this native target");
     if let Some(index) = child_case {
         let stage = PathBuf::from(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap());
         assert_eq!(
@@ -304,12 +312,14 @@ pub async fn run(test: &str, platform: &str, key: &str) {
             "child must run in its isolated workspace"
         );
         println!("\nacp-bound-stage process");
-        if host.runtime.version.is_empty() {
-            let review = employee_runtime_review(&stage, &native);
-            host.runtime.version = review.version;
-            host.runtime.sha256 = review.sha256;
-        }
-        let entry = verified_entry(&stage, key, &host.runtime);
+        let entry = host.runtime.as_mut().map(|runtime| {
+            if runtime.version.is_empty() {
+                let review = employee_runtime_review(&stage, &native);
+                runtime.version = review.version;
+                runtime.sha256 = review.sha256;
+            }
+            verified_entry(&stage, key, runtime)
+        });
         let _ = rustls::crypto::ring::default_provider().install_default();
         let index: usize = index.to_str().unwrap().parse().unwrap();
         match &host.scenario {
@@ -327,9 +337,9 @@ pub async fn run(test: &str, platform: &str, key: &str) {
                 ))]
                 {
                     #[cfg(target_os = "macos")]
-                    let submissions = employee_fixture::run_macos_bound(&entry).await;
+                    let submissions = employee_fixture::run_macos_bound(entry.as_deref().unwrap()).await;
                     #[cfg(not(target_os = "macos"))]
-                    let submissions = employee_fixture::run(&entry).await;
+                    let submissions = employee_fixture::run(entry.as_deref().unwrap()).await;
                     assert!(submissions > 0, "employee upstream did not receive a turn");
                     #[cfg(target_os = "macos")]
                     println!(
@@ -353,20 +363,27 @@ pub async fn run(test: &str, platform: &str, key: &str) {
                 }
             }
         }
-        println!(
-            "acp-bound-runtime host={native} key={key} reviewed_version={} sha256={}",
-            host.runtime.version, host.runtime.sha256
-        );
+        if let Some(runtime) = &host.runtime {
+            println!(
+                "acp-bound-runtime host={native} key={key} reviewed_version={} sha256={}",
+                runtime.version, runtime.sha256
+            );
+        } else {
+            println!("acp-bound-runtime host={native} key={key} artifact=unavailable");
+        }
         return;
     }
-    let source = PathBuf::from(std::env::var_os(RUNTIME_ROOT).expect(
-        "set SHIJU_ACP_BOUND_RUNTIME_ROOT to a dedicated, credential-free installation tree",
-    ))
-    .canonicalize()
-    .expect("ACP runtime staging tree missing");
-    if host.runtime.version.is_empty() {
-        employee_runtime_review(&source, &native);
-    }
+    let source = host.runtime.as_ref().map(|runtime| {
+        let source = PathBuf::from(std::env::var_os(RUNTIME_ROOT).expect(
+            "set SHIJU_ACP_BOUND_RUNTIME_ROOT to a dedicated, credential-free installation tree",
+        ))
+        .canonicalize()
+        .expect("ACP runtime staging tree missing");
+        if runtime.version.is_empty() {
+            employee_runtime_review(&source, &native);
+        }
+        source
+    });
     let case_count = match &host.scenario {
         Scenario::Bound { cases } => cases.len(),
         Scenario::Employee => 1,
@@ -376,12 +393,14 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         let directory = tempfile::tempdir().unwrap();
         let home = directory.path().canonicalize().unwrap();
         // Copy executable material only. Never inherit the caller's config or accounts.
-        for part in ["bin", "config/acp-runtime"] {
-            let from = source.join(part);
-            if from.exists() {
-                let from = from.canonicalize().unwrap();
-                assert!(from.starts_with(&source), "runtime staging directory escaped");
-                copy_runtime(&from, &home.join(part)).expect("copy isolated ACP installation");
+        if let Some(source) = &source {
+            for part in ["bin", "config/acp-runtime"] {
+                let from = source.join(part);
+                if from.exists() {
+                    let from = from.canonicalize().unwrap();
+                    assert!(from.starts_with(source), "runtime staging directory escaped");
+                    copy_runtime(&from, &home.join(part)).expect("copy isolated ACP installation");
+                }
             }
         }
         fs::write(home.join("models.json"), "{}").unwrap();
@@ -495,4 +514,12 @@ pub fn contract(registrations: &[(&str, &str, &str)]) {
     assert!(!reviewed_metadata("0.8.10", ""));
     assert!(!relative(Path::new("../runtime")));
     suite::assert_receipt_contract();
+    let macos_vibe = include_bytes!("../fixtures/acp-model-connections/macos/vibe.json");
+    let card = parse_card(macos_vibe, "macos", "vibe").unwrap();
+    assert!(card.hosts["aarch64-apple-darwin"].runtime.is_some());
+    assert!(card.hosts["x86_64-apple-darwin"].runtime.is_none());
+    let mut invalid: serde_json::Value = serde_json::from_slice(macos_vibe).unwrap();
+    invalid["hosts"]["x86_64-apple-darwin"]["scenario"]["cases"][0]["expected"]["phase"] =
+        "chat".into();
+    assert!(parse_card(&serde_json::to_vec(&invalid).unwrap(), "macos", "vibe").is_err());
 }

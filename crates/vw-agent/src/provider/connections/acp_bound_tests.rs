@@ -20,6 +20,10 @@ use vw_api_transport::TenantScope;
 #[path = "acp_bound_tests/goose_macos.rs"]
 mod goose_macos;
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "acp_bound_tests/vibe_macos.rs"]
+mod vibe_macos;
+
 const PROVIDER: &str = "fixture-acp-provider";
 const KEY: &str = "fixture-bound-provider-key";
 
@@ -211,12 +215,26 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
     Ok(())
 }
 
+pub fn validate_selection_rejections(cases: &[Case]) -> Result<(), &'static str> {
+    validate_cases(cases)?;
+    if cases
+        .iter()
+        .all(|case| matches!(&case.expected, Expected::Reject { phase: Phase::Selection, .. }))
+    {
+        Ok(())
+    } else {
+        Err("a card without an ACP artifact can only assert selection rejection")
+    }
+}
+
 struct Capture {
     case: Case,
     expected: Vec<(Request, bool)>,
     seen: Mutex<Vec<Receipt>>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     goose_auxiliary: Option<goose_macos::AuxiliaryRequests>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    vibe_title: Option<vibe_macos::TitleRequests>,
     changed: Notify,
     closed: mpsc::UnboundedSender<()>,
 }
@@ -288,6 +306,12 @@ async fn inference(
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     if let (Some(auxiliary), Some(body)) = (&capture.goose_auxiliary, &json)
         && let Some(response) = auxiliary.respond(&capture.case, &parts, body)
+    {
+        return response;
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let (Some(title), Some(body)) = (&capture.vibe_title, &json)
+        && let Some(response) = title.respond(&capture.case, &parts, body)
     {
         return response;
     }
@@ -470,6 +494,9 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         goose_auxiliary: (key == "goose" && matches!(&case.expected, Expected::Reply { .. }))
             .then(goose_macos::AuxiliaryRequests::default),
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        vibe_title: (key == "vibe" && matches!(&case.expected, Expected::Reply { .. }))
+            .then(vibe_macos::TitleRequests::default),
         case: case.clone(),
         expected,
         seen: Mutex::new(Vec::new()),
@@ -697,6 +724,8 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             println!("acp-bound-stage revocation");
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             let auxiliary_before = capture.goose_auxiliary.as_ref().map(|requests| requests.count());
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            let vibe_titles_before = capture.vibe_title.as_ref().map(|requests| requests.count());
             let (status, removed) = gateway
                 .request(
                     Method::DELETE,
@@ -727,6 +756,14 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                     return Err("Goose auxiliary inference continued after revocation");
                 }
                 println!("acp-bound-result goose_auxiliary_requests={}", requests.count());
+            }
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(requests) = &capture.vibe_title {
+                let count = requests.count();
+                if Some(count) != vibe_titles_before {
+                    return Err("Vibe title inference continued after revocation");
+                }
+                println!("acp-bound-result vibe_title_requests={count}");
             }
             println!(
                 "acp-bound-result client_protocol={:?} upstream_protocol={:?} authenticated=true inference_requests={count} turns={} cancelled={} revoked=true",

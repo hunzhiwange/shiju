@@ -2,16 +2,25 @@
 
 pub use process_sandbox::bubblewrap::{
     ISOLATED_UNIX_RELAY_MODEL_CONFIG, ISOLATED_UNIX_RELAY_SOCKET, ISOLATED_UNIX_RELAY_WORKSPACE,
+    RESTRICTED_STDIO_CONFIG, RESTRICTED_STDIO_HOME, RESTRICTED_STDIO_LIBRARIES,
+    RESTRICTED_STDIO_MCP_SOCKET, RESTRICTED_STDIO_MODEL_SOCKET, RESTRICTED_STDIO_PACKAGE,
+    RESTRICTED_STDIO_SKILLS, RESTRICTED_STDIO_WORKSPACE, RestrictedStdioPaths,
+    RestrictedWorkspaceWrite,
 };
 use process_sandbox::bubblewrap::{
     isolated_stdio_command, isolated_unix_relay_command,
-    isolated_unix_relay_with_model_config_command,
+    isolated_unix_relay_with_model_config_command, restricted_stdio_command,
 };
 use std::ffi::OsString;
 use std::io;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::ExitStatus;
+use tokio::net::{TcpStream, UnixListener};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::sync::oneshot;
+use tokio::task::{JoinHandle, JoinSet};
 
 /// The sandbox supervisor owns all namespace members. Dropping it requests
 /// termination. Call `cancel` to await supervisor reaping.
@@ -22,6 +31,105 @@ pub struct IsolatedStdio(Child);
 /// the entry outside the sandbox. Use the child's protocol to establish readiness.
 pub fn spawn_isolated_stdio(executable: &Path, args: &[OsString]) -> io::Result<IsolatedStdio> {
     spawn(isolated_stdio_command(executable, args)?)
+}
+
+/// Spawn a reviewed Linux GNU ELF with staged filesystem views and optional
+/// request-owned Unix relay sockets for model and MCP traffic. Omit both
+/// sockets for a networkless worker. Keep the staged roots and relays alive
+/// through `wait` or `cancel` and use the protocol to establish readiness.
+pub fn spawn_restricted_stdio(
+    executable: &Path,
+    args: &[OsString],
+    paths: RestrictedStdioPaths<'_>,
+) -> io::Result<IsolatedStdio> {
+    spawn(restricted_stdio_command(executable, args, paths)?)
+}
+
+/// Prepare a restricted supervisor for callers that already own ACP process
+/// lifecycle management. The command creates its own Unix session at spawn.
+pub fn prepare_restricted_stdio(
+    executable: &Path,
+    args: &[OsString],
+    paths: RestrictedStdioPaths<'_>,
+) -> io::Result<Command> {
+    let mut command = Command::from(restricted_stdio_command(executable, args, paths)?);
+    command.kill_on_drop(true);
+    Ok(command)
+}
+
+/// Lifecycle owner for a pathname Unix stream listener forwarding to one
+/// caller-owned loopback relay. Existing request authorization stays on the
+/// upstream server. The caller must stop this lease before releasing that
+/// server and its bound TCP port.
+pub struct PrivateStdioRelay {
+    task: Option<JoinHandle<()>>,
+    stop: Option<oneshot::Sender<()>>,
+    _directory: tempfile::TempDir,
+    socket: std::path::PathBuf,
+}
+
+impl PrivateStdioRelay {
+    pub fn start(upstream: SocketAddrV4) -> io::Result<Self> {
+        if *upstream.ip() != Ipv4Addr::LOCALHOST || upstream.port() == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a fixed IPv4 loopback relay"));
+        }
+        let runtime = tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
+        let directory = tempfile::Builder::new().prefix("shiju-acp-relay-").tempdir()?;
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
+        let socket = directory.path().canonicalize()?.join("relay.sock");
+        let listener = UnixListener::bind(&socket)?;
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+        let (stop, stopped) = oneshot::channel();
+        let task = runtime.spawn(forward_private_relay(listener, upstream, stopped));
+        Ok(Self { task: Some(task), stop: Some(stop), _directory: directory, socket })
+    }
+
+    pub fn socket_path(&self) -> &Path {
+        &self.socket
+    }
+
+    pub async fn shutdown(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(task) = &mut self.task {
+            let _ = task.await;
+        }
+        self.task = None;
+    }
+}
+
+impl Drop for PrivateStdioRelay {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
+async fn forward_private_relay(
+    listener: UnixListener,
+    upstream: SocketAddrV4,
+    mut stop: oneshot::Receiver<()>,
+) {
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut stop => break,
+            _ = connections.join_next(), if !connections.is_empty() => {}
+            accepted = listener.accept(), if connections.len() < 16 => {
+                let Ok((mut client, _)) = accepted else { break };
+                connections.spawn(async move {
+                    if let Ok(mut server) = TcpStream::connect(upstream).await {
+                        let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+                    }
+                });
+            }
+        }
+    }
+    drop(listener);
+    connections.shutdown().await;
 }
 
 /// Spawn a caller-reviewed executable with one request-owned Unix relay.

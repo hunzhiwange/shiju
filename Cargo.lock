@@ -276,6 +276,7 @@ dependencies = [
 name = "acp-server"
 version = "0.7.10"
 dependencies = [
+ "acp-host-io",
  "acp-types",
  "agent-client-protocol",
  "async-trait",

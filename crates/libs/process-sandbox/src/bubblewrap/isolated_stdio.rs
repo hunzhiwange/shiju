@@ -1,5 +1,6 @@
 //! Bubblewrap policy for a single reviewed GNU ELF communicating over stdio.
 
+use std::collections::HashSet;
 use std::ffi::{CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
@@ -10,12 +11,24 @@ use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[cfg(test)]
+#[path = "restricted_stdio_tests.rs"]
+mod restricted_stdio_tests;
+
 const BWRAP: &str = "/usr/bin/bwrap";
 const ENTRY: &str = "/app/entry";
 const VTCODE_MODEL_FILE: &str = "vtcode.toml";
 pub const ISOLATED_UNIX_RELAY_MODEL_CONFIG: &str = "/run/shiju/vtcode.toml";
 pub const ISOLATED_UNIX_RELAY_SOCKET: &str = "/run/shiju/relay.sock";
 pub const ISOLATED_UNIX_RELAY_WORKSPACE: &str = "/tmp/work";
+pub const RESTRICTED_STDIO_WORKSPACE: &str = ISOLATED_UNIX_RELAY_WORKSPACE;
+pub const RESTRICTED_STDIO_MODEL_SOCKET: &str = ISOLATED_UNIX_RELAY_SOCKET;
+pub const RESTRICTED_STDIO_HOME: &str = "/tmp/home";
+pub const RESTRICTED_STDIO_SKILLS: &str = "/run/shiju/skills";
+pub const RESTRICTED_STDIO_CONFIG: &str = "/run/shiju/config";
+pub const RESTRICTED_STDIO_PACKAGE: &str = "/app/package";
+pub const RESTRICTED_STDIO_LIBRARIES: &str = "/app/libraries";
+pub const RESTRICTED_STDIO_MCP_SOCKET: &str = "/run/shiju/mcp.sock";
 #[cfg(target_arch = "x86_64")]
 const LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
 #[cfg(target_arch = "aarch64")]
@@ -44,7 +57,7 @@ const LIB_DIRS: &[&str] = &[
 /// copy of the entry and individual system runtime files. It gets no host paths,
 /// environment overlay or file descriptors beyond the three private stdio pipes.
 pub fn isolated_stdio_command(executable: &Path, args: &[OsString]) -> io::Result<Command> {
-    stdio_command(executable, args, None, None)
+    stdio_command(executable, args, None, None, None)
 }
 
 /// Add exactly one request-owned Unix stream listener and an empty read-only
@@ -55,7 +68,7 @@ pub fn isolated_unix_relay_command(
     args: &[OsString],
     relay_socket: &Path,
 ) -> io::Result<Command> {
-    stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), None)
+    stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), None, None)
 }
 
 /// Add only the caller's request-owned VT Code TOML at the fixed sandbox path.
@@ -68,7 +81,157 @@ pub fn isolated_unix_relay_with_model_config_command(
     model_config: &Path,
 ) -> io::Result<Command> {
     let config = open_model_config(model_config)?;
-    stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), Some(config))
+    stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), Some(config), None)
+}
+
+/// Write permission within the staged workspace. A subdirectory must be an
+/// existing normalized relative path. Changes stay in the staging directory.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum RestrictedWorkspaceWrite<'a> {
+    #[default]
+    ReadOnly,
+    Root,
+    Subdirectory(&'a Path),
+}
+
+/// Roots prepared and owned by the caller's request/session. Stage only the
+/// approved data, excluding sensitive workspace metadata and local configs.
+/// Keep each tree exclusively owned throughout the child's lifetime. In
+/// particular, do not edit, replace, mount into, or run another writer against
+/// these inputs while the sandbox holds them. Apply any approved worktree
+/// writeback separately through the host's permission boundary.
+///
+/// State is mounted as HOME. Skills, config, package and dynamic libraries are
+/// read-only. The caller reviews the entry, package and libraries, keeps
+/// secrets in config files, and owns relay authentication and revocation.
+#[derive(Clone, Copy, Debug)]
+pub struct RestrictedStdioPaths<'a> {
+    pub workspace: &'a Path,
+    pub workspace_write: RestrictedWorkspaceWrite<'a>,
+    pub state: Option<&'a Path>,
+    pub skills: Option<&'a Path>,
+    pub config: Option<&'a Path>,
+    pub package: Option<&'a Path>,
+    pub libraries: Option<&'a Path>,
+    pub model_socket: Option<&'a Path>,
+    pub mcp_socket: Option<&'a Path>,
+}
+
+impl<'a> RestrictedStdioPaths<'a> {
+    pub fn new(workspace: &'a Path) -> Self {
+        Self {
+            workspace,
+            workspace_write: RestrictedWorkspaceWrite::ReadOnly,
+            state: None,
+            skills: None,
+            config: None,
+            package: None,
+            libraries: None,
+            model_socket: None,
+            mcp_socket: None,
+        }
+    }
+}
+
+/// Prepare a native entry with explicit request-owned views and pathname Unix
+/// stream relay endpoints. AF_INET and the host network are unavailable.
+pub fn restricted_stdio_command(
+    executable: &Path,
+    args: &[OsString],
+    paths: RestrictedStdioPaths<'_>,
+) -> io::Result<Command> {
+    let paths = RestrictedMounts::open(paths)?;
+    stdio_command(executable, args, None, None, Some(paths))
+}
+
+struct RestrictedMount {
+    source: File,
+    destination: PathBuf,
+    writable: bool,
+}
+
+struct RestrictedMounts {
+    mounts: Vec<RestrictedMount>,
+    has_relay: bool,
+}
+
+impl RestrictedMounts {
+    fn open(paths: RestrictedStdioPaths<'_>) -> io::Result<Self> {
+        let roots = [
+            Some(paths.workspace),
+            paths.state,
+            paths.skills,
+            paths.config,
+            paths.package,
+            paths.libraries,
+        ];
+        for (index, path) in roots.iter().enumerate() {
+            if let Some(path) = path
+                && roots[..index]
+                    .iter()
+                    .flatten()
+                    .any(|other| path.starts_with(other) || other.starts_with(path))
+            {
+                return Err(invalid_restricted_path("restricted stdio directories overlap"));
+            }
+        }
+
+        let mut directories = HashSet::new();
+        let workspace = open_staged_tree(paths.workspace, &mut directories)?;
+        let write = match paths.workspace_write {
+            RestrictedWorkspaceWrite::ReadOnly | RestrictedWorkspaceWrite::Root => None,
+            RestrictedWorkspaceWrite::Subdirectory(relative) => {
+                if relative.as_os_str().is_empty()
+                    || relative.components().any(|part| !matches!(part, Component::Normal(_)))
+                    || relative.components().collect::<PathBuf>().as_os_str() != relative.as_os_str()
+                {
+                    return Err(invalid_restricted_path("invalid workspace write subdirectory"));
+                }
+                Some(RestrictedMount {
+                    source: open_tree_entry(&workspace, relative, libc::O_DIRECTORY)?,
+                    destination: Path::new(ISOLATED_UNIX_RELAY_WORKSPACE).join(relative),
+                    writable: true,
+                })
+            }
+        };
+        let mut mounts = vec![RestrictedMount {
+            source: workspace,
+            destination: ISOLATED_UNIX_RELAY_WORKSPACE.into(),
+            writable: matches!(paths.workspace_write, RestrictedWorkspaceWrite::Root),
+        }];
+        mounts.extend(write);
+        for (source, destination, writable) in [
+            (paths.state, RESTRICTED_STDIO_HOME, true),
+            (paths.skills, RESTRICTED_STDIO_SKILLS, false),
+            (paths.config, RESTRICTED_STDIO_CONFIG, false),
+            (paths.package, RESTRICTED_STDIO_PACKAGE, false),
+            (paths.libraries, RESTRICTED_STDIO_LIBRARIES, false),
+        ] {
+            if let Some(source) = source {
+                mounts.push(RestrictedMount {
+                    source: open_staged_tree(source, &mut directories)?,
+                    destination: destination.into(),
+                    writable,
+                });
+            }
+        }
+        let model = paths.model_socket.map(open_restricted_socket).transpose()?;
+        let mcp = paths.mcp_socket.map(open_restricted_socket).transpose()?;
+        if let (Some(model), Some(mcp)) = (&model, &mcp)
+            && same_file(model, mcp)?
+        {
+            return Err(invalid_restricted_path("model and MCP relays must be distinct"));
+        }
+        let has_relay = model.is_some() || mcp.is_some();
+        for (source, destination) in
+            [(model, ISOLATED_UNIX_RELAY_SOCKET), (mcp, RESTRICTED_STDIO_MCP_SOCKET)]
+        {
+            if let Some(source) = source {
+                mounts.push(RestrictedMount { source, destination: destination.into(), writable: false });
+            }
+        }
+        Ok(Self { mounts, has_relay })
+    }
 }
 
 fn stdio_command(
@@ -76,6 +239,7 @@ fn stdio_command(
     args: &[OsString],
     relay: Option<File>,
     model_config: Option<File>,
+    restricted: Option<RestrictedMounts>,
 ) -> io::Result<Command> {
     if !executable.is_absolute() {
         return Err(io::Error::new(
@@ -111,12 +275,14 @@ fn stdio_command(
             "isolated stdio requires a trusted non-setuid Bubblewrap",
         ));
     }
-    let filter = stdio_filter(relay.is_some())?;
+    let filter = stdio_filter(relay.is_some() || restricted.as_ref().is_some_and(|paths| paths.has_relay))?;
     let entry_fd = entry.as_raw_fd();
     let filter_fd = filter.as_raw_fd();
     let relay_fd = relay.as_ref().map(AsRawFd::as_raw_fd);
     let config_fd = model_config.as_ref().map(AsRawFd::as_raw_fd);
-    if [Some(entry_fd), Some(filter_fd), relay_fd, config_fd].into_iter().flatten().any(|fd| fd < 3)
+    let restricted_fds = restricted.iter().flat_map(|paths| &paths.mounts).map(|mount| mount.source.as_raw_fd());
+    if [Some(entry_fd), Some(filter_fd), relay_fd, config_fd]
+        .into_iter().flatten().chain(restricted_fds).any(|fd| fd < 3)
     {
         return Err(io::Error::other(
             "isolated stdio requires descriptors 0 through 2 on the host",
@@ -181,6 +347,21 @@ fn stdio_command(
             "http://127.0.0.1:1",
         ]);
     }
+    if let Some(paths) = &restricted {
+        command.args([
+            "--setenv", "LD_LIBRARY_PATH", "/runtime:/app/libraries",
+            "--setenv", "TMPDIR", "/tmp/scratch",
+            "--perms", "0700", "--dir", "/tmp/scratch",
+            "--dev-bind", "/dev/null", "/dev/null",
+            "--dev-bind", "/dev/urandom", "/dev/urandom",
+        ]);
+        for mount in &paths.mounts {
+            command
+                .arg(if mount.writable { "--bind-fd" } else { "--ro-bind-fd" })
+                .arg(mount.source.as_raw_fd().to_string())
+                .arg(&mount.destination);
+        }
+    }
     // Bind individual system files only. Extra package libraries and interpreters
     // must not be taken from the host search path or from the host's environment.
     if trusted_library(Path::new(LOADER)) {
@@ -234,7 +415,8 @@ fn stdio_command(
             {
                 return Err(io::Error::last_os_error());
             }
-            for fd in inputs.into_iter().flatten() {
+            let mounts = restricted.iter().flat_map(|paths| &paths.mounts);
+            for fd in inputs.into_iter().flatten().chain(mounts.map(|mount| mount.source.as_raw_fd())) {
                 if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -271,13 +453,31 @@ fn open_relay_socket(path: &Path) -> io::Result<File> {
         ));
     }
 
+    open_relay_socket_in_directory(&directory, name)
+}
+
+fn open_restricted_socket(path: &Path) -> io::Result<File> {
+    let parent = path.parent().ok_or_else(|| invalid_restricted_path("invalid relay path"))?;
+    let name = path.file_name().ok_or_else(|| invalid_restricted_path("invalid relay path"))?;
+    if path.components().collect::<PathBuf>().as_os_str() != path.as_os_str() {
+        return Err(invalid_restricted_path("relay requires a normalized path"));
+    }
+    let directory = open_private_directory(parent)?;
+    let socket = open_relay_socket_in_directory(&directory, name)?;
+    if socket.metadata()?.nlink() != 1 {
+        return Err(invalid_restricted_path("restricted relay requires a single socket link"));
+    }
+    Ok(socket)
+}
+
+fn open_relay_socket_in_directory(directory: &File, name: &OsStr) -> io::Result<File> {
     // Pin the socket inode without connecting.
-    let socket = open_child_path(&directory, name, 0)?;
+    let socket = open_child_path(directory, name, 0)?;
     let metadata = socket.metadata()?;
     if !metadata.file_type().is_socket() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "relay path is not a Unix socket"));
     }
-    if metadata.uid() != uid || metadata.mode() & 0o777 != 0o600 {
+    if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o777 != 0o600 {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "relay socket must be owned by the host user with mode 0600",
@@ -298,14 +498,42 @@ fn open_model_config(path: &Path) -> io::Result<File> {
             "expected a normalized absolute path to the request vtcode.toml",
         ));
     };
+    let directory = open_private_directory(parent)?;
+    let file = open_child_path(&directory, OsStr::new(VTCODE_MODEL_FILE), 0)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "model config must be a regular file",
+        ));
+    }
+    if metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o7777 != 0o600
+        || metadata.nlink() != 1
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "model config must be owned by the host user with mode 0600 and a single link",
+        ));
+    }
+    Ok(file)
+}
+
+fn open_private_directory(path: &Path) -> io::Result<File> {
+    if !path.is_absolute()
+        || path == Path::new("/")
+        || path.components().collect::<PathBuf>().as_os_str() != path.as_os_str()
+    {
+        return Err(invalid_restricted_path("expected a normalized absolute private directory"));
+    }
     let uid = unsafe { libc::geteuid() };
     let mut directory =
         OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_DIRECTORY).open("/")?;
     // Inspect the same directory inodes used for the next lookup. Trusted sticky
     // ancestors such as /tmp may contain the private request directory.
-    for part in parent.components().skip(1) {
+    for part in path.components().skip(1) {
         let Component::Normal(name) = part else {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid model config path"));
+            return Err(invalid_restricted_path("invalid private directory path"));
         };
         directory = open_child_path(&directory, name, libc::O_DIRECTORY)?;
         let metadata = directory.metadata()?;
@@ -315,33 +543,100 @@ fn open_model_config(path: &Path) -> io::Result<File> {
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "model config has an insecure directory ancestor",
+                "private directory has an insecure ancestor",
             ));
         }
     }
     let metadata = directory.metadata()?;
-    if parent == Path::new("/") || metadata.uid() != uid || metadata.mode() & 0o7777 != 0o700 {
+    if metadata.uid() != uid || metadata.mode() & 0o7777 != 0o700 {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "model config directory must be owned by the host user with mode 0700",
+            "private directory must be owned by the host user with mode 0700",
         ));
     }
 
-    let file = open_child_path(&directory, OsStr::new(VTCODE_MODEL_FILE), 0)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "model config must be a regular file",
-        ));
+    Ok(directory)
+}
+
+fn invalid_restricted_path(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn same_file(first: &File, second: &File) -> io::Result<bool> {
+    let first = first.metadata()?;
+    let second = second.metadata()?;
+    Ok((first.dev(), first.ino()) == (second.dev(), second.ino()))
+}
+
+fn open_staged_tree(path: &Path, directories: &mut HashSet<(u64, u64)>) -> io::Result<File> {
+    let root = open_private_directory(path)?;
+    let uid = unsafe { libc::geteuid() };
+    verify_staged_tree(&root, uid, directories)?;
+    Ok(root)
+}
+
+fn verify_staged_tree(
+    directory: &File,
+    uid: u32,
+    directories: &mut HashSet<(u64, u64)>,
+) -> io::Result<()> {
+    let mut pending = vec![staged_children(directory.try_clone()?, directories)?];
+    while let Some((directory, children)) = pending.last_mut() {
+        let Some(child) = children.next() else {
+            pending.pop();
+            continue;
+        };
+        let child = open_tree_entry(directory, Path::new(&child?.file_name()), 0)?;
+        let metadata = child.metadata()?;
+        // A pathname Unix socket anywhere in a mounted tree could contact a
+        // host service even with an independent network namespace.
+        if metadata.uid() != uid
+            || metadata.mode() & 0o6022 != 0
+            || !(metadata.is_dir() || (metadata.is_file() && metadata.nlink() == 1))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "restricted stdio trees require private regular files and directories",
+            ));
+        }
+        if metadata.is_dir() {
+            pending.push(staged_children(child, directories)?);
+        }
     }
-    if metadata.uid() != uid || metadata.mode() & 0o7777 != 0o600 || metadata.nlink() != 1 {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "model config must be owned by the host user with mode 0600 and a single link",
-        ));
+    Ok(())
+}
+
+fn staged_children(
+    directory: File,
+    directories: &mut HashSet<(u64, u64)>,
+) -> io::Result<(File, fs::ReadDir)> {
+    let metadata = directory.metadata()?;
+    if !directories.insert((metadata.dev(), metadata.ino())) {
+        return Err(invalid_restricted_path("restricted stdio directory aliases another mount"));
     }
-    Ok(file)
+    let children = fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))?;
+    Ok((directory, children))
+}
+
+fn open_tree_entry(directory: &File, path: &Path, flags: i32) -> io::Result<File> {
+    let path = CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| invalid_restricted_path("invalid staged entry path"))?;
+    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+    how.flags = (libc::O_PATH | libc::O_CLOEXEC | flags) as u64;
+    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            directory.as_raw_fd(),
+            path.as_ptr(),
+            &how as *const libc::open_how,
+            std::mem::size_of::<libc::open_how>(),
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_fd(fd as i32) })
 }
 
 fn open_child_path(directory: &File, name: &OsStr, flags: i32) -> io::Result<File> {

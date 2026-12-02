@@ -12,6 +12,132 @@ use std::path::Path;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::time::{Duration, timeout};
 
+#[tokio::test]
+async fn acp_linux_restricted_stdio_relay_uses_fixed_target_and_closes_active_streams() {
+    use super::isolated_stdio::PrivateStdioRelay;
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+    use tokio::net::{TcpListener, UnixStream};
+
+    for bad in [
+        SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 1234),
+        SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+    ] {
+        assert!(PrivateStdioRelay::start(bad).is_err());
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let SocketAddr::V4(address) = listener.local_addr().unwrap() else { unreachable!() };
+    let relay = PrivateStdioRelay::start(address).unwrap();
+    let path = relay.socket_path().to_owned();
+    let parent = path.parent().unwrap().to_owned();
+    for (path, mode) in [(&path, 0o600), (&parent, 0o700)] {
+        assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, mode);
+    }
+    let mut client = UnixStream::connect(&path).await.unwrap();
+    let (mut server, _) = timeout(Duration::from_secs(2), listener.accept()).await.unwrap().unwrap();
+    timeout(Duration::from_secs(2), async {
+        client.write_all(b"ping").await.unwrap();
+        let mut buffer = [0; 4];
+        server.read_exact(&mut buffer).await.unwrap();
+        assert_eq!(&buffer, b"ping");
+        server.write_all(b"pong").await.unwrap();
+        client.read_exact(&mut buffer).await.unwrap();
+        assert_eq!(&buffer, b"pong");
+        relay.shutdown().await;
+        assert_eq!(server.read(&mut buffer).await.unwrap(), 0);
+        assert_eq!(client.read(&mut buffer).await.unwrap(), 0);
+    })
+    .await
+    .unwrap();
+    assert!(!parent.exists());
+
+    let relay = PrivateStdioRelay::start(address).unwrap();
+    let path = relay.socket_path().to_owned();
+    drop(relay);
+    assert!(!path.exists());
+}
+
+#[test]
+#[ignore = "launched only inside the restricted stdio acceptance sandbox"]
+fn restricted_stdio_fixture() {
+    assert_eq!(std::env::current_dir().unwrap(), Path::new("/tmp/work"));
+    assert_eq!(std::env::var_os("HOME").unwrap(), "/tmp/home");
+    assert!(std::env::var_os("HTTP_PROXY").is_none());
+    assert_eq!(std::fs::read_to_string("readable").unwrap(), "workspace");
+    assert_eq!(std::fs::read_to_string("/run/shiju/config/model").unwrap(), "fixture");
+    assert_eq!(std::fs::read_to_string("/run/shiju/skills/skill").unwrap(), "skill");
+    for target in [
+        "readable",
+        "/run/shiju/config/model",
+        "/run/shiju/skills/skill",
+    ] {
+        assert_eq!(std::fs::write(target, "changed").unwrap_err().raw_os_error(), Some(libc::EROFS));
+    }
+    std::fs::write("editable/result", "workspace output").unwrap();
+    std::fs::write("/tmp/home/result", "state output").unwrap();
+    std::fs::write("/tmp/scratch/result", "scratch output").unwrap();
+    assert_eq!(
+        std::net::TcpStream::connect("127.0.0.1:1").unwrap_err().raw_os_error(),
+        Some(libc::EPERM)
+    );
+    assert_eq!(
+        UnixStream::connect("/run/shiju/relay.sock").unwrap_err().raw_os_error(),
+        Some(libc::EPERM)
+    );
+    println!("restricted-stdio-ready");
+}
+
+#[tokio::test]
+async fn acp_linux_restricted_stdio_enforces_mounts_and_blocks_offline_network() {
+    use super::isolated_stdio::{
+        RestrictedStdioPaths, RestrictedWorkspaceWrite, spawn_restricted_stdio,
+    };
+    use std::os::unix::fs::DirBuilderExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let mkdir = |name: &str| {
+        let path = root.path().join(name);
+        std::fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        path
+    };
+    let work = mkdir("workspace");
+    mkdir("workspace/editable");
+    let config = mkdir("config");
+    let skills = mkdir("skills");
+    let state = mkdir("state");
+    std::fs::write(work.join("readable"), "workspace").unwrap();
+    std::fs::write(config.join("model"), "fixture").unwrap();
+    std::fs::write(skills.join("skill"), "skill").unwrap();
+    let args = ["--exact", "isolated_stdio_tests::restricted_stdio_fixture", "--ignored", "--nocapture"]
+        .map(OsString::from);
+    let entry = std::env::current_exe().unwrap();
+    let mut child = spawn_restricted_stdio(&entry, &args, RestrictedStdioPaths {
+        workspace_write: RestrictedWorkspaceWrite::Subdirectory(Path::new("editable")),
+        config: Some(&config),
+        skills: Some(&skills),
+        state: Some(&state),
+        ..RestrictedStdioPaths::new(&work)
+    })
+    .unwrap();
+    let mut stdout = child.take_stdout().unwrap();
+    let mut stderr = child.take_stderr().unwrap();
+    let (status, stdout, stderr) = timeout(Duration::from_secs(10), async {
+        let mut out = String::new();
+        let mut err = String::new();
+        let (status, out_result, err_result) =
+            tokio::join!(child.wait(), stdout.read_to_string(&mut out), stderr.read_to_string(&mut err));
+        out_result.unwrap();
+        err_result.unwrap();
+        (status.unwrap(), out, err)
+    })
+    .await
+    .unwrap();
+    assert!(status.success(), "stdout: {stdout}\nstderr: {stderr}");
+    assert!(stdout.contains("restricted-stdio-ready"));
+    assert_eq!(std::fs::read_to_string(work.join("editable/result")).unwrap(), "workspace output");
+    assert_eq!(std::fs::read_to_string(state.join("result")).unwrap(), "state output");
+    assert!(!work.join("result").exists());
+}
+
 #[test]
 #[ignore = "launched only inside the isolated stdio acceptance sandbox"]
 fn stdio_fixture() {

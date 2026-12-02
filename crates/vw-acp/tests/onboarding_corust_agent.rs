@@ -5,13 +5,38 @@ fn acp_onboarding_corust_agent_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("corust-agent").expect("Corust Agent must be registered");
     assert_eq!(spec.display_name, "Corust Agent");
-    assert_eq!(
-        std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
-        "corust-agent-acp"
-    );
+    if !cfg!(windows) || !spec.command.is_empty() {
+        assert_eq!(
+            std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
+            "corust-agent-acp"
+        );
+    }
     assert_eq!(vw_acp::resolve_agent_spec("corust-agent"), Some(spec.clone()));
     assert!(spec.env.is_empty());
     assert!(spec.args.is_empty());
+}
+
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn windows_corust_agent_install_does_not_enable_unreviewed_launch() {
+    use acp_agent_registry::{
+        builtin_agent_install_supported, verify_windows_acp_launch, windows_acp_model_sources,
+    };
+
+    let x64 = cfg!(target_arch = "x86_64");
+    assert_eq!(builtin_agent_install_supported("corust-agent"), x64);
+    assert_eq!(windows_acp_model_sources("corust-agent"), (false, false));
+    let expected = if x64 {
+        "Windows ACP has no reviewed launch for the selected model source"
+    } else {
+        "当前 Windows 架构暂无受审 ACP 托管制品"
+    };
+    for session_model in [false, true] {
+        let error =
+            verify_windows_acp_launch("corust-agent", "corust-agent-acp.exe", &[], session_model)
+                .unwrap_err();
+        assert_eq!(error, expected);
+    }
 }
 
 async fn run_peer(deny: bool) {

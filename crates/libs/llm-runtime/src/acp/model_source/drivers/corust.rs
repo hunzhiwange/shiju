@@ -9,6 +9,10 @@ pub fn configure(
     directory: &str,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
+        !cfg!(windows),
+        "Corust session_model requires reviewed Windows isolation for its native and MCP processes"
+    );
+    anyhow::ensure!(
         !cfg!(target_os = "linux"),
         "Corust session_model requires Linux isolation for its native and MCP processes"
     );
@@ -75,3 +79,7 @@ pub fn configure(
 #[cfg(all(test, target_os = "linux"))]
 #[path = "corust_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, windows))]
+#[path = "corust_windows_tests.rs"]
+mod windows_tests;

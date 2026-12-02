@@ -1,0 +1,95 @@
+"""Unit coverage for the Corust Windows install and launch assertions."""
+
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+from urllib.error import HTTPError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from acp_windows import corust_agent as corust
+import verify_acp_windows as verifier
+
+
+def rejection(reason):
+    body = io.BytesIO(json.dumps({"error": reason}).encode())
+    return HTTPError("", 400, "", {}, body)
+
+
+def source_options():
+    return {"connected": False, "model_source_capabilities": [
+        {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
+        for source in corust.SOURCES
+    ]}
+
+
+class CorustWindowsProbeTests(unittest.TestCase):
+    def test_arm64_rejects_install_and_both_model_selections(self):
+        context = verifier.Context.__new__(verifier.Context)
+        context.architecture = "arm64"
+        context.query = "?directory=workspace"
+        context.new_session = Mock(return_value="fixture")
+        context.request = Mock(side_effect=[
+            json.dumps({"supported": False, "commands": []}),
+            json.dumps({corust.AGENT: {"command": "", "args": []}}),
+            rejection(corust.NO_ARTIFACT),
+            json.dumps(source_options()),
+            rejection(corust.NO_MODEL_SOURCE),
+            rejection(corust.NO_MODEL_SOURCE),
+        ])
+        with self.assertRaisesRegex(verifier.Failure, "^corust_arm64_native_artifact_missing$"):
+            corust.run(context)
+        self.assertEqual(context.request.call_count, 6)
+        for call, source in zip(context.request.call_args_list[-2:], corust.SOURCES):
+            self.assertEqual(call.args, (
+                "/session/fixture/acp-model-source?directory=workspace",
+                {"agent": corust.AGENT, "selection": {"source": source}},
+            ))
+            self.assertEqual(call.kwargs, {"method": "PUT"})
+
+    def test_advertising_unreviewed_session_model_fails_before_selection(self):
+        options = source_options()
+        options["model_source_capabilities"][1] = {"source": "session_model", "status": "supported"}
+        context = SimpleNamespace(request=Mock(return_value=json.dumps(options)), new_session=Mock())
+        with self.assertRaisesRegex(verifier.Failure, "^corust_unreviewed_model_source_advertised$"):
+            corust.check_sources(context, verifier.check)
+        context.new_session.assert_not_called()
+
+    def test_x64_restores_entry_if_gateway_accepts_tampered_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            entry = (root / "shiju" / "acp-runtime" / "windows"
+                     / f"{corust.AGENT}-{corust.VERSION}-x86_64" / corust.ENTRY)
+            original = b"fixture image"
+            install_count = 0
+
+            def gateway(route, method=None):
+                nonlocal install_count
+                if route == corust.INSTALL_REPORT:
+                    self.assertEqual(method, "POST")
+                    install_count += 1
+                    if install_count == 1:
+                        entry.parent.mkdir(parents=True)
+                        entry.write_bytes(original)
+                        return json.dumps({"success": True, "steps": ["发布托管运行时"]})
+                    return json.dumps({"success": True, "steps": []})
+                if route == corust.DEFAULTS:
+                    return json.dumps({corust.AGENT: {"command": str(entry), "args": []}})
+                self.assertEqual(route, corust.INSTALLED)
+                if install_count == 2:
+                    self.assertNotEqual(entry.read_bytes(), original)
+                return json.dumps({corust.AGENT: True})
+
+            context = SimpleNamespace(root=root, env={"LOCALAPPDATA": directory}, request=gateway)
+            artifact_checks = SimpleNamespace(
+                check=verifier.check, pe_architecture=lambda _: "x64", linked=lambda _: False,
+                sha256=lambda path: corust.ENTRY_SHA256 if path.read_bytes() == original else "",
+            )
+            with self.assertRaisesRegex(verifier.Failure, "^corust_tampered_install_discovered$"):
+                corust.check_x64_install(context, artifact_checks)
+            self.assertEqual(install_count, 2)
+            self.assertEqual(entry.read_bytes(), original)

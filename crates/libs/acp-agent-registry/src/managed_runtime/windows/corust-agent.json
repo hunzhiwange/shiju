@@ -1,7 +1,19 @@
 {
   "key": "corust-agent",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "corust-agent",
+    "version": "0.6.0",
+    "bin": "corust-agent-acp.exe",
+    "args": [],
+    "archive_url": "https://github.com/rustingai/corust-agent-release/releases/download/v0.6.0/agent-windows-x64.zip",
+    "archive_sha256": "79d28ce683cb5c7d436a1c9abb759425314a57ec6aa4d02b5fcfb0c84ca124a2",
+    "files": {
+      "corust-agent-acp.exe": "64888116d03e68a695726cff675facf47e26f9f4c6b94de7e3ef71f6a8524681"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
     "status": "pending"

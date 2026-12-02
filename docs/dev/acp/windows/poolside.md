@@ -15,7 +15,8 @@
 
 - **安装与用户同意**。Windows `NativeArtifact` 现有输入是固定 ZIP，`install.py` 用 `zipfile.ZipFile` 打开并验证固定文件集合。最小改动是为已获授权的固定 tar.gz 增加按摘要和精确成员名提取单一普通文件的路径，拒绝链接、额外成员和路径重写，继续复用私有暂存、PE/文件摘要复核与原子发布。在选择安装入口时保留 EULA 同意边界，可另评估从用户主动完成的首方安装导入经核验的固定制品。双架构需复测冷装、取消、重试、幂等、重启发现、错误架构和摘要篡改。 [Windows 合约分发](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [固定制品安装器](../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py)
 - **宿主私有状态和真实隔离**。`AcpLaunchProfile::new_for_agent` 的 Windows 私有 DACL 分支目前仅接收 GLM。任务 53 可复用已有 DACL 构造处理经审查的 Poolside 启动器，并保留非受审入口的拒绝。Poolside v3 的引擎用 Unix Docker socket，启用技能后使用 Seatbelt 限制宿主扫描和激活，MCP stdio 另走受审 worker。Windows 补丁需先确认原版引擎能通过 Windows Docker 端点运行固定镜像和只读绑定，再为宿主提供等效受控通路，将引擎、MCP worker 与 Docker 容器分别纳入权限和生命周期。保留本机回环模型绑定，禁止把可控制 Docker 的端点透传给模型工具，验证重解析点拒绝、私有目录读取范围及会话结束后的回收。 [私有启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [Poolside 启动器](../../../../patches/acp-model-source/poolside/launcher.py) · [MCP 桥](../../../../patches/acp-model-source/poolside/mcp_bridge.py) · [Windows 隔离标准流](../../../../crates/libs/acp-host-io/src/isolated_stdio/windows.rs)
-- **能力元数据**。`annotate_model_source` 从历史固定版本填充 `verified_cli_release`，并把平台填成 `Darwin arm64`。Windows 能力数组来自独立合约。最小修复是按目标和已取得的验收证据填充版本及平台，缺 Windows 原生证据时省略对应字段。任务 53 复验两个架构的回读与拒绝。 [能力注解](../../../../crates/libs/llm-runtime/src/acp/controls.rs)
+
+共享提交 `f1695da496` 已让 Windows 能力回读省略历史版本及平台，Poolside 探针补齐这两个字段的拒绝断言。同一提交增加了 stdio 和 HTTP 验收夹具，后续可用 stdio 与 Poolside 私有 HTTP 桥对接验证。当前 AppContainer 零能力入口通过私有标准流通信，直接 Docker 端点、挂载和宿主扫描仍需受控通路。 [能力注解](../../../../crates/libs/llm-runtime/src/acp/controls.rs) · [共享验收夹具](../../../../scripts/verify_acp_windows.py) · [原生隔离回执](../mcp-acceptance/windows/native-isolation.md)
 
 现有技能接线只将经验证的视图交给受审启动器。历史 Darwin ARM64 回执覆盖了只读技能绑定、单轮原生读与 MCP 同调用 ID 回传、单次审批，以及宿主写回前目标尚不存在。Windows 需重新证明这些行为。 [技能投影](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/poolside.rs) · [Darwin Docker 与网关回执](../skill-coexistence/poolside.md)
 
@@ -23,8 +24,11 @@
 
 在 Windows 11 x64 与 ARM64 各用原生标准用户及对应网关运行。可将同架构原版归档的绝对路径设置为 `SHIJU_ACP_WINDOWS_POOLSIDE_ARCHIVE`，探针会检查归档、唯一 EXE、摘要和架构。生产网关探针检查安装、发现和两种模型来源的关闭行为。安装路径仍关闭时，设计的深度失败为 `poolside_managed_tar_gz_install_unavailable`，前置断言失败会优先报告。
 
+已获授权的原版对照可同时设置 `SHIJU_ACP_WINDOWS_POOLSIDE_STOCK=1`。探针只使用私有目录中已核对的原版 PE，以 Job Object 运行 `--version` 并核对进程架构和退出回收，再通过网关诊断发送一次 `initialize`，固定启动参数为 `acp --sandbox required`。握手结果单独记录。若返回启动或握手失败，使用该诊断状态定位首次中断，Docker 映射、模型、提示和工具执行仍需后续回归。
+
 ```powershell
 py -3 scripts/verify_acp_windows.py --agent poolside --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
+py -3 -m unittest discover -s scripts/tests -p test_poolside_windows_acceptance.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_poolside_
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_poolside
 ```

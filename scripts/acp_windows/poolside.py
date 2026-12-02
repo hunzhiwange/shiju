@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tarfile
@@ -13,6 +14,10 @@ from urllib.error import HTTPError
 AGENT = "poolside"
 VERSION = "1.0.16"
 INSTALL = f"/desktop/acp-install/{AGENT}"
+STOCK_DIAGNOSTIC = "/desktop/acp-diagnostic/poolside-stock-windows"
+STOCK_ARGS = ("acp", "--sandbox", "required")
+DIAGNOSTIC_STATUSES = ("connected", "authentication_required", "startup_failed",
+                       "handshake_failed", "timed_out", "cancelled")
 UNAVAILABLE = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 
@@ -53,6 +58,37 @@ def check_candidate(context, verifier, path, candidate):
         "archive_sha256": candidate["sha256"],
         "entry_sha256": candidate["bin_sha256"],
     }
+    return entry
+
+
+def check_stock_entry(context, verifier, entry):
+    check = verifier.check
+    env = {
+        "XDG_CONFIG_HOME": str(context.root / "poolside-stock-config"),
+        "PATH": str(Path(context.env["SystemRoot"]) / "System32"),
+    }
+    Path(env["XDG_CONFIG_HOME"]).mkdir()
+    stock = context._report["poolside_stock"] = {"version_process": {}}
+    log = context.root / "poolside-version.log"
+    with verifier.native_process([str(entry), "--version"], context.workspace,
+                                 {**context.env, **env}, log, stock["version_process"]) as (child, _):
+        architecture = verifier.native_architecture(child.handle)
+        check(architecture == context.architecture, "poolside_stock_process_wrong_architecture")
+        stock["architecture"] = architecture
+        check(child.wait(timeout=20) == 0, "poolside_stock_version_failed")
+    check(stock["version_process"].get("remaining_processes") == 0,
+          "poolside_stock_version_cleanup_unverified")
+    version = log.read_text(encoding="utf-8", errors="replace").strip()
+    check(re.fullmatch(r"(?:pool(?:-acp)? )?v?" + re.escape(VERSION), version) is not None,
+          "poolside_stock_version_mismatch")
+    stock["version"] = VERSION
+
+    # The diagnostic starts no session, sends no prompt and does not authenticate.
+    status = json.loads(context.request(STOCK_DIAGNOSTIC, {
+        "command": str(entry), "args": list(STOCK_ARGS), "env": env,
+    }))
+    stock["initialize"] = status if status in DIAGNOSTIC_STATUSES else "unexpected"
+    check(status in ("connected", "authentication_required"), "poolside_stock_initialize_failed")
 
 
 def run(context):
@@ -69,11 +105,13 @@ def run(context):
           and candidate["version"] == VERSION and candidate["bin"] == f"pool-windows-{release_arch}.exe",
           "poolside_candidate_contract_changed")
     local_archive = os.environ.get("SHIJU_ACP_WINDOWS_POOLSIDE_ARCHIVE")
-    if local_archive:
-        check_candidate(context, verifier, Path(local_archive), candidate)
+    stock = os.environ.get("SHIJU_ACP_WINDOWS_POOLSIDE_STOCK")
+    check(stock is None or (stock == "1" and local_archive), "poolside_stock_input_invalid")
+    entry = check_candidate(context, verifier, Path(local_archive), candidate) if local_archive else None
 
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
+    check(instructions["supported"] is False and instructions["commands"] == []
+          and instructions.get("unavailable_reason") == UNAVAILABLE,
           "poolside_unreviewed_install_advertised")
     reject(context, check, INSTALL, "POST", UNAVAILABLE, "poolside_unreviewed_install_rejection")
     spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
@@ -89,12 +127,19 @@ def run(context):
     check(options["connected"] is False and len(actual) == len(expected)
           and all(item in actual for item in expected),
           "poolside_unreviewed_model_source_advertised")
+    check("verified_cli_release" not in options and "verified_platform" not in options,
+          "poolside_unverified_platform_metadata_advertised")
 
     session = context.new_session()
     route = f"/session/{session}/acp-model-source" + context.query
     for source in sources:
+        selection = {"source": source}
+        if source == "session_model":
+            selection["model"] = "poolside-fixture/poolside-windows"
         reject(context, check, route, "PUT", NO_MODEL_SOURCE,
                f"poolside_{source}_selection_not_rejected",
-               {"agent": AGENT, "selection": {"source": source}})
+               {"agent": AGENT, "selection": selection})
 
+    if stock:
+        check_stock_entry(context, verifier, entry)
     check(False, "poolside_managed_tar_gz_install_unavailable")

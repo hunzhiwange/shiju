@@ -1,5 +1,49 @@
-use super::verify_windows_history;
+use super::{
+    super::{capabilities, source_protocol},
+    verify_windows_history,
+};
+use model_protocols::ModelProtocol;
+use model_types::ApiInfo;
 use std::{fs, path::PathBuf};
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource as Source, AcpModelSourceCapability as Capability,
+    AcpModelSourceRejectionReason as Reason,
+};
+
+#[test]
+fn windows_iflow_client_protocol_is_chat_for_both_connection_types() {
+    for (id, adapter, url) in [
+        (
+            "deepseek-v4.1-flash-1017",
+            "openai-compatible",
+            "https://example.invalid/v1/chat/completions",
+        ),
+        ("gpt-6.1-sol", "openai-responses", "https://example.invalid/v1/responses"),
+    ] {
+        let api =
+            ApiInfo { id: id.into(), adapter: adapter.into(), url: url.into(), protocols: None };
+        assert_eq!(source_protocol("iflow", &api).unwrap(), ModelProtocol::Chat);
+    }
+}
+
+#[test]
+fn windows_iflow_requires_reviewed_artifacts_for_both_model_sources() {
+    let advertised = capabilities("iflow");
+    for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
+        assert!(
+            advertised
+                .contains(&Capability::Unsupported { source, reason: Reason::UnsupportedCli })
+        );
+        let error = acp_agent_registry::verify_windows_acp_launch(
+            "iflow",
+            "node.exe",
+            &["bundle/entry.js".into(), "--experimental-acp".into()],
+            session_model,
+        )
+        .unwrap_err();
+        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+    }
+}
 
 #[test]
 fn windows_iflow_history_keeps_each_session_in_its_own_private_directory() {

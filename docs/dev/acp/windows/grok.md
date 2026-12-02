@@ -1,6 +1,6 @@
 # Grok Build 1.0.77 Windows 回执
 
-任务 24 已阻塞。x64 和 ARM64 均有固定版本的供应商原生 PE。当前 Windows 生产安装器只接受 ZIP，Grok 的私有模型状态及工具直出仍依赖 Unix 实现。两个候选保持 `pending`，安装、启动和模型来源继续由生产网关拒绝。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/grok.json) · [xAI 安装脚本](https://x.ai/cli/install.ps1)
+任务 24 的 x64 和 ARM64 固定 PE 已接入生产安装合约。共享提交 `cdbd137ec0` 增加单文件 PE 安装、校验和发现，两种架构均固定供应商 1.0.77 的长度、摘要及 `agent stdio`。任务仍阻塞于 Windows 私有模型状态与投影接线，`cli_local` 和 `session_model` 均保持关闭。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/grok.json) · [xAI 安装脚本](https://x.ai/cli/install.ps1)
 
 ## 固定制品静态核对
 
@@ -17,14 +17,14 @@
 
 ## 任务 53 接线与回归
 
-1. **生产安装。** `managed_runtime/windows.rs::NativeArtifact` 按独立 ZIP 建模，`managed_runtime/install.py::install_windows_native` 在校验下载后固定调用 `zipfile.ZipFile`。最小共享改动是让已核准的单文件合约声明直接 PE，将固定摘要的下载写入唯一声明的 `grok.exe`，沿用私有暂存、PE 校验、原子发布、重启发现及篡改拒绝。固定启动参数为 `agent stdio`。在两种架构的标准用户/MSI 派生网关环境核对签名、版本、原版握手、授权登录及必要的 Git 依赖，再核准 `cli_local`。对照 PATH 上的 `npx` 和其他版本覆盖仍被拒绝。
+1. **生产安装。** `archive_format: pe` 将固定摘要的下载放入私有暂存中的唯一 `grok.exe`，复用共享架构校验和原子发布。探针依次核对冷装、生产网关发现与命令、幂等、篡改拒绝和恢复，随后以独占 `GROK_HOME` 检查原版版本和 `initialize` 诊断。双架构仍需核对标准用户/MSI 派生网关、取消和重试、重启发现、签名、授权登录及必要的 Git 依赖，再核准 `cli_local`。
 2. **私有模型状态与直出。** `model_source/profile.rs::AcpLaunchProfile::new_for_agent` 当前仅给 GLM 开放 Windows DACL 构造。`drivers/grok.rs` 的持久目录和 TOML 校验仅支持 Unix，投影依赖 `/usr/bin/python3`，`projection.py` 使用 `fcntl.flock` 和 `O_NOFOLLOW`。复用共享 DACL、所有者及重解析点校验保护每个会话的状态和模型配置。为投影的独占会话锁和工具目录的共享/独占锁使用等效的 Windows 锁与拒绝重解析点的文件打开，并用受审核验的绝对 Python 入口执行。缺 Python 时直出能力应明确拒绝，且不能产生回退模型请求。复验代理绕过配置、回环令牌不传给 MCP 子进程、恢复重绑定、并发访问及取消后回收。
-3. **工具、技能与能力回读。** `skill_mounts/mod.rs::validate` 拒绝全部 Windows 选集，Grok 独占适配还按平台及制品摘要验证入口。待获原生证据后，以合约为准开放已证明的适配，核对原生技能优先级、私有选集可见范围和恢复后的撤除。`controls.rs::annotate_model_source` 当前由版本推定 Darwin arm64，需使用已核验运行时的平台身份。公共 `Context.coexistence` 固定使用 SSE，需补原生 stdio 夹具来覆盖 Grok 的回环工具投影，另外走已声明的远程传输及混合名单拒绝。验证无挂载、挂载、撤除、拒绝四轮，核对原生工具和 MCP 的不同结果各自按原调用 ID 回到模型，名单拒绝优先，拒绝和撤权零下游调用。 [Darwin 技能基线](../skill-coexistence/grok.md)
+3. **工具、技能与能力回读。** `skill_mounts/mod.rs::validate` 拒绝全部 Windows 选集，Grok 独占适配还按平台及制品摘要验证入口。待获原生证据后，以合约为准开放已证明的适配，核对原生技能优先级、私有选集可见范围和恢复后的撤除。共享 `controls.rs::annotate_model_source` 已清除 Windows 未验证平台元数据，取得原生模型请求证据之后再回读平台。共享 `Context.coexistence` 已支持选择 stdio，待私有投影接线后可用来覆盖 Grok 回环工具，另验证远程传输及混合名单拒绝。验证无挂载、挂载、撤除、拒绝四轮，核对原生工具和 MCP 的不同结果各自按原调用 ID 回到模型，名单拒绝优先，拒绝和撤权零下游调用。 [Darwin 技能基线](../skill-coexistence/grok.md)
 4. **原生会话与回收。** 分架构记录授权账户、工作区、选定模型、实际模型请求及最终会话 ID。核对新建、流式回复、取消、超时、崩溃、`load`/`resume`、网关重启恢复、SSE 重连、Job 和状态回收。回环模型和真实授权服务分开取证，另用固定 1.0.24 原版作协议差异对照。
 
 ## 待统一执行
 
-可选的 `SHIJU_ACP_WINDOWS_GROK_EXE` 接收本架构 1.0.77 独立 EXE 的绝对路径，探针先核对字节数、摘要和 PE 架构。按当前门禁预期，探针确认生产网关拒绝未核准的安装与两种模型来源，并以 `grok_managed_vendor_pe_install_unavailable` 报告深度验收的首个断点。
+可选的 `SHIJU_ACP_WINDOWS_GROK_EXE` 接收本架构 1.0.77 独立 EXE 的绝对路径，用于附加静态对照。生产探针检查固定安装、身份和篡改拒绝，确认两种模型来源仍被拒绝，再通过独立诊断观察原版握手。当前实现中，上述检查均达到预期时，探针以 `grok_windows_private_model_state_unavailable` 报告剩余的深度验收断点。
 
 ```powershell
 py -3 scripts/verify_acp_windows.py --agent grok --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep

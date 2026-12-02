@@ -5,8 +5,19 @@ fn acp_onboarding_grok_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("grok").expect("Grok Build must be registered");
     assert_eq!(spec.display_name, "Grok Build");
-    if cfg!(windows) || (cfg!(target_os = "linux") && spec.command.is_empty()) {
-        assert!(spec.command.is_empty());
+    #[cfg(windows)]
+    if spec.command.is_empty() {
+        assert!(spec.args.is_empty());
+    } else {
+        let path = std::path::Path::new(&spec.command);
+        assert!(path.is_absolute());
+        assert_eq!(path.file_name().unwrap(), "grok.exe");
+        assert_eq!(spec.args, ["agent", "stdio"]);
+        acp_agent_registry::verify_windows_acp_installation("grok", &spec.command, &spec.args)
+            .unwrap();
+    }
+    #[cfg(not(windows))]
+    if cfg!(target_os = "linux") && spec.command.is_empty() {
         assert!(spec.args.is_empty());
     } else if spec.command == "npx" {
         assert!(!cfg!(target_os = "linux"));
@@ -21,7 +32,15 @@ fn acp_onboarding_grok_registry_contract() {
 #[test]
 fn acp_onboarding_grok_windows_rejects_npx_fallback() {
     let args = ["-y", "@xai-official/grok@1.0.77", "agent", "stdio"].map(str::to_owned);
-    assert!(acp_agent_registry::verify_windows_acp_launch("grok", "npx", &args, false).is_err());
+    assert!(acp_agent_registry::verify_windows_acp_installation("grok", "npx", &args).is_err());
+    let args = ["agent", "stdio"].map(str::to_owned);
+    for session_model in [false, true] {
+        assert_eq!(
+            acp_agent_registry::verify_windows_acp_launch("grok", "grok.exe", &args, session_model)
+                .unwrap_err(),
+            "Windows ACP has no reviewed launch for the selected model source"
+        );
+    }
     assert_eq!(acp_agent_registry::windows_acp_model_sources("grok"), (false, false));
 }
 

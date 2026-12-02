@@ -1,9 +1,151 @@
 {
   "key": "qwen",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "0.26.7",
+      "args": [
+        "--acp",
+        "--experimental-skills"
+      ],
+      "node_version": "22.23.4",
+      "patch": {
+        "sha256": "a99e3007b0cb0a1b16b66c4835f159258a77f554b5f3f1baab7c0c32b19d19a5",
+        "reference_outputs": {
+          "cli-entry.js": "89c392458627a27448ffaed32102554f0cb72a70f4ec1e60527fa56068afb387",
+          "chunks/chunk-VGW3ZY4O.js": "35026c0c49de4cb13cc793f09e69bf5a0f45a367cb4e66d63fa79f5ff7b41574",
+          "chunks/chunk-CW2OXNKS.js": "ea7ab39eb40dd00bd42ba18257ab9d4d1b97d85f99556e970434755efe372def",
+          "chunks/acpAgent-C3CM2WHA.js": "e81ff979d5633c2c7d4e5afb44e602f706aacac8e5a81e1ae58d0bd24e98e65d",
+          "chunks/chunk-BLIIEKZX.js": "6dc6bdf67a2e646a7fb86199f264d103b3cbc79777cb700cb7db1a62d2dbfeb2"
+        }
+      },
+      "npm": {
+        "package": "@qwen-code/qwen-code",
+        "version": "0.26.7",
+        "url": "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.26.7.tgz",
+        "size": 42991533,
+        "sha256": "4cb0587ce0eb368230b128ffd4ff999e7b517865145a26fdab14b7e744c307f0",
+        "integrity": "sha512-sRFWwmakpvF3bWBfG1M/ijoZG5h8Yxs0IC4cXZP3dJLyEbbTHItyhzMySG4o4CzLGFIfofArummQJo/xcggweQ==",
+        "members": {
+          "package/package.json": "060c3d68437df8df04505e52a0a1c9116781c1c0ed43e7025014ee644e793fcf",
+          "package/LICENSE": "55367b61ccd2a016a0159ad886bd66a3ee6cb5e873d0c75c803c897dd245b075",
+          "package/cli-entry.js": "113efe4104a9fc66f507d34bfd6abbd896ceb77de47f4b468a0825a327fdc6a5",
+          "package/chunks/chunk-VGW3ZY4O.js": "161a720bb4bd604e1deee79dca65eed3ea7660a4311c85ec9b015284ea05fa9b",
+          "package/chunks/chunk-CW2OXNKS.js": "6cce1256ba80ef600125c9a5372681e7233b3519005b9868d9d606aeb9ba90e1",
+          "package/chunks/acpAgent-C3CM2WHA.js": "881bb091a48d583a2130929f8d2a4d43cb814ca50620fa0b06f9eddccc40a257",
+          "package/chunks/chunk-BLIIEKZX.js": "364b5a2270fb796dc446c7debc5bc07fb1d2873deaf3985b6d8c826965911baf"
+        }
+      },
+      "command": "qwen-code/node/node.exe",
+      "entry": "qwen-code/lib/cli-entry.js",
+      "standalone": {
+        "url": "https://github.com/QwenLM/qwen-code/releases/download/v0.26.7/qwen-code-win-x64.zip",
+        "size": 73809891,
+        "sha256": "e833ff403912a7621cf12669fd5d2014af2f1f6198c07f259ee5d8fc46fc533d",
+        "members": {
+          "qwen-code/bin/qwen.cmd": "65bd0284b1090f0a90ac5e9ac752a3f2ef6e778629ea71f961bacf2d027e0e86",
+          "qwen-code/lib/chunks/acpAgent-C3CM2WHA.js": "881bb091a48d583a2130929f8d2a4d43cb814ca50620fa0b06f9eddccc40a257",
+          "qwen-code/lib/chunks/chunk-BLIIEKZX.js": "364b5a2270fb796dc446c7debc5bc07fb1d2873deaf3985b6d8c826965911baf",
+          "qwen-code/lib/chunks/chunk-CW2OXNKS.js": "6cce1256ba80ef600125c9a5372681e7233b3519005b9868d9d606aeb9ba90e1",
+          "qwen-code/lib/chunks/chunk-VGW3ZY4O.js": "161a720bb4bd604e1deee79dca65eed3ea7660a4311c85ec9b015284ea05fa9b",
+          "qwen-code/lib/cli-entry.js": "113efe4104a9fc66f507d34bfd6abbd896ceb77de47f4b468a0825a327fdc6a5",
+          "qwen-code/lib/node_modules/@lydell/node-pty-win32-x64/prebuilds/win32-x64/conpty.node": "39ca40449d890984d9816b079200b3bd62a68653a052fee4dfd5a518ab222ef6",
+          "qwen-code/lib/node_modules/@lydell/node-pty-win32-x64/prebuilds/win32-x64/conpty/OpenConsole.exe": "d1fe7faa62f9e955e2ac2371f95d7e5513df4d496255097158f979c94782c5fc",
+          "qwen-code/lib/node_modules/@lydell/node-pty-win32-x64/prebuilds/win32-x64/conpty/conpty.dll": "7c7430632052ff703540b68371ec43821820aa1335d8e11dfbcd9ff00e9daaed",
+          "qwen-code/lib/node_modules/@lydell/node-pty-win32-x64/prebuilds/win32-x64/conpty_console_list.node": "8097e7d996179acee8bb6238f6e646ed64b9d6d78a7e1e4484f8ad21c522af85",
+          "qwen-code/lib/node_modules/@qwen-code/audio-capture/prebuilds/win32-x64/@qwen-code+audio-capture.node": "461e6412829430c6d6d348edc2ab8aa7840c1033f7f2d378ab3ce2b5b878f5b5",
+          "qwen-code/lib/node_modules/@teddyzhu/clipboard-win32-x64-msvc/clipboard.win32-x64-msvc.node": "684a6092dd41ae733bdf2b57b5068fff3fbee06646f9f80320a422171446c6b6",
+          "qwen-code/lib/package.json": "060c3d68437df8df04505e52a0a1c9116781c1c0ed43e7025014ee644e793fcf",
+          "qwen-code/lib/vendor/ripgrep/x64-win32/rg.exe": "331303d50b7cb4abe04ee549e57b04f65550ce936da1eeba4d4b05909c96eb29",
+          "qwen-code/manifest.json": "cf0af5ab31f67066babedf59c30781e164fe3916c6f87ab38c52e1d7363435fe",
+          "qwen-code/node/node.exe": "dccc52de28d8df2ee22d2062424f8c563070d95d8ad70c54c4bf01d590dec14f"
+        }
+      }
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "0.26.7",
+      "args": [
+        "--acp",
+        "--experimental-skills"
+      ],
+      "node_version": "22.23.4",
+      "patch": {
+        "sha256": "a99e3007b0cb0a1b16b66c4835f159258a77f554b5f3f1baab7c0c32b19d19a5",
+        "reference_outputs": {
+          "cli-entry.js": "89c392458627a27448ffaed32102554f0cb72a70f4ec1e60527fa56068afb387",
+          "chunks/chunk-VGW3ZY4O.js": "35026c0c49de4cb13cc793f09e69bf5a0f45a367cb4e66d63fa79f5ff7b41574",
+          "chunks/chunk-CW2OXNKS.js": "ea7ab39eb40dd00bd42ba18257ab9d4d1b97d85f99556e970434755efe372def",
+          "chunks/acpAgent-C3CM2WHA.js": "e81ff979d5633c2c7d4e5afb44e602f706aacac8e5a81e1ae58d0bd24e98e65d",
+          "chunks/chunk-BLIIEKZX.js": "6dc6bdf67a2e646a7fb86199f264d103b3cbc79777cb700cb7db1a62d2dbfeb2"
+        }
+      },
+      "npm": {
+        "package": "@qwen-code/qwen-code",
+        "version": "0.26.7",
+        "url": "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.26.7.tgz",
+        "size": 42991533,
+        "sha256": "4cb0587ce0eb368230b128ffd4ff999e7b517865145a26fdab14b7e744c307f0",
+        "integrity": "sha512-sRFWwmakpvF3bWBfG1M/ijoZG5h8Yxs0IC4cXZP3dJLyEbbTHItyhzMySG4o4CzLGFIfofArummQJo/xcggweQ==",
+        "members": {
+          "package/package.json": "060c3d68437df8df04505e52a0a1c9116781c1c0ed43e7025014ee644e793fcf",
+          "package/LICENSE": "55367b61ccd2a016a0159ad886bd66a3ee6cb5e873d0c75c803c897dd245b075",
+          "package/cli-entry.js": "113efe4104a9fc66f507d34bfd6abbd896ceb77de47f4b468a0825a327fdc6a5",
+          "package/chunks/chunk-VGW3ZY4O.js": "161a720bb4bd604e1deee79dca65eed3ea7660a4311c85ec9b015284ea05fa9b",
+          "package/chunks/chunk-CW2OXNKS.js": "6cce1256ba80ef600125c9a5372681e7233b3519005b9868d9d606aeb9ba90e1",
+          "package/chunks/acpAgent-C3CM2WHA.js": "881bb091a48d583a2130929f8d2a4d43cb814ca50620fa0b06f9eddccc40a257",
+          "package/chunks/chunk-BLIIEKZX.js": "364b5a2270fb796dc446c7debc5bc07fb1d2873deaf3985b6d8c826965911baf"
+        }
+      },
+      "command": "node.exe",
+      "entry": "cli-entry.js",
+      "node": {
+        "package": "node-win-arm64",
+        "version": "22.23.4",
+        "url": "https://registry.npmjs.org/node-win-arm64/-/node-win-arm64-22.23.4.tgz",
+        "size": 29797710,
+        "sha256": "0d722cd863186c12764c273c73f301c3a79f4a09ec8076d3e519993975e53f64",
+        "integrity": "sha512-xIsB9YCDenH4TSYcVI0FIh5+Rmd56MOesbPy70G2Wa0snMF2L3I2ue2mnfZImei5Yny7jkyU8dH+8//ANWUTpw==",
+        "members": {
+          "package/bin/node.exe": "64d9f6e69b4703870e8cd30a3477127df8b683ea04feb03660e439396549042a",
+          "package/package.json": "ae8cffe419aa17ceab7593c37312f06d9840039bd04751864eeabe258e6c36d7"
+        }
+      },
+      "optional_conpty": [
+        {
+          "package": "@lydell/node-pty",
+          "version": "1.2.0-beta.10",
+          "url": "https://registry.npmjs.org/@lydell/node-pty/-/node-pty-1.2.0-beta.10.tgz",
+          "size": 5093,
+          "sha256": "e8e6bd4907394bcb4551dafd7b6e10d524625cd76e78027e1574e4b214a5c509",
+          "integrity": "sha512-Fv+A3+MZVA8qhkBIZsM1E6dCdHNMyXXz22mAYiMWd03LlyK///F3OH6CKPX9mj4id7LUlxpr45yPzyBVy9aDPw==",
+          "members": {
+            "package/LICENSE": "f8884a291249e0e14ed46e94c96665767a5133159778e355770f4899c45cf5e9",
+            "package/README.md": "a1c434017d22e02a7b3f9647a20ce947349ac03690a7fff96884b171ccd6b7c5",
+            "package/index.js": "4d9d98052d80c995aff7e064fe2c54ca88b3c1911abca89ba159a60b087fcedb",
+            "package/node-pty.d.ts": "05015e0d6619d5302745ce6c9e2e2fed6d87eeeb9b049f44963424d1bf41aa54",
+            "package/package.json": "a5bcdee7a46f239477545637e33e75fa75151834069de6c270df3224de6c8279"
+          }
+        },
+        {
+          "package": "@lydell/node-pty-win32-arm64",
+          "version": "1.2.0-beta.10",
+          "url": "https://registry.npmjs.org/@lydell/node-pty-win32-arm64/-/node-pty-win32-arm64-1.2.0-beta.10.tgz",
+          "size": 2857708,
+          "sha256": "10c0c1ae65408d50d0891fa6f6a5cb34353dc844e2c06df8c30fd0f3f1335592",
+          "integrity": "sha512-PlDJpJX/pnKyy6OmADKzhf+INZDDnzTBGaI0LT4laVNc6NblZNqUSkCMjLFWbeakeuQp0VG37M49WQSN9FDfeA==",
+          "members": {
+            "package/package.json": "0477d9d7bc4deb83cc79b24fdd7d49655d057614e52d4088fc541821f9bacf25",
+            "package/lib/index.js": "c1b82c92c4c63aaa8e8441fc5a291c4727cd3f3550666d2fec7250e0f6d4b173",
+            "package/prebuilds/win32-arm64/conpty.node": "265ac07903913123398dc7da5ba3a27c8fde542f45e74d4ecdf77086e0a1288a",
+            "package/prebuilds/win32-arm64/conpty_console_list.node": "b026e86a8d7de28ac0e9fd29c67964ffc4ddd34b21bad63d132cfcf446305405",
+            "package/prebuilds/win32-arm64/conpty/OpenConsole.exe": "b7763ba27e80d5e84f9e60d1368ec2ddb25dfd10283336c0c9f3f252d35cb2f8",
+            "package/prebuilds/win32-arm64/conpty/conpty.dll": "b6cca5f1081111f59e5255eec043d924ebd11a86d09986c0d121b680540b3380"
+          }
+        }
+      ]
+    }
   }
 }

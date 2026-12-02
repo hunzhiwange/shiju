@@ -118,6 +118,10 @@ fn ensure_private_directory(path: &Path) -> anyhow::Result<()> {
 #[path = "dirac_windows_tests.rs"]
 mod windows_tests;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "dirac_macos_tests.rs"]
+mod macos_tests;
+
 #[cfg(not(any(unix, windows)))]
 pub fn configure(_profile: &mut AcpLaunchProfile, _endpoint: &str) -> anyhow::Result<()> {
     anyhow::bail!("Dirac state ACL is not verified on this platform")

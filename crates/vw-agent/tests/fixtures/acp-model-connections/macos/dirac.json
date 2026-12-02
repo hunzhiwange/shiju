@@ -1,0 +1,137 @@
+{
+  "platform": "macos",
+  "key": "dirac",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/dirac-0.5.24-model-source-v2/node_modules/.bin/dirac",
+        "version": "0.5.24",
+        "sha256": "abbc5f72264b5bf4da8692a93bdcc27e4490d95a9a230632885d77da8fed2096"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-dirac-model",
+            "model_reasoning": true,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Read the synthetic models.json file and report its contents.",
+                  "reply": "DIRAC_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {"/stream":true},
+                      "frames": [
+                        {"id":"chatcmpl-dirac-read","object":"chat.completion.chunk","created":1,"model":"fixture-dirac-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_dirac_bound_read","type":"function","function":{"name":"read_file","arguments":"{\"paths\":[\"models.json\"]}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-dirac-read","object":"chat.completion.chunk","created":1,"model":"fixture-dirac-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {"/stream":true},
+                      "chat_tool_result": {
+                        "call_id": "call_dirac_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-dirac-first","object":"chat.completion.chunk","created":1,"model":"fixture-dirac-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_dirac_bound_first","type":"function","function":{"name":"respond","arguments":"{\"operation\":\"complete\",\"text\":\"DIRAC_BOUND_FIRST\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-dirac-first","object":"chat.completion.chunk","created":1,"model":"fixture-dirac-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and report the second fixture marker.",
+                  "reply": "DIRAC_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {"/stream":true},
+                      "chat_tool_result": {
+                        "call_id": "call_dirac_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-dirac-second","object":"chat.completion.chunk","created":1,"model":"fixture-dirac-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_dirac_bound_second","type":"function","function":{"name":"respond","arguments":"{\"operation\":\"complete\",\"text\":\"DIRAC_BOUND_SECOND\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-dirac-second","object":"chat.completion.chunk","created":1,"model":"fixture-dirac-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {"/stream":true},
+                      "frames": [
+                        {"id":"chatcmpl-dirac-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-dirac-model","choices":[{"index":0,"delta":{"role":"assistant","content":"DIRAC_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/dirac",
+        "version": "0.5.24",
+        "sha256": "c88e043f590a520da3345050e32bbe6930a68cefad60945ef4a7d14648217429"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-dirac-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

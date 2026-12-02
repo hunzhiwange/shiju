@@ -1,5 +1,32 @@
 use crate::acp::{model_source, request, skill_mounts};
-use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
+};
+
+#[test]
+fn acp_linux_harn_keeps_both_model_sources_gated() {
+    let capabilities = super::super::capabilities("harn");
+    for source in [AcpModelSource::SessionModel, AcpModelSource::CliLocal] {
+        assert!(capabilities.contains(&AcpModelSourceCapability::Unsupported {
+            source,
+            reason: AcpModelSourceRejectionReason::UnsupportedCli,
+        }));
+    }
+}
+
+#[test]
+fn acp_linux_harn_source_protocol_stays_chat_for_responses_upstream() {
+    let api = serde_json::from_value(serde_json::json!({
+        "id": "fixture",
+        "adapter": "openai",
+        "url": "https://example.invalid/v1/responses"
+    }))
+    .unwrap();
+    assert_eq!(
+        super::super::source_protocol("harn", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
+}
 
 #[test]
 fn acp_linux_harn_rejects_unreviewed_managed_launch() {

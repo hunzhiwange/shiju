@@ -55,6 +55,16 @@ impl State {
 
 /// Only known application feedback is translated; arbitrary service diagnostics stay literal.
 pub fn feedback(raw: &str) -> Message {
+    // The gateway transport retains the HTTP status and sanitized JSON envelope.
+    let gateway_message = raw.strip_prefix("gateway request failed: ")
+        .and_then(|error| error.find('{').map(|start| &error[start..]))
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok());
+    let reason = gateway_message.as_ref()
+        .and_then(|body| body["error"].as_str())
+        .unwrap_or(raw);
+    if let Some(source) = acp_model_source_feedback(reason) {
+        return Message::new(source, vec![]);
+    }
     let source = match raw {
         "启用工作流执行需要先选择项目根目录" => Some("启用工作流执行需要先选择项目根目录"),
         "识矩登录凭据无效" => Some("识矩登录凭据无效"),
@@ -105,4 +115,15 @@ pub fn feedback(raw: &str) -> Message {
         return Message::new("加载会话历史失败，未发送消息：%s", vec![error.into()]);
     }
     Message::literal(raw.to_owned())
+}
+
+fn acp_model_source_feedback(message: &str) -> Option<&'static str> {
+    Some(match message {
+        "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体" => "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体",
+        "此 ACP 不支持所选连接的模型协议，请更换模型或连接" => "此 ACP 不支持所选连接的模型协议，请更换模型或连接",
+        "所选模型缺少 ACP 所需的工具调用能力，请更换模型" => "所选模型缺少 ACP 所需的工具调用能力，请更换模型",
+        "所选模型不可用或已禁用" => "所选模型不可用或已禁用",
+        "所选供应商缺少有效凭据，请在供应商设置中重新授权或配置密钥" => "所选供应商缺少有效凭据，请在供应商设置中重新授权或配置密钥",
+        _ => return None,
+    })
 }

@@ -132,6 +132,15 @@ impl GatewaySessionClient {
         .await
     }
 
+    pub async fn validate_acp_model_source(
+        &self,
+        directory: &str,
+        update: &vw_api_acp_model::acp_model_source::AcpModelSourceUpdate,
+    ) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {
+        let path = format!("/v1/acp-model-source/{}", encode_session_path_segment(&update.agent));
+        self.transport.post_json(&path, &directory_query(Some(directory)), &update.selection).await
+    }
+
     pub async fn acp_session_options(
         &self,
         session_id: &str,

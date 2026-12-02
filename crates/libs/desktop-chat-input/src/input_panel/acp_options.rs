@@ -254,13 +254,7 @@ pub fn source_controls<'a, Message: Clone + 'static>(
                 {
                     "网关当前未提供客户端模型能力，请检查平台和 ACP 安装。"
                 }
-                AcpModelSourceRejectionReason::UnsupportedCli => {
-                    "此 CLI 尚无经过验证的客户端模型入口"
-                }
-                AcpModelSourceRejectionReason::UnsupportedProtocol => "所选模型协议不受支持",
-                AcpModelSourceRejectionReason::UnsupportedModelCapability => "所选模型能力不受支持",
-                AcpModelSourceRejectionReason::ModelUnavailable => "所选模型不可用或已禁用",
-                AcpModelSourceRejectionReason::MissingCredentials => "请先配置供应商凭据",
+                reason => reason.message(),
             }),
             _ => None,
         };

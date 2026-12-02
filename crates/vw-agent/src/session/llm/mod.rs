@@ -86,6 +86,7 @@ pub(crate) mod recovery_test_support;
 pub(crate) use acp::{
     lifecycle::locked_model as locked_acp_model,
     source_selection::select as select_acp_model_source,
+    source_selection::validate as validate_acp_model_source,
 };
 
 #[cfg(not(target_arch = "wasm32"))]

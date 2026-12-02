@@ -64,7 +64,7 @@ pub async fn do_stream_request_acp<H: Host>(
         return Err(Error::Aborted);
     }
 
-    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
     let cfg = H::config().await.map_err(to_api_error)?;
     let (acp_agent_name, acp_cfg) = lookup_acp_command(&cfg, model, merged_options)
         .ok_or_else(|| to_api_error(format!("acp command not configured for model {}", model.api.id)))?;
@@ -120,14 +120,14 @@ pub async fn do_stream_request_acp<H: Host>(
     if employee && fork_replay.is_some() {
         return Err(acp_option_error("Employee ACP does not support local history forks"));
     }
-    if !employee && source == AcpModelSource::CliLocal
-        && !super::model_source::drivers::capabilities(&acp_agent_name).iter().any(|capability| {
-            matches!(capability, AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal })
-        })
-    {
-        return Err(acp_option_error(
-            "This CLI has no verified entry point for the selected model source",
-        ));
+    if !employee && source == AcpModelSource::CliLocal {
+        super::source_selection::validate_source_capability(
+            &super::model_source::drivers::capabilities(&acp_agent_name),
+            source,
+        )
+        .map_err(|reason| Error::Api(message::AssistantError::Unknown {
+            message: reason.message().into(),
+        }))?;
     }
     if !employee {
         H::reject_expanded(&acp_agent_name, chat_messages)?;
@@ -1796,21 +1796,26 @@ pub fn validate_session_model(
     provider_info: &provider::Info,
     auth_info: Option<&auth::Info>,
 ) -> Result<(), Error> {
+    use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
+    let refusal = |message: &'static str| Error::Api(message::AssistantError::Unknown {
+        message: message.into(),
+    });
     if model.status != "active" || is_acp_model(model) {
-        return Err(to_api_error("ACP session_model requires an active non-ACP Provider/model"));
+        return Err(refusal(Reason::ModelUnavailable.message()));
     }
     if model.provider_id != provider_info.id {
-        return Err(to_api_error("ACP session_model Provider identity mismatch"));
+        return Err(refusal(Reason::ModelUnavailable.message()));
     }
     if crate::prompt::validate_acp_model_connection(model, Some(agent))
-        .map_err(to_api_error)?
+        .map_err(refusal)?
         .is_some()
     {
         let current = provider_info
             .models
             .get(&model.id)
-            .ok_or_else(|| to_api_error("ACP model connection is unavailable"))?;
-        crate::prompt::validate_acp_model_snapshot(model, current).map_err(to_api_error)?;
+            .ok_or_else(|| refusal(Reason::ModelUnavailable.message()))?;
+        crate::prompt::validate_acp_model_snapshot(model, current)
+            .map_err(|_| refusal(Reason::ModelUnavailable.message()))?;
         return Ok(());
     }
     let has_credentials =
@@ -1827,7 +1832,7 @@ pub fn validate_session_model(
     if !has_credentials {
         return Err(Error::Api(message::AssistantError::ProviderAuthError {
             provider_id: model.provider_id.clone(),
-            message: "ACP session_model requires Provider credentials".to_string(),
+            message: Reason::MissingCredentials.message().into(),
         }));
     }
     Ok(())

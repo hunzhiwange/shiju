@@ -944,3 +944,20 @@ async fn acp_model_source_ui_surfaces_http_rejection_without_fallback() {
     assert_eq!(server.take_request().method, "PUT");
     server.join();
 }
+
+#[tokio::test]
+async fn acp_model_source_draft_checks_the_gateway_without_putting_a_session_selection() {
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSourceRejectionReason as Reason, AcpModelSourceUpdate,
+    };
+    let reason = Reason::UnsupportedProtocol.message();
+    let server = test_support::server(vec![(400, json!({"error":reason}))]);
+    let update = AcpModelSourceUpdate { agent: "codex".into(), selection: Default::default() };
+    let error = server.client().validate_acp_model_source("/repo path", &update).await.unwrap_err();
+    assert!(error.contains(reason));
+    let request = server.take_request();
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/v1/acp-model-source/codex?directory=%2Frepo+path");
+    assert_eq!(request.body, json!(update.selection));
+    server.join();
+}

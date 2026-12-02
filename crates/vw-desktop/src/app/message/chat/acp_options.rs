@@ -215,8 +215,7 @@ pub(super) fn select_source(
         Ok(update) => update,
         Err(error) => return app.show_message_toast(crate::app::state::ToastKind::Error, desktop_i18n::input::feedback(&(error))),
     };
-    let draft_options = (session_id == "__empty__" || runtime.draft.is_some())
-        .then(|| runtime.acp_options_state.options.clone());
+    let draft = session_id == "__empty__" || runtime.draft.is_some();
     app.invalidate_project_chat_preferences_read();
     Task::perform(
         async move {
@@ -227,7 +226,7 @@ pub(super) fn select_source(
                     &session_id,
                     directory.as_deref(),
                     &update,
-                    draft_options,
+                    draft,
                 )
                 .await
             }

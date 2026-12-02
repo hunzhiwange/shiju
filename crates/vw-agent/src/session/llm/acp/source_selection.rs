@@ -6,9 +6,13 @@ impl llm_runtime::acp::source_selection::SelectionHost for super::request::Runti
         agent: &str,
     ) -> llm_runtime::acp::host::HostFuture<'_, Result<model_types::Model, String>> {
         Box::pin(async move {
-            let options =
-                serde_json::json!({"acp_agent": agent, "acp_model_source": "session_model"});
-            super::super::prompt::resolve_model_for_options(model, &options).await
+            super::super::prompt::ensure_host();
+            if llm_runtime::prompt::is_auto_model_request(model.as_deref()) {
+                let options =
+                    serde_json::json!({"acp_agent": agent, "acp_model_source": "session_model"});
+                return llm_runtime::prompt::resolve_auto_model("", &options, true).await;
+            }
+            llm_runtime::prompt::resolve_model(model).await
         })
     }
     fn provider(
@@ -27,4 +31,11 @@ impl llm_runtime::acp::source_selection::SelectionHost for super::request::Runti
 }
 pub(crate) async fn select(session: &str, directory: &str, update: vw_api_acp_model::acp_model_source::AcpModelSourceUpdate) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {
     llm_runtime::acp::source_selection::select::<super::request::RuntimeHost>(session, directory, update).await
+}
+
+pub(crate) async fn validate(
+    session: &str,
+    update: &vw_api_acp_model::acp_model_source::AcpModelSourceUpdate,
+) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {
+    llm_runtime::acp::source_selection::validate::<super::request::RuntimeHost>(session, update).await
 }

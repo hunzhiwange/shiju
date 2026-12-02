@@ -188,11 +188,12 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
     assert!(validate_session_model("unreviewed-agent", &model, &info, None).is_err());
     assert!(native_acp_connection_protocol(&model, "codex").is_err());
 
+    use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
     model.capabilities.catalog_execution.as_mut().unwrap().tool_calls_unsupported = true;
-    assert!(native_acp_connection_protocol(&model, "claude").is_err());
+    assert_eq!(native_acp_connection_protocol(&model, "claude"), Err(Reason::UnsupportedModelCapability.message()));
     model.capabilities.catalog_execution.as_mut().unwrap().tool_calls_unsupported = false;
     model.api.protocols = Some(Vec::new());
-    assert!(native_acp_connection_protocol(&model, "claude").is_err());
+    assert_eq!(native_acp_connection_protocol(&model, "claude"), Err(Reason::UnsupportedProtocol.message()));
     model.api.protocols = Some(vec![model_protocols::ProtocolEndpoint {
         protocol: Messages,
         url: format!("{}/messages", model.api.url),
@@ -206,7 +207,7 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
             checked_at: "2026-12-02".into(),
         }],
     }]);
-    assert!(native_acp_connection_protocol(&model, "claude").is_err());
+    assert_eq!(native_acp_connection_protocol(&model, "claude"), Err(Reason::MissingCredentials.message()));
 }
 
 #[test]

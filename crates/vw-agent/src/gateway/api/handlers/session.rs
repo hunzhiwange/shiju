@@ -53,7 +53,10 @@ use gateway_session::ui_ops::{
 /// ```
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
-        .route("/acp-model-source/{agent}", get(acp_options::source_capabilities))
+        .route(
+            "/acp-model-source/{agent}",
+            get(acp_options::source_capabilities).post(acp_options::validate_source),
+        )
         .route("/chat/stream", post(chat_stream))
         .route("/chat/employee-account/revoke", post(employee_account::revoke_account))
         .route("/chat/stream/{request_id}/stop", post(chat_stream_stop))

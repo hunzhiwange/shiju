@@ -1,5 +1,5 @@
 //! ACP host composition and typed route forwarding.
-use vw_api_acp_model::{acp_session::{AcpSessionOptions, AcpSessionSelection}, acp_model_source::AcpModelSourceUpdate};
+use vw_api_acp_model::{acp_session::{AcpSessionOptions, AcpSessionSelection}, acp_model_source::{AcpModelSourceUpdate, AcpSessionModelSelection}};
 use session_engine::agent_binding::AgentBinding;
 use axum::{Json, extract::{Path, Query}, http::HeaderMap};
 use crate::gateway::{ApiError, instance::InstanceQuery};
@@ -16,6 +16,9 @@ impl gateway_session::acp_host::AcpHost for Host {
     }
     async fn select_model_source(session: &str, directory: &str, update: AcpModelSourceUpdate) -> Result<AcpSessionOptions, String> {
         crate::session::llm::select_acp_model_source(session, directory, update).await
+    }
+    async fn validate_model_source(session: &str, update: &AcpModelSourceUpdate) -> Result<AcpSessionOptions, String> {
+        crate::session::llm::validate_acp_model_source(session, update).await
     }
     async fn load_binding(project: &str, session: &str) -> anyhow::Result<Option<AgentBinding>> {
         crate::session::agent_binding::load_scoped(project, session).await
@@ -41,4 +44,19 @@ pub(super) async fn set_source(path: Path<String>, query: Query<InstanceQuery>, 
 }
 pub(super) async fn source_capabilities(path: Path<String>) -> Json<AcpSessionOptions> {
     gateway_session::acp_options::source_capabilities::<Host>(path).await
+}
+
+pub(super) async fn validate_source(
+    path: Path<String>,
+    query: Query<InstanceQuery>,
+    headers: HeaderMap,
+    body: Json<AcpSessionModelSelection>,
+) -> Result<Json<AcpSessionOptions>, ApiError> {
+    gateway_session::acp_options::validate_source::<Host>(
+        path,
+        Query(gateway_instance::host::InstanceQuery { directory: query.0.directory }),
+        headers,
+        body,
+    )
+    .await
 }

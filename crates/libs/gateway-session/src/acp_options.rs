@@ -6,6 +6,8 @@ use crate::session_host::SessionHost;
 use session_engine::agent_binding::AgentBinding;
 use crate::acp_host::AcpHost;
 use axum::{Json, extract::Path};
+use ordered_id as id;
+use vw_api_acp_model::acp_model_source::{AcpModelSourceUpdate, AcpSessionModelSelection};
 use vw_api_acp_model::acp_session::{AcpSessionOptions, AcpSessionSelection};
 pub async fn get<H: AcpHost + SessionHost>(
     path: Path<String>,
@@ -45,7 +47,7 @@ pub async fn set_source<H: AcpHost + SessionHost>(
     path: Path<String>,
     query: Query<InstanceQuery>,
     headers: HeaderMap,
-    Json(update): Json<vw_api_acp_model::acp_model_source::AcpModelSourceUpdate>,
+    Json(update): Json<AcpModelSourceUpdate>,
 ) -> Result<Json<AcpSessionOptions>, ApiError> {
     let session = crate::session_ops::ui_session_get::<H>(path, query, headers).await?.0;
     let _guard = session_engine::message::lock_stream_prompt(
@@ -125,4 +127,27 @@ pub async fn source_capabilities<H: AcpHost + SessionHost>(Path(agent): Path<Str
     let mut options = AcpSessionOptions::default();
     H::annotate_model_source(&mut options, &agent);
     Json(options)
+}
+
+pub async fn validate_source<H: AcpHost>(
+    Path(agent): Path<String>,
+    Query(query): Query<InstanceQuery>,
+    headers: HeaderMap,
+    Json(selection): Json<AcpSessionModelSelection>,
+) -> Result<Json<AcpSessionOptions>, ApiError> {
+    if !crate::shared::has_explicit_directory(&query, &headers) {
+        return Err(ApiError::bad_request("请先选择项目目录"));
+    }
+    let directory = H::resolve_directory(&query, &headers);
+    H::with_tenant_instance(H::current_tenant_scope(), directory, move || {
+        Box::pin(async move {
+            let probe = id::ascending(id::Prefix::Session, None)
+                .map_err(|error| ApiError::internal(error.to_string()))?;
+            H::validate_model_source(&probe, &AcpModelSourceUpdate { agent, selection })
+                .await
+                .map(Json)
+                .map_err(ApiError::bad_request)
+        })
+    })
+    .await
 }

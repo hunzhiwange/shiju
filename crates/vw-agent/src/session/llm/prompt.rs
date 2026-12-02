@@ -113,7 +113,7 @@ pub fn send_prompt(
 #[path = "../../../../libs/llm-runtime/src/prompt_tests.rs"]
 mod prompt_tests;
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 pub(super) async fn resolve_model_for_options(
     model: Option<String>,
     options: &Value,

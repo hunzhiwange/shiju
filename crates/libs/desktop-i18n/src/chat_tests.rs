@@ -2,6 +2,29 @@ use super::I18n;
 use config_ui::DesktopLocale;
 
 #[test]
+fn acp_model_source_feedback_localizes_gateway_rejections() {
+    let source = "此 ACP 不支持所选连接的模型协议，请更换模型或连接";
+    let error = format!("gateway request failed: 400 Bad Request {}", serde_json::json!({
+        "error": source,
+    }));
+    let feedback = super::input::feedback(&error);
+    assert_eq!(feedback.render(I18n::new(DesktopLocale::SimplifiedChinese)).unwrap(), source);
+    assert_eq!(
+        feedback.render(I18n::new(DesktopLocale::TraditionalChinese)).unwrap(),
+        "此 ACP 代理程式不支援所選連線的模型協定，請更換模型或連線。"
+    );
+    assert_eq!(
+        feedback.render(I18n::new(DesktopLocale::English)).unwrap(),
+        "This ACP agent does not support the selected connection's model protocol. Choose another model or connection."
+    );
+    let unrelated = "gateway request failed: 400 Bad Request {\"error\":\"unrecognized\"}";
+    assert_eq!(
+        super::input::feedback(unrelated).render(I18n::new(DesktopLocale::English)).unwrap(),
+        unrelated
+    );
+}
+
+#[test]
 fn desktop_gettext_area_8_cached_exploration_counts_switch_without_reparsing() {
     let counts = super::chat::ExploreCounts { reads: 2, searches: 1, listings: 0, others: 0 };
     assert_eq!(counts.render(I18n::new(DesktopLocale::SimplifiedChinese)), "2 次读取，1 次搜索");

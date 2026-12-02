@@ -205,13 +205,15 @@ pub fn validate_acp_model_connection(
 
 fn reviewed_connection_agent(agent: Option<&str>) -> Result<&str, &'static str> {
     use crate::acp::model_source::drivers;
-    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
-    let agent = agent.map(str::trim).ok_or("ACP model connection requires a reviewed agent")?;
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason as Reason,
+    };
+    let agent = agent.map(str::trim).ok_or(Reason::UnsupportedCli.message())?;
     if acp_agent_registry::agent_registry::built_in_agent_display_name(agent).is_none()
         || !drivers::capabilities(agent)
             .contains(&AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel })
     {
-        return Err("ACP model connection requires a reviewed session-model launch on this platform");
+        return Err(Reason::UnsupportedCli.message());
     }
     Ok(agent)
 }
@@ -233,16 +235,22 @@ pub(crate) fn native_acp_connection_protocol(
 ) -> Result<model_protocols::ModelProtocol, &'static str> {
     use model_transport::routing_selection::{Execution, select};
     use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
+    use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
 
-    if model.status != "active" || is_acp_model(model) || !model.capabilities.toolcall {
-        return Err("ACP model connection requires an active non-ACP model with tool support");
+    if model.status != "active" || is_acp_model(model) {
+        return Err(Reason::ModelUnavailable.message());
+    }
+    if !model.capabilities.toolcall
+        || model.capabilities.catalog_execution.as_ref().is_some_and(|catalog| catalog.tool_calls_unsupported)
+    {
+        return Err(Reason::UnsupportedModelCapability.message());
     }
     let source = crate::acp::model_source::drivers::source_protocol(agent, &model.api)
-        .map_err(|_| "ACP driver has no verified protocol for the selected model connection")?;
+        .map_err(|_| Reason::UnsupportedProtocol.message())?;
     let route = select(model, source, &[Text, Streaming, Tools], &[], Execution::Relay)
-        .map_err(|_| "ACP driver has no matching native protocol for the selected model connection")?;
+        .map_err(|_| Reason::UnsupportedProtocol.message())?;
     if matches!(route.endpoint.authentication, model_protocols::ProtocolAuthentication::None {}) {
-        return Err("ACP model connection requires an authenticated protocol endpoint");
+        return Err(Reason::MissingCredentials.message());
     }
     Ok(source)
 }
@@ -1171,6 +1179,11 @@ pub fn send_prompt(
 /// ```
 pub fn assistant_error_to_string(e: &message::AssistantError) -> String {
     match e {
+        message::AssistantError::ProviderAuthError { message, .. }
+            if message == vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason::MissingCredentials.message() =>
+        {
+            message.clone()
+        }
         // Provider 认证错误：缺少 API Key
         message::AssistantError::ProviderAuthError { provider_id, message } => {
             format!("未配置 {} 的 API Key：{}", provider_id, message)

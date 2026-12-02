@@ -33,27 +33,17 @@ pub async fn load_source_options(
     Ok(options)
 }
 
-/// Validate a draft choice locally or persist an existing session choice at the gateway.
+/// Ask the gateway to validate a draft choice or validate and persist an existing session choice.
 pub async fn save_source_options(
     client: &GatewaySessionClient,
     session_id: &str,
     directory: Option<&str>,
     update: &AcpModelSourceUpdate,
-    draft_options: Option<AcpSessionOptions>,
+    draft: bool,
 ) -> Result<AcpSessionOptions, String> {
     let directory = directory.ok_or("请先选择项目目录")?;
-    if draft_options.is_some() {
-        let mut options =
-            load_source_options(client, session_id, Some(directory), &update.agent, draft_options)
-                .await?;
-        if !options.model_source_capabilities.iter().any(|capability| {
-            matches!(capability, AcpModelSourceCapability::Supported { source: supported } if *supported == update.selection.source)
-        }) {
-            return Err("此智能体不支持所选模型来源".to_string());
-        }
-        options.acp_model_source = update.selection.source;
-        options.selected_model = Some(update.selection.clone());
-        return Ok(options);
+    if draft {
+        return client.validate_acp_model_source(directory, update).await;
     }
     client.acp_session_model_source(session_id, Some(directory), update).await
 }
@@ -225,8 +215,11 @@ impl AcpOptionsState {
         if is_requesting || self.pending || self.source_pending.is_some() {
             return Err("请等待当前请求结束后切换模型来源");
         }
-        if self.options.model_source_capabilities.iter().any(|capability| matches!(capability, AcpModelSourceCapability::Unsupported { source: rejected, .. } if *rejected == source)) {
-            return Err("此智能体不支持所选模型来源");
+        if let Some(reason) = self.options.model_source_capabilities.iter().find_map(|capability| match capability {
+            AcpModelSourceCapability::Unsupported { source: rejected, reason } if *rejected == source => Some(*reason),
+            _ => None,
+        }) {
+            return Err(reason.message());
         }
         let update = AcpModelSourceUpdate {
             agent,

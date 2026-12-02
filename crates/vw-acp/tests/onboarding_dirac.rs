@@ -1,5 +1,6 @@
 use vw_acp::built_in_agent_specs;
 
+#[cfg(not(windows))]
 #[test]
 fn acp_onboarding_dirac_registry_contract() {
     let specs = built_in_agent_specs();
@@ -11,6 +12,16 @@ fn acp_onboarding_dirac_registry_contract() {
         assert_eq!(std::path::Path::new(&spec.command).file_name().unwrap(), "dirac");
         assert_eq!(spec.args, ["--acp"]);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_dirac_pending_contract_does_not_offer_npx() {
+    let specs = built_in_agent_specs();
+    let spec = specs.get("dirac").expect("Dirac must be registered");
+    assert_eq!(spec.display_name, "Dirac");
+    assert!(spec.command.is_empty());
+    assert!(spec.args.is_empty());
 }
 
 async fn run_peer(deny: bool, mcp: bool) {

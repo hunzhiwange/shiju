@@ -1,9 +1,95 @@
 {
   "key": "dirac",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "archives": {
+        "dirac-cli": {
+          "version": "0.5.24",
+          "url": "https://registry.npmjs.org/dirac-cli/-/dirac-cli-0.5.24.tgz",
+          "size": 29707043,
+          "sha256": "b48756f8da356b982f5c300fded8c02f3ea163db57a85e763eac74fcb7fa9d35",
+          "integrity": "sha512-2t5ruurXcboJ3F5KGYNBMapyR/L0TXizEsNn29zWutao1C3ScZyGJUgqmkBK/2hARD78Qs6+TdP1YPJyN+I+9Q==",
+          "entry": "dist/cli.mjs",
+          "entry_sha256": "c88e043f590a520da3345050e32bbe6930a68cefad60945ef4a7d14648217429"
+        },
+        "@modelcontextprotocol/sdk": {
+          "version": "1.32.2",
+          "url": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz",
+          "size": 616330,
+          "sha256": "b8d52553a4b7937c0fd9be60c4013af3f46c9a41c5ddde39b7dd0672e4fe19ef",
+          "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
+          "entry": "dist/esm/client/stdio.js",
+          "entry_sha256": "298514feae7875117a119a2598b40f2346ef07c30152fa7ad2ffb6cfb51782bc"
+        },
+        "ripgrep": {
+          "version": "13.0.0-10",
+          "url": "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v13.0.0-10/ripgrep-v13.0.0-10-x86_64-pc-windows-msvc.zip",
+          "size": 1745480,
+          "sha256": "7b35b95cf3d7f92d8fe087006899617b1b5a6dac4bbed5d4f6ace6f0934799dc",
+          "entry": "rg.exe",
+          "entry_sha256": "5075519d24e22733aacdddd218c7023fc94c49150397e1eda5c4f6b866c3174e"
+        }
+      },
+      "patch_inputs": {
+        "apply.py": "cb7481406d506b97ca8f53254fa3db40efb92ee9a7b39fa446bd6d9fcedc92a6",
+        "session-mcp.mjs": "4e2362bfa6661564693b06ddd0eb85bc4d5edc1e6720ea758589c1234e6455ad",
+        "apply-linux.py": "3c5d8f4fdeea010df0801995ada390c85b5bc98911ce410f0520b2c90f585122",
+        "apply-windows.py": "5bf041982798daa2b26d736c99d16e3a587af4f899f719bdaf1b311d377fe64e",
+        "windows-session.mjs": "6eaaab78dc0e2050cbb91936a4879735898d7ab4a279804337806074ba01b693"
+      },
+      "patched_files": {
+        "dist/shiju-dirac.mjs": "b651f12749c7aaebabd81d4e2a30b9404269a977f4471f6f37d85cc2c54784ee",
+        "dist/session-mcp.mjs": "fd9aa6d8fcc326aa9b41c16cbb91f3429fb33523d0602bbb1778ae1a8ae6c400",
+        "dist/windows-session.mjs": "6eaaab78dc0e2050cbb91936a4879735898d7ab4a279804337806074ba01b693",
+        "dist/shiju-rg.exe": "5075519d24e22733aacdddd218c7023fc94c49150397e1eda5c4f6b866c3174e"
+      }
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "archives": {
+        "dirac-cli": {
+          "version": "0.5.24",
+          "url": "https://registry.npmjs.org/dirac-cli/-/dirac-cli-0.5.24.tgz",
+          "size": 29707043,
+          "sha256": "b48756f8da356b982f5c300fded8c02f3ea163db57a85e763eac74fcb7fa9d35",
+          "integrity": "sha512-2t5ruurXcboJ3F5KGYNBMapyR/L0TXizEsNn29zWutao1C3ScZyGJUgqmkBK/2hARD78Qs6+TdP1YPJyN+I+9Q==",
+          "entry": "dist/cli.mjs",
+          "entry_sha256": "c88e043f590a520da3345050e32bbe6930a68cefad60945ef4a7d14648217429"
+        },
+        "@modelcontextprotocol/sdk": {
+          "version": "1.32.2",
+          "url": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz",
+          "size": 616330,
+          "sha256": "b8d52553a4b7937c0fd9be60c4013af3f46c9a41c5ddde39b7dd0672e4fe19ef",
+          "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
+          "entry": "dist/esm/client/stdio.js",
+          "entry_sha256": "298514feae7875117a119a2598b40f2346ef07c30152fa7ad2ffb6cfb51782bc"
+        },
+        "ripgrep": {
+          "version": "13.0.0-10",
+          "url": "https://github.com/microsoft/ripgrep-prebuilt/releases/download/v13.0.0-10/ripgrep-v13.0.0-10-aarch64-pc-windows-msvc.zip",
+          "size": 1631498,
+          "sha256": "6c12d2c95073a4b981e5706981f42327b6359fc4cd7449ebd11f6769768dea97",
+          "entry": "rg.exe",
+          "entry_sha256": "30edcf8f185ee0c5e0b47d0b13203a20444fd92bee2b852456c8d74ace60356f"
+        }
+      },
+      "patch_inputs": {
+        "apply.py": "cb7481406d506b97ca8f53254fa3db40efb92ee9a7b39fa446bd6d9fcedc92a6",
+        "session-mcp.mjs": "4e2362bfa6661564693b06ddd0eb85bc4d5edc1e6720ea758589c1234e6455ad",
+        "apply-linux.py": "3c5d8f4fdeea010df0801995ada390c85b5bc98911ce410f0520b2c90f585122",
+        "apply-windows.py": "5bf041982798daa2b26d736c99d16e3a587af4f899f719bdaf1b311d377fe64e",
+        "windows-session.mjs": "6eaaab78dc0e2050cbb91936a4879735898d7ab4a279804337806074ba01b693"
+      },
+      "patched_files": {
+        "dist/shiju-dirac.mjs": "b651f12749c7aaebabd81d4e2a30b9404269a977f4471f6f37d85cc2c54784ee",
+        "dist/session-mcp.mjs": "fd9aa6d8fcc326aa9b41c16cbb91f3429fb33523d0602bbb1778ae1a8ae6c400",
+        "dist/windows-session.mjs": "6eaaab78dc0e2050cbb91936a4879735898d7ab4a279804337806074ba01b693",
+        "dist/shiju-rg.exe": "30edcf8f185ee0c5e0b47d0b13203a20444fd92bee2b852456c8d74ace60356f"
+      }
+    }
   }
 }

@@ -1,0 +1,3 @@
+# The gateway verifies these patch inputs by byte digest on every platform.
+*.py text eol=lf
+*.mjs text eol=lf

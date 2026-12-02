@@ -70,6 +70,6 @@ for original, replacement in pairs:
 with helper.open("xb") as stream:
     with Path(__file__).with_name("session-mcp.mjs").open("rb") as source:
         shutil.copyfileobj(source, stream)
-with output.open("x") as stream:
+with output.open("x", encoding="utf-8", newline="") as stream:
     stream.write(s)
 output.chmod(0o755)

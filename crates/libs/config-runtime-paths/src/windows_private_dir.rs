@@ -2,10 +2,11 @@
 
 use std::{
     ffi::{OsStr, c_void},
-    fs::File,
+    fs::{File, OpenOptions},
     io,
     os::windows::{
         ffi::OsStrExt,
+        fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Component, Path, PathBuf, Prefix},
@@ -66,11 +67,7 @@ fn denied(message: &'static str) -> io::Error {
 /// Create the leaf with the private DACL or verify an existing leaf without changing it.
 /// All ancestors must exist as ordinary directories on a local volume.
 pub fn create_or_verify(path: &Path) -> io::Result<()> {
-    let (parents, name) = open_parent(path)?;
-    let acl = PrivateAcl::new()?;
-    let directory =
-        open_directory(parent_handle(&parents), name, FILE_OPEN_IF, READ_CONTROL, Some(&acl))?;
-    acl.verify(directory.as_raw_handle(), PrivateObject::Directory)
+    DirectoryGuard::open_private(path, true).map(|_| ())
 }
 
 /// Hold an ordinary local directory and its ancestors against rename and deletion.
@@ -80,6 +77,25 @@ pub struct DirectoryGuard {
 }
 
 impl DirectoryGuard {
+    /// Open and hold a current-user private directory and its local ancestors.
+    pub fn open_private(path: &Path, create: bool) -> io::Result<Self> {
+        let (parents, name) = open_parent(path)?;
+        let acl = PrivateAcl::new()?;
+        let (disposition, security) = if create {
+            (FILE_OPEN_IF, Some(&acl))
+        } else {
+            (FILE_OPEN, None)
+        };
+        let directory =
+            open_directory(parent_handle(&parents), name, disposition, READ_CONTROL, security)?;
+        acl.verify(directory.as_raw_handle(), PrivateObject::Directory)?;
+        Ok(Self { directory, parents })
+    }
+
+    pub fn verify_private(&self) -> io::Result<()> {
+        PrivateAcl::new()?.verify(self.directory.as_raw_handle(), PrivateObject::Directory)
+    }
+
     pub fn open(path: &Path) -> io::Result<Self> {
         let mut components = path.components();
         if let Some(Component::Prefix(prefix)) = components.next()
@@ -204,6 +220,22 @@ pub fn verify_credential_file(file: &File) -> io::Result<()> {
         return Err(denied("invalid Windows private credential file"));
     }
     PrivateAcl::new()?.verify(handle, PrivateObject::Credential)
+}
+
+/// Open a private file in a directory whose path is held by the caller. With
+/// `lock`, create the empty lock file if necessary and allow advisory locking.
+pub fn open_credential_file(path: &Path, lock: bool) -> io::Result<File> {
+    validate_file_name(path.file_name().ok_or_else(|| invalid("missing Windows file name"))?)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(lock)
+        .create(lock)
+        .truncate(false)
+        .share_mode(if lock { SHARE } else { FILE_SHARE_READ })
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    verify_credential_file(&file)?;
+    Ok(file)
 }
 
 /// Reject alternate data streams, ambiguous Win32 spellings and reserved device names.

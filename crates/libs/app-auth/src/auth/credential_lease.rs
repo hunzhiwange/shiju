@@ -363,16 +363,43 @@ pub(super) fn refresh_publication_error(error: String) -> AuthErrorCode {
 
 #[cfg(not(unix))]
 pub struct CredentialLease {
+    #[cfg(windows)]
+    chatgpt: windows_chatgpt::ChatGptLease,
+    #[cfg(not(windows))]
     _unsupported: (),
 }
 
+#[cfg(windows)]
+mod windows_chatgpt;
+
 #[cfg(not(unix))]
 impl CredentialLease {
+    #[cfg(windows)]
+    pub(super) fn new_chatgpt_windows(
+        root: &std::path::Path,
+        root_guard: &config_runtime_paths::windows_private_dir::DirectoryGuard,
+        path: std::path::PathBuf,
+        create: bool,
+    ) -> Result<Self, String> {
+        Ok(Self { chatgpt: windows_chatgpt::ChatGptLease::open(root, root_guard, path, create)? })
+    }
+
     pub fn read(&self) -> Result<AccountCredential, String> {
+        #[cfg(windows)]
+        return self.chatgpt.read().map(AccountCredential::ChatGpt);
+        #[cfg(not(windows))]
         Err("official account locking requires a reviewed host adapter".into())
     }
 
     pub fn save(&self, _credential: &AccountCredential) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let AccountCredential::ChatGpt(credential) = _credential else {
+                return Err("official credential service mismatch".into());
+            };
+            self.chatgpt.save(credential)
+        }
+        #[cfg(not(windows))]
         Err("official account locking requires a reviewed host adapter".into())
     }
 
@@ -413,6 +440,9 @@ impl CredentialLease {
     }
 
     pub fn remove_unpublished_oauth(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        return self.chatgpt.remove();
+        #[cfg(not(windows))]
         self.remove_oauth_file()
     }
 

@@ -195,5 +195,5 @@ impl AccountCredential {
 
 #[cfg(not(unix))]
 pub(super) const UNSUPPORTED: &str = "official credential storage requires a reviewed host ACL adapter";
-pub(super) const INVALID_MATERIAL: &str = "invalid official account material";
-pub(super) const MAX_BYTES: usize = 100_000;
+pub(in crate::auth) const INVALID_MATERIAL: &str = "invalid official account material";
+pub(in crate::auth) const MAX_BYTES: usize = 100_000;

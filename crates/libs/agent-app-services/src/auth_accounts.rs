@@ -127,6 +127,15 @@ impl AuthAccountStore {
             credentials: CredentialFileStore::new(credential_root)?,
         })
     }
+
+    #[cfg(windows)]
+    pub fn new_chatgpt(database: GlobalDatabase, credential_root: &Path) -> Result<Self, String> {
+        Ok(Self {
+            metadata: GatewaySettingsStore::new(database)
+                .map_err(|_| "official account metadata unavailable")?,
+            credentials: CredentialFileStore::new_chatgpt(credential_root)?,
+        })
+    }
     /// Open a host-private ChatGPT registration through the managed credential owner.
     pub fn chatgpt_lease(
         &self,

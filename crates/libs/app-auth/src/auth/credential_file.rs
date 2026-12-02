@@ -37,12 +37,16 @@ use material::{INVALID_MATERIAL, MAX_BYTES};
 use material::DIRECTORY_MARKER;
 #[cfg(not(unix))]
 use material::UNSUPPORTED;
+#[cfg(windows)]
+pub(super) use material::{INVALID_MATERIAL, MAX_BYTES};
 
 /// Root is supplied by the authorized execution host, never a client path.
 pub struct CredentialFileStore {
     root: PathBuf,
     #[cfg(unix)]
     anchor: Arc<PrivateDirectory>,
+    #[cfg(windows)]
+    chatgpt_root: std::sync::Arc<config_runtime_paths::windows_private_dir::DirectoryGuard>,
     owner: Option<String>,
 }
 
@@ -72,6 +76,15 @@ impl CredentialFileStore {
         Err(UNSUPPORTED.into())
     }
 
+    #[cfg(windows)]
+    pub fn new_chatgpt(root: &Path) -> Result<Self, String> {
+        use config_runtime_paths::windows_private_dir::DirectoryGuard;
+
+        let guard = DirectoryGuard::open_private(root, true)
+            .map_err(|_| "official credential storage unavailable")?;
+        Ok(Self { root: root.into(), chatgpt_root: std::sync::Arc::new(guard), owner: None })
+    }
+
     /// Select a managed scope after the caller verifies the principal's authority.
     /// Launch-only credentials live separately and are never consulted by this view.
     pub fn for_owner(&self, principal: &str) -> Result<Self, String> {
@@ -82,6 +95,8 @@ impl CredentialFileStore {
             root: self.root.clone(),
             #[cfg(unix)]
             anchor: self.anchor.clone(),
+            #[cfg(windows)]
+            chatgpt_root: self.chatgpt_root.clone(),
             owner: Some(scope_component(principal)),
         })
     }
@@ -288,7 +303,11 @@ impl CredentialFileStore {
         {
             CredentialLease::new(owner.scoped_path(path), CredentialKind::ChatGpt, create)
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            CredentialLease::new_chatgpt_windows(&owner.root, &owner.chatgpt_root, path, create)
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = (path, create);
             Err(UNSUPPORTED.into())

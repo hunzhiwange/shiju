@@ -9,10 +9,10 @@ fn model_connection_chatgpt_registers_an_independent_browser_flow() {
     assert_eq!(method.trusted_login_hosts, &["auth.openai.com"]);
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, all(windows, test)))]
 pub(super) mod local {
     use super::*;
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     use axum::body::to_bytes;
     use axum::{
         Json, Router,
@@ -22,7 +22,7 @@ pub(super) mod local {
         routing::{get, post},
     };
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     use model_transport::{
         ConnectionRelayIdentity, RelayIdentity,
         provider_transport::{ProviderTransport, with_loopback_chatgpt},
@@ -37,7 +37,7 @@ pub(super) mod local {
         collections::HashMap,
         sync::{Arc, Mutex},
     };
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     use tokio_util::sync::CancellationToken;
     use vw_api_transport::TenantScope;
 
@@ -287,7 +287,7 @@ pub(super) mod local {
             .status()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn bound_model(binding: &ConnectionRelayIdentity) -> model_types::Model {
         let mut capabilities = agent_provider::provider::default_model_capabilities();
         capabilities.catalog_execution = Some(model_types::CatalogExecutionCapabilities {
@@ -364,7 +364,7 @@ pub(super) mod local {
         (upstream, address, issuer, tokio_util::task::AbortOnDropHandle::new(server))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     #[tokio::test]
     async fn model_connection_chatgpt_scopes_routing_refresh_and_revocation() {
         let home = tempfile::tempdir().unwrap();
@@ -534,6 +534,173 @@ pub(super) mod local {
         server.abort();
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn model_connection_chatgpt_windows_local_scope() {
+        use axum::{Extension, body::Body, extract::ConnectInfo, middleware};
+        use config_runtime_paths::windows_private_dir::open_credential_file;
+        use std::net::SocketAddr;
+        use tower::ServiceExt;
+
+        let home = tempfile::tempdir().unwrap();
+        let database = GlobalDatabase::for_home(home.path()).unwrap();
+        let directory = home.path().to_str().unwrap();
+        let tenant = TenantScope::default();
+        let other = tenant.clone().with_user_id(vw_api_transport::UserId::new("other").unwrap());
+        let owner = || context(&database, directory, &tenant);
+        let (upstream, _, issuer, _server) = spawn_fixture(false).await;
+        let scope = chatgpt::fixture_scope(chatgpt::Fixture {
+            root: home.path().into(),
+            database: database.clone(),
+            issuer: issuer.clone(),
+            api: format!("{issuer}/v1"),
+        });
+        let routes = Router::new()
+            .route(
+                "/",
+                get(|| async {
+                    if chatgpt::available_locally() {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::NOT_FOUND
+                    }
+                }),
+            )
+            .layer(middleware::from_fn(chatgpt::local_gateway));
+        for (peer, host, forwarded, has_fixture, expected) in [
+            ("127.0.0.1:1234", "127.0.0.1:443", None, true, StatusCode::OK),
+            ("127.0.0.1:1234", "localhost", None, false, StatusCode::NOT_FOUND),
+            ("192.0.2.1:1234", "localhost", None, true, StatusCode::NOT_FOUND),
+            ("127.0.0.1:1234", "gateway.example", None, true, StatusCode::NOT_FOUND),
+            ("127.0.0.1:1234", "localhost", Some("forwarded"), true, StatusCode::NOT_FOUND),
+            ("127.0.0.1:1234", "localhost", Some("x-forwarded-for"), true, StatusCode::NOT_FOUND),
+        ] {
+            let mut request = axum::http::Request::builder()
+                .header("host", host)
+                .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+            if let Some(header) = forwarded {
+                request = request.header(header, "for=192.0.2.1");
+            }
+            let route = if has_fixture {
+                routes.clone().layer(Extension(scope.clone()))
+            } else {
+                routes.clone()
+            };
+            assert_eq!(
+                route.oneshot(request.body(Body::empty()).unwrap()).await.unwrap().status(),
+                expected
+            );
+        }
+        assert_eq!(
+            dispatch(owner(), start(json!({}))).await.err().unwrap().status,
+            StatusCode::NOT_IMPLEMENTED
+        );
+
+        chatgpt::with_local(scope, async {
+            let (id, query) = begin(owner(), json!({})).await;
+            assert_eq!(
+                dispatch(context(&database, directory, &other), status(&id))
+                    .await
+                    .err()
+                    .unwrap()
+                    .status,
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                callback(&upstream, &query, "wrong-state", "identity-only", Some(ID)).await,
+                StatusCode::BAD_REQUEST
+            );
+            assert!(matches!(
+                dispatch(owner(), status(&id)).await.unwrap(),
+                ConnectionReply::Flow(ProviderConnectionFlow::Pending { .. })
+            ));
+            assert_eq!(
+                callback(&upstream, &query, &query["state"], "identity-only", Some(ID)).await,
+                StatusCode::OK
+            );
+            let ConnectionReply::Flow(ProviderConnectionFlow::Connected { connection }) =
+                dispatch(owner(), status(&id)).await.unwrap()
+            else {
+                panic!("expected identity-only registration");
+            };
+            assert_eq!(connection.inference_available, Some(false));
+            let reference = connection.connection_id;
+            assert_eq!(
+                dispatch(owner(), ConnectionAction::Select(reference.clone()))
+                    .await
+                    .err()
+                    .unwrap()
+                    .status,
+                StatusCode::CONFLICT
+            );
+
+            let (id, next) = begin(owner(), json!({"connection_id": reference})).await;
+            assert_eq!(next["ext_agent_host_id"], query["ext_agent_host_id"]);
+            assert_eq!(
+                callback(&upstream, &next, &next["state"], "plan", None).await,
+                StatusCode::OK
+            );
+            assert!(matches!(
+                dispatch(owner(), status(&id)).await.unwrap(),
+                ConnectionReply::Flow(ProviderConnectionFlow::Connected { connection })
+                    if connection.inference_available == Some(true)
+            ));
+            assert!(matches!(
+                dispatch(owner(), ConnectionAction::Select(reference.clone())).await.unwrap(),
+                ConnectionReply::Selected(connection) if connection.selected
+            ));
+            assert!(
+                chatgpt::catalog_account(&other, directory, &reference).is_err(),
+                "a different gateway user cannot use the selected account"
+            );
+            let account = chatgpt::catalog_account(&tenant, directory, &reference).unwrap();
+            let token = account.access_token().await.unwrap();
+            assert_eq!(
+                chatgpt::models(&token).await.unwrap().into_iter().collect::<Vec<_>>(),
+                [MODEL]
+            );
+
+            let root = home.path().join("chatgpt-accounts");
+            assert!(open_credential_file(&root.join("host-id"), false).is_ok());
+            let account_id = hex::encode(Sha256::digest(ID));
+            let name = hex::encode(Sha256::digest(account_id.as_bytes()));
+            let material = walkdir::WalkDir::new(&root)
+                .into_iter()
+                .map(Result::unwrap)
+                .find(|entry| entry.file_name() == std::ffi::OsStr::new(&name))
+                .expect("scoped material")
+                .into_path();
+            assert!(open_credential_file(&material, false).is_ok());
+            let lock =
+                open_credential_file(&material.with_extension("session-lock"), true).unwrap();
+            lock.try_lock().unwrap();
+            assert!(chatgpt::catalog_account(&tenant, directory, &reference).is_err());
+            drop(lock);
+
+            assert!(matches!(
+                dispatch(owner(), ConnectionAction::Disconnect(reference.clone())).await.unwrap(),
+                ConnectionReply::Removed(true)
+            ));
+            assert!(chatgpt::catalog_account(&tenant, directory, &reference).is_err());
+            assert_eq!(upstream.calls.lock().unwrap().as_slice(), ["refresh", "revoke"]);
+
+            // Widen the ACL on synthetic, already revoked material and verify the
+            // production file opener rejects it even for the current OS user.
+            let result = std::process::Command::new("icacls.exe")
+                .arg(std::fs::canonicalize(&material).unwrap())
+                .args(["/grant", "*S-1-1-0:(R)"])
+                .output()
+                .unwrap();
+            assert!(result.status.success());
+            assert_eq!(
+                open_credential_file(&material, false).unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+        })
+        .await;
+    }
+
+    #[cfg(unix)]
     pub(in crate::provider::connections) async fn ordinary_session_through_gateway() {
         use super::super::end_to_end_tests::{
             Gateway, UPSTREAM, assert_quota_exhausted, tool_round_trip,

@@ -70,7 +70,17 @@ pub(crate) fn with_local_sync<T>(scope: Local, action: impl FnOnce() -> T) -> T 
 }
 
 pub(in crate::provider) fn available_locally() -> bool {
-    local().enabled && cfg!(unix)
+    let scope = local();
+    if !scope.enabled {
+        return false;
+    }
+    // Exercise the Windows storage adapter with loopback OAuth fixtures until
+    // native x64 and ARM64 authorization and isolation have been verified.
+    #[cfg(all(windows, test))]
+    if scope.fixture.is_some() {
+        return true;
+    }
+    cfg!(unix)
 }
 
 pub(crate) async fn with_local<T>(local: Local, action: impl Future<Output = T>) -> T {
@@ -316,7 +326,7 @@ async fn poll(
     let owner = Owner::new(&registry.owner());
     let attempt = attempts()?
         .get(&id)
-        .filter(|attempt| local().enabled && attempt.owner == owner)
+        .filter(|attempt| available_locally() && attempt.owner == owner)
         .cloned()
         .ok_or_else(|| ApiError::not_found("ChatGPT sign-in attempt not found"))?;
     let id = AuthFlowId(id);
@@ -460,7 +470,11 @@ fn reference<'a>(
 }
 
 fn account_store(registry: &Registry) -> Result<AuthAccountStore, ApiError> {
-    AuthAccountStore::new(registry.database.clone(), &private_root()).map_err(|_| unavailable())
+    #[cfg(windows)]
+    let open = AuthAccountStore::new_chatgpt;
+    #[cfg(not(windows))]
+    let open = AuthAccountStore::new;
+    open(registry.database.clone(), &private_root()).map_err(|_| unavailable())
 }
 
 fn read(registry: &Registry, owner: &Owner, id: &str) -> Result<ChatGptCredential, ApiError> {
@@ -568,10 +582,10 @@ async fn revoke_session(
     connection_id: String,
 ) -> Result<ConnectionReply, ApiError> {
     let (lease, mut credential) = on_storage_thread(move || {
-        let id = account_reference(&registry, &connection_id)?;
-        if !local().enabled {
+        if !available_locally() {
             return Err(unsupported());
         }
+        let id = account_reference(&registry, &connection_id)?;
         let accounts = account_store(&registry)?;
         let owner = Owner::new(&registry.owner());
         let lease = accounts.chatgpt_lease(owner.scope(), &id, false).map_err(auth_error)?;
@@ -616,6 +630,9 @@ pub(in crate::provider) fn catalog_account(
     directory: &str,
     connection_id: &str,
 ) -> Result<Account, ApiError> {
+    if !available_locally() {
+        return Err(unsupported());
+    }
     let registry = open_registry(tenant, directory)?;
     let (summary, credential) = registry.resolve_connection(&registry.owner(), connection_id)?;
     if !summary.selected {
@@ -698,9 +715,7 @@ pub(in crate::provider) fn open_registry(
     tenant: &TenantScope,
     directory: &str,
 ) -> Result<Registry, ApiError> {
-    let paths = agent_paths::paths();
-    let database = GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?;
-    let private_root = config_runtime_paths::home_config_dir(&paths.home);
+    let (database, private_root) = registry_storage()?;
     let store = ConnectionStore::new(database.clone(), &private_root)?;
     let context = ConnectionContext {
         tenant: tenant.clone(),
@@ -708,6 +723,16 @@ pub(in crate::provider) fn open_registry(
         ..Default::default()
     };
     Ok(Registry { context, database, store, providers: Vec::new() })
+}
+
+fn registry_storage() -> Result<(GlobalDatabase, std::path::PathBuf), ApiError> {
+    #[cfg(all(windows, test))]
+    if let Some(fixture) = local().fixture {
+        return Ok((fixture.database.clone(), fixture.root.clone()));
+    }
+    let paths = agent_paths::paths();
+    let database = GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?;
+    Ok((database, config_runtime_paths::home_config_dir(&paths.home)))
 }
 
 fn private_root() -> std::path::PathBuf {
@@ -718,6 +743,7 @@ fn private_root() -> std::path::PathBuf {
     config_runtime_paths::home_config_dir(&agent_paths::paths().home).join("chatgpt-accounts")
 }
 
+#[cfg(not(windows))]
 fn host_id(root: &Path) -> Result<String, ApiError> {
     #[cfg(unix)]
     {
@@ -744,8 +770,45 @@ fn host_id(root: &Path) -> Result<String, ApiError> {
         return Err(unavailable());
     }
     let id = std::fs::read_to_string(file).map_err(|_| unavailable())?;
+    validate_host_id(id)
+}
+
+#[cfg(windows)]
+fn host_id(root: &Path) -> Result<String, ApiError> {
+    use config_runtime_paths::windows_private_dir::{
+        DirectoryGuard, open_credential_file, verify_credential_file,
+    };
+    use std::io::{ErrorKind, Read};
+
+    let directory = DirectoryGuard::open_private(root, true).map_err(|_| unavailable())?;
+    let root = std::fs::canonicalize(root).map_err(|_| unavailable())?;
+    let path = root.join("host-id");
+    let file = match open_credential_file(&path, false) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let mut candidate = tempfile::NamedTempFile::new_in(&root).map_err(|_| unavailable())?;
+            verify_credential_file(candidate.as_file()).map_err(|_| unavailable())?;
+            write!(candidate, "urn:uuid:{}", Uuid::new_v4()).map_err(|_| unavailable())?;
+            candidate.as_file().sync_all().map_err(|_| unavailable())?;
+            directory.verify_private().map_err(|_| unavailable())?;
+            verify_credential_file(candidate.as_file()).map_err(|_| unavailable())?;
+            if let Err(error) = candidate.persist_noclobber(&path)
+                && error.error.kind() != ErrorKind::AlreadyExists
+            {
+                return Err(unavailable());
+            }
+            open_credential_file(&path, false).map_err(|_| unavailable())?
+        }
+        Err(_) => return Err(unavailable()),
+    };
+    let mut id = String::new();
+    file.take(46).read_to_string(&mut id).map_err(|_| unavailable())?;
+    validate_host_id(id)
+}
+
+fn validate_host_id(id: String) -> Result<String, ApiError> {
     let uuid = id.strip_prefix("urn:uuid:").and_then(|id| Uuid::parse_str(id).ok());
-    if uuid.is_none_or(|uuid| uuid.get_version_num() != 4) {
+    if id.len() != 45 || uuid.is_none_or(|uuid| uuid.get_version_num() != 4) {
         return Err(unavailable());
     }
     Ok(id)

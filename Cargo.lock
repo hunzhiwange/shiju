@@ -1876,6 +1876,7 @@ dependencies = [
  "app-provider-validation",
  "base64 0.23.1",
  "chrono",
+ "config-runtime-paths",
  "libc",
  "product-version",
  "reqwest 0.13.4",

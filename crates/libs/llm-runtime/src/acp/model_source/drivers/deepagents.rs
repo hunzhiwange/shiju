@@ -56,3 +56,7 @@ pub fn configure(
 #[cfg(test)]
 #[path = "deepagents_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, windows))]
+#[path = "deepagents_windows_tests.rs"]
+mod windows_tests;

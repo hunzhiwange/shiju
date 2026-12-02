@@ -6,7 +6,8 @@
       "version": "0.10.201",
       "url": "https://github.com/burin-labs/harn/releases/download/v0.10.201/harn-x86_64-pc-windows-msvc.zip",
       "sha256": "65b7023f20d2280e45d34cc0b7fd630fcc2c873e831694753ff000e4d7fa0fff",
-      "size": 88900726
+      "size": 88900726,
+      "engine_sha256": "38e60ca9329962fb491e4ce8229bf62d9913a81ff2120fa0658d09991d3f97a8"
     }
   },
   "aarch64": {

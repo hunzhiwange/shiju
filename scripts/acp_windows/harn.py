@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 from urllib.error import HTTPError
+from zipfile import BadZipFile, Path as ZipPath, ZipFile
 
 AGENT = "harn"
 VERSION = "0.10.201"
@@ -12,6 +13,24 @@ INSTALL = "/desktop/acp-install/harn"
 DEFAULTS = "/global/config/acp/defaults"
 MODEL_SOURCE = "/acp-model-source/harn"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
+
+
+def verify_candidate(path, candidate, verifier):
+    check = verifier.check
+    check(path.is_absolute() and path.is_file() and path.resolve() == path
+          and not verifier.linked(path), "harn_candidate_not_regular_file")
+    check(path.stat().st_size == candidate["size"], "harn_candidate_size_mismatch")
+    check(verifier.sha256(path) == candidate["sha256"], "harn_candidate_digest_mismatch")
+    try:
+        with ZipFile(path) as archive:
+            check(archive.namelist().count("harn.exe") == 1,
+                  "harn_candidate_engine_missing_or_duplicate")
+            engine = ZipPath(archive, at="harn.exe")
+            check(verifier.pe_architecture(engine) == "x64", "harn_candidate_engine_architecture_mismatch")
+            check(verifier.sha256(engine) == candidate["engine_sha256"],
+                  "harn_candidate_engine_digest_mismatch")
+    except BadZipFile:
+        check(False, "harn_candidate_invalid_zip")
 
 
 def run(context):
@@ -28,11 +47,7 @@ def run(context):
     check(candidate["version"] == VERSION, "harn_candidate_version_changed")
     local = os.environ.get("SHIJU_ACP_WINDOWS_HARN_CANDIDATE")
     if local and context.architecture == "x64":
-        path = Path(local)
-        check(path.is_absolute() and path.is_file() and path.resolve() == path
-              and not verifier.linked(path), "harn_candidate_not_regular_file")
-        check(path.stat().st_size == candidate["size"], "harn_candidate_size_mismatch")
-        check(verifier.sha256(path) == candidate["sha256"], "harn_candidate_digest_mismatch")
+        verify_candidate(Path(local), candidate, verifier)
 
     instructions = json.loads(context.request(INSTALL))
     check(instructions["supported"] is False and instructions["commands"] == [],

@@ -1,5 +1,13 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn windows_harn_rejects_selected_skills_without_a_reviewed_mount() {
+    assert!(super::super::validate("harn", false).is_ok());
+    let error = super::super::validate("harn", true).unwrap_err();
+    assert!(error.to_string().contains("harn: no verified Windows skill directory mount"));
+}
+
 #[derive(Clone)]
 struct Fixture(std::path::PathBuf);
 

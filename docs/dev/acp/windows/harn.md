@@ -14,6 +14,8 @@
 3. `skill_mounts/mod.rs::validate` 拒绝 Windows 技能选择，现有 Harn launcher 依赖 Unix 的 `O_NOFOLLOW` 等标志制作原生技能快照，且复用 Cortex `sandbox-exec` 启动 stdio MCP。应将经过重解析点及目录边界检查的只读技能选集交给受审 Harn 加载器，保留原生优先级、禁用语义、签名和正文延迟加载。MCP 由 Windows 隔离宿主独立启动，保留拒绝优先、原调用 ID 和参数匹配、一次性审批和取消清理。公共 `Context.coexistence` 当前固定 SSE 传输，需增加 stdio 夹具，并用实际模型续轮和下游审计核对无挂载、挂载、撤除、拒绝四轮计数 0/1/0/0。取消后核对迟到批准不触发调用，恢复时重新核验挂载选集。
 4. `controls.rs::annotate_model_source` 将已记录版本统一标注为 `Darwin arm64`。启用 Windows 功能时应由已核验安装身份提供平台和架构，复验两架构回读，并验证无制品或摘要不匹配时不宣告 Windows 原生能力。
 
+续查共享工作区时，Windows 固定 ZIP 安装器已有其他适配器接入。Harn 的按架构发现仍只返回待定合约。已提供的 `acp-host-io::spawn_isolated_stdio` 接收可执行文件及参数，返回私有 stdio 和 Job 生命周期，尚未提供 Harn 需要的工作目录及会话宿主代理。Windows 私有 launch profile 仍只允许 GLM，公共四轮仍固定 SSE。当前工作区及本地 `target` 未找到双架构受审 Harn Windows 启动器和补丁引擎。续查沿用已记录的固定发行证据。
+
 ## 待回归
 
 | 验收轴 | x64 | ARM64 |
@@ -23,7 +25,7 @@
 | 中继选模、真实服务、读写审批和技能延迟加载 | 待私有目录与宿主边界接线 | 待私有目录与宿主边界接线 |
 | MCP 续轮与四轮计数、取消和 Job 回收 | 待 Windows stdio 沙箱与夹具 | 待 Windows stdio 沙箱与夹具 |
 
-生产探针检查安装能力、POST 拒绝原因、空的内置启动规格和两种模型来源均标为不支持。预期分别以 `harn_reviewed_windows_launcher_missing` 或 `harn_native_windows_arm64_artifact_missing` 结束，深度验收预期退出 1。x64 可令 `SHIJU_ACP_WINDOWS_HARN_CANDIDATE` 指向本地官方 ZIP 的绝对路径，先核验大小和摘要。
+生产探针检查安装能力、POST 拒绝原因、空的内置启动规格和两种模型来源均标为不支持。预期分别以 `harn_reviewed_windows_launcher_missing` 或 `harn_native_windows_arm64_artifact_missing` 结束，深度验收预期退出 1。x64 可令 `SHIJU_ACP_WINDOWS_HARN_CANDIDATE` 指向本地官方 ZIP 的绝对路径。探针先核验归档大小、摘要及其中唯一的 `harn.exe` 的 PE 架构、摘要，直接读取 ZIP 成员。另已编写 Windows 技能门禁用例，覆盖无选择和显式选择。
 
 ```powershell
 py -3 scripts/verify_acp_windows.py --agent harn --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep

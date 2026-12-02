@@ -1,6 +1,9 @@
 #[test]
 fn acp_skill_mount_openclaw_selected_mounts_require_owned_gateway_contract() {
-    assert!(super::super::validate("openclaw", true).is_ok());
+    assert_eq!(
+        super::super::validate("openclaw", true).is_ok(),
+        !cfg!(any(windows, target_os = "linux")),
+    );
 }
 
 #[test]

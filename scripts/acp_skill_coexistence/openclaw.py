@@ -51,6 +51,10 @@ def install_linux(env, manifest, runtime, arch):
         raise AssertionError("private OpenClaw installation timed out") from None
     require(result.returncode == 0, "private OpenClaw installation failed")
 
+    return verify_linux_native(runtime, target)
+
+
+def verify_linux_native(runtime, target):
     lock = json.loads((runtime / "package-lock.json").read_text())["packages"]
     hashes = {}
     for name, spec in target["native_packages"].items():
@@ -107,12 +111,13 @@ def launch(env):
 
 
 class Probe:
-    def __init__(self, fixtures, mounted, rejected, *, restricted=True, skills_only=False):
+    def __init__(self, fixtures, mounted, rejected, *, restricted=True, skills_only=False, model=MODEL):
         self.fixtures = fixtures
         self.mounted = mounted
         self.rejected = rejected
         self.restricted = restricted
         self.expect_mcp = mounted and not skills_only
+        self.model = model
         self.requests = 0
         self.completed = {}
         self.pending = None
@@ -147,7 +152,7 @@ class Probe:
         require((MCP_TOOL in tools) == self.expect_mcp, "unexpected OpenClaw MCP tool catalog")
 
     def response(self, body):
-        require(body["model"] == MODEL, "unexpected OpenClaw model")
+        require(body["model"] == self.model, "unexpected OpenClaw model")
         tools = {tool["function"]["name"]: tool["function"] for tool in body.get("tools", [])}
         if not tools:
             return {"content": "Fixture session"}, "stop"

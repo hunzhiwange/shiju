@@ -2,6 +2,10 @@
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use std::{collections::HashMap, path::Path};
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "aionrs_linux_tests.rs"]
+mod tests;
+
 pub fn configure(
     profile: &mut AcpLaunchProfile,
     endpoint: &str,

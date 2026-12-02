@@ -1,9 +1,37 @@
 {
   "key": "autohand",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "autohand-cli",
+    "version": "0.9.11",
+    "bin": "autohand.exe",
+    "args": [
+      "--acp"
+    ],
+    "archive_url": "https://github.com/autohandai/code-cli/releases/download/v0.9.11/autohand-windows-x64.zip",
+    "archive_sha256": "58a9194f40e6a676427001572128062e712332766d1189acdb5fbbbf59ca2a5d",
+    "files": {
+      "autohand.exe": "0e6fc52fb49ec9086840dcaba13b844f4f8e071270774ffab8606edfb01f6d47"
+    },
+    "cli_local": true,
+    "session_model": false
   },
   "aarch64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "autohand-cli",
+    "version": "0.9.11",
+    "bin": "autohand.exe",
+    "args": [
+      "--acp"
+    ],
+    "archive_url": "https://github.com/autohandai/code-cli/releases/download/v0.9.11/autohand-windows-arm64.zip",
+    "archive_sha256": "aac7573682e77954cb7bd86498c1a33d48fa50f8e29bed8a9b8838f485d59b3c",
+    "files": {
+      "autohand.exe": "8a764f6db97333eca5810d375ea5dcac10f8cedbb84d81a9de129e25540b25f1"
+    },
+    "cli_local": true,
+    "session_model": false
   }
 }

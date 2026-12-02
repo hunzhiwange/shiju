@@ -1,6 +1,7 @@
 use vw_acp::built_in_agent_specs;
 
 #[test]
+#[cfg(not(windows))]
 fn acp_onboarding_autohand_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("autohand").expect("Autohand must be registered");
@@ -9,6 +10,28 @@ fn acp_onboarding_autohand_registry_contract() {
     assert_eq!(spec.args, ["-y", "autohand-cli@0.9.11", "--acp"]);
     assert_eq!(spec.env["AUTOHAND_SKIP_AHTRACES_INSTALL"], "1");
     assert_eq!(spec.env["AUTOHAND_SKIP_COMPUTER_CONTROL_INSTALL"], "1");
+}
+
+#[test]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn windows_autohand_native_installer_keeps_session_model_closed() {
+    use acp_agent_registry::{builtin_agent_install_supported, verify_windows_acp_launch};
+
+    assert!(builtin_agent_install_supported("autohand"));
+    let specs = built_in_agent_specs();
+    let spec = &specs["autohand"];
+    assert_eq!(spec.env["AUTOHAND_SKIP_AHTRACES_INSTALL"], "1");
+    assert_eq!(spec.env["AUTOHAND_SKIP_COMPUTER_CONTROL_INSTALL"], "1");
+    for args in [
+        vec!["--acp".into()],
+        ["--acp", "--set", "features.codeMode=false", "--set", "ui.completionReportEnabled=false"]
+            .map(String::from)
+            .to_vec(),
+    ] {
+        let error = verify_windows_acp_launch("autohand", "autohand.exe", &args, true)
+            .unwrap_err();
+        assert_eq!(error, "Windows ACP has no reviewed launch for the selected model source");
+    }
 }
 
 async fn run_peer(deny: bool) {

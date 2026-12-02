@@ -82,6 +82,10 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 #[path = "amp_acp_linux_tests.rs"]
 mod linux_tests;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "amp_acp_macos_tests.rs"]
+mod macos_tests;
+
 #[cfg(all(test, windows))]
 #[path = "amp_acp_windows_tests.rs"]
 mod windows_tests;

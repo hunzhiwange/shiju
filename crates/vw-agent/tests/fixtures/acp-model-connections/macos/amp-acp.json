@@ -1,0 +1,117 @@
+{
+  "platform": "macos",
+  "key": "amp-acp",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/amp-acp-0.12.0-model-source-v5/node_modules/.bin/amp-acp",
+        "version": "0.12.0",
+        "sha256": "d56eae64eb5cf820fd6ea982e8298cedca182a1b52fe104965ee89fa19ed40c9"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "amp-messages-fixture",
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Read models.json in the workspace, then reply.",
+                  "reply": "AMP_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_amp_bound_read","type":"message","role":"assistant","model":"amp-messages-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_0123456789abcdef01234567","name":"Read","input":{}}},
+                        {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"models.json\",\"read_range\":[1,1]}"}},
+                        {"type":"content_block_stop","index":0},
+                        {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":1}},
+                        {"type":"message_stop"}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/1/content/0/type": "tool_use",
+                        "/messages/1/content/0/id": "toolu_0123456789abcdef01234567",
+                        "/messages/1/content/0/name": "Read",
+                        "/messages/2/content/0/type": "tool_result",
+                        "/messages/2/content/0/tool_use_id": "toolu_0123456789abcdef01234567",
+                        "/messages/2/content/0/content": "1: {}"
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_amp_bound_first","type":"message","role":"assistant","model":"amp-messages-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},
+                        {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"AMP_BOUND_FIRST"}},
+                        {"type":"content_block_stop","index":0},
+                        {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}},
+                        {"type":"message_stop"}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and reply.",
+                  "reply": "AMP_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/2/content/0/tool_use_id": "toolu_0123456789abcdef01234567",
+                        "/messages/3/content/0/text": "AMP_BOUND_FIRST"
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_amp_bound_second","type":"message","role":"assistant","model":"amp-messages-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},
+                        {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"AMP_BOUND_SECOND"}},
+                        {"type":"content_block_stop","index":0},
+                        {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}},
+                        {"type":"message_stop"}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this model request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_amp_bound_cancel","type":"message","role":"assistant","model":"amp-messages-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "messages",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

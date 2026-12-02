@@ -25,14 +25,15 @@ NATIVE_DIR = ".deepagents/skills"
 MCP_TOOL = "coexistence__read_probe"
 LINUX_MCP_TOOL = "mcp__" + MCP_TOOL
 V4_ENTRY = "99235b0c39283be84bef07a2d3beb908533e93d5697e929eac62b450a01a7f52"
+MANAGED = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime"
+PATCHES = ROOT / "patches/acp-model-source/deepagents"
 
 
 def launch(env):
     platform_target = (platform.system(), platform.machine())
     require(platform_target in {("Darwin", "arm64"), ("Linux", "x86_64"), ("Linux", "aarch64")},
             "unsupported DeepAgents coexistence test platform")
-    contract = json.loads((ROOT / "crates/libs/acp-agent-registry/src/managed_runtime"
-                           / "contracts.json").read_text())["deepagents"]
+    contract = json.loads((MANAGED / "contracts.json").read_text())["deepagents"]
     require(contract["version"] == "0.1.42", "unexpected DeepAgents version")
     expected = contract["files"].copy()
     revision = 5
@@ -42,8 +43,7 @@ def launch(env):
         expected["dist/cli.js"] = V4_ENTRY
         expected.pop("dist/shiju-skills.mjs", None)
     if platform_target[0] == "Linux":
-        linux_contract = json.loads((ROOT / "patches/acp-model-source/deepagents"
-                                     / "linux-contract.json").read_text())
+        linux_contract = json.loads((PATCHES / "linux-contract.json").read_text())
         require(linux_contract["version"] == contract["version"], "DeepAgents Linux version mismatch")
         revision = linux_contract["revision"]
         expected = linux_contract["files"]
@@ -54,7 +54,13 @@ def launch(env):
     require(source.is_dir(), "reviewed DeepAgents runtime unavailable")
     runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / directory
     shutil.copytree(source, runtime, symlinks=True)
-    package = runtime / "node_modules/deepagents-acp"
+    return installed_runtime(runtime, contract, expected, revision)
+
+
+def installed_runtime(runtime, contract, expected, revision):
+    package = runtime.resolve(strict=True) / "node_modules/deepagents-acp"
+    require(all((package / name).resolve(strict=True) == package / name for name in expected),
+            "DeepAgents artifact contains redirected files")
     files = {name: hashlib.sha256((package / name).read_bytes()).hexdigest()
              for name in expected}
     require(files == expected, "DeepAgents artifact digest mismatch")
@@ -123,11 +129,12 @@ def mcp_server(workspace, attachment, audit):
 
 
 class Probe:
-    def __init__(self, fixtures, mounted, rejected):
+    def __init__(self, fixtures, mounted, rejected, *, fresh_session=True):
         self.fixtures = fixtures
         self.mcp_tool = LINUX_MCP_TOOL if platform.system() == "Linux" else MCP_TOOL
         self.mounted = mounted
         self.rejected = rejected
+        self.fresh_session = fresh_session
         self.requests = 0
         self.completed = {}
         self.failure = None
@@ -150,8 +157,9 @@ class Probe:
                                   r"  → Read `([^`]+)` for full instructions$", catalog, re.M)
                 visible = kind == "native" or (kind == "selected" and self.mounted)
                 require(bool(match) == (visible and not legacy_baseline), f"unexpected {kind} skill catalog")
-                require(skill["body"] not in wire and skill["attachment"] not in wire,
-                        "skill content appeared before activation")
+                if self.fresh_session:
+                    require(skill["body"] not in wire and skill["attachment"] not in wire,
+                            "skill content appeared before activation")
                 if visible:
                     path = Path(match[1]) if match else skill["path"] / "SKILL.md"
                     require(path.is_absolute() and path.resolve() == skill["path"].resolve() / "SKILL.md",
@@ -162,7 +170,8 @@ class Probe:
                     self.reads.extend(((kind, path, skill["body"]),
                                        (kind + "_read", path.parent / "references/value.txt",
                                         skill["attachment"])))
-            require(self.fixtures["mcp"] not in wire, "MCP value appeared before invocation")
+            if self.fresh_session:
+                require(self.fixtures["mcp"] not in wire, "MCP value appeared before invocation")
 
         if self.pending:
             step, _, _, identifier, expected = self.pending

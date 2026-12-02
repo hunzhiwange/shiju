@@ -52,3 +52,18 @@ test("DeepAgents transports the original ID and fails closed on rejection", asyn
     _meta: {"shiju.deepagents.toolCallId": "original-id"},
   });
 });
+
+test("DeepAgents aborts the outstanding HTTP projection with the prompt", async (t) => {
+  const [selected] = linuxSelection([server]);
+  const cancel = new AbortController();
+  const fetch = t.mock.method(globalThis, "fetch", (_, {signal}) =>
+    new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), {once: true});
+    }));
+  const result = runProjectedMcp({
+    server: selected, operation: "call", name: "lookup", arguments: {}, callId: "cancelled-id",
+  }, cancel.signal);
+  cancel.abort();
+  await assert.rejects(result, {name: "AbortError"});
+  assert.equal(fetch.mock.callCount(), 1);
+});

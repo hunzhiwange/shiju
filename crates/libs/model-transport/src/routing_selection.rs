@@ -186,6 +186,32 @@ pub fn relay_conversions(_codex: bool) -> [ConversionSupport<'static>; 12] {
     ]
 }
 
+pub(super) fn validate_chatgpt_plan(
+    route: &ProtocolRoute,
+    required: &[RouteCapability],
+    streaming: bool,
+) -> Result<(), StatusCode> {
+    use RouteCapability as C;
+    if route.target != ModelProtocol::Responses
+        || !streaming
+        || (route.conversion_required
+            && required
+                .iter()
+                .any(|capability| !matches!(capability, C::Text | C::Tools | C::Streaming)))
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    Ok(())
+}
+
+pub(super) fn allows_no_reasoning(model: &model_types::Model) -> bool {
+    model.capabilities.reasoning && model.capabilities.reasoning_options.as_ref().is_some_and(|options| {
+        options.iter().any(|option| {
+            matches!(option, model_types::ReasoningOption::Effort { values } if values.iter().any(|level| level == "none"))
+        })
+    })
+}
+
 pub fn select(
     model: &model_types::Model,
     source: ModelProtocol,

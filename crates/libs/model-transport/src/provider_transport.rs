@@ -99,7 +99,7 @@ pub async fn with_loopback_azure_entra<T>(
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
-    static CHATGPT_FIXTURE_ORIGIN: reqwest::Url;
+    static RESPONSES_API_FIXTURE_ORIGIN: reqwest::Url;
 }
 
 #[cfg(feature = "test-support")]
@@ -112,7 +112,7 @@ pub async fn with_loopback_chatgpt<T>(
     }
     let origin = reqwest::Url::parse(&format!("http://{address}"))
         .map_err(|_| StatusCode::BAD_REQUEST)?;
-    CHATGPT_FIXTURE_ORIGIN.scope(origin, request).await
+    RESPONSES_API_FIXTURE_ORIGIN.scope(origin, request).await
 }
 
 #[cfg(feature = "test-support")]
@@ -437,6 +437,7 @@ impl ProviderTransport {
         if cancel.is_cancelled() {
             return Err(StatusCode::REQUEST_TIMEOUT);
         }
+        let chatgpt_plan = credential.is_chatgpt_plan();
         let gemini_request = path.starts_with("/v1beta/");
         let gemini_streaming = path == "/v1beta/streamGenerateContent";
 
@@ -453,7 +454,12 @@ impl ProviderTransport {
             let url = reqwest::Url::parse(&route.endpoint.url)
                 .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
             credential.headers(&route.endpoint, &url)?;
-            let metadata = serde_json::json!({"name":format!("models/{}",identity.model),"baseModelId":identity.model,"version":"relay","displayName":identity.model,"inputTokenLimit":model.limit.input.unwrap_or(model.limit.context),"outputTokenLimit":model.limit.output,"supportedGenerationMethods":["generateContent","streamGenerateContent"]});
+            let methods = if chatgpt_plan {
+                &["streamGenerateContent"][..]
+            } else {
+                &["generateContent", "streamGenerateContent"][..]
+            };
+            let metadata = serde_json::json!({"name":format!("models/{}",identity.model),"baseModelId":identity.model,"version":"relay","displayName":identity.model,"inputTokenLimit":model.limit.input.unwrap_or(model.limit.context),"outputTokenLimit":model.limit.output,"supportedGenerationMethods":methods});
             let output = if path == "/v1beta/models" {
                 serde_json::json!({"models":[metadata]})
             } else {
@@ -477,13 +483,6 @@ impl ProviderTransport {
         };
         let mut input: serde_json::Value =
             serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
-        let chatgpt_plan = credential.is_chatgpt_plan();
-        if chatgpt_plan {
-            if !responses_request || input["stream"] != true {
-                return Err(StatusCode::UNPROCESSABLE_ENTITY);
-            }
-            prepare_chatgpt_plan(&mut input)?;
-        }
         let kimi_effort = if credential.is_kimi_code() {
             kimi_code::effort(&input, source, model)?
         } else {
@@ -537,6 +536,24 @@ impl ProviderTransport {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
         }
+        if chatgpt_plan {
+            crate::routing_selection::validate_chatgpt_plan(
+                &route,
+                &required,
+                streaming_requested,
+            )?;
+            if native_responses {
+                prepare_chatgpt_plan(&mut input, true)?;
+            }
+        }
+        // The direct Messages bridge preserves ordering and hosted search on the
+        // OpenAI Responses API. Other deployments keep their existing bridge.
+        let messages_responses = messages_request
+            && matches!(&credential, CredentialSource::Bound(_))
+            && !chatgpt_plan
+            && route.target == P::Responses
+            && url.as_str() == "https://api.openai.com/v1/responses";
+        let mut search = model_protocol::hosted_search::Search::default();
         let thinking = (messages_request
             && !native
             && route.target == P::Chat
@@ -624,6 +641,33 @@ impl ProviderTransport {
                 model_protocol::messages::prepare_hosted_native(&mut body)?;
             }
             body
+        } else if messages_responses {
+            if input["model"].as_str() != Some(identity.model.as_str()) {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            if required.contains(&C::Tools) && !model.capabilities.toolcall {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+            (_, _, search) = model_protocol::hosted_search::request(&input)?;
+            let mut converted = model_protocol::messages_responses_request::to_responses(&input)?;
+            let exceeds_output_limit = model.limit.output > 0
+                && converted["max_output_tokens"]
+                    .as_u64()
+                    .is_some_and(|count| count > model.limit.output);
+            if exceeds_output_limit
+                || converted.get("temperature").is_some() && !model.capabilities.temperature
+                || converted.get("reasoning").is_some()
+                    && !crate::routing_selection::allows_no_reasoning(model)
+                || converted["input"].as_array().into_iter().flatten().any(|item| {
+                    item["content"].as_array().into_iter().flatten().any(|part| {
+                        !matches!(part["type"].as_str(), Some("input_text" | "output_text"))
+                    })
+                })
+            {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+            converted["model"] = model.api.id.clone().into();
+            converted
         } else if messages_request {
             let input =
                 serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -653,7 +697,7 @@ impl ProviderTransport {
                 model,
             )?;
         }
-        if route.conversion_required && route.target != P::Chat {
+        if route.conversion_required && route.target != P::Chat && !messages_responses {
             if (messages_request && input["thinking"]["type"] == "disabled")
                 || (responses_request && input["reasoning"]["effort"] == "none")
                 || (gemini_request && model_protocol::gemini::thinking_disabled(&input))
@@ -671,6 +715,9 @@ impl ProviderTransport {
                 body["max_tokens"] = model.limit.output.into();
             }
             body = model_protocol::protocol_bridge::request(route.target, &body)?;
+        }
+        if chatgpt_plan && route.conversion_required {
+            prepare_chatgpt_plan(&mut body, false)?;
         }
         if vertex.is_some() && route.target == P::Messages {
             let body = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
@@ -747,7 +794,9 @@ impl ProviderTransport {
             url = origin;
         }
         #[cfg(feature = "test-support")]
-        if chatgpt_plan && let Ok(mut origin) = CHATGPT_FIXTURE_ORIGIN.try_with(Clone::clone) {
+        if (chatgpt_plan || messages_responses)
+            && let Ok(mut origin) = RESPONSES_API_FIXTURE_ORIGIN.try_with(Clone::clone)
+        {
             origin.set_path(url.path());
             url = origin;
         }
@@ -823,16 +872,22 @@ impl ProviderTransport {
             &self.client, url, headers, &body, model_headers, &cancel, credential,
         ).await?;
         use reqwest::header::{CONTENT_TYPE, HeaderValue};
-        if chatgpt_plan
-            && native_responses
-            && streaming
-            && !response.headers().contains_key(CONTENT_TYPE)
-        {
-            // ChatGPT plan Responses can send SSE without Content-Type. The native
-            // decoder still validates the event framing and terminal response.
+        if chatgpt_plan && streaming && !response.headers().contains_key(CONTENT_TYPE) {
+            // ChatGPT plan Responses can send SSE without Content-Type. The
+            // response decoders still validate framing and completion.
             response
                 .headers_mut()
                 .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+        }
+        if messages_responses {
+            return crate::execution::messages_responses(
+                response,
+                identity.model.clone(),
+                streaming,
+                cancel,
+                search,
+            )
+            .await;
         }
         let response = if route.conversion_required && route.target != P::Chat {
             model_protocol::protocol_bridge_stream::response(
@@ -896,7 +951,7 @@ impl ProviderTransport {
     }
 }
 
-fn prepare_chatgpt_plan(input: &mut serde_json::Value) -> Result<(), StatusCode> {
+fn prepare_chatgpt_plan(input: &mut serde_json::Value, native: bool) -> Result<(), StatusCode> {
     use serde_json::{Value, json};
     const NAMESPACE: &str = "shiju";
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
@@ -907,25 +962,34 @@ fn prepare_chatgpt_plan(input: &mut serde_json::Value) -> Result<(), StatusCode>
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    for field in [
-        "background",
-        "conversation",
-        "max_output_tokens",
-        "max_tool_calls",
-        "metadata",
-        "moderation",
-        "multi_agent",
-        "previous_response_id",
-        "prompt",
-        "prompt_cache_retention",
-        "safety_identifier",
-        "temperature",
-        "top_logprobs",
-        "top_p",
-        "truncation",
-        "user",
-    ] {
-        object.remove(field);
+    // Native Responses has a pre-existing provider-specific normalization.
+    // A converted request's limits and sampling controls are part of its client contract.
+    if native {
+        for field in [
+            "background",
+            "conversation",
+            "max_output_tokens",
+            "max_tool_calls",
+            "metadata",
+            "moderation",
+            "multi_agent",
+            "previous_response_id",
+            "prompt",
+            "prompt_cache_retention",
+            "safety_identifier",
+            "temperature",
+            "top_logprobs",
+            "top_p",
+            "truncation",
+            "user",
+        ] {
+            object.remove(field);
+        }
+    } else if ["max_output_tokens", "temperature", "top_p", "reasoning"]
+        .iter()
+        .any(|field| object.contains_key(*field))
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     object.insert("store".into(), false.into());
     let items = object.get_mut("input").ok_or(StatusCode::BAD_REQUEST)?;
@@ -940,8 +1004,20 @@ fn prepare_chatgpt_plan(input: &mut serde_json::Value) -> Result<(), StatusCode>
             item["role"] = "developer".into();
         }
     }
+    if !native {
+        object.entry("instructions").or_insert_with(|| "".into());
+    }
     if let Some(tools) = object.get_mut("tools") {
         let tools = tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
+        if !native {
+            for tool in tools {
+                if tool["type"] != "function" {
+                    return Err(StatusCode::UNPROCESSABLE_ENTITY);
+                }
+                prepare_chatgpt_function(tool);
+            }
+            return Ok(());
+        }
         let mut local = Vec::new();
         let mut grouped = Vec::new();
         for mut tool in std::mem::take(tools) {

@@ -59,6 +59,41 @@ pub(super) async fn send(
     Ok(response)
 }
 
+pub(super) async fn messages_responses(
+    upstream_response: reqwest::Response,
+    model: String,
+    streaming: bool,
+    cancel: CancellationToken,
+    search: model_protocol::hosted_search::Search,
+) -> Result<Response, StatusCode> {
+    use axum::body::{Body, to_bytes};
+    let mut response = Response::builder().status(upstream_response.status());
+    if let Some(content_type) = upstream_response.headers().get(header::CONTENT_TYPE) {
+        response = response.header(header::CONTENT_TYPE, content_type);
+    }
+    let body = upstream::response_body(upstream_response, cancel.clone());
+    if streaming {
+        let response = response.body(body).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        return model_protocol::messages_responses_stream::with_search(
+            response, model, cancel, search,
+        )
+        .await;
+    }
+
+    const LIMIT: usize = 4 * 1024 * 1024;
+    let bytes = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(StatusCode::REQUEST_TIMEOUT),
+        bytes = to_bytes(body, LIMIT) => bytes.map_err(|_| StatusCode::BAD_GATEWAY)?,
+    };
+    let value = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let message = model_protocol::messages_responses_result::with_search(&value, &model, &search)?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(message.to_string()))
+        .map_err(|_| StatusCode::BAD_GATEWAY)
+}
+
 pub fn chat_response(
     response: reqwest::Response,
     streaming: bool,

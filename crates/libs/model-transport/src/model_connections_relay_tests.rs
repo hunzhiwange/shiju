@@ -916,3 +916,383 @@ async fn model_connection_snowflake_pat_relay_checks_destination_and_expiry() {
     assert!(requests.try_recv().is_err());
     server.abort();
 }
+
+#[cfg(feature = "test-support")]
+mod model_connection_acp_bound_protocol_bridge {
+    use super::*;
+
+    const CALL_ID: &str = "call_from_upstream";
+    const CHAT: &str = "/v1/chat/completions";
+    const MESSAGES: &str = "/v1/messages";
+    const GEMINI: &str = "/v1beta/streamGenerateContent";
+
+    fn responses_model(address: std::net::SocketAddr) -> model_types::Model {
+        let mut model = provider(address).models.remove("selected").unwrap();
+        model.api.url = "https://api.openai.com/v1".into();
+        model.api.adapter = "openai-responses".into();
+        model.api.protocols = None;
+        model.capabilities.toolcall = true;
+        model
+    }
+
+    async fn responses_api() -> (
+        std::net::SocketAddr,
+        tokio::sync::mpsc::UnboundedReceiver<(Uri, HeaderMap, Value)>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let (capture, requests) = tokio::sync::mpsc::unbounded_channel();
+        let router = Router::new().fallback(post(
+            move |OriginalUri(uri): OriginalUri, headers: HeaderMap, body: Bytes| {
+                let capture = capture.clone();
+                async move {
+                    let request: Value = serde_json::from_slice(&body).unwrap();
+                    let continued = request["input"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|item| item["type"] == "function_call_output");
+                    let interrupted = request["input"].to_string().contains("interrupt fixture");
+                    let streaming = request["stream"] == true;
+                    capture.send((uri, headers, request)).unwrap();
+
+                    let usage = json!({"input_tokens":2,"output_tokens":3,"total_tokens":5});
+                    let mut events = vec![json!({
+                        "type":"response.created",
+                        "response":{"id":"resp_fixture","object":"response","status":"in_progress"}
+                    })];
+                    let output = if continued {
+                        json!([])
+                    } else {
+                        let mut call = json!({"type":"function_call","id":"fc_fixture",
+                            "call_id":CALL_ID,"name":"lookup","arguments":"","status":"in_progress"});
+                        events.push(json!({"type":"response.output_item.added",
+                            "output_index":0,"item":call}));
+                        events.push(json!({"type":"response.function_call_arguments.delta",
+                            "output_index":0,"item_id":"fc_fixture","delta":"{\"key\":\"value\"}"}));
+                        call["arguments"] = r#"{"key":"value"}"#.into();
+                        call["status"] = "completed".into();
+                        events.push(json!({"type":"response.function_call_arguments.done",
+                            "output_index":0,"item_id":"fc_fixture","arguments":call["arguments"]}));
+                        if !interrupted {
+                            events.push(json!({"type":"response.output_item.done",
+                                "output_index":0,"item":call}));
+                        }
+                        json!([call])
+                    };
+                    let completed = json!({"id":"resp_fixture","object":"response",
+                        "model":"subscription-model","status":"completed","output":output,"usage":usage});
+                    let mut response = Response::builder();
+                    let wire = if streaming {
+                        if !interrupted {
+                            events.push(json!({"type":"response.completed","response":completed}));
+                        }
+                        response = response.header("content-type", "text/event-stream");
+                        events
+                            .iter()
+                            .map(|event| format!("data: {event}\n\n"))
+                            .collect::<String>()
+                    } else {
+                        response = response.header("content-type", "application/json");
+                        completed.to_string()
+                    };
+                    response.body(Body::from(wire)).unwrap()
+                }
+            },
+        ));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (address, requests, server)
+    }
+
+    fn chat_request() -> Value {
+        json!({"model":"selected","stream":true,"messages":[{"role":"user","content":"look up"}],
+            "tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]})
+    }
+
+    fn gemini_request() -> Value {
+        json!({"model":"selected","contents":[{"role":"user","parts":[{"text":"look up"}]}],
+            "tools":[{"functionDeclarations":[{"name":"lookup","parameters":{"type":"object"}}]}]})
+    }
+
+    fn messages_request() -> Value {
+        json!({"model":"selected","stream":true,"system":"Use lookup.","max_tokens":128,
+            "messages":[{"role":"user","content":"look up"}],
+            "tools":[{"name":"lookup","input_schema":{"type":"object","properties":{}}}]})
+    }
+
+    fn data_frames(wire: &str) -> impl Iterator<Item = Value> + '_ {
+        wire.lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter(|data| *data != "[DONE]")
+            .map(|data| serde_json::from_str(data).unwrap())
+    }
+
+    async fn wire(response: Response) -> String {
+        let bytes = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn chatgpt_streams_chat_and_gemini_tool_round_trips() {
+        let (address, mut requests, server) = responses_api().await;
+        let transport = ProviderTransport::new().unwrap();
+        let bound = subscription_binding();
+        let model = responses_model(address);
+        let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let execute = |path: &'static str, body: Value| {
+            let (transport, bound, model, credential) = (&transport, &bound, &model, &credential);
+            with_loopback_chatgpt(address, async move {
+                transport
+                    .execute_bound(
+                        bound,
+                        model,
+                        credential,
+                        path,
+                        body.to_string().as_bytes(),
+                        CancellationToken::new(),
+                    )
+                    .await
+            })
+        };
+
+        for (path, mut request) in [(CHAT, chat_request()), (GEMINI, gemini_request())] {
+            let first = wire(execute(path, request.clone()).await.unwrap()).await;
+            let (uri, headers, body) = requests.try_recv().unwrap();
+            assert_eq!(uri.to_string(), "/v1/responses");
+            assert_eq!(headers["authorization"], "Bearer fixture-subscription");
+            assert_eq!(body["model"], "subscription-model");
+            assert_eq!(body["store"], false);
+            assert_eq!(body["stream"], true);
+            assert_eq!(body["tools"][0]["type"], "function");
+
+            if path == CHAT {
+                let mut call = data_frames(&first)
+                    .find_map(|chunk| chunk["choices"][0]["delta"]["tool_calls"].get(0).cloned())
+                    .unwrap();
+                assert_eq!(call["id"], CALL_ID);
+                call.as_object_mut().unwrap().remove("index");
+                request["messages"].as_array_mut().unwrap().extend([
+                    json!({"role":"assistant","content":null,"tool_calls":[call]}),
+                    json!({"role":"tool","tool_call_id":CALL_ID,"content":"found"}),
+                ]);
+            } else {
+                let call = data_frames(&first)
+                    .find_map(|chunk| {
+                        chunk["candidates"][0]["content"]["parts"][0].get("functionCall").cloned()
+                    })
+                    .unwrap();
+                assert_eq!(call["id"], CALL_ID);
+                request["contents"].as_array_mut().unwrap().extend([
+                    json!({"role":"model","parts":[{"functionCall":call}]}),
+                    json!({"role":"user","parts":[{"functionResponse":{
+                        "id":call["id"],"name":call["name"],"response":{"value":"found"}
+                    }}]}),
+                ]);
+            }
+            let second = wire(execute(path, request).await.unwrap()).await;
+            assert!(
+                if path == CHAT {
+                    second.contains("data: [DONE]")
+                } else {
+                    second.contains("\"finishReason\":\"STOP\"")
+                },
+                "{second}"
+            );
+            let (_, _, body) = requests.try_recv().unwrap();
+            assert_eq!(body["input"][1]["type"], "function_call");
+            assert_eq!(body["input"][1]["call_id"], CALL_ID);
+            assert_eq!(body["input"][2]["type"], "function_call_output");
+            assert_eq!(body["input"][2]["call_id"], CALL_ID);
+        }
+        assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn preserves_native_responses_and_bound_messages_on_their_authorized_routes() {
+        let (address, mut requests, server) = responses_api().await;
+        let transport = ProviderTransport::new().unwrap();
+        let bound = subscription_binding();
+        let model = responses_model(address);
+        let api_key = BoundCredential::api_key("fixture-api-key".into()).unwrap();
+        let plan = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let execute = |credential, path: &'static str, body: Value| {
+            let (transport, bound, model) = (&transport, &bound, &model);
+            with_loopback_chatgpt(address, async move {
+                transport
+                    .execute_bound(
+                        bound,
+                        model,
+                        credential,
+                        path,
+                        body.to_string().as_bytes(),
+                        CancellationToken::new(),
+                    )
+                    .await
+            })
+        };
+        let native = json!({"model":"selected","input":"look up","stream":true,
+            "tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]});
+        let events = wire(execute(&plan, "/v1/responses", native).await.unwrap()).await;
+        assert!(events.contains("response.completed") && events.contains(CALL_ID));
+        let (uri, headers, outgoing) = requests.try_recv().unwrap();
+        assert_eq!(uri.to_string(), "/v1/responses");
+        assert_eq!(headers["authorization"], "Bearer fixture-subscription");
+        assert_eq!(outgoing["tools"][0]["type"], "namespace");
+
+        let mut messages = messages_request();
+        let first = wire(execute(&api_key, MESSAGES, messages.clone()).await.unwrap()).await;
+        let tool = data_frames(&first)
+            .find(|event| event["content_block"]["type"] == "tool_use")
+            .unwrap()["content_block"]
+            .clone();
+        assert_eq!(tool["id"], CALL_ID);
+        let arguments: String = data_frames(&first)
+            .filter_map(|event| event["delta"]["partial_json"].as_str().map(str::to_owned))
+            .collect();
+        let input: Value = serde_json::from_str(&arguments).unwrap();
+        let (uri, headers, outgoing) = requests.try_recv().unwrap();
+        assert_eq!(uri.to_string(), "/v1/responses");
+        assert_eq!(headers["authorization"], "Bearer fixture-api-key");
+        assert_eq!(outgoing["max_output_tokens"], 128);
+        assert_eq!(outgoing["instructions"], "Use lookup.");
+        messages["messages"].as_array_mut().unwrap().extend([
+            json!({"role":"assistant","content":[{"type":"tool_use","id":tool["id"],
+                "name":tool["name"],"input":input}]}),
+            json!({"role":"user","content":[{"type":"tool_result","tool_use_id":tool["id"],
+                "content":"found"}]}),
+        ]);
+        messages["stream"] = false.into();
+        let second = wire(execute(&api_key, MESSAGES, messages).await.unwrap()).await;
+        assert_eq!(serde_json::from_str::<Value>(&second).unwrap()["stop_reason"], "end_turn");
+        let (_, _, outgoing) = requests.try_recv().unwrap();
+        assert_eq!(outgoing["input"][1]["call_id"], CALL_ID);
+        assert_eq!(outgoing["input"][2]["type"], "function_call_output");
+        assert_eq!(outgoing["input"][2]["call_id"], CALL_ID);
+        assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn api_key_chat_keeps_the_native_request_and_limits() {
+        let (address, mut requests, server) = upstream().await;
+        let transport = ProviderTransport::new().unwrap();
+        let mut model = provider(address).models.remove("selected").unwrap();
+        model.api.protocols.as_mut().unwrap()[0].authentication = ProtocolAuthentication::Bearer {};
+        model.capabilities.toolcall = true;
+        let mut body = chat_request();
+        body["max_completion_tokens"] = 128.into();
+        let response = transport
+            .execute_bound(
+                &subscription_binding(),
+                &model,
+                &BoundCredential::api_key("fixture-api-key".into()).unwrap(),
+                CHAT,
+                body.to_string().as_bytes(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wire(response).await, WIRE);
+        let (uri, headers, outgoing) = requests.try_recv().unwrap();
+        assert_eq!(uri.to_string(), "/subscription/chat/completions");
+        assert_eq!(headers["authorization"], "Bearer fixture-api-key");
+        body["model"] = "subscription-model".into();
+        assert_eq!(outgoing, body);
+        assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn rejects_loss_and_revocation_before_http_and_keeps_a_truncated_stream_failed() {
+        let (address, mut requests, server) = responses_api().await;
+        let transport = ProviderTransport::new().unwrap();
+        let bound = subscription_binding();
+        let model = responses_model(address);
+        let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
+        let execute = |binding, model, path: &'static str, body: Value, cancel| {
+            let (transport, credential) = (&transport, &credential);
+            with_loopback_chatgpt(address, async move {
+                transport
+                    .execute_bound(
+                        binding,
+                        model,
+                        credential,
+                        path,
+                        body.to_string().as_bytes(),
+                        cancel,
+                    )
+                    .await
+            })
+        };
+        let mut limited = chat_request();
+        limited["max_completion_tokens"] = 128.into();
+        let mut sampled = chat_request();
+        sampled["top_p"] = json!(0.5);
+        let mut signed = gemini_request();
+        signed["contents"][0]["parts"][0]["thoughtSignature"] = "opaque".into();
+        for (path, request) in [
+            (MESSAGES, messages_request()),
+            (CHAT, limited),
+            (CHAT, sampled),
+            (GEMINI, signed),
+            ("/v1beta/generateContent", gemini_request()),
+        ] {
+            assert_eq!(
+                execute(&bound, &model, path, request, CancellationToken::new()).await.unwrap_err(),
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+
+        let mut wrong_endpoint = model.clone();
+        wrong_endpoint.api.url = format!("http://{address}/v1");
+        assert_eq!(
+            execute(&bound, &wrong_endpoint, CHAT, chat_request(), CancellationToken::new())
+                .await
+                .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+
+        let mut switched = chat_request();
+        switched["model"] = "other".into();
+        assert_eq!(
+            execute(&bound, &model, CHAT, switched, CancellationToken::new()).await.unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+        let replay = json!({"model":"selected","stream":true,"input":"continue",
+            "previous_response_id":"resp_elsewhere"});
+        assert_eq!(
+            execute(&bound, &model, "/v1/responses", replay, CancellationToken::new())
+                .await
+                .unwrap_err(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let mut revoked = bound.clone();
+        revoked.revision = "revoked".into();
+        assert_eq!(
+            execute(&revoked, &model, CHAT, chat_request(), CancellationToken::new())
+                .await
+                .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert_eq!(
+            execute(&bound, &model, CHAT, chat_request(), cancelled).await.unwrap_err(),
+            StatusCode::REQUEST_TIMEOUT
+        );
+        assert!(requests.try_recv().is_err());
+
+        let mut interrupted = chat_request();
+        interrupted["messages"][0]["content"] = "interrupt fixture".into();
+        let response =
+            execute(&bound, &model, CHAT, interrupted, CancellationToken::new()).await.unwrap();
+        assert!(to_bytes(response.into_body(), 16 * 1024).await.is_err());
+        assert_eq!(requests.try_recv().unwrap().0.to_string(), "/v1/responses");
+        assert!(requests.try_recv().is_err());
+        server.abort();
+    }
+}

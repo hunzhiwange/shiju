@@ -1,4 +1,39 @@
 use super::{AcpLaunchProfile, configure};
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource as Source, AcpModelSourceCapability as Capability,
+    AcpModelSourceRejectionReason as Reason,
+};
+
+#[test]
+fn windows_junie_keeps_both_model_sources_gated() {
+    assert_eq!(
+        super::super::capabilities("junie"),
+        vec![
+            Capability::Unsupported {
+                source: Source::SessionModel,
+                reason: Reason::UnsupportedCli,
+            },
+            Capability::Unsupported {
+                source: Source::CliLocal,
+                reason: Reason::UnsupportedCli,
+            },
+        ]
+    );
+}
+
+#[test]
+fn windows_junie_responses_model_keeps_chat_client_protocol() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("junie", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
+}
 
 #[test]
 fn windows_junie_rejects_the_stock_launcher_before_writing_model_credentials() {

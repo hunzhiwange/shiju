@@ -1,0 +1,76 @@
+{
+  "platform": "windows",
+  "key": "junie",
+  "hosts": {
+    "aarch64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/junie-4100.5-aarch64/junie/junie.exe",
+        "version": "26.11.2+4100.5",
+        "sha256": "ee70ea08825619e994466dd6d8184bef7bd22fa0552d0bf667433d9f842da625"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "junie-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/junie-4100.5-x86_64/junie/junie.exe",
+        "version": "26.11.2+4100.5",
+        "sha256": "45003c732e9c1f6de55bb1e6d62bb1ae04adfa69f5e1f8affbec84365859191a"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "junie-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

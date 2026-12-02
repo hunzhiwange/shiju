@@ -22,3 +22,17 @@ fn acp_linux_nova_candidate_is_not_a_reviewed_host_entry() {
             .unwrap_err();
     assert!(error.to_string().contains("no verified Linux session_model launch"));
 }
+
+#[test]
+fn acp_linux_nova_keeps_messages_protocol_with_responses_model() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai-responses".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("nova", &api).unwrap(),
+        model_protocols::ModelProtocol::Messages
+    );
+}

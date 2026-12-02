@@ -60,7 +60,7 @@ def run(context):
                         {"agent": "nova", "selection": {"source": "session_model"}}, method="PUT")
     except GatewayError as error:
         context.rejection("session_model", error.status == 400 and
-                          "no verified entry point" in str(error))
+                          "当前网关平台不支持该 ACP 模型来源" in str(error))
     else:
         context.rejection("session_model", False)
     options = json.loads(context.request(

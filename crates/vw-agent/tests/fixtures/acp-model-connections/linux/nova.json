@@ -1,0 +1,76 @@
+{
+  "platform": "linux",
+  "key": "nova",
+  "hosts": {
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/nova-1.1.65-linux-cli-local/node_modules/@compass-ai/nova/scripts/bin-wrapper.mjs",
+        "version": "1.1.65",
+        "sha256": "82f4ea07714bc0227d9c7206420acc1fdb41cd2f4a2886d1146db47af456119b"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-nova-messages",
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "messages",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/nova-1.1.65-linux-cli-local/node_modules/@compass-ai/nova/scripts/bin-wrapper.mjs",
+        "version": "1.1.65",
+        "sha256": "82f4ea07714bc0227d9c7206420acc1fdb41cd2f4a2886d1146db47af456119b"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-nova-messages",
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "messages",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

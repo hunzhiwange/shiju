@@ -7,6 +7,14 @@ from pathlib import Path
 SOURCE_SHA256 = "0d6298cc8881b15ae8cdf1901b6f39674b74dbf5c14caedadfe509ab5ae114b0"
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def patch(data, start, end, replacements):
     start, end = start.encode(), end.encode()
     if data.count(start) != 1:

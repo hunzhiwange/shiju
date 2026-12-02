@@ -14,9 +14,11 @@
 
 ## 任务 53 共享接线
 
+复核共享提交 `f1695da496` 与 `cdbd137ec0`。验收夹具现在可选择 stdio、HTTP、SSE，安装器新增固定单文件 PE。Qwen 仍缺少生产 Node/JS 绑定，且受管私有配置仍限于 GLM。以下接线缺口继续阻断启用。 [Windows 共享探针](../../../../scripts/verify_acp_windows.py) · [Windows 制品选择](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
+
 1. `windows::NativeArtifact::validate` 只接受原生 EXE 主入口，路径限制不允许 npm scope 中的 `@`，`verify_native` 只返回固定字面参数，安装器只支持 ZIP。GLM 的 npm 兼容分支也只允许 GLM。为受审合约增加绝对 Node 与相对 JS 入口的绑定，发现时从已核验运行树生成绝对脚本参数。x64 从固定 ZIP 选择明确的运行文件，ARM64 从固定 npm 归档准备依赖。校验整个实际加载树、补丁前后摘要及本机架构，阻止路径别名、重解析点、设备名、`NODE_OPTIONS`、`NODE_PATH` 以及 `npx` 或 `.cmd` 回退。用私有安装根原子发布，冷装、失败重试、幂等和 MSI 启动后的发现走同一门禁。 [合约分发](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [安装器](../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py)
 2. `AcpLaunchProfile::new_for_agent` 只给 GLM 分配 Windows 私有目录，Qwen 模型驱动仍拒绝非 Unix 的历史目录，管理员路径也落到 `/etc/qwen-code`。0.26.7 的 bundle 固定 Windows 默认路径为 `C:\ProgramData\qwen-code\settings.json`，默认配置从同目录的 `system-defaults.json` 读取，两个路径都可由环境覆盖。使用同一受保护 DACL、所有者和重解析点校验准备私有 `QWEN_HOME`、配置文件与分代历史，保留管理员策略，拒绝模型及认证冲突；检查工作区信任与私有配置在实际启动时生效。Qwen 驱动的基础参数校验也须识别已核验的 JS 参数，再拼接受管标志与模型参数。核对 `cli_local` 原版登录路径和 `session_model` 的网关回读及实际模型请求。 [启动配置](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [Qwen 模型驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/qwen.rs) · [固定版设置加载](https://github.com/QwenLM/qwen-code/blob/v0.26.7/packages/cli/src/config/settings.ts)
-3. `skill_mounts::validate` 目前拒绝 Windows，Qwen 技能配置只核验 command。ACP 宿主的 Qwen 权限与 MCP 审批也依赖以 `cli-entry.js` 为命令的指纹。注册发现、会话启动、技能挂载及权限判定须共用完整的 Node、JS 和 ACP 参数身份，区分原版与受管入口，保持一次性审批及默认拒绝。现有 Windows 共存夹具固定 SSE，后续按实际 `initialize` 声明覆盖 stdio、HTTP、SSE。 [技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [Qwen 技能接线](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/qwen.rs) · [Qwen 权限识别](../../../../crates/libs/acp-access-policy/src/access_policy/qwen.rs)
+3. `skill_mounts::validate` 目前拒绝 Windows，Qwen 技能配置只核验 command。ACP 宿主的 Qwen 权限与 MCP 审批也依赖以 `cli-entry.js` 为命令的指纹。注册发现、会话启动、技能挂载及权限判定须共用完整的 Node、JS 和 ACP 参数身份，区分原版与受管入口，保持一次性审批及默认拒绝。接线后按实际 `initialize` 声明用共享夹具覆盖相应传输。 [技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [Qwen 技能接线](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/qwen.rs) · [Qwen 权限识别](../../../../crates/libs/acp-access-policy/src/access_policy/qwen.rs)
 
 ## 待统一验证
 
@@ -27,8 +29,10 @@ py -3 -m unittest discover -s scripts/tests -p test_qwen_windows_probe.py
 py -3 scripts/verify_acp_windows.py --agent qwen --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 ```
 
+提供归档后可另设 `$env:SHIJU_ACP_WINDOWS_QWEN_STOCK = "1"` 并运行同一探针。探针从已验摘要的原始制品中提取所需文件，x64 使用官方 ZIP 的 Node 与 JS，ARM64 使用固定 npm 候选组合。版本进程在私有目录中运行并记录实时架构、退出码和 Job 回收。原版 ACP 诊断经网关的显式命令入口发起，记录连接或需鉴权状态以及 Node 和脚本摘要。诊断使用私有空白管理员设置，范围限于版本与握手，整体结果仍报告生产安装首个断点。
+
 - 接线后补同版原版与受管候选对照。记录 ACP 协商、认证、可信与不可信项目、管理员配置覆盖与冲突、技能根层级、会话与账号隔离。核对私有状态重启恢复、越权失败、真实请求与选模回读，并覆盖软件安装篡改拒绝。独立真实服务验证使用已授权的私有凭据。
 - 默认路由使用精确的 `mcp__coexistence__read_probe`，要求 `tool_search` 返回 schema 再经 `tool_call` 提交。直接声明对照仅在另建的可信夹具设置 `tools.toolSearch.enabled=false`，核对同一个完整名作为直接工具呈现。分别覆盖无挂载、挂载、撤除、拒绝、同名服务、提示中取消与恢复更新选集。核对官方只读工具和 MCP 结果以原模型调用 ID 进入续轮，记录 ACP 与 MCP 下游的脱敏关联 ID，拒绝、取消或移除的调用不得执行。 [默认与直接声明对照](../mcp-acceptance/qwen.md)
 - 依协商能力覆盖 `session/new`、流式提示、停止、超时、崩溃、`load`、`resume`、原会话 ID、网关重启与 SSE 重连。分别记录两个架构的原生制品标识、有效回环和真实模型用例数、终态、退出码、Job 进程回收和私有目录清理。
 
-本轮完成静态制品核对、补丁输出修复，以及探针和五个单元测试方法的编写。Cargo、单元测试、打包、原版握手和 Windows 实机均未运行。x64 与 ARM64 的原生回环和真实模型用例执行数均为 0，终态及回收待取证。
+两轮快速实施共写入十个单元测试方法，覆盖候选身份、补丁输出、原版解包与启动接线及网关拒绝。Cargo、单元测试、打包、原版握手和 Windows 实机均未运行。x64 与 ARM64 的原生回环和真实模型用例执行数均为 0，终态及回收待取证。

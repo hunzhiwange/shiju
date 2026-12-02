@@ -1,6 +1,7 @@
 """Cover the pinned Qwen Windows inputs, patch bytes and production gates."""
 
 import base64
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -14,6 +15,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acp_windows import qwen
@@ -26,7 +28,7 @@ def rejection(reason):
 
 def gateway_replies():
     return [
-        '{"supported":false,"commands":[]}',
+        json.dumps({"supported": False, "commands": [], "unavailable_reason": qwen.NO_ARTIFACT}),
         rejection(qwen.NO_ARTIFACT),
         '{"qwen":{"command":"","args":[]}}',
         '{"qwen":false}',
@@ -94,6 +96,7 @@ class QwenWindowsProbeTests(unittest.TestCase):
 
     def test_fallback_and_unexpected_rejections_fail(self):
         for index, reply, category in (
+            (0, '{"supported":false,"commands":[]}', "qwen_unreviewed_install_advertised"),
             (2, '{"qwen":{"command":"npx","args":["@qwen-code/qwen-code@latest","--acp"]}}',
              "qwen_unreviewed_launch_advertised"),
             (5, "{}", "qwen_cli_local_not_rejected"),
@@ -104,6 +107,98 @@ class QwenWindowsProbeTests(unittest.TestCase):
                 replies[index] = reply
                 with self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
                     qwen.run(make_context("x64", replies))
+
+    def test_darwin_metadata_is_rejected_on_windows(self):
+        replies = gateway_replies()
+        options = json.loads(replies[4])
+        replies[4] = json.dumps({**options, "verified_platform": "Darwin arm64"})
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(verifier.Failure, "^qwen_unverified_platform_metadata_advertised$"):
+                qwen.run(make_context("arm64", replies))
+
+    def test_stock_mode_is_explicit_and_requires_pinned_archives(self):
+        for env in ({qwen.STOCK_ENV: "1"}, {qwen.STOCK_ENV: "yes", qwen.ARTIFACTS_ENV: "unused"}):
+            with self.subTest(env=env), patch.dict("os.environ", env, clear=True):
+                context = make_context("x64", [])
+                with self.assertRaisesRegex(verifier.Failure, "^qwen_stock_requires_pinned_archives$"):
+                    qwen.run(context)
+                context.request.assert_not_called()
+
+    def test_stock_staging_uses_only_selected_files_and_checks_traversal_and_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "node.tgz"
+            runtime = root / "runtime"
+            node = make_pe(0xAA64)
+            artifact = write_archive(path, "bin/node.exe", node, [("package.json", b"{}")])
+            qwen.verify_archive(path, artifact, 0xAA64, {}, verifier,
+                                stage=(("package/bin/", runtime, "node.exe"),))
+            self.assertEqual((runtime / "node.exe").read_bytes(), node)
+            self.assertFalse((runtime / "package.json").exists())
+
+            for extra, failure in (
+                ("../escape", "qwen_stock_unsafe_archive_member"),
+                ("LIB/other.js", "qwen_stock_archive_path_collision"),
+                ("lib/NUL.js", "qwen_stock_unsafe_archive_member"),
+            ):
+                with self.subTest(extra=extra):
+                    artifact = write_archive(path, "lib/cli-entry.js", b"fixture", [(extra, b"bad")])
+                    destination = Path(tempfile.mkdtemp(dir=root))
+                    with self.assertRaisesRegex(verifier.Failure, f"^{failure}$"):
+                        qwen.verify_archive(path, artifact, 0xAA64, {}, verifier,
+                                            stage=(("package/", destination, None),))
+                    self.assertFalse((root / "escape").exists())
+
+    def test_stock_launch_uses_private_node_and_original_arguments(self):
+        candidate = {"command": "node.exe", "entry": "cli-entry.js", "args": ["--acp", "--experimental-skills"]}
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory).resolve() / "原版 文件"
+            runtime.mkdir()
+            node, entry = runtime / "node.exe", runtime / "cli-entry.js"
+            node.write_bytes(make_pe(0xAA64))
+            entry.write_bytes(b"original")
+            context = make_context("arm64", ['"authentication_required"'])
+            child = Mock()
+            child.wait.return_value = 0
+
+            @contextmanager
+            def version_process(command, cwd, env, log, receipt):
+                self.assertEqual(command, [str(node), str(entry), "--version"])
+                self.assertTrue(cwd.is_dir())
+                self.assertTrue(Path(env["QWEN_HOME"], "settings.json").is_file())
+                log.write_text(qwen.VERSION + "\n", encoding="utf-8")
+                yield child, None
+                receipt["remaining_processes"] = 0
+
+            with patch.object(verifier, "native_process", version_process), \
+                 patch.object(verifier, "native_architecture", return_value="arm64"), \
+                 patch.object(verifier, "private_environment", return_value={"SystemRoot": directory}):
+                qwen.check_stock_launch(context, verifier, candidate, runtime)
+            route, config = context.request.call_args.args
+            self.assertEqual(route, qwen.STOCK_DIAGNOSTIC)
+            self.assertEqual(config["command"], str(node))
+            self.assertEqual(config["args"], [str(entry), *candidate["args"]])
+            self.assertEqual(context._report["qwen_stock"]["initialize"], "authentication_required")
+
+    def test_x64_stock_stages_bundle_and_node_without_the_batch_launcher(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "qwen.zip"
+            command = "qwen-code/node/node.exe"
+            entry = "qwen-code/lib/cli-entry.js"
+            launcher = "qwen-code/bin/qwen.cmd"
+            members = {command: make_pe(0x8664), entry: b"original", launcher: b"unused"}
+            with zipfile.ZipFile(path, "w") as archive:
+                for name, payload in members.items():
+                    archive.writestr(name, payload)
+            artifact = {"size": path.stat().st_size, "sha256": verifier.sha256(path),
+                        "members": {name: hashlib.sha256(data).hexdigest() for name, data in members.items()}}
+            runtime = root / "runtime"
+            qwen.verify_archive(path, artifact, 0x8664, {}, verifier,
+                                stage=qwen.stock_stage({"standalone": artifact}, artifact, runtime))
+            self.assertEqual((runtime / command).read_bytes(), members[command])
+            self.assertEqual((runtime / entry).read_bytes(), members[entry])
+            self.assertFalse((runtime / launcher).exists())
 
     def test_archive_requires_exact_integrity_and_native_architecture(self):
         with tempfile.TemporaryDirectory() as directory:

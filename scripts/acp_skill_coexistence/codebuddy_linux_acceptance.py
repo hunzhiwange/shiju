@@ -9,7 +9,6 @@ import secrets
 import shutil
 import subprocess
 from threading import Event
-import time
 from urllib.parse import urlencode
 
 from verify_acp_approval import GatewayError
@@ -113,26 +112,6 @@ def install(context):
     return spec, {"status": "passed"}
 
 
-def check_native_controls(context, spec, env):
-    # The gateway deliberately hides permission controls from the public option list.
-    with platform_process([spec["command"], *spec["args"]], context.workspace, env,
-                          context.root / "codebuddy-native.log") as peer:
-        hello, _ = peer.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
-        context.check("launch", hello["protocolVersion"] == 1)
-        session, _ = peer.call("session/new", {"cwd": str(context.workspace), "mcpServers": []})
-
-        def read_mode(response, expected):
-            mode = next(option for option in response["configOptions"] if option["id"] == "mode")
-            context.check("approval", mode["currentValue"] == expected)
-
-        read_mode(session, "default")
-        for mode in ("plan", "default"):
-            result, _ = peer.call("session/set_config_option", {
-                "sessionId": session["sessionId"], "configId": "mode", "value": mode,
-            })
-            read_mode(result, mode)
-
-
 class ModelProbe:
     def __init__(self, prompt, reply, previous=None, *, hold=False):
         self.prompt = prompt
@@ -163,11 +142,13 @@ class ModelProbe:
         return {"content": self.reply}, "stop"
 
 
-class WriteProbe(codebuddy.Probe):
-    def __init__(self, path, prompt):
+class ToolProbe(codebuddy.Probe):
+    def __init__(self, name, arguments, expected=None):
         super().__init__({}, mounted=False, rejected=False)
-        self.prompt = prompt
-        self.args = {"file_path": str(path), "content": secrets.token_hex(24)}
+        self.prompt = "Run the private fixture " + secrets.token_hex(16)
+        self.name = name
+        self.arguments = arguments
+        self.expected = expected
 
     def response(self, body):
         require(body["model"] == codebuddy.MODEL, "unexpected CodeBuddy model")
@@ -177,44 +158,95 @@ class WriteProbe(codebuddy.Probe):
             return {"content": "Ready"}, "stop"
         self.requests += 1
         tools = {tool["function"]["name"]: tool["function"] for tool in body.get("tools", [])}
-        if "write" not in self.calls:
-            return self.call(tools, "write", "Write", self.args)
-        self.result(messages, "write")
-        return {"content": "CODEBUDDY_WRITE_FINISHED"}, "stop"
+        if "action" not in self.calls:
+            return self.call(tools, "action", self.name, self.arguments)
+        self.result(messages, "action", self.expected)
+        return {"content": "CODEBUDDY_TOOL_FINISHED"}, "stop"
 
 
-def check_file_approval(context, query, body, server):
-    phase = "approval"
-    for decision in ("once", "reject"):
-        path = context.workspace / (decision + ".txt")
-        prompt = "Try the workspace write " + secrets.token_hex(16)
-        probe = server.probe = WriteProbe(path, prompt)
-        request = {**body, "messages": [{"role": "user", "content": prompt}]}
-        seen = []
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(context.request, phase, "/chat/stream" + query, request)
-            while not future.done():
-                for row in get(context, phase, "/permission" + query):
-                    if row["session_id"] != body["session_id"] or row["id"] in seen:
-                        continue
-                    metadata = row["metadata"]
-                    matched = (probe.pending is not None and metadata.get("requested_channel") == "desktop-acp"
-                               and metadata.get("arguments") == probe.args)
-                    reply = decision if matched else "reject"
-                    route = f"/permission/{row['id']}/reply" + query
-                    context.check(phase, get(context, phase, route, {"reply": reply}) is True)
-                    seen.append(row["id"])
-                    context.check(phase, matched)
-                if not future.done():
-                    time.sleep(0.05)
-            frames = events(future.result())
-        context.check(phase, len(seen) == 1 and probe.failure is None and "write" in probe.calls)
-        if decision == "once":
-            context.effect(phase, path.read_text() == probe.args["content"] and "write" in probe.completed
-                           and sum(f["type"] == "chat.done" for f in frames) == 1
-                           and all(f["type"] != "chat.error" for f in frames))
-        else:
-            context.rejection(phase, not path.exists())
+def native_tool_turn(context, peer, session_id, server, probe, *, allow=False, workflow=False):
+    server.probe = probe
+    decisions = []
+
+    def permission(frame):
+        if frame.get("method") != "session/request_permission":
+            return
+        params = frame["params"]
+        tool = params["toolCall"]
+        options = params["options"]
+        native_name = tool.get("_meta", {}).get("codebuddy.ai/toolName")
+        plan = (tool.get("kind") == "switch_mode" or native_name == "ExitPlanMode"
+                or any(option["optionId"] == "reject_and_exit_plan" for option in options))
+        context.check("approval", params["sessionId"] == session_id and plan == workflow
+                      and probe.pending is not None)
+        if not workflow:
+            titles = {probe.name}
+            if probe.name == "Write":
+                titles.add("Write to " + Path(probe.arguments["file_path"]).name)
+            context.check("approval", tool.get("rawInput") == probe.arguments
+                          or (tool.get("rawInput") is None and
+                              (native_name == probe.name or tool.get("title") in titles)))
+        selected = next(option for option in options
+                        if option["kind"] == ("allow_once" if allow else "reject_once"))
+        decisions.append(selected["kind"])
+        reply = {"jsonrpc": "2.0", "id": frame["id"], "result": {
+            "outcome": {"outcome": "selected", "optionId": selected["optionId"]},
+        }}
+        peer.child.stdin.write(json.dumps(reply) + "\n")
+        peer.child.stdin.flush()
+
+    result, _ = peer.call("session/prompt", {
+        "sessionId": session_id, "prompt": [{"type": "text", "text": probe.prompt}],
+    }, on_frame=permission)
+    context.check("approval", decisions == ["allow_once" if allow else "reject_once"]
+                  and probe.failure is None and "action" in probe.calls)
+    if allow:
+        context.check("approval", result["stopReason"] == "end_turn" and "action" in probe.completed)
+
+
+def check_native_controls(context, spec, env, server):
+    # Only the private native probe projects fixture tools. The gateway still refuses mounts.
+    marker = context.root / "native-mcp-marker"
+    marker.write_text(secrets.token_hex(24))
+    audit = context.root / "native-mcp-audit"
+    env = dict(env, CODEBUDDY_DEFER_TOOL_LOADING="0")
+    with context.mcp_server("stdio", marker, audit) as mcp, platform_process(
+        [spec["command"], *spec["args"]], context.workspace, env, context.root / "codebuddy-native.log",
+    ) as peer:
+        hello, _ = peer.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+        context.check("launch", hello["protocolVersion"] == 1)
+
+        def new_session(servers=()):
+            session, _ = peer.call("session/new", {"cwd": str(context.workspace), "mcpServers": list(servers)})
+            read_mode(session, "default")
+            return session["sessionId"]
+
+        def read_mode(response, expected):
+            mode = next(option for option in response["configOptions"] if option["id"] == "mode")
+            context.check("approval", mode["currentValue"] == expected)
+
+        def set_mode(session_id, mode):
+            result, _ = peer.call("session/set_config_option", {
+                "sessionId": session_id, "configId": "mode", "value": mode,
+            })
+            read_mode(result, mode)
+
+        for allowed in (True, False):
+            file = context.workspace / ("approved.txt" if allowed else "denied.txt")
+            content = secrets.token_hex(24)
+            native_tool_turn(context, peer, new_session(), server,
+                             ToolProbe("Write", {"file_path": str(file), "content": content}), allow=allowed)
+            context.check("approval", file.read_text() == content if allowed else not file.exists())
+            before = audit.read_text().splitlines() if audit.exists() else []
+            mcp_probe = ToolProbe(codebuddy.MCP_TOOL, {}, marker.read_text() if allowed else None)
+            native_tool_turn(context, peer, new_session([mcp]), server, mcp_probe, allow=allowed)
+            after = audit.read_text().splitlines() if audit.exists() else []
+            context.check("approval", after == before + (["stdio"] if allowed else []))
+
+        session_id = new_session()
+        set_mode(session_id, "plan")
+        native_tool_turn(context, peer, session_id, server, ToolProbe("ExitPlanMode", {}), workflow=True)
+        set_mode(session_id, "default")
 
 
 def check_mount_gates(context, query, body, server):
@@ -234,26 +266,30 @@ def check_mount_gates(context, query, body, server):
             context.request(phase, "/global/config", {"agents": {PROFILE: {"defaults": defaults}}},
                             method="PATCH")
             session = get(context, phase, "/session" + query, {"title": "CodeBuddy mount gate"})["id"]
-            probe = server.probe = ModelProbe(secrets.token_hex(16), "UNEXPECTED_MODEL_REPLY")
-            request = {**body, "session_id": session,
-                       "messages": [{"role": "user", "content": probe.prompt}]}
-            try:
-                frames = events(context.request(phase, "/chat/stream" + query, request))
-            except GatewayError as failure:
-                rejected = failure.status == 400 and error in str(failure)
-            else:
-                rejected = (any(f["type"] == "chat.error" and error in str(f.get("error")) for f in frames)
-                            and all(f["type"] != "chat.done" for f in frames))
-            context.rejection(phase, rejected and probe.total_requests == 0 and not audit.exists())
+            assert_gateway_rejection(context, phase, query, {**body, "session_id": session}, server, error)
+            context.check(phase, not audit.exists())
+
+
+def assert_gateway_rejection(context, phase, query, body, server, detail):
+    probe = server.probe = ModelProbe(secrets.token_hex(16), "UNEXPECTED_MODEL_REPLY")
+    request = {**body, "messages": [{"role": "user", "content": probe.prompt}]}
+    try:
+        frames = events(context.request(phase, "/chat/stream" + query, request))
+    except GatewayError as error:
+        rejected = error.status == 400 and detail in str(error)
+    else:
+        rejected = (any(f["type"] == "chat.error" and detail in str(f.get("error")) for f in frames)
+                    and all(f["type"] != "chat.done" for f in frames))
+    context.rejection(phase, rejected and probe.total_requests == 0)
 
 
 def events(stream):
     return [json.loads(line[6:]) for line in stream.splitlines() if line.startswith("data: {")]
 
 
-def turn(context, phase, query, body, server, previous=None):
+def turn(context, phase, query, body, server, previous=None, *, cancel=False):
     probe = server.probe = ModelProbe(secrets.token_hex(16), "CODEBUDDY_" + secrets.token_hex(16),
-                                      previous, hold=phase == "cancellation")
+                                      previous, hold=cancel)
     body = {**body, "messages": [{"role": "user", "content": "Reply to fixture " + probe.prompt}]}
     route = "/chat/stream" + query
     if probe.hold:
@@ -272,19 +308,7 @@ def turn(context, phase, query, body, server, previous=None):
                                   for f in frames) == 1
                        and all(f["type"] != "chat.done" for f in frames))
     else:
-        gate = "requires a current full access grant for native tools"
-        try:
-            frames = events(context.request(phase, route, body))
-        except GatewayError as error:
-            if phase != "cli_local" or error.status != 400 or gate not in str(error):
-                raise
-            context.rejection(phase, probe.total_requests == 0)
-            return None
-        if phase == "cli_local" and any(
-                f["type"] == "chat.error" and gate in str(f.get("error")) for f in frames):
-            context.rejection(phase, probe.total_requests == 0
-                              and all(f["type"] != "chat.done" for f in frames))
-            return None
+        frames = events(context.request(phase, route, body))
         text = "".join(frame["delta"] for frame in frames if frame["type"] == "chat.delta")
         context.effect(phase, probe.reply in text and sum(f["type"] == "chat.done" for f in frames) == 1
                        and all(f["type"] != "chat.error" for f in frames))
@@ -325,7 +349,7 @@ def run(context):
         server.probe = ModelProbe(secrets.token_hex(16), "Ready")
         native = context.root / "native-controls"
         native.mkdir(mode=0o700)
-        check_native_controls(context, spec, dict(context.env, **codebuddy.loopback_environment(native, server)))
+        check_native_controls(context, spec, dict(context.env, **codebuddy.loopback_environment(native, server)), server)
         # Keep fixture credentials out of persisted gateway config.
         context.env.update(codebuddy.loopback_environment(state, server))
         context.start_gateway()
@@ -339,26 +363,29 @@ def run(context):
         }, method="PATCH")
         body = {"session_id": session, "agent": PROFILE, "acp_model_source": "cli_local",
                 "options": {"full_access": False, "cwd": str(context.workspace)}}
+        rejected = get(context, "cli_local", "/session" + query, {"title": "CodeBuddy restricted gate"})["id"]
+        assert_gateway_rejection(
+            context, "cli_local", query, {**body, "session_id": rejected}, server,
+            "requires a current full access grant for native tools",
+        )
+        # Grant native tools only in this disposable workspace. The upstream only returns text.
+        body["options"]["full_access"] = True
         previous = turn(context, "cli_local", query, body, server)
-        if previous is None:
-            # The fixed native profile cannot claim a confined desktop launch.
-            results["cleanup"] = cleanup(context, query, session)
-            return results
         options = get(context, "cli_local", f"/session/{session}/acp-options" + query)
         context.check("cli_local", options["selected_model"] == {"source": "cli_local"})
         results["cli_local"] = {"status": "passed", "upstream": "loopback"}
         summary = get(context, "launch", f"/session/{session}/ui/summary" + query)
-        context.effect("launch", summary.get("agent_binding", {}).get("acp_agent") == AGENT)
+        context.effect("launch", summary.get("agent_binding", {}).get("acp_agent") == AGENT
+                       and summary.get("full_access") is True)
         results["launch"] = {"status": "passed"}
         previous = turn(context, "continuation", query, body, server, previous)
         results["continuation"] = {"status": "passed"}
-        turn(context, "cancellation", query, body, server)
+        turn(context, "cancellation", query, body, server, cancel=True)
         previous = turn(context, "cancellation", query, body, server, previous)
         results["cancellation"] = {"status": "passed"}
         context.start_gateway()
         turn(context, "recovery", query, body, server, previous)
         results["recovery"] = {"status": "passed"}
-        check_file_approval(context, query, body, server)
         check_mount_gates(context, query, body, server)
         results["cleanup"] = cleanup(context, query, session)
     return results

@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Profile, Reviewed};
+use super::linux_profiles::{Profile, Reviewed};
 use crate::managed_runtime::{self, Contract, Stage};
 
 pub(super) const LINUX_ARTIFACTS: &str =
@@ -66,7 +66,7 @@ fn command(directory: &Path) -> Result<PathBuf, String> {
 
 fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
     let directory = root.join(REVISION);
-    if !managed_runtime::installed_runtime_exists(&directory)? {
+    if !supports_target() || !managed_runtime::installed_runtime_exists(&directory)? {
         return Ok(None);
     }
     let path = command(&directory)?;

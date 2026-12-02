@@ -22,6 +22,22 @@ fn acp_linux_kilocode_keeps_private_model_and_selected_skill_gated() {
 }
 
 #[test]
+fn acp_linux_kilocode_uses_chat_regardless_of_upstream_protocol() {
+    for endpoint in ["chat/completions", "responses"] {
+        let api = serde_json::from_value(serde_json::json!({
+            "id": "fixture",
+            "adapter": "openai",
+            "url": format!("https://example.invalid/v1/{endpoint}"),
+        }))
+        .unwrap();
+        assert_eq!(
+            model_source::drivers::source_protocol("kilocode", &api).unwrap(),
+            model_protocols::ModelProtocol::Chat
+        );
+    }
+}
+
+#[test]
 fn acp_linux_kilocode_keeps_native_access_and_mcp_gated() {
     assert!(acp_client::AcpClient::ensure_desktop_native_access("kilocode", false).is_err());
     assert!(acp_client::AcpClient::ensure_desktop_native_access("kilocode", true).is_ok());

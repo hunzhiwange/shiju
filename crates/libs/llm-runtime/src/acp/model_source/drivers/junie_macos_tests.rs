@@ -24,8 +24,19 @@ fn junie_macos_keeps_the_stock_source_unavailable() {
         reason: AcpModelSourceRejectionReason::UnsupportedCli,
     };
     assert!(capabilities.contains(&unsupported(AcpModelSource::CliLocal)));
-    #[cfg(target_arch = "x86_64")]
-    assert!(capabilities.contains(&unsupported(AcpModelSource::SessionModel)));
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn junie_macos_intel_rejects_session_model_during_gateway_selection() {
+    let capabilities = super::super::capabilities("junie");
+    assert_eq!(
+        crate::acp::source_selection::validate_source_capability(
+            &capabilities,
+            AcpModelSource::SessionModel,
+        ),
+        Err(AcpModelSourceRejectionReason::UnsupportedCli)
+    );
 }
 
 #[test]

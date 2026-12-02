@@ -175,7 +175,7 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
     let existing_gateway_status = existing_gateway_status(&host, port).await;
     let gateway_already_running = existing_gateway_status != ExistingGatewayStatus::Missing;
 
-    // The gateway must drain application routing before its supervisor exits.
+    // Wait for gateway services to shut down before its supervisor exits.
     let gateway_shutdown = CancellationToken::new();
     let gateway_supervisor = if existing_gateway_status == ExistingGatewayStatus::Compatible {
         agent_health::mark_component_ok("gateway");

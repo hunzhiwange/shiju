@@ -1,0 +1,76 @@
+{
+  "platform": "windows",
+  "key": "grok",
+  "hosts": {
+    "x86_64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/grok-1.0.77-x86_64/grok.exe",
+        "version": "1.0.77",
+        "sha256": "6b757512d240a6439535ca75aad039e581d00f17ba8e937112fd0dbaadf1bc81"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "grok-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/grok-1.0.77-aarch64/grok.exe",
+        "version": "1.0.77",
+        "sha256": "ab4e5fddcd9f189fb379405a8fbfda43edf38dbbe893d302c0df697d180a6034"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "grok-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -44,8 +44,18 @@ enum Scenario {
 #[serde(deny_unknown_fields)]
 struct Runtime {
     discovery: Discovery,
-    version: String,
     entry: PathBuf,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeReview {
+    host: String,
+    version: String,
     sha256: String,
 }
 
@@ -89,6 +99,13 @@ fn native_host() -> Option<String> {
     host_platform(&host).map(|_| host)
 }
 
+fn reviewed_metadata(version: &str, sha256: &str) -> bool {
+    !version.is_empty()
+        && version.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".+_-".contains(&byte))
+        && sha256.len() == 64
+        && sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static str> {
     let card: Card = serde_json::from_slice(bytes).map_err(|_| "invalid card schema")?;
     if card.platform != platform || card.key != key || card.hosts.is_empty() {
@@ -99,16 +116,14 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
             return Err("host belongs to a different platform");
         }
         let runtime = &spec.runtime;
+        let local_review = platform == "macos"
+            && runtime.discovery == Discovery::Employee
+            && runtime.version.is_empty()
+            && runtime.sha256.is_empty();
         if !relative(&runtime.entry)
             || !(runtime.entry.starts_with("bin")
                 || runtime.entry.starts_with("config/acp-runtime"))
-            || runtime.version.is_empty()
-            || !runtime
-                .version
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b".+_-".contains(&byte))
-            || runtime.sha256.len() != 64
-            || !runtime.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || (!local_review && !reviewed_metadata(&runtime.version, &runtime.sha256))
         {
             return Err("invalid reviewed runtime entry, version or digest");
         }
@@ -123,6 +138,19 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
         }
     }
     Ok(card)
+}
+
+fn employee_runtime_review(root: &Path, native: &str) -> RuntimeReview {
+    let path = root
+        .join("bin/employee-acp-runtime.json")
+        .canonicalize()
+        .expect("review the native ShiJu runtime and supply bin/employee-acp-runtime.json");
+    assert!(path.starts_with(root) && path.is_file(), "runtime review escaped its isolated root");
+    let review: RuntimeReview = serde_json::from_slice(&fs::read(path).unwrap())
+        .expect("invalid Employee ACP runtime review");
+    assert_eq!(review.host, native, "runtime review belongs to a different architecture");
+    assert!(reviewed_metadata(&review.version, &review.sha256), "invalid runtime review metadata");
+    review
 }
 
 fn verified_entry(root: &Path, key: &str, runtime: &Runtime) -> PathBuf {
@@ -239,11 +267,10 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     let path = fixture_path(platform, key);
     let bytes =
         fs::read(&path).unwrap_or_else(|error| panic!("card fixture {}: {error}", path.display()));
-    let card = parse_card(&bytes, platform, key).expect("ACP connection fixture");
+    let mut card = parse_card(&bytes, platform, key).expect("ACP connection fixture");
     let native = native_host().expect("a native release target is required");
     assert_eq!(host_platform(&native), Some(platform), "run this fixture on its native platform");
-    let host =
-        card.hosts.get(&native).expect("card has no reviewed runtime for this native target");
+    let host = card.hosts.get_mut(&native).expect("card has no runtime for this native target");
     if let Some(index) = std::env::var_os(CHILD_CASE) {
         let stage = std::env::current_dir().unwrap().canonicalize().unwrap();
         assert_eq!(
@@ -252,6 +279,11 @@ pub async fn run(test: &str, platform: &str, key: &str) {
             "child must run in its isolated root"
         );
         println!("\nacp-bound-stage process");
+        if host.runtime.version.is_empty() {
+            let review = employee_runtime_review(&stage, &native);
+            host.runtime.version = review.version;
+            host.runtime.sha256 = review.sha256;
+        }
         let entry = verified_entry(&stage, key, &host.runtime);
         let _ = rustls::crypto::ring::default_provider().install_default();
         let index: usize = index.to_str().unwrap().parse().unwrap();
@@ -269,8 +301,15 @@ pub async fn run(test: &str, platform: &str, key: &str) {
                     debug_assertions
                 ))]
                 {
+                    #[cfg(target_os = "macos")]
+                    let submissions = employee_fixture::run_macos_bound(&entry).await;
+                    #[cfg(not(target_os = "macos"))]
                     let submissions = employee_fixture::run(&entry).await;
                     assert!(submissions > 0, "employee upstream did not receive a turn");
+                    #[cfg(target_os = "macos")]
+                    println!(
+                        "acp-bound-result external_model_cleared=true external_inference_requests=0"
+                    );
                     println!(
                         "acp-bound-result protocol=employee_account authenticated=true submissions={submissions} continuation=true cancellation=true revocation=true"
                     );
@@ -300,6 +339,9 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     ))
     .canonicalize()
     .expect("ACP runtime staging tree missing");
+    if host.runtime.version.is_empty() {
+        employee_runtime_review(&source, &native);
+    }
     let case_count = match &host.scenario {
         Scenario::Bound { cases } => cases.len(),
         Scenario::Employee => 1,
@@ -391,6 +433,14 @@ pub fn contract(registrations: &[(&str, &str, &str)]) {
     assert!(parse_card(&bytes, "macos", "employee-acp").is_ok());
     assert!(parse_card(&bytes, "linux", "employee-acp").is_err());
     assert!(parse_card(&bytes, "macos", "codex").is_err());
+    let macos_employee =
+        include_bytes!("../fixtures/acp-model-connections/macos/employee-acp.json");
+    let card = parse_card(macos_employee, "macos", "employee-acp").unwrap();
+    assert_eq!(
+        card.hosts.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+    );
+    assert!(!reviewed_metadata("0.8.10", ""));
     assert!(!relative(Path::new("../runtime")));
     suite::assert_receipt_contract();
 }

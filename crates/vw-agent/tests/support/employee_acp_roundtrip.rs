@@ -24,6 +24,10 @@ use vw_api_transport::{
     COMPANY_ID_HEADER, DEFAULT_COMPANY_ID, DEFAULT_PLATFORM_ID, PLATFORM_ID_HEADER, TenantScope,
 };
 
+#[cfg(target_os = "macos")]
+#[path = "employee_acp_macos.rs"]
+mod macos;
+
 #[cfg(unix)]
 const SEED_BINARY: &str = "SHIJU_EMPLOYEE_ACP_FIXTURE_BINARY";
 const FIXTURE_ADDRESS: &str = "SHIJU_EMPLOYEE_ACP_FIXTURE_ADDRESS";
@@ -361,6 +365,8 @@ fn gateway_fixture_environment(command: &mut Command, root: &Path, address: Sock
         .env("HOME", root)
         .env("TMPDIR", root)
         .env("VIBEWINDOW_TEST_ROOT", root)
+        .env("VIBEWINDOW_DISABLE_MODELS_FETCH", "1")
+        .env("VIBEWINDOW_MODELS_PATH", root.join("models.json"))
         .env(FIXTURE_ADDRESS, address.to_string())
         .current_dir(root)
         .stdin(Stdio::null());
@@ -588,9 +594,20 @@ async fn events(response: reqwest::Response) -> (String, Vec<Value>) {
 }
 
 pub async fn run(binary: &Path) -> usize {
+    run_inner(binary, false).await
+}
+
+#[cfg(target_os = "macos")]
+#[allow(dead_code)] // The CLI integration target also includes this shared fixture.
+pub async fn run_macos_bound(binary: &Path) -> usize {
+    run_inner(binary, true).await
+}
+
+async fn run_inner(binary: &Path, _check_external_model: bool) -> usize {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let root = tempfile::Builder::new().prefix("employee acp ").tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
+    fs::write(root_path.join("models.json"), "{}").unwrap();
     let directory = root_path.join("workspace");
     fs::create_dir(&directory).unwrap();
     let product = Arc::new(Mutex::new(Product::default()));
@@ -667,6 +684,10 @@ pub async fn run(binary: &Path) -> usize {
             .map(|event| event["delta"].as_str().unwrap())
             .collect();
         assert_eq!(chunks, [prefix, " private-marker"]);
+    }
+    #[cfg(target_os = "macos")]
+    if _check_external_model {
+        macos::assert_external_model_cleared(&chat, &gateway, &private).await;
     }
     // Only the private employee has a record so far. Retain its path to simulate
     // a process-keyed reference written by the previous implementation.

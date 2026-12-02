@@ -1,0 +1,14 @@
+{
+  "platform": "macos",
+  "key": "employee-acp",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {"discovery": "employee", "entry": "bin/shiju"},
+      "scenario": {"kind": "employee"}
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {"discovery": "employee", "entry": "bin/shiju"},
+      "scenario": {"kind": "employee"}
+    }
+  }
+}

@@ -281,11 +281,12 @@ def stop_gateway_children(session_id):
 
 
 @contextmanager
-def gateway(binary, root, env, *, cwd=None):
+def gateway(binary, root, env, *, cwd=None, reuse_database=False, verify_cleanup=False):
     db = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "database/vibe-window.sqlite3"
-    db.parent.mkdir()
-    with sqlite3.connect(db) as conn:
-        seed_system_config(conn, {"gateway": {"auth_enabled": False}})
+    if not (reuse_database and db.is_file()):
+        db.parent.mkdir()
+        with sqlite3.connect(db) as conn:
+            seed_system_config(conn, {"gateway": {"auth_enabled": False}})
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -293,12 +294,14 @@ def gateway(binary, root, env, *, cwd=None):
     with (root / "gateway.log").open("wb") as log:
         child = subprocess.Popen([binary, "gateway", "--host", "127.0.0.1", "-p", str(port)],
                                  cwd=cwd or root, env=env, stdout=log, stderr=log, start_new_session=True)
+        ready = False
         try:
             for _ in range(120):
                 if child.poll() is not None:
                     raise Unavailable(f"isolated gateway exited during startup ({child.returncode})")
                 try:
                     request(url, "/global/health")
+                    ready = True
                     break
                 except URLError:
                     time.sleep(0.25)
@@ -306,6 +309,7 @@ def gateway(binary, root, env, *, cwd=None):
                 raise Unavailable("isolated gateway did not become ready")
             yield url
         finally:
+            forced_shutdown = False
             try:
                 os.killpg(child.pid, signal.SIGINT)
             except ProcessLookupError:
@@ -313,9 +317,21 @@ def gateway(binary, root, env, *, cwd=None):
             try:
                 child.wait(timeout=8)
             except subprocess.TimeoutExpired:
+                forced_shutdown = True
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait()
-            stop_gateway_children(child.pid)
+            try:
+                if verify_cleanup and ready:
+                    from verify_acp_integration import owned_session_pids
+
+                    deadline = time.monotonic() + 5
+                    while owned_session_pids(child.pid) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    require(not owned_session_pids(child.pid), "isolated gateway leaked owned processes")
+                    require(not forced_shutdown and child.returncode in (0, -signal.SIGINT),
+                            "isolated gateway did not shut down on interrupt")
+            finally:
+                stop_gateway_children(child.pid)
 
 
 def session_turns(binary, backend, source, row, entry=None):

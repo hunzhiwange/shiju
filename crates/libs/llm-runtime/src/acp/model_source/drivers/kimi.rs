@@ -206,3 +206,7 @@ mod tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "kimi_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "kimi_macos_tests.rs"]
+mod macos_tests;

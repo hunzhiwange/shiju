@@ -582,8 +582,8 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         command: "kimi",
         args: &["acp"],
         env: &[],
-        local_command_candidates: &[],
-        local_args: &[],
+        local_command_candidates: if cfg!(target_os = "macos") { &["kimi"] } else { &[] },
+        local_args: &["acp"],
     },
     BuiltInAgentDefinition {
         name: "kiro",

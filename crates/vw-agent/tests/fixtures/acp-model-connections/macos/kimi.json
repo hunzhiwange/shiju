@@ -1,0 +1,253 @@
+{
+  "platform": "macos",
+  "key": "kimi",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/kimi",
+        "version": "2.5.0",
+        "sha256": "d4dd02d40f18f3a784699fc37ae0c55d676a4704c37a3b91ab96541b0db673a1"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "kimi-messages-bound-fixture",
+            "model_temperature": true,
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Read models.json in the current workspace.",
+                  "reply": "KIMI_MESSAGES_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_kimi_messages_bound_read","type":"message","role":"assistant","model":"kimi-messages-bound-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_kimi_messages_bound_read","name":"Read","input":{}}},
+                        {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"models.json\"}"}},
+                        {"type":"content_block_stop","index":0},
+                        {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":1}},
+                        {"type":"message_stop"}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/1/role": "assistant",
+                        "/messages/1/content/0/type": "tool_use",
+                        "/messages/1/content/0/id": "toolu_kimi_messages_bound_read",
+                        "/messages/1/content/0/name": "Read",
+                        "/messages/1/content/0/input/path": "models.json",
+                        "/messages/2/role": "user",
+                        "/messages/2/content/0/type": "tool_result",
+                        "/messages/2/content/0/tool_use_id": "toolu_kimi_messages_bound_read",
+                        "/messages/2/content/0/content/0/type": "text"
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_kimi_messages_bound_first","type":"message","role":"assistant","model":"kimi-messages-bound-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},
+                        {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"KIMI_MESSAGES_FIRST"}},
+                        {"type":"content_block_stop","index":0},
+                        {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}},
+                        {"type":"message_stop"}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session and return the second fixture marker.",
+                  "reply": "KIMI_MESSAGES_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/1/role": "assistant",
+                        "/messages/1/content/0/type": "tool_use",
+                        "/messages/1/content/0/id": "toolu_kimi_messages_bound_read",
+                        "/messages/1/content/0/name": "Read",
+                        "/messages/1/content/0/input/path": "models.json",
+                        "/messages/2/role": "user",
+                        "/messages/2/content/0/type": "tool_result",
+                        "/messages/2/content/0/tool_use_id": "toolu_kimi_messages_bound_read",
+                        "/messages/3/content/0/text": "KIMI_MESSAGES_FIRST",
+                        "/messages/2/content/0/content/0/type": "text"
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_kimi_messages_bound_second","type":"message","role":"assistant","model":"kimi-messages-bound-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},
+                        {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"KIMI_MESSAGES_SECOND"}},
+                        {"type":"content_block_stop","index":0},
+                        {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}},
+                        {"type":"message_stop"}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep the response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"type":"message_start","message":{"id":"msg_kimi_messages_bound_cancel","type":"message","role":"assistant","model":"kimi-messages-bound-fixture","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}},
+                        {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "model_output_limit": 4096
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "model_reasoning": true,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Read models.json in the current workspace.",
+                  "reply": "KIMI_RESPONSES_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kimi_responses_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_kimi_responses_bound_read","status":"in_progress","call_id":"call_kimi_responses_bound_read","name":"Read","arguments":""},"sequence_number":1},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_kimi_responses_bound_read","delta":"{\"path\":\"models.json\"}","sequence_number":2},
+                        {"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_kimi_responses_bound_read","arguments":"{\"path\":\"models.json\"}","sequence_number":3},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_kimi_responses_bound_read","status":"completed","call_id":"call_kimi_responses_bound_read","name":"Read","arguments":"{\"path\":\"models.json\"}"},"sequence_number":4},
+                        {"type":"response.completed","response":{"id":"resp_kimi_responses_tool","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"function_call","id":"fc_kimi_responses_bound_read","status":"completed","call_id":"call_kimi_responses_bound_read","name":"Read","arguments":"{\"path\":\"models.json\"}"}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":5}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/1/type": "function_call",
+                        "/input/1/name": "Read",
+                        "/input/1/call_id": "call_kimi_responses_bound_read",
+                        "/input/2/type": "function_call_output",
+                        "/input/2/call_id": "call_kimi_responses_bound_read",
+                        "/input/1/arguments": "{\"path\":\"models.json\"}"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kimi_responses_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_kimi_responses_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_first","delta":"KIMI_RESPONSES_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_first","text":"KIMI_RESPONSES_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_first","part":{"type":"output_text","text":"KIMI_RESPONSES_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_kimi_responses_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIMI_RESPONSES_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_kimi_responses_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_kimi_responses_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIMI_RESPONSES_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session and return the second fixture marker.",
+                  "reply": "KIMI_RESPONSES_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false,
+                        "/input/1/type": "function_call",
+                        "/input/1/name": "Read",
+                        "/input/1/call_id": "call_kimi_responses_bound_read",
+                        "/input/2/type": "function_call_output",
+                        "/input/2/call_id": "call_kimi_responses_bound_read",
+                        "/input/3/content/0/text": "KIMI_RESPONSES_FIRST",
+                        "/input/1/arguments": "{\"path\":\"models.json\"}"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kimi_responses_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_kimi_responses_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_second","delta":"KIMI_RESPONSES_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_second","text":"KIMI_RESPONSES_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_kimi_responses_second","part":{"type":"output_text","text":"KIMI_RESPONSES_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_kimi_responses_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIMI_RESPONSES_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_kimi_responses_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_kimi_responses_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIMI_RESPONSES_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep the response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kimi_responses_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/kimi",
+        "version": "2.5.0",
+        "sha256": "e4adcc5b567c7e51ccf3d97e0f4a5e9e0942d91947ac356a337135e8c358d09a"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "kimi-messages-bound-fixture",
+            "model_temperature": true,
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            },
+            "model_output_limit": 4096
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "model_reasoning": true,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

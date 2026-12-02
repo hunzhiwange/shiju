@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 #[path = "managed_runtime/windows.rs"]
 pub(crate) mod windows;
 
+#[cfg(target_os = "macos")]
+#[path = "managed_runtime/kimi_macos.rs"]
+mod kimi_macos;
+
 #[cfg(windows)]
 pub fn windows_acp_model_sources(agent: &str) -> (bool, bool) {
     windows::sources(agent).unwrap_or_default()
@@ -772,6 +776,9 @@ pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<()
 
 #[cfg(target_os = "macos")]
 pub fn verify_bound_model_executable(agent: &str, command: &str) -> Result<(), String> {
+    if agent == "kimi" {
+        return kimi_macos::verify(command);
+    }
     if agent == "grok" {
         return verify_macos_grok_executable(command);
     }

@@ -2,6 +2,7 @@
 use super::LinuxDriver;
 
 pub(super) fn driver() -> Option<LinuxDriver> {
-    // Await the target-specific reviewed artifact, host isolation and wire protocol.
+    // The candidate MCP overlay carries a call ID but has no reviewed Linux
+    // launcher. The existing Auggie host isolation requires Darwin sandbox-exec.
     None
 }

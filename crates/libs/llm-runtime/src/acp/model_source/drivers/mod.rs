@@ -44,6 +44,76 @@ pub mod trae;
 pub mod vibe;
 pub mod vtcode;
 
+#[path = "linux/aionrs.rs"]
+mod linux_aionrs;
+#[path = "linux/auggie.rs"]
+mod linux_auggie;
+#[path = "linux/autohand.rs"]
+mod linux_autohand;
+
+/// A per-adapter driver is registered only for targets covered by its release review.
+pub(in crate::acp) struct LinuxDriver {
+    /// ACP CLI wire protocol demonstrated by this release on the current target.
+    pub protocol: model_protocols::ModelProtocol,
+    /// Recheck target-specific artifact identity and the isolation used by this launch.
+    /// The profile variant of the config also carries the host's launch reference.
+    pub verify_host: fn(&agent_config::schema::AcpAgentConfig) -> anyhow::Result<()>,
+    pub configure: fn(&mut AcpLaunchProfile, &str, &str) -> anyhow::Result<()>,
+}
+
+pub(in crate::acp) fn linux_driver(agent: &str) -> Option<LinuxDriver> {
+    if !super::LINUX_GNU {
+        return None;
+    }
+    match agent {
+        "aionrs" => linux_aionrs::driver(),
+        "auggie" => linux_auggie::driver(),
+        "autohand" => linux_autohand::driver(),
+        _ => None,
+    }
+}
+
+impl LinuxDriver {
+    pub(in crate::acp) fn verify(
+        &self,
+        agent: &str,
+        config: &agent_config::schema::AcpAgentConfig,
+    ) -> anyhow::Result<()> {
+        let (command, args) = acp_agent_registry::reviewed_agent_command(agent)
+            .map_err(anyhow::Error::msg)?
+            .ok_or_else(|| anyhow::anyhow!("{agent}: no installed reviewed Linux entry"))?;
+        self.verify_entry(agent, config, &command, &args)
+    }
+
+    fn available(&self, agent: &str) -> bool {
+        let Ok(Some((command, args))) = acp_agent_registry::reviewed_agent_command(agent) else {
+            return false;
+        };
+        let config = agent_config::schema::AcpAgentConfig {
+            command, args, ..Default::default()
+        };
+        self.verify_entry(agent, &config, &config.command, &config.args).is_ok()
+    }
+
+    pub(in crate::acp) fn verify_entry(
+        &self,
+        agent: &str,
+        config: &agent_config::schema::AcpAgentConfig,
+        command: &str,
+        args: &[String],
+    ) -> anyhow::Result<()> {
+        use std::path::Path;
+        anyhow::ensure!(
+            config.args.as_slice() == args
+                && Path::new(command).is_absolute()
+                && Path::new(&config.command).is_absolute()
+                && Path::new(&config.command).canonicalize()? == Path::new(command).canonicalize()?,
+            "{agent}: Linux launch differs from the reviewed entry"
+        );
+        (self.verify_host)(config)
+    }
+}
+
 /// This advertises reviewed CLI binding support, not availability for every model.
 /// Each selected model must pass launch_route before private configuration is written.
 /// Only explicitly supported platforms are published for each route.
@@ -55,6 +125,30 @@ pub fn capabilities(
         AcpModelSource as Source, AcpModelSourceCapability as Capability,
         AcpModelSourceRejectionReason as Reason,
     };
+    #[cfg(windows)]
+    let (cli_local, verified) = {
+        let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
+        let (cli_local, session_model) = acp_agent_registry::windows_acp_model_sources(backend);
+        (
+            cli_local,
+            session_model && verified_release(backend).is_some()
+                && (backend != "glm-acp-agent" || super::verify_glm_launch_arguments(&[]).is_ok()),
+        )
+    };
+    #[cfg(not(windows))]
+    let (cli_local, verified) = non_windows_model_sources(agent);
+    let publish = |source, available| {
+        if available {
+            Capability::Supported { source }
+        } else {
+            Capability::Unsupported { source, reason: Reason::UnsupportedCli }
+        }
+    };
+    vec![publish(Source::SessionModel, verified), publish(Source::CliLocal, cli_local)]
+}
+
+#[cfg(not(windows))]
+fn non_windows_model_sources(agent: &str) -> (bool, bool) {
     let patched = matches!(
         agent,
         "aionrs"
@@ -86,7 +180,9 @@ pub fn capabilities(
             | "vibe"
             | "hermes"
     );
-    let verified = if agent == "glm-acp-agent" {
+    let verified = if let Some(driver) = linux_driver(agent) {
+        driver.available(agent)
+    } else if agent == "glm-acp-agent" {
         super::validate_linux_session_model_target(agent).is_ok()
             && acp_agent_registry::reviewed_agent_command(agent).is_ok_and(|entry| {
                 entry.is_some_and(|(_, args)| super::verify_glm_launch_arguments(&args).is_ok())
@@ -100,20 +196,10 @@ pub fn capabilities(
                 || acp_agent_registry::reviewed_agent_command(agent)
                     .is_ok_and(|command| command.is_some()))
     };
-    vec![
-        if verified {
-            Capability::Supported { source: Source::SessionModel }
-        } else {
-            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli }
-        },
-        if matches!(agent, "amp-acp" | "harn")
-            || (agent == "junie" && !super::LINUX_GNU)
-            || (agent == "poolside" && verified) {
-            Capability::Unsupported { source: Source::CliLocal, reason: Reason::UnsupportedCli }
-        } else {
-            Capability::Supported { source: Source::CliLocal }
-        },
-    ]
+    let cli_local = !(matches!(agent, "amp-acp" | "harn")
+        || (agent == "junie" && !super::LINUX_GNU)
+        || (agent == "poolside" && verified));
+    (cli_local, verified)
 }
 
 /// These are evidence bounds, never a compatibility claim for a newer release.
@@ -172,6 +258,9 @@ pub fn source_protocol(
     api: &model_types::ApiInfo,
 ) -> anyhow::Result<model_protocols::ModelProtocol> {
     use model_protocols::ModelProtocol as P;
+    if let Some(driver) = linux_driver(agent) {
+        return Ok(driver.protocol);
+    }
     Ok(match agent {
         "nova" | "amp-acp" | "claude" => P::Messages,
         "codex" | "kiro" => P::Responses,
@@ -240,6 +329,10 @@ pub fn configure(
     directory: &str,
 ) -> anyhow::Result<()> {
     launch_route(agent, profile)?;
+    if let Some(driver) = linux_driver(agent) {
+        driver.verify(agent, profile.config())?;
+        return (driver.configure)(profile, endpoint, directory);
+    }
     match agent {
         "aionrs" => aionrs::configure(profile, endpoint, directory),
         "amp-acp" => amp_acp::configure(profile, endpoint),

@@ -43,18 +43,94 @@ pub(super) mod trae;
 mod vibe;
 pub(super) mod vtcode;
 
+#[path = "linux/aionrs.rs"]
+mod linux_aionrs;
+#[path = "linux/auggie.rs"]
+mod linux_auggie;
+#[path = "linux/autohand.rs"]
+mod linux_autohand;
+
+use super::{host::HostFuture, model_source::profile::AcpLaunchProfile};
+use std::path::Path;
+
+type PublishLinuxSkills = fn(&mut AcpLaunchProfile, &Path, &Path) -> Result<(), Error>;
+type PrepareLinuxMcp = for<'a> fn(
+    &'a mut AcpLaunchProfile,
+    &'a Path,
+    &'a [agent_client_protocol::McpServer],
+) -> HostFuture<'a, anyhow::Result<()>>;
+
+#[derive(Default)]
+pub(super) struct LinuxMounts {
+    /// Publish a read-only view of the verified skill lease into the isolated launch.
+    pub(super) skills: Option<PublishLinuxSkills>,
+    /// Review and project the selected servers with call-ID approvals and a revocable lease.
+    pub(super) mcp: Option<PrepareLinuxMcp>,
+}
+
+pub(super) fn linux_mounts(agent: &str) -> LinuxMounts {
+    if super::model_source::drivers::linux_driver(agent).is_none() {
+        return LinuxMounts::default();
+    }
+    match agent {
+        "aionrs" => linux_aionrs::mounts(),
+        "auggie" => linux_auggie::mounts(),
+        "autohand" => linux_autohand::mounts(),
+        _ => LinuxMounts::default(),
+    }
+}
+
+pub(super) async fn prepare_linux_mcp(
+    prepare: PrepareLinuxMcp,
+    profile: &mut AcpLaunchProfile,
+    cwd: &Path,
+    servers: &[agent_client_protocol::McpServer],
+) -> anyhow::Result<()> {
+    prepare(profile, cwd, servers).await?;
+    let current = profile.managed_mcp_current.clone()
+        .ok_or_else(|| anyhow::anyhow!("Missing revocable Linux session MCP lease"))?;
+    let Some((projected, approve)) = profile.managed_mcp.as_mut() else {
+        anyhow::bail!("Missing reviewed Linux session MCP projection");
+    };
+    anyhow::ensure!(!projected.is_empty(), "Empty reviewed Linux session MCP projection");
+    let binding = profile.binding.clone();
+    let issue = approve.clone();
+    *approve = std::sync::Arc::new(move |name, call_id, input, valid| {
+        if !current() {
+            binding.revoke();
+            return false;
+        }
+        let current = current.clone();
+        let binding = binding.clone();
+        issue(name, call_id, input, Box::new(move || {
+            if current() {
+                valid()
+            } else {
+                binding.revoke();
+                false
+            }
+        }))
+    });
+    profile.validate_managed_mcp()
+}
+
 pub(super) fn linux_reviewed_skill_target(agent: &str) -> bool {
     super::model_source::LINUX_GNU
         && match agent {
             "glm-acp-agent" => glm_acp_agent::supports_session_view_target(),
             "iflow" => true,
-            _ => false,
+            _ => linux_mounts(agent).skills.is_some(),
         }
 }
 
 pub fn validate(agent: &str, selected: bool) -> Result<(), Error> {
     if !selected {
         return Ok(());
+    }
+    // The shared Windows view is available to the native gateway. Suppliers
+    // that require scanner injection need their own reviewed Windows contract.
+    if cfg!(windows) {
+        return Err(acp_option_error(format!("{agent}: no verified Windows skill directory mount")));
     }
     if cfg!(target_os = "linux") {
         let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent);
@@ -154,6 +230,9 @@ impl MountedSkills {
             return Ok(None);
         }
         let binding = agent_skills::session_mounts::SessionSkillBinding {
+            #[cfg(windows)]
+            tenant: super::lifecycle::session_identity(tenant, session, &cwd.to_string_lossy()),
+            #[cfg(not(windows))]
             tenant: serde_json::to_string(tenant)
                 .map_err(super::to_api_error)?,
             project: cwd.to_path_buf(),

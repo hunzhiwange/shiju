@@ -280,11 +280,12 @@ pub async fn do_stream_request_acp<H: Host>(
             .map_err(to_api_error)?;
         }
     }
+    let linux_mounts = super::skill_mounts::linux_mounts(&acp_agent_name);
     if acp_agent_name == "auggie" {
         if restricted_auggie {
             acp_agent_registry::verify_auggie_restricted_executable(&normalized_acp_cfg.command)
                 .map_err(to_api_error)?;
-        } else if !parsed_options.skill_mounts.is_empty() {
+        } else if !parsed_options.skill_mounts.is_empty() && linux_mounts.skills.is_none() {
             return Err(acp_option_error("Auggie selected skills require its restricted session-model launch"));
         }
     }
@@ -507,7 +508,9 @@ pub async fn do_stream_request_acp<H: Host>(
         && cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
         && super::skill_mounts::autohand::matches_managed_entry(&normalized_acp_cfg.command);
-    let autohand_selected = acp_agent_name == "autohand" && parsed_options.skill_view.is_some();
+    let autohand_selected = acp_agent_name == "autohand"
+        && linux_mounts.skills.is_none()
+        && parsed_options.skill_view.is_some();
     let autohand_mcp = managed_autohand && !parsed_options.mcp_servers.is_empty();
     if acp_agent_name == "autohand" && normalized_acp_cfg.env.keys().any(|key| {
         key.eq_ignore_ascii_case(super::skill_mounts::autohand::MANAGED)
@@ -592,6 +595,12 @@ pub async fn do_stream_request_acp<H: Host>(
         && parsed_options.non_interactive_permissions.is_none()
         && parsed_options.permission_mode != Some(acp_types::PermissionMode::DenyAll)
         && merged_options.get("disable_tools").and_then(Value::as_bool) != Some(true);
+    let linux_mcp = linux_mounts.mcp.filter(|_| !parsed_options.mcp_servers.is_empty());
+    if linux_mcp.is_some()
+        && (!interactive_mcp || parsed_options.permission_mode == Some(acp_types::PermissionMode::ApproveAll))
+    {
+        return Err(acp_option_error("Linux session MCP requires interactive tool approvals"));
+    }
     let vtcode_mcp = acp_agent_name == "vtcode" && !parsed_options.mcp_servers.is_empty();
     if vtcode_mcp && cfg!(target_os = "linux") {
         if !interactive_mcp {
@@ -672,6 +681,15 @@ pub async fn do_stream_request_acp<H: Host>(
             } else {
                 H::prepare_openclaw_mcp_launch(&normalized_acp_cfg, model, &scoped_session, &openclaw_mcp)
             };
+            let prepare = async {
+                let mut profile = prepare.await?;
+                if let Some(prepare_mcp) = linux_mcp {
+                    super::skill_mounts::prepare_linux_mcp(
+                        prepare_mcp, &mut profile, &cwd, &parsed_options.mcp_servers,
+                    ).await?;
+                }
+                Ok::<_, anyhow::Error>(profile)
+            };
             // Dropping preparation also drops its owned Gateway during startup.
             let profile = tokio::select! {
                 result = prepare => result.map_err(to_api_error)?,
@@ -733,7 +751,20 @@ pub async fn do_stream_request_acp<H: Host>(
     } else {
         None
     };
-    if acp_agent_name == "aionrs" && parsed_options.skill_view.is_some() {
+    if let Some(publish) = linux_mounts.skills
+        && let Some(view) = &parsed_options.skill_view
+    {
+        let profile = launch_profile.as_mut().ok_or_else(|| {
+            acp_option_error("Linux selected skills require a reviewed session_model launch")
+        })?;
+        view.validate()?;
+        publish(profile, &cwd, view.root())?;
+        view.validate()?;
+    }
+    if acp_agent_name == "aionrs"
+        && linux_mounts.skills.is_none()
+        && parsed_options.skill_view.is_some()
+    {
         let profile = launch_profile.as_ref().ok_or_else(|| {
             acp_option_error("aionrs selected skills require the reviewed session-model launch")
         })?;
@@ -1355,7 +1386,9 @@ pub async fn do_stream_request_acp<H: Host>(
         if let Some(profile) = launch_profile.as_ref() {
             profile.validate_managed_mcp().map_err(to_api_error)?;
         }
-        if (glm_managed || iflow_managed) && let Some(view) = &parsed_options.skill_view {
+        if (glm_managed || iflow_managed || linux_mounts.skills.is_some())
+            && let Some(view) = &parsed_options.skill_view
+        {
             view.validate()?;
         }
         let approval = H::approval(&cached_client.permission_confirmation, session_id);
@@ -1391,7 +1424,8 @@ pub async fn do_stream_request_acp<H: Host>(
         };
         tokio::pin!(request_employee_stop);
         let reviewed_batch = launch_profile.as_ref().filter(|profile| {
-            (iflow_managed || glm_managed) && profile.managed_mcp_current.is_some()
+            (iflow_managed || glm_managed || linux_mcp.is_some())
+                && profile.managed_mcp_current.is_some()
         });
         let batch_revoked = async {
             if let Some(profile) = reviewed_batch {
@@ -1717,6 +1751,9 @@ pub(super) fn validate_linux_session_mcp(
         (Some("glm-acp-agent" | "iflow"), AcpModelSource::SessionModel) => {
             super::model_source::LINUX_GNU
         }
+        (Some(backend), AcpModelSource::SessionModel) => {
+            super::skill_mounts::linux_mounts(backend).mcp.is_some()
+        }
         _ => false,
     };
     if !supported {
@@ -1742,13 +1779,13 @@ pub(super) fn validate_linux_skill_launch(
         || non_interactive
         || tools_disabled
         || permission_mode == Some(PermissionMode::DenyAll)
-        || (agent == "glm-acp-agent" && permission_mode == Some(PermissionMode::ApproveAll))
+        || (agent != "iflow" && permission_mode == Some(PermissionMode::ApproveAll))
     {
         return Err(acp_option_error(format!(
             "{agent}: Linux skills require a reviewed session_model launch with interactive tool approvals"
         )));
     }
-    super::model_source::verify_session_model_launch(agent, &config.command, &config.args)
+    super::model_source::verify_session_model_launch(agent, config)
         .map_err(to_api_error)
 }
 

@@ -51,9 +51,11 @@ fn verify_glm_launch_host() -> anyhow::Result<()> {
         "GLM managed launch requires a Windows local application data directory"
     );
     // Match the ACP client's Node resolution for the reviewed JavaScript entry.
-    let node_name = if cfg!(windows) { "node.exe" } else { "node" };
+    #[cfg(windows)]
+    acp_agent_registry::reviewed_windows_glm_node().map_err(anyhow::Error::msg)?;
+    #[cfg(not(windows))]
     anyhow::ensure!(
-        shell_command::resolve_executable(node_name).is_some_and(|path| path.is_absolute()),
+        shell_command::resolve_executable("node").is_some_and(|path| path.is_absolute()),
         "Managed GLM requires Node.js"
     );
     Ok(())
@@ -64,7 +66,8 @@ pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result
         // VT Code's sandbox and Amp's fixed install are candidates. Neither
         // supplies a reviewed production session-model launch on Linux.
         anyhow::ensure!(
-            LINUX_GNU && matches!(agent, "glm-acp-agent" | "iflow"),
+            (LINUX_GNU && matches!(agent, "glm-acp-agent" | "iflow"))
+                || drivers::linux_driver(agent).is_some(),
             "{agent}: no verified Linux session_model launch"
         );
     }
@@ -73,10 +76,13 @@ pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result
 
 pub(super) fn verify_session_model_launch(
     agent: &str,
-    command: &str,
-    args: &[String],
+    config: &agent_config::schema::AcpAgentConfig,
 ) -> anyhow::Result<()> {
     validate_linux_session_model_target(agent)?;
+    if let Some(driver) = drivers::linux_driver(agent) {
+        return driver.verify(agent, config);
+    }
+    let (command, args) = (&config.command, config.args.as_slice());
     // Claude verifies its native engine when spawning. DimCode and Dirac
     // retain their original launchers when the session has no MCP mount.
     if !matches!(agent, "claude" | "dimcode" | "dirac") {
@@ -108,7 +114,7 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
         resolved.status == "active" && !crate::prompt::is_acp_model(resolved),
         "ACP launch requires an active non-ACP model"
     );
-    verify_session_model_launch(agent, &config.command, &config.args)?;
+    verify_session_model_launch(agent, config)?;
     let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, config, identity)?;
     profile.apply_model(resolved);
     if LINUX_GNU {
@@ -127,6 +133,8 @@ pub async fn configure_profile(
     openclaw_mcp: &serde_json::Map<String, serde_json::Value>,
 ) -> anyhow::Result<()> {
     if agent == "openclaw" && !openclaw_mcp.is_empty() {
+        #[cfg(windows)]
+        verify_session_model_launch(agent, &profile.config().command, &profile.config().args)?;
         drivers::launch_route(agent, profile)?;
         drivers::openclaw::configure_with_mcp(profile, endpoint, directory, openclaw_mcp)?;
     } else {

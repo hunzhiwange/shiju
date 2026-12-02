@@ -156,6 +156,91 @@ fn acp_linux_dispatch_contract_sources_and_mounts_are_independent() {
 }
 
 #[test]
+fn acp_linux_dispatch_contract_vendor_mounts_require_a_registered_driver() {
+    assert!(drivers::linux_driver("unregistered-fixture").is_none());
+    for agent in ["aionrs", "auggie", "autohand"] {
+        let mounts = skill_mounts::linux_mounts(agent);
+        if drivers::linux_driver(agent).is_none() {
+            assert!(mounts.skills.is_none() && mounts.mcp.is_none(), "{agent}");
+            assert!(!drivers::capabilities(agent).contains(&Capability::Supported {
+                source: Source::SessionModel,
+            }), "{agent}");
+        }
+        assert_eq!(skill_mounts::validate(agent, true).is_ok(), mounts.skills.is_some(), "{agent}");
+        assert_eq!(
+            request::validate_linux_session_mcp(agent, Source::SessionModel, true).is_ok(),
+            mounts.mcp.is_some(), "{agent}",
+        );
+        assert!(request::validate_linux_session_mcp(agent, Source::CliLocal, true).is_err());
+    }
+}
+
+#[test]
+fn acp_linux_dispatch_contract_driver_verifies_entry_arguments_and_host() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = root.path().join("entry");
+    let other = root.path().join("other");
+    std::fs::write(&entry, "reviewed").unwrap();
+    std::fs::write(&other, "reviewed").unwrap();
+    let command = entry.to_str().unwrap();
+    let args = vec!["acp".into()];
+    let mut config = agent_config::schema::AcpAgentConfig {
+        command: command.into(),
+        args: args.clone(),
+        ..Default::default()
+    };
+    let driver = drivers::LinuxDriver {
+        protocol: model_protocols::ModelProtocol::Chat,
+        verify_host: |config| {
+            anyhow::ensure!(
+                std::fs::read(&config.command)?.as_slice() == b"reviewed",
+                "artifact changed"
+            );
+            anyhow::ensure!(config.env.is_empty(), "host isolation unavailable");
+            Ok(())
+        },
+        configure: |_, _, _| unreachable!(),
+    };
+    let verify = |config| driver.verify_entry("fixture", config, command, &args);
+    assert!(verify(&config).is_ok());
+    config.command = other.to_str().unwrap().into();
+    assert!(verify(&config).is_err());
+    config.command = command.into();
+    config.args.clear();
+    assert!(verify(&config).is_err());
+    config.args = args.clone();
+    config.env.insert("invalid".into(), "value".into());
+    assert!(verify(&config).is_err());
+    config.env.clear();
+    std::fs::write(&entry, "modified").unwrap();
+    assert!(verify(&config).is_err());
+}
+
+#[tokio::test]
+async fn acp_linux_dispatch_contract_mcp_requires_a_revocable_projection() {
+    use crate::acp::model_source::{launch_identity, profile::AcpLaunchProfile};
+    let model = models::test_model(
+        "fixture", "openai-compatible", "http://127.0.0.1:34567/v1", "selected", "Selected",
+    );
+    let identity = launch_identity(Default::default(), "project".into(), "fixture", &model, "session");
+    let mut profile = AcpLaunchProfile::new(&Default::default(), identity).unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let missing_lease = skill_mounts::prepare_linux_mcp(
+        |_, _, _| Box::pin(async { Ok(()) }), &mut profile, cwd.path(), &[],
+    ).await;
+    assert!(missing_lease.unwrap_err().to_string().contains("lease"));
+
+    let missing_projection = skill_mounts::prepare_linux_mcp(
+        |profile, _, _| Box::pin(async move {
+            profile.managed_mcp_current = Some(std::sync::Arc::new(|| true));
+            Ok(())
+        }),
+        &mut profile, cwd.path(), &[],
+    ).await;
+    assert!(missing_projection.unwrap_err().to_string().contains("projection"));
+}
+
+#[test]
 fn acp_linux_dispatch_contract_unverified_entry_cannot_prepare_or_recover() {
     use crate::acp::model_source::{launch_identity, prepare_profile};
     let model = models::test_model(

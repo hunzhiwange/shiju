@@ -1,7 +1,20 @@
 {
   "key": "dimcode",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "0.5.28",
+      "package": "dimcode-windows-x64",
+      "archive_url": "https://registry.npmjs.org/dimcode-windows-x64/-/dimcode-windows-x64-0.5.28.tgz",
+      "archive_sha256": "6f976ea54ae805186421befce9acf58d7e07cb4559e75035a972aa62318c121e",
+      "archive_integrity": "sha512-KRxG/BuDe731F6ZPblfNhD3dXXhRCAhVqpnNASHsYpf99Fu8ruBUm7iTG+JkegMEMQoEkwJwq6GU0BfnoPxdvg==",
+      "archive_size": 81795660,
+      "archive_member": "package/bin/dimcode.exe",
+      "source_sha256": "27eeef507e07192394aa151c050f8097d805525d0c42ae2db1581535a92af796",
+      "managed_sha256": "c14ab283db5758b4bf83404b02f98e2e9038be8a2b69fe4611e53154105d3622",
+      "patch_sha256": "c29d384646cdef93d417535145142c82614ca7dec686fe0fedf7b0e20de94766",
+      "args": ["acp"]
+    }
   },
   "aarch64": {
     "status": "pending"

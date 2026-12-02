@@ -10,6 +10,7 @@ fn dimcode_selected_model_uses_chat_protocol() {
     assert_eq!(verified_release("dimcode"), Some("0.5.28"));
 }
 
+#[cfg(unix)]
 fn profile() -> AcpLaunchProfile {
     let mut profile = AcpLaunchProfile::new(
         &agent_config::schema::AcpAgentConfig {
@@ -32,6 +33,7 @@ fn profile() -> AcpLaunchProfile {
 }
 
 #[test]
+#[cfg(unix)]
 fn dimcode_private_model_configuration_is_revoked() {
     let mut p = profile();
     dimcode::configure(&mut p, "http://127.0.0.1:12345", "/workspace").unwrap();
@@ -57,6 +59,7 @@ fn dimcode_private_model_configuration_is_revoked() {
 }
 
 #[test]
+#[cfg(unix)]
 fn dimcode_rejects_overrides_and_nonlocal_relays() {
     for endpoint in
         ["https://example.com", "http://127.0.0.1:12345/v1", "http://user@127.0.0.1:12345"]
@@ -83,6 +86,7 @@ fn dimcode_rejects_overrides_and_nonlocal_relays() {
 }
 
 #[test]
+#[cfg(unix)]
 fn dimcode_rejects_project_provider_override() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir(workspace.path().join(".dimcode")).unwrap();

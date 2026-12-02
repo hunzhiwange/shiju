@@ -34,15 +34,7 @@ def patch(data, start, end, replacements):
     return data[:left] + result.ljust(right - left) + data[right:]
 
 
-def apply(source, target, linux_arch=None):
-    source_sha256 = SOURCE_SHA256
-    if linux_arch is not None:
-        manifest = json.loads(Path(__file__).with_name("linux-artifacts.json").read_text())
-        contract = manifest["targets"][linux_arch]
-        source_sha256 = contract["source_sha256"]
-    data = source.read_bytes()
-    if hashlib.sha256(data).hexdigest() != source_sha256:
-        raise RuntimeError("DimCode upstream executable digest mismatch")
+def patch_image(data):
     # Use session runtime settings only during the current ACP prompt. A fork
     # or subagent has a different ID and receives no inherited selection.
     data = patch(data, "async function ensureSkills(settings, cwd)", "var DEFAULT_REGISTRY", [
@@ -119,17 +111,38 @@ if(ctx.shMcp&&permissionDecision.decision==="deny"&&permissionDecision.reason===
 }
 let handoff;"""),
     ])
-    if linux_arch is not None and hashlib.sha256(data).hexdigest() != contract["managed_sha256"]:
+    return data
+
+
+def apply(source, target, linux_arch=None, windows_contract=None):
+    contract = None
+    if linux_arch is not None:
+        manifest = json.loads(Path(__file__).with_name("linux-artifacts.json").read_text())
+        contract = manifest["targets"][linux_arch]
+    elif windows_contract is not None:
+        manifest = json.loads(windows_contract.read_text(encoding="utf-8"))
+        contract = manifest["x86_64"]["candidate"]
+        if manifest["key"] != "dimcode" or contract["version"] != "0.5.28":
+            raise RuntimeError("Unexpected DimCode Windows contract")
+    data = source.read_bytes()
+    source_sha256 = SOURCE_SHA256 if contract is None else contract["source_sha256"]
+    if hashlib.sha256(data).hexdigest() != source_sha256:
+        raise RuntimeError("DimCode upstream executable digest mismatch")
+    data = patch_image(data)
+    if contract is not None and hashlib.sha256(data).hexdigest() != contract["managed_sha256"]:
         raise RuntimeError("DimCode managed executable digest mismatch")
     with target.open("xb") as output:
         output.write(data)
-    target.chmod(0o700)
+    if windows_contract is None:
+        target.chmod(0o700)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("target", type=Path)
-    parser.add_argument("--linux-arch", choices=("x86_64", "aarch64"))
+    platform = parser.add_mutually_exclusive_group()
+    platform.add_argument("--linux-arch", choices=("x86_64", "aarch64"))
+    platform.add_argument("--windows-contract", type=Path)
     args = parser.parse_args()
-    apply(args.source, args.target, args.linux_arch)
+    apply(args.source, args.target, args.linux_arch, args.windows_contract)

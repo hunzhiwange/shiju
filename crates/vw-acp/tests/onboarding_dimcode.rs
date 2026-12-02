@@ -5,6 +5,12 @@ fn acp_onboarding_dimcode_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("dimcode").expect("DimCode must be registered");
     assert_eq!(spec.display_name, "DimCode");
+    #[cfg(windows)]
+    {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+    }
+    #[cfg(not(windows))]
     if spec.command == "npx" {
         assert_eq!(spec.args, ["-y", "dimcode@0.5.28", "acp"]);
     } else {
@@ -13,6 +19,7 @@ fn acp_onboarding_dimcode_registry_contract() {
     }
 }
 
+#[cfg(unix)]
 async fn run_peer(deny: bool, stdio: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};
     let directory = tempfile::tempdir().unwrap();
@@ -147,16 +154,19 @@ for line in sys.stdin:
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn acp_onboarding_dimcode_session_lifecycle() {
     run_peer(false, false).await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn acp_onboarding_dimcode_permission_denial() {
     run_peer(true, false).await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn acp_onboarding_dimcode_rejects_stdio_mcp_instead_of_silently_ignoring_it() {
     run_peer(false, true).await;

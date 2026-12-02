@@ -2,12 +2,23 @@
 use super::AcpLaunchProfile;
 use serde_json::json;
 use std::collections::HashMap;
+use std::path::Path;
 
 pub fn configure(
     profile: &mut AcpLaunchProfile,
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        anyhow::ensure!(
+            profile.config().args == ["acp"],
+            "DimCode requires the fixed Windows ACP entry"
+        );
+        acp_agent_registry::verify_reviewed_agent_executable("dimcode", &profile.config().command)
+            .map_err(anyhow::Error::msg)?;
+    }
+    #[cfg(not(windows))]
     anyhow::ensure!(
         profile.config().args == ["acp"]
             || profile.config().args == ["-y", "dimcode@0.5.28", "acp"],
@@ -33,16 +44,18 @@ pub fn configure(
         profile.model_supports_tool_call && !profile.model_alias.is_empty(),
         "DimCode requires a selected tool-capable model"
     );
-    match std::path::Path::new(directory).join(".dimcode/providers.json").symlink_metadata() {
+    let workspace = Path::new(directory);
+    match workspace.join(".dimcode/providers.json").symlink_metadata() {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         _ => anyhow::bail!("DimCode project provider overrides are not verified"),
     }
     // ACP reloads its own service list and cannot safely retain project MCP.
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    match std::path::Path::new(directory).join(".mcp.json").symlink_metadata() {
+    #[cfg(any(all(target_os = "linux", target_env = "gnu"), windows))]
+    match workspace.join(".mcp.json").symlink_metadata() {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Ok(_) => anyhow::bail!(
-            "DimCode project MCP is unsupported in Linux session_model; use host-selected MCP services"
+            "DimCode project MCP is unsupported in {} session_model; use host-selected MCP services",
+            if cfg!(windows) { "Windows" } else { "Linux" }
         ),
         Err(error) => anyhow::bail!("Cannot check DimCode project MCP configuration: {error}"),
     }
@@ -53,7 +66,9 @@ pub fn configure(
         use std::os::unix::fs::DirBuilderExt;
         std::fs::DirBuilder::new().mode(0o700).create(&home)?;
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    super::super::windows_private_dir::create_or_verify(&home)?;
+    #[cfg(not(any(unix, windows)))]
     anyhow::bail!("DimCode private state ACL is not verified on this platform");
     let selected = json!({"providerId":"session-selected", "modelId":profile.model_alias});
     let config = json!({"defaultProvider":"session-selected", "defaultModel":profile.model_alias,
@@ -65,11 +80,7 @@ pub fn configure(
         "metadata":{"adapter":"openai-compatible", "activeModelId":profile.model_alias,
             "models":[{"id":profile.model_alias}]}}]});
     for (name, value) in [("config.json", config), ("providers.json", providers)] {
-        use std::io::Write;
-        let mut file = tempfile::NamedTempFile::new_in(&home)?;
-        file.write_all(&serde_json::to_vec(&value)?)?;
-        file.as_file().sync_all()?;
-        file.persist_noclobber(home.join(name))?;
+        write_private_config(&home, name, &serde_json::to_vec(&value)?)?;
     }
     profile.overlay_environment(HashMap::from([(
         "DIMCODE_HOME".into(),
@@ -79,3 +90,18 @@ pub fn configure(
     profile.session_model_id = Some(format!("session-selected/{}", profile.model_alias));
     Ok(())
 }
+
+fn write_private_config(home: &Path, name: &str, contents: &[u8]) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(home)?;
+    #[cfg(windows)]
+    super::super::windows_private_dir::verify_credential_file(file.as_file())?;
+    file.write_all(contents)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(home.join(name))?;
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[path = "dimcode_windows_tests.rs"]
+mod windows_tests;

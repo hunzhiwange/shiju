@@ -1,4 +1,4 @@
-"""Verify Codex's Linux production gate and exercise the pinned Responses candidate."""
+"""Exercise Codex's fixed Linux install, CLI-local gateway and Responses candidate."""
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -8,7 +8,6 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
-import sys
 from threading import Event
 from urllib.parse import urlencode
 
@@ -16,22 +15,24 @@ from acp_skill_mount_codex import responses_wire, verify_engine
 from verify_acp_approval import GatewayError
 from verify_acp_integration import owned_session_pids, platform_process, require, text_updates
 from verify_acp_linux_backend import ROOT, sha256, verify_elf
-from verify_acp_skill_coexistence import model_server
+from verify_acp_skill_coexistence import make_skill, model_server
 
 ASSETS = ROOT / "patches/acp-model-source/codex"
 CONTRACTS = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json"
 MODEL = "acp-fixture-codex"
 ARGS = ["cli", "--shiju-model-source"]
 INIT = {"protocolVersion": 1, "clientCapabilities": {}}
+REVISION = "codex-2.5.0-linux-cli-v1"
+INSTALL = "/desktop/acp-install/codex"
+DEFAULTS = "/global/config/acp/defaults"
+INSTALLED = "/global/config/acp/installed"
 
 
 def get(context, phase, route, *args, **kwargs):
     return json.loads(context.request(phase, route, *args, **kwargs))
 
 
-def check_gateway(context):
-    query = "?" + urlencode({"directory": str(context.workspace)})
-    session = get(context, "launch", "/session" + query, {"title": "Codex Linux acceptance"})["id"]
+def check_sources(context, query, session):
     options = get(context, "session_model", "/acp-model-source/codex")
     sources = options["model_source_capabilities"]
     context.check("cli_local", {"source": "cli_local", "status": "supported"} in sources)
@@ -53,36 +54,44 @@ def check_gateway(context):
     native = get(context, "cli_local", route, {"agent": "codex", "selection": {"source": "cli_local"}},
                  method="PUT")
     context.check("cli_local", native.get("selected_model") == {"source": "cli_local"})
-    get(context, "cleanup", f"/session/{session}" + query)
 
 
-def check_mcp_gate(context):
-    phase = "approval"
-    query = "?" + urlencode({"directory": str(context.workspace)})
+def stream_events(stream):
+    return [json.loads(line[6:]) for line in stream.splitlines() if line.startswith("data: {")]
+
+
+def reject_turn(context, phase, query, body, fixture, reason):
+    before = fixture.received
+    request = dict(body, messages=[{"role": "user", "content": "Never dispatch this fixture turn."}])
+    try:
+        events = stream_events(context.request(phase, "/chat/stream" + query, request))
+    except GatewayError as error:
+        rejected = error.status == 400 and reason in str(error)
+    else:
+        rejected = (any(event["type"] == "chat.error" and reason in str(event.get("error"))
+                        for event in events)
+                    and all(event["type"] != "chat.done" for event in events))
+    context.rejection(phase, rejected and fixture.received == before)
+
+
+def check_mount_gates(context, query, body, fixture):
+    phase = "mounts"
     token, audit = context.root / "mcp-token", context.root / "mcp-audit"
     token.write_text(secrets.token_hex(24))
+    skill = make_skill(context.workspace / ".shiju-harness/skills", "selected")["name"]
     with context.mcp_server("stdio", token, audit) as server:
         (context.workspace / ".vwacprc.json").write_text(json.dumps({"mcpServers": [server]}))
-        context.request(phase, "/global/config", {"agents": {"acp-codex": {
-            "enabled": True, "defaults": {"mcp": {"mode": "fixed", "value": [server["name"]]}},
-        }}}, method="PATCH")
-        session = get(context, phase, "/session" + query, {"title": "Codex MCP gate"})["id"]
-        reason = "no verified Linux session MCP launch"
-        try:
-            stream = context.request(phase, "/chat/stream" + query, {
-                "session_id": session, "agent": "acp-codex", "acp_model_source": "cli_local",
-                "options": {"full_access": False, "cwd": str(context.workspace)},
-                "messages": [{"role": "user", "content": "Check the fixture service."}],
-            })
-        except GatewayError as error:
-            rejected = error.status == 400 and reason in str(error)
-        else:
-            events = [json.loads(line[6:]) for line in stream.splitlines()
-                      if line.startswith("data: {")]
-            rejected = (any(event["type"] == "chat.error" and reason in str(event.get("error"))
-                            for event in events)
-                        and all(event["type"] != "chat.done" for event in events))
-        context.rejection(phase, rejected and not audit.exists())
+        for kind, name, reason in (
+            ("skills", skill, "no verified Linux skill directory mount"),
+            ("mcp", server["name"], "no verified Linux session MCP launch"),
+        ):
+            defaults = {key: {"mode": "fixed", "value": [name] if key == kind else []}
+                        for key in ("skills", "mcp")}
+            context.request(phase, "/global/config", {"agents": {"acp-codex": {"defaults": defaults}}},
+                            method="PATCH")
+            session = get(context, phase, "/session" + query, {"title": "Codex mount gate"})["id"]
+            reject_turn(context, phase, query, dict(body, session_id=session), fixture, reason)
+            context.check(phase, not audit.exists())
 
 
 def verify_artifact(context, runtime, entry, contract, manifest):
@@ -102,21 +111,45 @@ def verify_artifact(context, runtime, entry, contract, manifest):
     return engine
 
 
-def install_candidate(context, contract, manifest):
+def install(context, contract, manifest):
     phase = "installation"
-    # The shared installer has no Codex Linux hook yet. Probe its routes
-    # without installing or launching the moving native fallback.
-    route = "/desktop/acp-install/codex"
-    get(context, phase, route)
-    runtime = context.root / "codex-candidate"
-    subprocess.run(
-        [sys.executable, "-I",
-         str(ASSETS / "install_linux.py"), str(runtime), str(ASSETS), str(CONTRACTS)],
-        env=context.env, cwd=context.workspace, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150, check=True,
-    )
+    if not get(context, phase, INSTALL)["supported"]:
+        return None, "gateway_route_unavailable"
+    runtime = Path(context.env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / REVISION
+    command = runtime / "codex-acp"
     entry = runtime / "node_modules" / contract["package"] / contract["bin"]
-    return entry, verify_artifact(context, runtime, entry, contract, manifest)
+    context.check(phase, not runtime.exists())
+    target = manifest["targets"][context.architecture + "-unknown-linux-gnu"]
+    for _ in range(2):
+        receipt = get(context, phase, INSTALL + "?report=true", method="POST")
+        if not receipt.get("success") or not runtime.is_dir():
+            return None, "artifact_unavailable"
+        spec = get(context, phase, DEFAULTS)["codex"]
+        context.check(phase, spec["command"] == str(command) and spec["args"] == [])
+        context.check(phase, get(context, phase, INSTALLED)["codex"] is True)
+        lock = json.loads((runtime / "package-lock.json").read_text())["packages"]
+        for package, version, integrity in (
+            (contract["package"], contract["version"], contract["integrity"]),
+            (contract["engine"], manifest["engine_version"], manifest["wrapper_integrity"]),
+            (target["package"], target["version"], target["integrity"]),
+        ):
+            metadata = lock["node_modules/" + package]
+            context.check(phase, (metadata["version"], metadata["integrity"]) == (version, integrity))
+        engine = verify_artifact(context, runtime, entry, contract, manifest)
+        context.effect(phase, command.resolve(strict=True) == command)
+    saved = engine.with_name("codex-saved")
+    engine.rename(saved)
+    try:
+        engine.symlink_to(saved.name)
+        rejected = get(context, phase, DEFAULTS).get("codex", {})
+        context.rejection(phase, rejected.get("command") != str(command)
+                          and get(context, phase, INSTALLED)["codex"] is False)
+    finally:
+        engine.unlink(missing_ok=True)
+        saved.rename(engine)
+    restored = get(context, phase, DEFAULTS)["codex"]
+    context.effect(phase, restored == spec and get(context, phase, INSTALLED)["codex"] is True)
+    return (spec, entry, engine), None
 
 
 class ResponsesHandler(BaseHTTPRequestHandler):
@@ -138,6 +171,8 @@ class ResponsesHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         fixture = self.server
+        fixture.received += 1
+        held = False
         try:
             require(self.path == "/v1/responses", "unexpected Responses path")
             require(self.headers.get("Authorization") == "Bearer " + fixture.key,
@@ -145,29 +180,48 @@ class ResponsesHandler(BaseHTTPRequestHandler):
             length = int(self.headers["Content-Length"])
             require(0 < length <= 2_000_000, "invalid Responses fixture payload size")
             body = json.loads(self.rfile.read(length))
-            require(body.get("model") == MODEL and body.get("stream") is True,
-                    "Codex escaped its Responses model binding")
-            messages = json.dumps(body.get("input", []))
+            require(body.get("model") == MODEL, "Codex escaped its Responses model binding")
+            inputs = body.get("input", [])
             auxiliary = body.get("text", {}).get("format", {}).get("schema")
             if not auxiliary:
-                fixture.requests.append(messages)
-            if not auxiliary and fixture.cancel_marker and fixture.cancel_marker in messages:
-                fixture.cancel_seen.set()
-                require(fixture.release.wait(20), "cancellation fixture did not release")
+                require(body.get("stream") is True, "Codex turn did not request a stream")
+                fixture.requests.append(json.dumps(inputs))
+                if fixture.engine is not None:
+                    pids = live_engine_pids(fixture.engine, fixture.key)
+                    require(pids, "model request did not come from the reviewed engine")
+                    fixture.engine_pids.update(pids)
+                held = matches_cancel_turn(inputs, fixture.cancel_marker)
+                if held:
+                    fixture.cancel_seen.set()
+                    require(fixture.release.wait(20), "cancellation fixture did not release")
             answer = (json.dumps({name: "Codex fixture" for name in auxiliary["properties"]})
                       if auxiliary else fixture.answer)
-            _, stream = responses_wire({"content": answer}, MODEL)
+            response, stream = responses_wire({"content": answer}, MODEL)
+            stream_response = body.get("stream") is True
+            payload = stream if stream_response else json.dumps(response).encode()
             self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(stream)))
+            self.send_header("Content-Type", "text/event-stream" if stream_response else "application/json")
+            self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            self.wfile.write(stream)
+            self.wfile.write(payload)
         except (BrokenPipeError, ConnectionResetError):
-            if not fixture.cancel_seen.is_set():
+            if not held:
                 fixture.failed = True
         except (AssertionError, ValueError, KeyError):
             fixture.failed = True
             self.send_error(400)
+
+
+def matches_cancel_turn(inputs, marker):
+    latest_user = next((item for item in reversed(inputs) if item.get("role") == "user"), {})
+    return bool(marker and marker in json.dumps(latest_user.get("content", [])))
+
+
+def reset_fixture(fixture, *, engine=None):
+    fixture.received, fixture.requests, fixture.failed = 0, [], False
+    fixture.engine, fixture.engine_pids = engine, set()
+    fixture.answer, fixture.cancel_marker = "CODEX_AUXILIARY_REPLY", None
+    fixture.cancel_seen, fixture.release = Event(), Event()
 
 
 def config_for(server, home, history, env):
@@ -185,19 +239,27 @@ def config_for(server, home, history, env):
 
 
 def verify_process_engine(peer, engine, token):
-    for pid in owned_session_pids(peer.child.pid) - {peer.child.pid}:
+    return bool(live_engine_pids(engine, token, owned_session_pids(peer.child.pid) - {peer.child.pid}))
+
+
+def live_engine_pids(engine, token, pids=None):
+    if pids is None:
+        pids = (int(path.name) for path in Path("/proc").iterdir() if path.name.isdecimal())
+    matching = set()
+    credential = token.encode()
+    for pid in pids:
         process = Path(f"/proc/{pid}")
         try:
             if (process / "exe").readlink() != engine:
                 continue
             argv = (process / "cmdline").read_bytes().split(b"\0")
             environment = (process / "environ").read_bytes().split(b"\0")
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
-        if b"app-server" in argv:
-            return (all(token.encode() not in value for value in argv)
-                    and f"SHIJU_CODEX_RELAY_TOKEN={token}".encode() in environment)
-    return False
+        if (b"app-server" in argv and b"SHIJU_CODEX_RELAY_TOKEN=" + credential in environment
+                and all(credential not in value for value in argv)):
+            matching.add(pid)
+    return matching
 
 
 def prompt(peer, session, text):
@@ -260,8 +322,7 @@ def probe_candidate(context, entry, engine, manifest):
     params = {"cwd": str(context.workspace), "mcpServers": []}
     key = secrets.token_hex(24)
     with model_server(ResponsesHandler, key) as fixture:
-        fixture.requests, fixture.failed, fixture.cancel_marker = [], False, None
-        fixture.cancel_seen, fixture.release = Event(), Event()
+        reset_fixture(fixture)
         env = config_for(fixture, home, history, context.env)
         check_launch_rejections(context, entry, engine, env)
         context.check("session_model", not fixture.requests and not fixture.failed)
@@ -299,6 +360,108 @@ def probe_candidate(context, entry, engine, manifest):
         ))
 
 
+def gateway_turn(context, phase, query, body, fixture, previous=None, *, cancel=False):
+    marker = "CODEX_PROMPT_" + secrets.token_hex(12)
+    fixture.answer = "CODEX_REPLY_" + secrets.token_hex(12)
+    before = len(fixture.requests)
+    request = dict(body, messages=[{"role": "user", "content": marker}])
+    route = "/chat/stream" + query
+    if cancel:
+        request_id = secrets.token_hex(16)
+        fixture.cancel_marker = marker
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(context.request, phase, route, request,
+                                  extra_headers={"X-VW-Stream-Request-ID": request_id})
+            try:
+                context.check(phase, fixture.cancel_seen.wait(15))
+                stop = get(context, phase, f"/chat/stream/{request_id}/stop" + query, {}, method="POST")
+                context.check(phase, stop["cancelled"] is True)
+                events = stream_events(pending.result(timeout=15))
+            finally:
+                fixture.release.set()
+                fixture.cancel_marker = None
+        context.effect(phase, sum(event["type"] == "chat.error" and event.get("error") == "cancelled"
+                                  for event in events) == 1
+                       and all(event["type"] != "chat.done" for event in events))
+    else:
+        events = stream_events(context.request(phase, route, request))
+        text = "".join(event["delta"] for event in events if event["type"] == "chat.delta")
+        context.effect(phase, fixture.answer in text
+                       and sum(event["type"] == "chat.done" for event in events) == 1
+                       and all(event["type"] != "chat.error" for event in events))
+    context.check(phase, not fixture.failed and any(
+        marker in item and (previous is None or previous in item) for item in fixture.requests[before:]
+    ))
+    return fixture.answer
+
+
+def probe_gateway(context, result, spec, engine):
+    home = context.root / "codex-cli-home"
+    home.mkdir(mode=0o700)
+    with model_server(ResponsesHandler, secrets.token_hex(24)) as fixture:
+        reset_fixture(fixture, engine=engine)
+        (home / "config.toml").write_text(f'''model = "{MODEL}"
+model_provider = "fixture"
+web_search = "disabled"
+model_context_window = 200000
+[model_providers.fixture]
+name = "Loopback fixture"
+base_url = "http://127.0.0.1:{fixture.server_port}/v1"
+wire_api = "responses"
+env_key = "SHIJU_CODEX_RELAY_TOKEN"
+requires_openai_auth = false
+request_max_retries = 0
+stream_max_retries = 0
+''')
+        context.env.update(CODEX_HOME=str(home), SHIJU_CODEX_RELAY_TOKEN=fixture.key,
+                           INITIAL_AGENT_MODE="workspace-write",
+                           CODEX_PATH=str(context.root / "unexpected-engine"))
+        context.start_gateway()
+        context.check("launch", get(context, "launch", DEFAULTS)["codex"] == spec)
+        context.request("launch", "/global/config", {
+            "workspace_dir": str(context.workspace),
+            "agents": {"acp-codex": {"enabled": True, "defaults": {
+                "skills": {"mode": "fixed", "value": []},
+                "mcp": {"mode": "fixed", "value": []},
+            }}},
+        }, method="PATCH")
+        query = "?" + urlencode({"directory": str(context.workspace)})
+        session = get(context, "launch", "/session" + query, {"title": "Codex CLI-local fixture"})["id"]
+        check_sources(context, query, session)
+        access = f"/session/{session}/full-access" + query
+        context.check("launch", get(context, "launch", access, True, method="PUT") is True)
+        body = {"session_id": session, "agent": "acp-codex", "acp_model_source": "cli_local",
+                "options": {"full_access": True, "cwd": str(context.workspace)}}
+        previous = gateway_turn(context, "cli_local", query, body, fixture)
+        options = get(context, "cli_local", f"/session/{session}/acp-options" + query)
+        context.check("cli_local", options["selected_model"] == {"source": "cli_local"})
+        summary = get(context, "launch", f"/session/{session}/ui/summary" + query)
+        context.effect("launch", summary.get("agent_binding", {}).get("acp_agent") == "codex"
+                       and summary.get("full_access") is True and bool(fixture.engine_pids))
+        result["launch"] = {"status": "passed"}
+        result["cli_local"] = {"status": "passed", "upstream": "loopback"}
+
+        previous = gateway_turn(context, "continuation", query, body, fixture, previous)
+        result["continuation"] = {"status": "passed"}
+        gateway_turn(context, "cancellation", query, body, fixture, previous, cancel=True)
+        previous = gateway_turn(context, "cancellation", query, body, fixture, previous)
+        result["cancellation"] = {"status": "passed"}
+        context.start_gateway()
+        context.check("recovery", not live_engine_pids(engine, fixture.key))
+        gateway_turn(context, "recovery", query, body, fixture, previous)
+        result["recovery"] = {"status": "passed"}
+
+        context.check("approval", get(context, "approval", access, False, method="PUT") is False)
+        restricted = dict(body, options=dict(body["options"], full_access=False))
+        reject_turn(context, "approval", query, restricted, fixture, "Cannot revoke native write access")
+        check_mount_gates(context, query, restricted, fixture)
+        pending = get(context, "cleanup", "/permission" + query)
+        context.check("cleanup", all(row["session_id"] != session for row in pending))
+        context.close_gateway()
+        context.effect("cleanup", not context.cleanup_failed and not live_engine_pids(engine, fixture.key))
+        result["cleanup"] = {"status": "passed"}
+
+
 def run(context):
     reasons = dict(installation="gateway_route_unavailable", launch="gateway_route_unavailable",
                    cli_local="credential_unavailable", session_model="source_unverified",
@@ -306,17 +469,18 @@ def run(context):
                    recovery="capability_unverified", mounts="capability_unverified",
                    approval="capability_unverified", cleanup="capability_unverified")
     result = {phase: {"status": "blocked", "reason": reason} for phase, reason in reasons.items()}
-    check_gateway(context)
-    check_mcp_gate(context)
-    for program in ("node", "npm", "patch"):
+    for program in ("node", "npm", "patch", "python3"):
         if not shutil.which(program, path=context.env["PATH"]):
             result["installation"]["reason"] = "runtime_unavailable"
             return result
     contract = json.loads(CONTRACTS.read_text())["codex"]
     manifest = json.loads((ASSETS / "linux-engine.json").read_text())
-    entry, engine = install_candidate(context, contract, manifest)
+    installed, reason = install(context, contract, manifest)
+    if installed is None:
+        result["installation"]["reason"] = reason
+        return result
+    spec, entry, engine = installed
+    result["installation"] = {"status": "passed"}
+    probe_gateway(context, result, spec, engine)
     probe_candidate(context, entry, engine, manifest)
-    context.close_gateway()
-    context.effect("cleanup", not context.cleanup_failed)
-    result["cleanup"] = {"status": "passed"}
     return result

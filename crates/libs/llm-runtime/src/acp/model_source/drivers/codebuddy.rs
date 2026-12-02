@@ -64,3 +64,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 #[cfg(all(test, target_os = "linux"))]
 #[path = "codebuddy_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "codebuddy_macos_tests.rs"]
+mod macos_tests;

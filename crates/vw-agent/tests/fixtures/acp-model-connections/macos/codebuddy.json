@@ -1,0 +1,136 @@
+{
+  "platform": "macos",
+  "key": "codebuddy",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/codebuddy-2.179.3-model-source-v2/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy",
+        "version": "2.179.3",
+        "sha256": "c8f736a33584a55d9d4c4cf5ac9785f582c5025e384034c73fb4a840901f2907"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-codebuddy-chat",
+            "model_temperature": true,
+            "model_output_limit": 8192,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use Read to read the synthetic models.json file in the current workspace.",
+                  "reply": "CODEBUDDY_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-codebuddy-read","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_codebuddy_bound_read","type":"function","function":{"name":"Read","arguments":"{\"file_path\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-codebuddy-read","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_codebuddy_bound_read",
+                        "name": "Read",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-codebuddy-first","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CODEBUDDY_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-codebuddy-first","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue the same conversation and report the second fixture marker.",
+                  "reply": "CODEBUDDY_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_codebuddy_bound_read",
+                        "name": "Read",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-codebuddy-second","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CODEBUDDY_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-codebuddy-second","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-codebuddy-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-codebuddy-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CODEBUDDY_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/codebuddy-2.179.3-model-source-v2/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy",
+        "version": "2.179.3",
+        "sha256": "c8f736a33584a55d9d4c4cf5ac9785f582c5025e384034c73fb4a840901f2907"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-codebuddy-chat",
+            "model_temperature": true,
+            "model_output_limit": 8192,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

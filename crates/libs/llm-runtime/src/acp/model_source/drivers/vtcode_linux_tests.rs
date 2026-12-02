@@ -3,6 +3,23 @@ use agent_config::schema::AcpAgentConfig;
 use model_transport::RelayIdentity;
 
 #[test]
+fn acp_linux_vtcode_rejects_session_model_but_preserves_cli_local() {
+    use crate::acp::source_selection::validate_source_capability;
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceRejectionReason as Reason,
+    };
+
+    // Stock CLI installation must not publish the unreviewed managed candidate.
+    assert!(super::super::linux_driver("vtcode").is_none());
+    let capabilities = super::super::capabilities("vtcode");
+    assert_eq!(
+        validate_source_capability(&capabilities, Source::SessionModel),
+        Err(Reason::UnsupportedCli)
+    );
+    assert_eq!(validate_source_capability(&capabilities, Source::CliLocal), Ok(()));
+}
+
+#[test]
 fn acp_linux_vtcode_unreviewed_launch_creates_no_model_config_or_sandbox() {
     let mut profile = AcpLaunchProfile::new_for_agent(
         "vtcode",

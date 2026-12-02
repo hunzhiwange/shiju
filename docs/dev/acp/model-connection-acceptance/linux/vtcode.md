@@ -19,6 +19,18 @@
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_linux_vtcode -- --ignored --exact --nocapture
 ```
 
-任务 46 补齐受审补丁制品及隔离后，按正式 Linux wire 接入 API key 正向场景，确认两轮回复、同一工具 ID 和结果回放、现有审批、取消及撤权后零新增推理。用例需要共有夹具支持非流式 JSON，并保持当前所选模型和会话中继身份的断言。真实账户另在获授权环境取证。
+任务 46 补齐受审补丁制品及隔离后，按正式 Linux wire 接入 API key 正向场景，确认两轮回复、同一工具 ID 和结果回放、现有审批、取消及撤权后零新增推理。共有上游探针已支持 `/stream: false` 的非流式 JSON 响应，运行器也已有 VT Code 工具文件回放支持；这两项不再是实施阻塞。正向 Linux 场景仍须依据受审制品的实际 wire 填入请求与响应断言，保持当前所选模型和会话中继身份检查。真实账户另在获授权环境取证。 [非流式上游探针](../../../../../crates/vw-agent/src/provider/connections/acp_bound_tests.rs) · [工具回放运行器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+
+## 2026-12-03 接续核对
+
+当前 `linux.json` 仍只有原版双架构制品摘要和 `managed_source_candidate` 源码合同，没有受管可执行文件摘要。Linux 正式驱动表仍未登记 VT Code；原版 `cli_local` 发现不能替代受管身份校验，其他平台制品不能替代 GNU 原生制品。现有 Unix socket、只读 TOML 和沙箱启动代码均是候选接线，不构成已通过隔离验收的能力。
+
+可独立推进的选模拒绝夹具与原版 `cli_local` 回环已写齐，状态为待回归。新增 Linux 专属单测通过正式能力表与来源校验，覆盖 `session_model` 的 `UnsupportedCli` 和 `cli_local` 的保留；已有单测覆盖未受审启动不写配置、不创建沙箱。两项均在双架构 GNU 条件下接线，统一回归命令预期命中 2 项：
+
+```sh
+python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_vtcode_
+```
+
+受管 API key 正向链路和后续协议层拒绝仍为已阻塞。所缺输入是两种 GNU 架构各自可获取的受审补丁可执行文件、SHA-256、与固定源码及五个补丁对应的身份记录，以及非 root 原生宿主的 Bubblewrap、用户命名空间、seccomp 和会话隔离回执。补齐后由前序平台任务登记正式安装发现与驱动，再沿本卡既有入口补正向断言；本轮不放宽门控。无账户授权材料不阻断回环分支，真实账户验收单独留待获授权环境。
 
 本轮未执行 Cargo、测试或原生验收。红灯与绿灯均待回归，本轮实际测试数为 0。两种架构均无退出码、请求协议、认证布尔值或真实账户回执。

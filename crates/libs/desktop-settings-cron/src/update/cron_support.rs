@@ -208,6 +208,14 @@ pub(super) fn model_provider_from_model(model: &str) -> String {
     model.split_once('/').map(|(provider, _)| provider.to_string()).unwrap_or_default()
 }
 
+pub(super) fn set_model(draft: &mut crate::state::CronJobDraft, model: String) {
+    if draft.model != model {
+        draft.reasoning_effort = None;
+    }
+    draft.model_provider = model_provider_from_model(&model);
+    draft.model = model;
+}
+
 
 
 

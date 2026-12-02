@@ -284,6 +284,7 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             String::new(),
             false,
             String::new(),
+            None,
             String::new(),
             false,
             false,
@@ -313,6 +314,7 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             String::new(),
             false,
             String::new(),
+            None,
             String::new(),
             false,
             false,
@@ -342,6 +344,7 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             String::new(),
             false,
             String::new(),
+            None,
             String::new(),
             false,
             false,
@@ -376,6 +379,7 @@ async fn update_cron_job_async_rejects_missing_webhook_before_gateway() {
             String::new(),
             false,
             String::new(),
+            None,
             String::new(),
             false,
             false,
@@ -411,6 +415,7 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             String::new(),
             false,
             String::new(),
+            None,
             String::new(),
             false,
             false,
@@ -442,6 +447,7 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             String::new(),
             false,
             String::new(),
+            None,
             String::new(),
             false,
             false,
@@ -473,6 +479,7 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             String::new(),
             false,
             String::new(),
+            None,
             String::new(),
             false,
             false,
@@ -530,6 +537,7 @@ async fn add_cron_job_async_sends_trimmed_agent_request() {
         " /tmp/project ".to_string(),
         true,
         " openai/gpt ".to_string(),
+        Some(vw_api_chat_identity::ReasoningEffortDto::High),
         " fallback-a,\nfallback-b ".to_string(),
         true,
         true,
@@ -554,6 +562,7 @@ async fn add_cron_job_async_sends_trimmed_agent_request() {
     assert_eq!(body["schedule"], "*/2 * * * * *");
     assert_eq!(body["every_ms"], 1500);
     assert_eq!(body["prompt"], "summarize");
+    assert_eq!(body["reasoning_effort"], "high");
     assert_eq!(body["agent"], "main");
     assert_eq!(body["acp_agent"], "claude");
     assert_eq!(body["project_path"], "/tmp/project");
@@ -586,6 +595,7 @@ async fn update_cron_job_async_sends_cron_request_without_extended_probe() {
         String::new(),
         false,
         String::new(),
+        None,
         String::new(),
         false,
         true,
@@ -613,7 +623,7 @@ async fn update_cron_job_async_sends_cron_request_without_extended_probe() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn update_cron_job_async_clears_removed_fallback_models() {
+async fn update_cron_job_async_clears_removed_fallback_models_and_reasoning_effort() {
     let _guard = CRON_JOBS_ENV_LOCK.lock().await;
     let gateway = TestGateway::start(2).await;
 
@@ -634,6 +644,7 @@ async fn update_cron_job_async_clears_removed_fallback_models() {
         String::new(),
         false,
         "fixture/primary".into(),
+        None,
         String::new(),
         false,
         false,
@@ -652,6 +663,7 @@ async fn update_cron_job_async_clears_removed_fallback_models() {
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[1].method, "PATCH");
     assert_eq!(requests[1].body["fallbacks"], serde_json::json!([]));
+    assert_eq!(requests[1].body.get("reasoning_effort"), Some(&serde_json::Value::Null));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -736,6 +748,7 @@ async fn wb_schedule_draft_typed_rule_clears_stale_legacy_inputs_before_validati
         String::new(),
         false,
         String::new(),
+        None,
         String::new(),
         false,
         false,

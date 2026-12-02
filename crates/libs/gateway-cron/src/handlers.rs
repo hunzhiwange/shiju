@@ -52,6 +52,7 @@ pub fn cron_job_json(job: &agent_cron::CronJob) -> serde_json::Value {
         "command": job.command,
         "prompt": job.prompt,
         "model": job.model,
+        "reasoning_effort": job.reasoning_effort,
         "agent": job.agent,
         "acp_agent": job.acp_agent,
         "project_path": job.project_path,
@@ -484,6 +485,7 @@ pub async fn handle_api_cron_update(
         enabled: body.enabled,
         delivery,
         model: body.model,
+        reasoning_effort: body.reasoning_effort,
         session_target: body
             .session_target
             .as_deref()
@@ -652,6 +654,7 @@ pub async fn handle_api_cron_add(
             patch.prompt = Some(prompt.to_owned());
             patch.session_target = body.session_target.as_deref().map(agent_cron::SessionTarget::parse);
             patch.model = trimmed_optional(body.model.clone());
+            patch.reasoning_effort = body.reasoning_effort.map(Some);
             patch.delete_after_run = Some(body.delete_after_run.unwrap_or(false));
         }
         other => return cron_field_error(format!("Unsupported job_type: {other}")),

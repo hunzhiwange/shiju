@@ -38,6 +38,7 @@ pub(super) fn job(id: &str) -> CronJobDto {
         command: "echo ok".to_string(),
         prompt: None,
         model: None,
+        reasoning_effort: None,
         agent: None,
         acp_agent: None,
         project_path: None,

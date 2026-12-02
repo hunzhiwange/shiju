@@ -596,7 +596,7 @@ pub fn cron_gateway_agent_request(
         messages: vec![json!({ "role": "user", "content": prompt })],
         system: None,
         model: model_override,
-        reasoning_effort: None,
+        reasoning_effort: job.reasoning_effort,
         agent: Some(agent),
         allowed_tools: None,
         acp_allowed_tools: None,

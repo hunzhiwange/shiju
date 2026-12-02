@@ -40,12 +40,14 @@ pub struct ModelGroup {
 pub struct ModelChoice {
     pub id: String,
     pub label: String,
+    pub capabilities: desktop_ui_controls::tooltip::ModelCapabilities,
 }
 
 pub struct AgentChoice {
     pub id: String,
     pub label: String,
     pub model: String,
+    pub default_model: Option<String>,
     pub backend: Option<String>,
     pub installed: Option<bool>,
     pub requires_employee_target: bool,
@@ -71,6 +73,7 @@ pub struct ViewData<'a> {
     pub recent_project_labels: &'a [String],
     pub agents: Vec<AgentChoice>,
     pub models: Vec<ModelGroup>,
+    pub model_providers: &'a [desktop_settings_providers::state::ProviderModelsSummary],
     pub skills: Vec<SkillChoice>,
     pub wecom_notifications: Vec<WeComNotification>,
     pub scheduler_error: Option<&'a str>,

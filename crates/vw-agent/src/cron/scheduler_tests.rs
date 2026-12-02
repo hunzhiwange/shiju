@@ -16,6 +16,7 @@ fn shell_job(command: &str) -> CronJob {
         job_type: JobType::Shell,
         session_target: SessionTarget::Isolated,
         model: None,
+        reasoning_effort: None,
         agent: None,
         acp_agent: None,
         project_path: None,

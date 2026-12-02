@@ -6667,6 +6667,7 @@ dependencies = [
  "desktop-chat-view",
  "desktop-config",
  "desktop-i18n",
+ "desktop-settings-providers",
  "desktop-ui-controls",
  "gateway-cron",
  "gateway-endpoint",
@@ -6677,6 +6678,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "vw-api-chat-identity",
  "vw-gateway-client",
 ]
 
@@ -8866,6 +8868,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "vw-api-chat-identity",
  "vw-api-transport",
 ]
 

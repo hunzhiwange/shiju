@@ -48,6 +48,7 @@ async fn cron_wecom_form_renders_add_edit_and_configuration() {
                             project_path: None,
                             recent_projects: &[],
                             agents: Vec::new(),
+                            model_providers: &[],
                             models: Vec::new(),
                             skills: Vec::new(),
                             delivery: Default::default(),

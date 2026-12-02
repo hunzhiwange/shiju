@@ -36,6 +36,7 @@ fn job(id: &str) -> CronJobDto {
         command: "echo hi".to_string(),
         prompt: None,
         model: Some("openai/gpt-5".to_string()),
+        reasoning_effort: None,
         agent: Some("main".to_string()),
         acp_agent: Some("codex".to_string()),
         project_path: Some("/tmp/project".to_string()),

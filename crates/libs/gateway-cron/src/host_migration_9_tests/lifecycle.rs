@@ -1,4 +1,59 @@
 use super::*;
+use vw_api_chat_identity::ReasoningEffortDto;
+
+#[tokio::test]
+async fn cron_reasoning_effort_reaches_execution_and_distinguishes_default_from_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = temp_config(dir.path());
+    let add = CronAddBody {
+        job_type: Some("agent".into()),
+        prompt: Some("Summarize the project".into()),
+        model: Some("provider/model".into()),
+        reasoning_effort: Some(ReasoningEffortDto::High),
+        ..add_body()
+    };
+    let (status, body) = response_json(
+        handle_api_cron_add(
+            State(state_with_config(config.clone(), false)),
+            HeaderMap::new(),
+            JsonResponse(add),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["job"]["reasoning_effort"], "high");
+    let id = body["job"]["id"].as_str().unwrap().to_owned();
+    let job = agent_cron::get_job(&config.lock(), &id).unwrap();
+    let (_, request) =
+        agent_cron::scheduler::cron_gateway_agent_request(&config.lock(), &job, "test", job.model.clone());
+    assert_eq!(request.reasoning_effort, Some(ReasoningEffortDto::High));
+
+    for (patch, expected) in [
+        (serde_json::json!({"name": "Renamed"}), serde_json::json!("high")),
+        (serde_json::json!({"reasoning_effort": "none"}), serde_json::json!("none")),
+        (serde_json::json!({"reasoning_effort": null}), serde_json::Value::Null),
+    ] {
+        let request: crate::CronUpdateRequest = serde_json::from_value(patch.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(request).unwrap().get("reasoning_effort"),
+            patch.get("reasoning_effort"),
+        );
+        let (status, body) = response_json(
+            handle_api_cron_update(
+                State(state_with_config(config.clone(), false)),
+                HeaderMap::new(),
+                Path(id.clone()),
+                JsonResponse(serde_json::from_value::<CronUpdateBody>(patch).unwrap()),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["job"]["reasoning_effort"], expected);
+    }
+    assert_eq!(agent_cron::get_job(&config.lock(), &id).unwrap().reasoning_effort, None);
+}
 
 #[tokio::test]
 async fn cron_handlers_manage_shell_job_lifecycle() {

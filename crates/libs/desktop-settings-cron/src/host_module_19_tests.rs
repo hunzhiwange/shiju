@@ -162,10 +162,12 @@ fn data(app: &Fixture) -> domain::ViewData<'_> {
             id: id.clone(),
             label: id.clone(),
             model: String::new(),
+            default_model: None,
             backend: None,
             installed: None,
             requires_employee_target: false,
         }).collect(),
+        model_providers: &[],
         models: app
             .providers
             .iter()
@@ -175,6 +177,11 @@ fn data(app: &Fixture) -> domain::ViewData<'_> {
                 models: models.iter().map(|id| domain::ModelChoice {
                     id: format!("{provider}/{id}"),
                     label: id.clone(),
+                    capabilities: desktop_ui_controls::tooltip::ModelCapabilities {
+                        toolcall: true,
+                        attachment: false,
+                        context_limit: 128_000,
+                    },
                 }).collect(),
             })
             .collect(),

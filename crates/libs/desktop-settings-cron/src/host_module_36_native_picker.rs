@@ -33,6 +33,7 @@ impl Harness {
             recent_projects: &[],
             recent_project_labels: &[],
             agents: Vec::new(),
+            model_providers: &[],
             models: Vec::new(),
             skills: Vec::new(),
             wecom_notifications: Vec::new(),

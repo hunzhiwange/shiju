@@ -57,10 +57,17 @@ fn data(app: &App) -> domain::ViewData<'_> {
                 config_agent_profile::AgentRuntime::Native => None,
                 config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.clone()),
             };
+            let default_model = match &entry.defaults.model {
+                config_agent_profile::AgentDefault::Fixed(model) => {
+                    Some(format!("{}/{}", model.provider, model.model))
+                }
+                config_agent_profile::AgentDefault::Inherit => None,
+            };
             domain::AgentChoice {
                 id: entry.key.clone(),
                 label: entry.label.clone(),
                 model: entry.model.clone(),
+                default_model,
                 installed: backend.as_ref().and_then(|backend| app.acp_settings.installed.get(backend).copied()),
                 requires_employee_target: backend.as_deref() == Some(EMPLOYEE_ACP_BACKEND),
                 backend,
@@ -72,6 +79,7 @@ fn data(app: &App) -> domain::ViewData<'_> {
             id: EMPLOYEE_ACP_PROFILE.into(),
             label: desktop_i18n::I18n::new(locale).__("识矩数字员工").into(),
             model: String::new(),
+            default_model: None,
             backend: Some(EMPLOYEE_ACP_BACKEND.into()),
             installed: app.acp_settings.installed.get(EMPLOYEE_ACP_BACKEND).copied(),
             requires_employee_target: true,
@@ -86,6 +94,7 @@ fn data(app: &App) -> domain::ViewData<'_> {
         recent_projects: &app.workspace_state.recent_projects,
         recent_project_labels: &app.workspace_state.recent_projects_edits,
         agents,
+        model_providers: &app.model_settings.providers,
         models: app
             .model_settings
             .providers
@@ -103,6 +112,11 @@ fn data(app: &App) -> domain::ViewData<'_> {
                     models: models.into_iter().map(|model| domain::ModelChoice {
                         id: format!("{}/{}", provider.id, model.id),
                         label: model.name.clone(),
+                        capabilities: desktop_ui_controls::tooltip::ModelCapabilities {
+                            toolcall: model.toolcall,
+                            attachment: model.attachment,
+                            context_limit: model.context_limit,
+                        },
                     }).collect(),
                 })
             })

@@ -971,6 +971,7 @@ fn runner_cron_job(id: &str) -> CronJobDto {
         command: "deploy".to_string(),
         prompt: None,
         model: Some("auto".to_string()),
+        reasoning_effort: None,
         agent: None,
         acp_agent: None,
         project_path: Some("/workspace".to_string()),

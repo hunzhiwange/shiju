@@ -1,6 +1,7 @@
 //! Desktop endpoint resolution for cron configuration.
 
 use gateway_cron::{CronJobDto, CronRunDto};
+use vw_api_chat_identity::ReasoningEffortDto;
 
 pub async fn load_cron_jobs_async() -> Result<Vec<CronJobDto>, String> {
     desktop_config::config_cron_jobs::load_cron_jobs_async(super::gateway::gateway_client()).await
@@ -30,6 +31,7 @@ pub async fn add_cron_job_async(
     project_path: String,
     wake: bool,
     model: String,
+    reasoning_effort: Option<ReasoningEffortDto>,
     fallbacks: String,
     full_access: bool,
     task_pool: bool,
@@ -40,7 +42,7 @@ pub async fn add_cron_job_async(
     delete_after_run: bool,
     time_rule: Option<gateway_cron::CronPreviewRequest>,
 ) -> Result<(), String> {
-    desktop_config::config_cron_jobs::add_cron_job_async(super::gateway::gateway_client(), name, job_type, schedule_kind, schedule, at, every_ms, command, prompt, session_target, agent, acp_agent, project_path, wake, model, fallbacks, full_access, task_pool, delivery_enabled, delivery_wecom_instance, delivery_webhook, delivery_best_effort, delete_after_run, time_rule).await
+    desktop_config::config_cron_jobs::add_cron_job_async(super::gateway::gateway_client(), name, job_type, schedule_kind, schedule, at, every_ms, command, prompt, session_target, agent, acp_agent, project_path, wake, model, reasoning_effort, fallbacks, full_access, task_pool, delivery_enabled, delivery_wecom_instance, delivery_webhook, delivery_best_effort, delete_after_run, time_rule).await
 }
 
 pub async fn update_cron_job_async(
@@ -59,6 +61,7 @@ pub async fn update_cron_job_async(
     project_path: String,
     wake: bool,
     model: String,
+    reasoning_effort: Option<ReasoningEffortDto>,
     fallbacks: String,
     full_access: bool,
     task_pool: bool,
@@ -70,7 +73,7 @@ pub async fn update_cron_job_async(
     delete_after_run: bool,
     time_rule: Option<gateway_cron::CronPreviewRequest>,
 ) -> Result<(), String> {
-    desktop_config::config_cron_jobs::update_cron_job_async(super::gateway::gateway_client(), job_id, name, job_type, schedule_kind, schedule, at, every_ms, command, prompt, session_target, agent, acp_agent, project_path, wake, model, fallbacks, full_access, task_pool, delivery_enabled, delivery_wecom_instance, delivery_webhook_configured, delivery_webhook, delivery_best_effort, delete_after_run, time_rule).await
+    desktop_config::config_cron_jobs::update_cron_job_async(super::gateway::gateway_client(), job_id, name, job_type, schedule_kind, schedule, at, every_ms, command, prompt, session_target, agent, acp_agent, project_path, wake, model, reasoning_effort, fallbacks, full_access, task_pool, delivery_enabled, delivery_wecom_instance, delivery_webhook_configured, delivery_webhook, delivery_best_effort, delete_after_run, time_rule).await
 }
 
 pub async fn set_cron_job_enabled_async(job_id: String, enabled: bool) -> Result<(), String> {

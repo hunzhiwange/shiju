@@ -18,6 +18,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use vw_api_chat::chat::ReasoningEffortDto;
 
 /// 计划任务类型枚举
 ///
@@ -365,6 +366,8 @@ pub struct CronJob {
     pub session_target: SessionTarget,
     /// Agent 类型任务的可选模型标识
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<ReasoningEffortDto>,
     /// 可选的委托代理标识，用于套用代理的 provider/model/温度配置。
     pub agent: Option<String>,
     /// 可选的 ACP 智能体标识；为空时使用普通 Agent 执行链路。
@@ -464,14 +467,14 @@ pub struct CronJobPatch {
     /// 不传保留，null 清空，时间戳设置起点。
     #[serde(
         default,
-        deserialize_with = "deserialize_window_patch",
+        deserialize_with = "deserialize_nullable_patch",
         skip_serializing_if = "Option::is_none"
     )]
     pub starts_at: Option<Option<DateTime<Utc>>>,
     /// 不传保留，null 清空，时间戳设置终点。
     #[serde(
         default,
-        deserialize_with = "deserialize_window_patch",
+        deserialize_with = "deserialize_nullable_patch",
         skip_serializing_if = "Option::is_none"
     )]
     pub ends_at: Option<Option<DateTime<Utc>>>,
@@ -491,6 +494,13 @@ pub struct CronJobPatch {
     pub delivery: Option<DeliveryConfig>,
     /// 新的模型标识
     pub model: Option<String>,
+    /// 不传保留，null 恢复默认。
+    #[serde(
+        default,
+        deserialize_with = "deserialize_nullable_patch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
     /// 新的会话目标
     pub session_target: Option<SessionTarget>,
     /// 新的执行后删除标志
@@ -511,13 +521,12 @@ pub struct CronJobPatch {
     pub task_pool: Option<bool>,
 }
 
-fn deserialize_window_patch<'de, D>(
-    deserializer: D,
-) -> Result<Option<Option<DateTime<Utc>>>, D::Error>
+fn deserialize_nullable_patch<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
 {
-    Option::<DateTime<Utc>>::deserialize(deserializer).map(Some)
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[cfg(test)]

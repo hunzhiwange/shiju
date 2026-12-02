@@ -8,6 +8,11 @@ use desktop_chat_input::input_panel::{
     layout::composer_toolbar,
     model_views::composer_model_button,
     panel::agent_toggle,
+    reasoning_message,
+    reasoning_selector::{
+        localized_reasoning_effort_label, model_reasoning_effort_options,
+        reasoning_effort_control, reasoning_effort_options,
+    },
     surface_styles::{
         BOTTOM_BAR_ICON_SIZE, popover_style, round_icon_button_style, selectable_list_button_style,
         tooltip_dark_style,
@@ -24,6 +29,7 @@ use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, settings_divider, settings_muted_text_style, settings_text_input,
 };
+use desktop_ui_controls::tooltip::model_tooltip;
 use iced::widget::{Space, button, column, container, row, scrollable, text, tooltip};
 use iced::{Alignment, Element, Length};
 
@@ -41,15 +47,39 @@ pub(super) fn controls<'a>(
         draft.agent.clone()
     };
     let agent = app.agents.iter().find(|agent| agent.id == agent_id);
+    let agent_label = agent.map_or_else(
+        || if agent_id == "main" { i18n.__("智能体").to_owned() } else { agent_id.clone() },
+        |agent| i18n.__(&agent.label).to_owned(),
+    );
     let model_open = draft.editor_picker == Some(Picker::Model);
     let model = draft.model.trim();
     let model_choice = app.models.iter().find_map(|group| {
         group.models.iter().find(|choice| choice.id == model).map(|choice| (group, choice))
     });
-    let native_model =
-        agent.is_some_and(|agent| agent.backend.is_some()) || !draft.acp_agent.trim().is_empty();
+    let acp_backend = agent.and_then(|agent| agent.backend.as_deref()).or_else(|| {
+        let backend = draft.acp_agent.trim();
+        (!backend.is_empty()).then_some(backend)
+    });
+    let native_model = acp_backend.is_some();
     let default_model =
         if native_model { i18n.__("智能体原生模型") } else { i18n.__("自动模型") };
+
+    let reasoning_model = if is_auto_model(model) {
+        agent.and_then(|agent| agent.default_model.as_deref()).unwrap_or(model)
+    } else {
+        model
+    };
+    let mut reasoning_options = if let Some(backend) = acp_backend {
+        reasoning_effort_options(backend).to_vec()
+    } else {
+        model_reasoning_effort_options(app.model_providers, reasoning_model)
+    };
+    // 模型目录加载期间仍可查看或清除任务原先保存的档位。
+    if !reasoning_options.contains(&draft.reasoning_effort) {
+        reasoning_options.push(draft.reasoning_effort);
+    }
+    let reasoning_label = (reasoning_options.len() > 1)
+        .then(|| localized_reasoning_effort_label(i18n, draft.reasoning_effort));
 
     let model_icon = if is_auto_model(model) {
         if native_model {
@@ -70,14 +100,26 @@ pub(super) fn controls<'a>(
     let model_trigger = composer_model_button(
         model_icon.into(),
         model_label.to_owned(),
-        None,
+        reasoning_label,
         model_open,
         action(editing, if model_open { Action::Close } else { Action::Open(Picker::Model) }),
     );
     let model_control = if model_open {
+        let reasoning = reasoning_label.map(|_| {
+            reasoning_effort_control(
+                i18n,
+                Some(agent_id.as_str()),
+                reasoning_model,
+                &reasoning_options,
+                draft.reasoning_effort,
+            )
+            .map(move |reasoning_message::Message::Selected(value)| {
+                action(editing, Action::ReasoningEffortSelected(value))
+            })
+        });
         window_picker(
             model_trigger,
-            model_panel(app, draft, default_model, editing),
+            model_panel(app, draft, default_model, reasoning, editing),
             true,
             action(editing, Action::Close),
         )
@@ -87,7 +129,7 @@ pub(super) fn controls<'a>(
 
     composer_toolbar(row![
         skill_control(i18n, app, draft, editing),
-        agent_control(i18n, app, draft, &agent_id, agent, editing),
+        agent_control(i18n, app, draft, &agent_id, agent_label, acp_backend, editing),
         Space::new().width(Length::Fill),
         model_control,
     ])
@@ -99,19 +141,12 @@ fn agent_control<'a>(
     app: &ViewData<'_>,
     draft: &CronJobDraft,
     agent_id: &str,
-    agent: Option<&AgentChoice>,
+    label: String,
+    backend: Option<&str>,
     editing: bool,
 ) -> Element<'a, Message> {
     let open = draft.editor_picker == Some(Picker::Agent);
     let close = action(editing, Action::Close);
-    let label = agent.map_or_else(
-        || if agent_id == "main" { i18n.__("智能体").to_owned() } else { agent_id.to_owned() },
-        |agent| i18n.__(&agent.label).to_owned(),
-    );
-    let backend = agent.and_then(|agent| agent.backend.as_deref()).or_else(|| {
-        let backend = draft.acp_agent.trim();
-        (!backend.is_empty()).then_some(backend)
-    });
     let trigger = container(agent_toggle(
         open,
         label,
@@ -346,12 +381,14 @@ fn model_panel<'a>(
     app: &ViewData<'_>,
     draft: &CronJobDraft,
     default_model: &'static str,
+    reasoning: Option<Element<'a, Message>>,
     editing: bool,
 ) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let query = draft.editor_picker_query.trim().to_lowercase();
     let current = draft.model.trim();
     let header = column![
+        reasoning,
         search(i18n.__("搜索模型…"), &draft.editor_picker_query, editing),
         settings_divider(),
     ]
@@ -377,24 +414,42 @@ fn model_panel<'a>(
             continue;
         }
         any = true;
+        let collapsed =
+            query.is_empty() && app.cron_settings.collapsed_model_providers.contains(&group.id);
         list = list.push(
-            container(
+            button(
                 row![
+                    icon_svg(if collapsed { Icon::ChevronRight } else { Icon::ChevronDown }, 14.0),
                     themed_svg_handle(provider_logo_handle(&group.id), 16.0),
-                    text(group.label.clone()).size(13).style(settings_muted_text_style),
+                    text(group.label.clone()).size(13).width(Length::Fill),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
             )
-            .padding([7, 8]),
+            .width(Length::Fill)
+            .padding([7, 8])
+            .style(|theme, status| selectable_list_button_style(theme, status, false))
+            .on_press_maybe(
+                query.is_empty().then(|| action(editing, Action::ToggleModelProvider(group.id.clone()))),
+            ),
         );
+        if collapsed {
+            continue;
+        }
         for model in models {
-            list = list.push(option(
+            let item = option(
                 Space::new().width(16).into(),
                 model.label.clone(),
                 String::new(),
                 model.id == current,
                 Some(action(editing, Action::ModelSelected(model.id.clone()))),
+            );
+            list = list.push(model_tooltip(
+                item,
+                i18n,
+                model.label.clone(),
+                format!("{} / {}", group.label, group.id),
+                model.capabilities,
             ));
         }
     }

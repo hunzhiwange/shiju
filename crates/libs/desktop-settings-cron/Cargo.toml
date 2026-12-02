@@ -15,11 +15,13 @@ config-ui = { path = "../config-ui" }
 desktop-i18n = { path = "../desktop-i18n" }
 desktop-assets = { path = "../desktop-assets" }
 desktop-chat-input = { path = "../desktop-chat-input" }
+desktop-settings-providers = { path = "../desktop-settings-providers" }
 iced = { version = "0.14", features = ["advanced"] }
 desktop-ui-controls = { path = "../desktop-ui-controls" }
 
 desktop-config = { path = "../desktop-config" }
 vw-gateway-client = { path = "../../vw-gateway-client" }
+vw-api-chat-identity = { path = "../api-chat-identity" }
 runtime-time = { path = "../runtime-time", features = ["named-time-zones"] }
 
 [dev-dependencies]

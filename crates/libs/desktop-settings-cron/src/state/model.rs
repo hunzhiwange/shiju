@@ -1,4 +1,6 @@
 use iced::widget::text_editor;
+use std::collections::BTreeSet;
+use vw_api_chat_identity::ReasoningEffortDto;
 use super::{CronFrequency, CronHistoryState, CronScheduleDraft};
 /// 定时任务设置面板状态
 ///
@@ -84,6 +86,8 @@ pub enum CronEditorPickerAction {
     BrowseProject,
     PermissionSelected(bool),
     ModelSelected(String),
+    ToggleModelProvider(String),
+    ReasoningEffortSelected(Option<ReasoningEffortDto>),
     AgentSelected { id: String, backend: Option<String> },
     RepeatSelected(super::CronScheduleRule),
     RepeatFocused(usize),
@@ -119,6 +123,7 @@ pub struct CronJobDraft {
     pub project_path: String,
     pub model_provider: String,
     pub model: String,
+    pub reasoning_effort: Option<ReasoningEffortDto>,
     pub wake: bool,
     pub fallbacks: String,
     pub full_access: bool,
@@ -163,6 +168,7 @@ impl Default for CronJobDraft {
             project_path: String::new(),
             model_provider: String::new(),
             model: String::new(),
+            reasoning_effort: None,
             wake: false,
             fallbacks: String::new(),
             full_access: false,
@@ -224,6 +230,7 @@ pub enum CronDeleteTarget {
 #[derive(Debug, Clone)]
 pub struct CronSettingsState {
     pub show_add_modal: bool,
+    pub collapsed_model_providers: BTreeSet<String>,
     pub show_cron_templates: bool,
     pub skill_catalog: Vec<crate::system_settings_cron::SkillChoice>,
     pub skill_catalog_request: Option<iced::task::Handle>,
@@ -326,6 +333,7 @@ impl Default for CronSettingsState {
     fn default() -> Self {
         Self {
             show_add_modal: false,
+            collapsed_model_providers: BTreeSet::new(),
             show_cron_templates: false,
             skill_catalog: Vec::new(),
             skill_catalog_request: None,

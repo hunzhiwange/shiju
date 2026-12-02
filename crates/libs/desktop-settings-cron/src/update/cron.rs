@@ -203,15 +203,33 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 CronEditorPickerAction::ModelSelected(model)
                     if draft.editor_picker == Some(CronEditorPicker::Model) =>
                 {
-                    draft.model_provider = model_provider_from_model(&model);
-                    draft.model = model;
+                    set_model(draft, model);
                     draft.editor_picker = None;
+                }
+                CronEditorPickerAction::ToggleModelProvider(id)
+                    if draft.editor_picker == Some(CronEditorPicker::Model)
+                        && draft.editor_picker_query.trim().is_empty() =>
+                {
+                    if !state.collapsed_model_providers.remove(&id) {
+                        state.collapsed_model_providers.insert(id);
+                    }
+                    return Task::none();
+                }
+                CronEditorPickerAction::ReasoningEffortSelected(value)
+                    if draft.editor_picker == Some(CronEditorPicker::Model) =>
+                {
+                    draft.reasoning_effort = value;
+                    return Task::none();
                 }
                 CronEditorPickerAction::AgentSelected { id, backend }
                     if draft.editor_picker == Some(CronEditorPicker::Agent) =>
                 {
+                    let backend = backend.unwrap_or_default();
+                    if draft.agent != id || draft.acp_agent != backend {
+                        draft.reasoning_effort = None;
+                    }
                     draft.agent = id;
-                    draft.acp_agent = backend.unwrap_or_default();
+                    draft.acp_agent = backend;
                     draft.editor_picker = None;
                 }
                 CronEditorPickerAction::RepeatSelected(rule) if repeat_open => {
@@ -720,6 +738,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 app.cron_settings.edit_draft.project_path =
                     job.project_path.clone().unwrap_or_default();
                 app.cron_settings.edit_draft.model = job.model.clone().unwrap_or_default();
+                app.cron_settings.edit_draft.reasoning_effort = job.reasoning_effort;
                 app.cron_settings.edit_draft.model_provider =
                     model_provider_from_model(&app.cron_settings.edit_draft.model);
                 app.cron_settings.edit_draft.wake = job.wake;
@@ -868,7 +887,11 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             Task::none()
         }
         SettingsMessage::CronJobEditAgentChanged(value) => {
-            app.cron_settings.edit_draft.agent = value;
+            let draft = &mut app.cron_settings.edit_draft;
+            if draft.agent != value {
+                draft.reasoning_effort = None;
+                draft.agent = value;
+            }
             Task::none()
         }
         SettingsMessage::CronJobEditProjectPathChanged(value) => {
@@ -879,14 +902,13 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             let draft = &mut app.cron_settings.edit_draft;
             if draft.model_provider != value {
                 draft.model.clear();
+                draft.reasoning_effort = None;
                 draft.model_provider = value;
             }
             Task::none()
         }
         SettingsMessage::CronJobEditModelChanged(value) => {
-            let draft = &mut app.cron_settings.edit_draft;
-            draft.model_provider = model_provider_from_model(&value);
-            draft.model = value;
+            set_model(&mut app.cron_settings.edit_draft, value);
             Task::none()
         }
         SettingsMessage::CronJobEditWakeToggled(value) => {
@@ -979,6 +1001,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.edit_draft.project_path.clone(),
                     app.cron_settings.edit_draft.wake,
                     app.cron_settings.edit_draft.model.clone(),
+                    app.cron_settings.edit_draft.reasoning_effort,
                     app.cron_settings.edit_draft.fallbacks.clone(),
                     app.cron_settings.edit_draft.full_access,
                     app.cron_settings.edit_draft.task_pool,
@@ -1160,7 +1183,11 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             Task::none()
         }
         SettingsMessage::CronAddAgentChanged(value) => {
-            app.cron_settings.add_draft.agent = value;
+            let draft = &mut app.cron_settings.add_draft;
+            if draft.agent != value {
+                draft.reasoning_effort = None;
+                draft.agent = value;
+            }
             Task::none()
         }
         SettingsMessage::CronAddProjectPathChanged(value) => {
@@ -1171,14 +1198,13 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             let draft = &mut app.cron_settings.add_draft;
             if draft.model_provider != value {
                 draft.model.clear();
+                draft.reasoning_effort = None;
                 draft.model_provider = value;
             }
             Task::none()
         }
         SettingsMessage::CronAddModelChanged(value) => {
-            let draft = &mut app.cron_settings.add_draft;
-            draft.model_provider = model_provider_from_model(&value);
-            draft.model = value;
+            set_model(&mut app.cron_settings.add_draft, value);
             Task::none()
         }
         SettingsMessage::CronAddWakeToggled(value) => {
@@ -1264,6 +1290,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.add_draft.project_path.clone(),
                     app.cron_settings.add_draft.wake,
                     app.cron_settings.add_draft.model.clone(),
+                    app.cron_settings.add_draft.reasoning_effort,
                     app.cron_settings.add_draft.fallbacks.clone(),
                     app.cron_settings.add_draft.full_access,
                     app.cron_settings.add_draft.task_pool,

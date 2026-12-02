@@ -2,6 +2,7 @@
 
 
 use gateway_cron::{CronAddRequest, CronJobDto, CronRunDto, CronUpdateRequest};
+use vw_api_chat_identity::ReasoningEffortDto;
 
 pub fn parse_fallback_models(input: &str) -> Vec<String> {
     input
@@ -178,6 +179,7 @@ pub async fn add_cron_job_async(
     project_path: String,
     wake: bool,
     model: String,
+    reasoning_effort: Option<ReasoningEffortDto>,
     fallbacks: String,
     full_access: bool,
     task_pool: bool,
@@ -277,6 +279,7 @@ pub async fn add_cron_job_async(
         delivery_enabled,
         "submitting cron job"
     );
+    let reasoning_effort = reasoning_effort.filter(|_| job_type == "agent");
     let mut request = CronAddRequest {
         name,
         job_type,
@@ -288,6 +291,7 @@ pub async fn add_cron_job_async(
         prompt: Some(prompt.unwrap_or_default()),
         session_target: Some(session_target.unwrap_or_default()),
         model,
+        reasoning_effort,
         agent,
         acp_agent,
         project_path,
@@ -329,6 +333,7 @@ pub async fn update_cron_job_async(
     project_path: String,
     wake: bool,
     model: String,
+    reasoning_effort: Option<ReasoningEffortDto>,
     fallbacks: String,
     full_access: bool,
     task_pool: bool,
@@ -416,6 +421,7 @@ pub async fn update_cron_job_async(
     .await?;
     // Agent forms send an empty override to restore the executor's default.
     let model = if job_type == "agent" { Some(model.unwrap_or_default()) } else { model };
+    let reasoning_effort = (job_type == "agent").then_some(reasoning_effort);
     let fallbacks = fallbacks.or_else(|| (job_type == "agent").then(Vec::new));
     let mut request = CronUpdateRequest {
         name,
@@ -428,6 +434,7 @@ pub async fn update_cron_job_async(
         prompt: Some(prompt.unwrap_or_default()),
         session_target: Some(session_target.unwrap_or_default()),
         model,
+        reasoning_effort,
         agent,
         acp_agent,
         project_path: Some(project_path.unwrap_or_default()),

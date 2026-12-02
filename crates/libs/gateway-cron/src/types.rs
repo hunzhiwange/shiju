@@ -3,6 +3,7 @@
 //! 除当前增删改查路由外，本模块还保留旧网关变更接口的有限回退，以兼容版本滚动升级。
 
 use serde::{Deserialize, Serialize};
+use vw_api_chat_identity::ReasoningEffortDto;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct CronJobDto {
@@ -28,6 +29,8 @@ pub struct CronJobDto {
     pub command: String,
     pub prompt: Option<String>,
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<ReasoningEffortDto>,
     pub agent: Option<String>,
     #[serde(default)]
     pub acp_agent: Option<String>,
@@ -182,6 +185,8 @@ pub struct CronAddRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<ReasoningEffortDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acp_agent: Option<String>,
@@ -268,6 +273,12 @@ pub struct CronUpdateRequest {
     pub session_target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_nullable_patch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -302,7 +313,17 @@ pub struct CronUpdateRequest {
 fn cron_window_field<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(deserializer).map(Some)
+    deserialize_nullable_patch(deserializer)
+}
+
+pub(crate) fn deserialize_nullable_patch<'de, D, T>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]

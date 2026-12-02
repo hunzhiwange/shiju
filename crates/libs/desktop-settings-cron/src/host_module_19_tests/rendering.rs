@@ -1070,6 +1070,13 @@ async fn cron_agent_and_model_choices_share_composer() {
         for label in ["自动模型", "DeepSeek", "deepseek-v4"] {
             assert_fits(positions.label(label), size);
         }
+        let messages = click(&mut ui, &mut renderer, positions.label("DeepSeek").center());
+        let [Message::Settings(toggle @ SettingsMessage::CronEditorPickerChanged {
+            editing: false, action: CronEditorPickerAction::ToggleModelProvider(id),
+        })] = messages.as_slice() else {
+            panic!("provider header should emit a toggle event");
+        };
+        assert_eq!(id, "DeepSeek");
         assert!(matches!(
             click(&mut ui, &mut renderer, positions.label("deepseek-v4").center()).as_slice(),
             [Message::Settings(SettingsMessage::CronEditorPickerChanged {
@@ -1084,6 +1091,24 @@ async fn cron_agent_and_model_choices_share_composer() {
             "cron-agent-choices",
             mouse::Cursor::Unavailable,
         );
+        drop(ui);
+
+        drop(update(&mut app, toggle.clone()));
+        assert!(app.cron_settings.collapsed_model_providers.contains("DeepSeek"));
+        app.cron_settings.add_draft.acp_agent = "codex".into();
+        let mut ui = scene(gap_10_view(&app), &mut renderer, size);
+        let positions = geometry(&mut ui, &renderer);
+        assert_fits(positions.label("推理强度"), size);
+        assert!(positions.labels.iter().all(|(label, _)| label != "deepseek-v4"));
+        drop(ui);
+
+        app.cron_settings.add_draft.editor_picker_query = "v4".into();
+        let mut ui = scene(gap_10_view(&app), &mut renderer, size);
+        assert_fits(geometry(&mut ui, &renderer).label("deepseek-v4"), size);
+        drop(ui);
+        assert!(app.cron_settings.collapsed_model_providers.remove("DeepSeek"));
+        app.cron_settings.add_draft.acp_agent.clear();
+        app.cron_settings.add_draft.editor_picker_query.clear();
     }
 }
 

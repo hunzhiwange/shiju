@@ -17,6 +17,22 @@ fn acp_linux_goose_install_does_not_advertise_managed_models() {
 }
 
 #[test]
+fn acp_linux_goose_uses_chat_regardless_of_upstream_protocol() {
+    for endpoint in ["chat/completions", "responses"] {
+        let api = serde_json::from_value(serde_json::json!({
+            "id": "fixture",
+            "adapter": "openai",
+            "url": format!("https://example.invalid/v1/{endpoint}")
+        }))
+        .unwrap();
+        assert_eq!(
+            super::super::source_protocol("goose", &api).unwrap(),
+            model_protocols::ModelProtocol::Chat
+        );
+    }
+}
+
+#[test]
 fn acp_linux_goose_rejects_selected_session_mounts() {
     assert!(skill_mounts::validate("goose", false).is_ok());
     assert!(skill_mounts::validate("goose", true).is_err());

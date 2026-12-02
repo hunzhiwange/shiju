@@ -24,6 +24,7 @@ INSTALL = "/desktop/acp-install/goose"
 DEFAULTS = "/global/config/acp/defaults"
 INSTALLED = "/global/config/acp/installed"
 HELLO = {"protocolVersion": 1, "clientCapabilities": {}}
+UNSUPPORTED_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 
 
 def get(context, phase, path, *args, **kwargs):
@@ -172,7 +173,7 @@ def check_sources(context, query, session):
         }}, method="PUT")
     except GatewayError as error:
         context.rejection(phase, error.status == 400
-                          and "no verified entry point for the selected model source" in str(error))
+                          and UNSUPPORTED_MODEL_SOURCE in str(error))
     else:
         context.rejection(phase, False)
     selected = get(context, "cli_local", route, {"agent": AGENT, "selection": native}, method="PUT")

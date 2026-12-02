@@ -1,32 +1,72 @@
-use super::*;
+use super::super::{capabilities, source_protocol};
+use super::{AcpLaunchProfile, configure};
+use model_protocols::{ModelProtocol, ProtocolAuthentication};
+use model_transport::routing_selection::{Execution, select_api};
+use model_types::ApiInfo;
+use provider_protocol_routes::{
+    RouteCapability::{Streaming, Text, Tools},
+    RouteRejection,
+};
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource as Source, AcpModelSourceCapability as Capability,
     AcpModelSourceRejectionReason as Reason,
 };
 
 #[test]
-fn windows_poolside_keeps_both_model_sources_gated() {
-    let capabilities = super::super::capabilities("poolside");
-    for source in [Source::SessionModel, Source::CliLocal] {
-        assert!(capabilities.contains(&Capability::Unsupported {
+fn windows_poolside_model_sources_require_a_reviewed_artifact() {
+    let agent = "poolside";
+    let unavailable = "当前 Windows 架构暂无受审 ACP 托管制品";
+    assert_eq!(
+        acp_agent_registry::builtin_agent_install_unavailable_reason(agent).as_deref(),
+        Some(unavailable)
+    );
+    assert!(acp_agent_registry::reviewed_agent_command(agent).unwrap().is_none());
+
+    let available = capabilities(agent);
+    let args = ["acp".into()];
+    for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
+        assert!(available.contains(&Capability::Unsupported {
             source,
             reason: Reason::UnsupportedCli,
         }));
+        assert_eq!(
+            acp_agent_registry::verify_windows_acp_launch(agent, "pool.exe", &args, session_model)
+                .unwrap_err(),
+            unavailable
+        );
     }
 }
 
 #[test]
-fn windows_poolside_keeps_chat_client_protocol_for_responses_models() {
-    let api = model_types::ApiInfo {
-        id: "gpt-6.1-sol".into(),
-        adapter: "openai".into(),
-        url: "https://example.invalid/v1/responses".into(),
+fn windows_poolside_bound_protocol_accepts_chat_and_rejects_responses() {
+    let chat = ApiInfo {
+        id: "poolside-chat-fixture".into(),
+        adapter: "openai-compatible".into(),
+        url: "http://127.0.0.1:3210/v1".into(),
         protocols: None,
     };
-    assert_eq!(
-        super::super::source_protocol("poolside", &api).unwrap(),
-        model_protocols::ModelProtocol::Chat
-    );
+    let required = [Text, Streaming, Tools];
+    let source = source_protocol("poolside", &chat).unwrap();
+    assert_eq!(source, ModelProtocol::Chat);
+    let route =
+        select_api(&chat, "openai-compatible", source, &required, &required, &[], Execution::Relay)
+            .unwrap();
+    assert_eq!(route.endpoint.protocol, ModelProtocol::Chat);
+    assert_eq!(route.endpoint.url, "http://127.0.0.1:3210/v1/chat/completions");
+    assert_eq!(route.endpoint.authentication, ProtocolAuthentication::Bearer {});
+
+    let responses = ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai-responses".into(),
+        url: "http://127.0.0.1:3210/backend-api/codex/responses".into(),
+        protocols: None,
+    };
+    let source = source_protocol("poolside", &responses).unwrap();
+    assert_eq!(source, ModelProtocol::Chat);
+    let rejection =
+        select_api(&responses, "openai", source, &required, &required, &[], Execution::Relay)
+            .unwrap_err();
+    assert_eq!(rejection.reasons, [RouteRejection::ConversionUnavailable]);
 }
 
 #[test]

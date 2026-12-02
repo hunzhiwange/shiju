@@ -1,4 +1,37 @@
 use super::*;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
+};
+
+#[test]
+fn windows_cortex_code_pending_runtime_rejects_both_model_sources() {
+    let capabilities = super::super::capabilities("cortex-code");
+    for source in [AcpModelSource::SessionModel, AcpModelSource::CliLocal] {
+        assert!(capabilities.contains(&AcpModelSourceCapability::Unsupported {
+            source,
+            reason: AcpModelSourceRejectionReason::UnsupportedCli,
+        }));
+    }
+}
+
+#[test]
+fn windows_cortex_code_uses_chat_client_protocol_for_both_upstreams() {
+    for (model, endpoint) in [
+        ("fixture-cortex-chat", "chat/completions"),
+        ("gpt-6.1-sol", "responses"),
+    ] {
+        let api = model_types::ApiInfo {
+            id: model.into(),
+            adapter: "openai".into(),
+            url: format!("https://example.invalid/v1/{endpoint}"),
+            protocols: None,
+        };
+        assert_eq!(
+            super::super::source_protocol("cortex-code", &api).unwrap(),
+            model_protocols::ModelProtocol::Chat
+        );
+    }
+}
 
 #[test]
 fn windows_cortex_code_rejects_managed_launch_before_writing_relay_config() {

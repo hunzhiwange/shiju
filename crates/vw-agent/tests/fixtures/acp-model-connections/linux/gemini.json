@@ -1,0 +1,76 @@
+{
+  "platform": "linux",
+  "key": "gemini",
+  "hosts": {
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/gemini-0.66.0-model-source-v4/node_modules/.bin/gemini",
+        "version": "0.66.0",
+        "sha256": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "gemini-2.5-flash",
+            "client_protocol": "gemini",
+            "upstream_protocol": "gemini",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "gemini",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/gemini-0.66.0-model-source-v4/node_modules/.bin/gemini",
+        "version": "0.66.0",
+        "sha256": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "gemini-2.5-flash",
+            "client_protocol": "gemini",
+            "upstream_protocol": "gemini",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "gemini",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

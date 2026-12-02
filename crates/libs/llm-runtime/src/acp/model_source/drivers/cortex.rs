@@ -58,3 +58,7 @@ pub fn configure(
     profile.session_model_id = Some(model);
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "cortex_linux_tests.rs"]
+mod tests;

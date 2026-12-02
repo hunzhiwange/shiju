@@ -29,6 +29,7 @@ VERSION = "1.2.46+175654.6f8561fd271f"
 REVISION = f"cortex-code-{VERSION}-model-source-v5"
 MCP_TOOL = "shiju_mcp_coexistence__read_probe"
 DISABLED_SKILL = "disabled-cortex-probe"
+PATCHES = ROOT / "patches/acp-model-source/cortex-code"
 
 
 def launch(env):
@@ -61,12 +62,28 @@ def launch(env):
     }
 
 
-def launch_linux(env):
-    manifest = json.loads((ROOT / "patches/acp-model-source/cortex-code"
-                           / "linux-artifacts.json").read_text())
-    target = manifest["targets"].get(platform.machine())
-    require(target is not None and manifest["version"] == VERSION,
+def linux_contract(architecture):
+    manifest = json.loads((PATCHES / "linux-artifacts.json").read_text())
+    target = manifest["targets"].get(architecture)
+    require(target is not None and manifest["version"] == VERSION
+            and manifest["entry"] == "cortex" and manifest["args"] == ["acp", "serve"],
             "unreviewed Cortex Code Linux artifact")
+    return manifest, target
+
+
+def verify_linux_executable(path, expected_digest):
+    require(path.is_file() and not path.is_symlink() and os.access(path, os.X_OK),
+            "missing or redirected Cortex Code Linux executable")
+    with path.open("rb") as handle:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    require(digest.hexdigest() == expected_digest, "unexpected Cortex Code Linux executable digest")
+    return digest.hexdigest()
+
+
+def launch_linux(env):
+    manifest, target = linux_contract(platform.machine())
     directory = os.environ.get("ACP_CORTEX_REVIEWED_DIR")
     require(directory, "set ACP_CORTEX_REVIEWED_DIR to the private Linux Cortex fixture")
     source = Path(directory).resolve(strict=True)
@@ -83,16 +100,7 @@ def launch_linux(env):
     files = [(native, "native_sha256")]
     if native != entry:
         files.append((installation / "cortex-local", "local_sha256"))
-    digests = {}
-    for artifact, key in files:
-        require(artifact.is_file() and not artifact.is_symlink() and os.access(artifact, os.X_OK),
-                "missing or redirected Cortex Code Linux executable")
-        with artifact.open("rb") as handle:
-            digest = hashlib.sha256()
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        digests[key] = digest.hexdigest()
-        require(digests[key] == target[key], f"unexpected Cortex Code Linux {artifact.name} digest")
+    digests = {key: verify_linux_executable(path, target[key]) for path, key in files}
     version_file = installation / "cortex-version.txt"
     require(version_file.is_file() and not version_file.is_symlink()
             and version_file.read_text().strip() == VERSION,

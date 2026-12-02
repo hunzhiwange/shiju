@@ -1,6 +1,7 @@
 """Run the pinned Pi adapter directly to verify both skill catalogs and stdio approval."""
 
 import json
+import platform
 from pathlib import Path
 import secrets
 import tempfile
@@ -45,6 +46,8 @@ class RestrictedProbe(Probe):
 
 
 def main():
+    require((platform.system(), platform.machine()) == ("Darwin", "arm64"),
+            "restricted Pi probe requires the reviewed Darwin arm64 sandbox")
     rows = []
     with tempfile.TemporaryDirectory(prefix="pi-direct-") as directory:
         root = Path(directory).resolve()

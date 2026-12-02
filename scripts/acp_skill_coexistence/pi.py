@@ -28,6 +28,31 @@ NATIVE_DIR = ".pi/skills"
 MCP_TOOL = "coexistence__read_probe"
 VERSION = "0.0.22"
 ENGINE_SHA256 = "e959f463b06ddd15ed882783ac02f39ecaeef950ef967da86380f39dda6595fa"
+LINUX_MANIFEST = ROOT / "patches/acp-model-source/pi/linux.json"
+
+
+def linux_native_entries(modules, architecture):
+    """Verify both pinned published entries in an isolated npm installation."""
+    manifest = json.loads(LINUX_MANIFEST.read_text())
+    require(architecture + "-unknown-linux-gnu" in manifest["targets"],
+            "Pi has no pin for this Linux target")
+    entries = []
+    for role, checksum in (("adapter", "upstream_entry_sha256"), ("engine", "entry_sha256")):
+        pin = manifest[role]
+        package = modules / pin["package"]
+        entry = package / pin["entry"]
+        metadata_path = package / "package.json"
+        for path in (entry, metadata_path):
+            require(path.is_file() and path.resolve(strict=True) == path,
+                    "missing or redirected Pi package file")
+        metadata = json.loads(metadata_path.read_text())
+        require((metadata["name"], metadata["version"]) == (pin["package"], pin["version"]),
+                "Pi package identity differs from the pin")
+        require(hashlib.sha256(entry.read_bytes()).hexdigest() == pin[checksum],
+                "Pi executable entry differs from the pin")
+        require(os.access(entry, os.X_OK), "Pi entry is not executable")
+        entries.append(entry)
+    return tuple(entries)
 
 
 def launch(env):
@@ -42,8 +67,7 @@ def launch(env):
     config = Path(os.environ.get("VIBEWINDOW_CONFIG_DIR", Path.home() / ".local/share/shiju"))
     relative = Path("node_modules") / contract["package"]
     if linux:
-        linux_manifest = ROOT / "patches/acp-model-source/pi/linux.json"
-        linux_contract = json.loads(linux_manifest.read_text())
+        linux_contract = json.loads(LINUX_MANIFEST.read_text())
         require(platform.libc_ver()[0] == "glibc", "Pi probe requires glibc")
         target_contract = linux_contract["targets"][target[1] + "-unknown-linux-gnu"]
         revision = linux_contract["managed_revision"]

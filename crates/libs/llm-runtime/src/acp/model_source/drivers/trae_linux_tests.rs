@@ -1,4 +1,6 @@
 use crate::acp::{request, skill_mounts};
+use model_protocols::ModelProtocol;
+use model_types::ApiInfo;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource as Source, AcpModelSourceCapability as Capability,
     AcpModelSourceRejectionReason as Reason,
@@ -37,5 +39,18 @@ fn acp_linux_trae_requires_a_current_grant_and_rejects_session_mounts() {
     for source in [Source::CliLocal, Source::SessionModel] {
         assert!(request::validate_linux_session_mcp("trae", source, false).is_ok());
         assert!(request::validate_linux_session_mcp("trae", source, true).is_err());
+    }
+}
+
+#[test]
+fn acp_linux_trae_uses_chat_wire_independently_of_the_upstream_protocol() {
+    for adapter in ["openai", "openai-responses"] {
+        let api = ApiInfo {
+            id: "trae-fixture".into(),
+            adapter: adapter.into(),
+            url: "https://upstream.example.invalid".into(),
+            protocols: None,
+        };
+        assert_eq!(super::super::source_protocol("trae", &api).unwrap(), ModelProtocol::Chat);
     }
 }

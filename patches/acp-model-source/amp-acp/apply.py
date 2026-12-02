@@ -6,15 +6,16 @@ import sys
 
 root = Path(sys.argv[1])
 linux = sys.argv[2:] == ['--linux']
-if sys.argv[2:] and not linux:
+windows = sys.argv[2:] == ['--windows']
+if sys.argv[2:] and not (linux or windows):
     raise RuntimeError('Unknown Amp patch target')
 entry = root / 'dist/index.js'
-if linux and hashlib.sha256(entry.read_bytes()).hexdigest() != 'fc5aca9122c1c78ebe1a55ec3e0c7e4ebed97fc056f8e01e1fedd9a1d6256737':
+if (linux or windows) and hashlib.sha256(entry.read_bytes()).hexdigest() != 'fc5aca9122c1c78ebe1a55ec3e0c7e4ebed97fc056f8e01e1fedd9a1d6256737':
     raise RuntimeError('Amp adapter differs from reviewed input')
 engine = root.parent / '@sourcegraph/amp/dist/main.js'
 if hashlib.sha256(engine.read_bytes()).hexdigest() != '458435712c9c4e222822847fc9e70080cdf023ffb3c820e959a30425a22a5836':
     raise RuntimeError('Amp engine differs from reviewed input')
-s = engine.read_text()
+s = engine.read_text(encoding='utf-8')
 def replace(before, after):
     global s
     if s.count(before) != 1:
@@ -73,7 +74,7 @@ replace('getHooks:async()=>(await this.getConfig()).settings?.hooks', 'getHooks:
 replace('trackFilesFromHistory(){', 'trackFilesFromHistory(){return;')
 replace('async restoreFileChangesFromBackups(){', 'async restoreFileChangesFromBackups(){return;')
 replace('async function tM4(A,{configService:Q,filesystem:B,previousUserState:$}){', 'async function tM4(A,{configService:Q,filesystem:B,previousUserState:$}){return {message:{role:"user",messageId:0,content:A.content,source:A.source,agentMode:A.agentMode,meta:{sentAt:Date.now()}}};')
-if linux:
+if linux or windows:
     # The Worker already receives its loopback token via AMP_API_KEY. Keep
     # supplier secret storage inside the private state directory.
     start = s.index('async function Fe0(A,Q){')
@@ -92,8 +93,8 @@ globalThis.fetch = (input, init) => {
 };
 """
 s = s.replace('\n', '\n' + guard, 1)
-engine.write_text(s)
-s = entry.read_text()
+engine.write_text(s, encoding='utf-8', newline='\n')
+s = entry.read_text(encoding='utf-8')
 replace('class AmpAcpAgent {', 'class AmpAcpAgent {\n  local;')
 replace('    this.client = client;\n    this.transport = transport;', '    this.client = client;\n    this.local = new LocalAmp(this);\n    this.transport = transport;')
 # The pinned engine uses the legacy mode vocabulary; arbitrary model IDs never
@@ -114,7 +115,11 @@ s = s[:conversion_start] + s[conversion_end:]
 # Restrict execution to the local CLI and disable ambient plugin discovery.
 replace('    this.discoverPluginModes = options.discoverPluginModes ?? discoverPluginModes;', '    this.discoverPluginModes = () => [];')
 replace('  async prompt(params) {', '  async prompt(params) {\n    if (params.prompt.some(block => block.type !== "text")) throw Error("Amp non-text prompts are unavailable");\n    await this.local.start();\n    if (this.sessions.get(params.sessionId)?.executor !== "local") throw Error("Amp remote execution is unavailable");\n    if (this.sessions.get(params.sessionId).reloading) throw Error("Amp session is loading");')
-replace('function createCliTransport(command = process.env.AMP_CLI_PATH ?? "amp", commandArgs = [], preserveCancelledProcess = process.env.AMP_ACP_CANCEL_MODE === "steer")', 'function createCliTransport(command = ampCommand, commandArgs = [], preserveCancelledProcess = false)')
+transport = 'function createCliTransport(command = process.env.AMP_CLI_PATH ?? "amp", commandArgs = [], preserveCancelledProcess = process.env.AMP_ACP_CANCEL_MODE === "steer")'
+if windows:
+    replace(transport, 'function createCliTransport(command = process.execPath, commandArgs = [ampCommand], preserveCancelledProcess = false)')
+else:
+    replace(transport, 'function createCliTransport(command = ampCommand, commandArgs = [], preserveCancelledProcess = false)')
 replace('function createAmpTransport(name = process.env.AMP_ACP_TRANSPORT ?? "cli")', 'function createAmpTransport(name = "cli")')
 assert s.count('  args.push("--no-archive-after-execute");') == 2
 s = s.replace('  args.push("--no-archive-after-execute");', '  // Legacy local persistence.')
@@ -150,9 +155,32 @@ s = s.replace('mcpCapabilities: { http: true, sse: true }', 'mcpCapabilities: { 
 main_start = s.index('if (process.argv.includes("--setup")) {')
 s = s[:main_start] + 'if (process.argv.length !== 2) throw new Error("Amp reviewed adapter requires empty arguments");\nrunAcp();\nprocess.stdin.resume();\n'
 s = s.replace('\n', '\nimport { LocalAmp, ampCommand, localAmpEnvironment, selectedStdio } from "./shiju-local.mjs";\n', 1)
-entry.write_text(s)
+entry.write_text(s, encoding='utf-8', newline='\n')
 bridge = root / 'dist/shiju-local.mjs'
 shutil.copy2(Path(__file__).with_name('local.mjs'), bridge)
+if windows:
+    s = bridge.read_text(encoding='utf-8')
+    replace("export const ampCommand = path.join(path.dirname(fileURLToPath(import.meta.url)), 'amp-cli');",
+            "export const ampCommand = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../@sourcegraph/amp/dist/main.js');")
+    replace("AMP_CLI_PATH: path.join(path.dirname(fileURLToPath(import.meta.url)), 'amp-cli'),",
+            "AMP_CLI_PATH: ampCommand,")
+    # Fail before touching state until the Windows host can certify its ACL and
+    # reparse-point policy. The POSIX uid/mode checks below cannot certify it.
+    start = s.index('  async open() {')
+    end = s.index('  environment(sessionId) {', start)
+    s = s[:start] + """  async open() {
+    throw Error('Amp Windows private state and Worker isolation are unavailable');
+  }
+""" + s[end:]
+    start = s.index('export function selectedStdio(')
+    end = s.index('const SKILL_ENABLE', start)
+    s = s[:start] + """export function selectedStdio(servers = []) {
+  if (!Array.isArray(servers) || servers.length) throw Error('Amp Windows requires an isolated MCP transport');
+  return Object.create(null);
+}
+""" + s[end:]
+    bridge.write_text(s, encoding='utf-8', newline='\n')
+    sys.exit(0)
 launcher = root / 'dist/amp-cli'
 launcher.write_text('#!/bin/sh\nexec node "$(dirname "$0")/../../@sourcegraph/amp/dist/main.js" "$@"\n')
 if linux:

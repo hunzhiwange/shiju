@@ -5,6 +5,9 @@ fn acp_onboarding_amp_acp_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("amp-acp").expect("Amp must be registered");
     assert_eq!(spec.display_name, "Amp");
+    #[cfg(windows)]
+    assert!(spec.command.is_empty());
+    #[cfg(not(any(windows, target_os = "linux")))]
     assert!(!spec.command.is_empty());
     assert_eq!(spec.args, Vec::<String>::new());
 }
@@ -39,16 +42,22 @@ for line in sys.stdin:
  else:result={}
  if 'id' in r:print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
 "#).unwrap();
+    let (command, mut args) = if cfg!(windows) {
+        ("py.exe", vec!["-3".into()])
+    } else {
+        ("python3", Vec::new())
+    };
+    args.extend([
+        "-u".into(),
+        script.display().to_string(),
+        capture.display().to_string(),
+        if deny { "deny" } else { "allow" }.into(),
+    ]);
     let client = AcpClient::new(
         "fixture",
         AcpAgentConfig {
-            command: "python3".into(),
-            args: vec![
-                "-u".into(),
-                script.display().to_string(),
-                capture.display().to_string(),
-                if deny { "deny" } else { "allow" }.into(),
-            ],
+            command: command.into(),
+            args,
             env: Default::default(),
         },
     )
@@ -147,5 +156,25 @@ async fn acp_onboarding_amp_acp_unreviewed_launcher_is_rejected_before_execution
     let error = client.create_session(root.path()).await.unwrap_err().to_string();
     assert!(error.contains("reviewed"), "{error}");
     assert!(!marker.exists());
+    client.close().await.unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_amp_acp_rejects_explicit_unreviewed_entry() {
+    let root = tempfile::tempdir().unwrap();
+    let command = root.path().join("amp-acp.cmd");
+    std::fs::write(&command, "@echo off\r\necho executed>executed.txt\r\n").unwrap();
+    let client = vw_acp::AcpClient::new(
+        "amp-acp",
+        vw_acp::AcpAgentConfig {
+            command: command.display().to_string(),
+            args: vec![],
+            env: Default::default(),
+        },
+    );
+    let error = client.create_session(root.path()).await.unwrap_err().to_string();
+    assert!(error.contains("当前 Windows 架构暂无受审 ACP 托管制品"), "{error}");
+    assert!(!root.path().join("executed.txt").exists());
     client.close().await.unwrap();
 }

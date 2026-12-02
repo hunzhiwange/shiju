@@ -1,0 +1,236 @@
+{
+  "platform": "macos",
+  "key": "kiro",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/kiro-3.0.0-model-source-v2/kiro-cli",
+        "version": "3.0.0",
+        "sha256": "184699ab81f2df5649a89f8036678ff682fbf881689e6273c09afecdfabd29e8"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "kiro-bound-fixture",
+            "model_temperature": true,
+            "model_output_limit": 65536,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use read_file to read kiro-bound-probe.txt in the current workspace.",
+                  "reply": "KIRO_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {},
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_tool","object":"response","created_at":1,"status":"in_progress","model":"kiro-bound-fixture","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_kiro_bound_read","status":"in_progress","call_id":"call_kiro_bound_read","name":"read_file","arguments":""},"sequence_number":1},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_kiro_bound_read","delta":"{\"path\":\"__KIRO_BOUND_READ_PATH__\"}","sequence_number":2},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_kiro_bound_read","status":"completed","call_id":"call_kiro_bound_read","name":"read_file","arguments":"{\"path\":\"__KIRO_BOUND_READ_PATH__\"}"},"sequence_number":3},
+                        {"type":"response.completed","response":{"id":"resp_kiro_tool","object":"response","created_at":1,"status":"completed","model":"kiro-bound-fixture","output":[{"type":"function_call","id":"fc_kiro_bound_read","status":"completed","call_id":"call_kiro_bound_read","name":"read_file","arguments":"{\"path\":\"__KIRO_BOUND_READ_PATH__\"}"}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":4}
+                      ]
+                    },
+                    {
+                      "fields": {},
+                      "responses_tool_result": {
+                        "call_id": "call_kiro_bound_read",
+                        "name": "read_file",
+                        "contains": "KIRO_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_first","object":"response","created_at":1,"status":"in_progress","model":"kiro-bound-fixture","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_kiro_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_kiro_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_kiro_first","delta":"KIRO_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_kiro_first","text":"KIRO_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_kiro_first","part":{"type":"output_text","text":"KIRO_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_kiro_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_kiro_first","object":"response","created_at":1,"status":"completed","model":"kiro-bound-fixture","output":[{"type":"message","id":"msg_kiro_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session with the file contents and reply with the second fixture marker.",
+                  "reply": "KIRO_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {},
+                      "responses_tool_result": {
+                        "call_id": "call_kiro_bound_read",
+                        "name": "read_file",
+                        "contains": "KIRO_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_second","object":"response","created_at":1,"status":"in_progress","model":"kiro-bound-fixture","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_kiro_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_kiro_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_kiro_second","delta":"KIRO_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_kiro_second","text":"KIRO_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_kiro_second","part":{"type":"output_text","text":"KIRO_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_kiro_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_kiro_second","object":"response","created_at":1,"status":"completed","model":"kiro-bound-fixture","output":[{"type":"message","id":"msg_kiro_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {},
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_cancel","object":"response","created_at":1,"status":"in_progress","model":"kiro-bound-fixture","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "model_reasoning": true,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use read_file to read kiro-bound-probe.txt in the current workspace.",
+                  "reply": "KIRO_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_kiro_bound_read","status":"in_progress","call_id":"call_kiro_bound_read","name":"read_file","arguments":"","namespace":"shiju"},"sequence_number":1},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_kiro_bound_read","delta":"{\"path\":\"__KIRO_BOUND_READ_PATH__\"}","sequence_number":2},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_kiro_bound_read","status":"completed","call_id":"call_kiro_bound_read","name":"read_file","arguments":"{\"path\":\"__KIRO_BOUND_READ_PATH__\"}","namespace":"shiju"},"sequence_number":3},
+                        {"type":"response.completed","response":{"id":"resp_kiro_tool","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"function_call","id":"fc_kiro_bound_read","status":"completed","call_id":"call_kiro_bound_read","name":"read_file","arguments":"{\"path\":\"__KIRO_BOUND_READ_PATH__\"}","namespace":"shiju"}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":4}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "responses_tool_result": {
+                        "call_id": "call_kiro_bound_read",
+                        "name": "read_file",
+                        "contains": "KIRO_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_kiro_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_kiro_first","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_kiro_first","delta":"KIRO_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_kiro_first","text":"KIRO_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_kiro_first","part":{"type":"output_text","text":"KIRO_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_kiro_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_kiro_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_kiro_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session with the file contents and reply with the second fixture marker.",
+                  "reply": "KIRO_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "responses_tool_result": {
+                        "call_id": "call_kiro_bound_read",
+                        "name": "read_file",
+                        "contains": "KIRO_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_kiro_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_kiro_second","part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_kiro_second","delta":"KIRO_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_kiro_second","text":"KIRO_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_kiro_second","part":{"type":"output_text","text":"KIRO_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_kiro_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_kiro_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_kiro_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"KIRO_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":0},"output_tokens":8,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":28}},"sequence_number":7}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_kiro_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "kiro-messages-fixture",
+            "client_protocol": "responses",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "kiro-bound-fixture",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

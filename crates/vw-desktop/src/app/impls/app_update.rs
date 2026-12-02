@@ -214,7 +214,19 @@ impl App {
             Message::View(message::ViewMessage::WorkBrowserRuntimeTick)
                 | Message::ShijuAppPreview(crate::app::shiju_apps::preview::Event::CheckProcess)
         );
+        let preview_editor = match &message {
+            Message::PreviewEditorUnfocused { .. } => None,
+            _ => message::preview::tab::focused_context(self),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let workbench_editor = crate::app::git_workbench::visible_editor(self);
         let task = self.dispatch(message);
+        let task = Task::batch([
+            task,
+            message::preview::tab::focus_context_changed(self, preview_editor),
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::app::git_workbench::focus_context_changed(self, workbench_editor),
+        ]);
         #[cfg(not(target_arch = "wasm32"))]
         let task = if board_was_fullscreen && !digital_employees::is_fullscreen(self) {
             Task::batch([task, digital_employees::exit_fullscreen(self)])
@@ -461,6 +473,12 @@ impl App {
             Message::Preview(msg) => message::preview::update(self, msg),
             Message::PreviewIoFinished { project_path, message } => {
                 message::preview::tab::finish_io(self, project_path.as_deref(), message)
+            }
+            Message::PreviewAutoSaveDue { project_path, tab_id, revision } => {
+                message::preview::tab::auto_save_due(self, project_path.as_deref(), tab_id, revision)
+            }
+            Message::PreviewEditorUnfocused { project_path, tab_id } => {
+                message::preview::tab::editor_unfocused(self, project_path.as_deref(), tab_id)
             }
 
             // 编辑器相关消息

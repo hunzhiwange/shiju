@@ -217,23 +217,45 @@ true
 }
 
 pub fn apply_diff_metas(
-    git_diff_file_metas_repo_path: &mut Option<String>,
-    git_diff_file_metas: &mut Vec<crate::git_panel::ops::DiffFileMeta>,
-    git_diff_file_metas_loading: &mut bool,
-    git_diff_contents: &mut HashMap<String, (String, String)>,
-    git_diff_contents_loading: &mut HashSet<String>,
+    app: &mut crate::state::State,
     repo_path: Option<String>,
     metas: Vec<crate::git_panel::ops::DiffFileMeta>,
 ) -> bool {
+    if app.git_diff_file_metas_repo_path != repo_path {
+        return false;
+    }
 
-            if (*git_diff_file_metas_repo_path) != repo_path {
-                return false;
-            }
-            (*git_diff_file_metas) = metas;
-            (*git_diff_file_metas_loading) = false;
-            (*git_diff_contents).clear();
-            (*git_diff_contents_loading).clear();
-            true
+    let same_repo = app.git_selection_repo_path == repo_path;
+    if !same_repo {
+        app.clear_commit_selection();
+    }
+    let mut previous_paths: HashSet<_> = app
+        .git_diff_file_metas
+        .iter()
+        .filter(|_| same_repo)
+        .map(|meta| meta.path.as_str())
+        .collect();
+    let current_paths: HashSet<_> = metas.iter().map(|meta| meta.path.as_str()).collect();
+
+    app.staged_files_selected.retain(|file| current_paths.contains(file.as_str()));
+    app.staged_hunks_selected.retain(|(file, _)| current_paths.contains(file.as_str()));
+    app.staged_lines_selected.retain(|(file, _)| current_paths.contains(file.as_str()));
+    app.staged_old_lines_selected.retain(|(file, _)| current_paths.contains(file.as_str()));
+
+    previous_paths.extend(app.staged_files_selected.iter().map(String::as_str));
+    let new_selections: Vec<_> = metas
+        .iter()
+        .filter(|meta| previous_paths.insert(meta.path.as_str()))
+        .map(|meta| meta.path.clone())
+        .collect();
+    app.staged_files_selected.extend(new_selections);
+
+    app.git_selection_repo_path = repo_path;
+    app.git_diff_file_metas = metas;
+    app.git_diff_file_metas_loading = false;
+    app.git_diff_contents.clear();
+    app.git_diff_contents_loading.clear();
+    true
 }
 
 pub fn apply_diff_content(

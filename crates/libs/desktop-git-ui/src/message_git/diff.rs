@@ -1,5 +1,6 @@
 use crate::DiffTheme;
 use crate::git_panel::diff_view::{GitDiffLineRange, GitDiffCommentDraft, GitDiffContextMenuState};
+use crate::state::State;
 use desktop_workspace::workspace_state::GitDiffSelectedLine;
 use iced::widget::text_editor;
 use desktop_workspace::workspace_state::GitDiffFileMenuState;
@@ -294,29 +295,52 @@ pub fn select_diff_context_stage_lines(
     git_diff_selected_lines: &mut Vec<GitDiffSelectedLine>,
     staged_old_lines_selected: &mut Vec<(String, usize)>,
     staged_lines_selected: &mut Vec<(String, usize)>,
+    staged_files_selected: &[String],
 ) -> Effect {
-    let lines = diff_context_target_stage_lines(&(*git_diff_context_menu), &(*git_diff_selected_range), &(*git_diff_selected_lines));
+    let mut lines = diff_context_target_stage_lines(
+        git_diff_context_menu,
+        git_diff_selected_range,
+        git_diff_selected_lines,
+    );
     if lines.is_empty() {
         return Effect::None;
     }
-    extend_stage_selection_for_lines(&mut (*staged_old_lines_selected), &mut (*staged_lines_selected), &lines);
+    lines.retain(|(file, _, _)| !staged_files_selected.contains(file));
+    extend_stage_selection_for_lines(staged_old_lines_selected, staged_lines_selected, &lines);
     (*git_diff_context_menu) = None;
     Effect::None
 }
 
-pub fn clear_diff_context_stage_lines(
-    git_diff_context_menu: &mut Option<GitDiffContextMenuState>,
-    git_diff_selected_range: &mut Option<GitDiffLineRange>,
-    git_diff_selected_lines: &mut Vec<GitDiffSelectedLine>,
-    staged_old_lines_selected: &mut Vec<(String, usize)>,
-    staged_lines_selected: &mut Vec<(String, usize)>,
-) -> Effect {
-    let lines = diff_context_target_stage_lines(&(*git_diff_context_menu), &(*git_diff_selected_range), &(*git_diff_selected_lines));
+pub fn clear_diff_context_stage_lines(app: &mut State) -> Effect {
+    let lines = diff_context_target_stage_lines(
+        &app.git_diff_context_menu,
+        &app.git_diff_selected_range,
+        &app.git_diff_selected_lines,
+    );
     if lines.is_empty() {
         return Effect::None;
     }
-    clear_stage_selection_for_lines(&mut (*staged_old_lines_selected), &mut (*staged_lines_selected), &lines);
-    (*git_diff_context_menu) = None;
+
+    // 目标行已按文件分组。
+    for file_lines in lines.chunk_by(|left, right| left.0 == right.0) {
+        let file = &file_lines[0].0;
+        super::shared::expand_staged_file_for_line_deselection(
+            &mut app.staged_files_selected,
+            &mut app.staged_hunks_selected,
+            &mut app.staged_lines_selected,
+            &mut app.staged_old_lines_selected,
+            &app.git_diff_file_metas,
+            &app.git_diff_contents,
+            file,
+            file_lines.iter().map(|(_, line, is_old)| (*line, *is_old)),
+        );
+    }
+    clear_stage_selection_for_lines(
+        &mut app.staged_old_lines_selected,
+        &mut app.staged_lines_selected,
+        &lines,
+    );
+    app.git_diff_context_menu = None;
     Effect::None
 }
 

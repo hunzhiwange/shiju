@@ -157,17 +157,12 @@ pub fn update(
                 &mut app.git_diff_selected_lines,
                 &mut app.staged_old_lines_selected,
                 &mut app.staged_lines_selected,
+                &app.staged_files_selected,
             );
             apply_effect(effects, effect)
         }
         GitMessage::ClearDiffContextStageLines => {
-            let effect = crate::message_git::diff::clear_diff_context_stage_lines(
-                &mut app.git_diff_context_menu,
-                &mut app.git_diff_selected_range,
-                &mut app.git_diff_selected_lines,
-                &mut app.staged_old_lines_selected,
-                &mut app.staged_lines_selected,
-            );
+            let effect = crate::message_git::diff::clear_diff_context_stage_lines(app);
             apply_effect(effects, effect)
         }
         GitMessage::DiffHoverEnter(file, line, is_old) => {

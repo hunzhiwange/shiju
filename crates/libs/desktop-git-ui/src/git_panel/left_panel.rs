@@ -29,8 +29,8 @@ use desktop_assets::assets::Icon;
 use desktop_ui_controls::status_animation::spinner_frame;
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
-    icon_btn, icon_svg, primary_action_btn_style, rounded_action_btn_style,
-    settings_panel_style, settings_select, settings_text_editor, settings_text_input,
+    icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_panel_style,
+    settings_select, settings_text_editor, settings_text_input,
 };
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_i18n::I18n;
@@ -184,7 +184,7 @@ pub fn commit_panel_state(app: &Input<'_>) -> CommitPanelState {
 /// ```
 pub fn view<'a, External: Clone + 'static>(
     app: &Input<'a>,
-    help_label: Element<'a, Message<External>>,
+    header: Element<'a, Message<External>>,
 ) -> Element<'a, Message<External>> {
     let i18n = I18n::new(app.desktop_locale);
     let commit_type = app.show_git_diff_summary.then(|| {
@@ -253,19 +253,8 @@ pub fn view<'a, External: Clone + 'static>(
     )
     .gap(6)
     .style(tooltip_dark_style);
-    let header_block = row![
-        help_label,
-        icon_btn(
-            Icon::FileText,
-            i18n.__(COMMIT_HELP_TITLE),
-            Some(Message::CommitHelpOpen),
-        ),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
-
     let col = column![
-        header_block,
+        header,
         row![commit_type, scope_input, summary_input].spacing(6).align_y(Alignment::Center),
         description,
         row![description_toggle, Space::new().width(Length::Fill), commit_btn]

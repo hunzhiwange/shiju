@@ -4,12 +4,11 @@ use crate::app::{App, FocusArea, Message};
 use iced::Task;
 use desktop_editor::preview::editor::{self as domain, Effect};
 pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
+ if matches!(&message, PreviewMessage::EditorEvent(iced_code_editor::Message::Paste(text)) if text.is_empty()) {
+   return super::super::editor::update(app, super::super::editor::EditorMessage::Paste);
+ }
  if matches!(&message, PreviewMessage::EditorEvent(iced_code_editor::Message::WriteRequested)) {
-   let Some(tab) = app.navigation_tabs.preview_tabs.iter().find(|tab| {
-     Some(&tab.path) == app.navigation_tabs.active_preview_path.as_ref()
-        && !tab.read_only && !tab.truncated && tab.is_dirty
-   }) else { return Task::none(); };
-   let path = tab.path.clone();
+   let Some(path) = app.navigation_tabs.active_preview_path.clone() else { return Task::none(); };
    return super::tab::update(app, PreviewMessage::SaveFilePath { path, notify: true });
  }
  if let PreviewMessage::EditorEvent(ref evt) = message {
@@ -86,10 +85,14 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
  if focus_preview { app.focus_area = FocusArea::Preview; }
  #[cfg(not(target_arch = "wasm32"))]
  for (source, arguments) in notifications { app.push_localized_notification(source, arguments); }
- let task = task.then(|effect| match effect {
+ let project_path = app.navigation_tabs.project_path.clone();
+ let task = task.then(move |effect| match effect {
    Effect::Preview(message) => Task::done(Message::Preview(message)),
    Effect::Editor(message) => Task::done(Message::Editor(message)),
-   Effect::AutoSave { path, revision } => crate::app::message::after(std::time::Duration::from_millis(700), Message::Preview(PreviewMessage::AutoSaveDelayElapsed { path, revision })),
+   Effect::AutoSave { tab_id, revision } => crate::app::message::after(
+     std::time::Duration::from_millis(700),
+     Message::PreviewAutoSaveDue { project_path: project_path.clone(), tab_id, revision },
+   ),
  });
  #[cfg(not(target_arch = "wasm32"))]
  if let Some(enabled) = persist_lsp {

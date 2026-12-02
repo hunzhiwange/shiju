@@ -112,7 +112,7 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
             };
             desktop_git_ui::message_git::diff::discard(
                 path.as_deref(),
-                match app.terminal.shell { desktop_terminal::Shell::Bash => desktop_git::Shell::Bash, desktop_terminal::Shell::Zsh => desktop_git::Shell::Zsh },
+                crate::app::git::backend_shell(app.terminal.shell),
                 action,
             );
             Task::none()

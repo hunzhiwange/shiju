@@ -10,7 +10,24 @@ use iced::Task;
 pub enum Effect {
     Preview(PreviewMessage),
     Editor(crate::message::editor::EditorMessage),
-    AutoSave { path: String, revision: u64 },
+    AutoSave { tab_id: iced::widget::Id, revision: u64 },
+}
+
+fn track_edit(tab: &mut super::PreviewTab, before: &str, mode: PreviewAutoSaveMode) -> Task<Effect> {
+    let content = tab.editor.content();
+    if content == before {
+        return Task::none();
+    }
+
+    tab.is_dirty = content != tab.content;
+    tab.auto_save_revision = tab.auto_save_revision.saturating_add(1);
+    if mode == PreviewAutoSaveMode::AfterDelay {
+        return Task::done(Effect::AutoSave {
+            tab_id: tab.scroll_id.clone(),
+            revision: tab.auto_save_revision,
+        });
+    }
+    Task::none()
 }
 
 pub fn update(
@@ -49,7 +66,7 @@ pub fn update(
                 (*editor_popover) = None;
             }
             if active_preview_path.as_ref().is_some_and(|path| {
-                preview_tabs.iter().any(|tab| tab.path == *path && tab.read_only)
+                preview_tabs.iter().any(|tab| tab.path == *path && (tab.read_only || tab.truncated))
             }) && (editor_message_may_change_content(&evt)
                 || matches!(evt, iced_code_editor::Message::RevealInFileManager))
             {
@@ -121,37 +138,13 @@ pub fn update(
                     tab.editor.inner.request_focus();
                     let _ = tab.editor.inner.update(&iced_code_editor::Message::CanvasFocusGained);
                 }
-                let was_dirty = tab.is_dirty;
-                let may_change_content = editor_message_may_change_content(&evt);
-                let was_modified = may_change_content && tab.editor.inner.is_modified();
+                let before = editor_message_may_change_content(&evt).then(|| tab.editor.content());
                 let task = tab
                     .editor
                     .inner
                     .update(&evt)
                     .map(|e| Effect::Preview(PreviewMessage::EditorEvent(e)));
-                let edit_attempted = if may_change_content {
-                    let is_modified = tab.editor.inner.is_modified();
-                    tab.is_dirty = is_modified;
-                    was_modified || is_modified
-                } else {
-                    tab.is_dirty = was_dirty;
-                    false
-                };
-                if edit_attempted {
-                    tab.auto_save_revision = tab.auto_save_revision.saturating_add(1);
-                }
-                let auto_save_task = if edit_attempted
-                    && tab.is_dirty
-                    && matches!(
-                        *preview_auto_save_mode,
-                        PreviewAutoSaveMode::AfterDelay | PreviewAutoSaveMode::OnFocusChange
-                    ) {
-                    let revision = tab.auto_save_revision;
-                    let auto_save_path = path.to_string();
-                    Some(Task::done(Effect::AutoSave { path: auto_save_path, revision }))
-                } else {
-                    None
-                };
+                let auto_save_task = before.map(|before| track_edit(tab, &before, *preview_auto_save_mode));
 
                 // ===== LSP 高级功能处理（非 WASM 平台） =====
                 #[cfg(not(target_arch = "wasm32"))]
@@ -411,16 +404,28 @@ pub fn update(
         }
 
         #[cfg(not(target_arch = "wasm32"))]
-        PreviewMessage::LspCompletionSelected(index) => {
-            // 鼠标点击选择补全项
-            (*lsp_applying_completion) = true;
+        event @ (PreviewMessage::LspCompletionSelected(_) | PreviewMessage::LspCompletionConfirm) => {
+            let index = match event {
+                PreviewMessage::LspCompletionSelected(index) => index,
+                _ if lsp_overlay.completion_visible => lsp_overlay.completion_selected,
+                _ => return Task::none(),
+            };
             let completion = lsp_overlay.completion_items.get(index).cloned();
-            if let Some(item) = completion {
+            let task = if let Some(item) = completion
+                && let Some(tab_index) = preview_tabs.iter().position(|tab| {
+                    Some(&tab.path) == active_preview_path.as_ref() && !tab.read_only && !tab.truncated
+                })
+            {
+                let before = preview_tabs[tab_index].editor.content();
+                *lsp_applying_completion = true;
                 lsp::apply_completion(active_preview_path, preview_tabs, &item);
-            }
-            (*lsp_applying_completion) = false;
+                *lsp_applying_completion = false;
+                track_edit(&mut preview_tabs[tab_index], &before, *preview_auto_save_mode)
+            } else {
+                Task::none()
+            };
             lsp::clear_lsp_completion(lsp_overlay, lsp_overlay_path, true);
-            Task::none()
+            task
         }
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -449,22 +454,6 @@ pub fn update(
                     % lsp_overlay.completion_items.len();
                 // 返回滚动任务以保持选中项可见
                 return lsp::completion_scroll_task(lsp_overlay.completion_selected);
-            }
-            Task::none()
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        PreviewMessage::LspCompletionConfirm => {
-            // 确认选择补全项（回车键）
-            if lsp_overlay.completion_visible {
-                let selected = lsp_overlay.completion_selected;
-                (*lsp_applying_completion) = true;
-                let completion = lsp_overlay.completion_items.get(selected).cloned();
-                if let Some(item) = completion {
-                    lsp::apply_completion(active_preview_path, preview_tabs, &item);
-                }
-                (*lsp_applying_completion) = false;
-                lsp::clear_lsp_completion(lsp_overlay, lsp_overlay_path, true);
             }
             Task::none()
         }

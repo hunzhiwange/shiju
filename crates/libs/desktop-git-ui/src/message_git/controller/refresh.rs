@@ -53,6 +53,7 @@ pub fn update(
             Task::none()
         }
         GitMessage::SelectGitWorktree(option) => {
+            app.clear_commit_selection();
             crate::message_git::refresh::select_git_worktree(
                 &mut app.git_worktree_menu_open,
                 &mut app.selected_git_worktree_directory,
@@ -100,6 +101,12 @@ pub fn update(
         }
         GitMessage::RefreshDiffFileMetas => {
             let repo_path = ctx.repo_path.clone();
+            if app.git_selection_repo_path.is_some() && app.git_selection_repo_path != repo_path {
+                app.clear_commit_selection();
+                app.git_diff_file_metas.clear();
+                app.git_diff_contents.clear();
+                app.git_diff_contents_loading.clear();
+            }
             let Some(path) = crate::message_git::refresh::prepare_diff_metas(
                 &mut app.git_diff_context_menu,
                 &mut app.git_diff_file_metas,
@@ -131,15 +138,7 @@ pub fn update(
             Task::none()
         }
         GitMessage::DiffFileMetasReady { repo_path, metas } => {
-            if crate::message_git::refresh::apply_diff_metas(
-                &mut app.git_diff_file_metas_repo_path,
-                &mut app.git_diff_file_metas,
-                &mut app.git_diff_file_metas_loading,
-                &mut app.git_diff_contents,
-                &mut app.git_diff_contents_loading,
-                repo_path,
-                metas,
-            ) {
+            if crate::message_git::refresh::apply_diff_metas(app, repo_path, metas) {
                 {
                     let files = app.expanded_files.clone();
                     load_missing(app, ctx.repo_path.clone(), effects, files)

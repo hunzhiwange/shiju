@@ -164,14 +164,16 @@ pub fn update(
         | GitMessage::OpenCustomDiffResult { .. }
         | GitMessage::OpenChatTextDiff { .. }
         | GitMessage::CloseChatTextDiff) => modal::update(app, ctx, effects, message),
+        GitMessage::SetVisibleFilesSelected { files, selected } => {
+            super::stage_commit::set_visible_files_selected(app, files, selected);
+            Task::none()
+        }
         message @ (GitMessage::CommitMessageChanged(_)
         | GitMessage::CommitTypeSelected(_)
         | GitMessage::CommitScopeChanged(_)
         | GitMessage::CommitDescriptionChanged(_)
         | GitMessage::CommitDescriptionEditorAction(_)
         | GitMessage::ToggleCommitDescription
-        | GitMessage::CommitHelpOpen
-        | GitMessage::CommitHelpClose
         | GitMessage::FilterHelpOpen
         | GitMessage::FilterHelpClose
         | GitMessage::ToggleFilterOptions(_)
@@ -223,6 +225,8 @@ pub fn update_stage(
             git_commit_message: &mut app.git_commit_message,
             git_commit_scope: &mut app.git_commit_scope,
             git_commit_type: &mut app.git_commit_type,
+            git_diff_contents: &app.git_diff_contents,
+            git_diff_file_metas: &app.git_diff_file_metas,
             git_filter_deleted: &mut app.git_filter_deleted,
             git_filter_excluded: &mut app.git_filter_excluded,
             git_filter_included: &mut app.git_filter_included,
@@ -231,7 +235,6 @@ pub fn update_stage(
             git_filter_query: &mut app.git_filter_query,
             git_hovered_file_header: &mut app.git_hovered_file_header,
             git_panel_header_hovered: &mut app.git_panel_header_hovered,
-            show_git_commit_help_modal: &mut app.show_git_commit_help_modal,
             show_git_filter_help_modal: &mut app.show_git_filter_help_modal,
             show_git_filter_options: &mut app.show_git_filter_options,
             staged_files_selected: &mut app.staged_files_selected,

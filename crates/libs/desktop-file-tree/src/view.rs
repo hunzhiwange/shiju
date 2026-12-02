@@ -10,6 +10,7 @@ use desktop_assets::assets::Icon;
 use crate::{icons, tree_list, find_results};
 use crate::widgets::RightClickArea;
 
+const FILE_MANAGER_MODE_ICON_SIZE: f32 = 12.0;
 pub(crate) const FILE_MANAGER_SEARCH_ICON_SIZE: f32 = 14.0;
 const FILE_MANAGER_SEARCH_BUTTON_SIZE: f32 = 28.0;
 pub(crate) const FILE_MANAGER_SEARCH_TAB_WIDTH: f32 = 36.0;
@@ -163,7 +164,10 @@ pub fn view_file_manager_with_changes<'a>(
     };
 
     let mode_button = |icon, label, hint, changes| {
-        let content = row![icons::themed_icon_svg(icon), SingleLineLabel::new(label, 13.0).shrink()]
+        let icon = icons::themed_icon_svg(icon)
+            .width(Length::Fixed(FILE_MANAGER_MODE_ICON_SIZE))
+            .height(Length::Fixed(FILE_MANAGER_MODE_ICON_SIZE));
+        let content = row![icon, SingleLineLabel::new(label, 13.0).shrink()]
             .spacing(4)
             .align_y(iced::Alignment::Center);
         Tooltip::new(

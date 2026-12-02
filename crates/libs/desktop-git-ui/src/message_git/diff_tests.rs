@@ -2,6 +2,7 @@
 use crate::git_panel::diff_view::GitDiffCommentDraft;
 use crate::git_panel::diff_view::GitDiffContextMenuState;
 use crate::git_panel::diff_view::GitDiffLineRange;
+use crate::git_panel::{ops::DiffFileMeta, utils::FileStatus};
 use crate::message_git::messages::GitMessage;
 use crate::state::State as Fixture;
 use desktop_workspace::workspace_state::GitDiffSelectedLine;
@@ -22,6 +23,71 @@ fn selected(file: &str, line: usize, is_old: bool, text: &str) -> GitDiffSelecte
 fn range(file: &str, start: usize, end: usize, is_old: bool) -> GitDiffLineRange {
     GitDiffLineRange { file: file.to_string(), start, end, is_old }
 }
+
+fn app_with_selected_text_file() -> Fixture {
+    let mut app = Fixture {
+        git_diff_file_metas: vec![DiffFileMeta {
+            path: "src/main.rs".into(),
+            status: FileStatus::Modified,
+            #[cfg(not(target_arch = "wasm32"))]
+            old_oid: None,
+            old_size: 9,
+            new_size: 15,
+            new_exists: true,
+            insertions: 2,
+            deletions: 1,
+        }],
+        staged_files_selected: vec!["src/main.rs".into(), "image.png".into()],
+        staged_hunks_selected: vec![("src/main.rs".into(), 0)],
+        ..Default::default()
+    };
+    app.git_diff_contents.insert(
+        "src/main.rs".into(),
+        ("same\nold\n".into(), "same\nnew\nadded\n".into()),
+    );
+    app
+}
+
+#[test]
+fn unchecking_a_line_preserves_the_rest_of_a_selected_file() {
+    let mut app = app_with_selected_text_file();
+
+    let _ = crate::message_git::controller::update(
+        &mut app,
+        &Default::default(),
+        &mut Vec::new(),
+        GitMessage::ToggleStageLine("src/main.rs".into(), 1, false),
+    );
+
+    assert_eq!(app.staged_files_selected, ["image.png"]);
+    assert!(app.staged_hunks_selected.is_empty());
+    assert_eq!(app.staged_old_lines_selected, [("src/main.rs".to_owned(), 1)]);
+    assert_eq!(app.staged_lines_selected, [("src/main.rs".to_owned(), 2)]);
+}
+
+#[test]
+fn clearing_an_old_line_from_the_context_menu_keeps_new_lines_selected() {
+    let mut app = app_with_selected_text_file();
+    app.git_diff_context_menu = Some(GitDiffContextMenuState {
+        file: "src/main.rs".into(),
+        line: 1,
+        is_old: true,
+        x: 0.0,
+        y: 0.0,
+    });
+
+    update(&mut app, GitMessage::ClearDiffContextStageLines);
+
+    assert_eq!(app.staged_files_selected, ["image.png"]);
+    assert!(app.staged_hunks_selected.is_empty());
+    assert!(app.staged_old_lines_selected.is_empty());
+    assert_eq!(
+        app.staged_lines_selected,
+        [("src/main.rs".to_owned(), 1), ("src/main.rs".to_owned(), 2)]
+    );
+    assert!(app.git_diff_context_menu.is_none());
+}
+
 #[test]
 fn toggle_diff_line_selection_adds_and_removes_same_line() {
     let mut app = test_app();

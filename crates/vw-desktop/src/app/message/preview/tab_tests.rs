@@ -293,17 +293,15 @@ fn open_loaded_matching_pending_target_clears_navigation_and_schedules_goto() {
     assert!(has_scheduled_action(task));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn save_file_emits_save_for_active_path_and_none_without_active_path() {
+#[test]
+fn save_file_schedules_io_for_active_dirty_tab() {
     let mut app = app();
-    app.navigation_tabs.active_preview_path = Some("/tmp/a.txt".to_string());
+    let mut tab = preview_tab("/tmp/a.txt", "a");
+    tab.is_dirty = true;
+    app.navigation_tabs.active_preview_path = Some(tab.path.clone());
+    app.navigation_tabs.preview_tabs.push(tab);
 
-    let messages = collect_task_messages(update(&mut app, PreviewMessage::SaveFile)).await;
-    assert!(matches!(
-        messages.as_slice(),
-        [Message::Preview(PreviewMessage::SaveFilePath { path, notify: false })]
-            if path == "/tmp/a.txt"
-    ));
+    assert!(has_scheduled_action(update(&mut app, PreviewMessage::SaveFile)));
 
     app.navigation_tabs.active_preview_path = None;
     assert!(!has_scheduled_action(update(&mut app, PreviewMessage::SaveFile)));
@@ -425,41 +423,36 @@ fn save_file_finished_reports_success_and_failure_toasts() {
     assert_eq!(failure.message, "保存失败: gateway unavailable");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn auto_save_delay_emits_save_only_for_matching_dirty_revision() {
+#[test]
+fn auto_save_delay_uses_matching_revision_in_the_originating_project() {
     let mut app = app();
-    let mut tab = preview_tab("/tmp/a.txt", "a");
-    tab.is_dirty = true;
-    tab.auto_save_revision = 4;
-    app.navigation_tabs.preview_tabs.push(tab);
+    let mut ids = Vec::new();
+    for project in ["/tmp/first", "/tmp/second"] {
+        app.navigation_tabs.switch_preview_project(Some(project.into()));
+        let mut tab = preview_tab("a.txt", "original");
+        tab.editor = crate::app::components::editor::Editor::new(project, "txt");
+        tab.is_dirty = true;
+        tab.auto_save_revision = 4;
+        ids.push(tab.scroll_id.clone());
+        app.navigation_tabs.preview_tabs.push(tab);
+    }
     app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::AfterDelay;
 
-    let messages = collect_task_messages(update(
-        &mut app,
-        PreviewMessage::AutoSaveDelayElapsed { path: "/tmp/a.txt".to_string(), revision: 4 },
-    ))
-    .await;
+    assert!(!has_scheduled_action(auto_save_due(&mut app, Some("/tmp/first"), ids[0].clone(), 3)));
+    assert!(!has_scheduled_action(auto_save_due(&mut app, Some("/tmp/second"), ids[0].clone(), 4)));
+    assert!(has_scheduled_action(auto_save_due(&mut app, Some("/tmp/first"), ids[0].clone(), 4)));
+    assert!(!has_scheduled_action(auto_save_due(&mut app, Some("/tmp/first"), ids[0].clone(), 4)));
+    assert!(has_scheduled_action(auto_save_due(&mut app, Some("/tmp/second"), ids[1].clone(), 4)));
 
-    assert!(matches!(
-        messages.as_slice(),
-        [Message::Preview(PreviewMessage::SaveFilePath { path, notify: false })]
-            if path == "/tmp/a.txt"
-    ));
-
-    assert!(!has_scheduled_action(update(
+    let _ = finish_io(
         &mut app,
-        PreviewMessage::AutoSaveDelayElapsed { path: "/tmp/a.txt".to_string(), revision: 3 },
-    )));
-    app.navigation_tabs.preview_tabs[0].is_dirty = false;
-    assert!(!has_scheduled_action(update(
-        &mut app,
-        PreviewMessage::AutoSaveDelayElapsed { path: "/tmp/a.txt".to_string(), revision: 4 },
-    )));
-    app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::Off;
-    assert!(!has_scheduled_action(update(
-        &mut app,
-        PreviewMessage::AutoSaveDelayElapsed { path: "/tmp/a.txt".to_string(), revision: 4 },
-    )));
+        Some("/tmp/first"),
+        PreviewMessage::SaveFileFinished {
+            path: "a.txt".into(), content: "/tmp/first".into(), notify: false, result: Ok(()),
+        },
+    );
+    assert!(!app.navigation_tabs.project_preview_tabs["/tmp/first"][0].is_dirty);
+    assert!(app.navigation_tabs.preview_tabs[0].is_dirty);
 }
 
 #[test]
@@ -469,7 +462,7 @@ fn auto_save_delay_rejects_missing_target_without_scheduling_io() {
 
     let task = update(
         &mut app,
-        PreviewMessage::AutoSaveDelayElapsed { path: "/tmp/missing.txt".to_string(), revision: 1 },
+        PreviewMessage::AutoSaveDelayElapsed { tab_id: iced::widget::Id::unique(), revision: 1 },
     );
 
     assert!(!has_scheduled_action(task));
@@ -487,29 +480,40 @@ fn auto_save_mode_changed_updates_state_and_returns_save_task() {
     assert!(has_scheduled_action(task));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn window_unfocused_saves_only_active_dirty_tab_in_supported_mode() {
+#[test]
+fn switching_preview_tabs_in_focus_mode_saves_the_previous_file() {
     let mut app = app();
-    let mut tab = preview_tab("/tmp/a.txt", "a");
-    tab.is_dirty = true;
-    app.navigation_tabs.preview_tabs.push(tab);
-    app.navigation_tabs.active_preview_path = Some("/tmp/a.txt".to_string());
+    app.navigation_tabs.screen = Screen::Preview;
+    app.navigation_tabs.active_preview_path = Some("/tmp/a.txt".into());
+    let mut first = preview_tab("/tmp/a.txt", "a");
+    first.is_dirty = true;
+    app.navigation_tabs.preview_tabs = vec![first, preview_tab("/tmp/b.txt", "b")];
+    app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::OnFocusChange;
+
+    let task = app.update(Message::Preview(PreviewMessage::Select("/tmp/b.txt".into())));
+    assert!(has_scheduled_action(task));
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/tmp/b.txt"));
+    assert!(!has_scheduled_action(save_for_project(&mut app, None, "/tmp/a.txt".into())));
+}
+
+#[test]
+fn only_main_window_unfocus_saves_all_parked_and_current_dirty_tabs() {
+    let mut app = app();
+    let main = iced::window::Id::unique();
+    app.main_window_id = Some(main);
+    let mut first = preview_tab("/tmp/a.txt", "a");
+    first.is_dirty = true;
+    app.navigation_tabs.preview_tabs.push(first);
+    app.navigation_tabs.switch_preview_project(Some("/tmp/project".into()));
+    let mut second = preview_tab("b.txt", "b");
+    second.is_dirty = true;
+    app.navigation_tabs.preview_tabs.push(second);
     app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::OnWindowChange;
 
-    let messages = collect_task_messages(update(&mut app, PreviewMessage::WindowUnfocused)).await;
-    assert!(matches!(
-        messages.as_slice(),
-        [Message::Preview(PreviewMessage::SaveFilePath { path, notify: false })]
-            if path == "/tmp/a.txt"
-    ));
-
-    app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::AfterDelay;
-    assert!(!has_scheduled_action(update(&mut app, PreviewMessage::WindowUnfocused)));
-    app.preview_state.preview_auto_save_mode = PreviewAutoSaveMode::OnFocusChange;
-    app.navigation_tabs.preview_tabs[0].is_dirty = false;
-    assert!(!has_scheduled_action(update(&mut app, PreviewMessage::WindowUnfocused)));
-    app.navigation_tabs.active_preview_path = None;
-    assert!(!has_scheduled_action(update(&mut app, PreviewMessage::WindowUnfocused)));
+    assert!(!has_scheduled_action(app.update(Message::View(ViewMessage::WindowUnfocused(iced::window::Id::unique())))));
+    assert!(has_scheduled_action(app.update(Message::View(ViewMessage::WindowUnfocused(main)))));
+    assert!(!has_scheduled_action(save_for_project(&mut app, None, "/tmp/a.txt".into())));
+    assert!(!has_scheduled_action(save_for_project(&mut app, Some("/tmp/project"), "b.txt".into())));
 }
 
 #[test]

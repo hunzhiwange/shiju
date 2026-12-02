@@ -90,6 +90,15 @@ pub enum Message {
         project_path: Option<String>,
         message: message::PreviewMessage,
     },
+    PreviewAutoSaveDue {
+        project_path: Option<String>,
+        tab_id: iced::widget::Id,
+        revision: u64,
+    },
+    PreviewEditorUnfocused {
+        project_path: Option<String>,
+        tab_id: iced::widget::Id,
+    },
     Editor(message::EditorMessage),
     Knowledge(message::KnowledgeToolMessage),
     WorkflowTool(crate::apps::workflow::WorkflowMessage),

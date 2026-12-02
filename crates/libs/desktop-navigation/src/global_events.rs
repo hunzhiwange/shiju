@@ -14,7 +14,6 @@ pub enum Message {
     WindowFocused(iced::window::Id),
     WindowUnfocused(iced::window::Id),
     FileTreeDragCancel,
-    PreviewWindowUnfocused,
     GlobalKeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers),
     ContextMenuClosed,
     FileTreeRenameCancel,
@@ -71,7 +70,6 @@ pub fn map_global_event(
         iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::Batch(vec![
             Message::FileTreeDragCancel,
             Message::WindowUnfocused(id),
-            Message::PreviewWindowUnfocused,
         ])),
         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
             if matches!(key, iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)) {

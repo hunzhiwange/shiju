@@ -1,3 +1,4 @@
+use crate::git_panel::diff_view::file_view::FileLineSelectionState;
 use crate::git_panel::header as domain;
 use crate::page::Message;
 use crate::page::ViewContext;
@@ -14,19 +15,24 @@ fn input<'a>(app: &ViewContext<'a>) -> domain::Input<'a> {
         code_mode: app.code_mode,
     }
 }
-pub fn view<'a>(
+pub(super) fn view<'a>(
     app: &ViewContext<'a>,
-    files: Vec<String>,
+    selection: Option<(FileLineSelectionState, Vec<String>)>,
     project_picker: Option<iced::Element<'a, Message>>,
-    show_repository_controls: bool,
 ) -> iced::Element<'a, Message> {
     domain::view(
         &input(app),
-        files,
+        selection,
         project_picker.map(|picker| picker.map(crate::git_panel::messages::UiMessage::External)),
-        show_repository_controls,
     )
     .map(super::view_messages::map)
+}
+
+pub(super) fn workbench_actions(
+    app: &ViewContext<'_>,
+    selection: Option<(FileLineSelectionState, Vec<String>)>,
+) -> iced::Element<'static, Message> {
+    domain::workbench_actions(&input(app), selection).map(super::view_messages::map)
 }
 #[cfg(test)]
 pub(super) fn worktree_menu_toggle_message(open: bool) -> Message {

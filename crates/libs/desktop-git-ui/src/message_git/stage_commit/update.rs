@@ -1,9 +1,11 @@
 //! 提交表单、选择和提交流程的领域入口。
 use super::*;
+use crate::git_panel::ops::DiffFileMeta;
 use crate::git_panel::types::ConventionalCommitType;
 use crate::message_git::messages::GitMessage;
 use crate::message_git::shared::{
-    SelectedCommitRequest, build_commit_request, reset_commit_form_state,
+    SelectedCommitRequest, build_commit_request, expand_staged_file_for_line_deselection,
+    reset_commit_form_state,
 };
 use iced::widget::text_editor;
 use std::collections::{HashMap, HashSet};
@@ -20,6 +22,8 @@ pub struct UpdateInput<'a> {
     pub git_commit_message: &'a mut String,
     pub git_commit_scope: &'a mut String,
     pub git_commit_type: &'a mut Option<ConventionalCommitType>,
+    pub git_diff_file_metas: &'a [DiffFileMeta],
+    pub git_diff_contents: &'a HashMap<String, (String, String)>,
     pub git_filter_deleted: &'a mut bool,
     pub git_filter_excluded: &'a mut bool,
     pub git_filter_included: &'a mut bool,
@@ -28,7 +32,6 @@ pub struct UpdateInput<'a> {
     pub git_filter_query: &'a mut String,
     pub git_hovered_file_header: &'a mut Option<String>,
     pub git_panel_header_hovered: &'a mut bool,
-    pub show_git_commit_help_modal: &'a mut bool,
     pub show_git_filter_help_modal: &'a mut bool,
     pub show_git_filter_options: &'a mut bool,
     pub staged_files_selected: &'a mut Vec<String>,
@@ -39,6 +42,21 @@ pub struct UpdateInput<'a> {
     pub context_path: Option<String>,
     pub repo_path: Option<String>,
     pub animate: bool,
+}
+
+impl UpdateInput<'_> {
+    fn expand_staged_file_for_line_deselection(&mut self, file: &str, line: usize, is_old: bool) {
+        expand_staged_file_for_line_deselection(
+            self.staged_files_selected,
+            self.staged_hunks_selected,
+            self.staged_lines_selected,
+            self.staged_old_lines_selected,
+            self.git_diff_file_metas,
+            self.git_diff_contents,
+            file,
+            [(line, is_old)],
+        );
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -79,12 +97,6 @@ pub fn update(app: &mut UpdateInput<'_>, message: GitMessage) -> Vec<Effect> {
         }
         GitMessage::ToggleCommitDescription => {
             *app.show_git_commit_description = !*app.show_git_commit_description;
-        }
-        GitMessage::CommitHelpOpen => {
-            commit_help_open(&mut *app.show_git_commit_help_modal);
-        }
-        GitMessage::CommitHelpClose => {
-            commit_help_close(&mut *app.show_git_commit_help_modal);
         }
         GitMessage::FilterHelpOpen => {
             filter_help_open(&mut *app.show_git_filter_help_modal);
@@ -130,9 +142,15 @@ pub fn update(app: &mut UpdateInput<'_>, message: GitMessage) -> Vec<Effect> {
             toggle_stage_hunk(&mut *app.staged_hunks_selected, file, idx, checked);
         }
         GitMessage::ToggleStageLine(file, new_idx, checked) => {
+            if !checked {
+                app.expand_staged_file_for_line_deselection(&file, new_idx, false);
+            }
             toggle_stage_line(&mut *app.staged_lines_selected, file, new_idx, checked);
         }
         GitMessage::ToggleStageOldLine(file, old_idx, checked) => {
+            if !checked {
+                app.expand_staged_file_for_line_deselection(&file, old_idx, true);
+            }
             toggle_stage_old_line(&mut *app.staged_old_lines_selected, file, old_idx, checked);
         }
         GitMessage::SelectAllFileLines(_file) =>
@@ -151,11 +169,15 @@ pub fn update(app: &mut UpdateInput<'_>, message: GitMessage) -> Vec<Effect> {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let path = app.repo_path.clone();
+                let files = _files
+                    .into_iter()
+                    .filter(|file| !app.staged_files_selected.contains(file))
+                    .collect();
                 select_visible_file_lines(
                     &mut *app.staged_lines_selected,
                     &mut *app.staged_old_lines_selected,
                     path.as_deref(),
-                    _files,
+                    files,
                     false,
                 );
             }
@@ -164,11 +186,19 @@ pub fn update(app: &mut UpdateInput<'_>, message: GitMessage) -> Vec<Effect> {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let path = app.repo_path.clone();
+                let (whole_files, partial_files): (Vec<_>, Vec<_>) = _files
+                    .into_iter()
+                    .partition(|file| app.staged_files_selected.contains(file));
+                let whole_files: HashSet<_> = whole_files.into_iter().collect();
+                app.staged_files_selected.retain(|file| !whole_files.contains(file));
+                app.staged_hunks_selected.retain(|(file, _)| !whole_files.contains(file));
+                app.staged_lines_selected.retain(|(file, _)| !whole_files.contains(file));
+                app.staged_old_lines_selected.retain(|(file, _)| !whole_files.contains(file));
                 select_visible_file_lines(
                     &mut *app.staged_lines_selected,
                     &mut *app.staged_old_lines_selected,
                     path.as_deref(),
-                    _files,
+                    partial_files,
                     true,
                 );
             }

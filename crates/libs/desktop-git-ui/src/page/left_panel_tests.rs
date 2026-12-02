@@ -237,7 +237,7 @@ async fn git_commit_form_matches_general_language_select() {
             container(settings_select(
                 ["简体中文", "繁體中文", "English"],
                 Some("简体中文"),
-                |_| Message::Git(GitMessage::CommitHelpOpen),
+                |_| Message::None,
             ))
             .padding([0, 16])
             .into(),
@@ -472,7 +472,9 @@ async fn workbench_and_project_show_the_same_changes_above_the_commit_form() {
         })
         .collect();
 
-    for page in [super::view(&app.view()), super::workbench_view(&app.view())] {
+    let (actions, body) = super::workbench_view(&app.view());
+    let workbench = iced::widget::column![actions, body].into();
+    for page in [super::view(&app.view()), workbench] {
         let mut form = FormScene::new(page, &mut renderer, 640);
         let rust_file = visible_label(&mut form, &renderer, "src/lib.rs").expect("text change");
         let image = visible_label(&mut form, &renderer, "assets/icon.png").expect("whole file change");
@@ -533,6 +535,8 @@ async fn help_rollout_26_renders_contextual_help() {
             for label in ["展开详细描述", "填写摘要后即可提交"] {
                 assert!(visible_label(&mut form, &renderer, i18n.__(label)).is_none(), "{label}");
             }
+            let guide_label = i18n.__(crate::git_panel::left_panel::COMMIT_HELP_TITLE);
+            assert!(visible_label(&mut form, &renderer, guide_label).is_none());
 
             let icon = help_point(&mut form, &renderer, i18n);
             let cursor = mouse::Cursor::Available(icon);
@@ -546,6 +550,27 @@ async fn help_rollout_26_renders_contextual_help() {
             );
             let hovered = form.capture_at(&mut renderer, &theme, cursor);
             assert!(idle != hovered, "hover should preview the mode explanation");
+            let guide = visible_label(&mut form, &renderer, guide_label)
+                .expect("guide is visible as soon as the help card opens");
+            let body_cursor = mouse::Cursor::Available(Point::new(
+                guide.center_x(),
+                guide.y + guide.height + 20.0,
+            ));
+            let before_scroll = form.capture_at(&mut renderer, &theme, body_cursor);
+            assert!(
+                form.send(
+                    &mut renderer,
+                    Event::Mouse(mouse::Event::WheelScrolled {
+                        delta: mouse::ScrollDelta::Lines { x: 0.0, y: -3.0 },
+                    }),
+                    body_cursor,
+                )
+                .is_empty()
+            );
+            let scrolled = form.capture_at(&mut renderer, &theme, body_cursor);
+            assert!(before_scroll != scrolled, "the guide should scroll inside the hovered card");
+            assert_eq!(visible_label(&mut form, &renderer, guide_label), Some(guide));
+
             let actions = form.click(&mut renderer, icon);
             assert!(
                 actions
@@ -556,14 +581,9 @@ async fn help_rollout_26_renders_contextual_help() {
             let open = form.capture(&mut renderer, &theme);
             save_help_frame(&format!("{name}-open"), &open, form.size);
             assert!(idle != open, "the explanation should stay open after the cursor leaves");
+            assert!(form.click(&mut renderer, guide.center()).is_empty());
             assert!(form.key(&mut renderer, Named::Escape).is_empty());
             assert!(idle == form.capture(&mut renderer, &theme), "Escape should close the card");
-
-            let guide = Point::new(icon.x + 30.0, icon.y);
-            assert!(matches!(
-                form.click(&mut renderer, guide).as_slice(),
-                [Message::Git(GitMessage::CommitHelpOpen)]
-            ));
 
             let button = visible_label(&mut form, &renderer, i18n.__("提交所选"))
                 .expect("commit button");

@@ -59,7 +59,7 @@ fn advanced_view_renders_empty_body_context_menu_and_browser_open() {
 }
 
 #[tokio::test]
-async fn child_session_navigation_chinese_cards_render_and_only_open_details() {
+async fn child_session_navigation_chinese_cards_open_scoped_child_or_tool_details() {
     use iced::advanced::clipboard;
     use iced::advanced::widget::operation;
     use iced::keyboard::{self, Key, key::Named};
@@ -104,9 +104,13 @@ async fn child_session_navigation_chinese_cards_render_and_only_open_details() {
             });
             let agent = format!("tool AgentTool\n{value}");
             let workflow = format!("tool workflow_node\n{value}");
-            for (element, visible) in [
-                (tool_advanced_view(&app, 2, 3, &agent), &agent),
-                (tool_workflow_view(&app, 2, 3, &workflow), &workflow),
+            let mut scoped_value = value.clone();
+            scoped_value["metadata"]["parent_session_id"] = json!("parent");
+            let scoped_agent = format!("tool AgentTool\n{scoped_value}");
+            for (element, visible, opens_child) in [
+                (tool_advanced_view(&app, 2, 3, &agent), &agent, false),
+                (tool_workflow_view(&app, 2, 3, &workflow), &workflow, false),
+                (tool_advanced_view(&app, 2, 3, &scoped_agent), &scoped_agent, true),
             ] {
                 let mut ui = UserInterface::build(
                     element.expect("render tool card"),
@@ -130,14 +134,16 @@ async fn child_session_navigation_chinese_cards_render_and_only_open_details() {
                 messages.retain(|message| {
                     !matches!(message, Message::Chat(message::ChatMessage::ToolHover(..)))
                 });
-                assert!(
-                    matches!(
-                        messages.as_slice(),
-                        [Message::Chat(message::ChatMessage::OpenToolDetail(2, 3, raw))]
-                            if raw == visible
-                    ),
-                    "{status}: {messages:?}"
-                );
+                let expected = match messages.as_slice() {
+                    [Message::Chat(message::ChatMessage::OpenSubagent(id))] => {
+                        opens_child && id == "agent-child"
+                    }
+                    [Message::Chat(message::ChatMessage::OpenToolDetail(2, 3, raw))] => {
+                        !opens_child && raw == visible
+                    }
+                    _ => false,
+                };
+                assert!(expected, "{status}: {messages:?}");
 
                 messages.clear();
                 ui.operate(&renderer, &mut operation::focusable::focus_next::<()>());

@@ -2,8 +2,11 @@
 use super::{PreviewTab, message::PreviewMessage};
 use config_ui::PreviewAutoSaveMode;
 use iced::{Task, Font, widget};
+use std::collections::HashMap;
 
 pub struct TabState<'a> {
+    pub project_path: Option<String>,
+    pub save_state: &'a mut SaveState,
     pub active_preview_path: &'a mut Option<String>,
     pub preview_tabs: &'a mut Vec<PreviewTab>,
     pub preview_context_target: &'a mut Option<(String, usize, usize, usize, usize)>,
@@ -31,6 +34,7 @@ pub enum HostAction {
     SyncLsp(String),
     Toast { success: bool, source: &'static str, arguments: Vec<String> },
 }
+#[derive(Clone)]
 pub struct Appearance {
     pub theme: iced::Theme,
     pub font_size: f32,
@@ -38,6 +42,24 @@ pub struct Appearance {
     pub locale: config_ui::DesktopLocale,
     pub cursor_position: iced::Point,
 }
+
+#[derive(Default)]
+pub struct SaveState {
+    in_flight: HashMap<(Option<String>, String), InFlightSave>,
+}
+
+struct InFlightSave {
+    current: SaveRequest,
+    pending: Option<SaveRequest>,
+}
+
+struct SaveRequest {
+    tab_id: widget::Id,
+    content: String,
+    notify: bool,
+    close: bool,
+}
+
 const TRACE_HISTORY_LIMIT: usize = 256;
 
 fn push_trace_entry(entries: &mut Vec<(String, usize, usize)>, entry: (String, usize, usize)) {
@@ -70,8 +92,83 @@ fn current_preview_location(app: &TabState<'_>) -> Option<(String, usize, usize)
     }
 }
 
-fn preview_is_dirty(tab: &PreviewTab) -> bool {
-    !tab.read_only && tab.is_dirty
+pub fn save_file(app: &mut TabState<'_>, path: String, notify: bool) -> Task<Effect> {
+    let Some(position) = app.preview_tabs.iter().position(|tab| tab.path == path) else {
+        return Task::none();
+    };
+    request_save(app, position, notify, false).unwrap_or_else(Task::none)
+}
+
+fn request_save(
+    app: &mut TabState<'_>,
+    position: usize,
+    notify: bool,
+    close: bool,
+) -> Option<Task<Effect>> {
+    let tab = &app.preview_tabs[position];
+    if tab.read_only || tab.truncated {
+        return None;
+    }
+
+    let key = (app.project_path.clone(), tab.path.clone());
+    if let Some(save) = app.save_state.in_flight.get_mut(&key) {
+        let content = tab.editor.content();
+        let pending = save.pending.take();
+        let notify = notify || pending.as_ref().is_some_and(|request| request.notify);
+        let close = close || pending.as_ref().is_some_and(|request| {
+            request.close && request.tab_id == tab.scroll_id && request.content == content
+        });
+        if save.current.tab_id == tab.scroll_id && save.current.content == content {
+            save.current.notify |= notify;
+            save.current.close |= close;
+        } else {
+            save.pending = Some(SaveRequest { tab_id: tab.scroll_id.clone(), content, notify, close });
+        }
+        return Some(Task::none());
+    }
+    if !tab.is_dirty {
+        return None;
+    }
+
+    let request = SaveRequest {
+        tab_id: tab.scroll_id.clone(),
+        content: tab.editor.content(),
+        notify,
+        close,
+    };
+    Some(start_save(app.save_state, key, request))
+}
+
+fn start_save(
+    state: &mut SaveState,
+    key: (Option<String>, String),
+    request: SaveRequest,
+) -> Task<Effect> {
+    let effect = Effect::Save {
+        path: key.1.clone(),
+        content: request.content.clone(),
+        notify: request.notify,
+    };
+    state.in_flight.insert(key, InFlightSave { current: request, pending: None });
+    Task::done(effect)
+}
+
+fn remove_tab(app: &mut TabState<'_>, position: usize) {
+    let tab = &mut app.preview_tabs[position];
+    app.preview_messages.remove(&tab.path);
+    #[cfg(not(target_arch = "wasm32"))]
+    super::lsp::detach_lsp_for_tab(tab);
+    app.preview_tabs.remove(position);
+}
+
+fn close_tab(app: &mut TabState<'_>, position: usize) -> Task<Effect> {
+    if *app.preview_auto_save_mode != PreviewAutoSaveMode::Off
+        && let Some(task) = request_save(app, position, false, true)
+    {
+        return task;
+    }
+    remove_tab(app, position);
+    Task::none()
 }
 
 fn gateway_preview_target(
@@ -116,19 +213,21 @@ pub async fn load_preview_text_content(
     project_path: Option<String>,
     path: String,
 ) -> Result<(String, bool), String> {
+    let client = client?;
+    let (directory, relative_path) = gateway_preview_target(project_path.as_deref(), &path)?;
+    let response = gateway_files::GatewayFilesClient::new(client.transport().clone())
+        .file_read_in_directory(Some(&directory), None, &relative_path)
+        .await?;
+    Ok(editor_text_preview(response.content))
+}
 
-
-    async {
-        let client = client?;
-        let (directory, relative_path) = gateway_preview_target(project_path.as_deref(), &path)?;
-        let response = gateway_files::GatewayFilesClient::new(client.transport().clone())
-            .file_read_in_directory(Some(&directory), None, &relative_path)
-            .await?;
-        Ok::<(String, bool), String>(preview_content::format_text_preview_content(
-            &response.content,
-        ))
+fn editor_text_preview(content: String) -> (String, bool) {
+    let (preview, truncated) = preview_content::format_text_preview_content(&content);
+    if truncated {
+        (preview, true)
+    } else {
+        (content, false)
     }
-    .await
 }
 
 pub async fn persist_preview_file(
@@ -327,7 +426,6 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
                 if tab.read_only {
                     return Task::none();
                 }
-                tab.content = content.clone();
                 tab.is_dirty = false;
                 tab.truncated = truncated;
                 let ext = std::path::Path::new(&path)
@@ -345,6 +443,7 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
                 editor.set_ui_language(language);
                 editor.set_search_replace_enabled(true);
                 editor.configure_preview_context_menu(appearance.locale, true);
+                tab.content = if truncated { content } else { editor.content() };
                 // 替换编辑器前关闭旧 LSP 文档，避免同一 URI 重复打开。
                 #[cfg(not(target_arch = "wasm32"))]
                 super::lsp::detach_lsp_for_tab(tab);
@@ -381,103 +480,91 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
             Task::none()
         }
         PreviewMessage::Close(path) => {
-            app.preview_messages.remove(&path);
             if let Some(pos) = app.preview_tabs.iter().position(|t| t.path == path) {
-                #[cfg(not(target_arch = "wasm32"))]
+                let task = close_tab(app, pos);
+                if app.active_preview_path.as_ref() == Some(&path)
+                    && !app.preview_tabs.iter().any(|tab| tab.path == path)
                 {
-                    if let Some(tab) = app.preview_tabs.get_mut(pos) {
-                        super::lsp::detach_lsp_for_tab(tab);
-                    }
-                }
-                app.preview_tabs.remove(pos);
-                if (*app.active_preview_path) == Some(path.clone()) {
                     (*app.active_preview_path) = app.preview_tabs.last().map(|t| t.path.clone());
                 }
+                return task;
             }
+            app.preview_messages.remove(&path);
             Task::none()
         }
         PreviewMessage::SaveFile => {
             let Some(path) = app.active_preview_path.clone() else {
                 return Task::none();
             };
-            Task::done(Effect::Preview(PreviewMessage::SaveFilePath { path, notify: false }))
+            *app.show_preview_context_menu = false;
+            save_file(app, path, false)
         }
         PreviewMessage::SaveFilePath { path, notify } => {
-            let Some(tab) = app.preview_tabs.iter().find(|tab| tab.path == path) else {
-                return Task::none();
-            };
-            if !preview_is_dirty(tab) {
-                (*app.show_preview_context_menu) = false;
-                return Task::none();
+            if app.preview_tabs.iter().any(|tab| tab.path == path) {
+                *app.show_preview_context_menu = false;
             }
-
-            let content = tab.editor.content();
-            *app.show_preview_context_menu = false;
-            Task::done(Effect::Save { path, content, notify })
+            save_file(app, path, notify)
         }
 
-        PreviewMessage::SaveFileFinished { path, content, notify, result } => match result {
-            Ok(()) => {
-                if let Some(tab) = app.preview_tabs.iter_mut().find(|tab| tab.path == path) {
-                    let editor_matches_saved_content = tab.editor.content() == content;
-                    tab.content = content;
-                    if editor_matches_saved_content {
-                        tab.editor.inner.mark_saved();
-                        tab.is_dirty = false;
-                    } else {
-                        tab.is_dirty = true;
-                    }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
+        PreviewMessage::SaveFileFinished { path, content, notify, result } => {
+            let key = (app.project_path.clone(), path.clone());
+            let save = app.save_state.in_flight.remove(&key);
+            match result {
+                Ok(()) => {
+                    let current = save.as_ref().map(|save| &save.current);
+                    if let Some(position) = app.preview_tabs.iter().position(|tab| {
+                        tab.path == path && current.is_none_or(|request| request.tab_id == tab.scroll_id)
+                    }) {
+                        let tab = &mut app.preview_tabs[position];
+                        tab.is_dirty = tab.editor.content() != content;
+                        tab.content = content;
+                        if !tab.is_dirty {
+                            tab.editor.inner.mark_saved();
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
                         tab.editor.lsp_did_save();
+                        if !tab.is_dirty && current.is_some_and(|request| request.close)
+                            && save.as_ref().is_some_and(|save| save.pending.is_none())
+                        {
+                            remove_tab(app, position);
+                            if app.active_preview_path.as_ref() == Some(&path) {
+                                *app.active_preview_path = app.preview_tabs.last().map(|tab| tab.path.clone());
+                            }
+                        }
+                    }
+                    if notify || current.is_some_and(|request| request.notify) {
+                        actions.push(HostAction::Toast { success: true, source: "已保存", arguments: vec![] });
                     }
                 }
-                if notify {
-                    actions.push(HostAction::Toast { success: true, source: "已保存", arguments: vec![] });
+                Err(error) => {
+                    actions.push(HostAction::Toast { success: false, source: "保存失败: %s", arguments: vec![error] });
                 }
-                Task::none()
             }
-            Err(error) => {
-                actions.push(HostAction::Toast { success: false, source: "保存失败: %s", arguments: vec![error] });
-                Task::none()
-            }
-        },
-        PreviewMessage::AutoSaveDelayElapsed { path, revision } => {
-            if !matches!(
-                *app.preview_auto_save_mode,
-                PreviewAutoSaveMode::AfterDelay | PreviewAutoSaveMode::OnFocusChange
-            ) {
+            save.and_then(|save| save.pending).map_or_else(Task::none, |pending| {
+                start_save(app.save_state, key, pending)
+            })
+        }
+        PreviewMessage::AutoSaveDelayElapsed { tab_id, revision } => {
+            if *app.preview_auto_save_mode != PreviewAutoSaveMode::AfterDelay {
                 return Task::none();
             }
 
-            let Some(tab) = app.preview_tabs.iter().find(|tab| tab.path == path) else {
+            let Some(tab) = app.preview_tabs.iter().find(|tab| tab.scroll_id == tab_id) else {
                 return Task::none();
             };
-            if tab.auto_save_revision != revision || !preview_is_dirty(tab) {
+            if tab.auto_save_revision != revision {
                 return Task::none();
             }
 
-            Task::done(Effect::Preview(PreviewMessage::SaveFilePath { path, notify: false }))
+            save_file(app, tab.path.clone(), false)
         }
         PreviewMessage::WindowUnfocused => {
-            if !matches!(
-                *app.preview_auto_save_mode,
-                PreviewAutoSaveMode::OnFocusChange | PreviewAutoSaveMode::OnWindowChange
-            ) {
+            if *app.preview_auto_save_mode != PreviewAutoSaveMode::OnWindowChange {
                 return Task::none();
             }
 
-            let Some(path) = app.active_preview_path.clone() else {
-                return Task::none();
-            };
-            let Some(tab) = app.preview_tabs.iter().find(|tab| tab.path == path) else {
-                return Task::none();
-            };
-            if !preview_is_dirty(tab) {
-                return Task::none();
-            }
-
-            Task::done(Effect::Preview(PreviewMessage::SaveFilePath { path, notify: false }))
+            let paths: Vec<_> = app.preview_tabs.iter().map(|tab| tab.path.clone()).collect();
+            Task::batch(paths.into_iter().map(|path| save_file(app, path, false)))
         }
         PreviewMessage::PathSegmentClicked(path, position) => {
             dismiss_preview_popup_menus(app);
@@ -534,16 +621,10 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
             Task::none()
         }
         PreviewMessage::TabMenuCloseLeft(path) => {
+            let mut tasks = Vec::new();
             if let Some(pos) = app.preview_tabs.iter().position(|t| t.path == path) {
-                let removed_count = pos;
-                for _ in 0..removed_count {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        if let Some(tab) = app.preview_tabs.first_mut() {
-                            super::lsp::detach_lsp_for_tab(tab);
-                        }
-                    }
-                    app.preview_tabs.remove(0);
+                for position in (0..pos).rev() {
+                    tasks.push(close_tab(app, position));
                 }
                 if (*app.active_preview_path)
                     .as_ref()
@@ -554,18 +635,13 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
             }
             (*app.preview_tab_menu_path) = None;
             (*app.preview_tab_menu_pos) = None;
-            Task::none()
+            Task::batch(tasks)
         }
         PreviewMessage::TabMenuCloseRight(path) => {
+            let mut tasks = Vec::new();
             if let Some(pos) = app.preview_tabs.iter().position(|t| t.path == path) {
-                while app.preview_tabs.len() > pos + 1 {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        if let Some(tab) = app.preview_tabs.last_mut() {
-                            super::lsp::detach_lsp_for_tab(tab);
-                        }
-                    }
-                    app.preview_tabs.pop();
+                for position in (pos + 1..app.preview_tabs.len()).rev() {
+                    tasks.push(close_tab(app, position));
                 }
                 if (*app.active_preview_path)
                     .as_ref()
@@ -576,20 +652,18 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
             }
             (*app.preview_tab_menu_path) = None;
             (*app.preview_tab_menu_pos) = None;
-            Task::none()
+            Task::batch(tasks)
         }
         PreviewMessage::TabMenuCloseAll => {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                for tab in app.preview_tabs.iter_mut() {
-                    super::lsp::detach_lsp_for_tab(tab);
-                }
+            let tasks = (0..app.preview_tabs.len()).rev()
+                .map(|position| close_tab(app, position))
+                .collect::<Vec<_>>();
+            if !app.preview_tabs.iter().any(|tab| app.active_preview_path.as_ref() == Some(&tab.path)) {
+                *app.active_preview_path = app.preview_tabs.last().map(|tab| tab.path.clone());
             }
-            app.preview_tabs.clear();
-            (*app.active_preview_path) = None;
             (*app.preview_tab_menu_path) = None;
             (*app.preview_tab_menu_pos) = None;
-            Task::none()
+            Task::batch(tasks)
         }
         _ => Task::none(),
     }

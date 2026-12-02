@@ -74,6 +74,9 @@ pub enum EditorMessage {
     /// 剪贴板内容接收回调（参数：剪贴板文本内容，None 表示无内容）
     ClipboardContentReceived(Option<String>),
 
+    /// 指定标签页触发的剪贴板读取结果。
+    ClipboardContentForTab(iced::widget::Id, String),
+
     /// 删除选中内容
     Delete,
 }
@@ -245,7 +248,7 @@ pub fn prepare_message(shutdown: bool, read_only: bool, popover: &mut Option<Edi
     ) {
         return true;
     }
-    if read_only && matches!(message, EditorMessage::OpenReplace | EditorMessage::Undo | EditorMessage::Redo | EditorMessage::Cut | EditorMessage::Paste | EditorMessage::ClipboardContentReceived(_) | EditorMessage::Delete) { return false; }
+    if read_only && matches!(message, EditorMessage::OpenReplace | EditorMessage::Undo | EditorMessage::Redo | EditorMessage::Cut | EditorMessage::Paste | EditorMessage::ClipboardContentReceived(_) | EditorMessage::ClipboardContentForTab(..) | EditorMessage::Delete) { return false; }
     if !matches!(message, EditorMessage::TogglePopover(_) | EditorMessage::ClosePopover | EditorMessage::SetOption(_, _) | EditorMessage::SetIndentStyle(_)) { *popover = None; }
     true
 }

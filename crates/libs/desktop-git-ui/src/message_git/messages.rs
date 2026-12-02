@@ -324,12 +324,6 @@ pub enum GitMessage {
     /// 展开或收起详细提交描述
     ToggleCommitDescription,
 
-    /// 打开约定式提交帮助弹窗
-    CommitHelpOpen,
-
-    /// 关闭约定式提交帮助弹窗
-    CommitHelpClose,
-
     /// 打开过滤选项帮助弹窗
     FilterHelpOpen,
 
@@ -380,6 +374,9 @@ pub enum GitMessage {
 
     /// 反选当前列表中的所有变更行
     InvertVisibleFileLines(Vec<String>),
+
+    /// 设置当前筛选列表中所有文件的选中状态
+    SetVisibleFilesSelected { files: Vec<String>, selected: bool },
 
     /// 取消选中文件中的所有变更行
     ClearAllFileLines(String),

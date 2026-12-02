@@ -129,11 +129,11 @@ async fn ecp02_line_action_schedules_existing_auto_save_revision() {
     let mut scheduled = false;
     while let Some(action) = stream.next().await {
         if let iced_runtime::Action::Output(crate::preview::editor::Effect::AutoSave {
-            path,
+            tab_id,
             revision,
         }) = action
         {
-            assert_eq!(path, "/tmp/a.rs");
+            assert_eq!(tab_id, app.preview_tabs[0].scroll_id);
             assert_eq!(revision, app.preview_tabs[0].auto_save_revision);
             scheduled = true;
         }

@@ -1,6 +1,8 @@
 use super::*;
 #[derive(Default)]
 struct Fixture {
+    project_path: Option<String>,
+    save_state: SaveState,
     active_preview_path: Option<String>,
     preview_tabs: Vec<PreviewTab>,
     preview_context_target: Option<(String, usize, usize, usize, usize)>,
@@ -18,6 +20,8 @@ struct Fixture {
 }
 impl Fixture {
  fn state(&mut self) -> TabState<'_> { TabState {
+    project_path: self.project_path.clone(),
+    save_state: &mut self.save_state,
     active_preview_path: &mut self.active_preview_path,
     preview_tabs: &mut self.preview_tabs,
     preview_context_target: &mut self.preview_context_target,
@@ -139,12 +143,105 @@ fn current_preview_location_requires_active_matching_tab() {
 }
 
 #[test]
-fn preview_is_dirty_reflects_tab_state() {
-    let mut tab = preview_tab("/tmp/a.txt", "a");
-    assert!(!preview_is_dirty(&tab));
-
+fn dirty_truncated_and_read_only_tabs_do_not_schedule_writes() {
+    let path = "/tmp/a.txt";
+    let mut app = app();
+    let mut tab = preview_tab(path, "a");
     tab.is_dirty = true;
-    assert!(preview_is_dirty(&tab));
+    tab.truncated = true;
+    app.preview_tabs.push(tab);
+    assert!(!has_scheduled_action(save_file(&mut app.state(), path.into(), false)));
+
+    app.preview_tabs[0].truncated = false;
+    app.preview_tabs[0].read_only = true;
+    assert!(!has_scheduled_action(save_file(&mut app.state(), path.into(), false)));
+}
+
+#[test]
+fn editable_preview_keeps_long_lines_crlf_and_missing_final_newline() {
+    let content = format!("{}\r\n    final line", "x".repeat(700));
+    let (preview, truncated) = editor_text_preview(content.clone());
+    assert!(!truncated);
+    assert_eq!(preview, content);
+    let editor = crate::components::editor::Editor::new(&preview, "txt");
+    assert_eq!(editor.content(), content);
+
+    let oversized = "x".repeat(preview_content::PREVIEW_MAX_BYTES + 1);
+    let (preview, truncated) = editor_text_preview(oversized.clone());
+    assert!(truncated);
+    assert!(preview.starts_with("文件较大，预览已截断。\n\n"));
+    assert_ne!(preview, oversized);
+}
+
+fn finish_save(app: &mut Fixture, path: &str, content: &str, result: Result<(), String>) -> Task<Effect> {
+    update(
+        &mut app.state(),
+        Appearance {
+            theme: iced::Theme::Dark,
+            font_size: 14.0,
+            line_height: 20.0,
+            locale: config_ui::DesktopLocale::default(),
+            cursor_position: iced::Point::ORIGIN,
+        },
+        &mut Vec::new(),
+        PreviewMessage::SaveFileFinished {
+            path: path.to_string(),
+            content: content.to_string(),
+            notify: false,
+            result,
+        },
+    )
+}
+
+#[test]
+fn same_file_serializes_the_latest_requested_save_and_keeps_later_edits_dirty() {
+    let path = "/repo/demo.txt";
+    let mut app = app();
+    app.preview_tabs.push(preview_tab(path, "old"));
+    let first = &mut app.preview_tabs[0];
+    first.editor = crate::components::editor::Editor::new("first", "txt");
+    first.is_dirty = true;
+    assert!(has_scheduled_action(save_file(&mut app.state(), path.into(), false)));
+
+    app.preview_tabs[0].editor = crate::components::editor::Editor::new("middle", "txt");
+    assert!(!has_scheduled_action(save_file(&mut app.state(), path.into(), false)));
+    app.preview_tabs[0].editor = crate::components::editor::Editor::new("old", "txt");
+    app.preview_tabs[0].is_dirty = false;
+    assert!(!has_scheduled_action(save_file(&mut app.state(), path.into(), false)));
+    app.preview_tabs[0].editor = crate::components::editor::Editor::new("newer edit", "txt");
+
+    let next = finish_save(&mut app, path, "first", Ok(()));
+    assert!(has_scheduled_action(next));
+    let in_flight = &app.save_state.in_flight[&(None, path.into())];
+    assert_eq!(in_flight.current.content, "old");
+    assert!(in_flight.pending.is_none());
+
+    let next = finish_save(&mut app, path, "old", Ok(()));
+    assert!(!has_scheduled_action(next));
+    assert!(app.preview_tabs[0].is_dirty);
+    assert_eq!(app.preview_tabs[0].content, "old");
+    assert!(app.save_state.in_flight.is_empty());
+}
+
+#[test]
+fn closing_dirty_tab_keeps_buffer_until_save_succeeds() {
+    let path = "/repo/demo.txt";
+    let mut app = app();
+    app.preview_tabs.push(preview_tab(path, "old"));
+    let tab = &mut app.preview_tabs[0];
+    tab.editor = crate::components::editor::Editor::new("new", "txt");
+    tab.is_dirty = true;
+    app.active_preview_path = Some(path.into());
+    app.preview_auto_save_mode = PreviewAutoSaveMode::AfterDelay;
+
+    assert!(has_scheduled_action(close_tab(&mut app.state(), 0)));
+    assert_eq!(app.preview_tabs.len(), 1);
+    let _ = finish_save(&mut app, path, "new", Err("failed".into()));
+    assert!(app.preview_tabs[0].is_dirty);
+    assert!(has_scheduled_action(close_tab(&mut app.state(), 0)));
+    let _ = finish_save(&mut app, path, "new", Ok(()));
+    assert!(app.preview_tabs.is_empty());
+    assert!(app.active_preview_path.is_none());
 }
 
 #[test]

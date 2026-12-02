@@ -5,7 +5,6 @@ use crate::app::message::ViewMessage;
 use desktop_navigation::panel::tabs::EDITOR_TAB_ID;
 use desktop_editor::preview::tab::{self as domain, Appearance, Effect, HostAction, TabState};
 use iced::Task;
-#[cfg(test)]
 use crate::app::{PreviewAutoSaveMode, PreviewTab};
 use serde_json::{Map, Value};
 
@@ -16,15 +15,19 @@ pub(super) fn state(app: &mut App) -> TabState<'_> {
 
 fn state_for_project<'a>(app: &'a mut App, project_path: Option<&str>) -> Option<TabState<'a>> {
     let navigation = &mut app.navigation_tabs;
-    let preview_tabs = if navigation.project_path.as_deref() == project_path {
-        &mut navigation.preview_tabs
+    let (preview_tabs, active_preview_path) = if navigation.project_path.as_deref() == project_path {
+        (&mut navigation.preview_tabs, &mut navigation.active_preview_path)
     } else if let Some(path) = project_path {
-        navigation.project_preview_tabs.get_mut(path)?
+        let tabs = navigation.project_preview_tabs.get_mut(path)?;
+        let active = navigation.project_preview_active_path.entry(path.to_owned()).or_default();
+        (tabs, active)
     } else {
-        &mut navigation.standalone_preview_tabs
+        (&mut navigation.standalone_preview_tabs, &mut navigation.standalone_preview_active_path)
     };
     Some(TabState {
-        active_preview_path: &mut navigation.active_preview_path,
+        project_path: project_path.map(str::to_owned),
+        save_state: &mut app.preview_state.save_state,
+        active_preview_path,
         preview_tabs,
         preview_context_target: &mut app.preview_state.preview_context_target,
         preview_trace_back: &mut app.preview_state.preview_trace_back,
@@ -52,15 +55,149 @@ pub(crate) fn finish_io(
     let appearance = appearance(app);
     let mut pending_goto = None;
     let mut actions = Vec::new();
-    if let Some(mut state) = state_for_project(app, project_path) {
+    let task = if let Some(mut state) = state_for_project(app, project_path) {
         // Background file I/O must not move the caret in the visible editor.
         state.pending_preview_goto = &mut pending_goto;
-        let _ = domain::update(&mut state, appearance, &mut actions, message);
-    }
-    Task::batch(actions.into_iter().filter_map(|action| match action {
+        domain::update(&mut state, appearance, &mut actions, message)
+    } else {
+        Task::none()
+    };
+    let toasts = Task::batch(actions.into_iter().filter_map(|action| match action {
         HostAction::Toast { success, source, arguments } => Some(show_toast(app, success, source, arguments)),
         _ => None,
-    }))
+    }));
+    Task::batch([toasts, run_effects(task, project_path.map(str::to_owned))])
+}
+
+fn save_for_project(app: &mut App, project_path: Option<&str>, path: String) -> Task<Message> {
+    let Some(mut state) = state_for_project(app, project_path) else {
+        return Task::none();
+    };
+    run_effects(domain::save_file(&mut state, path, false), project_path.map(str::to_owned))
+}
+
+pub(crate) fn auto_save_due(app: &mut App, project_path: Option<&str>, tab_id: iced::widget::Id, revision: u64) -> Task<Message> {
+    let appearance = appearance(app);
+    let Some(mut state) = state_for_project(app, project_path) else {
+        return Task::none();
+    };
+    let task = domain::update(
+        &mut state, appearance, &mut Vec::new(),
+        PreviewMessage::AutoSaveDelayElapsed { tab_id, revision },
+    );
+    run_effects(task, project_path.map(str::to_owned))
+}
+
+pub(crate) struct EditorFocus {
+    project_path: Option<String>,
+    tab_id: iced::widget::Id,
+    canvas_focused: bool,
+}
+
+pub(in crate::app::message) fn visible_editor(app: &App) -> Option<&PreviewTab> {
+    if app.navigation_panels.show_system_settings
+        || app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile
+    {
+        return None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::app::digital_employees::is_fullscreen(app)
+        || crate::app::shiju_apps::preview::is_fullscreen(app)
+    {
+        return None;
+    }
+    let visible = match app.navigation_tabs.screen {
+        Screen::Preview => true,
+        Screen::Project if app.terminal.is_fullscreen => false,
+        Screen::Project if app.navigation_mode.workspace_mode == WorkspaceMode::Work => {
+            let workspace = &app.navigation_workspace;
+            workspace.work_resources_visible
+                && workspace.work_resource_mode == WorkResourceMode::WorkspaceFiles
+                && !workspace.work_chat_fullscreen
+                && !workspace.work_chat_half_fullscreen
+        }
+        Screen::Project => {
+            !app.chat_interaction.chat_panel_fullscreen
+                && !app.chat_interaction.chat_panel_half_fullscreen
+                && (app.navigation_panels.show_diff || app.git.git_diff_fullscreen || app.git.git_diff_half_fullscreen)
+        }
+        _ => false,
+    };
+    let path = app.navigation_tabs.active_preview_path.as_deref()?;
+    visible.then(|| app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == path)).flatten()
+}
+
+pub(crate) fn focused_context(app: &App) -> Option<EditorFocus> {
+    if app.preview_state.preview_auto_save_mode != PreviewAutoSaveMode::OnFocusChange {
+        return None;
+    }
+    let tab = visible_editor(app)?;
+    if tab.read_only || tab.truncated {
+        return None;
+    }
+    Some(EditorFocus {
+        project_path: app.navigation_tabs.project_path.clone(),
+        tab_id: tab.scroll_id.clone(),
+        canvas_focused: tab.editor.inner.is_focused(),
+    })
+}
+
+pub(crate) fn focus_context_changed(app: &mut App, previous: Option<EditorFocus>) -> Task<Message> {
+    let Some(previous) = previous else { return Task::none(); };
+    if app.preview_state.preview_auto_save_mode != PreviewAutoSaveMode::OnFocusChange {
+        return Task::none();
+    }
+    if app.navigation_tabs.project_path == previous.project_path
+        && visible_editor(app).is_some_and(|tab| {
+            tab.scroll_id == previous.tab_id && (!previous.canvas_focused || tab.editor.inner.is_focused())
+        })
+    {
+        return Task::none();
+    }
+    editor_unfocused(app, previous.project_path.as_deref(), previous.tab_id)
+}
+
+pub(crate) fn editor_unfocused(app: &mut App, project_path: Option<&str>, tab_id: iced::widget::Id) -> Task<Message> {
+    let is_current_project = app.navigation_tabs.project_path.as_deref() == project_path;
+    let Some(state) = state_for_project(app, project_path) else { return Task::none(); };
+    let Some(tab) = state.preview_tabs.iter_mut().find(|tab| tab.scroll_id == tab_id) else {
+        return Task::none();
+    };
+    let is_active = is_current_project && state.active_preview_path.as_ref() == Some(&tab.path);
+    tab.editor.inner.lose_focus();
+    let path = tab.path.clone();
+    if is_active && app.focus_area == FocusArea::Preview {
+        app.focus_area = FocusArea::None;
+    }
+    if app.preview_state.preview_auto_save_mode == PreviewAutoSaveMode::OnFocusChange {
+        save_for_project(app, project_path, path)
+    } else {
+        Task::none()
+    }
+}
+
+pub(crate) fn window_unfocused(app: &mut App) -> Task<Message> {
+    match app.preview_state.preview_auto_save_mode {
+        PreviewAutoSaveMode::OnFocusChange => {
+            let Some(path) = visible_editor(app).map(|tab| tab.path.clone()) else { return Task::none(); };
+            let project = app.navigation_tabs.project_path.clone();
+            save_for_project(app, project.as_deref(), path)
+        }
+        PreviewAutoSaveMode::OnWindowChange => {
+            let current = app.navigation_tabs.project_path.clone();
+            let projects: Vec<_> = std::iter::once(current.clone())
+                .chain(current.is_some().then_some(None))
+                .chain(app.navigation_tabs.project_preview_tabs.keys().cloned().map(Some))
+                .collect();
+            let appearance = appearance(app);
+            Task::batch(projects.into_iter().filter_map(|project| {
+                let mut state = state_for_project(app, project.as_deref())?;
+                let task = domain::update(&mut state, appearance.clone(), &mut Vec::new(), PreviewMessage::WindowUnfocused);
+                Some(run_effects(task, project))
+            }))
+        }
+        _ => Task::none(),
+    }
 }
 
 fn show_toast(app: &mut App, success: bool, source: &'static str, arguments: Vec<String>) -> Task<Message> {
@@ -149,6 +286,7 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
         && (!app.navigation_workspace.work_resources_visible || app.navigation_workspace.work_resource_mode != WorkResourceMode::WorkspaceFiles || app.navigation_workspace.work_chat_fullscreen || app.navigation_workspace.work_chat_half_fullscreen);
     let mut save_task = Task::none();
     if opening.is_some() {
+        app.subagents.close_separate();
         if !in_project {
             app.navigation_tabs.switch_preview_project(None);
         }
@@ -196,8 +334,23 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
             HostAction::Toast { success, source, arguments } => tasks.push(show_toast(app, success, source, arguments)),
         }
     }
-    let project_path = app.navigation_tabs.project_path.clone();
-    let task = task.then(move |effect| match effect {
+    tasks.push(run_effects(task, app.navigation_tabs.project_path.clone()));
+    if let Some(mode) = auto_save_mode { tasks.push(crate::app::config::update_system_settings_config_async(move |system| system.preview_auto_save = mode)); }
+    if opening.is_some() {
+        if in_project {
+            if reveal_work_resources { tasks.push(Task::done(Message::View(ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles)))); }
+        } else {
+            ensure_standalone_tab(app);
+            app.navigation_tabs.active_tab_id = Some(EDITOR_TAB_ID.to_owned());
+            app.navigation_tabs.screen = Screen::Preview;
+        }
+    }
+    tasks.push(save_task);
+    Task::batch(tasks)
+}
+
+fn run_effects(task: Task<Effect>, project_path: Option<String>) -> Task<Message> {
+    task.then(move |effect| match effect {
         Effect::Preview(message) => Task::done(Message::Preview(message)),
         Effect::GotoRetry(line, col) => {
             let message = Message::Preview(PreviewMessage::EditorEvent(iced_code_editor::Message::GotoPosition(line, col)));
@@ -230,19 +383,7 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
                 }
             })
         }
-    });
-    if let Some(mode) = auto_save_mode { tasks.push(crate::app::config::update_system_settings_config_async(move |system| system.preview_auto_save = mode)); }
-    if opening.is_some() {
-        if in_project {
-            if reveal_work_resources { tasks.push(Task::done(Message::View(ViewMessage::WorkResourceModeSelected(WorkResourceMode::WorkspaceFiles)))); }
-        } else {
-            ensure_standalone_tab(app);
-            app.navigation_tabs.active_tab_id = Some(EDITOR_TAB_ID.to_owned());
-            app.navigation_tabs.screen = Screen::Preview;
-        }
-    }
-    tasks.push(task); tasks.push(save_task);
-    Task::batch(tasks)
+    })
 }
 #[cfg(test)]
 #[path = "tab_tests.rs"]

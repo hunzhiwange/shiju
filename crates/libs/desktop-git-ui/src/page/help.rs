@@ -5,23 +5,22 @@ use desktop_ui_controls::system_settings_common::help as shared;
 use iced::Element;
 use iced::widget::Row;
 use iced::widget::Text;
-use std::borrow::Cow;
-pub fn settings_hover_help_label<'a, 'theme>(
+use iced::widget::column;
+
+pub(super) fn settings_hover_help_label<'a>(
     i18n: I18n,
-    theme: impl Into<Option<&'theme iced::Theme>>,
     title: &'a str,
     label: Text<'a>,
-    description: impl Into<Cow<'a, str>>,
+    description: &'a str,
+    details: Element<'a, Message>,
 ) -> Row<'a, Message> {
-    shared::settings_hover_help_label(
-        label,
-        desktop_chat_view::message_view::markdown_selection::selectable_titled_text(
-            title,
-            description,
-            theme.into().map(|theme| theme.palette().text),
-            i18n,
-        ),
-    )
+    let summary = desktop_chat_view::message_view::markdown_selection::selectable_titled_text(
+        title,
+        description,
+        None,
+        i18n,
+    );
+    shared::settings_hover_help_label(label, column![summary, details].spacing(8).into())
 }
 pub fn with_settings_help_modal<'a>(
     app: &ViewContext<'_>,

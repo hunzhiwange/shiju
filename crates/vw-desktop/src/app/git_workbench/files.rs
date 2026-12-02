@@ -1,16 +1,17 @@
 //! 将文件管理器事件和网关读取绑定到当前 Git 检出目录。
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
+use std::time::Duration;
 
 use super::{Workbench, message, update_git};
 use crate::app::message::{GitMessage, PreviewMessage};
-use crate::app::{App, Message};
+use crate::app::{App, Message, PreviewAutoSaveMode, Screen};
 use desktop_editor::components::editor::Editor;
 use desktop_editor::components::preview_panel::view::{
     Message as EditorTool, options::EditorPopover,
 };
-use desktop_file_tree::model::{FileTreeNode, build_file_tree_model_from_dto};
 use desktop_file_tree::ProjectMessage;
+use desktop_file_tree::model::{FileTreeNode, build_file_tree_model_from_dto};
 use desktop_workspace::interaction::InteractionState;
 use desktop_workspace::project_message::find::FindState;
 use iced::{Point, Task};
@@ -18,6 +19,9 @@ use vw_api_file::file::{FileNodeDto, FileNodeKind};
 
 #[path = "file_actions.rs"]
 mod actions;
+#[cfg(test)]
+#[path = "autosave_tests.rs"]
+mod autosave_tests;
 
 #[derive(Clone)]
 pub(crate) enum Event {
@@ -29,7 +33,6 @@ pub(crate) enum Event {
     Opened(u64, Result<(String, bool), String>),
     Editor(u64, iced_code_editor::Message),
     EditorTool(u64, EditorTool),
-    Saved(u64, String, Result<(), String>),
     PickFile,
     #[cfg(not(target_arch = "wasm32"))]
     FilePicked(String),
@@ -72,7 +75,12 @@ pub(super) struct State {
     loaded: HashSet<String>,
     loading: HashSet<String>,
     listing_generation: u64,
-    preview_request: u64,
+}
+
+pub(super) struct ProjectDrafts {
+    pub(super) previews: Vec<Preview>,
+    active_preview_id: Option<u64>,
+    worktree: Option<String>,
 }
 
 pub(super) struct Preview {
@@ -93,7 +101,15 @@ pub(super) struct Document {
     pub(super) editor: Editor,
     saved_content: String,
     pub(super) dirty: bool,
-    saving: bool,
+    auto_save_revision: u64,
+    saving: Option<SaveKind>,
+    pending_save: Option<SaveKind>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SaveKind {
+    Manual,
+    Automatic,
 }
 
 #[derive(PartialEq, Eq)]
@@ -125,7 +141,7 @@ impl Preview {
     }
 
     fn has_unsaved(&self) -> bool {
-        self.editor().is_some_and(|document| document.saving || document.dirty)
+        self.editor().is_some_and(|document| document.saving.is_some() || document.dirty)
     }
 }
 
@@ -147,6 +163,24 @@ impl State {
 
     pub(super) fn has_unsaved(&self) -> bool {
         self.previews.iter().any(Preview::has_unsaved)
+    }
+
+    pub(super) fn take_drafts(&mut self, worktree: Option<String>) -> Option<ProjectDrafts> {
+        let mut previews = std::mem::take(&mut self.previews);
+        previews.retain(Preview::has_unsaved);
+        let active_preview_id = self.active_preview_id.take();
+        (!previews.is_empty()).then_some(ProjectDrafts { previews, active_preview_id, worktree })
+    }
+
+    pub(super) fn restore_drafts(&mut self, drafts: ProjectDrafts) -> Option<String> {
+        self.active_preview_id = drafts
+            .previews
+            .iter()
+            .find(|tab| Some(tab.id) == drafts.active_preview_id)
+            .or_else(|| drafts.previews.last())
+            .map(|tab| tab.id);
+        self.previews = drafts.previews;
+        drafts.worktree
     }
 
     fn select_preview(&mut self, id: u64) -> Task<Message> {
@@ -172,25 +206,6 @@ impl State {
         Self::reset_preview_scroll()
     }
 
-    fn continue_closing_previews(&mut self) -> Task<Message> {
-        let mut tasks = Vec::new();
-        while let Some(id) = self.pending_preview_closes.pop_front() {
-            if let Some(document) =
-                self.previews.iter().find(|tab| tab.id == id).and_then(Preview::editor)
-            {
-                if document.saving {
-                    continue;
-                }
-                if document.dirty {
-                    self.closing_preview_id = Some(id);
-                    break;
-                }
-            }
-            tasks.push(self.close_preview(id));
-        }
-        Task::batch(tasks)
-    }
-
     fn reset_preview_scroll() -> Task<Message> {
         iced::widget::operation::snap_to(
             PREVIEW_SCROLL_ID,
@@ -211,11 +226,47 @@ impl Workbench {
     }
 }
 
+fn continue_closing_previews(state: &mut Workbench, mode: PreviewAutoSaveMode) -> Task<Message> {
+    if state.files.closing_preview_id.is_some() {
+        return Task::none();
+    }
+    let mut tasks = Vec::new();
+    while let Some(id) = state.files.pending_preview_closes.pop_front() {
+        let document =
+            state.files.previews.iter().find(|tab| tab.id == id).and_then(Preview::editor);
+        if let Some(document) = document {
+            if document.saving.is_some() {
+                state.files.pending_preview_closes.push_front(id);
+                break;
+            }
+            if document.dirty {
+                if mode == PreviewAutoSaveMode::Off {
+                    state.files.closing_preview_id = Some(id);
+                } else {
+                    state.files.pending_preview_closes.push_front(id);
+                    tasks.push(save(state, id, SaveKind::Automatic, None));
+                }
+                break;
+            }
+        }
+        tasks.push(state.files.close_preview(id));
+    }
+    Task::batch(tasks)
+}
+
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
+    let mode = app.preview_state.preview_auto_save_mode;
     let state = &mut app.git_workbench;
     match event {
         Event::Tree(event) => return tree_event(app, event),
-        Event::MutationReady(mutation, result) => return actions::complete(app, mutation, result),
+        Event::MutationReady(mutation, result) => {
+            let task = actions::complete(app, mutation, result);
+            return Task::batch([
+                task,
+                resume_pending_saves(app),
+                continue_closing_previews(&mut app.git_workbench, mode),
+            ]);
+        }
         Event::ConfirmDelete(confirm) => return actions::confirm_delete(app, confirm),
         Event::FolderReady(generation, path, result)
             if generation == state.files.listing_generation =>
@@ -294,11 +345,10 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Opened(request, result) => return finish_open(app, request, result),
         Event::Editor(id, iced_code_editor::Message::WriteRequested) => {
-            return save(state, id);
+            return save(state, id, SaveKind::Manual, None);
         }
-        Event::Editor(id, event) => return editor_update(state, id, event),
+        Event::Editor(id, event) => return editor_update(app, id, event),
         Event::EditorTool(id, action) => return editor_tool(app, id, action),
-        Event::Saved(id, content, result) => return finish_save(app, id, content, result),
         Event::PickFile if state.show_editor && !state.switching_branch => {
             state.files.preview_menu = None;
             state.files.editor_popover = None;
@@ -367,25 +417,23 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             };
             files.pending_preview_closes = targets.iter().map(|tab| tab.id).collect();
-            return files.continue_closing_previews();
+            return continue_closing_previews(state, mode);
         }
         Event::ClosePreview(id) => {
             state.files.preview_menu = None;
             state.files.pending_preview_closes = VecDeque::from([id]);
-            return state.files.continue_closing_previews();
+            return continue_closing_previews(state, mode);
         }
         Event::ConfirmClosePreview(discard) => {
             if let Some(id) = state.files.closing_preview_id.take()
                 && discard
-                && !state
-                    .files
-                    .previews
-                    .iter()
-                    .any(|tab| tab.id == id && tab.editor().is_some_and(|document| document.saving))
+                && !state.files.previews.iter().any(|tab| {
+                    tab.id == id && tab.editor().is_some_and(|document| document.saving.is_some())
+                })
             {
                 return Task::batch([
                     state.files.close_preview(id),
-                    state.files.continue_closing_previews(),
+                    continue_closing_previews(state, mode),
                 ]);
             }
             state.files.pending_preview_closes.clear();
@@ -725,8 +773,8 @@ pub(super) fn open_file(
             return Task::batch([files.select_preview(id), navigate]);
         }
     }
-    files.preview_request = files.preview_request.wrapping_add(1);
-    let request = files.preview_request;
+    state.preview_request = state.preview_request.wrapping_add(1);
+    let request = state.preview_request;
     let preview = Preview {
         id: existing.map_or(request, |index| files.previews[index].id),
         title: path.clone(),
@@ -790,7 +838,9 @@ fn finish_open(
             editor,
             saved_content: text,
             dirty: false,
-            saving: false,
+            auto_save_revision: 0,
+            saving: None,
+            pending_save: None,
         })
     }));
     let navigation = goto_location(tab, epoch);
@@ -818,35 +868,51 @@ fn goto_location(tab: &mut Preview, epoch: u64) -> Task<Message> {
         .map(move |event| message(super::Event::Files(epoch, Event::Editor(id, event))))
 }
 
-fn editor_update(
-    state: &mut Workbench,
-    id: u64,
-    event: iced_code_editor::Message,
-) -> Task<Message> {
+fn editor_update(app: &mut App, id: u64, event: iced_code_editor::Message) -> Task<Message> {
+    if matches!(event, iced_code_editor::Message::CanvasFocusLost) {
+        return editor_lost_focus(app, id);
+    }
+    let state = &mut app.git_workbench;
     if state.switching_branch {
         return Task::none();
     }
-    let response =
-        state.files.previews.iter_mut().find(|tab| tab.id == id).and_then(Preview::document).map(
-            |document| {
-                let response = document.editor.inner.update(&event);
-                if desktop_editor::preview::selection::editor_message_may_change_content(&event)
-                    || matches!(
-                        event,
-                        iced_code_editor::Message::Backtab
-                            | iced_code_editor::Message::DeleteWordBack
-                            | iced_code_editor::Message::DeleteWordForward
-                    )
-                {
-                    document.dirty = document.editor.content() != document.saved_content;
+    let Some(document) =
+        state.files.previews.iter_mut().find(|tab| tab.id == id).and_then(Preview::document)
+    else {
+        return Task::none();
+    };
+    let may_edit = desktop_editor::preview::selection::editor_message_may_change_content(&event);
+    let mode = app.preview_state.preview_auto_save_mode;
+    let before =
+        (may_edit && mode == PreviewAutoSaveMode::AfterDelay).then(|| document.editor.content());
+    let response = document.editor.inner.update(&event);
+    let mut auto_save = Task::none();
+    if may_edit {
+        let content = document.editor.content();
+        document.dirty = content != document.saved_content;
+        if before.as_ref().is_none_or(|before| before != &content) {
+            document.auto_save_revision = document.auto_save_revision.wrapping_add(1);
+            if mode == PreviewAutoSaveMode::AfterDelay {
+                if document.pending_save == Some(SaveKind::Automatic) {
+                    document.pending_save = None;
                 }
-                response
-            },
-        );
-    let epoch = state.epoch;
-    response
-        .unwrap_or_else(Task::none)
-        .map(move |event| message(super::Event::Files(epoch, Event::Editor(id, event))))
+                if document.dirty || document.saving.is_some() {
+                    auto_save = crate::app::message::after(
+                        Duration::from_millis(700),
+                        message(super::Event::AutoSaveDelayElapsed(
+                            id,
+                            document.auto_save_revision,
+                        )),
+                    );
+                }
+            }
+        }
+    }
+    let epoch = app.git_workbench.epoch;
+    Task::batch([
+        response.map(move |event| message(super::Event::Files(epoch, Event::Editor(id, event)))),
+        auto_save,
+    ])
 }
 
 fn editor_tool(app: &mut App, id: u64, action: EditorTool) -> Task<Message> {
@@ -868,7 +934,7 @@ fn editor_tool(app: &mut App, id: u64, action: EditorTool) -> Task<Message> {
             document.is_some(),
             kind,
         );
-        return editor_update(state, id, CodeEvent::CloseCommandPalette);
+        return editor_update(app, id, CodeEvent::CloseCommandPalette);
     }
     if !matches!(action, EditorTool::SetOption(..) | EditorTool::SetIndentStyle(_)) {
         files.editor_popover = None;
@@ -897,7 +963,7 @@ fn editor_tool(app: &mut App, id: u64, action: EditorTool) -> Task<Message> {
             return Task::none();
         }
     };
-    editor_update(state, id, event)
+    editor_update(app, id, event)
 }
 
 fn open_in_standalone(app: &mut App) -> Task<Message> {
@@ -947,10 +1013,8 @@ pub(crate) fn clipboard_shortcut(
     let id = tab.id;
     let epoch = state.epoch;
     match kind {
-        ClipboardShortcutKind::Copy => {
-            editor_update(&mut app.git_workbench, id, EditorMessage::Copy)
-        }
-        ClipboardShortcutKind::Cut => editor_update(&mut app.git_workbench, id, EditorMessage::Cut),
+        ClipboardShortcutKind::Copy => editor_update(app, id, EditorMessage::Copy),
+        ClipboardShortcutKind::Cut => editor_update(app, id, EditorMessage::Cut),
         ClipboardShortcutKind::Paste => iced::clipboard::read().map(move |text| {
             text.map_or(Message::None, |text| {
                 message(super::Event::Files(epoch, Event::Editor(id, EditorMessage::Paste(text))))
@@ -965,20 +1029,111 @@ pub(crate) fn save_active(app: &mut App) -> Task<Message> {
         && state.files.closing_preview_id.is_none()
         && let Some(id) = state.files.active_preview_id
     {
-        return save(state, id);
+        return save(state, id, SaveKind::Manual, None);
     }
     Task::none()
 }
 
-fn save(state: &mut Workbench, id: u64) -> Task<Message> {
-    if state.switching_branch || state.files.interaction.file_tree_operation_in_progress {
-        return Task::none();
+pub(crate) fn visible_editor(app: &App) -> Option<u64> {
+    let state = &app.git_workbench;
+    if app.navigation_tabs.screen != Screen::GitWorkbench
+        || app.navigation_panels.show_system_settings
+        || !state.show_editor
+        || state.switching_branch
+    {
+        return None;
     }
-    let Some(directory) = state.files.root.clone() else {
-        return Task::none();
-    };
-    let client = state.client();
-    let Some(tab) = state.files.previews.iter_mut().find(|tab| tab.id == id) else {
+    state.files.active_preview().filter(|tab| tab.editor().is_some()).map(|tab| tab.id)
+}
+
+pub(crate) fn focus_context_changed(app: &mut App, previous: Option<u64>) -> Task<Message> {
+    if let Some(id) = previous
+        && visible_editor(app) != Some(id)
+    {
+        return editor_lost_focus(app, id);
+    }
+    Task::none()
+}
+
+fn editor_lost_focus(app: &mut App, id: u64) -> Task<Message> {
+    let state = &mut app.git_workbench;
+    if let Some(document) = state.editor_save_target(id).and_then(|(_, tab)| tab.document()) {
+        let _ = document.editor.inner.update(&iced_code_editor::Message::CanvasFocusLost);
+        document.editor.inner.lose_focus();
+    }
+    if app.preview_state.preview_auto_save_mode == PreviewAutoSaveMode::OnFocusChange {
+        return save(state, id, SaveKind::Automatic, None);
+    }
+    Task::none()
+}
+
+pub(crate) fn window_unfocused(app: &mut App) -> Task<Message> {
+    match app.preview_state.preview_auto_save_mode {
+        PreviewAutoSaveMode::OnFocusChange => {
+            let Some(id) = visible_editor(app) else { return Task::none(); };
+            return save(&mut app.git_workbench, id, SaveKind::Automatic, None);
+        }
+        PreviewAutoSaveMode::OnWindowChange => {}
+        _ => return Task::none(),
+    }
+    let state = &mut app.git_workbench;
+    let ids = state
+        .files
+        .previews
+        .iter()
+        .chain(state.project_drafts.values().flat_map(|drafts| &drafts.previews))
+        .filter(|tab| tab.has_unsaved())
+        .map(|tab| tab.id)
+        .collect::<Vec<_>>();
+    Task::batch(ids.into_iter().map(|id| save(state, id, SaveKind::Automatic, None)))
+}
+
+pub(super) fn auto_save_elapsed(app: &mut App, id: u64, revision: u64) -> Task<Message> {
+    if app.preview_state.preview_auto_save_mode == PreviewAutoSaveMode::AfterDelay {
+        return save(&mut app.git_workbench, id, SaveKind::Automatic, Some(revision));
+    }
+    Task::none()
+}
+
+impl Workbench {
+    fn editor_save_target(&mut self, id: u64) -> Option<(&str, &mut Preview)> {
+        if let Some(tab) = self.files.previews.iter_mut().find(|tab| tab.id == id) {
+            return self.files.root.as_deref().map(|directory| (directory, tab));
+        }
+        self.project_drafts.iter_mut().find_map(|(project, drafts)| {
+            let directory = drafts.worktree.as_deref().unwrap_or(project);
+            drafts.previews.iter_mut().find(|tab| tab.id == id).map(|tab| (directory, tab))
+        })
+    }
+}
+
+fn resume_pending_saves(app: &mut App) -> Task<Message> {
+    let state = &mut app.git_workbench;
+    let mode = app.preview_state.preview_auto_save_mode;
+    let pending = state
+        .files
+        .previews
+        .iter_mut()
+        .filter_map(|tab| {
+            let id = tab.id;
+            let document = tab.document()?;
+            if document.saving.is_some() {
+                return None;
+            }
+            document.pending_save.take().map(|kind| (id, kind))
+        })
+        .collect::<Vec<_>>();
+    Task::batch(pending.into_iter().filter_map(|(id, kind)| {
+        (kind == SaveKind::Manual || mode != PreviewAutoSaveMode::Off)
+            .then(|| save(state, id, kind, None))
+    }))
+}
+
+fn save(state: &mut Workbench, id: u64, kind: SaveKind, revision: Option<u64>) -> Task<Message> {
+    let blocked = (state.switching_branch
+        || state.files.interaction.file_tree_operation_in_progress)
+        && state.files.previews.iter().any(|tab| tab.id == id);
+    let Some((directory, tab)) = state.editor_save_target(id) else {
         return Task::none();
     };
     let Some(path) = tab.path().map(str::to_owned) else {
@@ -987,13 +1142,23 @@ fn save(state: &mut Workbench, id: u64) -> Task<Message> {
     let Some(document) = tab.document() else {
         return Task::none();
     };
-    if document.saving || !document.dirty {
+    if revision.is_some_and(|revision| document.auto_save_revision != revision) {
         return Task::none();
     }
-    document.saving = true;
+    if document.saving.is_some() || (blocked && document.dirty) {
+        if document.pending_save != Some(SaveKind::Manual) {
+            document.pending_save = Some(kind);
+        }
+        return Task::none();
+    }
+    if !document.dirty {
+        return Task::none();
+    }
+    document.saving = Some(kind);
     let content = document.editor.content();
     let expected = document.saved_content.clone();
-    let epoch = state.epoch;
+    let directory = directory.to_owned();
+    let client = state.client();
     Task::perform(
         async move {
             let result = async {
@@ -1004,46 +1169,62 @@ fn save(state: &mut Workbench, id: u64) -> Task<Message> {
             .await;
             (content, result)
         },
-        move |(content, result)| {
-            message(super::Event::Files(epoch, Event::Saved(id, content, result)))
-        },
+        move |(content, result)| message(super::Event::FileSaved(id, content, result)),
     )
 }
 
-fn finish_save(
+pub(super) fn finish_save(
     app: &mut App,
     id: u64,
     content: String,
     result: Result<(), String>,
 ) -> Task<Message> {
     let state = &mut app.git_workbench;
-    let Some(document) =
-        state.files.previews.iter_mut().find(|tab| tab.id == id).and_then(Preview::document)
-    else {
+    let active_project = state.files.previews.iter().any(|tab| tab.id == id);
+    let Some(document) = state.editor_save_target(id).and_then(|(_, tab)| tab.document()) else {
         return Task::none();
     };
-    document.saving = false;
-    let refresh = match result {
-        Ok(()) => {
-            document.dirty = document.editor.content() != content;
-            if !document.dirty {
-                document.editor.inner.mark_saved();
-            }
-            document.saved_content = content;
-            refresh_changes_after_edit(state)
-        }
-        Err(error) => {
-            return app.show_localized_toast(
-                crate::app::state::ToastKind::Error,
-                "保存失败: %s",
-                vec![error.into()],
-            );
-        }
+    let Some(kind) = document.saving.take() else {
+        return Task::none();
     };
-    Task::batch([
-        refresh,
-        app.show_localized_toast(crate::app::state::ToastKind::Success, "已保存", vec![]),
-    ])
+    let pending = document.pending_save.take();
+    if let Err(error) = result {
+        if active_project && state.files.pending_preview_closes.front() == Some(&id) {
+            state.files.pending_preview_closes.pop_front();
+            state.files.closing_preview_id = Some(id);
+        }
+        return app.show_localized_toast(
+            crate::app::state::ToastKind::Error,
+            "保存失败: %s",
+            vec![error.into()],
+        );
+    }
+    document.dirty = document.editor.content() != content;
+    if !document.dirty {
+        document.editor.inner.mark_saved();
+    }
+    document.saved_content = content;
+    let refresh = if active_project { refresh_changes_after_edit(state) } else { Task::none() };
+    let follow_up = match pending {
+        Some(pending)
+            if pending == SaveKind::Manual
+                || app.preview_state.preview_auto_save_mode != PreviewAutoSaveMode::Off =>
+        {
+            save(state, id, pending, None)
+        }
+        _ => Task::none(),
+    };
+    let close = if active_project && state.files.pending_preview_closes.front() == Some(&id) {
+        continue_closing_previews(state, app.preview_state.preview_auto_save_mode)
+    } else {
+        Task::none()
+    };
+    let feedback = if kind == SaveKind::Manual {
+        app.show_localized_toast(crate::app::state::ToastKind::Success, "已保存", vec![])
+    } else {
+        Task::none()
+    };
+    Task::batch([refresh, follow_up, close, feedback])
 }
 
 fn preview_from_line(content: &str, line: usize) -> &str {
@@ -1091,8 +1272,8 @@ pub(crate) fn preview_snapshot(
     {
         return state.files.select_preview(id);
     }
-    state.files.preview_request = state.files.preview_request.wrapping_add(1);
-    let id = state.files.preview_request;
+    state.preview_request = state.preview_request.wrapping_add(1);
+    let id = state.preview_request;
     let (content, truncated) = preview_content::format_text_preview_content(&content);
     state.files.previews.push(Preview {
         id,

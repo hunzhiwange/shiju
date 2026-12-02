@@ -34,7 +34,7 @@ fn preview_auto_save_mode_descriptions() {
     );
     assert_eq!(
         PreviewAutoSaveMode::OnWindowChange.description(),
-        "当应用窗口失去焦点时，自动保存当前文件。"
+        "当应用窗口失去焦点时，自动保存所有已修改的文件。"
     );
 }
 

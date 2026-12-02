@@ -2,32 +2,27 @@ use crate::git_panel::types::ConventionalCommitType;
 use iced::widget::text_editor;
 
 #[test]
-fn commit_form_messages_update_fields_and_modals() {
+fn commit_form_messages_update_fields_and_filter_help() {
     let mut git_commit_description: String = Default::default();
     let mut git_commit_message: String = Default::default();
     let mut git_commit_scope: String = Default::default();
     let mut git_commit_type: Option<ConventionalCommitType> = None;
-    let mut show_git_commit_help_modal: bool = Default::default();
     let mut show_git_filter_help_modal: bool = Default::default();
 
     super::commit_message_changed(&mut git_commit_message, "summary".into());
     super::commit_type_selected(&mut git_commit_type, ConventionalCommitType::Fix);
     super::commit_scope_changed(&mut git_commit_scope, "ui".into());
     super::commit_description_changed(&mut git_commit_description, "body".into());
-    super::commit_help_open(&mut show_git_commit_help_modal);
     super::filter_help_open(&mut show_git_filter_help_modal);
 
     assert_eq!(git_commit_message, "summary");
     assert_eq!(git_commit_type, Some(ConventionalCommitType::Fix));
     assert_eq!(git_commit_scope, "ui");
     assert_eq!(git_commit_description, "body");
-    assert!(show_git_commit_help_modal);
     assert!(show_git_filter_help_modal);
 
-    super::commit_help_close(&mut show_git_commit_help_modal);
     super::filter_help_close(&mut show_git_filter_help_modal);
 
-    assert!(!show_git_commit_help_modal);
     assert!(!show_git_filter_help_modal);
 }
 

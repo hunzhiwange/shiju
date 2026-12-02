@@ -8,6 +8,7 @@ use iced::{Font, Pixels, Rectangle, Size, Theme, mouse};
 #[tokio::test]
 async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     let mut app = App::new().0;
+    app.preview_state.preview_auto_save_mode = crate::app::PreviewAutoSaveMode::Off;
     app.git_workbench.projects =
         vec![Project { id: "demo".into(), name: "Demo".into(), directory: "/tmp/demo".into() }];
     app.git_workbench.selected = Some("demo".into());

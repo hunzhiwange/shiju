@@ -3,12 +3,13 @@ use desktop_i18n::I18n;
 use desktop_assets::assets::Icon;
 use super::repository_ops::{RemoteAction, remote_action_label};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_muted_text_style,
 };
 use super::messages::UiMessage as Message;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Space, button, column, container, responsive, row, scrollable, text, tooltip};
+use iced::widget::{Space, button, column, container, responsive, row, scrollable, svg, text, tooltip};
 use iced::{Alignment, Border, Color, Element, Font, Length, font};
 use unicode_width::UnicodeWidthChar;
 
@@ -153,6 +154,8 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
     let mut content = column![controls].spacing(9);
     if state.remote_busy {
         let label = i18n.format("正在%s远端更新…", &[i18n.__(state.remote_action.map(remote_action_label).unwrap_or("同步")).into()]).expect("valid repository activity template");
+        let spinner = activity_spinner(state.remote_animation_frame as usize, 14.0)
+            .style(|theme: &iced::Theme, _| svg::Style { color: Some(theme.palette().text) });
         let position = state.remote_animation_frame as u32 % 40;
         let left = if position <= 20 { position } else { 40 - position } + 1;
         let activity = row![
@@ -169,11 +172,7 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
             container(
                 column![
                     row![
-                        text(desktop_ui_controls::status_animation::spinner_frame(
-                            state.remote_animation_frame as usize
-                        ))
-                        .size(22)
-                        .width(24),
+                        container(spinner).center_x(24),
                         text(label).size(14)
                     ]
                     .spacing(10)

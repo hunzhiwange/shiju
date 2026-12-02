@@ -1,6 +1,28 @@
 //! Git 提交表单、过滤与暂存选择的局部状态转换。
 use crate::git_panel::types::ConventionalCommitType;
 use iced::widget::text_editor;
+use std::collections::HashSet;
+
+pub(crate) fn set_visible_files_selected(
+    app: &mut crate::state::State,
+    files: Vec<String>,
+    selected: bool,
+) {
+    let mut paths: HashSet<_> = files.into_iter().collect();
+    app.staged_files_selected.retain(|file| !paths.contains(file));
+    app.staged_hunks_selected.retain(|(file, _)| !paths.contains(file));
+    app.staged_lines_selected.retain(|(file, _)| !paths.contains(file));
+    app.staged_old_lines_selected.retain(|(file, _)| !paths.contains(file));
+
+    if selected {
+        app.staged_files_selected.extend(
+            app.git_diff_file_metas
+                .iter()
+                .filter(|meta| paths.remove(&meta.path))
+                .map(|meta| meta.path.clone()),
+        );
+    }
+}
 
 pub fn commit_message_changed(
     git_commit_message: &mut String,
@@ -37,18 +59,6 @@ pub fn commit_description_editor_action(
 ) {
     (*git_commit_description_editor).perform(action);
     (*git_commit_description) = (*git_commit_description_editor).text().to_string();
-}
-
-pub fn commit_help_open(
-    show_git_commit_help_modal: &mut bool
-) {
-    (*show_git_commit_help_modal) = true;
-}
-
-pub fn commit_help_close(
-    show_git_commit_help_modal: &mut bool
-) {
-    (*show_git_commit_help_modal) = false;
 }
 
 pub fn filter_help_open(

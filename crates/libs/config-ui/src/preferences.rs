@@ -45,7 +45,7 @@ impl PreviewAutoSaveMode {
             Self::Off => "不自动保存，需手动保存当前文件。",
             Self::AfterDelay => "编辑内容变更后，等待短暂延迟再自动保存。",
             Self::OnFocusChange => "当编辑器失去焦点时，自动保存当前文件。",
-            Self::OnWindowChange => "当应用窗口失去焦点时，自动保存当前文件。",
+            Self::OnWindowChange => "当应用窗口失去焦点时，自动保存所有已修改的文件。",
         }
     }
 }

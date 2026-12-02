@@ -78,6 +78,7 @@ pub struct State {
     pub auto_adjust_line_height: bool,
     /// 预览编辑器自动保存模式
     pub preview_auto_save_mode: config_ui::PreviewAutoSaveMode,
+    pub save_state: super::tab::SaveState,
     /// 当前语言设置
     pub current_language: iced_code_editor::i18n::Language,
 }
@@ -133,6 +134,7 @@ impl State {
             current_line_height: system.editor_line_height.max(1.0),
             auto_adjust_line_height: system.editor_auto_line_height,
             preview_auto_save_mode: system.preview_auto_save,
+            save_state: Default::default(),
             current_language: desktop_i18n::editor::language(system.desktop_locale),
         }
     }

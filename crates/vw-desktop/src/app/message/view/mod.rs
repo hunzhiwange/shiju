@@ -890,7 +890,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 crate::app::components::system_settings::traverse_select_focus(reverse)
             } else if app.file_manager.file_manager_show_changes
                 && app.git.show_git_diff_summary
-                && !app.git.show_git_commit_help_modal
                 && !app.git.show_git_filter_help_modal
                 && !app.git.show_git_custom_diff_modal
                 && !app.git.show_git_copy_modal

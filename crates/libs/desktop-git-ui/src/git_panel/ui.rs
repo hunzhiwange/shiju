@@ -93,6 +93,14 @@ pub fn small_plain_icon_button<Message: Clone + 'static>(
     // on 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     on: Message,
 ) -> Element<'static, Message> {
+    small_plain_icon_button_maybe(icon, tip, Some(on))
+}
+
+pub(crate) fn small_plain_icon_button_maybe<Message: Clone + 'static>(
+    icon: Option<Icon>,
+    tip: String,
+    on: Option<Message>,
+) -> Element<'static, Message> {
     let content: Element<'static, Message> = if let Some(icon) = icon {
         icon_svg_sized(icon, 12.0).into()
     } else {
@@ -100,7 +108,7 @@ pub fn small_plain_icon_button<Message: Clone + 'static>(
         Space::new().width(Length::Fixed(12.0)).height(Length::Fixed(12.0)).into()
     };
     let button = button(content)
-        .on_press(on)
+        .on_press_maybe(on)
         .padding([2, 4])
         .width(Length::Fixed(20.0))
         .style(small_plain_icon_button_style);

@@ -1,8 +1,8 @@
 //! 原生工作台视图，沿用桌面主题、分栏和选择控件。
 use super::{Event, Workbench, files, git_busy, message};
 use crate::app::components::workbench_sidebar::{
-    matches_project, project_header, project_query, project_row, sidebar_note, sidebar_section,
-    with_project_menu,
+    matches_project, project_avatar, project_avatar_row, project_header, project_query, sidebar_note,
+    sidebar_section, with_project_menu,
 };
 use crate::app::message::{ViewMessage, git::GitMessage};
 use crate::app::{App, Message, Screen};
@@ -100,7 +100,8 @@ fn projects<'a>(
     for project in matches {
         let id = project.id.as_str();
         let selected = state.selected.as_deref() == Some(id);
-        rows = rows.push(project_row(
+        rows = rows.push(project_avatar_row(
+            app,
             project.name.clone(),
             &project.directory,
             Some(id),
@@ -125,7 +126,7 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
     responsive(move |size| {
         let narrow = size.width < 590.0;
         let identity = row![
-            icon_svg(Icon::FolderClosed, 16.0),
+            project_avatar(app, &project.name, &project.directory),
             SingleLineLabel::new(project.name.clone(), 17.0),
             checkout_select(i18n, state, if size.width < 390.0 { 100.0 } else { 132.0 }),
             action(
@@ -136,19 +137,24 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
         ]
         .spacing(5)
         .align_y(Alignment::Center);
-        let workspace = if state.switching_branch {
-            centered(i18n.__("正在切换分支…"))
+        let (git_actions, workspace) = if state.switching_branch {
+            (None, centered(i18n.__("正在切换分支…")))
         } else if state.show_editor {
-            file_preview(i18n, state)
+            (None, file_preview(i18n, state))
         } else if state.repo.is_some() {
-            page::workbench_view(&git_input(app)).map(move |event| map_git(state, event))
+            let (actions, body) = page::workbench_view(&git_input(app));
+            (
+                actions.map(|actions| actions.map(move |event| map_git(state, event))),
+                body.map(move |event| map_git(state, event)),
+            )
         } else if state.repo_loading {
-            centered(i18n.__("加载中"))
+            (None, centered(i18n.__("加载中")))
         } else if !state.local() {
-            centered(i18n.__("Git 变更管理需要本机网关"))
+            (None, centered(i18n.__("Git 变更管理需要本机网关")))
         } else {
-            centered(i18n.__("未检测到 Git 仓库"))
+            (None, centered(i18n.__("未检测到 Git 仓库")))
         };
+        let header = row![identity, git_actions].spacing(10).align_y(Alignment::Center);
         let files = file_manager(app);
         let workspace: Element<'_, Message> = if narrow {
             column![
@@ -187,7 +193,7 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
             .height(Length::Fill)
             .into()
         };
-        panel(column![identity, workspace].spacing(10), WORKSPACE_PADDING)
+        panel(column![header, workspace].spacing(10), WORKSPACE_PADDING)
     })
     .into()
 }
@@ -497,13 +503,12 @@ pub(crate) fn inline_project_picker(app: &App) -> Option<Element<'static, page::
     }
     Some(
         settings_select(options, Some(current.clone()), page::Message::SelectProject)
-            .format_labels(|path| format!("{} · {path}", label(path)))
             .trigger_label(label(&current))
             .disabled(git_busy(&app.git))
             .width(115)
             .height(26.0)
             .menu_min_width(420.0)
-            .option_tooltips()
+            .format_option_tooltips(|path| format!("{}\n{path}", label(path)))
             .into(),
     )
 }

@@ -20,6 +20,18 @@ pub use desktop_editor::components::preview_panel::view::options::{EditorOption,
 
 pub use desktop_editor::message::editor::EditorMessage;
 
+fn edit_active_preview(app: &mut App, event: iced_code_editor::Message) -> Task<Message> {
+    if active_preview(app).is_none() {
+        return Task::none();
+    }
+    super::preview::update(app, super::PreviewMessage::EditorEvent(event))
+}
+
+fn active_preview(app: &App) -> Option<&crate::app::PreviewTab> {
+    let path = app.navigation_tabs.active_preview_path.as_ref()?;
+    app.navigation_tabs.preview_tabs.iter().find(|tab| &tab.path == path)
+}
+
 /// 处理编辑器消息并更新应用状态
 ///
 /// 该函数是编辑器消息的核心处理器，根据不同的消息类型执行相应的操作：
@@ -39,12 +51,33 @@ pub use desktop_editor::message::editor::EditorMessage;
 /// - 粘贴操作返回剪贴板读取任务
 /// - 其他操作通常返回 `Task::none()`
 pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
-    let read_only = app.navigation_tabs.active_preview_path.as_ref().is_some_and(|path|
-        app.navigation_tabs.preview_tabs.iter().any(|tab| tab.path == *path && tab.read_only));
+    let read_only = active_preview(app).is_some_and(|tab| tab.read_only || tab.truncated);
     if !desktop_editor::message::editor::prepare_message(
         app.shutdown_requested, read_only, &mut app.preview_state.editor_popover, &message,
     ) { return Task::none(); }
     match message {
+        EditorMessage::Undo => edit_active_preview(app, iced_code_editor::Message::Undo),
+        EditorMessage::Redo => edit_active_preview(app, iced_code_editor::Message::Redo),
+        EditorMessage::Cut => edit_active_preview(app, iced_code_editor::Message::Cut),
+        EditorMessage::Delete => edit_active_preview(app, iced_code_editor::Message::DeleteSelection),
+        EditorMessage::Paste => {
+            let Some(tab_id) = active_preview(app).map(|tab| tab.scroll_id.clone()) else {
+                return Task::none();
+            };
+            iced::clipboard::read().and_then(move |content| {
+                Task::done(Message::Editor(EditorMessage::ClipboardContentForTab(tab_id.clone(), content)))
+            })
+        }
+        EditorMessage::ClipboardContentForTab(tab_id, content)
+            if !content.is_empty()
+                && super::preview::tab::visible_editor(app).is_some_and(|tab| tab.scroll_id == tab_id) =>
+        {
+            edit_active_preview(app, iced_code_editor::Message::Paste(content))
+        }
+        EditorMessage::ClipboardContentReceived(Some(content)) if !content.is_empty() => {
+            edit_active_preview(app, iced_code_editor::Message::Paste(content))
+        }
+        EditorMessage::ClipboardContentForTab(..) | EditorMessage::ClipboardContentReceived(_) => Task::none(),
 
         #[cfg(not(target_arch = "wasm32"))]
         EditorMessage::CopyLspCommand(server) => {

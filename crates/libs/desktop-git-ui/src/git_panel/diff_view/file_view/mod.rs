@@ -1,4 +1,6 @@
 //! Single-file diff rendering and file actions.
+use std::collections::HashSet;
+
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Background, Border, Color, Element, Length, Point};
 use super::DiffRenderCtx;
@@ -59,7 +61,7 @@ use super::DiffMessage as Message;
 use crate::git_panel::ui::small_plain_icon_button;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FileLineSelectionState {
+pub(crate) enum FileLineSelectionState {
     None,
     Partial,
     All,
@@ -67,9 +69,9 @@ enum FileLineSelectionState {
 
 fn changed_diff_line_sets(
     groups: &[Vec<similar::DiffOp>],
-) -> (std::collections::HashSet<usize>, std::collections::HashSet<usize>) {
-    let mut old_lines = std::collections::HashSet::new();
-    let mut new_lines = std::collections::HashSet::new();
+) -> (HashSet<usize>, HashSet<usize>) {
+    let mut old_lines = HashSet::new();
+    let mut new_lines = HashSet::new();
 
     for group in groups {
         for op in group {
@@ -100,10 +102,28 @@ fn changed_diff_line_sets(
     (old_lines, new_lines)
 }
 
+pub(crate) fn changed_file_line_sets(
+    status: FileStatus,
+    old_content: &str,
+    new_content: &str,
+) -> (HashSet<usize>, HashSet<usize>) {
+    match status {
+        FileStatus::Added | FileStatus::Untracked => {
+            (HashSet::new(), (0..new_content.lines().count()).collect())
+        }
+        FileStatus::Deleted => ((0..old_content.lines().count()).collect(), HashSet::new()),
+        FileStatus::Modified | FileStatus::Renamed => {
+            let diff = similar::TextDiff::from_lines(old_content, new_content);
+            changed_diff_line_sets(&diff.grouped_ops(desktop_git::DIFF_CONTEXT))
+        }
+        FileStatus::Unknown => (HashSet::new(), HashSet::new()),
+    }
+}
+
 fn file_line_selection_state(
     render_ctx: &DiffRenderCtx<'_>,
     file: &str,
-    changed_line_sets: &(std::collections::HashSet<usize>, std::collections::HashSet<usize>),
+    changed_line_sets: &(HashSet<usize>, HashSet<usize>),
 ) -> FileLineSelectionState {
     let (old_changed, new_changed) = changed_line_sets;
     let total_changed = old_changed.len() + new_changed.len();
@@ -125,6 +145,30 @@ fn file_line_selection_state(
     if selected_changed == 0 {
         FileLineSelectionState::None
     } else if selected_changed >= total_changed {
+        FileLineSelectionState::All
+    } else {
+        FileLineSelectionState::Partial
+    }
+}
+
+pub(crate) fn file_line_selection_for_diff(
+    render_ctx: &DiffRenderCtx<'_>,
+    file: &str,
+    status: FileStatus,
+    contents: Option<(&str, &str)>,
+    insertions: usize,
+    deletions: usize,
+) -> FileLineSelectionState {
+    if let Some((old_content, new_content)) = contents {
+        let changed = changed_file_line_sets(status, old_content, new_content);
+        return file_line_selection_state(render_ctx, file, &changed);
+    }
+
+    let selected_new = render_ctx.selected_new_lines.iter().filter(|(path, _)| *path == file).count();
+    let selected_old = render_ctx.selected_old_lines.iter().filter(|(path, _)| *path == file).count();
+    if selected_new == 0 && selected_old == 0 {
+        FileLineSelectionState::None
+    } else if selected_new == insertions && selected_old == deletions {
         FileLineSelectionState::All
     } else {
         FileLineSelectionState::Partial
@@ -254,28 +298,8 @@ pub fn view_file(
     let file_staged = render_ctx.is_file_staged(file);
     let line_selection_state = if render_ctx.read_only || !show_text_diff || file_staged {
         FileLineSelectionState::None
-    } else if contents.is_some() {
-        let changed_line_sets = match status {
-            FileStatus::Added | FileStatus::Untracked => {
-                (std::collections::HashSet::new(), (0..new_content.lines().count()).collect())
-            }
-            FileStatus::Deleted => {
-                ((0..old_content.lines().count()).collect(), std::collections::HashSet::new())
-            }
-            FileStatus::Modified | FileStatus::Renamed => {
-                let diff = similar::TextDiff::from_lines(old_content, new_content);
-                let groups = diff.grouped_ops(desktop_git::DIFF_CONTEXT);
-                changed_diff_line_sets(&groups)
-            }
-            FileStatus::Unknown => {
-                (std::collections::HashSet::new(), std::collections::HashSet::new())
-            }
-        };
-        file_line_selection_state(render_ctx, file, &changed_line_sets)
     } else {
-        let has_any_selected = render_ctx.selected_new_lines.iter().any(|(f, _)| *f == file)
-            || render_ctx.selected_old_lines.iter().any(|(f, _)| *f == file);
-        if has_any_selected { FileLineSelectionState::All } else { FileLineSelectionState::None }
+        file_line_selection_for_diff(render_ctx, file, status, contents, insertions, deletions)
     };
 
     let file_header: Element<'static, Message> = {

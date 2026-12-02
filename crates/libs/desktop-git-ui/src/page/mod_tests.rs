@@ -101,12 +101,10 @@ fn embedded_custom_diff_and_main_view_cover_modal_and_filter_paths() {
 #[test]
 fn main_view_covers_help_and_copy_modal_layers() {
     let mut app = app();
-    app.git.show_git_commit_help_modal = true;
     app.git.show_git_filter_help_modal = true;
     let with_help = super::view(&app.view());
     drop(with_help);
 
-    app.git.show_git_commit_help_modal = false;
     app.git.show_git_filter_help_modal = false;
     app.git.show_git_copy_modal = true;
     app.git.git_copy_modal_use_color = false;
@@ -142,6 +140,46 @@ fn main_view_filters_included_files_from_all_selection_sources() {
     app.git.git_filter_excluded = true;
     let excluded = super::view(&app.view());
     drop(excluded);
+}
+
+#[test]
+fn visible_selection_uses_three_states_and_keeps_hidden_files_selected() {
+    use crate::git_panel::diff_view::file_view::FileLineSelectionState::{All, None, Partial};
+    use crate::message_git::{controller, messages::GitMessage};
+
+    let mut app = app();
+    let visible = "src/visible.rs";
+    let hidden = "hidden.dat";
+    app.git.git_diff_file_metas = vec![
+        meta(visible, FileStatus::Modified, 2, 1),
+        meta(hidden, FileStatus::Added, 0, 0),
+    ];
+    app.git.staged_files_selected.push(hidden.into());
+    app.git.git_filter_query = "src/".into();
+
+    let project = |app: &crate::test_support::Fixture| {
+        super::domain::project_files(&super::view_input(&app.view()))
+    };
+    assert_eq!(project(&app).selection, Some(None));
+
+    app.git.staged_lines_selected.push((visible.into(), 0));
+    assert_eq!(project(&app).selection, Some(Partial));
+
+    for (selected, expected) in [(true, All), (false, None)] {
+        let files = project(&app).diff_files.into_iter().map(|meta| meta.path).collect();
+        let _ = controller::update(
+            &mut app.git,
+            &controller::Context::default(),
+            &mut Vec::new(),
+            GitMessage::SetVisibleFilesSelected { files, selected },
+        );
+        assert_eq!(project(&app).selection, Some(expected));
+        assert!(app.git.staged_files_selected.iter().any(|file| file == hidden));
+        assert!(app.git.staged_lines_selected.is_empty());
+    }
+
+    app.git.git_filter_query = "missing".into();
+    assert!(project(&app).selection.is_none());
 }
 
 #[test]

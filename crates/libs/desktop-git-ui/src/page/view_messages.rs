@@ -9,7 +9,6 @@ pub(super) fn map(value: UiMessage<Message>) -> Message {
         UiMessage::ToggleCommitDescription => {
             Message::Git(message::GitMessage::ToggleCommitDescription)
         }
-        UiMessage::CommitHelpOpen => Message::Git(message::GitMessage::CommitHelpOpen),
         UiMessage::CommitMessageChanged(value) => {
             Message::Git(message::GitMessage::CommitMessageChanged(value))
         }
@@ -26,14 +25,11 @@ pub(super) fn map(value: UiMessage<Message>) -> Message {
         UiMessage::HoverGitPanelHeaderExit => {
             Message::Git(message::GitMessage::HoverGitPanelHeaderExit)
         }
-        UiMessage::InvertVisibleFileLines(value) => {
-            Message::Git(message::GitMessage::InvertVisibleFileLines(value))
-        }
         UiMessage::LoadMoreHistory => Message::Git(message::GitMessage::LoadMoreHistory),
         UiMessage::RefreshRepository => Message::Git(message::GitMessage::RefreshRepository),
         UiMessage::RunRemote(value) => Message::Git(message::GitMessage::RunRemote(value)),
-        UiMessage::SelectAllVisibleFileLines(value) => {
-            Message::Git(message::GitMessage::SelectAllVisibleFileLines(value))
+        UiMessage::SetVisibleFilesSelected { files, selected } => {
+            Message::Git(message::GitMessage::SetVisibleFilesSelected { files, selected })
         }
         UiMessage::SelectGitWorktree(value) => {
             Message::Git(message::GitMessage::SelectGitWorktree(value))

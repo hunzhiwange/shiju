@@ -3,6 +3,7 @@ use iced::{Element, Border, Length};
 use iced::widget::{Space, button, container, column, row, text};
 use std::collections::{HashMap, HashSet};
 use crate::DiffTheme;
+use super::diff_view::file_view::{FileLineSelectionState, file_line_selection_for_diff};
 use super::{utils, ops::DiffFileMeta};
 pub use super::panel_layout::*;
 pub use super::discard_modal::{discard_file_modal, PanelMessage};
@@ -65,7 +66,7 @@ impl ViewInput<'_> {
     } }
 }
 pub struct ViewSlots<'a, E> {
-    pub header: Element<'a, ViewMessage<E>>,
+    pub header: Option<Element<'a, ViewMessage<E>>>,
     pub filter_options: Option<Element<'a, ViewMessage<E>>>,
     pub toolbar: Element<'a, ViewMessage<E>>,
     pub commit_panel: Option<Element<'a, ViewMessage<E>>>,
@@ -74,6 +75,7 @@ pub struct ViewSlots<'a, E> {
 }
 pub struct FileProjection {
     pub diff_files: Vec<DiffFileMeta>,
+    pub(crate) selection: Option<FileLineSelectionState>,
     pub included_count: usize, pub excluded_count: usize,
     pub new_count: usize, pub modified_count: usize, pub deleted_count: usize,
 }
@@ -142,7 +144,48 @@ pub fn project_files(app: &ViewInput<'_>) -> FileProjection {
                 || (app.git_filter_deleted && matches!(m.status, utils::FileStatus::Deleted))
         });
     }
-    FileProjection { diff_files, included_count, excluded_count, new_count, modified_count, deleted_count }
+    let mut states = diff_files.iter().map(|meta| {
+        use FileLineSelectionState::{All, None, Partial};
+
+        let file = meta.path.as_str();
+        if app.render_ctx.is_file_staged(file) {
+            return All;
+        }
+        if !included_files.contains(file) {
+            return None;
+        }
+        let contents = app
+            .git_diff_contents
+            .get(file)
+            .map(|(old, new)| (old.as_str(), new.as_str()));
+        match file_line_selection_for_diff(
+            &app.render_ctx,
+            file,
+            meta.status,
+            contents,
+            meta.insertions,
+            meta.deletions,
+        ) {
+            None if app.staged_hunks_selected.iter().any(|(path, _)| path == file) => Partial,
+            state => state,
+        }
+    });
+    let selection = states.next().map(|first| {
+        if first != FileLineSelectionState::Partial && states.all(|state| state == first) {
+            first
+        } else {
+            FileLineSelectionState::Partial
+        }
+    });
+    FileProjection {
+        diff_files,
+        selection,
+        included_count,
+        excluded_count,
+        new_count,
+        modified_count,
+        deleted_count,
+    }
 }
 pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProjection, mut slots: ViewSlots<'a, E>) -> Element<'a, ViewMessage<E>> {
     let FileProjection { diff_files, .. } = projection;

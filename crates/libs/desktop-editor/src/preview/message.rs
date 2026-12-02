@@ -253,7 +253,7 @@ pub enum PreviewMessage {
 
     /// 自动保存延迟已到达。
     AutoSaveDelayElapsed {
-        path: String,
+        tab_id: iced::widget::Id,
         revision: u64,
     },
 

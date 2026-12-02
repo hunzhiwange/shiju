@@ -41,7 +41,7 @@ pub struct State {
     pub preview_tabs: Vec<PreviewTab>,
     /// Standalone editors parked while the current project owns `preview_tabs`.
     pub standalone_preview_tabs: Vec<PreviewTab>,
-    pub(crate) standalone_preview_active_path: Option<String>,
+    pub standalone_preview_active_path: Option<String>,
     pub project_preview_active_path: HashMap<String, Option<String>>,
     pub active_preview_path: Option<String>,
     pub screen: Screen,

@@ -19,7 +19,6 @@
 use crate::DiffTheme;
 use crate::message_git::messages as message;
 use crate::page::help::with_settings_help_modal;
-use desktop_ui_controls::system_settings_common::help::selectable_settings_help_modal;
 use iced::Element;
 use iced::Length;
 use iced::widget::column;
@@ -216,17 +215,20 @@ fn view_input<'a>(app: &ViewContext<'a>) -> domain::ViewInput<'a> {
     }
 }
 pub fn view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
-    view_layout(app, None, false)
+    view_layout(app, None, false).1
 }
 
 pub fn view_with_project_picker<'a>(
     app: &ViewContext<'a>,
     picker: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    view_layout(app, Some(picker), false)
+    view_layout(app, Some(picker), false).1
 }
 
-pub fn workbench_view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
+/// Returns the workbench action buttons and the repository content for separate placement.
+pub fn workbench_view<'a>(
+    app: &ViewContext<'a>,
+) -> (Option<Element<'a, Message>>, Element<'a, Message>) {
     view_layout(app, None, true)
 }
 
@@ -234,19 +236,16 @@ fn view_layout<'a>(
     app: &ViewContext<'a>,
     project_picker: Option<Element<'a, Message>>,
     workbench: bool,
-) -> Element<'a, Message> {
+) -> (Option<Element<'a, Message>>, Element<'a, Message>) {
     if app.git.git_repository.history && git_repo_path_for_app(app).is_some() {
-        return with_git_overlays(
-            app,
-            column![
-                (!workbench).then(|| header::view(app, vec![], project_picker, true)),
-                repository::toolbar(app),
-                repository::view(app),
-            ]
-                .spacing(10)
-                .height(Length::Fill)
-                .into(),
-        );
+        let body = column![
+            (!workbench).then(|| header::view(app, None, project_picker)),
+            repository::toolbar(app),
+            repository::view(app),
+        ]
+        .spacing(10)
+        .height(Length::Fill);
+        return (None, with_git_overlays(app, body.into()));
     }
     use domain::ViewMessage as Local;
     let input = view_input(app);
@@ -279,14 +278,22 @@ fn view_layout<'a>(
         )
         .map(Local::External)
     });
+    let selection = projection
+        .selection
+        .map(|state| (state, projection.diff_files.iter().map(|meta| meta.path.clone()).collect()));
+    let (actions, header) = if workbench {
+        let actions = header::workbench_actions(app, selection);
+        let actions = if app.git.show_git_filter_help_modal || app.git.show_git_copy_modal {
+            desktop_ui_controls::system_settings_common::settings_inactive_view(actions)
+        } else {
+            actions
+        };
+        (Some(actions), None)
+    } else {
+        (None, Some(header::view(app, selection, project_picker).map(Local::External)))
+    };
     let slots = domain::ViewSlots {
-        header: header::view(
-            app,
-            projection.diff_files.iter().map(|meta| meta.path.clone()).collect(),
-            project_picker,
-            !workbench,
-        )
-        .map(Local::External),
+        header,
         filter_options: app.git.show_git_filter_options.then(|| {
             filter_options::view(
                 app,
@@ -325,7 +332,7 @@ fn view_layout<'a>(
             Message::Git(message::GitMessage::DiffScrollChanged { offset_y, viewport_h })
         }
     });
-    with_git_overlays(app, base)
+    (actions, with_git_overlays(app, base))
 }
 
 fn with_git_overlays<'a>(
@@ -334,16 +341,6 @@ fn with_git_overlays<'a>(
 ) -> Element<'a, Message> {
     let mut base = base_content;
 
-    if app.git.show_git_commit_help_modal {
-        base = selectable_settings_help_modal(
-            app.desktop_locale,
-            app.last_copied_code_hash,
-            base,
-            left_panel::COMMIT_HELP_TITLE,
-            left_panel::COMMIT_HELP_TEXT,
-            Message::Git(message::GitMessage::CommitHelpClose),
-        );
-    }
     if app.git.show_git_filter_help_modal {
         base = with_settings_help_modal(
             app,

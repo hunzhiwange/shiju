@@ -1,4 +1,6 @@
 //! 独立标签页的项目、工作树和文件浏览状态。
+use std::collections::HashMap;
+
 use crate::app::message::git::{self, GitMessage, Source};
 use crate::app::{App, Message, Screen};
 use desktop_git_ui::state::State as GitState;
@@ -8,8 +10,13 @@ use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 
 mod files;
 mod find;
+#[cfg(test)]
+mod project_switch_tests;
 mod view;
-pub(crate) use files::{clipboard_shortcut, preview_diff_file, preview_snapshot, save_active};
+pub(crate) use files::{
+    clipboard_shortcut, focus_context_changed, preview_diff_file, preview_snapshot, save_active,
+    visible_editor, window_unfocused,
+};
 pub(crate) use view::{inline_project_picker, view, with_overlays};
 
 pub(crate) const TAB_ID: &str = "git_workbench";
@@ -30,6 +37,9 @@ pub(crate) enum Event {
     ToggleSummary,
     Git(u64, Box<GitMessage>),
     Files(u64, files::Event),
+    AutoSaveDelayElapsed(u64, u64),
+    // 保存可能在切换项目后完成，按预览标签标识投递。
+    FileSaved(u64, String, Result<(), String>),
 }
 
 impl std::fmt::Debug for Event {
@@ -57,6 +67,8 @@ pub(crate) struct Workbench {
     layout: pane_grid::State<bool>,
     show_editor: bool,
     files: files::State,
+    project_drafts: HashMap<String, files::ProjectDrafts>,
+    preview_request: u64,
     pub(crate) git: GitState,
     epoch: u64,
     repo: Option<String>,
@@ -82,6 +94,8 @@ impl Default for Workbench {
             layout,
             show_editor: false,
             files: Default::default(),
+            project_drafts: HashMap::new(),
+            preview_request: 0,
             git: GitState::new(true, true),
             epoch: 0,
             repo: None,
@@ -144,7 +158,6 @@ impl Workbench {
             && !self.switching_branch
             && !self.git.git_repository.history
             && self.git.show_git_diff_summary
-            && !self.git.show_git_commit_help_modal
             && !self.git.show_git_filter_help_modal
             && !self.git.show_git_custom_diff_modal
             && !self.git.show_git_copy_modal
@@ -159,7 +172,27 @@ impl Workbench {
     pub(crate) fn editors_mut(
         &mut self,
     ) -> impl Iterator<Item = &mut desktop_editor::components::editor::Editor> {
-        self.files.previews.iter_mut().filter_map(|tab| tab.document().map(|doc| &mut doc.editor))
+        self.files
+            .previews
+            .iter_mut()
+            .chain(self.project_drafts.values_mut().flat_map(|drafts| &mut drafts.previews))
+            .filter_map(|tab| tab.document().map(|doc| &mut doc.editor))
+    }
+
+    fn reset_project(&mut self, previous_directory: Option<String>) {
+        if let Some(directory) = previous_directory
+            && let Some(drafts) =
+                self.files.take_drafts(self.git.selected_git_worktree_directory.take())
+        {
+            self.project_drafts.insert(directory, drafts);
+        }
+        self.reset_checkout(false);
+        if let Some(directory) = self.project_directory().map(str::to_owned)
+            && let Some(drafts) = self.project_drafts.remove(&directory)
+        {
+            self.git.selected_git_worktree_directory = self.files.restore_drafts(drafts);
+            self.show_editor = true;
+        }
     }
 
     fn reset_checkout(&mut self, keep_worktrees: bool) {
@@ -210,9 +243,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let state = &mut app.git_workbench;
             if state.busy() || !state.projects.iter().any(|project| project.id == id) {
                 return Task::none();
-            }
-            if state.selected.as_deref() != Some(&id) && state.files.has_unsaved() {
-                return unsaved_toast(app);
             }
             state.pending_directory = None;
             select_project(state, id)
@@ -287,6 +317,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Git(epoch, event) if epoch == app.git_workbench.epoch => update_git(app, *event),
         Event::Files(epoch, event) if epoch == app.git_workbench.epoch => files::update(app, event),
+        Event::AutoSaveDelayElapsed(id, revision) => files::auto_save_elapsed(app, id, revision),
+        Event::FileSaved(id, content, result) => files::finish_save(app, id, content, result),
         Event::Git(..)
         | Event::Files(..)
         | Event::RepositoryReady(..)
@@ -315,9 +347,6 @@ fn open_tab(app: &mut App) {
 pub(super) fn open_project(app: &mut App, directory: String) -> Task<Message> {
     let state = &app.git_workbench;
     let same_project = state.switcher_project_directory() == Some(directory.as_str());
-    if !same_project && state.files.has_unsaved() {
-        return unsaved_toast(app);
-    }
     if !same_project && state.busy() {
         return app.show_localized_toast(
             crate::app::state::ToastKind::Error,
@@ -339,8 +368,9 @@ pub(super) fn open_project(app: &mut App, directory: String) -> Task<Message> {
         state.pending_directory = None;
         return select_project(state, id);
     }
+    let previous_directory = state.project_directory().map(str::to_owned);
     state.selected = None;
-    state.reset_checkout(false);
+    state.reset_project(previous_directory);
     let task = load_projects(app);
     app.git_workbench.pending_directory = Some(directory);
     task
@@ -376,7 +406,7 @@ pub(super) fn remove_project(app: &mut App, directory: &str) {
     state.projects.retain(|project| project.directory != directory);
     if was_selected && !state.busy() {
         state.selected = None;
-        state.reset_checkout(false);
+        state.reset_project(Some(directory.to_owned()));
     }
 }
 
@@ -389,6 +419,7 @@ fn load_projects(app: &mut App) -> Task<Message> {
         state.projects.clear();
         state.projects_loading = false;
         state.switching_branch = false;
+        state.project_drafts.clear();
         state.reset_checkout(false);
         state.endpoint = Some(endpoint.clone());
     }
@@ -456,12 +487,11 @@ fn apply_projects(app: &mut App, request: u64, result: Result<Vec<Project>, Stri
     }
     if state.project().is_some() {
         if previous_dir.as_deref() != state.project_directory() {
-            state.reset_checkout(false);
+            state.reset_project(previous_dir);
         }
         return refresh_checkout(state);
     }
-    state.selected = None;
-    let next = state
+    state.selected = state
         .projects
         .iter()
         .find(|project| {
@@ -469,12 +499,8 @@ fn apply_projects(app: &mut App, request: u64, result: Result<Vec<Project>, Stri
         })
         .or_else(|| state.projects.first())
         .map(|project| project.id.clone());
-    if let Some(id) = next {
-        select_project(state, id)
-    } else {
-        state.reset_checkout(false);
-        Task::none()
-    }
+    state.reset_project(previous_dir);
+    refresh_checkout(state)
 }
 
 fn select_project(state: &mut Workbench, id: String) -> Task<Message> {
@@ -484,8 +510,9 @@ fn select_project(state: &mut Workbench, id: String) -> Task<Message> {
     {
         return Task::none();
     }
+    let previous_directory = state.project_directory().map(str::to_owned);
     state.selected = Some(id);
-    state.reset_checkout(false);
+    state.reset_project(previous_directory);
     refresh_checkout(state)
 }
 
@@ -610,7 +637,7 @@ fn update_git(app: &mut App, event: GitMessage) -> Task<Message> {
                     !options.iter().any(|option| &option.directory == directory)
                 });
             state.git.git_worktree_options = options;
-            if missing && !state.busy() {
+            if missing && !state.busy() && !state.files.has_unsaved() {
                 state.git.selected_git_worktree_directory = None;
                 state.git.selected_branch = None;
                 state.reset_checkout(true);

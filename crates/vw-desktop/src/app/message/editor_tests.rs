@@ -247,16 +247,36 @@ fn editor_actions_with_missing_active_tab_leave_other_tabs_unchanged() {
 fn clipboard_content_undo_and_redo_mutate_only_the_active_editor() {
     let mut app = app_with_active_preview("tail");
     app.navigation_tabs.preview_tabs.push(preview_tab("/tmp/other.txt", "other"));
+    app.preview_state.preview_auto_save_mode = crate::app::PreviewAutoSaveMode::AfterDelay;
 
     let _ = update(&mut app, EditorMessage::ClipboardContentReceived(Some("head ".to_string())));
     assert_eq!(app.navigation_tabs.preview_tabs[0].editor.content(), "head tail");
+    assert!(app.navigation_tabs.preview_tabs[0].is_dirty);
     assert_eq!(app.navigation_tabs.preview_tabs[1].editor.content(), "other");
 
     let _ = update(&mut app, EditorMessage::Undo);
     assert_eq!(app.navigation_tabs.preview_tabs[0].editor.content(), "tail");
+    assert!(!app.navigation_tabs.preview_tabs[0].is_dirty);
 
     let _ = update(&mut app, EditorMessage::Redo);
     assert_eq!(app.navigation_tabs.preview_tabs[0].editor.content(), "head tail");
+    assert!(app.navigation_tabs.preview_tabs[0].is_dirty);
+    assert_eq!(app.navigation_tabs.preview_tabs[0].auto_save_revision, 3);
+    assert_eq!(app.navigation_tabs.preview_tabs[1].auto_save_revision, 0);
+}
+
+#[test]
+fn clipboard_content_received_after_switch_does_not_edit_another_tab() {
+    let mut app = app_with_active_preview("tail");
+    let original_tab = app.navigation_tabs.preview_tabs[0].scroll_id.clone();
+    let second_path = "/tmp/other.txt";
+    app.navigation_tabs.preview_tabs.push(preview_tab(second_path, "other"));
+    app.navigation_tabs.active_preview_path = Some(second_path.into());
+
+    let _ = update(&mut app, EditorMessage::ClipboardContentForTab(original_tab, "head ".into()));
+
+    assert_eq!(app.navigation_tabs.preview_tabs[0].editor.content(), "tail");
+    assert_eq!(app.navigation_tabs.preview_tabs[1].editor.content(), "other");
 }
 
 #[cfg(not(target_arch = "wasm32"))]

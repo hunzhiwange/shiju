@@ -112,15 +112,13 @@ fn map_global_event_maps_mouse_and_window_events() {
         id,
     );
     let Some(Message::Batch(unfocused_messages)) = unfocused else {
-        panic!("window unfocus should hide docked surfaces and notify preview");
+        panic!("window unfocus should cancel file drags and preserve the window ID");
     };
     assert!(unfocused_messages.iter().any(|message| matches!(
         message,
         Message::WindowUnfocused(window_id) if *window_id == id
     )));
-    assert!(
-        unfocused_messages.iter().any(|message| matches!(message, Message::PreviewWindowUnfocused))
-    );
+    assert!(unfocused_messages.iter().any(|message| matches!(message, Message::FileTreeDragCancel)));
 }
 
 #[test]

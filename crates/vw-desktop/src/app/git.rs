@@ -9,10 +9,10 @@ pub use desktop_git::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop_git::git_log;
 
-fn backend_shell(shell: Shell) -> desktop_git::Shell {
+pub(super) fn backend_shell(shell: Shell) -> desktop_git::Shell {
     match shell {
-        Shell::Bash => desktop_git::Shell::Bash,
         Shell::Zsh => desktop_git::Shell::Zsh,
+        _ => desktop_git::Shell::Bash,
     }
 }
 

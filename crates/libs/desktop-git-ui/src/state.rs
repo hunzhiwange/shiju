@@ -34,12 +34,12 @@ pub struct State {
     pub git_commit_description_editor: text_editor::Content,
     pub show_git_commit_description: bool,
     pub git_commit_in_progress: bool,
-    pub show_git_commit_help_modal: bool,
     pub show_git_filter_help_modal: bool,
     pub staged_files_selected: Vec<String>,
     pub staged_hunks_selected: Vec<(String, usize)>,
     pub staged_lines_selected: Vec<(String, usize)>,
     pub staged_old_lines_selected: Vec<(String, usize)>,
+    pub(crate) git_selection_repo_path: Option<String>,
     pub git_diff_selected_lines: Vec<GitDiffSelectedLine>,
     pub git_diff_drag_range: Option<GitDiffLineRange>,
     pub git_diff_selected_range: Option<GitDiffLineRange>,
@@ -114,12 +114,12 @@ impl State {
             git_commit_description_editor: iced::widget::text_editor::Content::new(),
             show_git_commit_description: false,
             git_commit_in_progress: false,
-            show_git_commit_help_modal: false,
             show_git_filter_help_modal: false,
             staged_files_selected: vec![],
             staged_hunks_selected: vec![],
             staged_lines_selected: vec![],
             staged_old_lines_selected: vec![],
+            git_selection_repo_path: None,
             git_diff_selected_lines: vec![],
             git_diff_drag_range: None,
             git_diff_selected_range: None,
@@ -174,6 +174,14 @@ impl Default for State {
 }
 
 impl State {
+    pub(crate) fn clear_commit_selection(&mut self) {
+        self.staged_files_selected.clear();
+        self.staged_hunks_selected.clear();
+        self.staged_lines_selected.clear();
+        self.staged_old_lines_selected.clear();
+        self.git_selection_repo_path = None;
+    }
+
     pub fn apply_preferences(&mut self, cfg: &serde_json::Value) {
         for (key, setting) in [
             ("show_git_diff_summary", &mut self.show_git_diff_summary),

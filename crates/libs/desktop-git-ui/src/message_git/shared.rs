@@ -4,6 +4,7 @@ use desktop_workspace::workspace_state::GitDiffSelectedLine;
 use crate::git_panel::diff_view::GitDiffLineRange;
 use iced::Font;
 use iced_code_editor::theme;
+use std::collections::HashMap;
 pub fn text_too_large_for_code_editor(s: &str) -> bool {
     const MAX_BYTES: usize = 1_000_000;
     const MAX_LINES: usize = 20_000;
@@ -288,7 +289,6 @@ pub fn clear_stage_selection_for_lines(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn normalize_stage_line_selections(
     staged_lines_selected: &mut Vec<(String, usize)>,
     staged_old_lines_selected: &mut Vec<(String, usize)>,
@@ -299,7 +299,50 @@ pub fn normalize_stage_line_selections(
     (*staged_old_lines_selected).dedup();
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn expand_staged_file_for_line_deselection(
+    staged_files: &mut Vec<String>,
+    staged_hunks: &mut Vec<(String, usize)>,
+    staged_lines: &mut Vec<(String, usize)>,
+    staged_old_lines: &mut Vec<(String, usize)>,
+    metas: &[crate::git_panel::ops::DiffFileMeta],
+    contents: &HashMap<String, (String, String)>,
+    file: &str,
+    targets: impl IntoIterator<Item = (usize, bool)>,
+) {
+    let Some(selected_index) = staged_files.iter().position(|selected| selected == file) else {
+        return;
+    };
+    let Some((old_content, new_content)) = contents.get(file) else {
+        return;
+    };
+    let Some(meta) = metas.iter().find(|meta| meta.path == file) else {
+        return;
+    };
+    let (old_changed, new_changed) =
+        crate::git_panel::diff_view::file_view::changed_file_line_sets(
+            meta.status,
+            old_content,
+            new_content,
+        );
+    if !targets.into_iter().any(|(line, is_old)| {
+        let changed = if is_old { &old_changed } else { &new_changed };
+        changed.contains(&line)
+    }) {
+        return;
+    }
+
+    staged_files.remove(selected_index);
+    staged_hunks.retain(|(selected_file, _)| selected_file != file);
+    replace_stage_selection_for_file_lines(
+        staged_lines,
+        staged_old_lines,
+        file,
+        &old_changed,
+        &new_changed,
+    );
+    normalize_stage_line_selections(staged_lines, staged_old_lines);
+}
+
 pub fn replace_stage_selection_for_file_lines(
     staged_lines_selected: &mut Vec<(String, usize)>, staged_old_lines_selected: &mut Vec<(String, usize)>,
     file: &str,

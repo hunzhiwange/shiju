@@ -30,6 +30,8 @@
 use iced::{Element, Task};
 use iced_code_editor::{CodeEditor, ContextMenuEntry, i18n, theme};
 
+mod focus_view;
+
 pub const APP_CONTEXT_MENU_INSERT_SELECTION: &str = "app.insert_selection";
 pub const APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS: &str =
     "app.insert_selection_positions";
@@ -545,7 +547,13 @@ impl Editor {
     where
         Message: Clone + 'static,
     {
-        self.inner.view().map(on_event)
+        let content = self.inner.view();
+        let content = if self.inner.is_focused() {
+            focus_view::observe_press_outside(content)
+        } else {
+            content
+        };
+        content.map(on_event)
     }
 }
 

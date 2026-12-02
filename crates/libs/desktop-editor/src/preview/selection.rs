@@ -7,8 +7,11 @@ pub fn editor_message_may_change_content(message: &iced_code_editor::Message) ->
         iced_code_editor::Message::CharacterInput(_)
             | iced_code_editor::Message::Backspace
             | iced_code_editor::Message::Delete
+            | iced_code_editor::Message::DeleteWordBack
+            | iced_code_editor::Message::DeleteWordForward
             | iced_code_editor::Message::Enter
             | iced_code_editor::Message::Tab
+            | iced_code_editor::Message::Backtab
             | iced_code_editor::Message::Paste(_)
             | iced_code_editor::Message::Cut
             | iced_code_editor::Message::DeleteSelection

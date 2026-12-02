@@ -114,17 +114,10 @@ pub fn render_insert_ops(
                     false,
                 ))
                 .into();
-        let line_checked_base = render_ctx.selected_new_lines.contains(&(file, new_idx));
         let line_checked = render_ctx.is_new_line_staged(file, new_idx);
         let stage_cb = diff_line_select_button(
             line_checked,
-            if line_checked_base {
-                // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                Message::ToggleStageLine(file.to_string(), new_idx, false)
-            } else {
-                // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                Message::ToggleStageLine(file.to_string(), new_idx, true)
-            },
+            Message::ToggleStageLine(file.to_string(), new_idx, !line_checked),
             render_ctx.read_only,
         );
 

@@ -104,26 +104,11 @@ pub fn render_delete_ops(
                 ))
                 .into();
 
-        let old_line_checked_base = render_ctx.selected_old_lines.contains(&(file, old_idx));
         let old_line_checked = render_ctx.is_old_line_staged(file, old_idx);
 
         let stage_old_cb = diff_line_select_button(
             old_line_checked,
-            if old_line_checked_base {
-                // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                Message::ToggleStageOldLine(
-                    file.to_string(),
-                    old_idx,
-                    false,
-                )
-            } else {
-                // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                Message::ToggleStageOldLine(
-                    file.to_string(),
-                    old_idx,
-                    true,
-                )
-            },
+            Message::ToggleStageOldLine(file.to_string(), old_idx, !old_line_checked),
             render_ctx.read_only,
         );
 

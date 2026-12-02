@@ -26,7 +26,8 @@ use desktop_ui_controls::system_settings_common::icon_svg;
 
 use super::messages::UiMessage as Message;
 
-use super::ui::small_plain_icon_button;
+use super::diff_view::file_view::FileLineSelectionState;
+use super::ui::{small_plain_icon_button, small_plain_icon_button_maybe};
 
 const WORKTREE_TRIGGER_WIDTH: f32 = 90.0;
 const WORKTREE_MENU_WIDTH: f32 = 300.0;
@@ -245,7 +246,7 @@ fn worktree_menu<'a, External: Clone + 'static>(app: &Input<'_>) -> Element<'a, 
 /// # 参数
 ///
 /// - `app`: 应用状态引用，用于读取当前分支、视图模式等状态
-/// - `files_list`: 文件列表，用于判断是否全部展开/折叠
+/// - `selection`: 当前筛选列表的选中状态和文件路径
 ///
 /// # 返回值
 ///
@@ -254,16 +255,14 @@ fn worktree_menu<'a, External: Clone + 'static>(app: &Input<'_>) -> Element<'a, 
 /// # 界面元素
 ///
 /// 1. **分支按钮**: 显示当前分支名称，点击打开终端
-/// 2. **全选按钮**: 选中当前列表中的所有变更行
-/// 3. **反选按钮**: 反选当前列表中的所有变更行
-/// 4. **摘要输入框开关**: 显示或隐藏 Git diff 摘要输入框
-/// 5. **过滤选项**: 打开或关闭 Git 过滤选项面板
+/// 2. **三态选择按钮**: 全选或取消选中当前筛选列表中的变更
+/// 3. **摘要输入框开关**: 显示或隐藏 Git diff 摘要输入框
+/// 4. **过滤选项**: 打开或关闭 Git 过滤选项面板
 ///
-pub fn view<'a, External: Clone + 'static>(
+pub(crate) fn view<'a, External: Clone + 'static>(
     app: &Input<'_>,
-    files_list: Vec<String>,
+    selection: Option<(FileLineSelectionState, Vec<String>)>,
     project_picker: Option<Element<'a, Message<External>>>,
-    show_repository_controls: bool,
 ) -> Element<'a, Message<External>> {
     // 获取当前分支名称，如果未选择则显示 "-"
     let full_branch_name = app.selected_branch.clone().unwrap_or_else(|| "-".to_string());
@@ -339,16 +338,50 @@ pub fn view<'a, External: Clone + 'static>(
                 .into()
         });
 
-    let select_all_btn = small_plain_icon_button(
-        Some(Icon::CheckSquare),
-        desktop_i18n::I18n::new(app.desktop_locale).__("全选当前列表的变更行").to_owned(),
-        Message::SelectAllVisibleFileLines(files_list.clone()),
-    );
+    let leading = row![project_picker, worktree_picker, branch]
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
+    let actions = action_buttons(app, selection);
+    let content = row![leading, Space::new().width(Length::Fill), actions]
+        .spacing(10)
+        .align_y(iced::Alignment::Center);
+    with_hover(content.into())
+}
 
-    let invert_select_btn = small_plain_icon_button(
-        Some(Icon::Square),
-        desktop_i18n::I18n::new(app.desktop_locale).__("反选当前列表的变更行").to_owned(),
-        Message::InvertVisibleFileLines(files_list.clone()),
+pub(crate) fn workbench_actions<External: Clone + 'static>(
+    app: &Input<'_>,
+    selection: Option<(FileLineSelectionState, Vec<String>)>,
+) -> Element<'static, Message<External>> {
+    with_hover(action_buttons(app, selection))
+}
+
+fn action_buttons<External: Clone + 'static>(
+    app: &Input<'_>,
+    selection: Option<(FileLineSelectionState, Vec<String>)>,
+) -> Element<'static, Message<External>> {
+    let (icon, tip, action) = match selection {
+        Some((state, files)) => {
+            let (icon, tip) = match state {
+                FileLineSelectionState::None => (Icon::Square, "未选中，点击全选当前列表的变更"),
+                FileLineSelectionState::Partial => {
+                    (Icon::SquareHalf, "部分选中，点击全选当前列表的变更")
+                }
+                FileLineSelectionState::All => {
+                    (Icon::CheckSquare, "已全选，点击取消当前列表的所有选择")
+                }
+            };
+            let action = Message::SetVisibleFilesSelected {
+                files,
+                selected: state != FileLineSelectionState::All,
+            };
+            (icon, tip, Some(action))
+        }
+        None => (Icon::Square, "没有可选的变更", None),
+    };
+    let select_btn = small_plain_icon_button_maybe(
+        Some(icon),
+        desktop_i18n::I18n::new(app.desktop_locale).__(tip).to_owned(),
+        action,
     );
 
     // 构建摘要输入框显示/隐藏切换按钮
@@ -371,7 +404,7 @@ pub fn view<'a, External: Clone + 'static>(
         filter_options_toggle_message(app.show_git_filter_options),
     );
 
-    let mut buttons = row![select_all_btn, invert_select_btn, summary_toggle, filter_btn]
+    let mut buttons = row![select_btn, summary_toggle, filter_btn]
         .spacing(8)
         .align_y(iced::Alignment::Center);
     // 工作模式由外层资源区标题栏负责切换布局。
@@ -391,33 +424,14 @@ pub fn view<'a, External: Clone + 'static>(
             ));
     }
 
-    let actions: Element<'_, Message<External>> = row![buttons, Space::new().width(Length::Fixed(10.0))]
+    row![buttons, Space::new().width(Length::Fixed(10.0))]
         .align_y(iced::Alignment::Center)
-        .into();
+        .into()
+}
 
-    // 构建头部内容行：分支名称 + 弹性空间 + 操作按钮
-    let mut leading = row![].spacing(8).align_y(iced::Alignment::Center);
-    if let Some(picker) = project_picker {
-        leading = leading.push(picker);
-    }
-    if show_repository_controls {
-        if let Some(picker) = worktree_picker {
-            leading = leading.push(picker);
-        }
-        leading = leading.push(branch);
-    }
-
-    let content = row![leading, Space::new().width(Length::Fill), actions]
-        .spacing(10)
-        .align_y(iced::Alignment::Center);
-
-    // 为内容添加容器样式，设置背景色
-    let content = container(content).style(|_theme: &iced::Theme| iced::widget::container::Style {
-        background: None,
-        ..Default::default()
-    });
-
-    // 用 MouseArea 包裹内容，实现悬停显示/隐藏操作按钮的交互
+fn with_hover<External: Clone + 'static>(
+    content: Element<'_, Message<External>>,
+) -> Element<'_, Message<External>> {
     iced::widget::MouseArea::new(content)
         .on_enter(Message::HoverGitPanelHeaderEnter)
         .on_exit(Message::HoverGitPanelHeaderExit)

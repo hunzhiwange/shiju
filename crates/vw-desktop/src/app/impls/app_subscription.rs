@@ -251,7 +251,6 @@ pub(super) fn adapt_global_event(event: desktop_navigation::global_events::Messa
         Event::TraverseFormFocus(id, backwards) => {
             Message::View(message::ViewMessage::TraverseFormFocus(id, backwards))
         }
-        Event::PreviewWindowUnfocused => Message::Preview(message::PreviewMessage::WindowUnfocused),
         #[cfg(not(target_arch = "wasm32"))]
         Event::VoiceChatInterrupt => Message::Voice(message::voice::Event::ChatInterrupt),
         Event::FileTreeFindCaseSensitiveShortcut => {

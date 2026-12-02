@@ -1,7 +1,14 @@
 use crate::git_panel::left_panel as domain;
+use crate::git_panel::messages::UiMessage;
 use crate::page::Message;
 use crate::page::ViewContext;
-pub(super) use domain::{COMMIT_HELP_TEXT, COMMIT_HELP_TITLE};
+use desktop_i18n::I18n;
+use desktop_ui_controls::selectable_text::markdown_selection::selectable_readonly_text;
+use desktop_ui_controls::system_settings_common::settings_muted_text_style;
+use iced::alignment::Horizontal;
+use iced::widget::{column, container, row, scrollable, text};
+use iced::{Alignment, Element, Font, Length, font};
+
 #[cfg(test)]
 pub(super) use domain::{CommitButtonState, CommitPanelState};
 fn input<'a>(app: &ViewContext<'a>) -> domain::Input<'a> {
@@ -28,22 +35,71 @@ pub(super) fn has_selected_changes(app: &ViewContext) -> bool {
 pub(super) fn commit_panel_state(app: &ViewContext) -> CommitPanelState {
     domain::commit_panel_state(&input(app))
 }
-pub fn view<'a>(app: &ViewContext<'a>) -> iced::Element<'a, Message> {
-    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+pub fn view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
+    let i18n = I18n::new(app.desktop_locale);
     let explanation = domain::mode_description(app.git.show_git_diff_summary);
     let title = i18n.__("提交所选变更");
-    let help = crate::page::help::settings_hover_help_label(
+    let guide_title = text(i18n.__(domain::COMMIT_HELP_TITLE))
+        .size(14)
+        .font(Font { weight: font::Weight::Bold, ..Font::DEFAULT });
+    let guide_text = selectable_readonly_text(
+        i18n.__(domain::COMMIT_HELP_TEXT),
+        Length::Fill,
+        Font::DEFAULT,
+        &[],
         i18n,
-        None,
-        title,
-        iced::widget::text(title).size(14),
-        i18n.__(explanation),
     );
-    domain::view(
-        &input(app),
-        iced::Element::from(help).map(crate::git_panel::messages::UiMessage::External),
+    let guide_body = scrollable(guide_text).height(200).direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new().width(4).scroller_width(4).spacing(7),
+    ));
+    let details = column![guide_title, guide_body].spacing(3);
+    let title_controls = crate::page::help::settings_hover_help_label(
+        i18n,
+        title,
+        text(title).size(14).wrapping(text::Wrapping::WordOrGlyph),
+        i18n.__(explanation),
+        details.into(),
     )
-    .map(super::view_messages::map)
+    .wrap()
+    .vertical_spacing(2);
+    let header = row![
+        container(Element::from(title_controls).map(UiMessage::External)).width(Length::Fill),
+        changes_summary(app, i18n).map(|summary| summary.map(UiMessage::External)),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    domain::view(&input(app), header.into()).map(super::view_messages::map)
+}
+
+fn changes_summary(app: &ViewContext<'_>, i18n: I18n) -> Option<Element<'static, Message>> {
+    let repo_path = super::git_repo_path_for_app(app)?;
+    if app.git.git_diff_file_metas_loading
+        || app.git.git_diff_file_metas_repo_path.as_ref() != Some(&repo_path)
+    {
+        return Some(text(i18n.__("加载中")).size(12).style(settings_muted_text_style).into());
+    }
+
+    let files = &app.git.git_diff_file_metas;
+    let (insertions, deletions) = files.iter().fold((0, 0), |(insertions, deletions), file| {
+        (insertions + file.insertions, deletions + file.deletions)
+    });
+    let file_count =
+        i18n.format("%u 个变更文件", &[files.len().into()]).expect("valid repository file count");
+    let line_counts = row![
+        text(format!("+{insertions}")).size(12).style(text::success),
+        text(format!("-{deletions}")).size(12).style(text::danger),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    Some(
+        row![text(file_count).size(12).style(settings_muted_text_style), line_counts]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .wrap()
+            .vertical_spacing(2)
+            .align_x(Horizontal::Right)
+            .into(),
+    )
 }
 
 #[cfg(test)]

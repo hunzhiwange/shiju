@@ -81,7 +81,6 @@ fn main_view_constructs_selection_help_and_copy_modal_variants() {
     app.git.git_focused_file = Some("src/file.rs".to_string());
     app.git.expanded_files_set.insert("src/file.rs".to_string());
     app.git.git_diff_contents_loading.insert("src/file.rs".to_string());
-    app.git.show_git_commit_help_modal = true;
     app.git.show_git_filter_help_modal = true;
     app.git.show_git_copy_modal = true;
     app.git.git_copy_modal_use_color = false;

@@ -177,25 +177,10 @@ pub fn render_replace_ops(
                     ))
                     .into();
 
-            let old_line_checked_base = render_ctx.selected_old_lines.contains(&(file, old_idx));
             let old_line_checked = render_ctx.is_old_line_staged(file, old_idx);
             let stage_old_cb = diff_line_select_button(
                 old_line_checked,
-                if old_line_checked_base {
-                    // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                    Message::ToggleStageOldLine(
-                        file.to_string(),
-                        old_idx,
-                        false,
-                    )
-                } else {
-                    // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                    Message::ToggleStageOldLine(
-                        file.to_string(),
-                        old_idx,
-                        true,
-                    )
-                },
+                Message::ToggleStageOldLine(file.to_string(), old_idx, !old_line_checked),
                 render_ctx.read_only,
             );
 
@@ -281,25 +266,10 @@ pub fn render_replace_ops(
                     ))
                     .into();
 
-            let line_checked_base = render_ctx.selected_new_lines.contains(&(file, new_idx));
             let line_checked = render_ctx.is_new_line_staged(file, new_idx);
             let stage_cb = diff_line_select_button(
                 line_checked,
-                if line_checked_base {
-                    // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                    Message::ToggleStageLine(
-                        file.to_string(),
-                        new_idx,
-                        false,
-                    )
-                } else {
-                    // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                    Message::ToggleStageLine(
-                        file.to_string(),
-                        new_idx,
-                        true,
-                    )
-                },
+                Message::ToggleStageLine(file.to_string(), new_idx, !line_checked),
                 render_ctx.read_only,
             );
 
@@ -392,26 +362,10 @@ pub fn render_replace_ops(
             let old_part = if has_old {
                 let selected = is_diff_selected(app, render_ctx, file, old_idx, true);
                 let marker_emphasis = selected || hovered_any;
-                let old_line_checked_base =
-                    render_ctx.selected_old_lines.contains(&(file, old_idx));
                 let old_line_checked = render_ctx.is_old_line_staged(file, old_idx);
                 let stage_old_cb = diff_line_select_button(
                     old_line_checked,
-                    if old_line_checked_base {
-                        // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                        Message::ToggleStageOldLine(
-                            file.to_string(),
-                            old_idx,
-                            false,
-                        )
-                    } else {
-                        // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                        Message::ToggleStageOldLine(
-                            file.to_string(),
-                            old_idx,
-                            true,
-                        )
-                    },
+                    Message::ToggleStageOldLine(file.to_string(), old_idx, !old_line_checked),
                     render_ctx.read_only,
                 );
                 let row = render_line_content(
@@ -472,25 +426,10 @@ pub fn render_replace_ops(
             let new_part = if has_new {
                 let selected = is_diff_selected(app, render_ctx, file, new_idx, false);
                 let marker_emphasis = selected || hovered_any;
-                let line_checked_base = render_ctx.selected_new_lines.contains(&(file, new_idx));
                 let line_checked = render_ctx.is_new_line_staged(file, new_idx);
                 let stage_cb = diff_line_select_button(
                     line_checked,
-                    if line_checked_base {
-                        // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                        Message::ToggleStageLine(
-                            file.to_string(),
-                            new_idx,
-                            false,
-                        )
-                    } else {
-                        // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
-                        Message::ToggleStageLine(
-                            file.to_string(),
-                            new_idx,
-                            true,
-                        )
-                    },
+                    Message::ToggleStageLine(file.to_string(), new_idx, !line_checked),
                     render_ctx.read_only,
                 );
                 let row = render_line_content(

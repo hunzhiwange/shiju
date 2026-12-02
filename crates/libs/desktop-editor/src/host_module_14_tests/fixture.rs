@@ -61,6 +61,7 @@ pub struct Fixture {
     pub preview_messages: std::collections::HashMap<String, desktop_i18n::format::Message>,
     pub preview_tab_menu_path: Option<String>,
     pub preview_tab_menu_pos: Option<iced::Point>,
+    pub save_state: crate::preview::tab::SaveState,
 }
 impl Fixture {
     pub fn tab(&mut self, message: PreviewMessage) {
@@ -74,6 +75,11 @@ impl Fixture {
         };
         let _ = crate::preview::tab::update(
             &mut crate::preview::tab::TabState {
+                #[cfg(not(target_arch = "wasm32"))]
+                project_path: self.project_path.clone(),
+                #[cfg(target_arch = "wasm32")]
+                project_path: None,
+                save_state: &mut self.save_state,
                 active_preview_path: &mut self.active_preview_path,
                 preview_tabs: &mut self.preview_tabs,
                 preview_context_target: &mut self.preview_context_target,

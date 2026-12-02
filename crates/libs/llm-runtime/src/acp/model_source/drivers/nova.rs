@@ -1,7 +1,11 @@
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
+const WINDOWS_RUNTIME_UNAVAILABLE: &str =
+    "Nova session_model requires a reviewed Windows runtime and session-owned MCP execution";
+
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(!cfg!(windows), "{WINDOWS_RUNTIME_UNAVAILABLE}");
     let url = reqwest::Url::parse(endpoint)?;
     anyhow::ensure!(
         url.scheme() == "http"
@@ -49,3 +53,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.session_model_id = Some(format!("anthropic/{}", profile.model_alias));
     Ok(())
 }
+
+#[cfg(all(test, windows))]
+#[path = "nova_windows_tests.rs"]
+mod windows_tests;

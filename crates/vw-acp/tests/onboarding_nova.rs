@@ -5,11 +5,27 @@ fn acp_onboarding_nova_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("nova").expect("Nova must be registered");
     assert_eq!(spec.display_name, "Nova");
-    if spec.command == "npx" {
+    if cfg!(windows) {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+    } else if spec.command == "npx" {
         assert_eq!(spec.args, ["-y", "@compass-ai/nova@1.1.65", "acp"]);
     } else {
         assert_eq!(std::path::Path::new(&spec.command).file_stem().unwrap(), "nova");
         assert_eq!(spec.args, ["acp"]);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_nova_unreviewed_npm_entry_cannot_select_a_model_source() {
+    use acp_agent_registry::{verify_windows_acp_launch, windows_acp_model_sources};
+
+    let args = ["-y".into(), "@compass-ai/nova@1.1.65".into(), "acp".into()];
+    assert_eq!(windows_acp_model_sources("nova"), (false, false));
+    for session_model in [false, true] {
+        let error = verify_windows_acp_launch("nova", "npx.cmd", &args, session_model).unwrap_err();
+        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
     }
 }
 

@@ -1,9 +1,29 @@
 {
   "key": "nova",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.1.65",
+      "archive_url": "https://registry.npmjs.org/@compass-ai/nova/-/nova-1.1.65.tgz",
+      "archive_sha256": "c6ee0d8206e169a2fc563c6a50a2e1a01f1604e02015b1d671722a41909930b4",
+      "size": 22067443,
+      "entry": "scripts/bin-wrapper.mjs",
+      "entry_sha256": "82f4ea07714bc0227d9c7206420acc1fdb41cd2f4a2886d1146db47af456119b",
+      "bundle_sha256": "ee9d26976cda1beda9b86a0f05aea0e04a77665ae89d8cfbe5395a11ca6e9935",
+      "wrapper_native_package": "@compass-ai/nova-win32-x64"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.1.65",
+      "archive_url": "https://registry.npmjs.org/@compass-ai/nova/-/nova-1.1.65.tgz",
+      "archive_sha256": "c6ee0d8206e169a2fc563c6a50a2e1a01f1604e02015b1d671722a41909930b4",
+      "size": 22067443,
+      "entry": "scripts/bin-wrapper.mjs",
+      "entry_sha256": "82f4ea07714bc0227d9c7206420acc1fdb41cd2f4a2886d1146db47af456119b",
+      "bundle_sha256": "ee9d26976cda1beda9b86a0f05aea0e04a77665ae89d8cfbe5395a11ca6e9935",
+      "wrapper_native_package": null
+    }
   }
 }

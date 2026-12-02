@@ -47,7 +47,24 @@ struct Tab {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 enum Layout<T> {
     Pane { tabs: Vec<T>, active_tab: Option<T> },
-    Split { vertical: bool, ratio: f32, first: Box<Self>, second: Box<Self> },
+    Split {
+        vertical: bool,
+        #[serde(deserialize_with = "deserialize_split_ratio")]
+        ratio: f32,
+        first: Box<Self>,
+        second: Box<Self>,
+    },
+}
+
+fn deserialize_split_ratio<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<f32, D::Error> {
+    // A flattened workspace buffers arbitrary-precision JSON decimals as Number values.
+    serde_json::Number::deserialize(deserializer)?
+        .as_f64()
+        .map(|ratio| ratio as f32)
+        .filter(|ratio| ratio.is_finite())
+        .ok_or_else(|| serde::de::Error::custom("invalid terminal split ratio"))
 }
 
 impl<T> Layout<T> {

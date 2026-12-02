@@ -25,6 +25,10 @@
 
 ## 统一回归
 
+2026-12-03 按快速执行约定复查当前共享源码：`windows.rs` 仍仅提供固定 ZIP/PE 与 GLM 专用分支，`AcpLaunchProfile::new_for_agent` 的 Windows 私有目录入口仍仅接收 GLM，Amp 驱动仍在发布环境前拒绝。首个实施断点仍为缺少受审 Node、双包依赖闭包与组合安装入口；没有把 npm shim、PATH Node 或 GLM 专用分支作为替代。接通仍需任务 53 的组合制品及 DACL/Worker 隔离实现，随后提供 x64/ARM64 固定 Node 身份和原生运行环境。两架构合约继续 `pending`。
+
+本轮补强生产拒绝探针：每次 `cli_local` / `session_model` 被拒后立即回读会话选项，要求未连接且无残留选择，再尝试下一来源。此前仅在两次拒绝之后回读，可能遗漏被后次请求清除的 `cli_local` 残留。新增残留与意外连接的定向单元测试，保留两架构正基线。本轮仅静态审阅，未运行 Cargo、单元测试、打包或实机验收，有效运行用例仍为 0。
+
 在 Windows 11 x64 和 ARM64 的原生标准用户环境分别执行。可在私有验证目录下载两个固定归档，并分别用 `SHIJU_ACP_WINDOWS_AMP_ADAPTER_ARCHIVE`、`SHIJU_ACP_WINDOWS_AMP_WORKER_ARCHIVE` 设置绝对路径。探针读取并核对原版双包和补丁输入，检查正式网关的安装指引及拒绝原因、发现状态、模型源拒绝、拒绝后未持久化所选模型，以及未公布未经核验的平台和版本。若前置检查全部满足，深度探针仍以 `amp_windows_managed_npm_install_unavailable` 结束。
 
 ```powershell

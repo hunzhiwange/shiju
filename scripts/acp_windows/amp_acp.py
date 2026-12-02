@@ -127,8 +127,8 @@ def run(context):
             selection["model"] = "amp-fixture/selected-model"
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"amp_{source}_not_rejected",
                {"agent": AGENT, "selection": selection})
+        session_options = json.loads(context.request(options_route))
+        check(session_options["connected"] is False and session_options.get("selected_model") is None,
+              "amp_rejected_selection_persisted")
         rejected_sources.append(source)
-    session_options = json.loads(context.request(options_route))
-    check(session_options["connected"] is False and session_options.get("selected_model") is None,
-          "amp_rejected_selection_persisted")
     check(False, "amp_windows_managed_npm_install_unavailable")

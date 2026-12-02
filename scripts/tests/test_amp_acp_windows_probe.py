@@ -32,6 +32,7 @@ def responses():
             for source in amp_acp.MODEL_SOURCES
         ]}),
         rejection(amp_acp.NO_MODEL_SOURCE),
+        json.dumps({"connected": False}),
         rejection(amp_acp.NO_MODEL_SOURCE),
         json.dumps({"connected": False}),
     ]
@@ -58,8 +59,9 @@ class AmpProbeTests(unittest.TestCase):
                 with self.assertRaisesRegex(verifier.Failure, "^amp_windows_managed_npm_install_unavailable$"):
                     amp_acp.run(self.context)
                 route = "/session/amp-fixture/acp-model-source?directory=workspace"
-                self.assertEqual(self.context.request.call_args_list[-3:], [
+                self.assertEqual(self.context.request.call_args_list[-4:], [
                     call(route, {"agent": "amp-acp", "selection": {"source": "cli_local"}}, method="PUT"),
+                    call("/session/amp-fixture/acp-options?directory=workspace"),
                     call(route, {"agent": "amp-acp", "selection": {
                         "source": "session_model", "model": "amp-fixture/selected-model",
                     }}, method="PUT"),
@@ -99,6 +101,27 @@ class AmpProbeTests(unittest.TestCase):
         self.context.request = Mock(side_effect=gateway)
         with self.assertRaisesRegex(verifier.Failure, "^amp_rejected_selection_persisted$"):
             amp_acp.run(self.context)
+
+    def test_cli_local_residue_is_rejected_before_next_selection(self):
+        gateway = responses()
+        gateway[6] = json.dumps({
+            "connected": False, "selected_model": {"source": "cli_local"},
+        })
+        self.context.request = Mock(side_effect=gateway)
+        with self.assertRaisesRegex(verifier.Failure, "^amp_rejected_selection_persisted$"):
+            amp_acp.run(self.context)
+        self.assertEqual(self.context._report["amp_candidate"]["rejected_sources"], [])
+        self.assertEqual(self.context.request.call_count, 7)
+
+    def test_rejected_selection_must_not_establish_a_connection(self):
+        for index in (6, 8):
+            with self.subTest(response=index):
+                gateway = responses()
+                gateway[index] = json.dumps({"connected": True})
+                self.context.request = Mock(side_effect=gateway)
+                with self.assertRaisesRegex(verifier.Failure, "^amp_rejected_selection_persisted$"):
+                    amp_acp.run(self.context)
+                self.assertEqual(self.context.request.call_count, index + 1)
 
     def test_darwin_metadata_is_rejected_before_creating_session(self):
         gateway = responses()

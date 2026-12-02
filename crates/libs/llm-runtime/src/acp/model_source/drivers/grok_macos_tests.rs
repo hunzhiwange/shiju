@@ -31,18 +31,17 @@ fn acp_macos_grok_rejects_unreviewed_native_and_fallback_entries() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn acp_macos_grok_intel_keeps_bound_model_launch_gated() {
+    use crate::acp::source_selection::validate_source_capability;
     use vw_api_acp_model::acp_model_source::{
-        AcpModelSource as Source, AcpModelSourceCapability as Capability,
-        AcpModelSourceRejectionReason as Reason,
+        AcpModelSource as Source, AcpModelSourceRejectionReason as Reason,
     };
 
+    let capabilities = super::super::capabilities("grok");
     assert_eq!(
-        super::super::capabilities("grok"),
-        vec![
-            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli },
-            Capability::Supported { source: Source::CliLocal },
-        ]
+        validate_source_capability(&capabilities, Source::SessionModel),
+        Err(Reason::UnsupportedCli)
     );
+    assert_eq!(validate_source_capability(&capabilities, Source::CliLocal), Ok(()));
     let error = acp_agent_registry::verify_bound_model_executable("grok", "/usr/bin/true")
         .unwrap_err();
     assert!(error.contains("Darwin arm64"));

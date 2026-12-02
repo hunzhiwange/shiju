@@ -5,6 +5,12 @@ pub mod drivers;
 #[cfg(windows)]
 mod windows_private_dir;
 
+pub(super) const LINUX_GNU: bool = cfg!(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+));
+
 /// Process-keyed one-way digest: cache diagnostics cannot disclose or guess credentials.
 pub fn fingerprint(bytes: &[u8]) -> String {
     static KEY: std::sync::LazyLock<ring::hmac::Key> = std::sync::LazyLock::new(|| {
@@ -53,27 +59,62 @@ fn verify_glm_launch_host() -> anyhow::Result<()> {
     Ok(())
 }
 
+pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result<()> {
+    if cfg!(target_os = "linux") {
+        // VT Code's sandbox and Amp's fixed install are candidates. Neither
+        // supplies a reviewed production session-model launch on Linux.
+        anyhow::ensure!(
+            LINUX_GNU && matches!(agent, "glm-acp-agent" | "iflow"),
+            "{agent}: no verified Linux session_model launch"
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn verify_session_model_launch(
+    agent: &str,
+    command: &str,
+    args: &[String],
+) -> anyhow::Result<()> {
+    validate_linux_session_model_target(agent)?;
+    // Claude verifies its native engine when spawning. DimCode and Dirac
+    // retain their original launchers when the session has no MCP mount.
+    if !matches!(agent, "claude" | "dimcode" | "dirac") {
+        acp_agent_registry::verify_reviewed_agent_executable(agent, command)
+            .map_err(anyhow::Error::msg)?;
+    }
+    match agent {
+        "glm-acp-agent" => verify_glm_launch_arguments(args)?,
+        "iflow" if LINUX_GNU => {
+            anyhow::ensure!(
+                args == ["--experimental-acp"],
+                "iFlow managed model requires the pinned ACP argument list"
+            );
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn verify_glm_launch_arguments(args: &[String]) -> anyhow::Result<()> {
+    verify_glm_launch_host()?;
+    anyhow::ensure!(args.is_empty(), "Unsupported managed GLM launch arguments");
+    Ok(())
+}
+
 /// Apply launch policy to the freshly resolved catalog model and host-owned identity.
 pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfig, resolved: &model_types::Model, identity: model_transport::RelayIdentity, state_root: impl FnOnce() -> std::path::PathBuf) -> anyhow::Result<profile::AcpLaunchProfile> {
     anyhow::ensure!(
         resolved.status == "active" && !crate::prompt::is_acp_model(resolved),
         "ACP launch requires an active non-ACP model"
     );
-    // Claude verifies its native engine when spawning, so reused sessions do
-    // not hash the same running executable on every turn.
-    // DimCode and Dirac keep their original launchers for sessions with no MCP mount.
-    // The ACP client requires their reviewed executables for a mount.
-    if !matches!(agent, "claude" | "dimcode" | "dirac") {
-        acp_agent_registry::verify_reviewed_agent_executable(agent, &config.command)
-            .map_err(anyhow::Error::msg)?;
-    }
-    if agent == "glm-acp-agent" {
-        verify_glm_launch_host()?;
-        anyhow::ensure!(config.args.is_empty(), "Unsupported managed GLM launch arguments");
-    }
+    verify_session_model_launch(agent, &config.command, &config.args)?;
     let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, config, identity)?;
-    profile.state_root = Some(state_root());
     profile.apply_model(resolved);
+    if LINUX_GNU {
+        drivers::launch_route(agent, &profile)?;
+    }
+    profile.state_root = Some(state_root());
     Ok(profile)
 }
 

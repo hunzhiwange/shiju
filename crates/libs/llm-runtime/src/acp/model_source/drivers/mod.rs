@@ -86,16 +86,20 @@ pub fn capabilities(
             | "vibe"
             | "hermes"
     );
-    let platform_supported = if agent == "glm-acp-agent" {
-        super::verify_glm_launch_host().is_ok()
+    let verified = if agent == "glm-acp-agent" {
+        super::validate_linux_session_model_target(agent).is_ok()
+            && acp_agent_registry::reviewed_agent_command(agent).is_ok_and(|entry| {
+                entry.is_some_and(|(_, args)| super::verify_glm_launch_arguments(&args).is_ok())
+            })
     } else {
+        // iFlow's explicit Linux managed requests retain their existing
+        // reviewed entry. Public discovery awaits per-architecture evidence.
         cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && verified_release(agent).is_some()
+            && (!patched
+                || acp_agent_registry::reviewed_agent_command(agent)
+                    .is_ok_and(|command| command.is_some()))
     };
-    let verified = platform_supported
-        && verified_release(agent).is_some()
-        && (!patched
-            || acp_agent_registry::reviewed_agent_command(agent)
-                .is_ok_and(|command| command.is_some()));
     vec![
         if verified {
             Capability::Supported { source: Source::SessionModel }
@@ -103,8 +107,7 @@ pub fn capabilities(
             Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli }
         },
         if matches!(agent, "amp-acp" | "harn")
-            || (agent == "junie" && !cfg!(all(target_os = "linux", target_env = "gnu",
-                any(target_arch = "x86_64", target_arch = "aarch64"))))
+            || (agent == "junie" && !super::LINUX_GNU)
             || (agent == "poolside" && verified) {
             Capability::Unsupported { source: Source::CliLocal, reason: Reason::UnsupportedCli }
         } else {

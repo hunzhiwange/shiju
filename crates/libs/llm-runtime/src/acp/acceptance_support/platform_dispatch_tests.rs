@@ -125,3 +125,123 @@ fn acp_platform_dispatch_contract_iflow_and_amp_keep_public_gate() {
     assert!(request::validate_linux_session_mcp("pi", Source::CliLocal, true).is_err());
     assert!(skill_mounts::validate("pi", true).is_err());
 }
+
+#[test]
+fn acp_linux_dispatch_contract_sources_and_mounts_are_independent() {
+    for agent in ["glm-acp-agent", "iflow", "vtcode", "amp-acp", "claude", "codex"] {
+        let session_model = matches!(agent, "glm-acp-agent" | "iflow");
+        assert_eq!(
+            crate::acp::model_source::validate_linux_session_model_target(agent).is_ok(),
+            session_model,
+            "{agent}"
+        );
+        assert_eq!(skill_mounts::validate(agent, true).is_ok(), session_model, "{agent}");
+        assert!(skill_mounts::validate(agent, false).is_ok(), "{agent}");
+        assert_eq!(
+            request::validate_linux_session_mcp(agent, Source::SessionModel, true).is_ok(),
+            session_model,
+            "{agent}"
+        );
+        assert_eq!(
+            request::validate_linux_session_mcp(agent, Source::CliLocal, true).is_ok(),
+            agent == "glm-acp-agent",
+            "{agent}"
+        );
+        assert_eq!(
+            drivers::capabilities(agent).contains(&Capability::Supported { source: Source::CliLocal }),
+            agent != "amp-acp",
+            "{agent}"
+        );
+    }
+}
+
+#[test]
+fn acp_linux_dispatch_contract_unverified_entry_cannot_prepare_or_recover() {
+    use crate::acp::model_source::{launch_identity, prepare_profile};
+    let model = models::test_model(
+        "fixture", "openai-compatible", "http://127.0.0.1:34567/v1", "selected", "Selected",
+    );
+    let root = tempfile::tempdir().unwrap();
+    let executable = root.path().join("unreviewed");
+    let config = agent_config::schema::AcpAgentConfig {
+        command: executable.to_str().unwrap().into(),
+        ..Default::default()
+    };
+    let prepare = |agent| {
+        let identity = launch_identity(Default::default(), "project".into(), agent, &model, "recovered");
+        prepare_profile(agent, &config, &model, identity, || {
+            panic!("invalid Linux launch reached private state preparation")
+        })
+    };
+    assert!(prepare("glm-acp-agent").is_err());
+    std::fs::write(executable, "#!/bin/sh\nexit 0\n").unwrap();
+    for agent in ["glm-acp-agent", "iflow", "vtcode", "amp-acp", "codex"] {
+        assert!(prepare(agent).is_err(), "{agent}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Node.js and access to the pinned GLM npm release"]
+async fn acp_linux_dispatch_contract_glm_install_and_recovery_recheck() {
+    use crate::acp::model_source::{configure_profile, launch_identity, prepare_profile};
+    use acp_types::PermissionMode;
+    use std::{path::PathBuf, process::Command};
+
+    const AGENT: &str = "glm-acp-agent";
+    const ISOLATED_ROOT: &str = "SHIJU_TEST_LINUX_DISPATCH_GLM_ROOT";
+    let Some(root) = std::env::var_os(ISOLATED_ROOT).map(PathBuf::from) else {
+        let root = tempfile::tempdir().unwrap();
+        let test = std::thread::current().name().unwrap().to_owned();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", &test])
+            .env(ISOLATED_ROOT, root.path())
+            .env("VIBEWINDOW_CONFIG_DIR", root.path())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+        return;
+    };
+    let advertised = || {
+        drivers::capabilities(AGENT).contains(&Capability::Supported { source: Source::SessionModel })
+    };
+    assert!(!advertised());
+    acp_agent_registry::install_builtin_agent(AGENT).await.unwrap();
+    assert!(advertised());
+
+    let model = models::test_model(
+        "fixture", "openai-compatible", "http://127.0.0.1:34567/v1", "selected", "Selected",
+    );
+    let (_, config) = config::lookup_acp_command(
+        &Default::default(), &model, &json!({"acp_agent": AGENT}),
+    ).unwrap();
+    let identity = || launch_identity(Default::default(), "project".into(), AGENT, &model, "session");
+    let mut incompatible = model.clone();
+    incompatible.api.protocols = Some(vec![]);
+    assert!(prepare_profile(AGENT, &config, &incompatible, identity(), || {
+        panic!("incompatible model reached private state preparation")
+    }).is_err());
+    let mut profile = prepare_profile(AGENT, &config, &model, identity(), || root.clone()).unwrap();
+    configure_profile(
+        AGENT, &mut profile, "http://127.0.0.1:34567", root.to_str().unwrap(), &Default::default(),
+    ).await.unwrap();
+    assert_eq!(profile.config().env["ACP_GLM_BASE_URL"], "http://127.0.0.1:34567/v1");
+
+    let check_skill = |source, mode| {
+        request::validate_linux_skill_launch(AGENT, source, &config, mode, false, false, false)
+    };
+    assert!(check_skill(Source::SessionModel, Some(PermissionMode::ApproveReads)).is_ok());
+    assert!(check_skill(Source::CliLocal, Some(PermissionMode::ApproveReads)).is_err());
+    assert!(check_skill(Source::SessionModel, Some(PermissionMode::DenyAll)).is_err());
+    let wrong_args = agent_config::schema::AcpAgentConfig {
+        args: vec!["--unexpected".into()],
+        ..config.clone()
+    };
+    assert!(prepare_profile(AGENT, &wrong_args, &model, identity(), || root.clone()).is_err());
+
+    std::fs::write(&config.command, "tampered").unwrap();
+    assert!(!advertised());
+    assert!(check_skill(Source::SessionModel, Some(PermissionMode::ApproveReads)).is_err());
+    assert!(prepare_profile(AGENT, &config, &model, identity(), || {
+        panic!("recovered launch accepted a modified artifact")
+    }).is_err());
+}

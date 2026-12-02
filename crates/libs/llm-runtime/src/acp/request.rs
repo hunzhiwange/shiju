@@ -84,6 +84,8 @@ pub async fn do_stream_request_acp<H: Host>(
         let source = H::model_source(merged_options).map_err(acp_option_error)?;
         if source == AcpModelSource::SessionModel {
             validate_session_model(model, provider_info, auth_info)?;
+            super::model_source::validate_linux_session_model_target(&acp_agent_name)
+                .map_err(to_api_error)?;
         }
         (acp_agent_name, acp_cfg, None, None, source)
     };
@@ -297,19 +299,21 @@ pub async fn do_stream_request_acp<H: Host>(
             return Err(acp_option_error("Droid selected skills require its restricted session-model launch"));
         }
     }
-    let reviewed_session_model = cfg!(all(target_os = "linux", target_env = "gnu",
-        any(target_arch = "x86_64", target_arch = "aarch64")))
+    let reviewed_session_model = super::model_source::LINUX_GNU
         && source == AcpModelSource::SessionModel;
     let glm_managed = reviewed_session_model && acp_agent_name == "glm-acp-agent";
     let iflow_managed = reviewed_session_model && acp_agent_name == "iflow";
     parsed_options.runtime_identity = Some(scoped_session.clone());
     if !employee {
-        parsed_options.skill_view = if (glm_managed || iflow_managed)
-            && !parsed_options.skill_mounts.is_empty()
-        {
-            acp_agent_registry::verify_reviewed_agent_executable(
-                &acp_agent_name, &normalized_acp_cfg.command,
-            ).map_err(acp_option_error)?;
+        let skills_selected = !parsed_options.skill_mounts.is_empty();
+        parsed_options.skill_view = if cfg!(target_os = "linux") && skills_selected {
+            H::validate_mounts(&acp_agent_name, true)?;
+            validate_linux_skill_launch(
+                &acp_agent_name, source, &normalized_acp_cfg,
+                parsed_options.permission_mode, parsed_options.full_access,
+                parsed_options.non_interactive_permissions.is_some(),
+                merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true),
+            )?;
             H::prepare_reviewed_skills(
                 &mut parsed_options.skill_mounts, &cwd, session_id, &scoped_session, &cfg,
             ).await?
@@ -528,10 +532,9 @@ pub async fn do_stream_request_acp<H: Host>(
     {
         return Err(acp_option_error("Stakpak skill mounts require session_model with native reads enabled"));
     }
-    if !employee {
+    if !employee && !cfg!(target_os = "linux") {
         H::validate_mounts(&acp_agent_name, !parsed_options.skill_mounts.is_empty())?;
     }
-
     if acp_agent_name == "dimcode"
         && (!parsed_options.mcp_servers.is_empty() || parsed_options.skill_view.is_some())
     {
@@ -1704,22 +1707,49 @@ pub(super) fn validate_linux_session_mcp(
     selected: bool,
 ) -> Result<(), Error> {
     use vw_api_acp_model::acp_model_source::AcpModelSource;
+    if !cfg!(target_os = "linux") || !selected {
+        return Ok(());
+    }
     let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent);
-    let reviewed_projection = cfg!(all(target_os = "linux", target_env = "gnu",
-        any(target_arch = "x86_64", target_arch = "aarch64")))
-        && matches!(agent, "vtcode" | "glm-acp-agent") && source == AcpModelSource::SessionModel;
-    if selected && !reviewed_projection
-        && (backend.is_some_and(acp_agent_registry::linux_native_only)
-            || (cfg!(target_os = "linux") && backend == Some("pi"))
-            || (cfg!(target_os = "linux") && backend == Some("glm-acp-agent")
-                && source == AcpModelSource::SessionModel)
-            || (cfg!(target_os = "linux") && backend == Some("iflow")
-                && (source != AcpModelSource::SessionModel
-                    || !cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))))
-    {
+    let supported = match (backend, source) {
+        // Preserve GLM's native MCP and explicit custom ACP declarations.
+        (None, _) | (Some("glm-acp-agent"), AcpModelSource::CliLocal) => true,
+        (Some("glm-acp-agent" | "iflow"), AcpModelSource::SessionModel) => {
+            super::model_source::LINUX_GNU
+        }
+        _ => false,
+    };
+    if !supported {
         return Err(acp_option_error(format!("{agent}: no verified Linux session MCP launch")));
     }
     Ok(())
+}
+
+pub(super) fn validate_linux_skill_launch(
+    agent: &str,
+    source: vw_api_acp_model::acp_model_source::AcpModelSource,
+    config: &config::schema::AcpAgentConfig,
+    permission_mode: Option<acp_types::PermissionMode>,
+    full_access: bool,
+    non_interactive: bool,
+    tools_disabled: bool,
+) -> Result<(), Error> {
+    use acp_types::PermissionMode;
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+    if !super::skill_mounts::linux_reviewed_skill_target(agent)
+        || source != AcpModelSource::SessionModel
+        || full_access
+        || non_interactive
+        || tools_disabled
+        || permission_mode == Some(PermissionMode::DenyAll)
+        || (agent == "glm-acp-agent" && permission_mode == Some(PermissionMode::ApproveAll))
+    {
+        return Err(acp_option_error(format!(
+            "{agent}: Linux skills require a reviewed session_model launch with interactive tool approvals"
+        )));
+    }
+    super::model_source::verify_session_model_launch(agent, &config.command, &config.args)
+        .map_err(to_api_error)
 }
 
 /// Validate the captured client model before touching a CLI process. Credentials stay

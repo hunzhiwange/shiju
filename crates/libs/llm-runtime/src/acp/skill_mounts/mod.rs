@@ -43,9 +43,26 @@ pub(super) mod trae;
 mod vibe;
 pub(super) mod vtcode;
 
+pub(super) fn linux_reviewed_skill_target(agent: &str) -> bool {
+    super::model_source::LINUX_GNU
+        && match agent {
+            "glm-acp-agent" => glm_acp_agent::supports_session_view_target(),
+            "iflow" => true,
+            _ => false,
+        }
+}
+
 pub fn validate(agent: &str, selected: bool) -> Result<(), Error> {
     if !selected {
         return Ok(());
+    }
+    if cfg!(target_os = "linux") {
+        let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent);
+        return if backend.is_some_and(linux_reviewed_skill_target) {
+            Ok(())
+        } else {
+            Err(acp_option_error(format!("{agent}: no verified Linux skill directory mount")))
+        };
     }
     let reason = match agent.trim().to_ascii_lowercase().as_str() {
         "codex" => return codex::validate(),

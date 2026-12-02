@@ -1,9 +1,155 @@
 {
   "key": "gemini",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry": "bundle/gemini.js",
+      "args": [
+        "--experimental-acp"
+      ],
+      "node": {
+        "version": "22.22.3",
+        "url": "https://nodejs.org/dist/v22.22.3/win-x64/node.exe",
+        "size": 86969160,
+        "sha256": "780f44f2c53c108bae261ada21a525b4bfe733c020ac85e41bfe94479090ac9b"
+      },
+      "npm": {
+        "@google/gemini-cli": {
+          "version": "0.66.0",
+          "license": "Apache-2.0",
+          "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.66.0.tgz",
+          "size": 20889095,
+          "sha256": "269734d35287fbd8ed2982534258ecf4a95f184b6e06e6732e0d6850c28701d9",
+          "integrity": "sha512-EAtsJ9/JxiphHlduzvhoCkb7I0LdOxyugB5NpUtVqKVGZIWjV3JmurvK89ZrvMbV3kwk5SdWINz1M5ZN/2K/Lw==",
+          "members": {
+            "LICENSE": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+            "package.json": "dfd44e39afc070f5fb28e26b870f980ea41bb4f3ab124a97b977d62b81e36662",
+            "bundle/chunk-HJ5KJXNZ.js": "99eabfd29caacdda55f956c99167ba8181a33c3597c5185c5f6f487ced0114a0",
+            "bundle/chunk-M44FJWED.js": "4e9eba0566cec4de72d6a19515fb85eaeeb06b52f8be38dd129be6f7db7125bb",
+            "bundle/chunk-RZ3ZVTZB.js": "19ff9f53cf4dbe81755abc4f1d8576186ba9bcd9490015f07116db134da07398",
+            "bundle/gemini-22EOGL6O.js": "d4bc46e484a70153d229d0ce1d958ebe6d4914cfb4b96acd853fd332dd4d0f01",
+            "bundle/gemini-B5V54E2S.js": "5e0abc1aa8df60a3a48ea03a03bf3477c52c9b6fde5561d99aedab398c7a5a5b",
+            "bundle/gemini-EOCRFAPZ.js": "6fb39e04f8e909efd5848ae9530487f91d9518bfc4d894b0d18c6a8b8c9c920b",
+            "bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
+          }
+        },
+        "@lydell/node-pty": {
+          "version": "1.1.0",
+          "license": "MIT",
+          "url": "https://registry.npmjs.org/@lydell/node-pty/-/node-pty-1.1.0.tgz",
+          "size": 14504,
+          "sha256": "31b83edeff5c5a22293fe25f70202c5379b44c17ca3f6f37e9b5d5f584a37d27",
+          "integrity": "sha512-VDD8LtlMTOrPKWMXUAcB9+LTktzuunqrMwkYR1DMRBkS6LQrCt+0/Ws1o2rMml/n3guePpS7cxhHF7Nm5K4iMw==",
+          "members": {
+            "LICENSE": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f",
+            "package.json": "9ad08ff9d997f0b22eda432b14799292d2166451814eb0240589726e56cbd418",
+            "index.js": "f744f3bd9bc7717b08a2f267d15f390bec078c9e0fcf0aaa46195a605bcd4275",
+            "requireBinary.js": "96f9281f2e3c5db821c504007658473b5c0981199c7cae5ccdb66f013f00ca94",
+            "windowsPtyAgent.js": "ca68da5b4efd9f3751a0057222c8cd975b6c3c3f353b1af4715b85a32a5404a7"
+          }
+        },
+        "@lydell/node-pty-win32-x64": {
+          "version": "1.1.0",
+          "license": "MIT",
+          "url": "https://registry.npmjs.org/@lydell/node-pty-win32-x64/-/node-pty-win32-x64-1.1.0.tgz",
+          "size": 2272814,
+          "sha256": "f418f20ec3141320b78548330bd177ebfbe0c0ee7830309a5ba5392a205cea5f",
+          "integrity": "sha512-3N56BZ+WDFnUMYRtsrr7Ky2mhWGl9xXcyqR6cexfuCqcz9RNWL+KoXRv/nZylY5dYaXkft4JaR1uVu+roiZDAw==",
+          "members": {
+            "package.json": "d3b8576e55562557ba32b44a8a63b95708ba6ffe777f49122c37d63fa1516efb",
+            "conpty.node": "4a18d193930faea33f5bf9b737754dca6a987f8fd09fdcfe43b9767fcaa54834",
+            "conpty_console_list.node": "6f780d0a0dc023dcf9bf51a203c2f4955b1e2cf1b43efba36395559f82ffe372"
+          }
+        }
+      },
+      "history_patch": {
+        "sha256": "a6941c7fd3cb687d0c794b5879fbb5c1c00d7c7ac7a3ef56ab47036829c94098",
+        "reference_outputs": {
+          "bundle/chunk-HJ5KJXNZ.js": "6f7182e456acef48183bf7f7d9eef806ac8e562f0790c009cd83a4781bf82aa2",
+          "bundle/chunk-M44FJWED.js": "4bb62bf0563eff135141dd22d57a068ad78417f4413310df1701fa7b27356748",
+          "bundle/chunk-RZ3ZVTZB.js": "2b6b9be33f8d9e765db8d6bdcce44724dbc6088d453035bede98fa5c340842fb",
+          "bundle/gemini-22EOGL6O.js": "ccf99b4f40402db19f4f52380c75317db1bb0656529820664dd0af2d7f0e8c34",
+          "bundle/gemini-B5V54E2S.js": "fe06998af7a6d09b88d42311bd5186c9b1609e3ee722c2b43f7390aa19c242be",
+          "bundle/gemini-EOCRFAPZ.js": "f26f50b8eafd82b198d477bfd52ca9ab053ff0788f724ddd17d06656d015ef43",
+          "bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
+        }
+      }
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry": "bundle/gemini.js",
+      "args": [
+        "--experimental-acp"
+      ],
+      "node": {
+        "version": "22.22.3",
+        "url": "https://nodejs.org/dist/v22.22.3/win-arm64/node.exe",
+        "size": 77090120,
+        "sha256": "65044d409333b941086486545992141d1145198d7f0e0fc0c3bf62080fd8ee51"
+      },
+      "npm": {
+        "@google/gemini-cli": {
+          "version": "0.66.0",
+          "license": "Apache-2.0",
+          "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.66.0.tgz",
+          "size": 20889095,
+          "sha256": "269734d35287fbd8ed2982534258ecf4a95f184b6e06e6732e0d6850c28701d9",
+          "integrity": "sha512-EAtsJ9/JxiphHlduzvhoCkb7I0LdOxyugB5NpUtVqKVGZIWjV3JmurvK89ZrvMbV3kwk5SdWINz1M5ZN/2K/Lw==",
+          "members": {
+            "LICENSE": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+            "package.json": "dfd44e39afc070f5fb28e26b870f980ea41bb4f3ab124a97b977d62b81e36662",
+            "bundle/chunk-HJ5KJXNZ.js": "99eabfd29caacdda55f956c99167ba8181a33c3597c5185c5f6f487ced0114a0",
+            "bundle/chunk-M44FJWED.js": "4e9eba0566cec4de72d6a19515fb85eaeeb06b52f8be38dd129be6f7db7125bb",
+            "bundle/chunk-RZ3ZVTZB.js": "19ff9f53cf4dbe81755abc4f1d8576186ba9bcd9490015f07116db134da07398",
+            "bundle/gemini-22EOGL6O.js": "d4bc46e484a70153d229d0ce1d958ebe6d4914cfb4b96acd853fd332dd4d0f01",
+            "bundle/gemini-B5V54E2S.js": "5e0abc1aa8df60a3a48ea03a03bf3477c52c9b6fde5561d99aedab398c7a5a5b",
+            "bundle/gemini-EOCRFAPZ.js": "6fb39e04f8e909efd5848ae9530487f91d9518bfc4d894b0d18c6a8b8c9c920b",
+            "bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
+          }
+        },
+        "@lydell/node-pty": {
+          "version": "1.1.0",
+          "license": "MIT",
+          "url": "https://registry.npmjs.org/@lydell/node-pty/-/node-pty-1.1.0.tgz",
+          "size": 14504,
+          "sha256": "31b83edeff5c5a22293fe25f70202c5379b44c17ca3f6f37e9b5d5f584a37d27",
+          "integrity": "sha512-VDD8LtlMTOrPKWMXUAcB9+LTktzuunqrMwkYR1DMRBkS6LQrCt+0/Ws1o2rMml/n3guePpS7cxhHF7Nm5K4iMw==",
+          "members": {
+            "LICENSE": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f",
+            "package.json": "9ad08ff9d997f0b22eda432b14799292d2166451814eb0240589726e56cbd418",
+            "index.js": "f744f3bd9bc7717b08a2f267d15f390bec078c9e0fcf0aaa46195a605bcd4275",
+            "requireBinary.js": "96f9281f2e3c5db821c504007658473b5c0981199c7cae5ccdb66f013f00ca94",
+            "windowsPtyAgent.js": "ca68da5b4efd9f3751a0057222c8cd975b6c3c3f353b1af4715b85a32a5404a7"
+          }
+        },
+        "@lydell/node-pty-win32-arm64": {
+          "version": "1.1.0",
+          "license": "MIT",
+          "url": "https://registry.npmjs.org/@lydell/node-pty-win32-arm64/-/node-pty-win32-arm64-1.1.0.tgz",
+          "size": 2130128,
+          "sha256": "8d64b88dedfb8b5580e0f3580e3d8f522e51b2b4d95b6adb45ac8d0c3f4e9682",
+          "integrity": "sha512-JOMbCou+0fA7d/m97faIIfIU0jOv8sn2OR7tI45u3AmldKoKoLP8zHY6SAvDDnI3fccO1R2HeR1doVjpS7HM0w==",
+          "members": {
+            "package.json": "abd203fb65f8c78427bbbbc18e19f2df72b90deccf8f1c137e735fb59e708d2b",
+            "conpty.node": "1118301411a465ec6bc0c93d70f8b5e509f3aeb7549a3d7257e8fd7223a68968",
+            "conpty_console_list.node": "2a886d79e2895582ba018f9d3c88d5ed5b15ef603b25267dfb32206a42c67597"
+          }
+        }
+      },
+      "history_patch": {
+        "sha256": "a6941c7fd3cb687d0c794b5879fbb5c1c00d7c7ac7a3ef56ab47036829c94098",
+        "reference_outputs": {
+          "bundle/chunk-HJ5KJXNZ.js": "6f7182e456acef48183bf7f7d9eef806ac8e562f0790c009cd83a4781bf82aa2",
+          "bundle/chunk-M44FJWED.js": "4bb62bf0563eff135141dd22d57a068ad78417f4413310df1701fa7b27356748",
+          "bundle/chunk-RZ3ZVTZB.js": "2b6b9be33f8d9e765db8d6bdcce44724dbc6088d453035bede98fa5c340842fb",
+          "bundle/gemini-22EOGL6O.js": "ccf99b4f40402db19f4f52380c75317db1bb0656529820664dd0af2d7f0e8c34",
+          "bundle/gemini-B5V54E2S.js": "fe06998af7a6d09b88d42311bd5186c9b1609e3ee722c2b43f7390aa19c242be",
+          "bundle/gemini-EOCRFAPZ.js": "f26f50b8eafd82b198d477bfd52ca9ab053ff0788f724ddd17d06656d015ef43",
+          "bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6"
+        }
+      }
+    }
   }
 }

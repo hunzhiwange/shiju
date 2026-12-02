@@ -115,13 +115,15 @@ class AutoHandWindowsProbeTests(unittest.TestCase):
             autohand.verify_sources(context, verifier.check)
 
     def test_code_mode_observation_requires_the_exact_prompt_and_both_entries(self):
-        probe = autohand.CodeModeModel("fixture-prompt", "fixture-answer")
+        probe = autohand.CodeModeModel("fixture-prompt", "fixture-answer", "private.txt", "private-marker")
         body = {
             "model": autohand.fixture.MODEL,
             "messages": [{"role": "system", "content": "fixture-prompt"}],
             "tools": [{"function": {"name": "tool_search", "parameters": {
                 "required": ["query"], "properties": {"query": {"type": "string"}},
-            }}}, {"function": {"name": "run_tool_script"}}],
+            }}}, {"function": {"name": "run_tool_script", "parameters": {
+                "required": ["script"], "properties": {"script": {"type": "string"}},
+            }}}],
         }
         self.assertNotEqual(probe.response(body)[0]["content"], "fixture-answer")
         self.assertFalse(probe.saw_catalog)
@@ -140,11 +142,83 @@ class AutoHandWindowsProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "missing or ambiguous correlated tool result"):
             probe.response(body)
         self.assertFalse(probe.search_completed)
+        body["messages"][-1].update(tool_call_id=call["id"], content=json.dumps([{
+            "name": "read_file", "parameters": {
+                "required": ["path"], "properties": {"path": {"type": "string"}},
+            },
+        }]))
+        delta, finish = probe.response(body)
+        self.assertEqual(finish, "tool_calls")
+        call = delta["tool_calls"][0]
+        self.assertEqual(call["function"]["name"], "run_tool_script")
+        self.assertEqual(json.loads(call["function"]["arguments"]), {
+            "script": 'return await tools.read_file({"path": "private.txt"});',
+        })
+        self.assertTrue(probe.search_completed)
+        self.assertFalse(probe.read_completed)
+        result = {"ok": True, "result": {"ok": True, "output": "1: private-marker"},
+                  "calls": {"total": 1, "failed": 0, "byTool": {"read_file": 1}}}
+        body["messages"].append({"role": "tool", "tool_call_id": "wrong-read",
+                                 "content": json.dumps(result)})
+        with self.assertRaisesRegex(AssertionError, "missing or ambiguous correlated tool result"):
+            probe.response(body)
+        self.assertFalse(probe.read_completed)
         body["messages"][-1]["tool_call_id"] = call["id"]
         self.assertEqual(probe.response(body), ({"content": "fixture-answer"}, "stop"))
-        self.assertTrue(probe.search_completed)
+        self.assertTrue(probe.read_completed)
+
+    def test_code_mode_read_rejects_failures_wrong_content_and_extra_dispatch(self):
+        valid = {"ok": True, "result": {"ok": True, "output": "private-marker"},
+                 "calls": {"total": 1, "failed": 0, "byTool": {"read_file": 1}}}
+        for change in (
+            {"ok": False},
+            {"result": {"ok": False, "output": "private-marker"}},
+            {"result": {"ok": True, "output": "wrong-marker"}},
+            {"calls": {"total": 2, "failed": 0, "byTool": {"read_file": 1, "shell": 1}}},
+            {"calls": {"total": 1, "failed": 1, "byTool": {"read_file": 1}}},
+            {"result": "private-marker"},
+        ):
+            with self.subTest(change=change):
+                probe = autohand.CodeModeModel("prompt", "answer", "private.txt", "private-marker")
+                probe.read_id = "read-id"
+                body = {"model": autohand.fixture.MODEL, "messages": [
+                    {"role": "user", "content": "prompt"},
+                    {"role": "tool", "tool_call_id": "read-id",
+                     "content": json.dumps({**valid, **change})},
+                ]}
+                with self.assertRaisesRegex(AssertionError, "did not return the private file read"):
+                    probe.response(body)
+                self.assertFalse(probe.read_completed)
+
+    def test_code_mode_rejects_file_content_leaked_before_dispatch(self):
+        probe = autohand.CodeModeModel("prompt", "answer", "private.txt", "private-marker")
+        with self.assertRaisesRegex(AssertionError, "content appeared before reading"):
+            probe.response({"model": autohand.fixture.MODEL, "messages": [
+                {"role": "user", "content": "prompt private-marker"},
+            ]})
+
+    def test_code_mode_search_rejects_prose_duplicates_and_unknown_required_arguments(self):
+        definition = {"name": "read_file", "parameters": {
+            "required": ["path"], "properties": {"path": {"type": "string"}},
+        }}
+        for catalog in (
+            [], [{"name": "description mentioning read_file"}], [definition, definition],
+            [{"name": "read_file", "parameters": {
+                "required": ["path", "unreviewed"], "properties": {"path": {}, "unreviewed": {}},
+            }}],
+        ):
+            with self.subTest(catalog=catalog):
+                probe = autohand.CodeModeModel("prompt", "answer", "private.txt", "private-marker")
+                probe.search_id = "search-id"
+                with self.assertRaisesRegex(AssertionError, "exact read_file tool|read_file schema"):
+                    probe.response({"model": autohand.fixture.MODEL, "messages": [
+                        {"role": "user", "content": "prompt"},
+                        {"role": "tool", "tool_call_id": "search-id", "content": json.dumps(catalog)},
+                    ]})
+                self.assertFalse(probe.search_completed)
+                self.assertIsNone(probe.read_id)
 
     def test_code_mode_observation_rejects_a_different_model(self):
-        probe = autohand.CodeModeModel("fixture-prompt", "fixture-answer")
+        probe = autohand.CodeModeModel("fixture-prompt", "fixture-answer", "private.txt", "private-marker")
         with self.assertRaisesRegex(AssertionError, "unexpected AutoHand fixture model"):
             probe.response({"model": "wrong"})

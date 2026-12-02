@@ -157,13 +157,27 @@ def verify_native_diagnostics(context, verifier, entry):
 
 
 class CodeModeModel:
-    def __init__(self, prompt, answer):
+    def __init__(self, prompt, answer, path, marker):
         self.prompt = prompt
         self.answer = answer
+        self.path = path
+        self.marker = marker
         self.failure = None
         self.saw_catalog = False
         self.search_id = None
         self.search_completed = False
+        self.read_id = None
+        self.read_completed = False
+
+    @staticmethod
+    def call(tools, name, args, call_id):
+        schema = tools[name]["parameters"]
+        if not set(schema.get("required", [])) <= args.keys() <= schema["properties"].keys():
+            raise AssertionError("unexpected AutoHand " + name + " schema")
+        return {"tool_calls": [{
+            "index": 0, "id": call_id, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)},
+        }]}, "tool_calls"
 
     def response(self, body):
         if body["model"] != fixture.MODEL:
@@ -171,25 +185,41 @@ class CodeModeModel:
         if not any(row["role"] == "user" and self.prompt in str(row["content"])
                    for row in body["messages"]):
             return {"content": "Fixture session"}, "stop"
-        if self.search_id is not None:
-            results = [dict(row, tool_use_id=row["tool_call_id"]) for row in body["messages"]
-                       if row["role"] == "tool"]
-            correlated_result(results, self.search_id, "read_file")
-            self.search_completed = True
-            return {"content": self.answer}, "stop"
-
         tools = {tool["function"]["name"]: tool["function"] for tool in body.get("tools", [])}
+        results = [dict(row, tool_use_id=row["tool_call_id"]) for row in body["messages"]
+                   if row["role"] == "tool"]
+        if self.read_id is not None:
+            result = json.loads(correlated_result(results, self.read_id)["content"])
+            if (not isinstance(result, dict) or result.get("ok") is not True
+                    or result.get("calls") != {"total": 1, "failed": 0, "byTool": {"read_file": 1}}
+                    or not isinstance(result.get("result"), dict)
+                    or result["result"].get("ok") is not True
+                    or self.marker not in str(result["result"].get("output", ""))):
+                raise AssertionError("AutoHand script did not return the private file read")
+            self.read_completed = True
+            return {"content": self.answer}, "stop"
+        if self.marker in json.dumps(body):
+            raise AssertionError("AutoHand private file content appeared before reading")
+        if self.search_id is not None:
+            catalog = json.loads(correlated_result(results, self.search_id)["content"])
+            matches = [row for row in catalog if row["name"] == "read_file"]
+            if len(matches) != 1:
+                raise AssertionError("AutoHand search did not find one exact read_file tool")
+            schema = matches[0]["parameters"]
+            if not set(schema.get("required", [])) <= {"path"} <= schema["properties"].keys():
+                raise AssertionError("unexpected AutoHand read_file schema")
+            self.search_completed = True
+            read_id = "probe_" + secrets.token_hex(12)
+            call = self.call(tools, "run_tool_script", {
+                "script": "return await tools.read_file(" + json.dumps({"path": self.path}) + ");",
+            }, read_id)
+            self.read_id = read_id
+            return call
         if not {"tool_search", "run_tool_script"}.issubset(tools):
             return {"content": "Fixture session"}, "stop"
-        schema = tools["tool_search"]["parameters"]
-        if not set(schema.get("required", [])) <= {"query"} <= schema["properties"].keys():
-            raise AssertionError("unexpected AutoHand tool search schema")
         self.saw_catalog = True
         self.search_id = "probe_" + secrets.token_hex(12)
-        return {"tool_calls": [{
-            "index": 0, "id": self.search_id, "type": "function",
-            "function": {"name": "tool_search", "arguments": json.dumps({"query": "read_file"})},
-        }]}, "tool_calls"
+        return self.call(tools, "tool_search", {"query": "read_file"}, self.search_id)
 
 
 def verify_cli_local_turn(context, verifier, entry, session):
@@ -197,7 +227,10 @@ def verify_cli_local_turn(context, verifier, entry, session):
     key = secrets.token_hex(24)
     prompt = "Reply to the private AutoHand fixture " + secrets.token_hex(12)
     answer = "AUTOHAND_WINDOWS_" + secrets.token_hex(12)
-    probe = CodeModeModel(prompt, answer)
+    marker = secrets.token_hex(24)
+    path = context.workspace / "autohand-code-mode-read.txt"
+    path.write_text(marker, encoding="ascii")
+    probe = CodeModeModel(prompt, answer, path.name, marker)
     with model_server(fixture.Handler, key) as model:
         model.probe = probe
         home = context.root / "autohand-cli-local"
@@ -226,6 +259,7 @@ def verify_cli_local_turn(context, verifier, entry, session):
     check(probe.saw_catalog, "autohand_default_code_mode_catalog_missing")
     check(probe.failure is None and probe.search_completed,
           "autohand_default_code_mode_search_result_missing")
+    check(probe.read_completed, "autohand_default_code_mode_read_result_missing")
     counts = verifier.stream_counts(stream)
     events = verifier.stream_events(stream)
     text = "".join(event["delta"] for event in events if event["type"] == "chat.delta")
@@ -236,6 +270,7 @@ def verify_cli_local_turn(context, verifier, entry, session):
     context._report["autohand_cli_local"] = {
         "upstream": "loopback", "code_mode_catalog": True,
         "search_id": context.redact_id(probe.search_id), **counts,
+        "read_id": context.redact_id(probe.read_id), "native_read": True,
     }
 
 

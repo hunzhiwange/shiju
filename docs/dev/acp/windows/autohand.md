@@ -21,7 +21,7 @@ npm 对照固定为 `autohand-cli@0.9.11`、Node.js ≥22、`dist/index.js`。�
 
 复核共享工作区时，Windows 安装器新增了单文件 PE 支持，但本卡仍使用已固定的 ZIP。该新入口同样无法承载现有的 npm JS 补丁。私有启动目录的 AutoHand 准入、受审的 Windows 补丁制品以及宿主审批投影仍缺。现有网关源码已留空 Windows 的 `verified_cli_release` 和 `verified_platform`，待实际请求取证后再补平台回读。
 
-探针经正式网关断言冷装、重装幂等、实际入口清单、PE、摘要、篡改拒绝、`cli_local` 回读和合法形状的 `session_model` 选择被拒。新增原版版本与进程架构核对，并通过网关诊断使用不同的私有目录分别检查默认参数和显式直出参数的握手。再通过正式会话执行默认 `cli_local` 回环，核对模型请求携带原生 Code Mode 目录，通过 `tool_search` 查找 `read_file`，并验证搜索结果按原调用 ID 进入续轮、实际流式回复、唯一终态和来源回读。直出诊断仅覆盖握手。脚本派发、实际读取和下游 MCP 调用仍待补证。
+探针经正式网关断言冷装、重装幂等、实际入口清单、PE、摘要、篡改拒绝、`cli_local` 回读和合法形状的 `session_model` 选择被拒。新增原版版本与进程架构核对，并通过网关诊断使用不同的私有目录分别检查默认参数和显式直出参数的握手。再通过正式会话执行默认 `cli_local` 回环，核对模型请求携带原生 Code Mode 目录，通过 `tool_search` 查找 `read_file`，并验证搜索结果按原调用 ID 进入续轮、实际流式回复、唯一终态和来源回读。直出诊断仅覆盖握手。脚本派发、实际读取和下游 MCP 调用均无运行证据；脚本与读取断言已在下述续接中补写。
 
 上述断言满足后，深度探针预期退出 1，分类为 `autohand_windows_reviewed_session_model_unavailable`。Windows x64 与 ARM64 原生回环和真实模型有效轮次均为 0。本轮未运行 Cargo、单元测试、打包或原生探针。安装取消与重试、MSI 启动和网关重启后的发现、协议终态与进程回收均待观测。供应商账户验证使用已有授权。
 
@@ -30,3 +30,13 @@ py -3 -m unittest discover -s scripts/tests -p test_autohand_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_autohand windows_autohand_
 py -3 scripts/verify_acp_windows.py --agent autohand --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 ```
+
+## 2026-12-03 快速实施续接
+
+重新核对当前共享实现，`AcpLaunchProfile::new_for_agent` 的 Windows 准入仍仅包含 `glm-acp-agent`，双架构合约仍为 `session_model: false`。本轮没有扩大制品能力或调整共享文件。固定 npm 0.9.11 本地缓存入口摘要与上文一致；其供应商分块源码确认 `tool_search` 返回工具定义数组，`run_tool_script` 使用必填 `script`，嵌套调用返回 `{ok, output}`，外层结果包含 `ok/result/calls`。
+
+据此将默认 Code Mode 探针补为完整的搜索与只读执行链：搜索结果必须包含唯一精确的 `read_file` 及可满足的参数 schema；通过 `run_tool_script` 在私有工作区读取随机标记文件；回环模型只有收到原脚本调用 ID 对应的成功结果、准确标记以及恰好一次 `read_file`、零失败的调用统计后才返回最终答复。标记不进入用户提示或预置模型结果，读取前出现标记直接失败。回执只保存脱敏调用 ID 与布尔结果，不保存私有路径或标记。
+
+独立测试补写搜索与读取的正向续轮，以及错误调用 ID、错误内容、嵌套失败、额外派发、提前泄漏、模糊工具名、重复工具与未知必填参数的拒绝用例。按快速执行约定，未执行单元测试、Cargo、打包或实机验收；新增断言没有运行通过证据，双架构有效运行数仍为 0。
+
+首个实施断点仍是缺少能承载边界补丁的受审 Windows 入口。已核对单文件 PE 安装不能替代 JS 补丁，直接开放 Windows 私有目录也不能赋予 Bun PE 选集与审批消费者。需要任务 53 交付固定 Node PE 与完整依赖树的受管入口，或按固定源码构建并审计双架构补丁 ZIP，然后接通私有模型目录与宿主审批投影；此前保持任务 28 为已阻塞。安装和本地只读链路验证可在统一回归独立运行，不能因此将深度验收升档。

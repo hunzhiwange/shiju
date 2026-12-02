@@ -1,0 +1,140 @@
+{
+  "platform": "macos",
+  "key": "cursor",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/cursor-2026.11.11-b912975-model-source-v6/dist-package/cursor-agent",
+        "version": "2026.11.11-b912975",
+        "sha256": "2ccc9a8e167797641448b5e5c936f006ba137a2555f117f38c5eb76a5238a233"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-cursor-model",
+            "model_output_limit": 8192,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-cursor-model",
+              "turns": [
+                {
+                  "prompt": "Read the marker from the synthetic Cursor skill.",
+                  "reply": "CURSOR_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/tools/1/function/name": "read"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-cursor-skill","object":"chat.completion.chunk","created":1,"model":"fixture-cursor-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_cursor_bound_skill","type":"function","function":{"name":"read","arguments":"CURSOR_BOUND_SKILL_ARGUMENTS"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-cursor-skill","object":"chat.completion.chunk","created":1,"model":"fixture-cursor-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_cursor_bound_skill",
+                        "name": "read",
+                        "contains": "CURSOR_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-cursor-first","object":"chat.completion.chunk","created":1,"model":"fixture-cursor-model","choices":[{"index":0,"delta":{"role":"assistant","content":"CURSOR_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-cursor-first","object":"chat.completion.chunk","created":1,"model":"fixture-cursor-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue using the preceding tool result.",
+                  "reply": "CURSOR_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_cursor_bound_skill",
+                        "name": "read",
+                        "contains": "CURSOR_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-cursor-second","object":"chat.completion.chunk","created":1,"model":"fixture-cursor-model","choices":[{"index":0,"delta":{"role":"assistant","content":"CURSOR_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-cursor-second","object":"chat.completion.chunk","created":1,"model":"fixture-cursor-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-cursor-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-cursor-model","choices":[{"index":0,"delta":{"role":"assistant","content":"CURSOR_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-cursor-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

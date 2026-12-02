@@ -11,6 +11,10 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use vw_agent::provider::model_connection_test_support::acp_bound as suite;
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "acp_bound_cursor_macos.rs"]
+mod cursor_macos;
+
 #[path = "acp_bound_deepagents_macos.rs"]
 mod deepagents_macos;
 
@@ -129,8 +133,11 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
             return Err("host belongs to a different platform");
         }
         let Some(runtime) = &spec.runtime else {
-            if let (Scenario::Bound { cases }, "droid" | "vibe" | "gemini", "x86_64-apple-darwin") =
-                (&spec.scenario, key, host.as_str())
+            if let (
+                Scenario::Bound { cases },
+                "cursor" | "droid" | "gemini" | "vibe",
+                "x86_64-apple-darwin",
+            ) = (&spec.scenario, key, host.as_str())
             {
                 suite::validate_selection_rejections(cases)?;
                 continue;
@@ -285,7 +292,7 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
-    if (platform, key) == ("macos", "gemini") {
+    if matches!((platform, key), ("macos", "cursor" | "gemini")) {
         return stage.join("workspace");
     }
     // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
@@ -309,6 +316,11 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     let deepagents = (platform, key) == ("macos", "deepagents");
     let droid = (platform, key) == ("macos", "droid");
     let child_case = std::env::var_os(CHILD_CASE);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if (platform, key) == ("macos", "cursor") && child_case.is_some() {
+        bytes = cursor_macos::prepare(&bytes, &std::env::current_dir().unwrap())
+            .expect("prepare the isolated Cursor skill fixture");
+    }
     if deepagents && child_case.is_some() {
         bytes = deepagents_macos::resolve_tool_path(&bytes, &std::env::current_dir().unwrap())
             .expect("resolve the isolated DeepAgents fixture tool path");

@@ -98,3 +98,7 @@ mod linux_tests;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "cursor_macos_tests.rs"]
 mod macos_tests;
+
+#[cfg(all(test, target_os = "windows"))]
+#[path = "cursor_windows_tests.rs"]
+mod windows_tests;

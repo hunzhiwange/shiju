@@ -417,9 +417,7 @@ fn acp_linux_install_contract_junie_profile_retains_target_and_native_only_gates
 fn acp_linux_install_contract_remaining_owned_profiles_preserve_existing_routes() {
     use super::linux_profiles::{Profile, profile};
 
-    for agent in ["goose", "vibe"] {
-        assert!(matches!(profile(agent), Profile::Existing), "{agent}");
-    }
+    assert!(matches!(profile("goose"), Profile::Existing));
     assert!(matches!(profile("harn"), Profile::Unavailable));
     assert!(matches!(profile("codebuddy"), Profile::Reviewed(_)));
     assert!(!crate::builtin_agent_install_supported("harn"));

@@ -94,3 +94,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 #[cfg(test)]
 #[path = "vibe_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "vibe_linux_tests.rs"]
+mod linux_tests;

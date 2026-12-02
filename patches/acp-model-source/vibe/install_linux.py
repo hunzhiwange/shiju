@@ -4,6 +4,7 @@ import hashlib
 import json
 import platform
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,10 @@ def run(*args):
 def main(assets, runtime, uv):
     target = f"{platform.machine()}-unknown-linux-gnu"
     manifest = json.loads((assets / "vibe/linux.json").read_text())
-    if (platform.system() != "Linux" or platform.libc_ver()[0] != "glibc"
+    libc, release = platform.libc_ver()
+    if (platform.system() != "Linux" or libc != "glibc"
+            or not re.fullmatch(r"\d+\.\d+", release)
+            or tuple(map(int, release.split("."))) < (2, 28)
             or target not in manifest["targets"]):
         raise RuntimeError("Unsupported Vibe GNU runtime target")
     artifact = manifest["targets"][target]
@@ -49,7 +53,7 @@ def main(assets, runtime, uv):
 
     run(uv, "venv", "--python", "3.12", "--relocatable", str(runtime))
     python = runtime / "bin/python"
-    run(uv, "pip", "install", "--python", str(python), "--index-url",
+    run(uv, "pip", "install", "--python", str(python), "--link-mode", "copy", "--index-url",
         "https://pypi.org/simple", "--only-binary", ":all:", str(wheel))
     run(str(python), "-I", str(assets / "vibe/apply_patch.py"))
     site = runtime / "lib/python3.12/site-packages"
@@ -69,6 +73,11 @@ def main(assets, runtime, uv):
     entry.unlink()
     shutil.copyfile(launcher, entry)
     entry.chmod(0o700)
+    runtime.chmod(0o700)
+    version = subprocess.run([str(entry), "--version"], check=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, timeout=15)
+    if not re.search(rb"\b" + re.escape(manifest["version"].encode()) + rb"\b", version.stdout):
+        raise RuntimeError("Vibe launcher did not report the pinned version")
 
 
 if __name__ == "__main__":

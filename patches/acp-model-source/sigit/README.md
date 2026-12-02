@@ -52,3 +52,29 @@ Activation and attachment reads use ACP filesystem callbacks and host
 permission policy. Selected sources outside the project are eligible for
 read callbacks with an active skill lease. User-global discovery stays
 disabled in managed ACP. The stdio MCP sandbox and approval path are unchanged.
+
+## Windows host-boundary candidate
+
+`windows-candidate.json` pins the same 1.7.10 source archive and host-boundary
+patch, plus Cargo.lock, LICENSE and NOTICE. The candidate builder selects Rust
+1.99.1; upstream's source only selects `stable`. On each native Windows x64 or
+ARM64 standard-user build host, run this separately during authorized regression:
+
+```powershell
+py -3 patches/acp-model-source/sigit/build_windows.py "$env:TEMP"
+```
+
+The builder verifies the native MSVC Rust host, creates an owner-only DACL root,
+checks all source archive paths before extraction, skips upstream development
+symlinks, and applies the pinned patch. Cargo runs serially with `--locked` in the
+repository slot and Windows Job lifecycle. Static CRT flags match upstream's
+Windows configuration. The candidate retains LICENSE, NOTICE and a build receipt
+with its actual PE architecture and executable digest. Cleanup failures retain
+source files while slot-owned processes may still be using them.
+
+This entry builds only the host-boundary candidate. It does not install, publish,
+or change `managed_runtime/windows/sigit.json`. Its receipt leaves managed launch,
+model sources, MCP and skills disabled. No Windows build or runtime validation
+has been performed. Native dependency inspection and protocol execution remain
+required. The Linux projection and skills patches are not included: the Windows
+host projection, file boundary and lifecycle integration must be reviewed first.

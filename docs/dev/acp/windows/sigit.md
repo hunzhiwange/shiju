@@ -34,3 +34,34 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding
 受审入口接通后，与同版原版对照记录 `initialize`、登录、账户或模型切换、流式回复与权限决策。上游 1.7.10 源码已注册 `session/load` 和 `session/resume`，两者均进入共用恢复实现。网关重启、更新选集、恢复同 ID、SSE 重连以及权限变化仍需在两个原生目标上确认。挂载轮校验官方读取和 MCP 结果都以原调用 ID 进入续轮；无挂载、撤除、拒绝与取消按轮核对下游零调用。原生进程、网关、MCP worker、私有状态与临时目录回收均需观测。回环与获授权真实模型分开计数。 [上游 ACP 实现](https://github.com/getsigit/sigit/blob/v1.7.10/crates/cli/src/main.rs)
 
 本轮完成制品和源码静态核对。Cargo、单元测试、打包和 Windows 原生验收均未运行；回环及真实模型用例数为零，协议终态、进程退出码和回收观测未采集。
+
+
+## 2026-12-03 继续实施：原生候选构建入口
+
+新增 [候选构建器](../../../../patches/acp-model-source/sigit/build_windows.py) 和
+[固定输入清单](../../../../patches/acp-model-source/sigit/windows-candidate.json)。
+重新下载固定 1.7.10 源码，归档摘要仍为上表记录值；另固定 Cargo.lock、LICENSE、NOTICE
+摘要。构建器沿用现有 Windows 私有 DACL、Cargo 槽位及 Job 回收接口，只接受标准用户与
+相匹配的原生 MSVC Rust host。选择 1.99.1 作为候选构建工具链，上游仅声明 stable，
+该选择尚待双架构构建确认。源包先完整核查 Windows 路径别名、ADS、保留名、硬链接与
+大小写碰撞，再提取普通文件；开发用符号链接不落地。补丁摘要须先匹配，构建前后核对
+锁文件及归属文件，保留上游静态 CRT 标志。产物附带 LICENSE、NOTICE 及实际 PE 摘要。
+候选回执明确关闭 managed launch、cli_local、session_model、MCP 和 skills。
+
+已编写 7 项独立单测，覆盖不安全归档无落盘、开发链接不落地、双架构 Rust host、
+错误 PE 不出回执、补丁篡改不建目录、锁文件和许可篡改、拒绝提权构建。
+本轮只做静态解析、输入摘要与补丁适用性检查；未执行这些单测、Cargo、打包或原生验收。
+
+后续获准的两个原生环境分别执行：
+
+```powershell
+py -3 -m unittest discover -s scripts/tests -p test_sigit_windows_candidate.py
+py -3 patches/acp-model-source/sigit/build_windows.py "$env:TEMP"
+```
+
+首个生产断点仍为 `sigit_reviewed_windows_artifact_unavailable`。新增构建入口提供了
+替代官方原版的可审候选生成路径，但未产出或批准 EXE，未改变 pending 合约。
+候选构建后仍需 Windows 私有启动目录和最小环境接线、逐调用授权 MCP 投影与只读索引、
+宿主读取技能元数据及附件的接线，不能直接套用 Linux 补丁或解除生产门禁。
+任务 53 负责冻结共享文件的后续接线；需要外部提供两个原生标准用户构建/回归环境及
+审查后的 EXE 摘要与依赖回执。本 key 当前没有正向原生执行证据。

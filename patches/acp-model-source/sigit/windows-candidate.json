@@ -1,0 +1,16 @@
+{
+  "version": "1.7.10",
+  "revision": "sigit-1.7.10-windows-host-boundary-v1",
+  "source_url": "https://api.github.com/repos/getsigit/sigit/tarball/v1.7.10",
+  "source_root": "getsigit-sigit-fb8048d",
+  "source_sha256": "088809cfc43ceda419913488390a65e830ac8ff66f1b5dd14a8d833d6b46369e",
+  "patch_sha256": "419c0cc2e4572084c6479cfcaea7f84cd467d362ed97d6bf3037bdb963849ab8",
+  "lock_sha256": "f1eb9ba4c4ed3bf26ef7004318ea74ab79de8bb61b263ea409315903822d70a0",
+  "license_sha256": "1f25a8f40e1146c1fa9bab924aaac2217ea7a29fa6342ecf6381329487901791",
+  "notice_sha256": "d6b0e9de9994ca944cc5dfffc853a715c2ca1020c1e1ea68b66c7eb92abe1fa9",
+  "rust_toolchain": "1.99.1",
+  "targets": {
+    "x64": "x86_64-pc-windows-msvc",
+    "arm64": "aarch64-pc-windows-msvc"
+  }
+}

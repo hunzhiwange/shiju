@@ -1,9 +1,23 @@
 {
   "key": "kiro",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "blocker": "kiro_windows_msi_runtime_unavailable",
+    "candidate": {
+      "version": "3.0.0",
+      "url": "https://prod.download.cli.kiro.dev/stable/3.0.0/kiro-cli-x86_64-pc-windows-msvc.msi",
+      "size": 385466368,
+      "sha256": "c2196d9c1337123be12b7fb74aa404b4207f337881a0f1e9dc1ad6e4db5c498d",
+      "entry": {
+        "name": "kiro-cli.exe",
+        "size": 520421560,
+        "sha256": "60367fedd9f679f00c6f0d19e7c676b9ec8879514527a0917250fc06c3eff9f2"
+      },
+      "args": ["acp", "--agent-engine", "v3", "--auth-method", "cli"]
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "blocker": "kiro_windows_arm64_fixed_artifact_unavailable"
   }
 }

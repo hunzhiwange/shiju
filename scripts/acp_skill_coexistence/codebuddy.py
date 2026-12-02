@@ -15,11 +15,27 @@ from verify_acp_integration import Process, ProviderHandler, require
 from verify_acp_model_source import ROOT
 
 MODEL = "deepseek-v4.1-flash-1017"
+REVISION = "codebuddy-2.179.3-model-source-v2"
 ADAPTER = "openai"
 API_PATH = "/v1"
 TRANSPORT = "stdio"
 NATIVE_DIR = ".codebuddy/skills"
 MCP_TOOL = "mcp__coexistence__read_probe"
+
+
+def loopback_environment(directory, model):
+    return {
+        "CODEBUDDY_CONFIG_DIR": str(directory),
+        "WORKBUDDY_CONFIG_DIR": str(directory),
+        "CODEBUDDY_BASE_URL": f"http://127.0.0.1:{model.server_port}/v1",
+        "CODEBUDDY_API_KEY": model.key,
+        "CODEBUDDY_DISABLE_BUILTIN_MODELS": "1",
+        "CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE": "1",
+        "CODEBUDDY_FORCE_HEADLESS_BUNDLE": "1",
+        "CODEBUDDY_FORCE_LITE_WB_BUNDLE": "0",
+        **dict.fromkeys(("CODEBUDDY_MODEL", "CODEBUDDY_SMALL_FAST_MODEL", "CODEBUDDY_BIG_SLOW_MODEL",
+                         "CODEBUDDY_CODE_SUBAGENT_MODEL"), MODEL),
+    }
 
 
 def launch(env):
@@ -30,16 +46,15 @@ def launch(env):
                           .read_text())["codebuddy"]
     require(contract["version"] == "2.179.3", "CodeBuddy version differs from coexistence pin")
     require(shutil.which("node", path=env["PATH"]), "Node is unavailable")
-    revision = "codebuddy-2.179.3-model-source-v2"
     if source := os.environ.get("CODEBUDDY_COEXISTENCE_RUNTIME"):
         runtime = Path(source).resolve()
     else:
         require(target[0] != "Linux", "Linux probe requires a private CodeBuddy runtime")
         base = Path(os.environ.get("VIBEWINDOW_CONFIG_DIR", Path.home() / ".local/share/shiju"))
-        runtime = base / "acp-runtime" / revision
+        runtime = base / "acp-runtime" / REVISION
     require((runtime / "node_modules" / contract["package"]).is_dir(),
             "reviewed CodeBuddy package is unavailable")
-    private = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / revision
+    private = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / REVISION
     shutil.copytree(runtime, private, symlinks=True)
     package = private / "node_modules" / contract["package"]
     for name, digest in contract["files"].items():
@@ -52,7 +67,7 @@ def launch(env):
             "CodeBuddy entry did not report the pinned version")
     return {"command": str(entry), "args": ["--acp"], "env": {}}, {
         "version": contract["version"], "sha256": contract["files"],
-        "entry": contract["bin"], "revision": revision}
+        "entry": contract["bin"], "revision": REVISION}
 
 
 class Probe:
@@ -264,12 +279,7 @@ def verify_native_plugins(spec, root, env, model, make_skill):
         skills[state] = make_skill(plugin / "skills", state)["name"]
         argv += ["--plugin-dir", str(plugin)]
     selected = make_skill(root / "plugin-control-view", "selected")
-    plugin_env = dict(env, CODEBUDDY_CONFIG_DIR=str(config), WORKBUDDY_CONFIG_DIR=str(config),
-                      CODEBUDDY_API_KEY=model.key,
-                      CODEBUDDY_BASE_URL=f"http://127.0.0.1:{model.server_port}/v1",
-                      CODEBUDDY_DISABLE_BUILTIN_MODELS="1", CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE="1",
-                      CODEBUDDY_MODEL=MODEL, CODEBUDDY_SMALL_FAST_MODEL=MODEL,
-                      CODEBUDDY_FORCE_HEADLESS_BUNDLE="1", CODEBUDDY_FORCE_LITE_WB_BUNDLE="0")
+    plugin_env = dict(env, **loopback_environment(config, model))
 
     class PluginCatalog:
         failure = None

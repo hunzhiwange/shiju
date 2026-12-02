@@ -4,7 +4,11 @@
 
 批次：【批次 2】　依赖：批次 1
 
-状态：未开始
+状态：已阻塞
+
+已写入 CodeBuddy 专属固定安装、发现与启动校验，正式网关验收驱动及门控单元测试。当前任务 2 的 `linux_profiles.rs` 没有 CodeBuddy 槽位，且属于其他任务正在修改的共享入口。待任务 2 在该文件声明 `#[path = "codebuddy.rs"] mod codebuddy;` 并将 `"codebuddy"` 映射到 `codebuddy::PROFILE`。当前正式 installer 即使返回成功也未安装固定版本目录。
+
+两种 Linux GNU 架构的 session_model、选中 Skill 与 MCP 保持生产拒绝。账号授权、原生计划确认和 MCP 实际审批证据仍缺。按快速技能，本轮未运行 Cargo、单元测试或实机验收。回归命令及缺口见 `docs/dev/acp/mcp-acceptance/linux/codebuddy.md`。
 
 目的：打通 `codebuddy` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 

@@ -1,6 +1,9 @@
 #[test]
 fn acp_skill_mount_codebuddy_accepts_reviewed_directory_contract() {
-    assert!(super::super::validate("codebuddy", true).is_ok());
+    assert_eq!(
+        super::super::validate("codebuddy", true).is_ok(),
+        !cfg!(target_os = "linux")
+    );
     assert!(super::super::validate("codebuddy", false).is_ok());
 }
 

@@ -60,3 +60,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.overlay_environment(env)?;
     profile.append_arguments(&["--setting-sources".into(), "none".into()])
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "codebuddy_linux_tests.rs"]
+mod linux_tests;

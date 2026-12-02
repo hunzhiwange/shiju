@@ -7,13 +7,25 @@ use std::{
     fs::{self, File},
     io::Read,
     os::unix::fs::PermissionsExt,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
-use super::Contract;
+use super::{Profile, Reviewed};
+use crate::managed_runtime::{self, Contract, Stage};
 
 pub(super) const LINUX_ARTIFACTS: &str =
     include_str!("../../../../../patches/acp-model-source/codebuddy/linux-artifacts.json");
+const INSTALLER: &str =
+    include_str!("../../../../../patches/acp-model-source/codebuddy/install_linux.py");
+const REVISION: &str = "codebuddy-2.179.3-model-source-v2";
+
+pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
+    supports_target,
+    discover,
+    discover_host: None,
+    install: |log| Box::pin(install(log)),
+    verify_launch,
+});
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -40,7 +52,85 @@ struct Dependency {
     executables: Vec<String>,
 }
 
-/// Use after the base contract validates the patched npm entry and bundles.
+fn supports_target() -> bool {
+    managed_runtime::LINUX_GNU
+        && serde_json::from_str::<Manifest>(LINUX_ARTIFACTS)
+            .is_ok_and(|manifest| manifest.targets.contains_key(std::env::consts::ARCH))
+}
+
+fn command(directory: &Path) -> Result<PathBuf, String> {
+    let contract = managed_runtime::contract("codebuddy").ok_or("Missing CodeBuddy runtime contract")?;
+    verify(directory, &contract)?;
+    managed_runtime::verify(directory, &contract)
+}
+
+fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
+    let directory = root.join(REVISION);
+    if !managed_runtime::installed_runtime_exists(&directory)? {
+        return Ok(None);
+    }
+    let path = command(&directory)?;
+    let path = path.to_str().ok_or("Invalid CodeBuddy launcher path")?;
+    Ok(Some((path.into(), vec!["--acp".into()])))
+}
+
+fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), String> {
+    let directory = root.join(REVISION);
+    let resolved = command.canonicalize().ok();
+    let canonical_directory = root.canonicalize().ok().map(|root| root.join(REVISION));
+    let in_runtime = |root: &Path| {
+        command.starts_with(root) || resolved.as_ref().is_some_and(|path| path.starts_with(root))
+    };
+    if !in_runtime(&directory)
+        && !canonical_directory.as_deref().is_some_and(in_runtime)
+    {
+        return Ok(());
+    }
+    if !supports_target() || args != ["--acp"] {
+        return Err("Unsupported fixed CodeBuddy Linux launch".into());
+    }
+    let (expected, _) = discover(root)?.ok_or("Fixed CodeBuddy Linux executable is missing")?;
+    let expected = Path::new(&expected);
+    if command != expected && resolved.as_deref() != expected.canonicalize().ok().as_deref() {
+        return Err("CodeBuddy launcher does not resolve to the reviewed entry".into());
+    }
+    Ok(())
+}
+
+async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
+    let root = managed_runtime::root("codebuddy")?;
+    if discover(&root)?.is_some() {
+        return Ok(());
+    }
+    let stage = Stage::new("codebuddy", &root)?;
+    let runtime = stage.0.join(REVISION);
+    for (name, body) in [
+        ("linux-artifacts.json", LINUX_ARTIFACTS),
+        ("install_linux.py", INSTALLER),
+        ("apply.py", include_str!("../../../../../patches/acp-model-source/codebuddy/apply.py")),
+        ("patch.json", include_str!("../../../../../patches/acp-model-source/codebuddy/patch.json")),
+    ] {
+        fs::write(stage.0.join(name), body).map_err(|_| "Cannot stage CodeBuddy installer")?;
+    }
+    let script = stage.0.join("install_linux.py");
+    crate::install::run_installer(
+        log,
+        "运行 CodeBuddy 安装脚本",
+        "python3",
+        &[
+            "-I",
+            script.to_str().ok_or("Invalid CodeBuddy installer path")?,
+            runtime.to_str().ok_or("Invalid CodeBuddy staging path")?,
+        ],
+    )
+    .await?;
+    command(&runtime)?;
+    managed_runtime::publish_linux_runtime(&runtime, &root.join(REVISION))?;
+    discover(&root)?.ok_or("Published CodeBuddy runtime is unavailable")?;
+    Ok(())
+}
+
+/// Validate the Linux npm layout before checking the base patched bundle hashes.
 pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<(), String> {
     let manifest: Manifest =
         serde_json::from_str(LINUX_ARTIFACTS).map_err(|_| "Invalid CodeBuddy Linux manifest")?;
@@ -132,3 +222,7 @@ fn verify_file(path: &Path, expected: &str, executable: bool) -> Result<(), Stri
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "codebuddy_linux_tests.rs"]
+mod tests;

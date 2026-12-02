@@ -19,6 +19,34 @@ fn acp_linux_corust_agent_keeps_native_and_private_model_contracts_separate() {
 }
 
 #[test]
+fn acp_linux_corust_agent_rejects_private_relay_before_writing_configuration() {
+    let config = agent_config::schema::AcpAgentConfig {
+        command: "corust-agent-acp".into(),
+        ..Default::default()
+    };
+    let identity = model_transport::RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "session:corust-agent".into(),
+        provider: "provider".into(),
+        model: "provider/model".into(),
+        generation: 0,
+    };
+    let mut profile = super::AcpLaunchProfile::new(&config, identity).unwrap();
+
+    let error = super::configure(&mut profile, "http://127.0.0.1:12345/", "/workspace")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Corust session_model requires Linux isolation for its native and MCP processes"
+    );
+    assert!(!profile.directory().join("corust").exists());
+    assert!(!profile.directory().join("corust-launch.json").exists());
+    assert!(!profile.config().env.contains_key("SHIJU_CORUST_LAUNCH"));
+    assert!(profile.session_model_id.is_none());
+}
+
+#[test]
 fn acp_linux_corust_agent_rejects_explicit_skill_and_mcp_mounts() {
     assert!(crate::acp::skill_mounts::validate(AGENT, false).is_ok());
     assert!(crate::acp::skill_mounts::validate(AGENT, true).is_err());

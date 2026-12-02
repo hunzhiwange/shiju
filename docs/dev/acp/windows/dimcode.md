@@ -13,14 +13,16 @@
 
 ## 任务 53 接线
 
-1. x64 首个生产断点是 `managed_runtime/windows.rs::select` 只接受可交给 `install.py::install_windows_native` 的受审独立 ZIP。安装器固定调用 `zipfile.ZipFile`，且可选补丁只处理 UTF-8 文本 unified diff。最小接线是在现有下载、私有暂存和原子发布入口支持固定 TAR.GZ 成员及受审二进制补丁。只读取唯一普通成员，验证归档、原版、脚本及输出的 SHA-256 和 PE 架构。将本 key 的 `apply.py` 和合约一并暂存，以 `--windows-contract` 使用固定输入及输出摘要，避免任意脚本或 npm 回退。保留安装取消、失败清理与已装校验。ARM64 尚缺可固定的入口，继续拒绝安装和启动，x64 仿真不得计入 ARM64。
+1. x64 首个生产断点仍是 `managed_runtime/windows.rs::select` 与 `install.py::install_windows_native` 的制品格式。共享提交 `cdbd137ec0` 在独立 ZIP 基础上增加单文件 PE 下载，要求下载摘要与入口摘要相同，并明确禁用该格式的补丁。DimCode 的固定 HTTPS 下载为 TAR.GZ，且共存入口依赖 Bun 二进制补丁。最小接线是在现有下载、私有暂存和原子发布入口支持固定 TAR.GZ 成员及受审二进制补丁。只读取唯一普通成员，验证归档、原版、脚本及输出的 SHA-256 和 PE 架构。将本 key 的 `apply.py` 和合约一并暂存，以 `--windows-contract` 使用固定输入及输出摘要，避免任意脚本或 npm 回退。保留安装取消、失败清理与已装校验。ARM64 尚缺可固定的入口，继续拒绝安装和启动，x64 仿真不得计入 ARM64。
 2. 受管源在 `model_source/mod.rs::verify_session_model_config` 经过注册层能力和已装身份核验，随后 `model_source/profile.rs::new_for_agent` 的 Windows 私有目录仍限 GLM。对已核验 DimCode 接入相同 DACL 临时根后，本卡驱动会要求固定 `acp` 入口，在子目录 `v2` 校验 DACL 并原子创建私有 Provider 配置，拒绝项目 Provider 与原生 MCP 覆盖。原版私有回环须核对 Bun/SQLite 实际读写位置、用户配置前后摘要、选定模型及回环路由，同时检查并发、清理、恢复及换端口。同一 provider 文件的重写应失败。进程 Job 负责回收，工作区权限与远程 MCP 审批仍需独立证明。
 3. `skill_mounts/mod.rs::validate` 的 DimCode 分支目前限 Darwin arm64。待确认 Windows 视图和附件路径后，以已装身份与补丁为门槛接入原有 `shiju.dimcode` prompt 元数据。逐传输执行 HTTP、SSE 的无挂载、挂载、撤除、拒绝和取消，要求实际原生只读和获准 MCP 工具各有独立结果、原调用 ID 回到模型。另查同名冲突、恢复换选集、项目与全局技能优先级、外部附件路径拒绝、工具级名单准确报错和 stdio 明确拒绝。保留现有只读、完整访问显式批准和禁用工具边界。
-4. `controls.rs::annotate_model_source` 将历史版本与 `Darwin arm64` 一起填入网关选项。Windows 应从实际核验并启用的入口生成身份，缺失时省略。两架构复查冷装、取消重试、已装幂等、篡改拒绝、重启发现、MSI 网关 PATH 和终端 PATH，记录网关及供应商进程的原生架构、退出码和回收结果。
+4. 共享提交 `f1695da496` 已让 `controls.rs::annotate_model_source` 在 Windows 省略历史身份。探针覆盖两个字段的读回。发布 Windows 验证身份还需实际核验入口和原生模型请求。两架构复查冷装、取消重试、已装幂等、篡改拒绝、重启发现、MSI 网关 PATH 和终端 PATH，记录网关及供应商进程的原生架构、退出码和回收结果。
 
 ## 待统一回归
 
 已编写私有配置无覆盖及回收测试、固定归档篡改测试、Windows 注册表与网关拒绝探针。探针完成所有拒绝断言后，预期以 `dimcode_reviewed_tgz_install_unavailable` 或 `dimcode_arm64_native_artifact_missing` 结束。x64 可选用绝对路径变量 `SHIJU_ACP_WINDOWS_DIMCODE_ARCHIVE` 检查已下载原包，探针只读取归档。当前未运行 Cargo、单元测试、打包及 Windows 原生验收。回环模型、真实模型、ACP 终态、恢复和回收观测均待验证。
+
+x64 设置 `SHIJU_ACP_WINDOWS_DIMCODE_STOCK=1` 后，探针将摘要匹配的原版入口写入私有目录。它核对 PE、版本进程实际架构、版本输出与 Job 回收，再用私有 HOME、`DIMCODE_HOME` 和原版 `acp` 参数调用网关诊断。记录的 `initialize` 状态仅用于原版握手对照。探针仍检查生产入口拒绝安装和两种来源，最后报告生产断点。目录内现有 Darwin 缓存包不能用于这项对照，x64 Windows 固定归档需由原生回归方提供。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_dimcode_windows_probe.py

@@ -1,5 +1,6 @@
 """Unit coverage for the DimCode Windows probe's artifact and gateway gates."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -22,7 +23,7 @@ def rejection(message):
 
 def gateway_responses():
     return [
-        json.dumps({"supported": False, "commands": []}),
+        json.dumps({"supported": False, "commands": [], "unavailable_reason": dimcode.NO_ARTIFACT}),
         rejection(dimcode.NO_ARTIFACT),
         json.dumps({"dimcode": {"command": "", "args": []}}),
         json.dumps({"dimcode": False}),
@@ -42,7 +43,7 @@ class DimCodeProbeTests(unittest.TestCase):
         self.context.query = "?directory=workspace"
         self.context.new_session = Mock(return_value="fixture-session")
         self.context._report = {}
-        environment = patch.dict("os.environ", {dimcode.ARCHIVE_ENV: ""})
+        environment = patch.dict("os.environ", {dimcode.ARCHIVE_ENV: "", dimcode.STOCK_ENV: ""})
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -58,8 +59,11 @@ class DimCodeProbeTests(unittest.TestCase):
                     dimcode.run(self.context)
                 route = "/session/fixture-session/acp-model-source?directory=workspace"
                 self.assertEqual(self.context.request.call_args_list[-2:], [
-                    call(route, {"agent": "dimcode", "selection": {"source": source}},
-                         method="PUT") for source in dimcode.SOURCES
+                    call(route, {"agent": "dimcode", "selection": {"source": "cli_local"}},
+                         method="PUT"),
+                    call(route, {"agent": "dimcode", "selection": {
+                        "source": "session_model", "model": "coexistence-fixture/selected-model",
+                    }}, method="PUT"),
                 ])
 
     def test_rejects_npm_fallback(self):
@@ -69,6 +73,26 @@ class DimCodeProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(verifier.Failure, "^dimcode_unreviewed_launch_advertised$"):
             dimcode.run(self.context)
         self.context.new_session.assert_not_called()
+
+    def test_rejects_historical_identity_in_windows_readback(self):
+        responses = gateway_responses()
+        options = json.loads(responses[4])
+        options.update(verified_platform="Darwin arm64", verified_cli_release=dimcode.VERSION)
+        responses[4] = json.dumps(options)
+        self.context.request = Mock(side_effect=responses)
+        with self.assertRaisesRegex(verifier.Failure, "^dimcode_unreviewed_identity_advertised$"):
+            dimcode.run(self.context)
+        self.context.new_session.assert_not_called()
+
+    def test_requires_an_x64_archive_for_stock_diagnostic(self):
+        self.context.request = Mock()
+        for architecture, archive in [("x64", ""), ("arm64", "candidate.tgz")]:
+            with self.subTest(architecture=architecture):
+                self.context.architecture = architecture
+                with patch.dict("os.environ", {dimcode.STOCK_ENV: "1", dimcode.ARCHIVE_ENV: archive}):
+                    with self.assertRaisesRegex(verifier.Failure, "^dimcode_stock_input_invalid$"):
+                        dimcode.run(self.context)
+        self.context.request.assert_not_called()
 
     def test_archive_requires_pinned_package_and_entry_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -88,9 +112,47 @@ class DimCodeProbeTests(unittest.TestCase):
                 "source_sha256": hashlib.sha256(payload).hexdigest(),
             }
             dimcode.check_archive(verifier, path, candidate)
+            staged = Path(directory) / "dimcode.exe"
+            dimcode.check_archive(verifier, path, candidate, staged)
+            self.assertEqual(staged.read_bytes(), payload)
+            with self.assertRaises(FileExistsError):
+                dimcode.check_archive(verifier, path, candidate, staged)
             with self.assertRaisesRegex(verifier.Failure, "^dimcode_entry_digest_mismatch$"):
                 dimcode.check_archive(verifier, path, {**candidate, "source_sha256": "0" * 64})
             archive_bytes = path.read_bytes()
             path.write_bytes(bytes([archive_bytes[0] ^ 1]) + archive_bytes[1:])
             with self.assertRaisesRegex(verifier.Failure, "^dimcode_archive_digest_mismatch$"):
                 dimcode.check_archive(verifier, path, candidate)
+
+    def test_stock_diagnostic_uses_private_state_and_only_initializes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            entry = root / "dimcode.exe"
+            self.context.workspace = root
+            self.context.request = Mock(return_value=json.dumps("connected"))
+            child = Mock()
+            child.wait.return_value = 0
+
+            @contextmanager
+            def native_process(command, cwd, env, log, receipt):
+                self.assertEqual(command, [str(entry), "--version"])
+                self.assertEqual(cwd, root)
+                self.assertEqual(env["DIMCODE_HOME"], str(root / "dimcode-state"))
+                log.write_text(f"dimcode {dimcode.VERSION}\n", encoding="utf-8")
+                yield child, None
+                receipt["remaining_processes"] = 0
+
+            with patch.object(verifier, "pe_architecture", return_value="x64"), \
+                 patch.object(verifier, "private_environment", return_value={"SystemRoot": "Windows"}), \
+                 patch.object(verifier, "native_architecture", return_value="x64"), \
+                 patch.object(verifier, "native_process", native_process):
+                dimcode.check_stock_entry(self.context, verifier, entry, ["acp"])
+
+            self.context.request.assert_called_once_with(dimcode.STOCK_DIAGNOSTIC, {
+                "command": str(entry), "args": ["acp"], "env": {
+                    "SystemRoot": "Windows",
+                    "PATH": str(Path("Windows") / "System32"),
+                    "DIMCODE_HOME": str(root / "dimcode-state"),
+                },
+            })
+            self.assertEqual(self.context._report["dimcode_stock"]["initialize"], "connected")

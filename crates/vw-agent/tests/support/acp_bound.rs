@@ -11,6 +11,10 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use vw_agent::provider::model_connection_test_support::acp_bound as suite;
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "acp_bound_nova_macos.rs"]
+mod nova_macos;
+
 #[cfg(all(any(unix, windows), feature = "employee-acp-test-support", debug_assertions))]
 #[path = "employee_acp_roundtrip.rs"]
 mod employee_fixture;
@@ -264,8 +268,8 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
-    // Corust rejects using the entire home directory as the ACP workspace.
-    if (platform, key) == ("macos", "corust-agent") {
+    // Corust rejects HOME as a workspace. Keep Nova's consent outside its workspace.
+    if platform == "macos" && matches!(key, "corust-agent" | "nova") {
         return stage.join("workspace");
     }
     stage.to_path_buf()
@@ -370,6 +374,11 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if (platform, key) == ("macos", "nova") {
+            nova_macos::prepare(&home, &workspace)
+                .expect("prepare Nova using an authorized ACP_NOVA_TEST_CONSENT file");
+        }
         let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
         command
             .env_clear()

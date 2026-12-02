@@ -1,0 +1,125 @@
+{
+  "platform": "macos",
+  "key": "nova",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/nova-1.1.65-model-source-v3/node_modules/@compass-ai/nova/scripts/bin-wrapper.mjs",
+        "version": "1.1.65",
+        "sha256": "82f4ea07714bc0227d9c7206420acc1fdb41cd2f4a2886d1146db47af456119b"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-nova-messages",
+            "model_output_limit": 8192,
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Read nova-bound-probe.txt and report its contents.",
+                  "reply": "NOVA_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/0/role": "user"
+                      },
+                      "frames": [
+                        {"type": "message_start", "message": {"id": "msg_nova_tool", "type": "message", "role": "assistant", "content": [], "model": "fixture-nova-messages", "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 10, "output_tokens": 0}}},
+                        {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu_0123456789abcdef01234567", "name": "read_file", "input": {}}},
+                        {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"path\":\"nova-bound-probe.txt\"}"}},
+                        {"type": "content_block_stop", "index": 0},
+                        {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": null}, "usage": {"output_tokens": 5}},
+                        {"type": "message_stop"}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/messages/1/role": "assistant",
+                        "/messages/1/content/0/type": "tool_use",
+                        "/messages/1/content/0/name": "read_file",
+                        "/messages/1/content/0/id": "toolu_0123456789abcdef01234567",
+                        "/messages/2/role": "user",
+                        "/messages/2/content/0/type": "tool_result",
+                        "/messages/2/content/0/tool_use_id": "toolu_0123456789abcdef01234567"
+                      },
+                      "frames": [
+                        {"type": "message_start", "message": {"id": "msg_nova_first", "type": "message", "role": "assistant", "content": [], "model": "fixture-nova-messages", "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 10, "output_tokens": 0}}},
+                        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "NOVA_BOUND_FIRST"}},
+                        {"type": "content_block_stop", "index": 0},
+                        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 5}},
+                        {"type": "message_stop"}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session.",
+                  "reply": "NOVA_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/1/role": "assistant",
+                        "/messages/1/content/0/type": "tool_use",
+                        "/messages/1/content/0/name": "read_file",
+                        "/messages/1/content/0/id": "toolu_0123456789abcdef01234567",
+                        "/messages/2/role": "user",
+                        "/messages/2/content/0/type": "tool_result",
+                        "/messages/2/content/0/tool_use_id": "toolu_0123456789abcdef01234567",
+                        "/messages/3/role": "assistant",
+                        "/messages/4/role": "user"
+                      },
+                      "frames": [
+                        {"type": "message_start", "message": {"id": "msg_nova_second", "type": "message", "role": "assistant", "content": [], "model": "fixture-nova-messages", "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 10, "output_tokens": 0}}},
+                        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "NOVA_BOUND_SECOND"}},
+                        {"type": "content_block_stop", "index": 0},
+                        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 5}},
+                        {"type": "message_stop"}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Start a reply that will be cancelled.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"type": "message_start", "message": {"id": "msg_nova_cancel", "type": "message", "role": "assistant", "content": [], "model": "fixture-nova-messages", "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 10, "output_tokens": 0}}},
+                        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "NOVA_BOUND_PENDING"}}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "messages",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

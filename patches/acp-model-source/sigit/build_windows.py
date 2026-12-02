@@ -50,6 +50,20 @@ def extract_source(archive, stage, root):
                     shutil.copyfileobj(source, target)
 
 
+def apply_boundary_patch(git, source, patch):
+    # A source directory below the user's checkout must not inherit that repo or
+    # an ambient GIT_DIR: git apply could otherwise silently skip every hunk.
+    system = Path(os.environ["SystemRoot"])
+    env = {
+        "SystemRoot": str(system), "WINDIR": str(system),
+        "PATH": os.pathsep.join(map(str, (Path(git).parent, system / "System32"))),
+        "GIT_CEILING_DIRECTORIES": str(source.parent),
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+    subprocess.run([git, "apply", "--", str(patch)], cwd=source,
+                   env=env, check=True, timeout=15)
+
+
 def verify_source(source, contract):
     for name, field in (("Cargo.lock", "lock_sha256"), ("LICENSE", "license_sha256"),
                         ("NOTICE", "notice_sha256")):
@@ -106,8 +120,7 @@ def build(parent):
         source = stage / contract["source_root"]
         extract_source(archive, stage, source.name)
         verify_source(source, contract)
-        subprocess.run([git, "apply", "--", str(ASSETS / "host-boundary.patch")], cwd=source,
-                       check=True, timeout=15)
+        apply_boundary_patch(git, source, ASSETS / "host-boundary.patch")
         # Keep both caches in one slot; await Job cleanup before copying under that slot.
         with cargo_slot.windows_interrupts() as check:
             with cargo_slot.slot(ROOT, check_interrupt=check) as env:

@@ -66,7 +66,8 @@ py -3 patches/acp-model-source/sigit/build_windows.py "$env:TEMP"
 
 The builder verifies the native MSVC Rust host, creates an owner-only DACL root,
 checks all source archive paths before extraction, skips upstream development
-symlinks, and applies the pinned patch. Cargo runs serially with `--locked` in the
+symlinks, and applies the pinned patch with isolated Git configuration and repository
+discovery. Cargo runs serially with `--locked` in the
 repository slot and Windows Job lifecycle. Static CRT flags match upstream's
 Windows configuration. The candidate retains LICENSE, NOTICE and a build receipt
 with its actual PE architecture and executable digest. Cleanup failures retain

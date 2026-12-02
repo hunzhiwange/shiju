@@ -50,7 +50,7 @@
 `patches/acp-model-source/sigit/build_windows.py`、`windows-candidate.json` 与
 `scripts/tests/test_sigit_windows_candidate.py`，复用现有私有 DACL、原生 MSVC
 主机校验、Cargo 槽位与 Windows Job 回收；固定源码、宿主边界补丁、锁文件、LICENSE
-及 NOTICE，并输出带禁用能力标记的 PE 候选回执。7 项单测仅编写，未执行。
+及 NOTICE，并输出带禁用能力标记的 PE 候选回执。8 项单测仅编写，未执行。
 本轮仅允许静态解析、摘要和补丁适用性检查；未运行 Cargo、测试、打包或实机验收。
 
 仍为 `已阻塞`。首个生产断点仍是缺少受审 Windows 制品。已实现的替代路径为从固定

@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -139,3 +140,22 @@ class SigitWindowsCandidateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires a standard user"):
                 candidate.verify_host({})
             rustc.assert_not_called()
+
+    def test_patch_ignores_ambient_git_repository_and_config_injection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source"
+            source.mkdir()
+            poisoned = {"SystemRoot": str(Path(temporary) / "windows"),
+                        "GIT_DIR": "wrong-repository", "GIT_WORK_TREE": "wrong-worktree",
+                        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "apply.ignoreWhitespace",
+                        "GIT_CONFIG_VALUE_0": "change", "MODEL_SECRET": "must-not-inherit"}
+            with patch.dict(os.environ, poisoned), \
+                    patch.object(candidate.subprocess, "run") as apply:
+                candidate.apply_boundary_patch("git.exe", source, Path("boundary.patch"))
+            env = apply.call_args.kwargs["env"]
+            for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_COUNT", "MODEL_SECRET"):
+                self.assertNotIn(key, env)
+            self.assertEqual(env["GIT_CEILING_DIRECTORIES"], str(source.parent))
+            self.assertEqual(env["GIT_CONFIG_GLOBAL"], os.devnull)
+            self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
+            self.assertTrue(apply.call_args.kwargs["check"])

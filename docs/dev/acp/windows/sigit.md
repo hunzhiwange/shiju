@@ -48,7 +48,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding
 锁文件及归属文件，保留上游静态 CRT 标志。产物附带 LICENSE、NOTICE 及实际 PE 摘要。
 候选回执明确关闭 managed launch、cli_local、session_model、MCP 和 skills。
 
-已编写 7 项独立单测，覆盖不安全归档无落盘、开发链接不落地、双架构 Rust host、
+已编写 8 项独立单测，覆盖不安全归档无落盘、开发链接不落地、双架构 Rust host、
 错误 PE 不出回执、补丁篡改不建目录、锁文件和许可篡改、拒绝提权构建。
 本轮只做静态解析、输入摘要与补丁适用性检查；未执行这些单测、Cargo、打包或原生验收。
 
@@ -65,3 +65,7 @@ py -3 patches/acp-model-source/sigit/build_windows.py "$env:TEMP"
 宿主读取技能元数据及附件的接线，不能直接套用 Linux 补丁或解除生产门禁。
 任务 53 负责冻结共享文件的后续接线；需要外部提供两个原生标准用户构建/回归环境及
 审查后的 EXE 摘要与依赖回执。本 key 当前没有正向原生执行证据。
+
+补充修复候选生成时的 Git 环境边界：补丁应用使用最小环境并限制仓库向上发现，
+避免构建目录位于现有 checkout 之下时静默跳过补丁，或受到 GIT_DIR 与配置注入影响。
+新增反向单测已编写，未执行。

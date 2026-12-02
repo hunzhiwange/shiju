@@ -918,3 +918,7 @@ pub use super::bedrock_profile_tests::model_connection_bedrock_profile_gateway_r
 
 #[cfg(unix)]
 pub use super::vertex_adc_tests::integration::model_connection_vertex_adc_gateway_identity_permissions_and_protocols;
+
+#[cfg(feature = "model-connection-test-support")]
+#[path = "acp_bound_tests.rs"]
+pub mod acp_bound;

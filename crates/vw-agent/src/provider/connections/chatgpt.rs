@@ -54,6 +54,7 @@ pub(super) struct Fixture {
     pub(super) database: GlobalDatabase,
     pub(super) issuer: String,
     pub(super) api: String,
+    pub(super) inference: Option<SocketAddr>,
 }
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
@@ -63,6 +64,11 @@ pub(super) fn fixture_scope(fixture: Fixture) -> Local {
 
 pub(crate) fn local() -> Local {
     LOCAL.try_with(Clone::clone).unwrap_or_default()
+}
+
+#[cfg(any(test, feature = "model-connection-test-support"))]
+pub(crate) fn fixture_inference() -> Option<SocketAddr> {
+    local().fixture.as_ref().and_then(|fixture| fixture.inference)
 }
 
 pub(crate) fn with_local_sync<T>(scope: Local, action: impl FnOnce() -> T) -> T {

@@ -224,7 +224,8 @@ impl ConnectionBackend {
             #[cfg(any(test, feature = "model-connection-test-support"))]
             upstream_fixture: crate::provider::connections::end_to_end_tests::UPSTREAM
                 .try_with(|address| *address)
-                .ok(),
+                .ok()
+                .or_else(crate::provider::connections::chatgpt::fixture_inference),
         })
     }
 

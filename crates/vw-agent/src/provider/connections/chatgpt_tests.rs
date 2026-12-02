@@ -52,6 +52,7 @@ pub(super) mod local {
         calls: Mutex<Vec<String>>,
         key: RsaKeyPair,
         ordinary: bool,
+        model: String,
     }
 
     async fn token(State(upstream): State<Arc<Upstream>>, body: String) -> Json<Value> {
@@ -327,12 +328,19 @@ pub(super) mod local {
         ordinary: bool,
     ) -> (Arc<Upstream>, std::net::SocketAddr, String, tokio_util::task::AbortOnDropHandle<()>)
     {
+        spawn_fixture_for_model(ordinary, MODEL).await
+    }
+
+    async fn spawn_fixture_for_model(
+        ordinary: bool, model: &str,
+    ) -> (Arc<Upstream>, std::net::SocketAddr, String, tokio_util::task::AbortOnDropHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let issuer = format!("http://{address}");
         let upstream = Arc::new(Upstream {
             issuer: issuer.clone(),
             ordinary,
+            model: model.into(),
             callback: Default::default(),
             calls: Default::default(),
             key: RsaKeyPair::from_pkcs8(&URL_SAFE_NO_PAD.decode(PRIVATE_KEY).unwrap()).unwrap(),
@@ -349,10 +357,10 @@ pub(super) mod local {
             )
             .route(
                 "/v1/models",
-                get(|headers: HeaderMap| async move {
+                get(|State(upstream): State<Arc<Upstream>>, headers: HeaderMap| async move {
                     assert_eq!(headers["authorization"], "Bearer fixture-rotated");
                     Json(
-                        json!({"models":[{"slug":MODEL,"visibility":"list","supported_in_api":true},
+                        json!({"models":[{"slug":upstream.model,"visibility":"list","supported_in_api":true},
                     {"slug":"excluded","visibility":"hide"},
                     {"slug":"unavailable","visibility":"list","supported_in_api":false}]}),
                     )
@@ -381,6 +389,7 @@ pub(super) mod local {
                 database: database.clone(),
                 issuer: issuer.clone(),
                 api: format!("{issuer}/v1"),
+                inference: None,
             }),
             async {
                 let owner = ConnectionOwner { tenant: &tenant, host: LOCAL_HOST_ID, directory };
@@ -554,6 +563,7 @@ pub(super) mod local {
             database: database.clone(),
             issuer: issuer.clone(),
             api: format!("{issuer}/v1"),
+            inference: None,
         });
         let routes = Router::new()
             .route(
@@ -725,6 +735,7 @@ pub(super) mod local {
             database,
             issuer: issuer.clone(),
             api: format!("{issuer}/v1"),
+            inference: None,
         });
         let gateway = chatgpt::with_local(scope.clone(), Gateway::start(tenant.clone())).await;
         let other = gateway
@@ -878,6 +889,57 @@ pub(super) mod local {
             }
         })
         .await;
+    }
+
+    #[cfg(all(unix, feature = "model-connection-test-support"))]
+    pub(in crate::provider::connections) async fn acp_subscription(
+        model: &str,
+        inference: std::net::SocketAddr,
+    ) -> (
+        super::super::end_to_end_tests::Gateway,
+        ProviderConnectionSummary,
+        tokio_util::task::AbortOnDropHandle<()>,
+        chatgpt::Local,
+    ) {
+        use super::super::end_to_end_tests::Gateway;
+        use axum::http::Method;
+
+        let root = std::env::current_dir().unwrap();
+        let (oauth, _, issuer, server) = spawn_fixture_for_model(false, model).await;
+        let scope = chatgpt::fixture_scope(chatgpt::Fixture {
+            database: GlobalDatabase::for_home(&root).unwrap(),
+            root,
+            issuer: issuer.clone(),
+            api: format!("{issuer}/v1"),
+            inference: Some(inference),
+        });
+        let gateway = chatgpt::with_local(scope.clone(), Gateway::start(TenantScope::default())).await;
+        let (status, body) = gateway.request(Method::POST, "/provider/connections", json!({
+            "provider_id":"openai", "method_id":chatgpt::METHOD_ID, "input":{}
+        })).await;
+        assert_eq!(status, StatusCode::OK, "ChatGPT fixture authorization start");
+        let ProviderConnectResult::Pending {
+            flow: ProviderConnectionFlow::Pending { flow_id, .. },
+            challenge: Some(challenge),
+        } = serde_json::from_value(body).unwrap() else {
+            panic!("ChatGPT fixture expected a browser challenge");
+        };
+        let query = reqwest::Url::parse(&challenge.verification_url).unwrap()
+            .query_pairs().into_owned().collect::<HashMap<_, _>>();
+        assert_eq!(
+            callback(&oauth, &query, &query["state"], "plan", Some(ID)).await,
+            StatusCode::OK,
+            "ChatGPT loopback callback failed"
+        );
+        let (status, body) = gateway.request(
+            Method::GET, &format!("/provider/connections/flows/{}/{flow_id}", chatgpt::METHOD_ID),
+            Value::Null,
+        ).await;
+        assert_eq!(status, StatusCode::OK, "ChatGPT fixture authorization completion");
+        let ProviderConnectionFlow::Connected { connection } = serde_json::from_value(body).unwrap() else {
+            panic!("ChatGPT fixture authorization did not yield a connection");
+        };
+        (gateway, connection, server, scope)
     }
 
     // Synthetic RSA key used only to sign the local OAuth fixture.

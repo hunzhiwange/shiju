@@ -12,7 +12,7 @@ fn omp_routes_only_through_the_reviewed_chat_transport() {
     assert_eq!(verified_release("omp"), Some("18.22.0"));
 }
 
-fn omp_launch_profile() -> AcpLaunchProfile {
+fn omp_launch_profile(generation: u64) -> AcpLaunchProfile {
     let config = agent_config::schema::AcpAgentConfig {
         command: "omp".into(),
         args: vec!["acp".into()],
@@ -24,23 +24,96 @@ fn omp_launch_profile() -> AcpLaunchProfile {
         session: "session:omp".into(),
         provider: "provider".into(),
         model: "provider/model".into(),
-        generation: 0,
+        generation,
     };
     AcpLaunchProfile::new(&config, identity).unwrap()
 }
 
 #[test]
 fn omp_rejects_an_unreviewed_binary_before_exposing_credentials() {
-    let mut profile = omp_launch_profile();
+    let mut profile = omp_launch_profile(0);
     let error = omp::configure(&mut profile, "http://127.0.0.1:12345/", "/workspace");
     assert!(error.is_err());
     assert!(!profile.config().env.contains_key("SHIJU_OMP_RELAY_TOKEN"));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn omp_session_history_survives_relaunch_and_isolated_generations() {
+    let state_root = tempfile::tempdir().unwrap();
+    let workspace_dir = tempfile::tempdir().unwrap();
+    let workspace = workspace_dir.path().canonicalize().unwrap();
+    let prepare = |generation| {
+        let mut profile = omp_launch_profile(generation);
+        profile.state_root = Some(state_root.path().to_path_buf());
+        let agent_dir = profile.directory().join("home/.omp/agent");
+        std::fs::create_dir_all(&agent_dir).unwrap();
+        let history = omp::prepare_session_history(&profile, &agent_dir, &workspace).unwrap();
+        (profile, agent_dir, history)
+    };
+
+    let (first, first_dir, history) = prepare(0);
+    std::fs::write(first_dir.join("models.yml"), b"request-private provider config").unwrap();
+    std::fs::write(first_dir.join("sessions/fixture.jsonl"), b"fixture history").unwrap();
+    drop(first);
+    assert!(!first_dir.exists());
+    assert_eq!(
+        std::fs::read(history.join("fixture.jsonl")).unwrap(),
+        b"fixture history",
+    );
+    assert!(!history.join("models.yml").exists());
+
+    let (_second, second_dir, reopened_history) = prepare(0);
+    assert_eq!(history, reopened_history);
+    assert_eq!(
+        std::fs::read(second_dir.join("sessions/fixture.jsonl")).unwrap(),
+        b"fixture history",
+    );
+
+    let (_different, different_dir, different_history) = prepare(1);
+    assert_ne!(history, different_history);
+    assert!(!different_dir.join("sessions/fixture.jsonl").exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn omp_session_history_rejects_state_inside_workspace() {
+    let workspace_dir = tempfile::tempdir().unwrap();
+    let workspace = workspace_dir.path().canonicalize().unwrap();
+    let mut profile = omp_launch_profile(0);
+    profile.state_root = Some(workspace.clone());
+    let agent_dir = profile.directory().join("home/.omp/agent");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+
+    let error = omp::prepare_session_history(&profile, &agent_dir, &workspace).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "OMP requires private session history outside the workspace"
+    );
+    assert!(!workspace.join("acp-omp-state").exists());
+    assert!(!agent_dir.join("sessions").exists());
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn omp_session_history_does_not_enable_bound_models_on_intel() {
+    use crate::acp::source_selection::validate_source_capability;
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceRejectionReason as Reason,
+    };
+
+    let capabilities = super::capabilities("omp");
+    assert_eq!(
+        validate_source_capability(&capabilities, Source::SessionModel),
+        Err(Reason::UnsupportedCli)
+    );
+    assert_eq!(validate_source_capability(&capabilities, Source::CliLocal), Ok(()));
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_omp_managed_driver_requires_isolation_before_staging() {
-    let mut profile = omp_launch_profile();
+    let mut profile = omp_launch_profile(0);
     let initial_env = profile.config().env.clone();
     let initial_files = std::fs::read_dir(profile.directory()).unwrap().count();
     let error = omp::configure(&mut profile, "http://127.0.0.1:12345/", "C:\\workspace")

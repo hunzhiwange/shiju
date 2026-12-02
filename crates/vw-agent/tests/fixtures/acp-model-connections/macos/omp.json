@@ -19,7 +19,7 @@
             "upstream_protocol": "chat",
             "expected": {
               "outcome": "reply",
-              "revoked_error": "请重新选择连接",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-omp-chat",
               "turns": [
                 {
                   "prompt": "Read omp-fixture.txt as raw text, then reply with the fixture marker.",
@@ -36,12 +36,10 @@
                       ]
                     },
                     {
-                      "fields": {
-                        "/messages/2/tool_calls/0/id": "call_omp_chat_read",
-                        "/messages/2/tool_calls/0/function/name": "read",
-                        "/messages/3/role": "tool",
-                        "/messages/3/tool_call_id": "call_omp_chat_read",
-                        "/messages/3/content": "OMP_FIXTURE_CONTENT"
+                      "chat_tool_result": {
+                        "call_id": "call_omp_chat_read",
+                        "name": "read",
+                        "contains": "OMP_FIXTURE_CONTENT"
                       },
                       "frames": [
                         {"id":"chatcmpl-omp-first","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"OMP_CHAT_FIRST"},"finish_reason":null}]},
@@ -56,8 +54,10 @@
                   "reply": "OMP_CHAT_SECOND",
                   "requests": [
                     {
-                      "fields": {
-                        "/messages/4/content": "OMP_CHAT_FIRST"
+                      "chat_tool_result": {
+                        "call_id": "call_omp_chat_read",
+                        "name": "read",
+                        "contains": "OMP_FIXTURE_CONTENT"
                       },
                       "frames": [
                         {"id":"chatcmpl-omp-second","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"OMP_CHAT_SECOND"},"finish_reason":null}]},
@@ -95,6 +95,18 @@
               "phase": "selection",
               "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
             }
+          },
+          {
+            "connection": "api_key",
+            "model": "fixture-omp-no-tools",
+            "model_tool_call": false,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "所选模型缺少 ACP 所需的工具调用能力"
+            }
           }
         ]
       }
@@ -117,7 +129,7 @@
             "expected": {
               "outcome": "reject",
               "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源"
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
             }
           },
           {
@@ -128,7 +140,7 @@
             "expected": {
               "outcome": "reject",
               "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源"
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
             }
           }
         ]

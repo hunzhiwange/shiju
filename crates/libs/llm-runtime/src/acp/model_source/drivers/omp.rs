@@ -2,9 +2,13 @@
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use crate::acp::skill_mounts::omp::{POLICY_FILE, SANDBOX_ENV, SETTINGS_ENV, settings};
 use serde_json::json;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 const PROVIDER: &str = "shiju-session";
+const HISTORY_NAMESPACE: &str = "acp-omp-state";
 const LINUX_SANDBOX_UNAVAILABLE: &str =
     "OMP managed model source requires Linux equivalents for its process and MCP sandboxes";
 pub(super) const WINDOWS_SANDBOX_UNAVAILABLE: &str =
@@ -58,6 +62,7 @@ pub fn configure(
     let home = root.join("home");
     let agent_dir = home.join(".omp/agent");
     std::fs::create_dir_all(&agent_dir)?;
+    let history = prepare_session_history(profile, &agent_dir, &workspace)?;
     let model = &profile.model_alias;
     // JSON is a subset of YAML. OMP adds the local provider prefix to the ACP
     // option but sends the model id verbatim to the relay.
@@ -97,12 +102,13 @@ pub fn configure(
     let policy = format!(
         "(version 1)\n(allow default)\n\
          (deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/tmp\") (subpath \"/private/var/folders\"))\n\
-         (allow file-read-data (subpath {workspace}) (subpath {home}) (literal {executable}) (literal {skill_settings}))\n\
-         (deny file-write*)\n(allow file-write* (subpath {home}) (literal \"/dev/null\"))\n\
+         (allow file-read-data (subpath {workspace}) (subpath {home}) (subpath {history}) (literal {executable}) (literal {skill_settings}))\n\
+         (deny file-write*)\n(allow file-write* (subpath {home}) (subpath {history}) (literal \"/dev/null\"))\n\
          (deny process-fork process-exec)\n(allow process-exec (literal {executable}))\n\
          (deny network*)\n(allow network-outbound (remote ip \"localhost:{port}\"))\n",
         workspace = quote(&workspace)?,
         home = quote(&home)?,
+        history = quote(&history)?,
         executable = quote(&executable)?,
         skill_settings = quote(&skill_settings)?,
     );
@@ -118,6 +124,32 @@ pub fn configure(
     ]))?;
     profile.session_model_id = Some(format!("{PROVIDER}/{}", profile.model_alias));
     Ok(())
+}
+
+pub(super) fn prepare_session_history(
+    profile: &AcpLaunchProfile,
+    agent_dir: &Path,
+    workspace: &Path,
+) -> anyhow::Result<PathBuf> {
+    let state_root = profile
+        .state_root
+        .as_deref()
+        .unwrap_or(profile.directory())
+        .canonicalize()?;
+    // Reject overlap before creating any persistent directories.
+    let namespace = state_root.join(HISTORY_NAMESPACE);
+    anyhow::ensure!(
+        !namespace.starts_with(workspace) && !workspace.starts_with(&namespace),
+        "OMP requires private session history outside the workspace"
+    );
+    let history = profile.private_state_directory(HISTORY_NAMESPACE)?.canonicalize()?;
+    // OMP resolves session/load and session/resume against the native sessions
+    // directory. Only that directory survives the request and its relay token.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&history, agent_dir.join("sessions"))?;
+    #[cfg(not(unix))]
+    let _ = agent_dir;
+    Ok(history)
 }
 
 #[cfg(all(test, target_os = "linux"))]

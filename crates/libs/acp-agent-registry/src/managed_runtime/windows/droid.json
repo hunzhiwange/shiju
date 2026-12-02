@@ -1,9 +1,33 @@
 {
   "key": "droid",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "factory-droid",
+    "version": "1.9.0",
+    "bin": "droid.exe",
+    "args": ["exec", "--output-format", "acp"],
+    "archive_url": "https://downloads.factory.ai/factory-cli/releases/1.9.0/droid-windows-x86_64.zip",
+    "archive_sha256": "0170db4d5b0fd5737611935c128fae37de81e235dad0570e5974ba0650e746f0",
+    "files": {
+      "droid.exe": "f29e590a0c69bd0bbf332d3824b84701dd8f63ee99311db73fe3c147974a3ee3"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "factory-droid",
+    "version": "1.9.0",
+    "bin": "droid.exe",
+    "args": ["exec", "--output-format", "acp"],
+    "archive_url": "https://downloads.factory.ai/factory-cli/releases/1.9.0/droid-windows-aarch64.zip",
+    "archive_sha256": "4cd7dba0bc23ac08a6ba1e2992e5a2e3e5bd3cbf8547dd0f7fc3b02153d14439",
+    "files": {
+      "droid.exe": "9114dc6fe390b91830dc50875a681326d23e2f11d9c3ac32edbb693462b02011"
+    },
+    "cli_local": false,
+    "session_model": false
   }
 }

@@ -6,6 +6,10 @@ use std::{collections::HashMap, path::Path};
 #[path = "aionrs_linux_tests.rs"]
 mod tests;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "aionrs_macos_tests.rs"]
+mod tests;
+
 pub fn configure(
     profile: &mut AcpLaunchProfile,
     endpoint: &str,

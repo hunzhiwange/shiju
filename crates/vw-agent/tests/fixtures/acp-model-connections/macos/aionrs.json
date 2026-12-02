@@ -1,0 +1,223 @@
+{
+  "platform": "macos",
+  "key": "aionrs",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "version": "0.2.11",
+        "entry": "config/acp-runtime/aionrs-0.2.11-model-source-v3/aionrs-acp",
+        "sha256": "ba9dd1c97821e9c7c80be2b019b5178ea084008d9f6f0bc0851669eb3384276c"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "aionrs-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "当前连接无法使用模型",
+              "turns": [
+                {
+                  "prompt": "aionrs fixture first turn",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-aionrs-bound",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "aionrs-bound-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "tool_calls": [
+                                  {
+                                    "index": 0,
+                                    "id": "call_aionrs_bound_01",
+                                    "type": "function",
+                                    "function": {
+                                      "name": "Read",
+                                      "arguments": "{\"file_path\":\"../aionrs-bound-denied.txt\"}"
+                                    }
+                                  }
+                                ]
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-aionrs-bound",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "aionrs-bound-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "tool_calls"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 10,
+                            "completion_tokens": 2,
+                            "total_tokens": 12
+                          }
+                        },
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/2/tool_calls/0/id": "call_aionrs_bound_01",
+                        "/messages/2/tool_calls/0/function/name": "Read",
+                        "/messages/3/role": "tool",
+                        "/messages/3/tool_call_id": "call_aionrs_bound_01"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-aionrs-bound",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "aionrs-bound-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "content": "AIONRS_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-aionrs-bound",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "aionrs-bound-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 10,
+                            "completion_tokens": 2,
+                            "total_tokens": 12
+                          }
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ],
+                  "reply": "AIONRS_BOUND_FIRST"
+                },
+                {
+                  "prompt": "aionrs fixture second turn",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/3/role": "tool",
+                        "/messages/3/tool_call_id": "call_aionrs_bound_01",
+                        "/messages/5/role": "user"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-aionrs-bound",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "aionrs-bound-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "content": "AIONRS_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-aionrs-bound",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "aionrs-bound-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 10,
+                            "completion_tokens": 2,
+                            "total_tokens": 12
+                          }
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ],
+                  "reply": "AIONRS_BOUND_SECOND"
+                },
+                {
+                  "prompt": "aionrs fixture cancellation",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-aionrs-bound",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "aionrs-bound-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "content": "AIONRS_BOUND_PENDING"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "reply": "",
+                  "cancel": true
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

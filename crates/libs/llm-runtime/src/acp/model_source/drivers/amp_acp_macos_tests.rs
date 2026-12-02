@@ -1,4 +1,6 @@
 use super::{AcpLaunchProfile, configure};
+#[cfg(target_arch = "x86_64")]
+use crate::acp::source_selection::validate_source_capability;
 use agent_config::schema::AcpAgentConfig;
 use model_protocols::ModelProtocol;
 use model_transport::RelayIdentity;
@@ -29,7 +31,12 @@ fn acp_macos_amp_acp_keeps_messages_and_reviewed_source_gates() {
     };
     assert!(capabilities.contains(&unsupported(AcpModelSource::CliLocal)));
     #[cfg(target_arch = "x86_64")]
-    assert!(capabilities.contains(&unsupported(AcpModelSource::SessionModel)));
+    for source in [AcpModelSource::SessionModel, AcpModelSource::CliLocal] {
+        assert_eq!(
+            validate_source_capability(&capabilities, source),
+            Err(AcpModelSourceRejectionReason::UnsupportedCli)
+        );
+    }
     #[cfg(target_arch = "aarch64")]
     assert_eq!(
         capabilities.contains(&AcpModelSourceCapability::Supported {

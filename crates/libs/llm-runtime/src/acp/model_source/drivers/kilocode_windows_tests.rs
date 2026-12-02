@@ -2,8 +2,38 @@ use super::{
     private_directory, reject_managed_configuration, verify_windows_launch,
     windows_managed_configuration,
 };
+use super::super::{capabilities, source_protocol};
 use agent_config::schema::AcpAgentConfig;
+use model_protocols::ModelProtocol;
+use model_types::ApiInfo;
 use std::path::Path;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
+};
+
+#[test]
+fn windows_kilocode_uses_chat_for_both_upstream_protocols() {
+    for (adapter, url) in [
+        ("openai-compatible", "https://example.invalid/v1/chat/completions"),
+        ("openai-responses", "https://example.invalid/v1/responses"),
+    ] {
+        let api = ApiInfo {
+            id: "fixture-kilocode-model".into(),
+            adapter: adapter.into(),
+            url: url.into(),
+            protocols: None,
+        };
+        assert_eq!(source_protocol("kilocode", &api).unwrap(), ModelProtocol::Chat);
+    }
+}
+
+#[test]
+fn windows_kilocode_keeps_session_model_gated() {
+    assert!(capabilities("kilocode").contains(&AcpModelSourceCapability::Unsupported {
+        source: AcpModelSource::SessionModel,
+        reason: AcpModelSourceRejectionReason::UnsupportedCli,
+    }));
+}
 
 #[test]
 fn windows_kilocode_rejects_npx_and_unreviewed_model_source() {
@@ -18,7 +48,10 @@ fn windows_kilocode_rejects_npx_and_unreviewed_model_source() {
     );
     config.command = r"C:\fixture\kilo.exe".into();
     config.args = vec!["acp".into(), "--pure".into()];
-    assert!(verify_windows_launch(&config).is_err());
+    assert_eq!(
+        verify_windows_launch(&config).unwrap_err().to_string(),
+        "Windows ACP has no reviewed launch for the selected model source"
+    );
 }
 
 #[test]

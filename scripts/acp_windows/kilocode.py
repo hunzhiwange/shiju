@@ -13,7 +13,7 @@ ARGS = ["acp", "--pure"]
 INSTALL = f"/desktop/acp-install/{AGENT}"
 INSTALLED = "/global/config/acp/installed"
 DEFAULTS = "/global/config/acp/defaults"
-NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
+NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 DEEP_BLOCKER = "kilocode_windows_restricted_runtime_unavailable"
 ARCHITECTURES = {"x64": ("x86_64", "x64-baseline"), "arm64": ("aarch64", "arm64")}
 

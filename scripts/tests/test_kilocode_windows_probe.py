@@ -13,7 +13,12 @@ from acp_windows import kilocode
 import verify_acp_windows as verifier
 
 
-def model_source_context(*, rejected=True, advertise_managed=False):
+def model_source_context(
+    *,
+    rejected=True,
+    advertise_managed=False,
+    rejection_message="当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体",
+):
     context = verifier.Context.__new__(verifier.Context)
     context.query = "?directory=fixture"
     context.new_session = Mock(return_value="fixture")
@@ -21,7 +26,7 @@ def model_source_context(*, rejected=True, advertise_managed=False):
     if advertise_managed:
         managed = {"source": "session_model", "status": "supported"}
     rejection = HTTPError("", 400, "", {}, io.BytesIO(json.dumps({
-        "error": kilocode.NO_MODEL_SOURCE,
+        "error": rejection_message,
     }).encode()))
     context.request = Mock(side_effect=[
         json.dumps({"model_source_capabilities": [
@@ -58,6 +63,11 @@ class KilocodeWindowsProbeTests(unittest.TestCase):
     def test_hidden_managed_source_must_still_reject_selection(self):
         context = model_source_context(rejected=False)
         with self.assertRaisesRegex(verifier.Failure, "^kilocode_session_model_not_rejected$"):
+            kilocode.verify_model_sources(context, verifier.check)
+
+    def test_unrelated_selection_error_does_not_satisfy_model_source_gate(self):
+        context = model_source_context(rejection_message="Unknown ACP agent")
+        with self.assertRaisesRegex(verifier.Failure, "^kilocode_session_model_wrong_rejection$"):
             kilocode.verify_model_sources(context, verifier.check)
 
     def test_initialize_and_install_do_not_count_as_deep_support(self):

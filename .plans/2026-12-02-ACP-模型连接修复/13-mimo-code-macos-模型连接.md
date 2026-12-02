@@ -1,0 +1,61 @@
+# 任务 13 · MiMo Code · macOS 模型连接
+
+先阅读并遵守 [公共执行规则](plan.md)。
+
+批次：【批次 3】 依赖：任务 1、7、8、9
+
+状态：待回归
+
+目的：修复已授权客户端连接的误拒绝，并验收本适配器真实协议。
+
+来源任务：[现有模型来源支持记录](../../docs/shiju/acp-model-source/support-status.md)和正式驱动。
+
+预计会话范围：只处理 `mimo-code` 在 macOS 的模型连接与会话链路。分别核对 Apple 芯片和 Intel 的制品与门控。
+
+## 文件
+
+- 测试夹具：`crates/vw-agent/tests/fixtures/acp-model-connections/macos/mimo-code.json`。
+- 证据：`docs/dev/acp/model-connection-acceptance/macos/mimo-code.md`。
+- 核对：`crates/libs/llm-runtime/src/acp/model_source/drivers/mimo_code.rs` 与 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的正式分支。
+- 生产：若回执指向该适配器，修改 `crates/libs/llm-runtime/src/acp/model_source/drivers/mimo_code.rs` 中对应分支。本卡负责本 key 的共有驱动修复。
+
+## 上下文
+
+基线客户端协议为 Chat，复核当前平台驱动的真实协议。核对受管 Chat 及工具结果回放，沿用已有选集策略。
+
+## 测试计划
+
+- 失败验证：为任务 8 登记的 `acp_bound_macos_mimo_code` 写入真实适配器和正反期望。修前验证是否在连接准入、协议转换或代理启动失败。共享修复已消除该红灯时，记录旧路径依据及当前正反对照。
+- 红灯命令：`python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_mimo_code -- --ignored --exact`
+- 绿灯命令：`python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_macos_mimo_code -- --ignored --exact`
+- 模拟策略：运行真实网关与 ACP，回环替代远端授权和推理。真实账户另行留存获授权回执。
+
+## 步骤
+
+1. 在 x86_64-apple-darwin 与 aarch64-apple-darwin 分别用 `rustc -vV` 核对主机，确认对应运行时的版本、制品和实际连接方式。安装前序缺失时写清具体制品或隔离缺口，完成其余对照。
+2. 从正式聊天入口选择客户端模型。先验本协议合法连接，再验证可兑现的 ChatGPT 组合。核对两轮、工具 ID 和结果回放、取消与撤权。若支持本地模型来源，用其自有配置跑隔离对照。
+3. 修复当前平台独有实现中已证实的缺陷。需改本 key 共有 driver 时由本 key 的 macOS 卡或任务 136 执行，附上最小失败证据并回补本卡验证。其余共有问题归相应编号任务。
+4. 分别记录合同不适用、真实运行条件缺失、回环成功与真实账户成功。只发布已有实际原生回执的能力。
+
+## 验证
+
+- 两个原生架构分别留证，每次绿灯命中 1 项。报告退出码、请求协议、脱敏认证布尔值及已执行的分支。
+- 合法组合有真实回复和符合合同的续轮。错误来源或撤权按现有阶段拒绝且上游零请求。因合同拒绝的组合记录可复核依据和实际拒绝结果。
+
+## 实施进展
+
+- 通过任务 8 已登记的 `acp_bound_macos_mimo_code` 接入 Apple 芯片静态夹具。原生 Chat 正向场景、ChatGPT 协议拒绝、工具结果回放、续轮、取消和撤权均已写入夹具。
+- 任务 136 已接通无制品拒绝入口（`20f8c0ed88`），并在 `18026bb05c` 将 MiMo 的 HOME 与工作区分离。静态核对确认旧路径重叠阻塞已解除。
+- Intel 的生产选模在准备启动前因平台门槛返回 `UnsupportedCli`。已补无制品的 API key 与 ChatGPT 零推理请求网关用例，以及同一选模能力校验的单元用例。Intel 可按拒绝合同单独复跑。
+- ARM64 仍缺可用于本轮交接的受审制品。当前未设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，默认安装位置和可见历史暂存目录中未找到完整文件对。需提供 `config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo`（匹配夹具 SHA-256）及同目录 `build-receipt.json`，再执行定向回归。
+- Cargo、单元测试、红灯、绿灯及原生验收本轮均未执行。
+- 具体路径、合同依据与补验命令见 [静态记录](../../docs/dev/acp/model-connection-acceptance/macos/mimo-code.md)。
+
+## 2026-12-03 接续复核
+
+- 按本轮指定的 `do-task-plans-speed` 只复核实施，不运行 Cargo、单元测试或实机验收。遵循公共收尾规则保留待回归卡片。
+- 复核基线 `7478a8535b`。正式驱动仍将 `mimo-code` 路由为 Chat，先做协议准入再配置私有中继；受审版本仍为 0.1.17。未发现本卡尚缺的代码或接线。
+- 既有 `273ec9adf7` 已写 Intel 来源能力拒绝单元用例；`20f8c0ed88` 已登记正式网关回归；`18026bb05c` 已分离 HOME/工作区并写入布局与环境合同断言。ARM64 夹具覆盖工具 ID 回放、两轮、取消、撤权和 ChatGPT 协议拒绝；Intel 两种连接均覆盖选模拒绝和零推理请求。以上均为源码核对，不是执行通过。
+- 重查 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 未设置，默认 `~/.local/share/shiju/acp-runtime/mimo-code-0.1.17-model-source-v1` 不存在；仓库 target、`/tmp` 和 `~/.shiju` 中未发现完整制品文件对。保留原始缺口，但其仅影响 ARM64 原生回归，不再作为实施阻塞。
+- 独立分支：Intel 原生主机可直接执行上文无制品拒绝回归；ARM64 待提供上述固定摘要的 `mimo` 和匹配 `build-receipt.json` 后执行正反回归。真实账户与 `cli_local` 对照仍需原生条件及既有授权范围内的环境；不扩大支持门槛。
+- 本轮仅更新本卡及静态验收记录，未修改共有测试入口或其他任务的变更。定向命令沿用上文及验收记录，实际主机、退出码和测试数留统一回归填写。

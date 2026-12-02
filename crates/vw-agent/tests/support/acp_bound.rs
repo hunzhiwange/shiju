@@ -269,8 +269,11 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
     // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
-    // Corust and Cortex also reject HOME. Keep Nova's consent outside the workspace.
-    if platform == "macos" && matches!(key, "auggie" | "corust-agent" | "cortex-code" | "nova") {
+    // Corust and Cortex also reject HOME. Keep Nova's consent and the staged
+    // Hermes runtime outside their fixture workspaces.
+    if platform == "macos"
+        && matches!(key, "auggie" | "corust-agent" | "cortex-code" | "hermes" | "nova")
+    {
         return stage.join("workspace");
     }
     stage.to_path_buf()
@@ -382,6 +385,15 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         if native == "aarch64-apple-darwin" && key == "cortex-code" {
             fs::write(workspace.join("cortex-bound-probe.txt"), b"CORTEX_BOUND_TOOL_RESULT")
                 .expect("prepare Cortex workspace probe");
+        }
+        if native == "aarch64-apple-darwin" && key == "hermes" {
+            let skill = workspace.join(".hermes/skills/hermes-bound-probe");
+            fs::create_dir_all(&skill).expect("prepare Hermes native skill directory");
+            fs::write(
+                skill.join("SKILL.md"),
+                "---\nname: hermes-bound-probe\ndescription: Synthetic Hermes regression skill\n---\nHERMES_BOUND_TOOL_RESULT\n",
+            )
+            .expect("prepare Hermes native skill probe");
         }
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         if (platform, key) == ("macos", "nova") {

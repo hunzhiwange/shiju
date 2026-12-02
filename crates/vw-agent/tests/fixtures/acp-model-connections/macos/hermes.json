@@ -1,0 +1,99 @@
+{
+  "platform": "macos",
+  "key": "hermes",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/hermes-0.19.0-model-source-v3/bin/hermes",
+        "version": "0.19.0",
+        "sha256": "e66a196bceb0124acc9979a4187c8af49dbc48cb8c1cc67b482dfa32b9b33beb"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-hermes-chat",
+            "model_temperature": true,
+            "model_output_limit": 8192,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Activate the native hermes-bound-probe skill.",
+                  "reply": "HERMES_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-hermes-skill","object":"chat.completion.chunk","created":1,"model":"fixture-hermes-chat","choices":[{"index":0,"delta":{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"call_hermes_bound_skill","type":"function","function":{"name":"skill_view","arguments":"{\"name\":\"hermes-bound-probe\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-hermes-skill","object":"chat.completion.chunk","created":1,"model":"fixture-hermes-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_hermes_bound_skill",
+                        "name": "skill_view",
+                        "contains": "HERMES_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-hermes-first","object":"chat.completion.chunk","created":1,"model":"fixture-hermes-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"HERMES_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-hermes-first","object":"chat.completion.chunk","created":1,"model":"fixture-hermes-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in the same session using the previous skill result.",
+                  "reply": "HERMES_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_hermes_bound_skill",
+                        "name": "skill_view",
+                        "contains": "HERMES_BOUND_TOOL_RESULT"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-hermes-second","object":"chat.completion.chunk","created":1,"model":"fixture-hermes-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"HERMES_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-hermes-second","object":"chat.completion.chunk","created":1,"model":"fixture-hermes-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-hermes-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-hermes-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"HERMES_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

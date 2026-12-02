@@ -1,4 +1,5 @@
 //! Resident Responses SSE differences. Framing and final result validation stay shared.
+use super::messages_responses_result::replayable_reasoning_block;
 use axum::{
     body::{Body, Bytes},
     http::StatusCode,
@@ -80,7 +81,7 @@ impl Decoder {
         let index = self.blocks.len();
         let content = match kind {
             "text" => json!({"type":"text","text":""}),
-            "thinking" => json!({"type":"thinking","thinking":""}),
+            "thinking" => json!({"type":"thinking","thinking":"","signature":""}),
             "tool_use" => {
                 let item = self.items.get(&key.0).ok_or(INVALID)?;
                 let id = item["call_id"].as_str().filter(|s| !s.is_empty()).ok_or(INVALID)?;
@@ -118,7 +119,6 @@ impl Decoder {
             return Ok(());
         }
         let delta = match kind {
-            "text" => json!({"type":"text_delta","text":suffix}),
             "thinking" => json!({"type":"thinking_delta","thinking":suffix}),
             "tool_use" => json!({"type":"input_json_delta","partial_json":suffix}),
             _ => return Err(INVALID),
@@ -164,6 +164,12 @@ impl Decoder {
                     return Err(INVALID);
                 }
             }
+            if previous["type"] == "reasoning"
+                && self.blocks.contains_key(&(index, 0))
+                && replayable_reasoning_block(previous) != replayable_reasoning_block(item)
+            {
+                return Err(INVALID);
+            }
         }
         self.items.insert(index, item.clone());
         match item["type"].as_str() {
@@ -205,6 +211,9 @@ impl Decoder {
                 }
             }
             Some("function_call") => {
+                if complete && item.get("status").is_some_and(|status| status != "completed") {
+                    return Err(INVALID);
+                }
                 self.block((index, 0), "tool_use", out)?;
                 if let Some(args) = item["arguments"].as_str() {
                     self.text((index, 0), "tool_use", args, true, out)?;
@@ -213,31 +222,25 @@ impl Decoder {
                 }
             }
             Some("reasoning") => {
+                let key = (index, 0);
                 if complete
-                    && let Some(block) =
-                        super::reasoning_bridge::anthropic_block_from_openai_reasoning_item(item)
-                    {
-                        let key = (index, 0);
-                        if !self.blocks.contains_key(&key) {
-                            self.block(key, "thinking", out)?;
-                            let block_index = self.blocks.get(&key).ok_or(INVALID)?.index;
-                            out.push_str(&event(
-                                json!({"type":"content_block_delta","index":block_index,
-                                "delta":{"type":"thinking_delta","thinking":block["thinking"]}}),
-                            ));
-                            if let Some(signature) = block["signature"].as_str() {
-                                out.push_str(&event(
-                                    json!({"type":"content_block_delta","index":block_index,
-                                    "delta":{"type":"signature_delta","signature":signature}}),
-                                ));
-                            }
-                        }
-                    }
+                    && !self.blocks.contains_key(&key)
+                    && let Some(block) = replayable_reasoning_block(item)
+                {
+                    self.text(
+                        key,
+                        "thinking",
+                        block["thinking"].as_str().ok_or(INVALID)?,
+                        true,
+                        out,
+                    )?;
+                    let block_index = self.blocks.get(&key).ok_or(INVALID)?.index;
+                    out.push_str(&event(json!({"type":"content_block_delta","index":block_index,
+                        "delta":{"type":"signature_delta","signature":block["signature"]}})));
+                }
             }
             Some("message") => {
-                let thinking = item["type"] == "reasoning";
-                let parts = &item[if thinking { "summary" } else { "content" }];
-                if let Some(parts) = parts.as_array() {
+                if let Some(parts) = item["content"].as_array() {
                     if complete
                         && self
                             .blocks
@@ -247,20 +250,19 @@ impl Decoder {
                         return Err(INVALID);
                     }
                     for (part_index, part) in parts.iter().enumerate() {
-                        let (kind, text) = match part["type"].as_str() {
-                            Some("output_text") if !thinking => ("text", &part["text"]),
-                            Some("refusal") if !thinking => ("text", &part["refusal"]),
-                            Some("summary_text") if thinking => ("thinking", &part["text"]),
+                        let text = match part["type"].as_str() {
+                            Some("output_text") => &part["text"],
+                            Some("refusal") => &part["refusal"],
                             _ => return Err(INVALID),
                         };
                         self.text(
                             (index, part_index as u64),
-                            kind,
+                            "text",
                             text.as_str().ok_or(INVALID)?,
                             true,
                             out,
                         )?;
-                        if complete && kind == "text" {
+                        if complete {
                             let block =
                                 self.blocks.get_mut(&(index, part_index as u64)).ok_or(INVALID)?;
                             if !block.closed {
@@ -315,16 +317,8 @@ impl Decoder {
                 return Err(INVALID);
             }
             let output = response["output"].as_array().ok_or(INVALID)?;
-            // Reuse the result owner's status, tools and cache accounting. Reasoning
-            // summaries are streamed separately and never become executable tools.
-            let mut normalized = response.clone();
-            normalized["output"] =
-                output.iter().filter(|v| v["type"] != "reasoning").cloned().collect();
-            let final_message = super::messages_responses_result::with_search(
-                &normalized,
-                &self.model,
-                &self.search,
-            )?;
+            let final_message =
+                super::messages_responses_result::with_search(response, &self.model, &self.search)?;
             if self.items.keys().any(|index| *index as usize >= output.len()) {
                 return Err(INVALID);
             }
@@ -338,12 +332,13 @@ impl Decoder {
                                 && part["tool_use_id"] == item["id"]
                         })
                     })
-                        && result["content"].is_array() {
-                            if item.get("action").is_none() {
-                                item["action"] = json!({});
-                            }
-                            item["action"]["sources"] = result["content"].clone();
-                        }
+                    && result["content"].is_array()
+                {
+                    if item.get("action").is_none() {
+                        item["action"] = json!({});
+                    }
+                    item["action"]["sources"] = result["content"].clone();
+                }
                 self.item(index as u64, &item, true, &mut out)?;
             }
             out.push_str(&event(json!({"type":"message_delta","delta":{
@@ -387,7 +382,7 @@ impl Decoder {
         }
         if ty.starts_with("response.reasoning_summary_") {
             // The complete item owns both the summary and its replay signature.
-            return Ok(out);
+            return if item["type"] == "reasoning" { Ok(out) } else { Err(INVALID) };
         }
         let (kind, part, field, snapshot, close) = match ty {
             "response.output_text.delta" | "response.refusal.delta" => {
@@ -395,35 +390,22 @@ impl Decoder {
             }
             "response.output_text.done" => ("text", "content_index", "text", true, true),
             "response.refusal.done" => ("text", "content_index", "refusal", true, true),
-            "response.reasoning_summary_text.delta" => {
-                ("thinking", "summary_index", "delta", false, false)
-            }
-            "response.reasoning_summary_text.done" => {
-                ("thinking", "summary_index", "text", true, true)
-            }
             "response.function_call_arguments.delta" => ("tool_use", "", "delta", false, false),
             "response.function_call_arguments.done" => ("tool_use", "", "arguments", true, true),
-            "response.content_part.added"
-            | "response.content_part.done"
-            | "response.reasoning_summary_part.added"
-            | "response.reasoning_summary_part.done" => {
-                let thinking = ty.starts_with("response.reasoning_");
-                let part_index = value[if thinking { "summary_index" } else { "content_index" }]
-                    .as_u64()
-                    .ok_or(INVALID)?;
+            "response.content_part.added" | "response.content_part.done" => {
+                let part_index = value["content_index"].as_u64().ok_or(INVALID)?;
                 let part = &value["part"];
-                if item["type"] != if thinking { "reasoning" } else { "message" } {
+                if item["type"] != "message" {
                     return Err(INVALID);
                 }
                 let text = match part["type"].as_str() {
-                    Some("output_text") if !thinking => &part["text"],
-                    Some("refusal") if !thinking => &part["refusal"],
-                    Some("summary_text") if thinking => &part["text"],
+                    Some("output_text") => &part["text"],
+                    Some("refusal") => &part["refusal"],
                     _ => return Err(INVALID),
                 };
                 self.text(
                     (index, part_index),
-                    if thinking { "thinking" } else { "text" },
+                    "text",
                     text.as_str().ok_or(INVALID)?,
                     true,
                     &mut out,
@@ -435,11 +417,7 @@ impl Decoder {
             }
             _ => return Err(INVALID),
         };
-        let expected = match kind {
-            "text" => "message",
-            "thinking" => "reasoning",
-            _ => "function_call",
-        };
+        let expected = if kind == "text" { "message" } else { "function_call" };
         if item["type"] != expected {
             return Err(INVALID);
         }

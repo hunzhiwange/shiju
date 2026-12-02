@@ -1,6 +1,7 @@
 use super::messages_responses_stream::{Decoder, response_body};
+use super::{messages_responses_request::to_responses, messages_responses_result::from_responses};
 use axum::{
-    body::{Body, to_bytes},
+    body::{Body, Bytes, to_bytes},
     http::StatusCode,
     response::Response,
 };
@@ -33,6 +34,209 @@ fn events(s: &str) -> Vec<Value> {
 }
 fn wire(value: Value) -> String {
     format!("data: {value}\n\n")
+}
+
+async fn converted_events(frames: impl IntoIterator<Item = Value>) -> Vec<Value> {
+    let upstream = frames
+        .into_iter()
+        .map(|frame| format!("event: {}\r\ndata: {frame}\r\n\r\n", frame["type"].as_str().unwrap()))
+        .collect::<String>();
+    let chunks = upstream
+        .as_bytes()
+        .chunks(17)
+        .map(|chunk| Ok::<_, std::io::Error>(Bytes::copy_from_slice(chunk)))
+        .collect::<Vec<_>>();
+    let response = Response::builder()
+        .header("content-type", "text/event-stream")
+        .body(Body::from_stream(futures_util::stream::iter(chunks)))
+        .unwrap();
+    let response =
+        response_body(response, "selected".into(), CancellationToken::new()).await.unwrap();
+    let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+    events(std::str::from_utf8(&bytes).unwrap())
+}
+
+fn assistant_blocks(events: &[Value]) -> Vec<Value> {
+    let mut content = Vec::<Value>::new();
+    let mut arguments = Vec::<String>::new();
+    let mut closed = Vec::<bool>::new();
+    for event in events {
+        match event["type"].as_str().unwrap() {
+            "message_start" | "message_delta" | "message_stop" => {}
+            "content_block_start" => {
+                assert_eq!(event["index"], content.len());
+                content.push(event["content_block"].clone());
+                arguments.push(String::new());
+                closed.push(false);
+            }
+            kind => {
+                let index = event["index"].as_u64().unwrap() as usize;
+                assert!(!closed[index]);
+                let block = &mut content[index];
+                if kind == "content_block_stop" {
+                    if block["type"] == "tool_use" {
+                        block["input"] = serde_json::from_str(&arguments[index]).unwrap();
+                    }
+                    closed[index] = true;
+                    continue;
+                }
+                assert_eq!(kind, "content_block_delta");
+                let delta = &event["delta"];
+                match delta["type"].as_str().unwrap() {
+                    "text_delta" => {
+                        block["text"] = format!(
+                            "{}{}",
+                            block["text"].as_str().unwrap(),
+                            delta["text"].as_str().unwrap()
+                        )
+                        .into();
+                    }
+                    "thinking_delta" => {
+                        block["thinking"] = delta["thinking"].clone();
+                    }
+                    "signature_delta" => {
+                        assert!(block["signature"].is_null() || block["signature"] == "");
+                        block["signature"] = delta["signature"].clone();
+                    }
+                    "input_json_delta" => {
+                        arguments[index].push_str(delta["partial_json"].as_str().unwrap());
+                    }
+                    other => panic!("unexpected delta {other}"),
+                }
+            }
+        }
+    }
+    assert!(closed.into_iter().all(|block| block));
+    content
+}
+
+#[tokio::test]
+async fn acp_bound_messages_responses_tool_roundtrip() {
+    let mut messages = json!({
+        "model":"selected","max_tokens":128,"stream":true,
+        "system":[{"type":"text","text":"x-anthropic-billing-header: fixture\n\nFollow rules"},
+            {"type":"text","text":"Use the available tools.","cache_control":{"type":"ephemeral"}}],
+        "tools":[{"name":"lookup","description":"Read a value","input_schema":{"type":"object"}}],
+        "tool_choice":{"type":"auto"},
+        "messages":[{"role":"user","content":[{"type":"text","text":"Find the values."}]}]
+    });
+    let initial = to_responses(&messages).unwrap();
+    assert_eq!(initial["instructions"], "Follow rules\nUse the available tools.");
+    assert_eq!(initial["max_output_tokens"], 128);
+    assert_eq!(initial["model"], "selected");
+    assert_eq!(initial["stream"], true);
+    assert_eq!(initial["store"], false);
+    assert_eq!(initial["tools"][0]["type"], "function");
+
+    let reasoning = json!({"type":"reasoning","id":"rs_fixture","status":"completed",
+        "summary":[{"type":"summary_text","text":"检查"}],"encrypted_content":"opaque-fixture"});
+    let mut second_tool = tool();
+    second_tool["id"] = json!("fc_next");
+    second_tool["call_id"] = json!("call_next");
+    second_tool["arguments"] = json!("{\"x\":2}");
+    let first_terminal = terminal(json!([message("I will look."), tool(), reasoning, second_tool]));
+    let first = converted_events([
+        created(),
+        json!({"type":"response.output_item.added","output_index":0,
+            "item":{"type":"message","id":"msg","role":"assistant","status":"in_progress","content":[]}}),
+        json!({"type":"response.output_text.delta","item_id":"msg","output_index":0,
+            "content_index":0,"delta":"I will "}),
+        json!({"type":"response.output_item.done","output_index":0,"item":message("I will look.")}),
+        json!({"type":"response.output_item.added","output_index":1,
+            "item":{"type":"function_call","id":"fc","call_id":"call_43","name":"lookup","arguments":"","status":"in_progress"}}),
+        json!({"type":"response.function_call_arguments.delta","output_index":1,
+            "item_id":"fc","delta":"{\"x\":"}),
+        json!({"type":"response.function_call_arguments.delta","output_index":1,
+            "item_id":"fc","delta":"1}"}),
+        json!({"type":"response.output_item.done","output_index":1,"item":tool()}),
+        json!({"type":"response.output_item.added","output_index":2,
+            "item":{"type":"reasoning","id":"rs_fixture","summary":[]}}),
+        json!({"type":"response.reasoning_summary_text.delta","output_index":2,
+            "item_id":"rs_fixture","summary_index":0,"delta":"检查"}),
+        json!({"type":"response.output_item.done","output_index":2,"item":reasoning}),
+        first_terminal.clone(),
+    ]).await;
+    assert_eq!(first[0]["message"]["model"], "selected");
+    assert_eq!(first[first.len() - 2]["delta"]["stop_reason"], "tool_use");
+    assert_eq!(first.last().unwrap()["type"], "message_stop");
+    let assistant = assistant_blocks(&first);
+    let one_shot = from_responses(&first_terminal["response"], "selected").unwrap();
+    assert_eq!(json!(assistant), one_shot["content"]);
+    assert_eq!(assistant[1]["id"], "call_43");
+    assert_eq!(assistant[2]["thinking"], "检查");
+    assert!(assistant[2]["signature"].is_string());
+    assert_eq!(assistant[3]["id"], "call_next");
+
+    messages["messages"].as_array_mut().unwrap().extend([
+        json!({"role":"assistant","content":assistant}),
+        json!({"role":"user","content":[
+            {"type":"tool_result","tool_use_id":"call_43","content":[{"type":"text","text":"value 1"}]},
+            {"type":"tool_result","tool_use_id":"call_next","content":"value 2"},
+            {"type":"text","text":"Summarize the values."}
+        ]}),
+    ]);
+    let continuation = to_responses(&messages).unwrap();
+    let input = continuation["input"].as_array().unwrap();
+    assert_eq!(continuation["instructions"], initial["instructions"]);
+    assert_eq!(continuation["max_output_tokens"], initial["max_output_tokens"]);
+    assert_eq!(
+        &input[..2],
+        &[
+            initial["input"][0].clone(),
+            json!({"type":"message","role":"assistant","content":"I will look."}),
+        ]
+    );
+    assert_eq!(input[2]["call_id"], "call_43");
+    assert_eq!(input[2]["arguments"], "{\"x\":1}");
+    assert_eq!(
+        input[3],
+        json!({"type":"reasoning","id":"rs_fixture",
+        "summary":[{"type":"summary_text","text":"检查"}],"encrypted_content":"opaque-fixture"})
+    );
+    assert_eq!(input[4]["call_id"], "call_next");
+    assert_eq!(input[4]["arguments"], "{\"x\":2}");
+    assert_eq!(
+        &input[5..7],
+        &[
+            json!({"type":"function_call_output","call_id":"call_43","output":"value 1"}),
+            json!({"type":"function_call_output","call_id":"call_next","output":"value 2"}),
+        ]
+    );
+    assert_eq!(input[7]["content"][0]["text"], "Summarize the values.");
+    assert_eq!(input.len(), 8);
+
+    let mut end = terminal(
+        json!([{"type":"message","id":"msg_next","role":"assistant","status":"incomplete",
+        "content":[{"type":"output_text","text":"值一"},{"type":"output_text","text":"、值二"}]}]),
+    );
+    end["type"] = json!("response.incomplete");
+    end["response"]["id"] = json!("resp_next");
+    end["response"]["status"] = json!("incomplete");
+    end["response"]["incomplete_details"] = json!({"reason":"max_output_tokens"});
+    let second =
+        converted_events([json!({"type":"response.created","response":{"id":"resp_next"}}), end])
+            .await;
+    assert_eq!(second[second.len() - 2]["delta"]["stop_reason"], "max_tokens");
+    assert_eq!(second.last().unwrap()["type"], "message_stop");
+    assert_eq!(
+        assistant_blocks(&second),
+        [json!({"type":"text","text":"值一"}), json!({"type":"text","text":"、值二"}),]
+    );
+
+    let mut invalid = messages.clone();
+    invalid["messages"][2]["content"][1]["tool_use_id"] = json!("unrelated_call");
+    assert_eq!(to_responses(&invalid), Err(StatusCode::BAD_REQUEST));
+    messages["messages"][1]["content"][2]["signature"] = json!("unknown-native-signature");
+    assert_eq!(to_responses(&messages), Err(StatusCode::UNPROCESSABLE_ENTITY));
+    let failure = converted_events([
+        created(),
+        json!({"type":"response.failed","response":{"id":"resp_43","status":"failed",
+            "error":{"code":"server_error","message":"private upstream payload"}}}),
+    ])
+    .await;
+    assert_eq!(failure.last().unwrap()["type"], "error");
+    assert!(!failure.iter().any(|event| event["type"] == "message_stop"));
+    assert!(!json!(failure).to_string().contains("private upstream payload"));
 }
 
 #[test]
@@ -75,8 +279,8 @@ fn cc_route_043_parallel_tool_and_reasoning_indices_remain_stable() {
         json!({"type":"response.output_item.added","output_index":1,"item":added_tool}),
     );
     assert_eq!(out[0]["content_block"]["id"], "call_43");
-    let reasoning =
-        json!({"type":"reasoning","id":"r","summary":[{"type":"summary_text","text":"think"}]});
+    let reasoning = json!({"type":"reasoning","id":"r","encrypted_content":"opaque-fixture",
+        "summary":[{"type":"summary_text","text":"think"}]});
     frame(
         &mut d,
         json!({"type":"response.output_item.added","output_index":0,
@@ -138,6 +342,36 @@ fn cc_route_043_done_snapshots_do_not_duplicate_or_reopen_blocks() {
 }
 
 #[test]
+fn cc_route_043_only_emits_reasoning_with_replayable_ciphertext() {
+    let unsigned = json!({"type":"reasoning","id":"r","summary":[
+        {"type":"summary_text","text":"public summary"}
+    ]});
+    let response = terminal(json!([unsigned, message("answer")]));
+    let out = frame(&mut Decoder::new("m".into()), response.clone());
+    let expected = json!([{"type":"text","text":"answer"}]);
+    assert_eq!(json!(assistant_blocks(&out)), expected);
+    assert_eq!(from_responses(&response["response"], "m").unwrap()["content"], expected);
+
+    let signed = json!({"type":"reasoning","id":"r","summary":[],
+        "encrypted_content":"opaque-fixture"});
+    let mut decoder = Decoder::new("m".into());
+    frame(&mut decoder, created());
+    let out = frame(
+        &mut decoder,
+        json!({"type":"response.output_item.done","output_index":0,"item":signed}),
+    );
+    let content = assistant_blocks(&out);
+    assert_eq!(content[0]["thinking"], "");
+    assert!(content[0]["signature"].as_str().is_some_and(|signature| !signature.is_empty()));
+    let mut changed = signed;
+    changed["encrypted_content"] = json!("changed");
+    assert_eq!(
+        decoder.frame(&terminal(json!([changed, message("answer")])).to_string()),
+        Err(StatusCode::BAD_GATEWAY),
+    );
+}
+
+#[test]
 fn cc_route_043_incomplete_and_failed_have_distinct_endings() {
     let mut value = terminal(json!([message("partial")]));
     value["type"] = json!("response.incomplete");
@@ -164,6 +398,17 @@ fn cc_route_043_malformed_tools_and_conflicting_snapshots_fail_closed() {
         bad["arguments"] = json!(arguments);
         assert!(Decoder::new("m".into()).frame(&terminal(json!([bad])).to_string()).is_err());
     }
+    let mut partial = tool();
+    partial["status"] = json!("incomplete");
+    let mut partial_decoder = Decoder::new("m".into());
+    frame(&mut partial_decoder, created());
+    assert_eq!(
+        partial_decoder.frame(
+            &json!({"type":"response.output_item.done","output_index":0,"item":partial})
+                .to_string()
+        ),
+        Err(StatusCode::BAD_GATEWAY),
+    );
     let mut d = Decoder::new("m".into());
     frame(&mut d, created());
     frame(

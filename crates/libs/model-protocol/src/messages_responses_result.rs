@@ -1,12 +1,19 @@
 //! Resident Responses result differences; reuse the shared text/tool decoder.
 use axum::http::StatusCode;
-use serde_json::{Value, json};
 use model_protocols::ModelProtocol;
+use serde_json::{Value, json};
 
 const INVALID: StatusCode = StatusCode::BAD_GATEWAY;
 
 pub fn from_responses(body: &Value, model: &str) -> Result<Value, StatusCode> {
     with_search(body, model, &super::hosted_search::Search::default())
+}
+
+pub(super) fn replayable_reasoning_block(item: &Value) -> Option<Value> {
+    // Messages clients replay thinking during tool use. An unsigned public
+    // summary cannot be returned as a thinking block that they can send back.
+    item["encrypted_content"].as_str().filter(|content| !content.is_empty())?;
+    super::reasoning_bridge::anthropic_block_from_openai_reasoning_item(item)
 }
 
 pub fn with_search(
@@ -78,9 +85,10 @@ pub fn with_search(
         let sources = item["action"]["sources"].as_array_mut().ok_or(INVALID)?;
         for candidate in candidates {
             if let Some(url) = candidate["url"].as_str()
-                && attributed.insert(url.to_owned()) {
-                    sources.push(candidate);
-                }
+                && attributed.insert(url.to_owned())
+            {
+                sources.push(candidate);
+            }
         }
     }
     let mut layout = Vec::new();
@@ -88,9 +96,7 @@ pub fn with_search(
     for item in normalized["output"].as_array_mut().ok_or(INVALID)? {
         match item["type"].as_str() {
             Some("reasoning") => {
-                if let Some(block) =
-                    super::reasoning_bridge::anthropic_block_from_openai_reasoning_item(item)
-                {
+                if let Some(block) = replayable_reasoning_block(item) {
                     layout.push(Some(block));
                 }
             }

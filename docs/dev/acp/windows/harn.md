@@ -18,6 +18,19 @@
 
 ## 待回归
 
+### 固定源码原生候选入口（本轮新增，未执行）
+
+`patches/acp-model-source/harn/windows-candidate.json` 固定 v5 的源码、技能补丁与 Rust 1.99.1，`build_windows.py` 提供 x64/ARM64 各自在原生 Windows 标准用户环境生成引擎候选的路径。入口先核对 Python 原生进程架构与指定 Rust host，再验证源码和补丁摘要；归档拒绝路径穿越、ADS、保留设备名、大小写重复和硬链接，跳过上游开发符号链接。构建使用 `cargo_slot` 的共享槽位与 Windows Job，双缓存路径沿用同一槽位；取消无法确认收尾时保留锁及源码目录。生成后核对 PE 架构，保存引擎摘要、固定输入、两份上游许可，并明确 `candidate_only=true`、`managed_launch=false`、两种模型来源均为 false。
+
+此入口落实了“官方 ARM64 资产缺失时从固定源码构建”的替代路径，但本轮按快速执行要求未下载、编译或执行候选。它不生成启动器，不接通中继、不改变安装合约或能力门禁；两架构首个生产断点仍为受审 Windows 启动器与隔离接线，ARM64 仍无已生成并核验的原生引擎。已编写 `scripts/tests/test_harn_windows_candidate.py` 的 5 个测试方法，覆盖归档边界、跳过链接、Rust host、PE 身份及篡改补丁拒绝；均未运行。
+
+统一回归阶段先执行下列准备和定向用例，再继续任务 53 的宿主接线及既有验收轴。`C:\private-build-parent` 需为已存在的规范父目录；实际构建结果保存在新建的所有者私有目录中，不能直接装入生产。
+
+```powershell
+py -3 -m unittest discover -s scripts/tests -p test_harn_windows_candidate.py
+py -3 patches/acp-model-source/harn/build_windows.py C:\private-build-parent
+```
+
 | 验收轴 | x64 | ARM64 |
 | --- | --- | --- |
 | 生产安装、发现及能力回读 | 候选归档静态核验，生产拒绝探针待跑 | 缺原生制品，生产拒绝探针待跑 |

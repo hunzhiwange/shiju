@@ -47,3 +47,5 @@
 - 提交 `c6855f6b20` 固定 x64 官方候选 ZIP，补齐双架构网关拒绝探针和测试。两架构首个生产断点都是待审制品合约。x64 缺受审启动器和隔离接线，ARM64 同时缺原生制品。
 - [持久回执](../../docs/dev/acp/windows/harn.md) 记录制品摘要、共享接线最小修复和复验命令。待取得双架构受审制品与等效隔离后复验。未运行 Cargo、单元测试、打包或实机探针。
 - 续查提交 `4d6a8d643b` 增加 ZIP 内引擎校验及 Windows 技能门禁用例。共享 ZIP 安装器可复用，但 LPAC 宿主代理、Harn 私有运行接线和双架构受审制品仍缺。本轮仍未运行 Cargo、单元测试、打包或实机验收。
+- 本轮按 `do-task-plans-speed` 复查当前工作区并新增 `patches/acp-model-source/harn/build_windows.py` 和固定输入 `windows-candidate.json`：由原生 Windows 标准用户环境从固定源码应用技能补丁，复用共享 Cargo 槽位/Windows Job，核对 Rust host 和 PE 架构，保留许可及候选引擎摘要。编写 `scripts/tests/test_harn_windows_candidate.py` 的 5 个测试方法，均留待统一回归；本轮不执行下载、Cargo、单元测试、打包或实机验收。
+- 状态继续 `已阻塞`。已尝试可行替代为固定源码原生构建入口，当前仅写齐入口，尚无实际 Windows 构建回执。首个生产断点仍是双架构受审启动器、私有 stdio 宿主代理及工作目录/技能隔离；公共入口仍只允许 GLM 私有 launch profile，Harn 驱动在写配置前拒绝 Windows。需要任务 53 补齐公共接线，以及已授权双架构原生标准用户环境、预装 Rust 1.99.1/MSVC/SDK/Git，执行持久回执所列构建与原生验收。候选不充当生产制品，不降低 `pending` 或模型来源门禁；编号卡保留。

@@ -80,3 +80,28 @@ Run the installer and launcher boundary checks with:
 python3 patches/acp-model-source/harn/installer_test.py
 python3 patches/acp-model-source/harn/skills_test.py
 ```
+
+## Windows native engine candidate
+
+`windows-candidate.json` pins the same source, skill patch and Rust toolchain
+for both MSVC architectures. On a native Windows 11 standard-user machine,
+`build_windows.py` can prepare an engine candidate in a new owner-only directory:
+
+```powershell
+py -3 patches/acp-model-source/harn/build_windows.py C:\private-build-parent
+```
+
+The existing parent must be canonical and free of reparse points. Run this only
+during the authorized native build/regression phase; it downloads fixed source,
+applies the verified skill patch, and invokes Cargo through the shared slot and
+Windows Job lifecycle. The pinned Rust host must match the native process
+architecture. Windows SDK, MSVC build tools, Git and the pinned Rust toolchain
+must already be installed. Source extraction rejects Windows path aliases, ADS,
+traversal and hard links; upstream development symlinks are skipped.
+
+The candidate contains `harn-native.exe`, the two upstream licenses and a build
+receipt with source/patch identity and the resulting engine digest. A successful
+build is only a native engine candidate: it supplies no managed launcher, private
+host relay, session isolation or production capability advertisement. Both
+production Windows contracts remain pending until those boundaries are implemented
+and accepted. No Windows candidate build or native validation has been run here.

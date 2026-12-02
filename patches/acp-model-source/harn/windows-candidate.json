@@ -1,0 +1,12 @@
+{
+  "version": "0.10.201",
+  "source_revision": "4914194ae9f56b0046210ca90ef6f927988e727e",
+  "source_url": "https://codeload.github.com/burin-labs/harn/tar.gz/4914194ae9f56b0046210ca90ef6f927988e727e",
+  "source_sha256": "26aca7b48967035e57924268ba86fce9b0adc8b687d006346deb755d662f7d2f",
+  "patch_sha256": "30752aa0fadd36675e1b088cbca5eb8a20de3e98cc0cc1f5a0c5b7d1e10d420a",
+  "rust_toolchain": "1.99.1",
+  "targets": {
+    "x64": "x86_64-pc-windows-msvc",
+    "arm64": "aarch64-pc-windows-msvc"
+  }
+}

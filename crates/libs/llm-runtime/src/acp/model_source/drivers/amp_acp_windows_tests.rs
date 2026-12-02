@@ -1,9 +1,29 @@
 use super::{AcpLaunchProfile, configure};
 use agent_config::schema::AcpAgentConfig;
+use model_protocols::ModelProtocol;
 use model_transport::RelayIdentity;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason,
 };
+
+#[test]
+fn windows_amp_acp_uses_messages_independent_of_upstream_protocol() {
+    for (adapter, url) in [
+        ("anthropic", "https://example.invalid/v1/messages"),
+        ("openai-responses", "https://example.invalid/v1/responses"),
+    ] {
+        let api = model_types::ApiInfo {
+            id: "fixture".into(),
+            adapter: adapter.into(),
+            url: url.into(),
+            protocols: None,
+        };
+        assert_eq!(
+            super::super::source_protocol("amp-acp", &api).unwrap(),
+            ModelProtocol::Messages,
+        );
+    }
+}
 
 #[test]
 fn windows_amp_acp_keeps_unreviewed_model_sources_and_skill_mount_closed() {

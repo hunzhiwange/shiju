@@ -51,6 +51,30 @@ def installed(context):
     return json.loads(context.request(INSTALLED))[AGENT]
 
 
+def check_tamper(context, verifier, path, digest, label):
+    check = verifier.check
+    check(path.is_file() and not verifier.linked(path) and verifier.sha256(path) == digest,
+          f"junie_installed_{label}_mismatch")
+    with path.open("r+b") as image:
+        image.seek(-1, 2)
+        offset = image.tell()
+        original = image.read(1)
+        try:
+            image.seek(offset)
+            image.write(bytes([original[0] ^ 1]))
+            image.flush()
+            check(installed(context) is False, f"junie_tampered_{label}_discovered")
+            response = install(context, verifier)
+            check(response["success"] is False
+                  and response["message"] == "Windows ACP artifact checksum mismatch",
+                  f"junie_tampered_{label}_install_not_rejected")
+        finally:
+            image.seek(offset)
+            image.write(original)
+    check(verifier.sha256(path) == digest and installed(context) is True,
+          f"junie_tampered_{label}_not_restored")
+
+
 def check_install(context, verifier, contract):
     check = verifier.check
     instructions = json.loads(context.request(INSTALL))
@@ -87,27 +111,16 @@ def check_install(context, verifier, contract):
     # A changed JAR must invalidate discovery even when both executables still match.
     jar_name, = (name for name in contract["files"] if name.startswith("junie/app/")
                  and name.endswith(".jar"))
-    jar = runtime / jar_name
     digest = contract["files"][jar_name]
-    check(jar.is_file() and not verifier.linked(jar) and verifier.sha256(jar) == digest,
-          "junie_installed_jar_mismatch")
-    with jar.open("r+b") as image:
-        image.seek(-1, 2)
-        original = image.read(1)
-        image.seek(-1, 2)
-        image.write(bytes([original[0] ^ 1]))
-        image.flush()
-        try:
-            check(installed(context) is False, "junie_tampered_jar_discovered")
-            response = install(context, verifier)
-            check(response["success"] is False
-                  and response["message"] == "Windows ACP artifact checksum mismatch",
-                  "junie_tampered_jar_install_not_rejected")
-        finally:
-            image.seek(-1, 2)
-            image.write(original)
-    check(verifier.sha256(jar) == digest and installed(context) is True,
-          "junie_tampered_jar_not_restored")
+    # The launcher config selects the JAR/JRE, and the JVM is loaded by Java.
+    # Neither dependency may be trusted just because both EXEs still match.
+    tamper_paths = {
+        "jar": jar_name,
+        "launcher_config": "junie/app/junie.cfg",
+        "jvm": "junie/runtime/bin/server/jvm.dll",
+    }
+    for label, name in tamper_paths.items():
+        check_tamper(context, verifier, runtime / name, contract["files"][name], label)
     context._report["junie_install"] = {
         "architecture": context.architecture,
         "version": contract["version"],
@@ -118,6 +131,10 @@ def check_install(context, verifier, contract):
         "cold_install": True,
         "idempotent": True,
         "tampered_jar_rejected": True,
+        "tamper_checks": {
+            label: {"sha256": contract["files"][name], "rejected": True, "restored": True}
+            for label, name in tamper_paths.items()
+        },
     }
     return entry
 

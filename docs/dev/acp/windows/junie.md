@@ -16,9 +16,11 @@ JetBrains 4100.5（26.11.2）的两个发布 ZIP 已在前一轮下载，归档 
 
 ## 快速实施与待回归
 
-网关探针覆盖冷装、入口与 JRE 的 PE 架构及摘要、重复安装、篡改 JAR 后发现和安装拒绝、恢复后再发现。原版对照核对 `--version` 的版本、进程架构和回收，再经现有独立诊断入口执行 `initialize`。网关仍拒绝两个模型来源，Junie 驱动会在 Windows 写入私有模型配置前拒绝启动。上述断言符合预期时，深度验收仍报 `junie_windows_reviewed_isolation_bridge_missing`。
+网关探针覆盖冷装、入口与 JRE 的 PE 架构及摘要、重复安装、分别篡改 JAR、`app/junie.cfg`、`runtime/bin/server/jvm.dll` 后发现和安装拒绝、逐项恢复后再发现。launcher 配置可改变 Java/JAR 启动身份，JVM DLL 是 Java 加载的执行依赖，不能仅凭两个 EXE 摘要替代它们的拒绝取证。安装拒绝必须返回校验失败，下载失败等无关错误不能算通过。每项记录固定摘要、拒绝和恢复布尔值；异常时仍恢复原字节。原版对照核对 `--version` 的版本、进程架构和回收，再经现有独立诊断入口执行 `initialize`。网关仍拒绝两个模型来源，Junie 驱动会在 Windows 写入私有模型配置前拒绝启动。上述断言符合预期时，深度验收仍报 `junie_windows_reviewed_isolation_bridge_missing`。
 
-已编写三个 Rust 用例和三个 Python 用例。本轮未运行 Cargo、单元测试、打包或实机验收。Windows x64 与 ARM64 的安装、协议、权限、模型、会话、MCP、技能及回收均待取证，已执行用例、回环和真实模型轮次均为 0。
+2026-12-03 静态复查：`acp-host-io/src/isolated_stdio/windows.rs::spawn_isolated_stdio` 仍只接收可执行路径和参数，`process-sandbox/src/windows.rs::spawn` 使用系统目录为 cwd、固定最小环境、零网络 capability 和禁止子进程策略。没有受限的 runtime/工作区/技能目录映射、私有模型配置传入或单端口宿主通道。Linux 的 `spawn_restricted_stdio` 与 Unix relay 接口不能直接用于 Windows。复用原版 `junie.exe` 只能推进独立诊断；直接解除驱动门控或改为普通宿主进程不能提供现有安全合约。下一项外部依赖是任务 53 提供上述 Windows 受控通道及生命周期接线，之后才能实现 Junie 同端口桥并解除模型与技能门控。该实施阻塞未解决，任务 17 保留。
+
+已有三个 Windows 驱动 Rust 用例；Python 现为七个测试方法，新增四个方法分别对 JAR、配置、JVM 进行子用例：校验拒绝成功、错误接受、无关安装失败和网关异常后的原字节恢复。本轮仅编写与静态审阅，未运行 Cargo、单元测试、打包或实机验收。Windows x64 与 ARM64 的安装、协议、权限、模型、会话、MCP、技能及回收均待取证，已执行用例、回环和真实模型轮次均为 0。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_junie_windows_probe.py

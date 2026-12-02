@@ -10,6 +10,10 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !cfg!(windows),
+        "VT Code session_model requires a reviewed Windows isolated launch and relay"
+    );
     let config = profile.config();
     anyhow::ensure!(
         config.args == ["acp"]
@@ -161,3 +165,7 @@ fn configure_seatbelt(
     profile.session_model_id = Some(model);
     Ok(())
 }
+
+#[cfg(all(test, windows))]
+#[path = "vtcode_windows_tests.rs"]
+mod tests;

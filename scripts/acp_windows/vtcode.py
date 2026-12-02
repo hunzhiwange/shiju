@@ -41,6 +41,31 @@ def check_model_sources(context, check):
                {"agent": AGENT, "selection": {"source": source}})
 
 
+def check_altered_entry(context, verifier, entry, route, offset, replacement, architecture):
+    check = verifier.check
+    with entry.open("r+b") as image:
+        image.seek(offset)
+        original = image.read(len(replacement))
+        check(len(original) == len(replacement) and original != replacement,
+              "vtcode_bad_negative_fixture")
+        image.seek(offset)
+        image.write(replacement)
+    try:
+        check(verifier.pe_architecture(entry) == architecture, "vtcode_bad_negative_fixture")
+        check(json.loads(context.request(INSTALLED))[AGENT] is False,
+              "vtcode_altered_entry_discovered")
+        report = json.loads(context.request(route, method="POST"))
+        check(report["success"] is False and report["message"] == "Windows ACP artifact checksum mismatch",
+              "vtcode_altered_entry_not_rejected")
+    finally:
+        with entry.open("r+b") as image:
+            image.seek(offset)
+            image.write(original)
+    check(verifier.sha256(entry) == EXE_SHA256
+          and json.loads(context.request(INSTALLED))[AGENT] is True,
+          "vtcode_fixture_not_restored")
+
+
 def check_x64_install(context, verifier):
     check = verifier.check
     runtime = (Path(context.env["LOCALAPPDATA"]) / "shiju/acp-runtime/windows"
@@ -65,24 +90,14 @@ def check_x64_install(context, verifier):
     check(report["success"] is True and "发布托管运行时" not in report["steps"],
           "vtcode_install_not_idempotent")
 
-    with entry.open("r+b") as image:
-        image.seek(-1, 2)
-        original = image.read(1)
-        image.seek(-1, 2)
-        image.write(bytes([original[0] ^ 1]))
-        image.flush()
-        try:
-            check(json.loads(context.request(INSTALLED))[AGENT] is False,
-                  "vtcode_tampered_install_discovered")
-            report = json.loads(context.request(route, method="POST"))
-            check(report["success"] is False and report["message"] == "Windows ACP artifact checksum mismatch",
-                  "vtcode_tampered_install_not_rejected")
-        finally:
-            image.seek(-1, 2)
-            image.write(original)
-    check(verifier.sha256(entry) == EXE_SHA256
-          and json.loads(context.request(INSTALLED))[AGENT] is True,
-          "vtcode_fixture_not_restored")
+    with entry.open("rb") as image:
+        image.seek(0x3C)
+        machine_offset = int.from_bytes(image.read(4), "little") + 4
+        last_byte = image.seek(-1, 2)
+        changed_byte = bytes([image.read(1)[0] ^ 1])
+    check_altered_entry(context, verifier, entry, route, last_byte, changed_byte, "x64")
+    check_altered_entry(context, verifier, entry, route, machine_offset,
+                        (0xAA64).to_bytes(2, "little"), "arm64")
 
 
 def run(context):
@@ -91,7 +106,9 @@ def run(context):
     check = verifier.check
     x64 = context.architecture == "x64"
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is x64 and instructions["commands"] == [],
+    expected_reason = None if x64 else NO_ARTIFACT
+    check(instructions["supported"] is x64 and instructions["commands"] == []
+          and instructions.get("unavailable_reason") == expected_reason,
           "vtcode_install_capability_mismatch")
     spec = json.loads(context.request(DEFAULTS))[AGENT]
     check(spec["command"] == "" and not spec.get("args"), "vtcode_uninstalled_entry_exposed")

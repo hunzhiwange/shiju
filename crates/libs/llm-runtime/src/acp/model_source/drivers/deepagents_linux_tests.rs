@@ -8,8 +8,11 @@ use vw_api_acp_model::acp_model_source::{
 fn acp_linux_deepagents_production_gates_stay_closed_for_the_v6_candidate() {
     if cfg!(target_os = "linux") {
         assert!(!super::supports_session_view_target());
-        assert!(model_source::validate_linux_session_model_target("deepagents").is_err());
-        assert!(super::super::capabilities("deepagents").contains(&Capability::Unsupported {
+        let error = model_source::validate_linux_session_model_target("deepagents").unwrap_err();
+        assert_eq!(error.to_string(), "deepagents: no verified Linux session_model launch");
+        let capabilities = super::super::capabilities("deepagents");
+        assert!(capabilities.contains(&Capability::Supported { source: Source::CliLocal }));
+        assert!(capabilities.contains(&Capability::Unsupported {
             source: Source::SessionModel,
             reason: Reason::UnsupportedCli,
         }));

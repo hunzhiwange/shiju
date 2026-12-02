@@ -35,13 +35,15 @@ fn acp_macos_sigit_rejects_non_private_and_redirected_state() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn acp_macos_sigit_intel_keeps_client_model_source_gated() {
+    use crate::acp::source_selection::validate_source_capability;
     use vw_api_acp_model::acp_model_source::{
         AcpModelSource as Source, AcpModelSourceCapability as Capability,
         AcpModelSourceRejectionReason as Reason,
     };
 
+    let capabilities = super::super::capabilities(AGENT);
     assert_eq!(
-        super::super::capabilities(AGENT),
+        capabilities,
         vec![
             Capability::Unsupported {
                 source: Source::SessionModel,
@@ -50,4 +52,9 @@ fn acp_macos_sigit_intel_keeps_client_model_source_gated() {
             Capability::Supported { source: Source::CliLocal },
         ]
     );
+    assert_eq!(
+        validate_source_capability(&capabilities, Source::SessionModel),
+        Err(Reason::UnsupportedCli)
+    );
+    assert_eq!(validate_source_capability(&capabilities, Source::CliLocal), Ok(()));
 }

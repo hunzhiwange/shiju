@@ -23,8 +23,10 @@ fn acp_macos_aionrs_intel_keeps_managed_source_gated() {
         AcpModelSourceRejectionReason as Reason,
     };
 
+    let capabilities = super::super::capabilities("aionrs");
+    assert!(acp_agent_registry::resolve_agent_spec("aionrs").is_some());
     assert_eq!(
-        super::super::capabilities("aionrs"),
+        capabilities,
         vec![
             Capability::Unsupported {
                 source: Source::SessionModel,
@@ -32,5 +34,12 @@ fn acp_macos_aionrs_intel_keeps_managed_source_gated() {
             },
             Capability::Supported { source: Source::CliLocal },
         ]
+    );
+    assert_eq!(
+        crate::acp::source_selection::validate_source_capability(
+            &capabilities,
+            Source::SessionModel,
+        ),
+        Err(Reason::UnsupportedCli)
     );
 }

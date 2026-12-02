@@ -1,9 +1,116 @@
 {
   "key": "hermes",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry_point": "hermes_cli.main:main",
+      "args": [
+        "acp"
+      ],
+      "extras": [
+        "acp",
+        "cli",
+        "mcp"
+      ],
+      "python": {
+        "version": "3.12.10",
+        "filename": "python-3.12.10-embed-amd64.zip",
+        "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+        "size": 11133606,
+        "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
+        "exe_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a"
+      },
+      "wheels": {
+        "hermes": {
+          "version": "0.19.0",
+          "filename": "hermes_agent-0.19.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/e5/30/c85be8290e9565dc3c7a9720e93f3e59e09b1b163487be4946c3aa848f80/hermes_agent-0.19.0-py3-none-any.whl",
+          "size": 10144439,
+          "sha256": "bd0bac012aee38a60894781f4597dc29ee7bedb3448540249921f10d3bef327f"
+        },
+        "acp_sdk": {
+          "version": "0.9.0",
+          "filename": "agent_client_protocol-0.9.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/8f/ed/c284543c08aa443a4ef2c8bd120be51da8433dd174c01749b5d87c333f22/agent_client_protocol-0.9.0-py3-none-any.whl",
+          "size": 56850,
+          "sha256": "06911500b51d8cb69112544e2be01fc5e7db39ef88fecbc3848c5c6f194798ee"
+        },
+        "mcp": {
+          "version": "1.26.0",
+          "filename": "mcp-1.26.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/fd/d9/eaa1f80170d2b7c5ba23f3b59f766f3a0bb41155fbc32a69adfa1adaaef9/mcp-1.26.0-py3-none-any.whl",
+          "size": 233615,
+          "sha256": "904a21c33c25aa98ddbeb47273033c435e595bbacfdb177f4bd87f6dceebe1ca"
+        },
+        "pywin32": {
+          "version": "311",
+          "filename": "pywin32-311-cp312-cp312-win_amd64.whl",
+          "url": "https://files.pythonhosted.org/packages/d1/a8/a0e8d07d4d051ec7502cd58b291ec98dcc0c3fff027caad0470b72cfcc2f/pywin32-311-cp312-cp312-win_amd64.whl",
+          "size": 9495040,
+          "sha256": "b8c095edad5c211ff31c05223658e71bf7116daa0ecf3ad85f3201ea3190d067"
+        },
+        "pywinpty": {
+          "version": "2.0.15",
+          "filename": "pywinpty-2.0.15-cp312-cp312-win_amd64.whl",
+          "url": "https://files.pythonhosted.org/packages/88/e5/9714def18c3a411809771a3fbcec70bffa764b9675afb00048a620fca604/pywinpty-2.0.15-cp312-cp312-win_amd64.whl",
+          "size": 1405243,
+          "sha256": "83a8f20b430bbc5d8957249f875341a60219a4e971580f2ba694fbfb54a45ebc"
+        }
+      },
+      "unresolved_native_dependency": null
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry_point": "hermes_cli.main:main",
+      "args": [
+        "acp"
+      ],
+      "extras": [
+        "acp",
+        "cli",
+        "mcp"
+      ],
+      "python": {
+        "version": "3.12.10",
+        "filename": "python-3.12.10-embed-arm64.zip",
+        "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-arm64.zip",
+        "size": 10413299,
+        "sha256": "3065efc3d382d1cda66757ac71ade11904fa6e350f5a97eb74811acd71ba5532",
+        "exe_sha256": "7f1ebbbb04164caf8f8073aafa7f82321fb44695e10fe6a9ebaf2138b63892c4"
+      },
+      "wheels": {
+        "hermes": {
+          "version": "0.19.0",
+          "filename": "hermes_agent-0.19.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/e5/30/c85be8290e9565dc3c7a9720e93f3e59e09b1b163487be4946c3aa848f80/hermes_agent-0.19.0-py3-none-any.whl",
+          "size": 10144439,
+          "sha256": "bd0bac012aee38a60894781f4597dc29ee7bedb3448540249921f10d3bef327f"
+        },
+        "acp_sdk": {
+          "version": "0.9.0",
+          "filename": "agent_client_protocol-0.9.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/8f/ed/c284543c08aa443a4ef2c8bd120be51da8433dd174c01749b5d87c333f22/agent_client_protocol-0.9.0-py3-none-any.whl",
+          "size": 56850,
+          "sha256": "06911500b51d8cb69112544e2be01fc5e7db39ef88fecbc3848c5c6f194798ee"
+        },
+        "mcp": {
+          "version": "1.26.0",
+          "filename": "mcp-1.26.0-py3-none-any.whl",
+          "url": "https://files.pythonhosted.org/packages/fd/d9/eaa1f80170d2b7c5ba23f3b59f766f3a0bb41155fbc32a69adfa1adaaef9/mcp-1.26.0-py3-none-any.whl",
+          "size": 233615,
+          "sha256": "904a21c33c25aa98ddbeb47273033c435e595bbacfdb177f4bd87f6dceebe1ca"
+        },
+        "pywin32": {
+          "version": "311",
+          "filename": "pywin32-311-cp312-cp312-win_arm64.whl",
+          "url": "https://files.pythonhosted.org/packages/ba/3a/2ae996277b4b50f17d61f0603efd8253cb2d79cc7ae159468007b586396d/pywin32-311-cp312-cp312-win_arm64.whl",
+          "size": 8710102,
+          "sha256": "e286f46a9a39c4a18b319c28f59b61de793654af2f395c102b4f819e584b5852"
+        }
+      },
+      "unresolved_native_dependency": "pywinpty>=2.0.0,<3"
+    }
   }
 }

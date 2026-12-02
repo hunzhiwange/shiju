@@ -68,6 +68,10 @@ pub fn configure(
 #[path = "cortex_linux_tests.rs"]
 mod tests;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "cortex_macos_tests.rs"]
+mod macos_tests;
+
 #[cfg(all(test, windows))]
 #[path = "cortex_windows_tests.rs"]
 mod windows_tests;

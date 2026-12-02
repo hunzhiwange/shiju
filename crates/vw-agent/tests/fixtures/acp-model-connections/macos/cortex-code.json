@@ -1,0 +1,134 @@
+{
+  "platform": "macos",
+  "key": "cortex-code",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/cortex-code-1.2.46+175654.6f8561fd271f-model-source-v5/cortex",
+        "version": "1.2.46+175654.6f8561fd271f",
+        "sha256": "f92a402ec97d4a3d3fff7c7b34c835654d5d0e8eb658340b176ee7fe6e082dfa"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-cortex-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Read cortex-bound-probe.txt and report its contents.",
+                  "reply": "CORTEX_BOUND_READ",
+                  "requests": [
+                    {
+                      "fields": {"/stream": true},
+                      "frames": [
+                        {"id":"chatcmpl-cortex-tool","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_cortex_bound_read","type":"function","function":{"name":"read","arguments":"{\"file_path\":\"cortex-bound-probe.txt\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-cortex-tool","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/messages/2/tool_calls/0/id": "call_cortex_bound_read",
+                        "/messages/2/tool_calls/0/function/name": "read",
+                        "/messages/3/role": "tool",
+                        "/messages/3/tool_call_id": "call_cortex_bound_read"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-cortex-first","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CORTEX_BOUND_READ"},"finish_reason":null}]},
+                        {"id":"chatcmpl-cortex-first","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Cortex fixture second turn: continue the same conversation.",
+                  "reply": "CORTEX_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/3/tool_call_id": "call_cortex_bound_read",
+                        "/messages/4/content": "CORTEX_BOUND_READ"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-cortex-second","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CORTEX_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-cortex-second","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for this model request to be cancelled.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {"/stream": true},
+                      "frames": [
+                        {"id":"chatcmpl-cortex-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CORTEX_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/cortex",
+        "version": "1.2.46+175654.6f8561fd271f",
+        "sha256": "55c9d6575f78cf0a31ee239de051d312f02fe53eb85e3c62719af7c391be56a1"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-cortex-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

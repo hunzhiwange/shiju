@@ -80,7 +80,7 @@ def check_gateway_gates(context, query, mcp, audit):
         }}, method="PUT")
     except GatewayError as error:
         context.rejection(phase, error.status == 400
-                          and "no verified entry point for the selected model source" in str(error))
+                          and "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体" in str(error))
     else:
         context.rejection(phase, False)
     options = get(context, phase, f"/session/{session}/acp-options" + query)

@@ -1,5 +1,6 @@
 """Cover the Cursor Windows artifact checks and the gateway's fail-closed contract."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -23,7 +24,7 @@ def rejection(reason):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": []}),
+        json.dumps({"supported": False, "commands": [], "unavailable_reason": cursor.NO_ARTIFACT}),
         rejection(cursor.NO_ARTIFACT),
         json.dumps({cursor.AGENT: {"command": "", "args": []}}),
         json.dumps({cursor.AGENT: False}),
@@ -64,6 +65,7 @@ def candidate(path, files, extra=()):
             archive.writestr(name, data)
     archive_bytes = path.read_bytes()
     return {"size": len(archive_bytes), "sha256": digest(archive_bytes),
+            "native_pe": [name for name in files if name.endswith((".exe", ".node"))],
             "files": {name: digest(data) for name, data in files.items()}}
 
 
@@ -131,3 +133,58 @@ class CursorWindowsProbeTests(unittest.TestCase):
                 verifier.Failure, "^cursor_archive_member_missing_or_ambiguous$",
             ):
                 cursor.verify_archive(verifier, path, manifest, 0x8664)
+
+    def test_extracts_only_pinned_members_and_rejects_unsafe_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "cursor.zip"
+            output = root / "stock"
+            files = {"dist-package/node_modules/@scope/package/index.js": b"fixture"}
+            manifest = candidate(path, files)
+            cursor.verify_archive(verifier, path, manifest, 0x8664, output)
+            for name, data in files.items():
+                self.assertEqual((output / name).read_bytes(), data)
+            manifest = candidate(path, files, [("dist-package/extra.js", b"other")])
+            with self.assertRaisesRegex(verifier.Failure, "^cursor_archive_file_set_mismatch$"):
+                cursor.verify_archive(verifier, path, manifest, 0x8664)
+            for name in ("dist-package/../../escape", "dist-package/CON.js",
+                         "dist-package/index.js:stream"):
+                with self.subTest(name=name):
+                    manifest = candidate(path, {name: b"unsafe"})
+                    with self.assertRaisesRegex(verifier.Failure, "^cursor_archive_unsafe_member$"):
+                        cursor.verify_archive(verifier, path, manifest, 0x8664, output)
+
+    def test_stock_diagnostic_binds_absolute_script_without_supplier_wrapper(self):
+        context = make_context("arm64", [json.dumps("authentication_required")])
+        child = Mock()
+        child.wait.return_value = 0
+
+        @contextmanager
+        def process(command, cwd, env, log, receipt):
+            self.assertEqual(command, [str(engine), str(entry), "--version"])
+            self.assertEqual(cwd, context.workspace)
+            self.assertEqual(env["AGENT_CLI_CREDENTIAL_STORE"], "memory")
+            log.write_text(cursor.VERSION, encoding="utf-8")
+            yield child, None
+            receipt["remaining_processes"] = 0
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            stock = root / "Cursor stock"
+            context.workspace = root / "project"
+            (stock / "state").mkdir(parents=True)
+            engine = stock / "dist-package/node.exe"
+            entry = stock / "dist-package/index.js"
+            with patch.object(verifier, "native_process", process), patch.object(
+                verifier, "native_architecture", return_value="arm64",
+            ), patch.object(verifier, "private_environment", return_value={"SystemRoot": str(root)}):
+                cursor.check_stock_entry(context, verifier, {
+                    "engine": "dist-package/node.exe", "entry": "dist-package/index.js",
+                    "args": ["acp"],
+                }, stock)
+            route, config = context.request.call_args.args
+            self.assertEqual(route, cursor.STOCK_DIAGNOSTIC)
+            self.assertEqual(config["command"], str(engine))
+            self.assertEqual(config["args"], [str(entry), "acp"])
+            self.assertEqual(context._report["cursor_stock"]["initialize"], "authentication_required")
+            self.assertEqual(context._report["cursor_stock"]["version_process"]["remaining_processes"], 0)

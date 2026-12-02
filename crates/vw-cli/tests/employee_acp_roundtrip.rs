@@ -13,7 +13,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Request, State},
+    extract::{Query, Request, State},
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -68,6 +68,7 @@ struct Turn {
     answer: String,
     key: String,
     status: &'static str,
+    streamed: bool,
 }
 
 impl Turn {
@@ -115,6 +116,8 @@ struct Product {
     conversations: HashMap<Uuid, Conversation>,
     sends: Vec<(Uuid, String, String)>,
     histories: Vec<(Uuid, &'static str)>,
+    iam_checks: Vec<&'static str>,
+    stream_reads: HashMap<Uuid, usize>,
     unexpected: Vec<String>,
     revoked: bool,
     revoked_requests: usize,
@@ -122,6 +125,7 @@ struct Product {
 
 async fn employee_product(
     State(product): State<Arc<Mutex<Product>>>,
+    Query(query): Query<HashMap<String, String>>,
     request: Request,
 ) -> Response {
     let (parts, body) = request.into_parts();
@@ -132,6 +136,7 @@ async fn employee_product(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     if parts.uri.path() == "/iam/api/v1/me" && parts.method == Method::GET {
+        product.lock().unwrap().iam_checks.push(account.user);
         let user = if std::env::var_os(NEGATIVE_CONTROL).is_some() && account == ALICE {
             BOB.user
         } else {
@@ -200,6 +205,35 @@ async fn employee_product(
                 return StatusCode::FORBIDDEN.into_response();
             }
             match (method, tail) {
+                (Method::GET, ["messages"])
+                    if parts.headers.get("accept").is_some_and(|h| h == "text/event-stream") =>
+                {
+                    let turn_id = query.get("turn_id").and_then(|id| Uuid::parse_str(id).ok());
+                    let Some(turn) = c.turns.iter().find(|t| Some(t.id) == turn_id && t.streamed)
+                    else {
+                        product.unexpected.push("unexpected turn stream".into());
+                        return StatusCode::BAD_REQUEST.into_response();
+                    };
+                    let turn_id = turn.id;
+                    let mut partial = turn.status();
+                    partial["partial_reply"] = json!(turn.answer.split_once(' ').unwrap().0);
+                    let mut completed = turn.status();
+                    completed["status"] = json!("COMPLETED");
+                    let reply = turn.reply_message();
+                    let reads = product.stream_reads.entry(turn_id).or_default();
+                    *reads += 1;
+                    let mut stream = format!("data: {}\n\n", json!({"turn":partial}));
+                    if *reads > 1 {
+                        let conversation = product.conversations.get_mut(&id).unwrap();
+                        let turn = conversation.turns.iter_mut().find(|t| t.id == turn_id).unwrap();
+                        turn.status = "COMPLETED";
+                        stream.push_str(&format!(
+                            "data: {}\n\n",
+                            json!({"turn":completed,"reply":reply})
+                        ));
+                    }
+                    ([("content-type", "text/event-stream")], stream).into_response()
+                }
                 (Method::GET, ["messages"]) => {
                     let history = c.history();
                     product.histories.push((id, account.user));
@@ -250,6 +284,7 @@ fn submit(product: &mut Product, id: Uuid, key: Option<&str>, payload: &Value) -
         } else {
             format!("answer {text}")
         };
+        let streamed = c.target == PRIVATE && matches!(text, "private-marker" | "recall");
         c.turns.push(Turn {
             id: Uuid::new_v4(),
             message: Uuid::new_v4(),
@@ -257,7 +292,8 @@ fn submit(product: &mut Product, id: Uuid, key: Option<&str>, payload: &Value) -
             text: text.into(),
             answer,
             key: key.into(),
-            status: if text == "hold" { "RESPONDING" } else { "COMPLETED" },
+            status: if text == "hold" || streamed { "RESPONDING" } else { "COMPLETED" },
+            streamed,
         });
         c.turns.len() - 1
     };
@@ -269,7 +305,7 @@ fn submit(product: &mut Product, id: Uuid, key: Option<&str>, payload: &Value) -
     (
         StatusCode::CREATED,
         Json(json!({"conversation":c.metadata(id),"message":turn.user_message(),
-        "turn":turn.status(),"idempotent":existing.is_some()})),
+        "turn":turn.status(),"idempotent":existing.is_some(),"turn_events":turn.streamed})),
     )
         .into_response()
 }
@@ -335,6 +371,37 @@ impl Drop for Gateway {
 }
 
 impl Gateway {
+    #[cfg(target_os = "linux")]
+    fn held_employee_process(&self) -> PathBuf {
+        let tasks = fs::read_dir(format!("/proc/{}/task", self.child.id())).unwrap();
+        let binary = fs::canonicalize(BINARY).unwrap();
+        for task in tasks.flatten() {
+            let Ok(children) = fs::read_to_string(task.path().join("children")) else {
+                continue;
+            };
+            for pid in children.split_whitespace() {
+                let process = Path::new("/proc").join(pid);
+                let Ok(args) = fs::read(process.join("cmdline")) else {
+                    continue;
+                };
+                let mut args = args.split(|&byte| byte == 0);
+                let (Some(entry), Some(subcommand)) = (args.next(), args.next()) else {
+                    continue;
+                };
+                if subcommand != b"employee-acp" {
+                    continue;
+                }
+                use std::os::unix::ffi::OsStrExt;
+                let entry = Path::new(std::ffi::OsStr::from_bytes(entry));
+                assert!(entry.is_absolute(), "Employee ACP must use an absolute entry point");
+                assert_eq!(fs::canonicalize(entry).unwrap(), binary);
+                assert_eq!(fs::read_link(process.join("exe")).unwrap(), binary);
+                return process;
+            }
+        }
+        panic!("the gateway did not own a shiju employee-acp process during the held turn");
+    }
+
     async fn start(root: &Path, address: SocketAddr, seed: bool, client: &reqwest::Client) -> Self {
         let log = tempfile::NamedTempFile::new_in(root).unwrap();
         let output = OpenOptions::new().append(true).open(log.path()).unwrap();
@@ -394,12 +461,16 @@ struct Chat {
 
 impl Chat {
     fn auth(request: reqwest::RequestBuilder, account: Account) -> reqwest::RequestBuilder {
-        request
+        let request = request
             .header(PLATFORM_ID_HEADER, DEFAULT_PLATFORM_ID)
             .header(COMPANY_ID_HEADER, DEFAULT_COMPANY_ID)
             .bearer_auth(account.pairing)
-            .header("x-user-id", account.user)
-            .header("x-vibewindow-shiju-credential", account.login)
+            .header("x-user-id", account.user);
+        if account.login.is_empty() {
+            request
+        } else {
+            request.header("x-vibewindow-shiju-credential", account.login)
+        }
     }
 
     async fn send(
@@ -488,13 +559,30 @@ async fn employee_acp_gateway_roundtrip() {
     };
     let gateway = Gateway::start(&root_path, address, true, &chat.client).await;
 
-    let private = chat
-        .answer(&gateway, ALICE, None, Some(PRIVATE), "private-marker", "answer private-marker")
-        .await;
-    assert_eq!(
-        chat.answer(&gateway, ALICE, Some(&private), None, "recall", "marker private-marker").await,
-        private
-    );
+    let no_login = Account { login: "", ..ALICE };
+    let missing =
+        chat.send(&gateway, no_login, Uuid::new_v4(), None, Some(PRIVATE), "missing login").await;
+    assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+    assert!(product.lock().unwrap().iam_checks.is_empty());
+
+    let response =
+        chat.send(&gateway, ALICE, Uuid::new_v4(), None, Some(PRIVATE), "private-marker").await;
+    let (private, first) = events(response).await;
+    let response = chat.send(&gateway, ALICE, Uuid::new_v4(), Some(&private), None, "recall").await;
+    let (continued, second) = events(response).await;
+    assert_eq!(continued, private);
+    for (events, prefix) in [(first, "answer"), (second, "marker")] {
+        assert!(events.iter().any(|event| event["type"] == "chat.done"));
+        assert!(!events.iter().any(|event| {
+            matches!(event["type"].as_str(), Some("chat.error" | "chat.tool" | "chat.tool_calls"))
+        }));
+        let chunks: Vec<_> = events
+            .iter()
+            .filter(|event| event["type"] == "chat.delta")
+            .map(|event| event["delta"].as_str().unwrap())
+            .collect();
+        assert_eq!(chunks, [prefix, " private-marker"]);
+    }
     // Only the private employee has a record so far. Retain its path to simulate
     // a process-keyed reference written by the previous implementation.
     let private_record = fs::read_dir(&root_path)
@@ -522,6 +610,22 @@ async fn employee_acp_gateway_roundtrip() {
             *session
         );
     }
+    let bob_private = chat
+        .answer(&gateway, BOB, None, Some(PRIVATE), "bob-private-first", "answer bob-private-first")
+        .await;
+    assert_ne!(private, bob_private);
+    assert_eq!(
+        chat.answer(
+            &gateway,
+            BOB,
+            Some(&bob_private),
+            None,
+            "bob-private-second",
+            "answer bob-private-second"
+        )
+        .await,
+        bob_private
+    );
 
     for target in
         [Target { id: "other-private-worker", ..PRIVATE }, Target { id: PRIVATE.id, ..SHARED }]
@@ -557,6 +661,22 @@ async fn employee_acp_gateway_roundtrip() {
     fs::write(&private_record, serde_json::to_vec(&record).unwrap()).unwrap();
 
     let gateway = Gateway::start(&root_path, address, false, &chat.client).await;
+    let checks_before = product.lock().unwrap().iam_checks.len();
+    let wrong_login = Account { login: BOB.login, ..ALICE };
+    let denied =
+        chat.send(&gateway, wrong_login, Uuid::new_v4(), Some(&private), None, "wrong login").await;
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(&product.lock().unwrap().iam_checks[checks_before..], &[BOB.user]);
+    let cross_account = Chat::auth(
+        chat.client
+            .get(format!("{}/v1/session/{alice}", gateway.base))
+            .query(&[("directory", chat.directory.to_str().unwrap())]),
+        BOB,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(cross_account.status(), StatusCode::NOT_FOUND);
     assert_eq!(
         chat.answer(&gateway, ALICE, Some(&private), None, "lost-response", "answer lost-response")
             .await,
@@ -572,6 +692,18 @@ async fn employee_acp_gateway_roundtrip() {
         chat.answer(&gateway, BOB, Some(&bob), None, "recall", "marker bob-marker").await,
         bob
     );
+    assert_eq!(
+        chat.answer(
+            &gateway,
+            BOB,
+            Some(&bob_private),
+            None,
+            "bob-private-reopen",
+            "answer bob-private-reopen"
+        )
+        .await,
+        bob_private
+    );
 
     let request_id = Uuid::new_v4();
     let held = chat.send(&gateway, ALICE, request_id, Some(&private), None, "hold").await;
@@ -583,6 +715,8 @@ async fn employee_acp_gateway_roundtrip() {
     })
     .await
     .expect("the employee process submitted the held turn");
+    #[cfg(target_os = "linux")]
+    let employee_process = gateway.held_employee_process();
     let stopped = Chat::auth(
         chat.client.post(format!("{}/v1/chat/stream/{request_id}/stop", gateway.base)),
         ALICE,
@@ -603,6 +737,14 @@ async fn employee_acp_gateway_roundtrip() {
         "{cancelled:?}"
     );
     assert!(!cancelled.iter().any(|e| e["type"] == "chat.delta"), "{cancelled:?}");
+    #[cfg(target_os = "linux")]
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while employee_process.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the gateway must reap its employee ACP process after cancellation");
     assert_eq!(
         chat.answer(&gateway, ALICE, Some(&private), None, "after-stop", "answer after-stop").await,
         private
@@ -623,7 +765,9 @@ async fn employee_acp_gateway_roundtrip() {
 
     let product = product.lock().unwrap();
     assert!(product.unexpected.is_empty(), "{:?}", product.unexpected);
-    assert_eq!(product.conversations.len(), 3);
+    assert_eq!(product.conversations.len(), 4);
+    assert_eq!(product.stream_reads.len(), 2);
+    assert!(product.stream_reads.values().all(|&reads| reads == 2));
     assert!(product.revoked_requests > 0, "reopen must recheck product authorization");
     let lost: Vec<_> =
         product.sends.iter().filter(|(_, _, text)| text == "lost-response").collect();
@@ -632,12 +776,9 @@ async fn employee_acp_gateway_roundtrip() {
     let private_turns = &product.conversations[&lost[0].0].turns;
     assert_eq!(private_turns.iter().filter(|t| t.text == "lost-response").count(), 1);
     assert!(private_turns.iter().any(|t| t.text == "hold" && t.status == "CANCELLED"));
-    assert!(
-        !product
-            .sends
-            .iter()
-            .any(|(_, _, text)| { ["wrong target", "after-revoke"].contains(&text.as_str()) })
-    );
+    assert!(!product.sends.iter().any(|(_, _, text)| {
+        ["missing login", "wrong login", "wrong target", "after-revoke"].contains(&text.as_str())
+    }));
     for (&id, c) in &product.conversations {
         assert!(product.histories.contains(&(id, c.owner.user)));
     }

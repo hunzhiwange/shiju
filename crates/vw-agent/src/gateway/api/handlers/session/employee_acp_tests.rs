@@ -357,6 +357,17 @@ for line in sys.stdin:
     elif method == "session/prompt":
         assert request["params"]["prompt"] == [{"type":"text","text":"wait for stop"}]
         pending = request["id"]
+        permission_id = "employee-test-permission"
+        print(json.dumps({"jsonrpc":"2.0","id":permission_id,"method":"session/request_permission","params":{
+            "sessionId":"employee-gateway-fixture",
+            "toolCall":{"toolCallId":"edit-probe","title":"Edit fixture","kind":"edit"},
+            "options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},
+                       {"optionId":"deny","name":"Deny","kind":"reject_once"}],
+        }}), flush=True)
+        permission = json.loads(sys.stdin.readline())
+        assert permission["id"] == permission_id
+        outcome = permission["result"]["outcome"]
+        assert outcome == {"outcome":"cancelled"} or outcome == {"outcome":"selected","optionId":"deny"}, outcome
         pathlib.Path("prompted").touch()
         continue
     print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}), flush=True)
@@ -422,7 +433,7 @@ for line in sys.stdin:
     let chat = json!({
         "agent":"acp-employee-acp",
         "messages":[{"role":"user","content":"wait for stop"}],
-        "options":{"employee_target":{"employee_id":"worker-1","kind":"private"}},
+        "options":{"employee_target":{"employee_id":"worker-1","kind":"private"},"full_access":true},
     });
     TEST_CLIENT
         .scope(client, async {

@@ -1,7 +1,19 @@
 {
   "key": "stakpak",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "stakpak",
+    "version": "0.3.88",
+    "bin": "stakpak.exe",
+    "args": ["acp"],
+    "archive_url": "https://github.com/stakpak/agent/releases/download/v0.3.88/stakpak-windows-x86_64.zip",
+    "archive_sha256": "67e610b0c8539982fe5dbd8d795abaf6cfc1b70f7b560880f0eddabe41d0490a",
+    "files": {
+      "stakpak.exe": "84962b28a1959ab1d6529046ab75f07f7553e2f7aa7fe68ef8377d7604dda5de"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
     "status": "pending"

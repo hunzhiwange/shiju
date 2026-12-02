@@ -9,6 +9,10 @@ pub fn configure(
     directory: &str,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
+        !cfg!(windows),
+        "Stakpak session_model requires reviewed Windows isolation for the ACP and MCP processes"
+    );
+    anyhow::ensure!(
         !cfg!(target_os = "linux"),
         "Stakpak session_model requires reviewed Linux isolation for the ACP and MCP processes"
     );
@@ -80,3 +84,7 @@ pub fn configure(
     profile.session_model_id = Some(profile.model_alias.clone());
     Ok(())
 }
+
+#[cfg(all(test, windows))]
+#[path = "stakpak_windows_tests.rs"]
+mod windows_tests;

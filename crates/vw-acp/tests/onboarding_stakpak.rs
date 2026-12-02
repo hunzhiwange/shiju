@@ -5,15 +5,43 @@ fn acp_onboarding_stakpak_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("stakpak").expect("Stakpak must be registered");
     assert_eq!(spec.display_name, "Stakpak");
-    assert_eq!(
-        std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
-        "stakpak"
-    );
     assert_eq!(vw_acp::resolve_agent_spec("stakpak"), Some(spec.clone()));
     assert!(spec.env.is_empty());
-    assert_eq!(spec.args, ["acp"]);
+    if cfg!(windows) && spec.command.is_empty() {
+        assert!(spec.args.is_empty());
+    } else {
+        assert_eq!(
+            std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
+            "stakpak"
+        );
+        assert_eq!(spec.args, ["acp"]);
+    }
 }
 
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn windows_stakpak_install_and_launch_capabilities_are_independent() {
+    use acp_agent_registry::{
+        builtin_agent_install_supported, verify_windows_acp_launch, windows_acp_model_sources,
+    };
+
+    assert_eq!(builtin_agent_install_supported("stakpak"), cfg!(target_arch = "x86_64"));
+    assert_eq!(windows_acp_model_sources("stakpak"), (false, false));
+    let expected = if cfg!(target_arch = "x86_64") {
+        "Windows ACP has no reviewed launch for the selected model source"
+    } else {
+        "当前 Windows 架构暂无受审 ACP 托管制品"
+    };
+    for session_model in [false, true] {
+        let error =
+            verify_windows_acp_launch("stakpak", "stakpak.exe", &["acp".into()], session_model)
+                .unwrap_err();
+        assert_eq!(error, expected);
+    }
+}
+
+// Synthetic peers exercise the protocol outside the Windows built-in launch gate.
+#[cfg(not(windows))]
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};
     let directory = tempfile::tempdir().unwrap();
@@ -122,11 +150,13 @@ for line in sys.stdin:
     }
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_stakpak_session_lifecycle() {
     run_peer(false).await;
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_stakpak_permission_denial() {
     run_peer(true).await;

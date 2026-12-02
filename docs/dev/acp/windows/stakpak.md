@@ -1,0 +1,33 @@
+# Stakpak 0.3.88 Windows 回执
+
+| 原生架构 | 受管安装 | 网关启动与模型来源 | 本轮执行 |
+| --- | --- | --- | --- |
+| x64 | 接入官方 ZIP，入口 `stakpak.exe acp` | `cli_local`、`session_model` 均关闭，待接通受控启动 | 0 项 |
+| ARM64 | 固定发行缺原生 Windows ARM64 制品，合约为 `pending` | 两种模型来源均关闭 | 0 项 |
+
+## 固定制品与源码
+
+- `v0.3.88` 解析到 `d3eba6f502a79b993b826ef3ab4065eec9e38dfa`，固定源码为 Apache-2.0。发行列表只有 Windows x64 ZIP，另有 Darwin 和 Linux 各自的双架构归档。Darwin arm64 归档摘要为 `9c18808f7a3352a5ca2cbb9f123f2b2fafda03a5abef446c20065bb6ec629d1f`，历史受管 v4 据固定源码和补丁构建。 [固定发行](https://github.com/stakpak/agent/releases/tag/v0.3.88) · [发行资产](https://api.github.com/repos/stakpak/agent/releases/tags/v0.3.88) · [许可](https://github.com/stakpak/agent/blob/v0.3.88/LICENSE) · [Darwin 对照](../skill-coexistence/stakpak.md)
+- 下载 x64 ZIP，实读 SHA-256 `67e610b0c8539982fe5dbd8d795abaf6cfc1b70f7b560880f0eddabe41d0490a`，与发行 API 摘要一致。ZIP 仅含 `stakpak.exe`，SHA-256 为 `84962b28a1959ab1d6529046ab75f07f7553e2f7aa7fe68ef8377d7604dda5de`。PE32+ 机器类型为 `0x8664`，证书目录为空，导入表包含 `VCRUNTIME140.dll` 和 UCRT。共享 Windows 安装器验证 HTTPS、归档、文件摘要和 PE 架构，网关 PATH 需能解析 `python.exe`。运行库与企业签名策略待原生回归。 [官方 ZIP](https://github.com/stakpak/agent/releases/download/v0.3.88/stakpak-windows-x86_64.zip) · [内置合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/stakpak.json)
+- 固定源码的 `initialize` 声明 HTTP、SSE 和 `load_session`。`new_session` 使用传入 cwd 创建带标题的会话，未消费 `mcp_servers`。`load_session` 解析并设置 UUID 后返回模型状态，未恢复消息或更新 MCP 选集。原版登录、配置定位和原会话恢复仍需原生正反对照。 [上游 ACP 处理函数](https://github.com/stakpak/agent/blob/v0.3.88/cli/src/commands/acp/server.rs)
+- Darwin v4 技能补丁 SHA-256 为 `4873acd8bbdbcb0224db458256821e2cde986cee2298b7bc7433ec5bb616d7c4`。受审 Python 桥 `mcp.py` 的 SHA-256 为 `d3650efa659045dffbc1b3b59cfd5dee60bd3ea6aa13eecdf3acbf4a34084d2b`。桥用私有 TOML 保留 `view`、`create`、`str_replace` 和 `load_skill`，首次挂载时重启并重放握手。上述摘要对应补丁及桥源码。 [受审补丁与桥](../../../../patches/acp-model-source/stakpak/) · [MCP 历史回执](../mcp-acceptance/stakpak.md)
+
+## 任务 53 接手的共享断点
+
+1. `acp-client/src/client/process.rs` 的 Windows 已核验入口仍走通用 Job 启动。第 9 卡的 `acp-host-io::isolated_stdio::windows` 提供无网络 LPAC 和私有管道。Stakpak 的 Darwin 启动器调用 Seatbelt，桥把匿名 stdout 管道交给 `selectors.DefaultSelector`，在 Windows 上不能按该方式等待。最小改法是经现有受控启动和私有 IPC 接入 Windows 桥，使用有界管道读取和 Job 收尾。宿主负责模型和 MCP HTTP 转发，保持工作区与私有运行目录的授权边界，禁止将 LPAC 放开到任意回环或外部地址。分别核对首次挂载重启、旧进程退出、握手身份、cwd、TOML 及缓存位置，拒绝借用用户的同名配置。
+2. `llm-runtime/src/acp/skill_mounts/mod.rs` 在 Windows 拒绝技能目录挂载，当前 Stakpak 驱动也在生成私有配置前拒绝 Windows。待固定补丁制品具备受控启动后，沿用当前租户选集创建只读技能视图，确保项目同名项优先、快照不可写、撤除后旧 URI 不可用。桥对已批准的调用按会话、参数和原 ID 消费一次，工具标题碰撞必须拒绝，保留官方工具。批准轮对私有临时文件验证创建和替换后的哈希，拒绝轮核对原哈希和下游零调用。重启、撤权、跨会话旧 ID 和取消均需重新取证。
+3. `llm-runtime/src/acp/controls.rs::annotate_model_source` 可能在 Windows 能力关闭时仍用历史 release 填充 `verified_cli_release` 和 `Darwin arm64`。在 Windows 只从对应架构的已验证入口及实际支持能力生成版本和平台字段，缺证时省略。按架构核对网关回读后再启用能力。ARM64 需先提供固定源码构建的原生 PE ZIP、归档及入口摘要，再进入共享安装器。
+4. 当前探针复用 `Context.request`，其 HTTP 超时为 30 秒。若私有网关冷装大包时复现连接超时，最小改法是为安装请求提供显式有界等待，或使用现有 install ID 轮询、取消及重试。需记录冷装、幂等、篡改拒绝、恢复、重启发现及 MSI 启动 PATH 差异。
+
+## 待统一回归
+
+本轮写了两个 Windows Rust 用例和两个 Python 用例，并接入生产网关探针。探针覆盖 x64 冷装、发现、摘要、幂等和篡改拒绝，覆盖 ARM64 的明确安装拒绝，以及双架构的能力广告和来源选择拒绝。当前门禁符合预期时，深度探针仍预期退出 1，x64 原因为 `stakpak_reviewed_isolated_launch_missing`，ARM64 原因为 `stakpak_arm64_native_artifact_missing`。
+
+未运行 Cargo、单元测试、打包或实机验收。两架构的原生通过数、回环轮次和真实模型轮次均为 0。网关二进制身份、供应商登录、恢复、流式终态、官方文件操作、逐次审批、撤除、拒绝与进程回收均待验证。
+
+```powershell
+py -3 -m unittest discover -s scripts/tests -p test_stakpak_windows_probe.py
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_stakpak_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_stakpak windows_stakpak_
+py -3 scripts/verify_acp_windows.py --agent stakpak --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
+```

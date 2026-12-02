@@ -1,0 +1,77 @@
+"""Unit coverage for the Stakpak Windows probe's failure assertions."""
+
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+from urllib.error import HTTPError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from acp_windows import stakpak
+import verify_acp_windows as verifier
+
+
+def rejection(reason):
+    return HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": reason}).encode()))
+
+
+class StakpakProbeTests(unittest.TestCase):
+    def test_arm64_requires_explicit_install_and_model_source_rejections(self):
+        context = verifier.Context.__new__(verifier.Context)
+        context.architecture = "arm64"
+        context.query = "?directory=workspace"
+        context.new_session = Mock(return_value="session")
+        context.request = Mock(side_effect=[
+            json.dumps({"supported": False, "commands": []}),
+            json.dumps({stakpak.AGENT: {"command": "", "args": []}}),
+            rejection(stakpak.NO_ARTIFACT),
+            json.dumps({"connected": False, "model_source_capabilities": [
+                {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
+                for source in ("cli_local", "session_model")
+            ]}),
+            rejection(stakpak.NO_MODEL_SOURCE),
+            rejection(stakpak.NO_MODEL_SOURCE),
+        ])
+        with self.assertRaisesRegex(verifier.Failure, "^stakpak_arm64_native_artifact_missing$"):
+            stakpak.run(context)
+        self.assertEqual(context.request.call_count, 6)
+        for call, source in zip(context.request.call_args_list[-2:], ("cli_local", "session_model")):
+            self.assertEqual(call.args, (
+                "/session/session/acp-model-source?directory=workspace",
+                {"agent": stakpak.AGENT, "selection": {"source": source}},
+            ))
+            self.assertEqual(call.kwargs, {"method": "PUT"})
+
+    def test_x64_restores_private_executable_when_tamper_assertion_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            entry = (root / "shiju/acp-runtime/windows"
+                     / f"stakpak-{stakpak.VERSION}-x86_64" / stakpak.ENTRY)
+            original = b"fixture image"
+
+            def gateway(route, method=None):
+                if route == stakpak.INSTALL_REPORT:
+                    self.assertEqual(method, "POST")
+                    if not entry.exists():
+                        entry.parent.mkdir(parents=True)
+                        entry.write_bytes(original)
+                        return json.dumps({"success": True, "steps": ["发布托管运行时"]})
+                    return json.dumps({"success": True, "steps": []})
+                if route == stakpak.DEFAULTS:
+                    return json.dumps({stakpak.AGENT: {"command": str(entry), "args": ["acp"]}})
+                self.assertEqual(route, stakpak.INSTALLED)
+                # Simulate discovery wrongly accepting the tampered file.
+                return json.dumps({stakpak.AGENT: True})
+
+            context = SimpleNamespace(root=root, env={"LOCALAPPDATA": temp}, request=gateway)
+            artifact_checks = SimpleNamespace(
+                check=verifier.check, pe_architecture=lambda _: "x64",
+                linked=lambda _: False, sha256=lambda _: stakpak.ENTRY_SHA256,
+            )
+            with self.assertRaisesRegex(verifier.Failure, "^stakpak_tampered_install_discovered$"):
+                stakpak.check_x64_install(context, artifact_checks)
+            self.assertEqual(entry.read_bytes(), original)

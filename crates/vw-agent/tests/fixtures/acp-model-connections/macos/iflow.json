@@ -1,0 +1,145 @@
+{
+  "platform": "macos",
+  "key": "iflow",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/iflow-0.5.19-model-source-v2/node_modules/.bin/iflow",
+        "version": "0.5.19",
+        "sha256": "55710b7cfea2e5aefebfe0acec4eaf3e647d34538ee5835a3d724a49853d1fa6"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "deepseek-v4.1-flash-1017",
+            "model_temperature": true,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/deepseek-v4.1-flash-1017",
+              "turns": [
+                {
+                  "prompt": "Locate the synthetic models.json in the current workspace using glob.",
+                  "reply": "IFLOW_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-iflow-glob","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_iflow_bound_glob","type":"function","function":{"name":"glob","arguments":"{\"pattern\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-iflow-glob","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_iflow_bound_glob",
+                        "name": "glob",
+                        "contains": "models.json"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-iflow-first","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"IFLOW_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-iflow-first","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue using the preceding glob result.",
+                  "reply": "IFLOW_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_iflow_bound_glob",
+                        "name": "glob",
+                        "contains": "models.json"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-iflow-second","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"IFLOW_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-iflow-second","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-iflow-cancel","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"IFLOW_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/iflow-0.5.19-model-source-v2/node_modules/.bin/iflow",
+        "version": "0.5.19",
+        "sha256": "55710b7cfea2e5aefebfe0acec4eaf3e647d34538ee5835a3d724a49853d1fa6"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "deepseek-v4.1-flash-1017",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

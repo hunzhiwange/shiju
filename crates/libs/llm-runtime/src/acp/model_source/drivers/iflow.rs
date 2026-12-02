@@ -107,3 +107,7 @@ fn verify_windows_history(root: &std::path::Path, history: &std::path::Path) -> 
 #[cfg(all(test, windows))]
 #[path = "iflow_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "iflow_macos_tests.rs"]
+mod macos_tests;

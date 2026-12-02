@@ -128,3 +128,7 @@ mod linux_tests;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "hermes_macos_tests.rs"]
 mod macos_tests;
+
+#[cfg(all(test, windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "hermes_windows_tests.rs"]
+mod windows_tests;

@@ -21,7 +21,9 @@
 
 ## 统一回归
 
-在 Windows 11 原生 x64、ARM64 的标准用户私有工作区各运行。x64 可分别用 `SHIJU_ACP_WINDOWS_KIRO_MSI`、`SHIJU_ACP_WINDOWS_KIRO_EXE` 指向固定 MSI 和静态提取的 `kiro-cli.exe` 绝对路径。探针只读取制品，验证候选摘要、入口架构，以及网关安装、发现和两种模型来源的精确拒绝。当前深度验证预期分别停止于 `kiro_windows_msi_runtime_unavailable` 与 `kiro_windows_arm64_fixed_artifact_unavailable`。
+在 Windows 11 原生 x64、ARM64 的标准用户私有工作区各运行。x64 可分别用 `SHIJU_ACP_WINDOWS_KIRO_MSI`、`SHIJU_ACP_WINDOWS_KIRO_EXE` 指向固定 MSI 和静态提取的 `kiro-cli.exe` 绝对路径。默认探针只读取制品，验证候选摘要、入口架构，以及网关安装、发现和两种模型来源的精确拒绝。当前深度验证预期分别停止于 `kiro_windows_msi_runtime_unavailable` 与 `kiro_windows_arm64_fixed_artifact_unavailable`。
+
+探针按最新网关回执核对安装指引的 `unavailable_reason`。在 x64 上提供已核验的 EXE，并显式设置 `SHIJU_ACP_WINDOWS_KIRO_STOCK=1`，可补跑同版原版对照。探针将入口复制到私有目录、重验摘要和 PE，以 System32 为 PATH，检查实际进程架构、`--version` 和 Job 回收，再调用现有网关诊断发送 ACP v1 `initialize`。诊断只记录脱敏状态 `connected` 或 `authentication_required`，不会发起登录或创建会话。详细引擎和协议能力仍需原生观测。 [诊断入口](../../../../crates/libs/gateway-desktop/src/desktop.rs) · [探针](../../../../scripts/acp_windows/kiro.py)
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_kiro_windows_probe.py

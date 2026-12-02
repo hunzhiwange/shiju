@@ -1,11 +1,13 @@
 """Exercise Kiro's pending gateway contract and artifact checks."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -21,7 +23,7 @@ def rejection(reason):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": []}),
+        json.dumps({"supported": False, "commands": [], "unavailable_reason": kiro.NO_ARTIFACT}),
         rejection(kiro.NO_ARTIFACT),
         json.dumps({"kiro": {"command": "", "args": []}}),
         json.dumps({"kiro": False}),
@@ -70,6 +72,7 @@ class KiroWindowsProbeTests(unittest.TestCase):
 
     def test_rejects_fallback_or_inexact_denial(self):
         cases = [
+            (0, '{"supported":false,"commands":[]}', "kiro_install_capability_reason_mismatch"),
             (1, rejection("another installer error"), "kiro_install_not_rejected"),
             (2, '{"kiro":{"command":"kiro-cli","args":["acp"]}}',
              "kiro_unreviewed_launch_advertised"),
@@ -90,6 +93,13 @@ class KiroWindowsProbeTests(unittest.TestCase):
                 kiro.run(context)
         context.request.assert_not_called()
 
+    def test_stock_diagnostic_requires_explicit_executable_input(self):
+        context = make_context("x64", [])
+        with patch.dict("os.environ", {kiro.STOCK_ENV: "1"}, clear=True):
+            with self.assertRaisesRegex(verifier.Failure, "^kiro_stock_input_invalid$"):
+                kiro.run(context)
+        context.request.assert_not_called()
+
     def test_candidate_size_and_digest_must_both_match(self):
         data = b"pinned-fixture"
         expected = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -103,3 +113,71 @@ class KiroWindowsProbeTests(unittest.TestCase):
             path.write_bytes(data[:-1] + b"X")
             with self.assertRaisesRegex(verifier.Failure, "^kiro_entry_digest_mismatch$"):
                 kiro.verify_file(verifier, path, expected, "entry")
+
+    def test_stock_version_and_initialize_use_verified_private_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory).resolve()
+            root = fixture / "private"
+            root.mkdir()
+            image = fixture / "kiro-cli.exe"
+            data = b"fixed executable"
+            image.write_bytes(data)
+            expected = {
+                "name": image.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+            }
+            entry = root / "Kiro stock" / image.name
+            windows = fixture / "Windows"
+            overrides = {
+                "KIRO_HOME": str(entry.parent / "home"),
+                "KIRO_RUNTIME_DIR": str(entry.parent / "runtime"),
+                "KIRO_NO_AUTO_UPDATE": "1",
+                "PATH": str(windows / "System32"),
+            }
+            context = SimpleNamespace(
+                root=root, workspace=root, architecture="x64",
+                env={"SystemRoot": str(windows), "PATH": "unexpected-path"},
+                request=Mock(return_value=json.dumps("authentication_required")),
+            )
+            child = SimpleNamespace(handle=1, wait=Mock(return_value=0))
+
+            @contextmanager
+            def native_process(command, cwd, env, log, evidence):
+                self.assertEqual(command, [str(entry), "--version"])
+                self.assertEqual(entry.read_bytes(), data)
+                self.assertEqual(cwd, root)
+                self.assertEqual(env, {"SystemRoot": str(windows), **overrides})
+                log.write_text("kiro-cli 3.0.0\n", encoding="utf-8")
+                yield child, None
+                evidence["remaining_processes"] = 0
+
+            stock_verifier = SimpleNamespace(
+                check=verifier.check, linked=verifier.linked, pe_architecture=lambda _: "x64",
+                native_process=native_process, native_architecture=lambda _: "x64",
+            )
+            receipt = {}
+            kiro.check_stock_entry(context, stock_verifier, image, expected, receipt)
+            child.wait.assert_called_once_with(timeout=20)
+            context.request.assert_called_once_with(kiro.STOCK_DIAGNOSTIC, {
+                "command": str(entry), "args": kiro.STOCK_ARGS, "env": overrides,
+            })
+            self.assertEqual(receipt, {"stock": {
+                "version_process": {"architecture": "x64", "remaining_processes": 0},
+                "initialize": "authentication_required",
+            }})
+
+    def test_stock_copy_digest_mismatch_never_starts_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            image = root / "kiro-cli.exe"
+            image.write_bytes(b"changed")
+            expected = {
+                "name": image.name, "size": 7, "sha256": hashlib.sha256(b"correct").hexdigest(),
+            }
+            context = SimpleNamespace(root=root, request=Mock())
+            stock_verifier = SimpleNamespace(
+                check=verifier.check, linked=verifier.linked, native_process=Mock(),
+            )
+            with self.assertRaisesRegex(verifier.Failure, "^kiro_stock_entry_digest_mismatch$"):
+                kiro.check_stock_entry(context, stock_verifier, image, expected, {})
+            stock_verifier.native_process.assert_not_called()
+            context.request.assert_not_called()

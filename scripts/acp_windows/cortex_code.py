@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import sys
 import tarfile
 from urllib.error import HTTPError
@@ -16,6 +17,7 @@ DEFAULTS = "/global/config/acp/defaults"
 INSTALLED = "/global/config/acp/installed"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
+PE_MACHINES = {"x64": 0x8664, "arm64": 0xAA64}
 
 
 def reject(context, check, route, method, message, category, body=None):
@@ -29,7 +31,40 @@ def reject(context, check, route, method, message, category, body=None):
         check(False, category)
 
 
-def check_archive(verifier, path, candidate):
+def check_entry(check, payload, size, architecture, expected_digest):
+    # TAR streaming cannot seek backwards. Hash the header and skipped bytes as
+    # they are consumed, keeping memory bounded even for a distant PE header.
+    digest = hashlib.sha256()
+
+    def read(length):
+        data = payload.read(length)
+        digest.update(data)
+        return data
+
+    dos = read(64)
+    check(len(dos) == 64 and dos[:2] == b"MZ", "cortex_code_candidate_invalid_pe")
+    offset, = struct.unpack_from("<I", dos, 60)
+    check(64 <= offset <= size - 26, "cortex_code_candidate_invalid_pe")
+    remaining = offset - 64
+    while remaining:
+        block = read(min(remaining, 1024 * 1024))
+        check(bool(block), "cortex_code_candidate_invalid_pe")
+        remaining -= len(block)
+    header = read(26)
+    check(len(header) == 26 and header[:4] == b"PE\0\0",
+          "cortex_code_candidate_invalid_pe")
+    machine, = struct.unpack_from("<H", header, 4)
+    optional_size, flags, magic = struct.unpack_from("<HHH", header, 20)
+    check(optional_size >= 112 and offset + 24 + optional_size <= size
+          and flags & 0x2002 == 2 and magic == 0x20B,
+          "cortex_code_candidate_invalid_pe")
+    check(machine == PE_MACHINES[architecture], "cortex_code_candidate_wrong_architecture")
+    while read(1024 * 1024):
+        pass
+    check(digest.hexdigest() == expected_digest, "cortex_code_candidate_entry_digest_mismatch")
+
+
+def check_archive(verifier, path, candidate, architecture):
     check = verifier.check
     check(path.is_absolute() and path.is_file() and not verifier.linked(path)
           and path.resolve() == path,
@@ -58,11 +93,8 @@ def check_archive(verifier, path, candidate):
                         check(member.size <= 64 and payload.read().strip() == VERSION.encode("ascii"),
                               "cortex_code_candidate_version_mismatch")
                     else:
-                        digest = hashlib.sha256()
-                        for block in iter(lambda: payload.read(1024 * 1024), b""):
-                            digest.update(block)
-                        check(digest.hexdigest() == candidate["entry_sha256"],
-                              "cortex_code_candidate_entry_digest_mismatch")
+                        check_entry(check, payload, member.size, architecture,
+                                    candidate["entry_sha256"])
     check(seen == {version, entry}, "cortex_code_candidate_member_missing")
 
 
@@ -81,9 +113,10 @@ def run(context):
     context._report["cortex_code_candidate"] = evidence
     archive = os.environ.get("SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE")
     if archive:
-        check_archive(verifier, Path(archive), candidate)
+        check_archive(verifier, Path(archive), candidate, context.architecture)
         evidence.update(archive_checked=True, archive_sha256=candidate["archive_sha256"],
-                        entry_sha256=candidate["entry_sha256"])
+                        entry_sha256=candidate["entry_sha256"],
+                        pe_machine=hex(PE_MACHINES[context.architecture]))
 
     instructions = json.loads(context.request(INSTALL))
     check(instructions["supported"] is False and instructions["commands"] == [],

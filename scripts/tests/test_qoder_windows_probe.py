@@ -21,7 +21,7 @@ def source_options():
     ]}
 
 
-def rejection(reason=qoder.NO_MODEL_SOURCE):
+def rejection(reason="当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"):
     return HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": reason}).encode()))
 
 
@@ -57,11 +57,16 @@ class QoderWindowsProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(verifier.Failure, "^qoder_unreviewed_source_advertised$"):
             qoder.verify_sources(context, verifier.check)
 
-        context.request.side_effect = [
-            json.dumps(source_options()), rejection(), rejection("Provider is unavailable"),
-        ]
-        with self.assertRaisesRegex(verifier.Failure, "^qoder_session_model_selection_not_rejected$"):
-            qoder.verify_sources(context, verifier.check)
+        for error in (
+            "Provider is unavailable",
+            "This CLI has no verified entry point for the selected model source",
+        ):
+            with self.subTest(error=error):
+                context.request.side_effect = [
+                    json.dumps(source_options()), rejection(), rejection(error),
+                ]
+                with self.assertRaisesRegex(verifier.Failure, "^qoder_session_model_selection_not_rejected$"):
+                    qoder.verify_sources(context, verifier.check)
 
     def test_discovery_rejects_npx_fallback(self):
         context = Mock()

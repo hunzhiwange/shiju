@@ -1,0 +1,76 @@
+{
+  "platform": "windows",
+  "key": "qoder",
+  "hosts": {
+    "x86_64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/qoder-1.1.88-x86_64/qodercli.exe",
+        "version": "1.1.88",
+        "sha256": "088973cb9f16eb880a5a20a33f42c5a773f9bc49f2ade2732d64055b70b361f0"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-qoder-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/qoder-1.1.88-aarch64/qodercli.exe",
+        "version": "1.1.88",
+        "sha256": "52eeacf55fc61c8153eb1c0dc22722afeb5aac7ea9788049ea600220e7468e42"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-qoder-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "connection",
+              "error": "unsupported model connection method"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

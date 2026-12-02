@@ -1,21 +1,37 @@
 {
   "key": "omp",
   "x86_64": {
-    "status": "pending",
-    "candidate": {
-      "version": "18.22.0",
-      "url": "https://github.com/can1357/oh-my-pi/releases/download/v18.22.0/omp-windows-x64.exe",
-      "sha256": "3987213b123ff424d66aa061f916314007bcb07226fafe15da70e3abd87569d7",
-      "size": 254575104
-    }
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "@oh-my-pi/pi-coding-agent",
+    "version": "18.22.0",
+    "bin": "omp.exe",
+    "args": ["acp"],
+    "archive_format": "pe",
+    "archive_url": "https://github.com/can1357/oh-my-pi/releases/download/v18.22.0/omp-windows-x64.exe",
+    "archive_sha256": "3987213b123ff424d66aa061f916314007bcb07226fafe15da70e3abd87569d7",
+    "archive_size": 254575104,
+    "files": {
+      "omp.exe": "3987213b123ff424d66aa061f916314007bcb07226fafe15da70e3abd87569d7"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
-    "status": "pending",
-    "candidate": {
-      "version": "18.22.0",
-      "url": "https://github.com/can1357/oh-my-pi/releases/download/v18.22.0/omp-windows-arm64.exe",
-      "sha256": "384667e3bec511ced2a4f5b07ae7ea8ccffd138da0e45910768161b95813e6a2",
-      "size": 237312000
-    }
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "@oh-my-pi/pi-coding-agent",
+    "version": "18.22.0",
+    "bin": "omp.exe",
+    "args": ["acp"],
+    "archive_format": "pe",
+    "archive_url": "https://github.com/can1357/oh-my-pi/releases/download/v18.22.0/omp-windows-arm64.exe",
+    "archive_sha256": "384667e3bec511ced2a4f5b07ae7ea8ccffd138da0e45910768161b95813e6a2",
+    "archive_size": 237312000,
+    "files": {
+      "omp.exe": "384667e3bec511ced2a4f5b07ae7ea8ccffd138da0e45910768161b95813e6a2"
+    },
+    "cli_local": false,
+    "session_model": false
   }
 }

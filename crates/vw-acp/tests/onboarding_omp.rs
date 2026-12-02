@@ -8,8 +8,14 @@ fn acp_onboarding_omp_registry_contract() {
     assert_eq!(vw_acp::resolve_agent_spec("omp"), Some(spec.clone()));
     assert!(spec.env.is_empty());
     if cfg!(windows) {
-        assert!(spec.command.is_empty());
-        assert!(spec.args.is_empty());
+        if spec.command.is_empty() {
+            assert!(spec.args.is_empty());
+        } else {
+            let entry = std::path::Path::new(&spec.command);
+            assert!(entry.is_absolute());
+            assert_eq!(entry.file_name().unwrap(), "omp.exe");
+            assert_eq!(spec.args, ["acp"]);
+        }
     } else if spec.command == "npx" {
         assert_eq!(spec.args, ["-y", "@oh-my-pi/pi-coding-agent@18.22.0", "acp"]);
     } else {
@@ -18,12 +24,10 @@ fn acp_onboarding_omp_registry_contract() {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
-fn windows_omp_candidate_does_not_enable_gateway_launch_or_install() {
-    let unavailable = acp_agent_registry::builtin_agent_install_unavailable_reason("omp")
-        .expect("raw candidate must not enable managed installation");
-    assert_eq!(unavailable, "当前 Windows 架构暂无受审 ACP 托管制品");
+fn windows_omp_reviewed_pe_can_install_with_both_launch_modes_closed() {
+    assert_eq!(acp_agent_registry::builtin_agent_install_unavailable_reason("omp"), None);
     assert!(acp_agent_registry::manual_install_commands("omp").is_empty());
     assert_eq!(acp_agent_registry::windows_acp_model_sources("omp"), (false, false));
     for session_model in [false, true] {
@@ -34,7 +38,7 @@ fn windows_omp_candidate_does_not_enable_gateway_launch_or_install() {
             session_model,
         )
         .unwrap_err();
-        assert_eq!(error, unavailable);
+        assert_eq!(error, "Windows ACP has no reviewed launch for the selected model source");
     }
 }
 

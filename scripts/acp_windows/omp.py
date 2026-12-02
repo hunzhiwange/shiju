@@ -1,4 +1,4 @@
-"""Verify the Windows OMP candidate and production gateway's closed gates."""
+"""Verify the Windows OMP installation and production gateway's model gates."""
 
 import json
 import os
@@ -11,7 +11,8 @@ AGENT = "omp"
 VERSION = "18.22.0"
 CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/omp.json"
 INSTALL = "/desktop/acp-install/omp"
-UNAVAILABLE = "当前 Windows 架构暂无受审 ACP 托管制品"
+DEFAULTS = "/global/config/acp/defaults"
+INSTALLED = "/global/config/acp/installed"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 SOURCES = ("cli_local", "session_model")
 DIAGNOSTIC_STATUSES = (
@@ -25,9 +26,9 @@ def check_candidate(verifier, path, artifact, architecture):
     check(path.is_absolute() and path.suffix.casefold() == ".exe" and path.is_file()
           and not verifier.linked(path) and path.resolve(strict=True) == path,
           "omp_candidate_not_regular_file")
-    check(path.stat().st_size == artifact["size"], "omp_candidate_size_mismatch")
+    check(path.stat().st_size == artifact["archive_size"], "omp_candidate_size_mismatch")
     check(verifier.pe_architecture(path) == architecture, "omp_candidate_architecture_mismatch")
-    check(verifier.sha256(path) == artifact["sha256"], "omp_candidate_digest_mismatch")
+    check(verifier.sha256(path) == artifact["archive_sha256"], "omp_candidate_digest_mismatch")
 
 
 def require_rejection(context, check, route, method, reason, category, body=None):
@@ -41,18 +42,67 @@ def require_rejection(context, check, route, method, reason, category, body=None
         check(False, category)
 
 
-def check_gateway_gates(context, check, evidence):
+def check_install(context, verifier, target, arch, evidence):
+    check = verifier.check
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == []
-          and instructions.get("unavailable_reason") == UNAVAILABLE,
-          "omp_unreviewed_install_advertised")
-    require_rejection(context, check, INSTALL, "POST", UNAVAILABLE, "omp_install_not_rejected")
-    evidence["install_rejected"] = True
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "omp_install_unavailable")
+    config = context.env.get("VIBEWINDOW_CONFIG_DIR")
+    base = Path(config) if config else Path(context.env["LOCALAPPDATA"]) / "shiju"
+    runtime = base / "acp-runtime" / "windows" / f"{AGENT}-{VERSION}-{arch}"
+    check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
+          "omp_install_not_cold_or_private")
 
-    spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))[AGENT]
-    check(installed is False and spec["command"] == "" and not spec.get("args"),
-          "omp_unreviewed_launch_advertised")
+    def installed():
+        return json.loads(context.request(INSTALLED))[AGENT]
+
+    def install():
+        return json.loads(verifier.http_body(
+            context.url, INSTALL + "?report=true", context.token, method="POST", timeout=320,
+        ))
+
+    spec = json.loads(context.request(DEFAULTS))[AGENT]
+    check(installed() is False and spec["command"] == "" and not spec.get("args"),
+          "omp_uninstalled_entry_discovered")
+    response = install()
+    check(response["success"] is True and "发布托管运行时" in response["steps"],
+          "omp_cold_install_failed")
+
+    entry = runtime / target["bin"]
+    spec = json.loads(context.request(DEFAULTS))[AGENT]
+    command = Path(spec["command"])
+    check(not verifier.linked(runtime) and command.is_absolute()
+          and command.resolve(strict=True) == entry and spec["args"] == target["args"],
+          "omp_installed_entry_mismatch")
+    check_candidate(verifier, entry, target, context.architecture)
+    check(installed() is True, "omp_installed_entry_not_discovered")
+    evidence["cold_install"] = True
+
+    response = install()
+    check(response["success"] is True and "发布托管运行时" not in response["steps"],
+          "omp_install_not_idempotent")
+    evidence["idempotent"] = True
+    with entry.open("r+b") as image:
+        image.seek(-1, os.SEEK_END)
+        original = image.read(1)
+        image.seek(-1, os.SEEK_END)
+        try:
+            image.write(bytes([original[0] ^ 1]))
+            image.flush()
+            check(installed() is False, "omp_tampered_install_discovered")
+            response = install()
+            check(response["success"] is False
+                  and response["message"] == "Windows ACP artifact checksum mismatch",
+                  "omp_tampered_install_not_rejected")
+        finally:
+            image.seek(-1, os.SEEK_END)
+            image.write(original)
+    check(installed() is True, "omp_restored_entry_not_discovered")
+    evidence["tamper_rejected"] = True
+    return entry
+
+
+def check_gateway_gates(context, check, evidence):
     options = json.loads(context.request("/acp-model-source/omp"))
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}
                 for source in SOURCES]
@@ -117,20 +167,25 @@ def run(context):
     arch = {"x64": "x86_64", "arm64": "aarch64"}[context.architecture]
     contract = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
     target = contract[arch]
-    candidate = target["candidate"]
-    check(contract["key"] == AGENT and target["status"] == "pending"
-          and candidate["version"] == VERSION, "omp_contract_changed")
+    check(contract["key"] == AGENT and target["status"] == "reviewed"
+          and target["version"] == VERSION and target["archive_format"] == "pe"
+          and target["bin"] == "omp.exe" and target["args"] == ["acp"]
+          and target["files"] == {"omp.exe": target["archive_sha256"]}
+          and target["cli_local"] is False and target["session_model"] is False,
+          "omp_contract_changed")
 
     local = os.environ.get("SHIJU_ACP_WINDOWS_OMP_CANDIDATE")
     stock = os.environ.get("SHIJU_ACP_WINDOWS_OMP_STOCK")
-    check(stock in (None, "1") and (stock is None or local), "omp_stock_input_invalid")
-    evidence = context._report["omp"] = {"candidate_checked": False}
+    check(stock in (None, "1"), "omp_stock_input_invalid")
+    evidence = context._report["omp"] = {
+        "version": VERSION, "sha256": target["archive_sha256"], "candidate_checked": False,
+    }
     if local:
-        path = Path(local)
-        check_candidate(verifier, path, candidate, context.architecture)
-        evidence.update(candidate_checked=True, version=VERSION, sha256=candidate["sha256"])
+        check_candidate(verifier, Path(local), target, context.architecture)
+        evidence["candidate_checked"] = True
 
+    entry = check_install(context, verifier, target, arch, evidence)
     check_gateway_gates(context, check, evidence)
     if stock:
-        check_stock_entry(context, verifier, path, candidate, evidence)
-    check(False, "omp_managed_raw_exe_install_unavailable")
+        check_stock_entry(context, verifier, entry, target, evidence)
+    check(False, "omp_reviewed_windows_isolation_missing")

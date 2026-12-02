@@ -42,7 +42,8 @@ def verify_model_sources(context, check):
     session_model = {"source": "session_model", "status": "unsupported", "reason": "unsupported_cli"}
     check(len(sources) == 2 and cli_local in sources and session_model in sources,
           "kilocode_model_source_gate_mismatch")
-    route = f"/session/{context.new_session()}/acp-model-source" + context.query
+    session = context.new_session()
+    route = f"/session/{session}/acp-model-source" + context.query
     native = {"source": "cli_local"}
     selected = json.loads(context.request(route, {"agent": AGENT, "selection": native}, method="PUT"))
     check(selected["selected_model"] == native, "kilocode_cli_local_selection_not_confirmed")
@@ -54,6 +55,9 @@ def verify_model_sources(context, check):
                   "kilocode_session_model_wrong_rejection")
     else:
         check(False, "kilocode_session_model_not_rejected")
+    saved = json.loads(context.request(f"/session/{session}/acp-options" + context.query))
+    check(saved.get("acp_model_source") == "cli_local" and saved.get("selected_model") == native,
+          "kilocode_cli_local_selection_changed_after_rejection")
 
 
 def verify_install(context, verifier, target):

@@ -13,13 +13,13 @@
 | --- | --- | --- |
 | API key，Chat → Chat | 创建并选中测试连接后，`session_model` 在选模阶段以 `UnsupportedCli` 拒绝。协议合同匹配，正向对话依赖 Windows 私有 profile 和进程隔离。 | 0 |
 | ChatGPT GPT-6.1 Sol，Chat → Responses | 当前 Windows 绑定夹具在连接阶段预期为 `unsupported model connection method`。任务 6 的本机登录就绪后复验，现有 Chat 专用客户端合同还需核对 Responses 上游的路由准入。 | 0 |
-| 独立 `cli_local` | 受审制品已安装时可用原生配置选模。执行获授权的本地模型对照并核对它使用自己的配置和历史。 | 待回归 |
+| 独立 `cli_local` | 受审制品已安装时可用原生配置选模。Windows 探针在受管选模被拒后读取 `acp-options`，要求所选模型来源仍为 `cli_local`。原生对话需在专用环境取得当前完全访问授权，并使用独立配置和历史。 | 待回归 |
 
 ChatGPT 本机授权只影响 ChatGPT 分支。API key 原生 Chat 连接可以独立复验。上表均为代码和合同推导，实际拒绝阶段及零请求尚待验证。
 
 ## 统一回归
 
-双架构夹具固定各自的受审入口、版本和摘要，已由 `acp_bound_windows_kilocode` 登记。执行前需把架构对应的完整、无凭据安装树放入 `SHIJU_ACP_BOUND_RUNTIME_ROOT`。共有回归入口当前通过普通目录复制产生目标 `config/acp-runtime/windows`，无法满足正式发现要求的当前用户保护 DACL。任务 136 需在复制前用现有 Windows 私有目录 helper 创建目标根，保留正式发现对重解析点、入口和安装树的校验。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/kilocode.json) · [测试登记](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有回归入口](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [正式发现](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
+双架构夹具固定各自的受审入口、版本和摘要，已由 `acp_bound_windows_kilocode` 登记。执行前需把架构对应的完整、无凭据安装树放入 `SHIJU_ACP_BOUND_RUNTIME_ROOT`。任务 136 的提交 `20f8c0ed88` 已在复制时用 Windows 私有目录 helper 创建目标 `config/acp-runtime/windows`，正式发现继续校验 DACL、重解析点、入口和安装树。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/kilocode.json) · [测试登记](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有回归入口](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [正式发现](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
 
 在两种原生架构分别执行。Rust Windows 单测过滤器预期命中 6 项，集成入口预期精确命中 1 项并执行两个隔离场景。
 
@@ -28,7 +28,10 @@ rustc -vV
 py -3 -m unittest discover -s scripts/tests -p test_kilocode_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_kilocode_
 py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_kilocode -- --ignored --exact --nocapture
+py -3 scripts/verify_acp_windows.py --agent kilocode --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 ```
+
+Windows 探针完成安装、选模回读和原生握手检查后，预期以 `kilocode_windows_restricted_runtime_unavailable` 报告受限运行缺口。
 
 Windows 受管运行条件就绪后，从正式聊天入口补验原生 Chat 两轮回复、同一工具 ID 与工具结果回放、取消关闭上游流及错误来源、撤权后零新增请求。分别记录系统、Rust host、源码修订、版本和摘要、退出码、实际命中数、请求协议及脱敏认证布尔值。零请求时将协议与认证回执标为不适用。回环、合同拒绝、运行条件缺失、获授权账户结果各自留证。
 

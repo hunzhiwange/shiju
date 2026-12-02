@@ -17,6 +17,7 @@ def model_source_context(
     *,
     rejected=True,
     advertise_managed=False,
+    saved_source="cli_local",
     rejection_message="当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体",
 ):
     context = verifier.Context.__new__(verifier.Context)
@@ -34,6 +35,7 @@ def model_source_context(
         ]}),
         json.dumps({"selected_model": {"source": "cli_local"}}),
         rejection if rejected else "{}",
+        json.dumps({"acp_model_source": saved_source, "selected_model": {"source": saved_source}}),
     ])
     return context
 
@@ -53,6 +55,7 @@ class KilocodeWindowsProbeTests(unittest.TestCase):
             context.request.assert_any_call(
                 route, {"agent": "kilocode", "selection": {"source": source}}, method="PUT",
             )
+        context.request.assert_called_with("/session/fixture/acp-options" + context.query)
 
     def test_advertised_managed_model_fails_before_selection(self):
         context = model_source_context(advertise_managed=True)
@@ -68,6 +71,13 @@ class KilocodeWindowsProbeTests(unittest.TestCase):
     def test_unrelated_selection_error_does_not_satisfy_model_source_gate(self):
         context = model_source_context(rejection_message="Unknown ACP agent")
         with self.assertRaisesRegex(verifier.Failure, "^kilocode_session_model_wrong_rejection$"):
+            kilocode.verify_model_sources(context, verifier.check)
+
+    def test_rejected_managed_selection_must_preserve_local_selection(self):
+        context = model_source_context(saved_source="session_model")
+        with self.assertRaisesRegex(
+            verifier.Failure, "^kilocode_cli_local_selection_changed_after_rejection$",
+        ):
             kilocode.verify_model_sources(context, verifier.check)
 
     def test_initialize_and_install_do_not_count_as_deep_support(self):

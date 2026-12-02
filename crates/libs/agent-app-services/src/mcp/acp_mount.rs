@@ -1,6 +1,6 @@
 //! Resolve managed MCP references against the scope of an owned ACP session.
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "acp_mount_tests.rs"]
 mod tests;
 
@@ -48,6 +48,9 @@ pub fn resolve_mounts(
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        if session.trim().is_empty() {
+            return Err(mount_error(McpFailureCode::PermissionDenied));
+        }
         let project = ProjectScope::new(scope.tenant().clone(), project_id.into())
             .map_err(|_| mount_error(McpFailureCode::PermissionDenied))?;
         let mut names = HashSet::new();
@@ -79,7 +82,12 @@ pub fn resolve_mounts(
                             Err(code) => return Ok(Err(mount_error(code))),
                         }
                         #[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
-                        return Ok(Err(mount_error(McpFailureCode::PermissionDenied)));
+                        {
+                            if cfg!(windows) && restoring && scope_belongs_to_project(&mount.scope, &project) {
+                                continue;
+                            }
+                            return Ok(Err(mount_error(McpFailureCode::PermissionDenied)));
+                        }
                     }
                     Ok(false) if scope_belongs_to_project(&mount.scope, &project) => {}
                     Ok(false) => return Ok(Err(mount_error(McpFailureCode::PermissionDenied))),
@@ -89,6 +97,9 @@ pub fn resolve_mounts(
                 {
                     Ok(connection) => connection,
                     Err(McpFailureCode::NotFound | McpFailureCode::StaleRevision) if restoring => {
+                        continue;
+                    }
+                    Err(McpFailureCode::PermissionDenied) if cfg!(windows) && restoring => {
                         continue;
                     }
                     Err(code) => return Ok(Err(mount_error(code))),
@@ -117,7 +128,7 @@ pub fn resolve_mounts(
         })
         .map_err(|_| mount_error(McpFailureCode::StorageUnavailable))??;
         let leases = (!mounts.is_empty()).then(|| AcpMountLeases {
-            tenant: scope.tenant().clone(),
+            scope: scope.clone(),
             session: session.to_owned(),
             mounts,
             store,
@@ -141,7 +152,7 @@ fn catalog_store(database: impl FnOnce() -> anyhow::Result<GlobalDatabase>) -> a
 
 /// The session pool keeps these references apart from client-supplied ACP transport metadata.
 pub struct AcpMountLeases {
-    tenant: TenantScope,
+    scope: SessionScope,
     session: String,
     pub mounts: Vec<McpCatalogMount>,
     store: McpCatalogStore,
@@ -150,11 +161,22 @@ pub struct AcpMountLeases {
 }
 
 impl AcpMountLeases {
-    pub fn is_current(&self, name: &str, context: Option<(TenantScope, String)>) -> anyhow::Result<bool> {
+    pub fn is_current(
+        &self,
+        name: &str,
+        context: Option<(&TenantScope, &str, &std::path::Path)>,
+    ) -> anyhow::Result<bool> {
         let Some(mount) = self.mounts.iter().find(|mount| mount.record.id.0 == name) else {
             return Ok(true);
         };
-        if context.is_some_and(|(tenant, session)| tenant != self.tenant || session != self.session) {
+        // Discovery from the owned session pool has no tool turn context. Tool
+        // calls carry the gateway's authenticated principal, session and root.
+        if let Some((tenant, session, directory)) = context
+            && (tenant != self.scope.tenant()
+                || session != self.session
+                || !directory.is_absolute()
+                || !directory.canonicalize().is_ok_and(|path| path.as_path() == self.scope.directory()))
+        {
             return Ok(false);
         }
         run_sync_database(|| self.native_revision_is_current(mount))

@@ -48,6 +48,14 @@ pub fn prepare_skill_view(
 ) -> anyhow::Result<SessionSkillView> {
     SessionSkillView::prepare(
         SessionSkillBinding {
+            #[cfg(windows)]
+            tenant: serde_json::json!([
+                scope.tenant().platform_id().as_ref(),
+                scope.tenant().company_id().as_ref(),
+                scope.tenant().user_id().as_ref()
+            ])
+            .to_string(),
+            #[cfg(not(windows))]
             tenant: serde_json::json!([
                 scope.tenant().platform_id().as_ref(),
                 scope.tenant().company_id().as_ref()

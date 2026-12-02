@@ -111,10 +111,23 @@ fn workbench_recovery_rejects_changed_model_or_source() {
 #[cfg(unix)]
 #[tokio::test]
 async fn workbench_recovery_loads_history_and_denies_replayed_tool_request() {
+    workbench_recovery_replay("python3", &[]).await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_acp_recovery_replays_history_without_running_saved_tool_requests() {
+    workbench_recovery_replay("py", &["-3"]).await;
+}
+
+#[cfg(any(unix, windows))]
+async fn workbench_recovery_replay(command: &str, prefix: &[&str]) {
     use acp_types::{AcpAgentConfig, NonInteractivePermissionPolicy, PermissionMode};
 
     let workspace = tempfile::tempdir().unwrap();
-    let cwd = workspace.path().canonicalize().unwrap();
+    let cwd = workspace.path().join("项目 工作区");
+    std::fs::create_dir(&cwd).unwrap();
+    let cwd = cwd.canonicalize().unwrap();
     let peer = cwd.join("peer.py");
     let operations = cwd.join("operations");
     std::fs::write(&peer, r#"
@@ -133,6 +146,7 @@ for line in sys.stdin:
         send(id=frame["id"], result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True}})
     elif method == "session/load":
         assert frame["params"]["sessionId"] == "original-native"
+        assert frame["params"]["cwd"].endswith("项目 工作区"), frame
         assert frame["params"]["mcpServers"] == []
         pending = frame["id"]
         send(id="old-approval", method="session/request_permission", params={
@@ -149,11 +163,10 @@ for line in sys.stdin:
     let client = acp_client::AcpClient::new(
         "fixture",
         AcpAgentConfig {
-            command: "python3".into(),
-            args: vec![
-                peer.to_string_lossy().into_owned(),
-                operations.to_string_lossy().into_owned(),
-            ],
+            command: command.into(),
+            args: prefix.iter().map(|arg| (*arg).to_owned()).chain([
+                peer.to_string_lossy().into_owned(), operations.to_string_lossy().into_owned()
+            ]).collect(),
             env: Default::default(),
         },
     )
@@ -167,11 +180,46 @@ for line in sys.stdin:
     )
     .await;
     client.close().await.unwrap();
+    client.close().await.unwrap();
     assert_eq!(result.unwrap(), Ok(()));
     assert_eq!(
-        std::fs::read_to_string(operations).unwrap(),
-        "initialize\nsession/load\nresponse\n"
+        std::fs::read_to_string(operations).unwrap().lines().collect::<Vec<_>>(),
+        ["initialize", "session/load", "response"]
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_acp_recovery_rejects_foreign_owners_and_guards_the_workspace() {
+    use vw_api_transport::TenantScope;
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("项目 工作区");
+    std::fs::create_dir(&project).unwrap();
+    let cwd = project.to_str().unwrap();
+    let tenant = TenantScope::default();
+    let foreign = TenantScope::new(tenant.platform_id().as_ref(), "foreign-company").unwrap();
+    let owner = super::super::lifecycle::session_identity(&tenant, "chat", cwd);
+    let foreign = super::super::lifecycle::session_identity(&foreign, "chat", cwd);
+    let config = AcpAgentConfig { command: "local-agent".into(), ..Default::default() };
+    let launch = Launch::Local { agent: "local-agent", config: &config };
+    let records = [SessionIndexEntry {
+        file: "record.json".into(),
+        vwacp_record_id: "record".into(),
+        acp_session_id: "native".into(),
+        agent_command: build_acp_command_line(&config),
+        cwd: cwd.into(),
+        name: Some(format!("vw-session:chat:acp-source-0:{owner}")),
+        closed: false,
+        last_used_at: String::new(),
+    }];
+    assert!(recover_from_index(&records, "chat", &owner, cwd, 0, &launch).unwrap().is_some());
+    assert!(recover_from_index(&records, "chat", &foreign, cwd, 0, &launch).unwrap().is_none());
+    let guard = DirectoryGuard::open(&project).unwrap();
+    let moved = root.path().join("moved");
+    assert!(std::fs::rename(&project, &moved).is_err());
+    drop(guard);
+    std::fs::rename(&project, &moved).unwrap();
+    assert!(DirectoryGuard::open(&project).is_err());
 }
 
 #[test]

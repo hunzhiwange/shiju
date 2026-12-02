@@ -1,4 +1,4 @@
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod supported {
     use super::super::session_mounts::*;
     use std::{fs, path::Path};
@@ -161,9 +161,91 @@ mod supported {
             SessionSkillView::prepare(binding(temp.path(), "one"), &[mount], &security).is_err()
         );
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_acp_skill_projection_is_read_only_and_replaces_the_exact_selection() {
+        use config_runtime_paths::windows_private_dir::create_or_verify;
+
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("项目 工作区");
+        create_or_verify(&workspace).unwrap();
+        let first = skill(&workspace, "first");
+        let second = skill(&workspace, "second");
+        let initial = prepare(&workspace, "one", &[first.clone(), second.clone()]).unwrap();
+        let private = initial.root().parent().unwrap();
+        create_or_verify(private).unwrap();
+        let projected = initial.root().join("first/references/info.txt");
+        assert_eq!(fs::read_to_string(&projected).unwrap(), "first");
+        assert!(fs::OpenOptions::new().write(true).open(&projected).is_err());
+        assert!(fs::remove_file(&projected).is_err());
+        initial.validate().unwrap();
+
+        let revised = prepare(&workspace, "one", std::slice::from_ref(&second)).unwrap();
+        assert_ne!(initial.fingerprint(), revised.fingerprint());
+        assert!(!revised.root().join("first").exists());
+        let previous = initial.root().to_owned();
+        let source_path = Path::new(&first.path).join("references/info.txt");
+        let sources = crate::session_sources::SessionSkillSources::new(
+            initial, vec![first.clone(), second],
+        );
+        assert!(sources.allows_read(&projected));
+        assert!(!sources.allows_read(&source_path));
+        sources.revoke();
+        assert!(!sources.allows_read(&projected));
+        drop(sources);
+        assert!(!previous.exists());
+        assert!(Path::new(&first.path).join("SKILL.md").exists());
+        revised.validate().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_acp_skill_rejects_parent_replacement_with_the_original_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("original");
+        let mount = skill(&parent, "demo");
+        let prior = prepare(temp.path(), "one", std::slice::from_ref(&mount)).unwrap();
+        let moved = temp.path().join("moved");
+        fs::rename(&parent, &moved).unwrap();
+        fs::create_dir(&parent).unwrap();
+        fs::rename(moved.join("demo"), &mount.path).unwrap();
+
+        assert!(prior.validate().is_err());
+        let current = prepare(temp.path(), "one", &[mount]).unwrap();
+        assert_ne!(prior.fingerprint(), current.fingerprint());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_acp_skill_same_name_keeps_the_workspace_choice_and_rejects_explicit_conflict() {
+        use crate::{catalog, session_sources::SessionSkillSources};
+
+        let temp = tempfile::tempdir().unwrap();
+        let child = temp.path().join("项目 工作区");
+        let parent_skills = crate::local_sources::workspace_skills_dir(temp.path());
+        let child_skills = crate::local_sources::workspace_skills_dir(&child);
+        let inherited = skill(&parent_skills, "demo");
+        let local = skill(&child_skills, "demo");
+        let selected = catalog::load_project_skills_with_config(&child, &Default::default());
+        assert_eq!(
+            selected.iter().filter(|skill| skill.invocation_name() == "demo").count(),
+            1
+        );
+        let local_path = Path::new(&local.path).join("SKILL.md").canonicalize().unwrap();
+        assert!(selected.iter().any(|skill| {
+            skill.invocation_name() == "demo"
+                && skill.location.as_ref().is_some_and(|location| {
+                    location.canonicalize().is_ok_and(|path| path == local_path)
+                })
+        }));
+        let view = prepare(&child, "one", std::slice::from_ref(&inherited)).unwrap();
+        let sources = SessionSkillSources::new(view, vec![inherited]);
+        assert!(sources.extend(selected, &Default::default(), false).is_err());
+    }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 #[test]
 fn session_skill_mount_view_reports_unsupported_platform() {
     use super::session_mounts::{SessionSkillBinding, SessionSkillView};

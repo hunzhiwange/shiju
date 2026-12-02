@@ -73,6 +73,37 @@ pub fn create_or_verify(path: &Path) -> io::Result<()> {
     acl.verify(directory.as_raw_handle(), PrivateObject::Directory)
 }
 
+/// Hold an ordinary local directory and its ancestors against rename and deletion.
+pub struct DirectoryGuard {
+    directory: OwnedHandle,
+    parents: Vec<OwnedHandle>,
+}
+
+impl DirectoryGuard {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let mut components = path.components();
+        if let Some(Component::Prefix(prefix)) = components.next()
+            && let Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) = prefix.kind()
+            && components.next() == Some(Component::RootDir)
+            && components.next().is_none()
+        {
+            return Ok(Self { directory: open_drive(drive)?, parents: Vec::new() });
+        }
+        let (parents, name) = open_parent(path)?;
+        let directory = open_directory(parent_handle(&parents), name, FILE_OPEN, 0, None)?;
+        Ok(Self { directory, parents })
+    }
+
+    /// Include the full chain so replacing an ancestor also changes the identity.
+    pub fn identity(&self) -> io::Result<Vec<(u32, u32, u32)>> {
+        self.parents
+            .iter()
+            .chain(std::iter::once(&self.directory))
+            .map(|handle| directory_identity(handle.as_raw_handle()))
+            .collect()
+    }
+}
+
 /// An exclusively created private directory. Dropping it removes its contents.
 pub struct PrivateTempDir {
     path: PathBuf,

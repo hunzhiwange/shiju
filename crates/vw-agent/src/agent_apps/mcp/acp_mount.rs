@@ -22,8 +22,12 @@ impl std::ops::Deref for AcpMountLeases {
 }
 impl AcpMountLeases {
     pub(crate) fn is_current(&self, name: &str) -> anyhow::Result<bool> {
-        let context = crate::tools::current_tool_use_context().map(|context| (context.tenant_scope(), context.session().to_owned()));
-        self.0.is_current(name, context)
+        if let Some(context) = crate::tools::current_tool_use_context() {
+            let directory = std::path::Path::new(context.root().unwrap_or_default());
+            self.0.is_current(name, Some((&context.tenant_scope(), context.session(), directory)))
+        } else {
+            self.0.is_current(name, None)
+        }
     }
     pub(crate) fn revoked_names(&self) -> anyhow::Result<HashSet<&str>> { self.0.revoked_names() }
 }

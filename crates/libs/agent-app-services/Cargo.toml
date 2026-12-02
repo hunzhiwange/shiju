@@ -65,7 +65,7 @@ vw-api-types = { path = "../../vw-api-types" }
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2"
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", windows))'.dev-dependencies]
 acp-config = { path = "../acp-config" }
 plugin-mcp = { path = "../plugin-mcp" }
 tool-types = { path = "../tool-types" }

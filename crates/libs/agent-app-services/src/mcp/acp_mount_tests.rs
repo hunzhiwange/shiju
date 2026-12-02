@@ -21,11 +21,12 @@ struct FixtureHost {
     opening: Notify,
     finish_open: Notify,
     hold_selected: bool,
+    abort: CancellationToken,
 }
 
 impl ConnectionHost for FixtureHost {
     fn request_abort(&self) -> anyhow::Result<Option<CancellationToken>> {
-        Ok(None)
+        Ok(Some(self.abort.clone()))
     }
 
     fn runtime_stdio_cwd(&self, server: &McpServerStdio) -> anyhow::Result<Option<PathBuf>> {
@@ -106,7 +107,7 @@ impl ConnectionHost for FixtureHost {
 struct ScopedLease(AcpMountLeases);
 impl MountLease for ScopedLease {
     fn is_current(&self, name: &str) -> anyhow::Result<bool> {
-        self.0.is_current(name, Some((TenantScope::default(), "owner".into())))
+        self.0.is_current(name, Some((&TenantScope::default(), "owner", self.0.scope.directory())))
     }
 }
 
@@ -146,26 +147,40 @@ async fn call(
     Ok(serde_json::to_value(result)?)
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn acp_platform_mcp_revoke_during_peer_startup() -> anyhow::Result<()> {
+    mcp_revoke_during_peer_startup("python3", &[]).await
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_acp_mount_rechecks_scope_and_revocation_before_tool_dispatch() -> anyhow::Result<()> {
+    mcp_revoke_during_peer_startup("py", &["-3"]).await
+}
+
+async fn mcp_revoke_during_peer_startup(command: &str, prefix: &[&str]) -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let db = GlobalDatabase::for_home(root.path())?;
     let store = McpCatalogStore::new(db.clone()).unwrap();
-    let workspace = root.path().join("项目");
+    let workspace = root.path().join("项目 工作区");
     fs::create_dir(&workspace)?;
     let tenant = TenantScope::default();
     let scope = SessionScope::new(tenant.clone(), &workspace)?;
-    let project = McpCatalogScope::Project { scope: ProjectScope::new(tenant, "project".into())? };
+    let project = McpCatalogScope::Project {
+        scope: ProjectScope::new(tenant.clone(), "project".into())?,
+    };
     let script = root.path().join("server.py");
     fs::write(&script, SERVER)?;
     let managed_calls = root.path().join("managed-calls");
     let native_calls = root.path().join("native-calls");
     let args = |path: &Path, marker: &str| {
-        vec![script.to_str().unwrap().into(), path.to_str().unwrap().into(), marker.into()]
+        prefix.iter().copied().chain([script.to_str().unwrap(), path.to_str().unwrap(), marker])
+            .map(str::to_owned).collect::<Vec<_>>()
     };
     let mut draft = http_draft("selected", "unused");
     draft.connection = McpConnectionDefinition::Stdio {
-        command: "python3".into(),
+        command: command.into(),
         args: args(&managed_calls, "managed"),
         env: Default::default(),
         cwd: None,
@@ -177,17 +192,33 @@ async fn acp_platform_mcp_revoke_during_peer_startup() -> anyhow::Result<()> {
     let mut resolved = resolve(false)?;
     let managed = resolved.servers.pop().unwrap();
     let lease = resolved.leases.unwrap();
-    assert!(!lease.is_current("selected", Some((TenantScope::default(), "other-session".into())))?);
+    assert!(lease.is_current("selected", Some((&tenant, "owner", &workspace)))?);
+    assert!(!lease.is_current("selected", Some((&tenant, "other-session", &workspace)))?);
+    assert!(!lease.is_current("selected", Some((&tenant, "owner", root.path())))?);
+    let foreign = TenantScope::new(tenant.platform_id().as_ref(), "foreign-company")?;
+    assert!(!lease.is_current("selected", Some((&foreign, "owner", &workspace)))?);
+    let foreign_scope = SessionScope::new(foreign, &workspace)?;
+    assert!(resolve_mounts(&foreign_scope, "owner", "project", &selected, true, || Ok(db.clone())).is_err());
     let native = McpServer::Stdio(
-        McpServerStdio::new("native", "python3").args(args(&native_calls, "native")),
+        McpServerStdio::new("native", command).args(args(&native_calls, "native")),
     );
     let fixture_host = |hold_selected| {
-        Arc::new(FixtureHost { opening: Notify::new(), finish_open: Notify::new(), hold_selected })
+        Arc::new(FixtureHost {
+            opening: Notify::new(),
+            finish_open: Notify::new(),
+            hold_selected,
+            abort: CancellationToken::new(),
+        })
     };
-    let initial = McpSessionConnections::new(fixture_host(false))
+    let initial_host = fixture_host(false);
+    let initial = McpSessionConnections::new(initial_host.clone())
         .with_acp_mounts(Some(Arc::new(ScopedLease(resolve(false)?.leases.unwrap()))));
     initial.synchronize(&[managed.clone()])?;
     assert_eq!(call(&initial, &managed).await?["content"][0]["text"], "managed");
+    initial_host.abort.cancel();
+    assert!(call(&initial, &managed).await.unwrap_err().to_string().contains("cancelled"));
+    assert_eq!(fs::read_to_string(&managed_calls)?.lines().collect::<Vec<_>>(), ["managed"]);
+    initial.shutdown();
     initial.shutdown();
     fs::remove_file(&managed_calls)?;
 
@@ -208,7 +239,7 @@ async fn acp_platform_mcp_revoke_during_peer_startup() -> anyhow::Result<()> {
     assert!(call(&pool, &managed).await.is_err());
     assert!(!managed_calls.exists(), "the revoked peer must receive zero tool calls");
     assert_eq!(call(&pool, &native).await?["content"][0]["text"], "native");
-    assert_eq!(fs::read_to_string(native_calls)?, "native\nnative\n");
+    assert_eq!(fs::read_to_string(native_calls)?.lines().collect::<Vec<_>>(), ["native", "native"]);
 
     assert!(resolve(false).is_err());
     let restored = resolve(true)?;

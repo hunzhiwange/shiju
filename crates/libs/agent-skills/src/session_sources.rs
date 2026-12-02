@@ -42,8 +42,16 @@ impl SessionSkillSources {
         crate::catalog::extend_session_skills(self, skills, security, full)
     }
     pub fn allows_read(&self, path: &Path) -> bool {
-        self.validate().is_ok()
-            && path.canonicalize().ok().is_some_and(|path| {
+        if self.validate().is_err() {
+            return false;
+        }
+        #[cfg(windows)]
+        {
+            self.view.as_ref().is_some_and(|view| view.contains_projected_file(path))
+        }
+        #[cfg(not(windows))]
+        {
+            path.canonicalize().ok().is_some_and(|path| {
                 self.mounts.iter().any(|mount| {
                     Path::new(&mount.path)
                         .canonicalize()
@@ -51,6 +59,7 @@ impl SessionSkillSources {
                         .is_some_and(|root| path.starts_with(root))
                 })
             })
+        }
     }
     pub fn fingerprint(&self) -> Option<&str> {
         self.view.as_ref().map(|view| view.fingerprint())

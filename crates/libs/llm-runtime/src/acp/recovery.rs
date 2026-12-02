@@ -7,6 +7,8 @@ use agent_config::schema::AcpAgentConfig;
 use model_transport::RelayIdentity;
 
 use super::{config::build_acp_command_line, model_source::profile::launch_reference};
+#[cfg(windows)]
+use config_runtime_paths::windows_private_dir::DirectoryGuard;
 
 pub enum Launch<'a> {
     Managed(RelayIdentity),
@@ -16,6 +18,8 @@ pub enum Launch<'a> {
 pub struct RecoveredSession {
     pub generation: u64,
     pub record: SessionRecord,
+    #[cfg(windows)]
+    _directory: DirectoryGuard,
 }
 
 pub async fn recover_session(
@@ -26,6 +30,8 @@ pub async fn recover_session(
     launch: &Launch<'_>,
     configure_native_scanner: impl FnOnce(&str, &mut AcpAgentConfig) -> anyhow::Result<()>,
 ) -> anyhow::Result<Option<RecoveredSession>> {
+    #[cfg(windows)]
+    let directory = DirectoryGuard::open(std::path::Path::new(cwd))?;
     let session_dir = acp_types::default_session_base_dir()
         .ok_or(acp_storage::SessionRepositoryError::HomeDirUnavailable)?;
     let index = match acp_storage::load_or_rebuild_session_index(session_dir).await {
@@ -64,7 +70,12 @@ pub async fn recover_session(
             "ACP session recovery requires its original local launch configuration"
         );
     }
-    Ok(Some(RecoveredSession { generation, record }))
+    Ok(Some(RecoveredSession {
+        generation,
+        record,
+        #[cfg(windows)]
+        _directory: directory,
+    }))
 }
 
 fn recover_from_index<'a>(
@@ -237,6 +248,8 @@ pub(super) async fn load_workbench_history(
     id: &str,
     cwd: &std::path::Path,
 ) -> Result<(), ReopenError> {
+    #[cfg(windows)]
+    let _directory = DirectoryGuard::open(cwd).map_err(|_| ReopenError::AuthorizationRequired)?;
     let load = client.load_session(id, cwd).await;
     let info = match load {
         Err(error) if classify_load_error(&error) == ReopenError::Unsupported => {
@@ -299,6 +312,8 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
 ) -> Result<(), ReopenError> {
     use vw_api_acp_model::acp_model_source::AcpModelSource;
     let directory = cwd.to_str().ok_or(ReopenError::HistoryMismatch)?;
+    #[cfg(windows)]
+    let _directory = DirectoryGuard::open(cwd).map_err(|_| ReopenError::AuthorizationRequired)?;
     let _lock = super::lifecycle::try_lock(&H::tenant(), session, directory)
         .map_err(|_| ReopenError::Busy)?;
     let _lease = H::worktree_lease(cwd).map_err(|_| ReopenError::AuthorizationRequired)?;

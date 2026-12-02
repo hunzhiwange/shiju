@@ -1,9 +1,62 @@
 {
   "key": "cursor",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "2026.11.11-b912975",
+      "url": "https://downloads.cursor.com/lab/2026.11.11-b912975/windows/x64/agent-cli-package.zip",
+      "size": 80000441,
+      "sha256": "0ea5e57da6af09f4717397c22d1c31c3bc18e40a1453b89f643069b86d28ba59",
+      "launcher": "dist-package/cursor-agent.cmd",
+      "engine": "dist-package/node.exe",
+      "entry": "dist-package/index.js",
+      "args": [
+        "acp"
+      ],
+      "files": {
+        "dist-package/crepectl.exe": "469b88093c65389425149373ca42d18e026a5531a973987d5c0807c7f03028c7",
+        "dist-package/cursor-agent.cmd": "299eaddf3327768e7fcd64f29ad01747c740f7e316931575fb3cee617c92ccfc",
+        "dist-package/cursor-agent.ps1": "11169ef90694ac10c60e685761b25be5848f92d44cfe5ee6a89010ed5735eff7",
+        "dist-package/cursor-askpass.cmd": "e47c3cd9836ab3bd5ca92f299ef64b4689639234e5ab8bc9f5c6774e6d6f9a98",
+        "dist-package/cursorsandbox.exe": "4985736e133777c0ae534df4ef443a546489a9a91b7a101d9162ab6ed737a330",
+        "dist-package/file_service.win32-x64-msvc.node": "9efb398a68c3f314a8d00d080d6fa57fa1c257af25d6e8cd0a959e55921272ce",
+        "dist-package/index.js": "27b2c82da852545d63670b7705f363490a4c5335b1284982f6b1c9b5d457e817",
+        "dist-package/merkle-tree-napi.win32-x64-msvc.node": "64099f672c28cc7c637921855dde2678de925601714c3931ef8310c5a8e7b264",
+        "dist-package/node.exe": "d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5",
+        "dist-package/node_modules/tree-sitter/build/Release/tree_sitter_runtime_binding.node": "0a9b1b37142c48284d654b0a2660250cd39d83dea477b910dafa9a5b14f02677",
+        "dist-package/node_sqlite3.node": "e5d29e5de0430059a614153d52d1112b266599aa406e1a27632c91e3395d0a42",
+        "dist-package/rg.exe": "4d858e7adbe7b42d7ee88be74726e5baeef5ed4e34a58ccf6311ca7ddc8149ec"
+      }
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "2026.11.11-b912975",
+      "url": "https://downloads.cursor.com/lab/2026.11.11-b912975/windows/arm64/agent-cli-package.zip",
+      "size": 77236274,
+      "sha256": "387d718a3a732a89251b2b1e07443e06834499620dd95c7ad0901be74fb8c147",
+      "launcher": "dist-package/cursor-agent.cmd",
+      "engine": "dist-package/node.exe",
+      "entry": "dist-package/index.js",
+      "args": [
+        "acp"
+      ],
+      "files": {
+        "dist-package/crepectl.exe": "fa9ad21f2e463aef0634086731fa2e53cda26b75401b60825e8967d5cb2474b5",
+        "dist-package/cursor-agent.cmd": "299eaddf3327768e7fcd64f29ad01747c740f7e316931575fb3cee617c92ccfc",
+        "dist-package/cursor-agent.ps1": "11169ef90694ac10c60e685761b25be5848f92d44cfe5ee6a89010ed5735eff7",
+        "dist-package/cursor-askpass.cmd": "e47c3cd9836ab3bd5ca92f299ef64b4689639234e5ab8bc9f5c6774e6d6f9a98",
+        "dist-package/cursorsandbox.exe": "fd222495fa826f5d8b0197a87aa970bc92c09b0221832e2de8f8c007eb4c4a5d",
+        "dist-package/file_service.win32-arm64-msvc.node": "a443d5840ccf0a6aaad44490aa50602be1fff698812d5ac05ac2814d30678ced",
+        "dist-package/index.js": "de1428cdcc1abc8ae2d4eb1de75ef447ff469f0e5f5c4eec094218a1100791aa",
+        "dist-package/merkle-tree-napi.win32-arm64-msvc.node": "ae9d6bba9a176ca80a6cde473f61493b4cae4f408f0dd78172bca338494dcdf3",
+        "dist-package/node.exe": "8bea91dc437fe01e7d92ef0efc6c9eaf654369aaba9b2d3e9841552ea7b95a00",
+        "dist-package/node_modules/tree-sitter-bash/build/Release/tree_sitter_bash_binding.node": "a83e74e46475f856b65f962762d670e93f9baeeda5d08e4fcd2e82ab31f1a9a2",
+        "dist-package/node_modules/tree-sitter/build/Release/tree_sitter_runtime_binding.node": "148303f7015bea965ef5a00b3e14ea4c799feb074cfbd5d0c4358c3ff6ace643",
+        "dist-package/node_sqlite3.node": "b436750253a99e413d842e898d4a1a4248c05886eba04474a0c7d96627d2d89b",
+        "dist-package/rg.exe": "67b6b5af3f5086c6d8097fd46fffe30c8d627de1524a70182e3fafa87595a0eb"
+      }
+    }
   }
 }

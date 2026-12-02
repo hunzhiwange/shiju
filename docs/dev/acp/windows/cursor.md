@@ -1,0 +1,29 @@
+# Cursor Windows 回执
+
+固定版 `2026.11.11-b912975`。双架构原版来自 Cursor 下载站。ACP 注册表记录的 Windows 入口是 `dist-package/cursor-agent.cmd acp`，归档内的启动脚本最终执行随包 `node.exe`、同目录 `index.js` 和 `acp` 参数。Cursor 在注册表中标为专有软件，制品由网关直接取供应商来源。 [ACP 注册表](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) · [Cursor 安装文档](https://prod.cursor.com/docs/cli/installation) · [Cursor 服务条款](https://cursor.com/terms-of-service)
+
+| 架构 | 官方归档字节数 | 官方归档 SHA-256 | 静态 PE Machine |
+| --- | ---: | --- | --- |
+| [x64](https://downloads.cursor.com/lab/2026.11.11-b912975/windows/x64/agent-cli-package.zip) | 80000441 | `0ea5e57da6af09f4717397c22d1c31c3bc18e40a1453b89f643069b86d28ba59` | `0x8664` |
+| [ARM64](https://downloads.cursor.com/lab/2026.11.11-b912975/windows/arm64/agent-cli-package.zip) | 77236274 | `387d718a3a732a89251b2b1e07443e06834499620dd95c7ad0901be74fb8c147` | `0xaa64` |
+
+[独占合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/cursor.json) 记录两个候选的完整归档和关键成员摘要，包括启动脚本、Node、ACP JavaScript、原生扩展和沙箱辅助程序。两个引擎的 PE 均含证书表，Authenticode 签名链、签名时间和 Windows 信任结果待验证。辅助程序 `crepectl.exe`、`cursorsandbox.exe` 和 `rg.exe` 的 PE 证书表为空。两包内另有非当前架构的 tree-sitter 预构建扩展，实际选中的扩展须在两个原生进程中观察。
+
+## 任务 53 接线
+
+1. **首个实施断点在网关注册层。** `managed_runtime/windows.rs` 中 `NativeArtifact::validate` 只接收 `.exe`，`verify_native` 直接返回固定参数，无法将 `index.js` 绑定到已验证的安装目录。相对脚本参数随 ACP 项目目录解析。供应商 `.cmd` 也会调用 PowerShell 并请求 `ExecutionPolicy Bypass`。最小共享修复是在 Windows 合约增加可选的受审脚本路径。将脚本和同架构 Node 纳入安装树校验，在发现和身份核对阶段生成并比对 [绝对脚本路径, `acp`]，保持项目为子进程工作目录。禁止 Node 注入及用户替换脚本参数，验证路径带空格、非 ASCII 和篡改脚本的情况。 [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
+2. **原版包清单还有路径缺口。** 两包均含 `dist-package/node_modules/@jsquash/webp`，当前 `relative_file` 拒绝 `@`。若保留原版依赖树，只扩展对合法 npm scope 组件的识别，维持保留设备名、尾随点、大小写别名、路径重定向和普通文件校验。生成独立的双架构完整运行文件摘要后，再将原版合约转为可安装。先取证 `cli_local` 启动及登录，按实际能力开放。 [Windows 安装器](../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py)
+3. **受管会话需要单独审计。** Windows 两个 `index.js` 的 SHA-256 各异，现行 `apply.py` 的首个 `AgentClient.run` 替换锚点在两包中均无匹配。需重新定位对应入口与构建产物，固定每个 Windows 目标的原始与产出摘要。Rust Cursor 驱动在非 Unix 拒绝私有历史，现行模型桥使用 Unix mode、UID 和 `process.getuid()` 校验绑定文件。复用受管会话 DACL、所有者及重解析点校验，为配置和持久历史实现 Windows 同等约束。待原生工具审批、取消和历史复验后，再按实测能力调整共享技能门控。 [模型驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/cursor.rs) · [模型桥与补丁](../../../../patches/acp-model-source/cursor/) · [共享技能门控](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs)
+
+## 统一回归
+
+在原生 Windows 11 x64、ARM64 标准用户的私有工作区各跑一次。可选的 `SHIJU_ACP_WINDOWS_CURSOR_ARCHIVE` 指向对应架构 ZIP 的绝对路径，仅用于校验编写的探针。当前探针核对安装、发现和两种模型来源的拒绝，预期以 `cursor_windows_script_entry_not_bound` 停止。
+
+```powershell
+py -3 -m unittest discover -s scripts/tests -p test_cursor_windows_probe.py
+py -3 scripts/verify_acp_windows.py --agent cursor --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
+```
+
+原版对照需要在已核验的 ZIP 私有副本中验证 `node.exe index.js --version`、直接传入 `acp` 的 v1 握手和 Job 回收，再按实际协商测试供应商登录、会话创建、取消后续轮、恢复及同会话 ID。共享接线完成后比对冷装、重复安装、取消、篡改拒绝和 MSI 启动时的真实路径。受管模式另测项目与全局技能优先级、同名冲突、stdio/HTTP/SSE MCP 与原生工具共存、调用 ID 和结果续传、许可拒绝、撤权、有界续轮以及无管理员权限运行。回环与真实模型各自记录有效用例、终态和子进程回收。
+
+本轮仅做归档、启动链和补丁锚点的静态核对。原生用例执行数为 0，Cargo、单元测试、打包及 Windows 实机验收均未运行。

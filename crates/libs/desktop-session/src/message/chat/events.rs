@@ -30,6 +30,8 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     InputChanged(String),
     Media(Media),
     MediaShortcutMenuChanged(bool),
+    #[cfg(not(target_arch = "wasm32"))]
+    SelectComputerControl,
     WorkbenchTaskSchedulerPageChanged(Option<WorkbenchTaskSchedulerPage>),
     WorkbenchTaskAgentsLoaded(iced::widget::Id, Result<Vec<WorkbenchTaskAgent>, ()>),
     WorkbenchTaskModelSelected(Option<String>),

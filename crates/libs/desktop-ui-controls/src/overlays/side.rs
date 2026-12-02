@@ -815,12 +815,14 @@ where
                     ..
                 })
             );
-            let scrolling = matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }));
+            let scrolling_outside =
+                matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }))
+                    && !cursor.is_over(bounds);
             let click_outside = left_press
                 && cursor.position().is_some()
                 && !cursor.is_over(bounds)
                 && !cursor.is_over(target_bounds);
-            if (**hover == HoverState::Hovered && (pointer_exited || scrolling))
+            if (**hover == HoverState::Hovered && (pointer_exited || scrolling_outside))
                 || escape
                 || click_outside
                 || matches!(event, Event::Window(iced::window::Event::Unfocused))

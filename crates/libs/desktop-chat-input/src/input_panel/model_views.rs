@@ -107,9 +107,14 @@ pub fn composer_model_button<Message: Clone + 'static>(
 
     // 给箭头预留空间，模型名和档位各自保持单行。
     let trailing_width = CHEVRON_SIZE + GAP;
-    let model_name = SingleLineLabel::new(label, 12.0)
-        .font(selector_label_font())
-        .shrink();
+    // 模型名的字形在行框内偏上，居中时用顶部内边距补偿。
+    let model_name = container(
+        SingleLineLabel::new(label, 12.0)
+            .font(selector_label_font())
+            .shrink(),
+    )
+    .max_width(MODEL_LABEL_MAX_WIDTH)
+    .padding(Padding::ZERO.top(2.0));
     let (label_content, label_max_width): (Element<'static, Message>, f32) =
         if let Some(level) = reasoning_label {
             let level = container(SingleLineLabel::new(level.to_owned(), 11.0).shrink())
@@ -119,13 +124,10 @@ pub fn composer_model_button<Message: Clone + 'static>(
                     ..Default::default()
                 });
             (
-                row![
-                    container(model_name).max_width(MODEL_LABEL_MAX_WIDTH),
-                    level,
-                ]
-                .spacing(GAP)
-                .align_y(Alignment::Center)
-                .into(),
+                row![model_name, level]
+                    .spacing(GAP)
+                    .align_y(Alignment::Center)
+                    .into(),
                 MODEL_LABEL_MAX_WIDTH + GAP + LEVEL_LABEL_MAX_WIDTH,
             )
         } else {

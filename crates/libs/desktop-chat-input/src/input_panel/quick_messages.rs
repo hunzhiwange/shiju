@@ -158,6 +158,15 @@ pub(super) fn dropdown_icon<'a>() -> Element<'a, Message> {
         .into()
 }
 
+pub(super) fn shortcut_group_title(title: &str) -> Element<'_, Message> {
+    container(text(title).size(12).font(iced::Font {
+        weight: iced::font::Weight::Bold,
+        ..iced::Font::with_name("Noto Sans CJK SC")
+    }))
+    .padding([5, 8])
+    .into()
+}
+
 fn menu_requires_scrolling(item_count: usize) -> bool {
     item_count > QUICK_MESSAGE_MENU_MAX_VISIBLE_ITEMS
 }
@@ -192,9 +201,18 @@ pub(super) fn shortcut_menu<'a>(
     items: impl Into<Element<'a, Message>>,
     close: Message,
 ) -> Element<'a, Message> {
+    shortcut_menu_with_width(trigger, items, close, 300.0)
+}
+
+pub(super) fn shortcut_menu_with_width<'a>(
+    trigger: impl Into<Element<'a, Message>>,
+    items: impl Into<Element<'a, Message>>,
+    close: Message,
+    width: f32,
+) -> Element<'a, Message> {
     let popup = container(items)
         .padding(6)
-        .width(Length::Fixed(300.0))
+        .width(width)
         .style(styles::quick_message_menu_style);
     AboveOverlay::new(trigger, popup)
         .show(true)

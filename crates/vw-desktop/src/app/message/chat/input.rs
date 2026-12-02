@@ -124,6 +124,10 @@ pub(crate) fn employee_commands_available(app: &App) -> bool {
 /// Composer edits do not change the transcript or its visible window. Keep them
 /// out of transcript chunk preparation, even while the streaming tail is dirty.
 pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(message, ChatMessage::SelectComputerControl) {
+        return true;
+    }
     matches!(
         message,
         ChatMessage::InputChanged(_)
@@ -181,6 +185,43 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 }
             }
             Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::SelectComputerControl => {
+            app.session_state.input_popovers.set_media_shortcuts(false);
+            let runtime = app.current_session_runtime();
+            if runtime.acp_agent.is_some() || runtime.is_employee_chat() {
+                return Task::none();
+            }
+            app.computer_control_settings
+                .reset_for_endpoint(&crate::app::gateway_client_endpoint());
+            if app
+                .computer_control_settings
+                .status
+                .as_ref()
+                .is_some_and(|status| !status.native_apps.enabled)
+            {
+                return Task::done(Message::View(message::ViewMessage::OpenSystemSettingsTab(
+                    desktop_settings_shell::SystemTab::ComputerControl,
+                )));
+            }
+
+            let tool_id = config_tools::COMPUTER_CONTROL_TOOL_ID;
+            if app
+                .session_allowed_tools_for_request(&runtime)
+                .is_some_and(|tools| !tools.iter().any(|id| id == tool_id))
+            {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Warning,
+                    "当前会话未启用电脑操控",
+                    vec![],
+                );
+            }
+            let selector = &mut app.current_session_runtime_mut().tool_selector;
+            if !selector.is_manual_tool_selected(tool_id) {
+                selector.toggle_manual_tool(tool_id);
+            }
+            shared::focus_input_editor(app)
         }
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::WorkbenchTaskSchedulerPageChanged(page) => workbench_task::set_page(app, page),

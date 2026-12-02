@@ -45,6 +45,20 @@ pub async fn install_builtin_agent_with_log(
     install(agent, log).await
 }
 
+/// Report one-click support for the gateway's actual target and reviewed artifacts.
+pub fn builtin_agent_install_supported(agent: &str) -> bool {
+    if crate::managed_runtime::linux_native_only(agent) {
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        return crate::managed_runtime::fixed_linux_install_supported(agent);
+        #[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+        return false;
+    }
+    if cfg!(target_os = "linux") && agent == "amp-acp" {
+        return cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")));
+    }
+    config_acp_install::acp_install_supported(agent)
+}
+
 async fn install(agent: &str, log: &mut InstallLog) -> Result<(), String> {
     log.step("检查网关平台与安装方式");
     if crate::managed_runtime::install(agent, log).await? {

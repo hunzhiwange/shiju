@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, Query},
     response::{IntoResponse, Response},
 };
-use config_acp_install::acp_install_supported;
+use acp_agent_registry::{builtin_agent_install_supported, linux_native_only};
 use gateway_desktop_settings::{AcpInstallInstructions, AcpInstallReport};
 use gateway_types::ApiError;
 use std::sync::{Arc, Mutex};
@@ -29,7 +29,7 @@ impl Drop for InstallGuard {
 
 pub(super) async fn install_get(Path(agent): Path<String>) -> Json<AcpInstallInstructions> {
     Json(AcpInstallInstructions {
-        supported: acp_install_supported(&agent),
+        supported: builtin_agent_install_supported(&agent),
         shell: if cfg!(windows) { "PowerShell" } else { "POSIX shell" }.into(),
         commands: acp_agent_registry::manual_install_commands(&agent),
     })
@@ -46,8 +46,13 @@ pub(super) async fn install_post(
     Path(agent): Path<String>,
     Query(query): Query<InstallQuery>,
 ) -> Result<Response, ApiError> {
-    if !acp_install_supported(&agent) {
-        return Err(ApiError::bad_request("该 ACP 暂无一键安装命令，请使用官方安装器"));
+    if !builtin_agent_install_supported(&agent) {
+        let message = if linux_native_only(&agent) {
+            "此 Linux 架构暂无受审 ACP 托管制品"
+        } else {
+            "该 ACP 暂无一键安装命令，请使用官方安装器"
+        };
+        return Err(ApiError::bad_request(message));
     }
     let cancellation = CancellationToken::new();
     let mut log = acp_agent_registry::InstallLog::default();

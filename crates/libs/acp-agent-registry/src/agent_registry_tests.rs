@@ -540,3 +540,58 @@ fn codebuddy_reviewed_default_launches_in_acp_mode() {
     assert_eq!(spec.args, ["--acp"]);
     println!("CODEBUDDY_RESOLVED={}", serde_json::to_string(&spec).unwrap());
 }
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_rejects_damaged_fixed_candidate_without_local_fallback() {
+    use std::os::unix::fs::symlink;
+
+    let _env_lock = agent_registry_env_test_lock();
+    let temp = TestDir::new("linux-acp-config");
+    let _config = EnvGuard::set_os("VIBEWINDOW_CONFIG_DIR", temp.path().as_os_str());
+    let _path = EnvGuard::set_os("PATH", OsStr::new(""));
+    let _bin = EnvGuard::set_os("XDG_BIN_HOME", temp.path().as_os_str());
+    let local = temp.path().join("traecli");
+    write_file(&local);
+    let local = local.to_str().unwrap();
+    assert_eq!(resolve_agent_spec("trae").unwrap().command, local);
+
+    let runtime = temp.path().join("acp-runtime/trae-0.121.3-linux-native-v1");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let entry = runtime.join("traecli");
+    symlink(local, &entry).unwrap();
+    assert!(resolve_agent_spec("trae").unwrap().command.is_empty());
+    assert!(crate::reviewed_agent_command("trae").is_err());
+    assert!(crate::verify_linux_acp_installation("trae", entry.to_str().unwrap(), &["acp".into(), "serve".into()]).is_err());
+
+    let saved = HashMap::from([("trae".into(), test_spec("traecli", &["acp", "serve"]))]);
+    assert!(resolve_agent_spec_with_overrides("trae", Some(&saved)).unwrap().command.is_empty());
+    let explicit = HashMap::from([("trae".into(), test_spec(local, &["acp", "serve"]))]);
+    assert_eq!(resolve_agent_spec_with_overrides("trae", Some(&explicit)).unwrap().command, local);
+    assert!(crate::verify_fixed_linux_cli_launch("trae", local, &["acp".into(), "serve".into()]).is_ok());
+    assert!(crate::verify_reviewed_agent_executable("trae", local).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_install_contract_rejects_dangling_reviewed_package_before_native_fallback() {
+    use std::os::unix::fs::symlink;
+
+    let _env_lock = agent_registry_env_test_lock();
+    let temp = TestDir::new("linux-acp-package");
+    let _config = EnvGuard::set_os("VIBEWINDOW_CONFIG_DIR", temp.path().as_os_str());
+    let local = temp.path().join("opencode");
+    write_file(&local);
+    let _opencode = EnvGuard::set_os("OPENCODE_BIN", local.as_os_str());
+    assert_eq!(resolve_agent_spec("opencode").unwrap().command, local.to_str().unwrap());
+
+    let root = temp.path().join("acp-runtime");
+    std::fs::create_dir(&root).unwrap();
+    let contract: serde_json::Value =
+        serde_json::from_str(include_str!("managed_runtime/contracts.json")).unwrap();
+    let version = contract["opencode"]["version"].as_str().unwrap();
+    let directory = root.join(format!("opencode-{version}-model-source-v2"));
+    symlink(root.join("missing"), &directory).unwrap();
+    assert!(resolve_agent_spec("opencode").unwrap().command.is_empty());
+    assert!(crate::reviewed_agent_command("opencode").unwrap_err().contains("directory"));
+}

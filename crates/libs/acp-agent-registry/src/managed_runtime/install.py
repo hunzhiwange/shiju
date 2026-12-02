@@ -45,12 +45,10 @@ def digest(path):
             result.update(block)
     return result.hexdigest()
 
-def install_linux_cli(url, archive_sha256, member_name, bin_name, executable_sha256):
+def install_linux_cli(archive_sha256, member_name, bin_name, executable_sha256):
     download = assets / 'linux-download'
-    headers = ['--header', 'Accept: application/octet-stream'] if agent == 'corust-agent' else []
-    run(['/usr/bin/curl', '--disable', '--fail', '--silent', '--show-error', '--location',
-         '--proto', '=https', '--proto-redir', '=https', '--retry', '2',
-         '--max-time', '240', *headers, '--output', str(download), url])
+    if agent in ('corust-agent', 'trae'):
+        sys.path.insert(0, str(assets))
     if agent == 'corust-agent':
         from install_linux import install_native
         install_native(download, runtime)

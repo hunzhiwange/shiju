@@ -1,5 +1,5 @@
 //! Verified original Junie Linux distribution for native accounts and models.
-use super::{Stage, root};
+use super::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -32,6 +32,10 @@ impl Manifest {
     fn load() -> Result<Self, String> {
         serde_json::from_str(MANIFEST).map_err(|_| "Invalid Junie Linux artifact manifest".into())
     }
+}
+
+pub(super) fn supports_current_target() -> bool {
+    Manifest::load().is_ok_and(|manifest| manifest.targets.contains_key(std::env::consts::ARCH))
 }
 
 pub(super) fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
@@ -107,11 +111,7 @@ pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), 
     .await?;
     log.step("校验并发布 Junie 运行时");
     verify(&runtime, &manifest)?;
-    if fs::rename(&runtime, root.join(&manifest.native_revision)).is_err()
-        && discover(&root)?.is_none()
-    {
-        return Err("Cannot publish Junie Linux runtime".into());
-    }
+    publish_linux_runtime(&runtime, &root.join(&manifest.native_revision))?;
     discover(&root)?.ok_or("Junie Linux runtime was not installed")?;
     Ok(())
 }

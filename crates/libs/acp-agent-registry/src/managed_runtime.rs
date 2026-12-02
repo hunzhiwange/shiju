@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "managed_runtime/linux_cli.rs"]
 mod linux_cli;
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "managed_runtime/linux_profiles.rs"]
+mod linux_profiles;
 #[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "managed_runtime/codex.rs"]
 mod codex;
@@ -35,7 +38,7 @@ pub fn linux_native_only(agent: &str) -> bool {
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(super) fn linux_cli_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+fn linux_cli_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     if !linux_native_only(agent) {
         return Ok(None);
     }
@@ -56,6 +59,39 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
     }
     let _ = (agent, command, args);
     Ok(())
+}
+
+/// Verify persisted installed entries before the gateway reports them as available.
+pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
+    verify_fixed_linux_cli_launch(agent, command, args)?;
+    if !cfg!(target_os = "linux") || linux_native_only(agent) || !Path::new(command).is_absolute() {
+        return Ok(());
+    }
+    let (Some(contract), Ok(runtime)) = (contract(agent), root(agent)) else { return Ok(()) };
+    let command = Path::new(command);
+    let version_prefix = format!("{agent}-{}-", contract.version);
+    let in_reviewed_directory = |path: &Path, root: &Path| {
+        path.strip_prefix(root).ok().and_then(|relative| relative.iter().next())
+            .and_then(|directory| directory.to_str())
+            .is_some_and(|directory| directory.starts_with(&version_prefix))
+    };
+    if !in_reviewed_directory(command, &runtime)
+        && !runtime.canonicalize().is_ok_and(|runtime| {
+            in_reviewed_directory(command, &runtime)
+                || command.canonicalize().is_ok_and(|path| in_reviewed_directory(&path, &runtime))
+        })
+    {
+        return Ok(());
+    }
+    verify_reviewed_agent_executable(agent, command.to_str().ok_or("Invalid ACP command path")?)
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub(super) fn fixed_linux_install_supported(agent: &str) -> bool {
+    if agent == "junie" {
+        return junie::supports_current_target();
+    }
+    linux_cli::contract(agent, std::env::consts::ARCH).is_ok_and(|artifact| artifact.is_some())
 }
 
 #[derive(Deserialize)]
@@ -402,32 +438,56 @@ fn use_auggie_v1_contract(contract: &mut Contract) {
 
 /// Absence is explicit: callers must not advertise patched support based on a CLI name.
 pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    if linux_native_only(agent) {
+        // The fixed artifact is reviewed for native CLI use only.
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        linux_cli_command(agent)?;
+        return Ok(None);
+    }
+    discover_reviewed_command(agent, false)
+}
+
+/// Built-in discovery can fall back to ordinary local launch only when no
+/// reviewed installation exists. A broken installation must remain an error.
+pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    if linux_native_only(agent) {
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        return linux_cli_command(agent);
+        #[cfg(not(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+        return Ok(None);
+    }
+    let command = discover_reviewed_command(agent, true)?;
+    // Droid's restricted runtime has its own launch and permission boundary.
+    Ok(if agent == "droid" { None } else { command })
+}
+
+fn discover_reviewed_command(
+    agent: &str,
+    allow_missing: bool,
+) -> Result<Option<(String, Vec<String>)>, String> {
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "droid" {
         return droid::reviewed_command();
     }
-    if linux_native_only(agent) {
-        return Ok(None);
-    }
     let Some(mut contract) = contract(agent) else { return Ok(None) };
     let mut directory = installed_directory(agent, &contract)?;
     if agent == "auggie"
-        && !directory.try_exists().map_err(|_| "Cannot inspect Auggie managed runtime")?
+        && !installed_runtime_exists(&directory)?
     {
         use_auggie_v1_contract(&mut contract);
         directory = root(agent)?.join(format!("auggie-{}-model-source-v1", contract.version));
     }
-    if agent == "openclaw" && !directory.try_exists().map_err(|_| "Cannot inspect OpenClaw install")? {
+    if agent == "openclaw" && !installed_runtime_exists(&directory)? {
         contract.files.insert(OPENCLAW_SCANNER.into(), OPENCLAW_LEGACY_SCANNER.into());
         directory = root(agent)?.join(format!("openclaw-{}-model-source-v2", contract.version));
-        if !directory.try_exists().map_err(|_| "Cannot inspect OpenClaw v2 install")? {
+        if !installed_runtime_exists(&directory)? {
             contract.files.remove(OPENCLAW_MCP_TRANSPORT);
             directory = root(agent)?.join(format!("openclaw-{}-model-source-v1", contract.version));
         }
     }
-    if agent == "vtcode" && !directory.try_exists().map_err(|_| "Cannot inspect VT Code managed runtime")? {
+    if agent == "vtcode" && !installed_runtime_exists(&directory)? {
         let legacy = root(agent)?.join(format!("vtcode-{}-model-source-v2", contract.version));
-        if legacy.try_exists().map_err(|_| "Cannot inspect VT Code v2 runtime")? {
+        if installed_runtime_exists(&legacy)? {
             contract.files.insert(contract.bin.clone(), VTCODE_V2_SHA256.into());
             directory = legacy;
         } else {
@@ -436,19 +496,48 @@ pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>
     }
     // Keep the reviewed original available until the separate patched install succeeds.
     if agent == "droid"
-        && !directory.try_exists().map_err(|_| "Cannot inspect Droid managed runtime")?
+        && !installed_runtime_exists(&directory)?
         && let Some(source_sha256) = &contract.source_sha256
     {
         contract.files.insert(contract.bin.clone(), source_sha256.clone());
         directory = root(agent)?.join(format!("droid-{}-model-source-v1", contract.version));
     }
-    let path = verify(&directory, &contract)?;
+    if cfg!(target_os = "linux") && !installed_runtime_exists(&directory)? && allow_missing {
+        return Ok(None);
+    }
+    reviewed_command_at(agent, &directory, &contract).map(Some)
+}
+
+fn installed_runtime_exists(directory: &Path) -> Result<bool, String> {
+    if cfg!(target_os = "linux") {
+        return match directory.symlink_metadata() {
+            Ok(metadata) if metadata.is_dir() => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            _ => Err("Invalid reviewed ACP installation directory".into()),
+        };
+    }
+    directory.try_exists().map_err(|_| "Cannot inspect reviewed ACP installation directory".into())
+}
+
+fn reviewed_command_at(
+    agent: &str,
+    directory: &Path,
+    contract: &Contract,
+) -> Result<(String, Vec<String>), String> {
+    let path = verify(directory, contract)?;
+    if cfg!(target_os = "linux") {
+        let expected = directory.canonicalize().map_err(|_| "Missing reviewed ACP directory")?
+            .join(path.strip_prefix(directory).map_err(|_| "Unexpected reviewed ACP entry path")?);
+        if path.canonicalize().ok().as_ref() != Some(&expected) || !path.is_file() {
+            return Err("Reviewed ACP executable is missing or redirected".into());
+        }
+    }
     if agent == "glm-acp-agent" {
         // The client passes the reviewed entry directly to Node on every platform.
-        return Ok(Some((path.to_string_lossy().into_owned(), vec![])));
+        return Ok((path.to_string_lossy().into_owned(), vec![]));
     }
     if !contract.layout.is_empty() {
-        return Ok(Some((
+        return Ok((
             path.to_string_lossy().into_owned(),
             match agent {
                 "vibe" | "aionrs" => vec![],
@@ -459,7 +548,7 @@ pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>
                 "droid" => vec!["exec".into(), "--output-format".into(), "acp".into()],
                 _ => vec!["acp".into()],
             },
-        )));
+        ));
     }
     let args = match agent {
         "gemini" => vec!["--experimental-acp".into()],
@@ -484,7 +573,7 @@ pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>
     if executable.canonicalize().ok() != path.canonicalize().ok() || !executable.is_file() {
         return Err("ACP executable does not resolve to its reviewed artifact".into());
     }
-    Ok(Some((executable.to_string_lossy().into_owned(), args)))
+    Ok((executable.to_string_lossy().into_owned(), args))
 }
 
 const OPENCLAW_SCANNER: &str = "dist/workspace-skill-sources-DqAcMM_z.mjs";
@@ -575,9 +664,14 @@ pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<()
     let executable = Path::new(command)
         .canonicalize()
         .map_err(|_| "Reviewed ACP executable is unavailable; install it on the gateway host")?;
-    if let Ok(Some((installed, _))) = reviewed_agent_command(agent)
-        && Path::new(&installed).canonicalize().ok().as_ref() == Some(&executable)
-    {
+    let installed = if cfg!(target_os = "linux") {
+        discover_reviewed_command(agent, true)?
+    } else {
+        reviewed_agent_command(agent).ok().flatten()
+    };
+    if installed.is_some_and(|(installed, _)| {
+        Path::new(&installed).canonicalize().ok().as_ref() == Some(&executable)
+    }) {
         return Ok(());
     }
     if agent == "amp-acp" && cfg!(target_os = "linux") {
@@ -668,6 +762,31 @@ pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<()
         .into())
 }
 
+#[cfg(target_os = "linux")]
+fn publish_linux_runtime(staged: &Path, destination: &Path) -> Result<(), String> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+    let staged = CString::new(staged.as_os_str().as_bytes()).map_err(|_| "Invalid ACP staging path")?;
+    let destination = CString::new(destination.as_os_str().as_bytes())
+        .map_err(|_| "Invalid ACP installation path")?;
+    // SAFETY: the paths are NUL-terminated and remain valid for the syscall.
+    let status = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            staged.as_ptr(),
+            libc::AT_FDCWD,
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if status == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EEXIST) {
+        Ok(())
+    } else {
+        Err("Cannot atomically publish reviewed ACP runtime".into())
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 struct Stage(PathBuf);
 #[cfg(not(target_arch = "wasm32"))]
@@ -729,7 +848,7 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     let Some(mut contract) = contract(agent) else { return Ok(false) };
     let amp_linux = agent == "amp-acp" && LINUX_GNU;
     if agent == "amp-acp" && !amp_linux && !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        return Err("Amp reviewed local runtime is only verified on macOS arm64".into());
+        return Err("Amp reviewed runtime requires Linux GNU x86_64/aarch64 or macOS arm64".into());
     }
     if agent == "deepagents" && cfg!(windows) {
         return Err("DeepAgents reviewed runtime is not yet supported on Windows".into());
@@ -743,9 +862,9 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     }
     log.step("检查托管运行时");
     let mut destination = installed_directory(agent, &contract)?;
-    if destination.exists() {
-        if agent == "glm-acp-agent" {
-            reviewed_agent_command(agent)?;
+    if installed_runtime_exists(&destination)? {
+        if cfg!(target_os = "linux") || agent == "glm-acp-agent" {
+            reviewed_command_at(agent, &destination, &contract)?;
         } else {
             verify(&destination, &contract)?;
         }
@@ -1026,15 +1145,31 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     )
     .await?;
     log.step("校验托管运行时");
-    verify(&runtime, &contract)?;
-    log.step("发布托管运行时");
-    if std::fs::rename(&runtime, &destination).is_err()
-        && (agent != "glm-acp-agent" || !destination.is_dir())
-    {
-        return Err("Cannot atomically publish reviewed ACP runtime".into());
+    if cfg!(target_os = "linux") {
+        reviewed_command_at(agent, &runtime, &contract)?;
+    } else {
+        verify(&runtime, &contract)?;
     }
-    reviewed_agent_command(agent)?;
-    Ok(true)
+    log.step("发布托管运行时");
+    #[cfg(target_os = "linux")]
+    {
+        publish_linux_runtime(&runtime, &destination)?;
+        if !installed_runtime_exists(&destination)? {
+            return Err("Reviewed ACP runtime was not published".into());
+        }
+        reviewed_command_at(agent, &destination, &contract)?;
+        Ok(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        if std::fs::rename(&runtime, &destination).is_err()
+            && (agent != "glm-acp-agent" || !destination.is_dir())
+        {
+            return Err("Cannot atomically publish reviewed ACP runtime".into());
+        }
+        reviewed_agent_command(agent)?;
+        Ok(true)
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -1,125 +1,70 @@
 //! Fixed upstream Linux executables for native accounts and models.
-use super::{Stage, root};
+use super::{Stage, linux_profiles, publish_linux_runtime, root};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    fs, io,
-    io::Read,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-};
-
-const CORUST: &str =
-    include_str!("../../../../../patches/acp-model-source/corust-agent/linux-x64.json");
-const CORUST_INSTALL: &str =
-    include_str!("../../../../../patches/acp-model-source/corust-agent/install_linux.py");
-
-const TRAE: &str = include_str!("../../../../../patches/acp-model-source/trae/linux.json");
-const TRAE_INSTALL: &str =
-    include_str!("../../../../../patches/acp-model-source/trae/install_linux_native.py");
-const MIMO: &str = include_str!("../../../../../patches/acp-model-source/mimo-code/linux.json");
-const POOLSIDE: &str = include_str!("../../../../../patches/acp-model-source/poolside/linux.json");
+use std::{collections::BTreeMap, fs, io, io::Read, os::unix::fs::PermissionsExt, path::Path};
 
 #[derive(Deserialize)]
-struct Manifest {
-    version: String,
+pub(super) struct Manifest {
+    pub(super) version: String,
     #[serde(alias = "native_revision")]
-    directory: Option<String>,
+    pub(super) directory: Option<String>,
     #[serde(default, alias = "entry")]
-    bin: String,
+    pub(super) bin: String,
     #[serde(default)]
-    args: Vec<String>,
-    archive_entry: Option<String>,
+    pub(super) args: Vec<String>,
+    pub(super) archive_entry: Option<String>,
     #[serde(alias = "artifacts")]
     targets: BTreeMap<String, Target>,
 }
 
 #[derive(Deserialize)]
-struct Target {
+pub(super) struct Target {
     #[serde(alias = "archive", alias = "artifact_url", alias = "upstream_url")]
     url: String,
     #[serde(alias = "upstream_sha256")]
     archive_sha256: Option<String>,
-    archive_member: Option<String>,
+    pub(super) archive_member: Option<String>,
     #[serde(alias = "sha256", alias = "native_sha256", alias = "upstream_entry_sha256")]
     executable_sha256: String,
 }
 
-#[derive(Deserialize)]
-struct CorustManifest {
-    version: String,
-    target: String,
-    artifact_url: String,
-    archive_sha256: String,
-    bin: String,
-    files: BTreeMap<String, String>,
+pub(super) struct Artifact {
+    pub(super) directory: String,
+    pub(super) bin: String,
+    pub(super) args: Vec<String>,
+    pub(super) archive_entry: Option<String>,
+    pub(super) url: String,
+    pub(super) archive_sha256: Option<String>,
+    pub(super) executable_sha256: String,
+    pub(super) installer_assets: &'static [(&'static str, &'static str)],
 }
 
-struct Artifact {
-    directory: String,
-    bin: String,
-    args: Vec<String>,
-    archive_entry: Option<String>,
-    url: String,
-    archive_sha256: Option<String>,
-    executable_sha256: String,
-}
-
-fn contract(agent: &str, arch: &str) -> Result<Option<Artifact>, String> {
+pub(super) fn contract(agent: &str, arch: &str) -> Result<Option<Artifact>, String> {
     if !matches!(arch, "x86_64" | "aarch64") {
         return Ok(None);
     }
-    if agent == "corust-agent" {
-        let manifest: CorustManifest =
-            serde_json::from_str(CORUST).map_err(|_| "Invalid Corust Linux CLI contract")?;
-        if manifest.target != format!("{arch}-unknown-linux-gnu") {
-            return Ok(None);
+    let artifact = linux_profiles::artifact(agent, arch)?;
+    if let Some(artifact) = &artifact {
+        for name in [&artifact.directory, &artifact.bin] {
+            if !matches!(Path::new(name).file_name(), Some(component) if component == name.as_str())
+            {
+                return Err("Invalid Linux ACP installation path".into());
+            }
         }
-        return Ok(Some(Artifact {
-            directory: format!("corust-agent-{}-linux-x64-native", manifest.version),
-            executable_sha256: manifest
-                .files
-                .get(&manifest.bin)
-                .ok_or("Missing Corust Linux executable digest")?
-                .clone(),
-            archive_entry: Some(manifest.bin.clone()),
-            bin: manifest.bin,
-            args: vec![],
-            url: manifest.artifact_url,
-            archive_sha256: Some(manifest.archive_sha256),
-        }));
     }
-    let (manifest, target) = match agent {
-        "omp" => (super::omp::MANIFEST, format!("{arch}-unknown-linux-gnu")),
-        "mimo-code" => (MIMO, format!("{arch}-unknown-linux-gnu")),
-        "poolside" => (POOLSIDE, format!("{arch}-unknown-linux-gnu")),
-        "trae" => (TRAE, arch.into()),
-        "stakpak" => (super::stakpak::LINUX_CLI_CONTRACT, arch.into()),
-        "vtcode" => (super::vtcode::LINUX_CLI_CONTRACT, arch.into()),
-        _ => return Ok(None),
-    };
+    Ok(artifact)
+}
+
+pub(super) fn manifest_artifact(
+    manifest: &str,
+    target: &str,
+    configure: impl FnOnce(&mut Manifest, &mut Target),
+) -> Result<Option<Artifact>, String> {
     let mut manifest: Manifest =
         serde_json::from_str(manifest).map_err(|_| "Invalid fixed Linux CLI contract")?;
-    let target = manifest.targets.remove(&target).ok_or("Missing fixed Linux CLI target")?;
-    if agent == "omp" {
-        manifest.directory = Some(format!("omp-{}-linux-cli-{arch}", manifest.version));
-    }
-    match agent {
-        "mimo-code" => {
-            manifest.directory = Some(format!("mimo-code-{}-linux-cli-v1", manifest.version));
-            manifest.archive_entry = Some(manifest.bin.clone());
-            manifest.args = vec!["acp".into()];
-        }
-        "poolside" => {
-            manifest.directory = Some(format!("poolside-{}-linux-cli-v1", manifest.version));
-            manifest.archive_entry = target.archive_member;
-            manifest.bin = "pool".into();
-            manifest.args = vec!["acp".into()];
-        }
-        "stakpak" => manifest.archive_entry = Some(manifest.bin.clone()),
-        _ => {}
-    }
+    let Some(mut target) = manifest.targets.remove(target) else { return Ok(None) };
+    configure(&mut manifest, &mut target);
     Ok(Some(Artifact {
         directory: manifest.directory.ok_or("Missing Linux CLI installation directory")?,
         bin: manifest.bin,
@@ -128,18 +73,27 @@ fn contract(agent: &str, arch: &str) -> Result<Option<Artifact>, String> {
         url: target.url,
         archive_sha256: target.archive_sha256,
         executable_sha256: target.executable_sha256,
+        installer_assets: &[],
     }))
 }
 
 pub(super) fn discover(agent: &str, root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some(artifact) = contract(agent, std::env::consts::ARCH)? else {
+        return Ok(None);
+    };
+    discover_artifact(agent, root, &artifact)
+}
+
+fn discover_artifact(
+    agent: &str,
+    root: &Path,
+    artifact: &Artifact,
+) -> Result<Option<(String, Vec<String>)>, String> {
     match agent {
         "stakpak" => return super::stakpak::cli_local_command(root),
         "vtcode" => return super::vtcode::cli_local_command(root),
         _ => {}
     }
-    let Some(artifact) = contract(agent, std::env::consts::ARCH)? else {
-        return Ok(None);
-    };
     let root = match root.canonicalize() {
         Ok(root) => root,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -176,7 +130,7 @@ pub(super) fn discover(agent: &str, root: &Path) -> Result<Option<(String, Vec<S
         executable
     };
     let command = executable.to_str().ok_or("Linux ACP executable path is not Unicode")?;
-    Ok(Some((command.into(), artifact.args)))
+    Ok(Some((command.into(), artifact.args.clone())))
 }
 
 pub(super) fn verify_launch(
@@ -185,59 +139,105 @@ pub(super) fn verify_launch(
     command: &Path,
     args: &[String],
 ) -> Result<(), String> {
-    let Some(artifact) = contract(agent, std::env::consts::ARCH)? else {
-        return Ok(());
-    };
-    let relative_entry = Path::new(&artifact.directory).join(&artifact.bin);
-    // Persisted absolute paths to the fixed installation must be reviewed again
-    // on spawn, including a reconnect that no longer uses registry discovery.
-    if command != root.join(&relative_entry)
-        && !root.canonicalize().is_ok_and(|root| command == root.join(relative_entry))
+    let arch = std::env::consts::ARCH;
+    let current = contract(agent, arch)?;
+    if let Some(artifact) = &current
+        && is_fixed_command(root, command, artifact)
     {
-        return Ok(());
+        return verify_artifact_launch(agent, root, command, args, artifact);
+    }
+    let other_arch = if arch == "x86_64" { "aarch64" } else { "x86_64" };
+    if let Some(artifact) = contract(agent, other_arch)?
+        && is_fixed_command(root, command, &artifact)
+    {
+        return Err("Fixed Linux ACP executable belongs to a different architecture".into());
+    }
+    Ok(())
+}
+
+fn is_fixed_command(root: &Path, command: &Path, artifact: &Artifact) -> bool {
+    let directory = root.join(&artifact.directory);
+    command.starts_with(&directory)
+        || root.canonicalize().is_ok_and(|root| {
+            let directory = root.join(&artifact.directory);
+            command.starts_with(&directory)
+                || command.canonicalize().is_ok_and(|path| path.starts_with(&directory))
+        })
+}
+
+fn verify_artifact_launch(
+    agent: &str,
+    root: &Path,
+    command: &Path,
+    args: &[String],
+    artifact: &Artifact,
+) -> Result<(), String> {
+    let fixed_directory = root.join(&artifact.directory);
+    let canonical_directory = root.canonicalize().ok().map(|root| root.join(&artifact.directory));
+    if command != fixed_directory.join(&artifact.bin)
+        && !canonical_directory.is_some_and(|directory| command == directory.join(&artifact.bin))
+    {
+        return Err("Unexpected fixed Linux ACP executable path".into());
     }
     let (_, reviewed_args) =
-        discover(agent, root)?.ok_or("Fixed Linux ACP executable is missing")?;
+        discover_artifact(agent, root, artifact)?.ok_or("Fixed Linux ACP executable is missing")?;
     if args != reviewed_args.as_slice() {
         return Err("Unexpected fixed Linux ACP arguments".into());
     }
     Ok(())
 }
 
-pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -> Result<(), String> {
+pub(super) async fn install(
+    agent: &str,
+    log: &mut crate::install::InstallLog,
+) -> Result<(), String> {
     log.step("检查 Linux ACP 托管运行时");
     let artifact = contract(agent, std::env::consts::ARCH)?
         .ok_or("No fixed ACP executable for this Linux architecture")?;
     let root = root(agent)?;
-    if discover(agent, &root)?.is_some() {
+    install_artifact(agent, &root, &artifact, log, download_artifact).await
+}
+
+async fn install_artifact(
+    agent: &str,
+    root: &Path,
+    artifact: &Artifact,
+    log: &mut crate::install::InstallLog,
+    download: impl for<'a> AsyncFnOnce(
+        &'a mut crate::install::InstallLog,
+        &'a Artifact,
+        &'a Path,
+        &'a str,
+    ) -> Result<(), String>,
+) -> Result<(), String> {
+    if discover_artifact(agent, root, artifact)?.is_some() {
         return Ok(());
     }
     log.step("准备 Linux ACP 安装目录");
+    fs::create_dir_all(root).map_err(|_| "Cannot create ACP runtime root")?;
+    let root = root.canonicalize().map_err(|_| "Cannot resolve Linux ACP installation root")?;
     let stage = Stage::new(agent, &root)?;
     let staging_root = &stage.0;
     let runtime = staging_root.join(&artifact.directory);
-    let extra_assets = match agent {
-        "corust-agent" => &[("install_linux.py", CORUST_INSTALL), ("linux-x64.json", CORUST)][..],
-        "trae" => &[("install_linux_native.py", TRAE_INSTALL), ("linux.json", TRAE)][..],
-        _ => &[],
-    };
-    for &(name, content) in [("install.py", include_str!("install.py"))].iter().chain(extra_assets)
+    for &(name, content) in
+        [("install.py", include_str!("install.py"))].iter().chain(artifact.installer_assets)
     {
         fs::write(staging_root.join(name), content)
             .map_err(|_| "Cannot stage embedded Linux ACP installer")?;
     }
+    download(log, artifact, &staging_root.join("linux-download"), agent).await?;
     let script = staging_root.join("install.py");
     crate::install::run_installer(
         log,
         "运行 Linux ACP 安装脚本",
         "python3",
         &[
+            "-I",
             script.to_str().ok_or("Invalid installer path")?,
             staging_root.to_str().ok_or("Invalid installation stage path")?,
             runtime.to_str().ok_or("Invalid runtime path")?,
             agent,
             "--linux-cli",
-            &artifact.url,
             artifact.archive_sha256.as_deref().unwrap_or_default(),
             artifact.archive_entry.as_deref().unwrap_or_default(),
             &artifact.bin,
@@ -246,13 +246,42 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     )
     .await?;
     log.step("校验并发布 Linux ACP 运行时");
-    discover(agent, staging_root)?.ok_or("Fixed ACP runtime was not staged")?;
-    let destination: PathBuf = root.join(&artifact.directory);
-    if fs::rename(&runtime, &destination).is_err() && discover(agent, &root)?.is_none() {
-        return Err("Cannot atomically publish fixed ACP runtime".into());
-    }
-    discover(agent, &root)?.ok_or("Fixed ACP runtime was not installed")?;
+    discover_artifact(agent, staging_root, artifact)?.ok_or("Fixed ACP runtime was not staged")?;
+    publish_linux_runtime(&runtime, &root.join(&artifact.directory))?;
+    discover_artifact(agent, &root, artifact)?.ok_or("Fixed ACP runtime was not installed")?;
     Ok(())
+}
+
+async fn download_artifact(
+    log: &mut crate::install::InstallLog,
+    artifact: &Artifact,
+    path: &Path,
+    agent: &str,
+) -> Result<(), String> {
+    let mut args = vec![
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--retry",
+        "2",
+        "--max-time",
+        "240",
+    ];
+    if agent == "corust-agent" {
+        args.extend(["--header", "Accept: application/octet-stream"]);
+    }
+    args.extend([
+        "--output",
+        path.to_str().ok_or("Invalid Linux ACP download path")?,
+        &artifact.url,
+    ]);
+    crate::install::run_installer(log, "下载 Linux ACP 制品", "/usr/bin/curl", &args).await
 }
 
 #[cfg(test)]

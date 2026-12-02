@@ -249,11 +249,26 @@ async fn global_acp_installed_get(
     let global_cfg = config::get_global_for_tenant(&tenant)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let catalog = settings_acp_catalog(&global_cfg);
     let installed = tokio::task::spawn_blocking(move || {
+        let catalog = if cfg!(target_os = "linux") {
+            // Rediscover saved official fallbacks with the same rules as session launch.
+            let mut catalog = merge_acp_config(&global_cfg);
+            for (name, config) in &global_cfg.acp_saved {
+                catalog.entry(name.clone()).or_insert_with(|| config.clone());
+            }
+            catalog
+        } else {
+            settings_acp_catalog(&global_cfg)
+        };
         catalog.into_iter().map(|(key, config)| {
             let installed = key == acp_agent_registry::EMPLOYEE_ACP_BACKEND
-                || acp_command_installed(&config.command);
+                || (acp_agent_registry::verify_linux_acp_installation(&key, &config.command, &config.args).is_ok()
+                    && acp_command_installed(&config.command))
+                || (cfg!(target_os = "linux")
+                    && key == "droid"
+                    && config.command == "droid"
+                    && acp_agent_registry::reviewed_agent_command(&key)
+                        .is_ok_and(|reviewed| reviewed.is_some_and(|(_, args)| args == config.args)));
             (key, installed)
         }).collect()
     })

@@ -1,5 +1,5 @@
 //! Pinned executable identity for the Linux Droid runtime.
-use super::{Stage, root};
+use super::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -86,10 +86,7 @@ pub(super) async fn install(log: &mut crate::install::InstallLog) -> Result<(), 
     .await?;
     log.step("校验并发布 Droid 运行时");
     verify(&runtime, &manifest)?;
-    let destination = root.join(&manifest.revision);
-    if fs::rename(runtime, destination).is_err() && reviewed_command()?.is_none() {
-        return Err("Cannot publish Droid Linux runtime".into());
-    }
+    publish_linux_runtime(&runtime, &root.join(&manifest.revision))?;
     reviewed_command()?.ok_or("Droid Linux runtime was not installed")?;
     Ok(())
 }

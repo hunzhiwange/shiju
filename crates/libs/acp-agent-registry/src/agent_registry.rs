@@ -160,13 +160,15 @@ fn resolve_installed_kiro_windows() -> Option<String> {
 }
 
 fn built_in_agent_command(definition: &BuiltInAgentDefinition) -> (String, Vec<String>) {
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-    if let Ok(Some(command)) = crate::managed_runtime::linux_cli_command(definition.name) {
-        return command;
-    }
-    if !(cfg!(target_os = "linux") && definition.name == "droid")
-        && let Ok(Some(command)) = crate::managed_runtime::reviewed_agent_command(definition.name)
-    {
+    if cfg!(target_os = "linux") {
+        match crate::managed_runtime::discover_linux_builtin_command(definition.name) {
+            Ok(Some(command)) => return command,
+            Ok(None) => {}
+            // Keep the built-in key registered, with no executable. The
+            // reviewed discovery and installer APIs retain the error.
+            Err(_) => return (String::new(), Vec::new()),
+        }
+    } else if let Ok(Some(command)) = crate::managed_runtime::reviewed_agent_command(definition.name) {
         return command;
     }
     if definition.name == "opencode" {

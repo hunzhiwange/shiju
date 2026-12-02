@@ -140,3 +140,7 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
         anyhow::bail!("Kiro private directory ACL verification unavailable")
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "kiro_linux_tests.rs"]
+mod linux_tests;

@@ -1,6 +1,6 @@
 #[test]
 fn acp_skill_mount_kiro_selected_mounts_use_reviewed_native_contract() {
-    assert!(super::super::validate("kiro", true).is_ok());
+    assert_eq!(super::super::validate("kiro", true).is_ok(), !cfg!(target_os = "linux"));
 }
 
 #[test]

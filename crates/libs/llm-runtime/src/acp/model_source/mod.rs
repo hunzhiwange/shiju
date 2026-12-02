@@ -74,7 +74,20 @@ pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result
     Ok(())
 }
 
+#[cfg(any(windows, test))]
 pub(super) fn verify_session_model_launch(
+    agent: &str,
+    command: &str,
+    args: &[String],
+) -> anyhow::Result<()> {
+    verify_session_model_config(agent, &agent_config::schema::AcpAgentConfig {
+        command: command.into(),
+        args: args.to_vec(),
+        ..Default::default()
+    })
+}
+
+pub(super) fn verify_session_model_config(
     agent: &str,
     config: &agent_config::schema::AcpAgentConfig,
 ) -> anyhow::Result<()> {
@@ -114,7 +127,7 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
         resolved.status == "active" && !crate::prompt::is_acp_model(resolved),
         "ACP launch requires an active non-ACP model"
     );
-    verify_session_model_launch(agent, config)?;
+    verify_session_model_config(agent, config)?;
     let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, config, identity)?;
     profile.apply_model(resolved);
     if LINUX_GNU {

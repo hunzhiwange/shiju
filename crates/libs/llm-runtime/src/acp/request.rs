@@ -1785,7 +1785,7 @@ pub(super) fn validate_linux_skill_launch(
             "{agent}: Linux skills require a reviewed session_model launch with interactive tool approvals"
         )));
     }
-    super::model_source::verify_session_model_launch(agent, config)
+    super::model_source::verify_session_model_config(agent, config)
         .map_err(to_api_error)
 }
 

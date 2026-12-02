@@ -71,34 +71,15 @@ def launch(env):
 
 
 def launch_linux(env):
-    manifest = json.loads((ROOT / "patches/acp-model-source/dirac/linux-artifacts.json").read_text())
-    target = manifest["targets"].get(platform.machine())
-    require(target is not None, "unreviewed Dirac Linux architecture")
+    from .dirac_linux import read_manifest, verify_installation
+
+    manifest = read_manifest()
     runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / manifest["revision"]
     source = Path(os.environ["SHIJU_DIRAC_COEXISTENCE_RUNTIME"])
     shutil.copytree(source, runtime, symlinks=True)
-
-    package = runtime / "node_modules" / manifest["package"]
-    files = {}
-    expected = {**manifest["files"], manifest["rg"]: target["sha256"]}
-    for name, digest in expected.items():
-        path = package / name
-        require(path.is_file() and path.resolve() == path,
-                f"unexpected Dirac Linux artifact path: {name}")
-        files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-        require(files[name] == digest, f"Dirac Linux artifact digest mismatch: {name}")
+    artifact = verify_installation(runtime, manifest, platform.machine())
     entry = runtime / "node_modules/.bin/dirac"
-    require(entry.resolve(strict=True) == package / manifest["bin"]
-            and os.access(entry, os.X_OK) and os.access(package / manifest["rg"], os.X_OK),
-            "Dirac Linux entry or search helper is unavailable")
-    return {"command": str(entry), "args": ["--acp"]}, {
-        "version": manifest["version"],
-        "revision": manifest["revision"],
-        "entry": manifest["bin"],
-        "model_endpoint": "/v1/chat/completions",
-        "target": platform.machine(),
-        "sha256": files,
-    }
+    return {"command": str(entry), "args": ["--acp"]}, artifact
 
 
 class Probe(ChatProbe):

@@ -1,5 +1,6 @@
 """Exercise the reviewed Linux Dirac installation and session through the gateway."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,12 +12,40 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_acp_approval import environment, gateway, request
 from verify_acp_integration import require
-from verify_acp_model_source import Unavailable
+from verify_acp_model_source import ROOT, Unavailable
 from verify_acp_skill_coexistence import run
 
 REVISION = "dirac-0.5.24-model-source-v3"
 BIN = Path("node_modules/dirac-cli/dist/shiju-dirac.mjs")
 RG = Path("node_modules/dirac-cli/dist/shiju-rg")
+
+
+def read_manifest():
+    return json.loads((ROOT / "patches/acp-model-source/dirac/linux-artifacts.json").read_text())
+
+
+def verify_installation(runtime, manifest, architecture):
+    target = manifest["targets"].get(architecture)
+    require(target is not None, "unreviewed Dirac Linux architecture")
+    require(manifest["revision"] == REVISION and manifest["version"] == "0.5.24",
+            "unexpected Dirac Linux release")
+    package = runtime / "node_modules" / manifest["package"]
+    files = {}
+    for name, digest in {**manifest["files"], manifest["rg"]: target["sha256"]}.items():
+        path = package / name
+        require(path.is_file() and path.resolve() == path,
+                f"unexpected Dirac Linux artifact path: {name}")
+        files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        require(files[name] == digest, f"Dirac Linux artifact digest mismatch: {name}")
+    entry = runtime / "node_modules/.bin/dirac"
+    require(entry.resolve(strict=True) == package / manifest["bin"]
+            and os.access(entry, os.X_OK) and os.access(package / manifest["rg"], os.X_OK),
+            "Dirac Linux entry or search helper is unavailable")
+    return {
+        "version": manifest["version"], "revision": manifest["revision"], "entry": manifest["bin"],
+        "model_endpoint": "/v1/chat/completions", "target": architecture, "sha256": files,
+        "rg_archive_sha256": target["archive_sha256"],
+    }
 
 
 def verify(binary):

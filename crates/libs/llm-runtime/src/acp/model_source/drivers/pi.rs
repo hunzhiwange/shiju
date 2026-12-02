@@ -233,3 +233,7 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
 #[cfg(all(test, windows))]
 #[path = "pi_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "pi_macos_tests.rs"]
+mod macos_tests;

@@ -75,8 +75,9 @@ class OpenCodeWindowsProbeTests(unittest.TestCase):
     def test_both_model_sources_require_the_exact_unavailable_response(self):
         context = Mock(query="?directory=fixture")
         context.new_session.return_value = "test"
+        unavailable = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
         context.request.side_effect = [
-            capabilities(), rejected(opencode.NO_MODEL_SOURCE), rejected(opencode.NO_MODEL_SOURCE),
+            capabilities(), rejected(unavailable), rejected(unavailable),
         ]
         opencode.verify_sources(context, verifier.check)
         route = "/session/test/acp-model-source?directory=fixture"
@@ -87,9 +88,13 @@ class OpenCodeWindowsProbeTests(unittest.TestCase):
         for reply, category in (
             ("{}", "opencode_session_model_not_rejected"),
             (rejected("invalid provider"), "opencode_session_model_wrong_rejection"),
+            (
+                rejected("This CLI has no verified entry point for the selected model source"),
+                "opencode_session_model_wrong_rejection",
+            ),
         ):
             with self.subTest(category=category):
-                context.request.side_effect = [capabilities(), rejected(opencode.NO_MODEL_SOURCE), reply]
+                context.request.side_effect = [capabilities(), rejected(unavailable), reply]
                 with self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
                     opencode.verify_sources(context, verifier.check)
 

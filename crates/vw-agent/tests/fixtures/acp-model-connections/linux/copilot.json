@@ -1,0 +1,128 @@
+{
+  "platform": "linux",
+  "key": "copilot",
+  "hosts": {
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/copilot-1.0.105-model-source-linux-v3/node_modules/.bin/copilot",
+        "version": "1.0.105",
+        "sha256": "19f4cb854302397bdd880f5cde12ed069d373a630dce3f09a60e62b8ac8fcc4c"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/copilot-1.0.105-model-source-linux-v3/node_modules/.bin/copilot",
+        "version": "1.0.105",
+        "sha256": "19f4cb854302397bdd880f5cde12ed069d373a630dce3f09a60e62b8ac8fcc4c"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "copilot-bound-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "model_temperature": true,
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

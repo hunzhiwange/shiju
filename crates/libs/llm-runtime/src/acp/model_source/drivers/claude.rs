@@ -1,6 +1,10 @@
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "claude_macos_tests.rs"]
+mod claude_macos_tests;
+
 #[cfg(all(test, target_os = "linux"))]
 #[path = "claude_linux_tests.rs"]
 mod claude_linux_tests;

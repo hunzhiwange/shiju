@@ -1,4 +1,4 @@
-use super::super::{KEY, validate_cases, validate_selection_rejections};
+use super::super::{Expected, KEY, Phase, validate_cases};
 use super::*;
 use axum::http::Request;
 
@@ -18,7 +18,11 @@ fn opencode_macos_title_uses_the_selected_responses_route_and_credential() {
     )
     .unwrap();
     validate_cases(&apple).unwrap();
-    validate_selection_rejections(&intel).unwrap();
+    validate_cases(&intel).unwrap();
+    assert!(intel.iter().all(|case| matches!(
+        &case.expected,
+        Expected::Reject { phase: Phase::Selection, .. }
+    )));
 
     for (case, authorization) in
         [(&apple[0], format!("Bearer {KEY}")), (&apple[1], "Bearer fixture-rotated".into())]

@@ -1,7 +1,13 @@
 //! Verify the fixed Linux VT Code executable for ordinary CLI discovery.
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs, io, io::Read, os::unix::fs::PermissionsExt, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, Read},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::Path,
+};
 
 pub(super) const LINUX_CLI_CONTRACT: &str =
     include_str!("../../../../../patches/acp-model-source/vtcode/linux.json");
@@ -42,8 +48,18 @@ pub(super) fn cli_local_command(root: &Path) -> Result<Option<(String, Vec<Strin
     if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
         return Err("VT Code Linux CLI must be a regular executable".into());
     }
+    // Verify the opened file. Discovery must not follow a substituted symlink
+    // or block on a FIFO in a damaged installation.
+    let mut native = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&entry)
+        .map_err(|_| "Cannot open VT Code Linux CLI as a regular executable")?;
+    let metadata = native.metadata().map_err(|_| "Cannot inspect VT Code Linux CLI")?;
+    if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+        return Err("VT Code Linux CLI must be a regular executable".into());
+    }
 
-    let mut native = fs::File::open(&entry).map_err(|_| "Cannot read VT Code Linux CLI")?;
     let mut digest = Sha256::new();
     let mut buffer = [0; 64 * 1024];
     loop {
@@ -60,3 +76,7 @@ pub(super) fn cli_local_command(root: &Path) -> Result<Option<(String, Vec<Strin
     let command = entry.to_str().ok_or("VT Code Linux CLI path is not Unicode")?;
     Ok(Some((command.to_owned(), contract.args)))
 }
+
+#[cfg(test)]
+#[path = "vtcode_linux_tests.rs"]
+mod tests;

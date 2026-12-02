@@ -166,6 +166,15 @@ fn configure_seatbelt(
     Ok(())
 }
 
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "vtcode_linux_tests.rs"]
+mod linux_tests;
+
 #[cfg(all(test, windows))]
 #[path = "vtcode_windows_tests.rs"]
 mod tests;

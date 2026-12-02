@@ -151,3 +151,7 @@ pub fn configure_with_mcp(
     profile.session_model_id = Some(model);
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "mimo_code_linux_tests.rs"]
+mod linux_tests;

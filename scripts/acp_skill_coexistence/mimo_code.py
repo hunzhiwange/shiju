@@ -133,6 +133,11 @@ def mcp_server(workspace, attachment, _audit):
 
 
 class Probe(ChatProbe):
+    def __init__(self, fixtures, mounted, rejected, *, observe_stdio=True, mcp_arguments=None):
+        super().__init__(fixtures, mounted, rejected)
+        self.observe_stdio = observe_stdio
+        self.mcp_arguments = {} if mcp_arguments is None else mcp_arguments
+
     def response(self, body):
         require(body["model"] == MODEL, "unexpected MiMo model")
         tools = {item["function"]["name"]: item["function"] for item in body.get("tools", [])}
@@ -167,7 +172,7 @@ class Probe(ChatProbe):
                                 "MiMo selected skill bypassed the trusted view")
                     self.paths[kind] = path
             require(self.fixtures["mcp"] not in envelope, "MiMo included MCP data before invocation")
-            if self.mounted:
+            if self.mounted and self.observe_stdio:
                 # Keep the real audit inode after the bridge removes its scratch directory.
                 root = skills["native"]["path"].parents[3]
                 audits = list((root / "tmp").glob("shiju-mimo-mcp-*/mimo-fixture-audit"))
@@ -201,7 +206,7 @@ class Probe(ChatProbe):
         if self.mounted and step == "native_read":
             return self.read(tools, "selected", self.paths["selected"])
         if self.mounted and step == "selected_read":
-            delta, finish = self.call(tools, "mcp", MCP_TOOL, {})
+            delta, finish = self.call(tools, "mcp", MCP_TOOL, self.mcp_arguments)
             if self.rejected:
                 # MiMo can end the prompt immediately on refusal without a final model request.
                 delta["content"] = "Checking the read-only MCP fixture."

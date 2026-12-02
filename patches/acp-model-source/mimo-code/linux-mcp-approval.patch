@@ -1,47 +1,128 @@
+diff --git a/packages/cli/src/acp/agent.ts b/packages/cli/src/acp/agent.ts
+index 4bda424..a3adce7 100644
 --- a/packages/cli/src/acp/agent.ts
 +++ b/packages/cli/src/acp/agent.ts
-@@ -39,0 +40 @@
+@@ -37,6 +37,7 @@ import { Hash } from "@mimo-ai/shared/util/hash"
+ import { ACPSessionManager } from "./session"
+ import type { ACPConfig } from "./types"
+ import { Provider } from "../provider"
 +import { Flag } from "../flag/flag"
-@@ -209 +210,3 @@
+ import { ModelID, ProviderID } from "../provider/schema"
+ import { Agent as AgentModule } from "../agent/agent"
+ import { AppRuntime } from "@/effect/app-runtime"
+@@ -194,6 +195,11 @@ export class Agent implements ACPAgent {
+         const next = prev
+           .then(async () => {
+             const directory = session.cwd
++            // The host authorizes an invocation, never the permission request ID.
++            if (Flag.SHIJU_MANAGED_LINUX_ACP && !permission.tool?.callID) {
++              await this.sdk.permission.reply({ requestID: permission.id, reply: "reject", directory })
++              return
++            }
+
+             const res = await this.connection
+               .requestPermission({
+@@ -206,7 +212,9 @@ export class Agent implements ACPAgent {
+                   kind: toToolKind(permission.permission),
+                   locations: toLocations(permission.permission, permission.metadata),
+                 },
 -                options: this.permissionOptions,
 +                options: Flag.SHIJU_MANAGED_LINUX_ACP
 +                  ? this.permissionOptions.filter((option) => option.kind !== "allow_always")
 +                  : this.permissionOptions,
-@@ -235 +238,4 @@
+               })
+               .catch(async (error) => {
+                 log.error("failed to request permission from ACP", {
+@@ -232,7 +240,10 @@ export class Agent implements ACPAgent {
+               return
+             }
+
 -            if (res.outcome.optionId !== "reject" && permission.permission == "edit") {
 +            const option = Flag.SHIJU_MANAGED_LINUX_ACP && res.outcome.optionId !== "once"
 +              ? "reject"
 +              : res.outcome.optionId
 +            if (option !== "reject" && permission.permission == "edit") {
-@@ -253 +259 @@
+               const metadata = permission.metadata || {}
+               const filepath = typeof metadata["filepath"] === "string" ? metadata["filepath"] : ""
+               const diff = typeof metadata["diff"] === "string" ? metadata["diff"] : ""
+@@ -250,7 +261,7 @@ export class Agent implements ACPAgent {
+
+             await this.sdk.permission.reply({
+               requestID: permission.id,
 -              reply: res.outcome.optionId as "once" | "always" | "reject",
 +              reply: option as "once" | "always" | "reject",
-@@ -542,0 +549,6 @@
-+  }
-+
+               directory,
+             })
+           })
+@@ -542,7 +553,14 @@ export class Agent implements ACPAgent {
+     throw new Error("Authentication not implemented")
+   }
+
 +  private validateManagedMcp(mcpServers?: readonly unknown[]) {
 +    if (Flag.SHIJU_MANAGED_LINUX_ACP && mcpServers?.length) {
 +      throw RequestError.invalidParams("Managed MiMo MCP requires the private host relay")
 +    }
-@@ -545,0 +558 @@
++  }
++
+   async newSession(params: NewSessionRequest) {
 +    this.validateManagedMcp(params.mcpServers)
-@@ -580,0 +594 @@
+     const directory = params.cwd
+     try {
+       const model = await defaultModel(this.config, directory)
+@@ -578,6 +596,7 @@ export class Agent implements ACPAgent {
+   }
+
+   async loadSession(params: LoadSessionRequest) {
 +    this.validateManagedMcp(params.mcpServers)
-@@ -696,0 +711 @@
+     const directory = params.cwd
+     const sessionId = params.sessionId
+
+@@ -694,6 +713,7 @@ export class Agent implements ACPAgent {
+   }
+
+   async unstable_forkSession(params: ForkSessionRequest): Promise<ForkSessionResponse> {
 +    this.validateManagedMcp(params.mcpServers)
-@@ -762,0 +778 @@
+     const directory = params.cwd
+     const mcpServers = params.mcpServers ?? []
+
+@@ -760,6 +780,7 @@ export class Agent implements ACPAgent {
+   }
+
+   async unstable_resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse> {
 +    this.validateManagedMcp(params.mcpServers)
+     const directory = params.cwd
+     const sessionId = params.sessionId
+     const mcpServers = params.mcpServers ?? []
+diff --git a/packages/cli/src/flag/flag.ts b/packages/cli/src/flag/flag.ts
+index 596d71b..b0f2067 100644
 --- a/packages/cli/src/flag/flag.ts
 +++ b/packages/cli/src/flag/flag.ts
-@@ -381,0 +382,3 @@
+@@ -379,6 +379,9 @@ export const Flag = {
+   // Defaults to OFF: exec (tool_script orchestration) is registered only in
+   // Codex mode. Opt in here to expose it in every session.
+   MIMOCODE_ENABLE_EXEC_TOOL: truthy("MIMOCODE_ENABLE_EXEC_TOOL"),
 +  get SHIJU_MANAGED_LINUX_ACP() {
 +    return process.platform === "linux" && Boolean(process.env["VW_ACP_LAUNCH_REFERENCE"])
 +  },
+   // MCP tool lazy-loading: `true` (default) always defers MCP tool schemas
+   // behind mcp_tool_search, `auto` defers once they exceed 10% of the context
+   // window, `auto:N` uses N%, `false` never defers. Codex-mode sessions always defer.
+diff --git a/packages/cli/src/mcp/index.ts b/packages/cli/src/mcp/index.ts
+index 3964d40..f097761 100644
 --- a/packages/cli/src/mcp/index.ts
 +++ b/packages/cli/src/mcp/index.ts
-@@ -13,0 +14 @@
+@@ -11,6 +11,7 @@ import {
+   ToolListChangedNotificationSchema,
+ } from "@modelcontextprotocol/sdk/types.js"
+ import { Config } from "../config"
 +import { Flag } from "../flag/flag"
-@@ -383,2 +384,8 @@
+ import { ConfigMCP } from "../config/mcp"
+ import { Log } from "../util"
+ import { NamedError } from "@mimo-ai/shared/util/error"
+@@ -380,8 +381,14 @@ export function convertMcpTool(mcpTool: MCPToolDef, client: MCPClient, timeout?:
+     description: mcpTool.description ?? "",
+     inputSchema: jsonSchema(schema),
+     execute: async (args: unknown, options) => {
 -      const metadata =
 -        context && supportsTurnLifecycle(client) ? { _meta: { [TURN_LIFECYCLE_CAPABILITY]: context } } : {}
 +      const managed = Flag.SHIJU_MANAGED_LINUX_ACP
@@ -52,9 +133,17 @@
 +      const metadata = managed || lifecycle ? {
 +        _meta: { ...lifecycle, ...(managed ? { shijuCallId: options.toolCallId } : {}) },
 +      } : {}
+       // Recorded before the call so a `sampling/createMessage` arriving WHILE
+       // this call is in flight can address its approval prompt at this session.
+       if (context) McpSampling.setActiveSession(client, SessionID.make(context.sessionId))
+diff --git a/packages/cli/src/session/prompt.ts b/packages/cli/src/session/prompt.ts
+index 659debd..8253897 100644
 --- a/packages/cli/src/session/prompt.ts
 +++ b/packages/cli/src/session/prompt.ts
-@@ -2149 +2149,9 @@
+@@ -2146,7 +2146,15 @@ NOTE: At any point in time through this workflow you should feel free to ask the
+                   )
+                 }
+               }
 -              yield* ctx.ask({ permission: key, metadata: {}, patterns: ["*"], always: ["*"] })
 +              if (Flag.SHIJU_MANAGED_LINUX_ACP && !opts.toolCallId) {
 +                return yield* Effect.fail(new RecoverableError("Managed MCP tool call has no call ID"))
@@ -65,3 +154,6 @@
 +                patterns: ["*"],
 +                always: Flag.SHIJU_MANAGED_LINUX_ACP ? [] : ["*"],
 +              })
+               const normalizeResult = (result: Awaited<ReturnType<NonNullable<typeof execute>>>) => Effect.gen(function* () {
+                 const normalized = normalizeToolResult(result)
+                 const truncated = yield* truncate.output(

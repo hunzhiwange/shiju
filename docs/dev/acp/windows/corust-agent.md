@@ -16,7 +16,13 @@
 1. 安装接线和模型来源门禁目前都由 per-key Windows 合约驱动。x64 首个生产启动断点是注册层拒绝两种来源。若只开启合约能力，`model_source/profile.rs::new_for_agent` 仍只为 GLM 创建 Windows 私有 DACL 配置目录，而 `acp-client/src/client/process.rs` 的已核验 Windows 入口仍走通用 Job 启动。Corust 的 `launcher.py` 依赖 `sandbox-exec`、Unix UID 和权限位。本轮在 Corust 驱动写私有配置前明确拒绝 Windows。最小后续接线是让具备受审启动契约的 Corust 使用现有 DACL 分配器及 Windows 受控进程和私有 IPC，把模型和 MCP 转发留在宿主，按实际能力核对工作区、出站、子进程和清理。先通过原版私有回环核对 `CORUST_HOME`、`workspace_models` 的 Windows 路径和布置、确切模型 ID 与同会话续轮，再核对各模式的启动身份。
 2. `skill_mounts/mod.rs` 和 Corust 的技能发布代码仍拒绝 Windows 扫描器注入。现有桥的只读图谱快照依赖 symlink，不能把 Darwin 快照和沙箱当作 Windows 安全边界。最小改法是给 Corust 接入宿主授权的只读技能视图与图谱快照，并使用现有审批策略和受控 IPC。测试用 MCP 夹具提供与原生工具相同的尾名，确认冲突项不能覆盖原生 `read_file`，在允许的图谱调用与原生读交错时，两个执行方的独立标记和原模型调用 ID 均进入续轮。撤除、拒绝、取消和失效选集应无下游执行。检查源码前后摘要与回收，复验挂载后的受管会话和原版对照。
 3. `controls.rs::annotate_model_source` 目前从历史 release 填充 `verified_cli_release` 与 `Darwin arm64`。共享修复应在 Windows 仅按实际已核验入口与启用的来源生成这些字段，缺少依据时省略。分别用两个架构的网关回读确认。ARM64 需要先取得固定版本的原生 PE ZIP 与归档、入口摘要。
-4. 共享 `Context.request` 使用 30 秒 HTTP 上限。若实际冷装超时，复用安装 ID 轮询、取消和重试，保留具体失败及回收证据。原生回归另查重启发现、MSI 网关 PATH 与终端 PATH 的差异。
+4. Corust 探针的安装 POST 复用共享回环 HTTP 调用并设 310 秒超时。其他请求继续使用现有默认超时。若实际冷装仍超时，复用安装 ID 轮询观测、取消和重试，保留具体失败及回收证据。原生回归另查重启发现、MSI 网关 PATH 与终端 PATH 的差异。
+
+## 后续静态复核
+
+- 任务 9 已提供 `acp_host_io::isolated_stdio::spawn_isolated_stdio`。Windows 后端创建无网络能力的 LPAC，限制子进程，仅通过私有标准流与宿主交互。原版 x64 安装件可用该入口单独诊断 `initialize`。已编写显式启用的原生用例，先校验受管安装身份，等待有界 ACP 响应并回收 Job 和容器。用例没有运行，PE 加载和握手结果待回归。
+- 当前 LPAC 用系统目录作为进程 cwd，提供固定环境和私有标准流，未提供供 Corust OneRouter 使用的 HTTP 中继或工作区、配置投影。生产 ACP 客户端仍走通用 Job，私有配置分配器仍只允许 GLM。待任务 53 接入经授权的工作区和配置视图，并为固定 Corust 二进制提供受审的模型转发能力及隔离测试。缺少输入时，继续只发布 x64 安装能力。ARM64 延用上面的固定发行证据。
+- 安装探针在文件篡改时同时验证安装状态和默认 ACP 命令消失。恢复原摘要及两个发现结果后才记录脱敏安装身份。安装回执与原生进程握手分开记录。测试覆盖发现接口错误暴露入口及正常恢复两个对照。
 
 ## 待统一回归
 
@@ -29,4 +35,10 @@ py -3 -m unittest discover -s scripts/tests -p test_corust_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_corust_agent_
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_corust_agent windows_corust_agent_
 py -3 scripts/verify_acp_windows.py --agent corust-agent --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
+```
+
+在私有 x64 网关工作目录安装固定制品后，用相同的运行目录环境执行独立的离线握手用例。该用例只验证 ACP `initialize` 和清理。
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_corust_agent windows_corust_agent_stock_lpac_initialize -- --ignored
 ```

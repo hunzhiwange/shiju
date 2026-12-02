@@ -39,6 +39,51 @@ fn windows_corust_agent_install_does_not_enable_unreviewed_launch() {
     }
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[tokio::test]
+#[ignore = "requires a gateway-installed Corust 0.6.0 in a private Windows x64 test runtime"]
+async fn windows_corust_agent_stock_lpac_initialize() {
+    use acp_agent_registry::{reviewed_agent_command, verify_windows_acp_installation};
+    use acp_host_io::isolated_stdio::spawn_isolated_stdio;
+    use std::{path::Path, time::Duration};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    let (entry, args) = reviewed_agent_command("corust-agent")
+        .expect("verify the installed Corust artifact")
+        .expect("install Corust through the private gateway first");
+    assert!(args.is_empty(), "Corust must use its stock ACP entry");
+    verify_windows_acp_installation("corust-agent", &entry, &args).unwrap();
+    let entry = Path::new(&entry);
+    assert_eq!(
+        entry.parent().and_then(Path::file_name).and_then(|name| name.to_str()),
+        Some("corust-agent-0.6.0-x86_64")
+    );
+    let mut child =
+        spawn_isolated_stdio(entry, &[]).expect("launch reviewed Corust in the offline LPAC");
+
+    let result = tokio::time::timeout(Duration::from_secs(15), async {
+        let mut stdin = child.take_stdin().unwrap();
+        let stdout = child.take_stdout().unwrap();
+        let mut stdout = BufReader::new(stdout.take(64 * 1024));
+        let request = concat!(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}"#,
+            "\n"
+        );
+        stdin.write_all(request.as_bytes()).await?;
+        stdin.flush().await?;
+        let mut frame = Vec::new();
+        stdout.read_until(b'\n', &mut frame).await?;
+        Ok::<_, std::io::Error>(frame)
+    }).await;
+    child.cancel().await.expect("reap Corust and remove its LPAC profile");
+    let frame = result.expect("Corust initialize deadline").expect("Corust stdio");
+    assert!(frame.ends_with(b"\n"), "missing or oversized ACP frame");
+    let reply: serde_json::Value = serde_json::from_slice(&frame).expect("valid ACP JSON");
+    assert_eq!(reply["id"].as_u64(), Some(1));
+    assert_eq!(reply["jsonrpc"].as_str(), Some("2.0"));
+    assert_eq!(reply["result"]["protocolVersion"].as_u64(), Some(1));
+}
+
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};
     let directory = tempfile::tempdir().unwrap();

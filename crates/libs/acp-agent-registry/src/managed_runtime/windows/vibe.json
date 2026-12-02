@@ -1,9 +1,55 @@
 {
   "key": "vibe",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "3.0.4",
+      "source_commit": "338ad4bf0f73c4dd879d667cf7ab011555ae1751",
+      "license": "Apache-2.0",
+      "standalone": {
+        "url": "https://github.com/mistralai/mistral-vibe/releases/download/v3.0.4/vibe-acp-windows-x86_64-3.0.4.zip",
+        "size": 68150586,
+        "sha256": "e853cc56f586bf3e618d2d82eca5659db2f781f070252b24ea273f6c156b5aec",
+        "entry": "vibe-acp.exe",
+        "engine": "_internal/mistralai_vibe_local_harness/_native.pyd",
+        "files": {
+          "vibe-acp.exe": "5c6202629e6fca6a21217c0a895021b9d9684b0514c618414b84f68ec47083d8",
+          "_internal/mistralai_vibe_local_harness/_native.pyd": "31433c9e663eee06bc0a038dcac7bd17fdd29cc013f5b282b80f7a4ac93b88dc",
+          "_internal/python312.dll": "9a0e3435aaa680d868150f87ab3e388ad2eebc22f87e036155c7b4eda8cd2120",
+          "_internal/vibe/_bin/vibe-rs.exe": "89093c025c8ce51682fa018dd0f5eafba4241b7a0681eae4d02f1cefca64dc14",
+          "_internal/setuptools/_vendor/jaraco/text/Lorem ipsum.txt": "37fedcffbf73c4eb9f058f47677cb33203a436ff9390e4d38a8e01c9dad28e0b"
+        }
+      },
+      "wheel": {
+        "url": "https://files.pythonhosted.org/packages/02/8d/78dd8011a303bcbf491d69742614c89a9883901c14cb2c4420033198c1db/mistral_vibe-3.0.4-cp312-abi3-win_amd64.whl",
+        "size": 36282490,
+        "sha256": "14668e471516c1c964fff45fd755b12df6ecbe35c1e689cf78d0ffbffab4b416",
+        "entry": "vibe/acp/entrypoint.py",
+        "engine": "mistralai_vibe_local_harness/_native.pyd",
+        "files": {
+          "mistral_vibe-3.0.4.dist-info/entry_points.txt": "5c1afa1487f3e6851b47bb84e89ec2cb82341e2d3e13c73178118ee55bfa4c8e",
+          "mistralai_vibe_local_harness/_native.pyd": "1c4c62c43260ec0a186dd5d8a2c51646c92567736d0f778458d82dfee70a0916",
+          "vibe/_bin/vibe-rs.exe": "3683e81b47f66141d0abbe00eda475e45d892876ae0f8ceaf3c3d405e9364691",
+          "vibe/acp/entrypoint.py": "2beff5f25c6858bc03aac44bdaa8a01d77e5f776c8ecb617a7fc171afe33cdbd",
+          "vibe/acp/agent.py": "899b0de2b3de3b7c85d5dc1e9f74afecc56e78e07b4735efccc769ad8a15ad4d",
+          "vibe/core/config/builder.py": "7bd2197e17479ed6cc7596b62b0e9081970cdd88ce4556757564654c5929aac1",
+          "vibe/core/skills/manager.py": "68f54511ac0e5aeda3d759c22740b112afde8b2917df98c1d9b964438882fadc"
+        }
+      },
+      "patch_references": {
+        "session_binding": "4468f355cdd0e31ce63e980bc5b5b63ffe734d19c75ae9fd696beeeb7304839d",
+        "host_approval_reference": "13a0a0f4ae70b021327b3907b85dc85889740da8cdd4fc77fe721d33fc9b9f46"
+      }
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "source": {
+      "version": "3.0.4",
+      "commit": "338ad4bf0f73c4dd879d667cf7ab011555ae1751",
+      "url": "https://files.pythonhosted.org/packages/7b/3a/f3bfc56eaf62b113cfe85b7b28ddbe22adbfe0d7132388535442fa5c5d92/mistral_vibe-3.0.4.tar.gz",
+      "size": 3518182,
+      "sha256": "057293313217573d6138724586cbcff329e5e803b99ef59375db1c08438d4f9b"
+    }
   }
 }

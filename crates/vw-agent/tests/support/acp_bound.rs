@@ -268,8 +268,8 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
-    // Corust rejects HOME as a workspace. Keep Nova's consent outside its workspace.
-    if platform == "macos" && matches!(key, "corust-agent" | "nova") {
+    // Corust and Cortex reject HOME as a workspace. Keep Nova's consent outside it.
+    if platform == "macos" && matches!(key, "corust-agent" | "cortex-code" | "nova") {
         return stage.join("workspace");
     }
     stage.to_path_buf()
@@ -374,6 +374,10 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        if native == "aarch64-apple-darwin" && key == "cortex-code" {
+            fs::write(workspace.join("cortex-bound-probe.txt"), b"CORTEX_BOUND_TOOL_RESULT")
+                .expect("prepare Cortex workspace probe");
+        }
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         if (platform, key) == ("macos", "nova") {
             nova_macos::prepare(&home, &workspace)

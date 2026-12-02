@@ -68,7 +68,41 @@ struct Turn {
 struct Request {
     #[serde(default)]
     fields: std::collections::BTreeMap<String, Value>,
+    chat_tool_result: Option<ChatToolResult>,
     frames: Vec<Value>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChatToolResult {
+    call_id: String,
+    name: String,
+    contains: String,
+}
+
+impl ChatToolResult {
+    fn matches(&self, body: &Value) -> bool {
+        let Some(messages) = body["messages"].as_array() else {
+            return false;
+        };
+        let Some(call_index) = messages.iter().position(|message| {
+            message["role"] == "assistant"
+                && message["tool_calls"].as_array().is_some_and(|calls| {
+                    calls.iter().any(|call| {
+                        call["id"] == self.call_id && call["function"]["name"] == self.name
+                    })
+                })
+        }) else {
+            return false;
+        };
+        messages[call_index + 1..].iter().any(|message| {
+            message["role"] == "tool"
+                && message["tool_call_id"] == self.call_id
+                && message["content"]
+                    .as_str()
+                    .is_some_and(|content| content.contains(self.contains.as_str()))
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +178,12 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
                     for request in &turn.requests {
                         if request.frames.is_empty()
                             || request.fields.keys().any(|pointer| !pointer.starts_with('/'))
+                            || request.chat_tool_result.as_ref().is_some_and(|tool| {
+                                case.upstream_protocol != ModelProtocol::Chat
+                                    || tool.call_id.trim().is_empty()
+                                    || tool.name.trim().is_empty()
+                                    || tool.contains.trim().is_empty()
+                            })
                             || request
                                 .frames
                                 .iter()
@@ -201,6 +241,7 @@ fn inspect(
     };
     let fields = expected.is_some_and(|request| {
         request.fields.iter().all(|(pointer, value)| body.pointer(pointer) == Some(value))
+            && request.chat_tool_result.as_ref().is_none_or(|tool| tool.matches(body))
     });
     Receipt { endpoint, model, authenticated, fields }
 }
@@ -703,5 +744,37 @@ pub fn assert_receipt_contract() {
         ),
     ] {
         assert_eq!(assert_receipts(&[receipt], 1), Err(reason));
+    }
+    assert_chat_tool_result_contract();
+}
+
+fn assert_chat_tool_result_contract() {
+    let request: Request = serde_json::from_value(json!({
+        "chat_tool_result": {"call_id":"fixture-call","name":"read","contains":"file marker"},
+        "frames": ["[DONE]"]
+    }))
+    .unwrap();
+    let case: Case = serde_json::from_value(json!({
+        "connection":"api_key", "model":"bound-model", "client_protocol":"chat",
+        "upstream_protocol":"chat", "expected":{"outcome":"reject","phase":"chat","error":"fixture rejection"}
+    })).unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", format!("Bearer {KEY}").parse().unwrap());
+    let uri = "/v1/chat/completions".parse().unwrap();
+    let body = json!({"model":"bound-model","stream":true,"messages":[
+        {"role":"system","content":"extra context"},
+        {"role":"user","content":"Read the fixture file."},
+        {"role":"assistant","tool_calls":[{"id":"fixture-call","function":{"name":"read"}}]},
+        {"role":"tool","tool_call_id":"fixture-call","content":"1: file marker"}
+    ]});
+    assert_eq!(inspect(&case, &uri, &headers, &body, Some(&request)), VALID);
+    for (pointer, replacement) in [
+        ("/messages/2/tool_calls/0/function/name", "write"),
+        ("/messages/3/tool_call_id", "other-call"),
+        ("/messages/3/content", "permission denied"),
+    ] {
+        let mut wrong = body.clone();
+        *wrong.pointer_mut(pointer).unwrap() = replacement.into();
+        assert!(!inspect(&case, &uri, &headers, &wrong, Some(&request)).fields);
     }
 }

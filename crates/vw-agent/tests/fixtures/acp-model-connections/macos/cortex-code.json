@@ -34,11 +34,10 @@
                       ]
                     },
                     {
-                      "fields": {
-                        "/messages/2/tool_calls/0/id": "call_cortex_bound_read",
-                        "/messages/2/tool_calls/0/function/name": "read",
-                        "/messages/3/role": "tool",
-                        "/messages/3/tool_call_id": "call_cortex_bound_read"
+                      "chat_tool_result": {
+                        "call_id": "call_cortex_bound_read",
+                        "name": "read",
+                        "contains": "CORTEX_BOUND_TOOL_RESULT"
                       },
                       "frames": [
                         {"id":"chatcmpl-cortex-first","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CORTEX_BOUND_READ"},"finish_reason":null}]},
@@ -53,9 +52,10 @@
                   "reply": "CORTEX_BOUND_SECOND",
                   "requests": [
                     {
-                      "fields": {
-                        "/messages/3/tool_call_id": "call_cortex_bound_read",
-                        "/messages/4/content": "CORTEX_BOUND_READ"
+                      "chat_tool_result": {
+                        "call_id": "call_cortex_bound_read",
+                        "name": "read",
+                        "contains": "CORTEX_BOUND_TOOL_RESULT"
                       },
                       "frames": [
                         {"id":"chatcmpl-cortex-second","object":"chat.completion.chunk","created":1,"model":"fixture-cortex-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"CORTEX_BOUND_SECOND"},"finish_reason":null}]},

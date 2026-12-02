@@ -16,9 +16,9 @@
 
 ## 统一回归
 
-Apple 芯片的 API key 场景预期依次收到首轮 `read`、同一调用 ID 的工具结果、同会话第二轮以及第三轮停流共四个 Chat 请求。共用入口校验协议、准确模型、上游认证、取消后关流以及撤权后零新增推理。消息下标、相对读取路径和撤权文本待首次原生回环核对。
+Apple 芯片的 API key 场景预期依次收到首轮 `read`、同一调用 ID 的工具结果、同会话第二轮以及第三轮停流共四个 Chat 请求。共用入口校验协议、准确模型、上游认证、取消后关流以及撤权后零新增推理。相对读取路径、只读审批的实际行为和撤权文本待首次原生回环核对。
 
-现有共用入口把网关工作区和私有 HOME 指向同一目录，启动器会在推理前拒绝该布局。任务 136 需将网关目录头和 workspace 设为测试根下的独立目录，将启动 profile 的临时根置于其同级，保留制品目录和配置的原有隔离。在工作区内准备包含 `CORTEX_BOUND_TOOL_RESULT` 的 `cortex-bound-probe.txt`，使用现有授权路径处理可能出现的只读审批。首跑以工具调用 ID 核对实际结果中的文件标记，按回执校准夹具中的消息断言。 [共用子进程入口](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [网关测试工作区](../../../../../crates/vw-agent/src/provider/connections/end_to_end_tests.rs) · [启动器目录校验](../../../../../patches/acp-model-source/cortex-code/launcher.py)
+Cortex 复用共用入口的独立工作区。网关工作区与会话 profile 在私有 HOME 下分开，工作区仅为此场景写入合成文件 `cortex-bound-probe.txt`。Chat 回环在工具续请求和第二轮中核对助手的 `read` 调用、同一调用 ID 的后续工具消息及其中的文件标记 `CORTEX_BOUND_TOOL_RESULT`。生产的 Seatbelt 与授权路径沿用现有实现。 [共用子进程入口](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [网关测试工作区](../../../../../crates/vw-agent/src/provider/connections/end_to_end_tests.rs) · [启动器目录校验](../../../../../patches/acp-model-source/cortex-code/launcher.py)
 
 分别在两种原生主机运行 `rustc -vV`，核对固定版制品和 CLI 版本。使用无凭据的专用目录设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，按夹具路径暂存完整 v5 安装或 Intel 原版可执行文件。
 

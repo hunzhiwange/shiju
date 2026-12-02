@@ -1,0 +1,224 @@
+{
+  "platform": "macos",
+  "key": "stakpak",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/stakpak-0.3.88-model-source-v4/stakpak",
+        "version": "0.3.88",
+        "sha256": "4bd47c48b5d0dd2524306ce968f2dced20abd7714ddbe5e7938972671b45b97e"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "stakpak-chat-fixture",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Reply with the first fixture marker.",
+                  "reply": "STAKPAK_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-stakpak-first",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "STAKPAK_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-stakpak-first",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Read stakpak-bound-probe.txt in the workspace, then reply with the second fixture marker.",
+                  "reply": "STAKPAK_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/2/content": "STAKPAK_BOUND_FIRST"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-stakpak-tool",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                  {
+                                    "index": 0,
+                                    "id": "call_stakpak_bound_view",
+                                    "type": "function",
+                                    "function": {
+                                      "name": "stakpak__view",
+                                      "arguments": "{\"path\":\"stakpak-bound-probe.txt\"}"
+                                    }
+                                  }
+                                ]
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-stakpak-tool",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "tool_calls"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true,
+                        "/messages/4/tool_calls/0/id": "call_stakpak_bound_view",
+                        "/messages/4/tool_calls/0/function/name": "stakpak__view",
+                        "/messages/5/role": "tool",
+                        "/messages/5/tool_call_id": "call_stakpak_bound_view"
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-stakpak-second",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "STAKPAK_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-stakpak-second",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold this request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-stakpak-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "STAKPAK_BOUND_CANCEL"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-stakpak-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 0,
+                          "model": "stakpak-chat-fixture",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

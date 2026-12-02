@@ -92,3 +92,7 @@ mod windows_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "stakpak_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "stakpak_macos_tests.rs"]
+mod macos_tests;

@@ -19,13 +19,16 @@ fn acp_macos_corust_agent_uses_native_chat() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn acp_macos_corust_agent_intel_keeps_managed_source_gated() {
+    use crate::acp::source_selection::validate_source_capability;
     use vw_api_acp_model::acp_model_source::{
         AcpModelSource as Source, AcpModelSourceCapability as Capability,
         AcpModelSourceRejectionReason as Reason,
     };
 
+    assert!(acp_agent_registry::resolve_agent_spec(AGENT).is_some());
+    let capabilities = super::super::capabilities(AGENT);
     assert_eq!(
-        super::super::capabilities(AGENT),
+        capabilities,
         vec![
             Capability::Unsupported {
                 source: Source::SessionModel,
@@ -33,5 +36,9 @@ fn acp_macos_corust_agent_intel_keeps_managed_source_gated() {
             },
             Capability::Supported { source: Source::CliLocal },
         ]
+    );
+    assert_eq!(
+        validate_source_capability(&capabilities, Source::SessionModel),
+        Err(Reason::UnsupportedCli)
     );
 }

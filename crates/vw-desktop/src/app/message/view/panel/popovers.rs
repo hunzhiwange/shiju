@@ -1,5 +1,6 @@
 //! Popover host ports: model/ACP loading, preference saving, and chat submission.
 use super::ViewMessage;
+use crate::app::message::settings::{model_catalog_directory, models_refresh_task};
 use crate::app::{App, Message};
 use desktop_chat_input::popovers::Popover;
 use desktop_navigation::panel::popovers as domain;
@@ -74,10 +75,12 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let focus_model = matches!(&message, domain::Message::Toggle(Popover::Model))
         && !app.popover_visibility.model
         && app.mobile_layout.mode() != crate::app::state::LayoutMode::Mobile;
+    let stale_catalog = matches!(&message, domain::Message::Toggle(Popover::Model))
+        && app.model_settings.catalog_directory != model_catalog_directory(app);
     let inputs = domain::Inputs {
         requesting: app.current_session_is_requesting(),
-        models_empty: app.model_settings.providers.is_empty(),
-        models_loading: app.model_settings.loading,
+        models_need_refresh: stale_catalog || app.model_settings.providers.is_empty(),
+        models_loading: app.model_settings.saving || (app.model_settings.loading && !stale_catalog),
         acp_agents_empty: app.session_state.acp_agents.is_empty(),
     };
     let effect = domain::update(
@@ -98,12 +101,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let source =
                 Task::done(Message::Chat(crate::app::message::ChatMessage::AcpSourceRefresh));
             if load_models {
-                Task::batch([
-                    source,
-                    Task::done(Message::Settings(
-                        crate::app::message::SettingsMessage::ModelsRefresh,
-                    )),
-                ])
+                Task::batch([source, models_refresh_task(app)])
             } else {
                 source
             }

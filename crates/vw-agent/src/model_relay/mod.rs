@@ -123,7 +123,6 @@ mod tool_media_request;
 pub(crate) mod copilot_transport;
 // Copilot transport tests live in model-transport.
 
-pub(crate) mod codex_oauth_transport;
 
 pub(crate) mod quota_gate;
 

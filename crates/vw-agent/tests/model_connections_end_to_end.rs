@@ -75,18 +75,6 @@ async fn model_connection_digitalocean_oauth_gateway_lifecycle() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn model_connection_codex_browser_gateway_selects_only_legacy_codex() {
-    suite::model_connection_codex_browser_gateway_selects_only_legacy_codex().await;
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn model_connection_codex_device_gateway_lifecycle() {
-    suite::model_connection_codex_device_gateway_lifecycle().await;
-}
-
-#[cfg(unix)]
-#[tokio::test]
 async fn model_connection_azure_entra_gateway_routes_selected_deployments() {
     suite::model_connection_azure_entra_gateway_routes_selected_deployments().await;
 }

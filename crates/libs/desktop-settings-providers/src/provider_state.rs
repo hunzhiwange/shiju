@@ -30,6 +30,8 @@ pub struct ProviderSummary {
 /// 包括提供者信息和 API 密钥。
 #[derive(Clone, Default)]
 pub struct ProviderConnectState {
+    /// Directory captured when opening the dialog, including for browser callbacks.
+    pub directory: Option<String>,
     /// 提供者标识符
     pub provider_id: String,
     /// 提供者显示名称
@@ -231,6 +233,8 @@ pub struct ModelCatalogEntry {
 /// 目录搜索、连接对话框和自定义提供者配置。
 #[derive(Debug, Clone)]
 pub struct ProviderSettingsState {
+    /// Directory used for the displayed provider catalog and connection selections.
+    pub directory: Option<String>,
     /// 是否正在加载提供者列表
     pub loading: bool,
     /// 是否正在从远端同步模型目录
@@ -280,6 +284,7 @@ pub struct ProviderSettingsState {
 impl Default for ProviderSettingsState {
     fn default() -> Self {
         Self {
+            directory: None,
             loading: false,
             models_syncing: false,
             models_sync_progress: 0.0,

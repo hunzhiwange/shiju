@@ -1,14 +1,14 @@
 //! Provider routes and connection contracts.
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::{collections::HashMap, future::Future, pin::Pin};
+use std::{collections::HashMap, future::Future, net::SocketAddr, pin::Pin};
 
 use agent_provider as provider;
 use axum::{
     Extension, Json, Router,
-    extract::{DefaultBodyLimit, Path, Query, rejection::JsonRejection},
-    http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    extract::{ConnectInfo, DefaultBodyLimit, Query},
+    http::{HeaderMap, Uri, header, uri::Authority},
+    routing::get,
 };
 use gateway_types::ApiError;
 use serde::{Deserialize, Serialize};
@@ -40,9 +40,14 @@ pub struct InstanceQuery {
 pub type SettingsProviderList =
     (HashMap<String, provider::provider::Info>, HashMap<String, String>);
 
+/// Installed only on a loopback listener with tunneling disabled.
+#[derive(Clone, Copy)]
+pub struct LocalProviderCatalog;
+
 pub trait ProviderHost: Send + Sync + 'static {
     fn settings_provider_list(
         refresh: bool,
+        allow_local_credentials: bool,
     ) -> HostFuture<Result<SettingsProviderList, SettingsProviderError>>;
     fn resolve_directory(query: &InstanceQuery, headers: &HeaderMap) -> String;
     fn with_context<T: Send + 'static>(
@@ -59,8 +64,6 @@ where
     Router::new()
         .merge(connection_routes::router::<S, H>())
         .route("/provider", get(provider_list::<H>))
-        .route("/provider/{provider_id}/oauth/authorize", post(provider_oauth_authorize))
-        .route("/provider/{provider_id}/oauth/callback", post(provider_oauth_callback))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(axum::middleware::from_fn(connection_routes::no_store))
 }
@@ -77,8 +80,18 @@ pub async fn provider_list<H: ConnectionHost>(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
     database: Option<Extension<agent_database::GlobalDatabase>>,
+    local: Option<Extension<LocalProviderCatalog>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    uri: Uri,
 ) -> Result<Json<ProviderListResponse>, ApiError> {
     let directory = H::resolve_directory(&query, &headers);
+    let allow_local_credentials = local.is_some()
+        && tenant == TenantScope::default()
+        && peer.is_some_and(|Extension(ConnectInfo(peer))| peer.ip().is_loopback())
+        && loopback_authority(&uri, &headers)
+        && !headers.keys().any(|key| {
+            key == header::FORWARDED || key.as_str().starts_with("x-forwarded-")
+        });
     let ConnectionReply::List(connections) = H::connection_request(
         ConnectionContext {
             tenant: tenant.clone(),
@@ -98,14 +111,20 @@ pub async fn provider_list<H: ConnectionHost>(
         .filter(|connection| connection.inference_available != Some(false))
         .map(|connection| connection.provider_id)
         .collect::<Vec<_>>();
-    connected.sort_unstable();
-    connected.dedup();
-
     H::with_context(tenant, directory, move || {
         Box::pin(async move {
-            let (providers, mut defaults) = H::settings_provider_list(query.refresh)
-                .await
-                .map_err(|_| ApiError::internal("model provider catalog unavailable"))?;
+            let (providers, mut defaults) =
+                H::settings_provider_list(query.refresh, allow_local_credentials)
+                    .await
+                    .map_err(|_| ApiError::internal("model provider catalog unavailable"))?;
+            if allow_local_credentials {
+                connected.extend(providers.values().filter_map(|provider| {
+                    provider.key.as_deref().filter(|key| !key.trim().is_empty())
+                        .map(|_| provider.id.clone())
+                }));
+            }
+            connected.sort_unstable();
+            connected.dedup();
             let mut all = Vec::with_capacity(providers.len());
             for mut provider in providers.into_values() {
                 if !defaults.contains_key(&provider.id) {
@@ -135,6 +154,17 @@ pub async fn provider_list<H: ConnectionHost>(
         })
     })
     .await
+}
+
+fn loopback_authority(uri: &Uri, headers: &HeaderMap) -> bool {
+    let authority = uri.authority().cloned().or_else(|| {
+        headers.get(header::HOST).and_then(|value| value.to_str().ok()?.parse::<Authority>().ok())
+    });
+    authority.is_some_and(|authority| {
+        let host = authority.host().trim_matches(['[', ']']);
+        host.eq_ignore_ascii_case("localhost")
+            || host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback())
+    })
 }
 
 /// Remove private transport options from provider catalog responses.
@@ -177,44 +207,6 @@ fn redact_url(value: &mut String) {
         }
         _ => value.clear(),
     }
-}
-
-#[derive(Debug, Deserialize)]
-pub struct OAuthAuthorizeRequest {
-    pub method: usize,
-}
-
-#[derive(Deserialize)]
-pub struct OAuthCallbackRequest {
-    pub method: usize,
-    pub code: Option<String>,
-}
-
-pub async fn provider_oauth_authorize(
-    Path(_provider_id): Path<String>,
-    body: Result<Json<OAuthAuthorizeRequest>, JsonRejection>,
-) -> Result<StatusCode, ApiError> {
-    validate_legacy_body(body)?;
-    Err(ApiError::not_implemented(
-        "numeric OAuth methods are unsupported; use provider connection methods",
-    ))
-}
-
-pub async fn provider_oauth_callback(
-    Path(_provider_id): Path<String>,
-    body: Result<Json<OAuthCallbackRequest>, JsonRejection>,
-) -> Result<StatusCode, ApiError> {
-    validate_legacy_body(body)?;
-    Err(ApiError::not_implemented(
-        "numeric OAuth methods are unsupported; use provider connection methods",
-    ))
-}
-
-fn validate_legacy_body<T>(body: Result<Json<T>, JsonRejection>) -> Result<(), ApiError> {
-    body.map(|_| ()).map_err(|error| ApiError {
-        status: error.status(),
-        message: "invalid OAuth request".into(),
-    })
 }
 
 #[cfg(test)]

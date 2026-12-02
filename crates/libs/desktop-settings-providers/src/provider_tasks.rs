@@ -14,19 +14,21 @@ use vw_gateway_client::GatewayClient;
 
 pub async fn load_gateway_providers(
     endpoint: GatewayEndpoint,
+    directory: Option<&str>,
 ) -> Result<HashMap<String, Info>, String> {
-    let response = GatewayClient::new(endpoint)?.provider_list(None).await?;
+    let response = GatewayClient::new(endpoint)?.provider_list(directory).await?;
     Ok(response.all.into_iter().map(|provider| (provider.id.clone(), provider)).collect())
 }
 
 pub(crate) async fn load_settings(
     endpoint: GatewayEndpoint,
     config: ConfigAccess,
+    directory: Option<&str>,
 ) -> ProvidersLoaded {
     let client = GatewayClient::new(endpoint).map_err(Feedback::gateway)?;
-    let connections = client.provider_connections(None).await.map_err(Feedback::gateway)?;
+    let connections = client.provider_connections(directory).await.map_err(Feedback::gateway)?;
     let providers = client
-        .provider_list(None)
+        .provider_list(directory)
         .await
         .map_err(Feedback::gateway)?
         .all
@@ -43,9 +45,10 @@ pub(crate) async fn load_settings(
 pub(crate) async fn load_connection_methods(
     client: GatewayClient,
     provider_id: String,
+    directory: Option<&str>,
 ) -> Result<Vec<ProviderConnectionMethod>, Feedback> {
     Ok(client
-        .provider_connection_methods(None)
+        .provider_connection_methods(directory)
         .await
         .map_err(connection_error)?
         .into_iter()
@@ -56,8 +59,9 @@ pub(crate) async fn load_connection_methods(
 pub(crate) async fn connect_provider(
     client: GatewayClient,
     request: ProviderConnectRequest,
+    directory: Option<&str>,
 ) -> Result<ProviderConnectResult, Feedback> {
-    client.connect_provider(None, &request).await.map_err(connection_error)
+    client.connect_provider(directory, &request).await.map_err(connection_error)
 }
 
 // Connection operations may include private authorization material. Use bounded,
@@ -76,10 +80,13 @@ pub async fn load_custom_provider_draft(
     endpoint: GatewayEndpoint,
     config: ConfigAccess,
     provider_id: String,
+    directory: Option<String>,
 ) -> Result<CustomProviderDraft, Feedback> {
     let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
     let raw = cfg.providers.get(&provider_id);
-    let settings_providers = load_gateway_providers(endpoint).await.map_err(Feedback::gateway)?;
+    let settings_providers = load_gateway_providers(endpoint, directory.as_deref())
+        .await
+        .map_err(Feedback::gateway)?;
     let settings = settings_providers.get(&provider_id);
     let catalog = provider_model_cache::get().await;
     let catalog_model_ids = catalog
@@ -111,7 +118,9 @@ pub async fn save_custom_provider(
     endpoint: GatewayEndpoint,
     config: ConfigAccess,
     draft: CustomProviderDraft,
+    directory: Option<String>,
 ) -> ProvidersLoaded {
+    let directory = directory.as_deref();
     let provider_id = draft.provider_id.trim().to_string();
     let cfg = config.load_full_agent_config_async().await.map_err(Feedback::gateway)?;
     let existing_provider = cfg.providers.get(&provider_id);
@@ -124,7 +133,7 @@ pub async fn save_custom_provider(
     // The gateway registers the connection method from the committed provider configuration.
     config.patch_full_agent_config_async(patch).await.map_err(Feedback::gateway)?;
     if use_key {
-        let methods = load_connection_methods(client.clone(), provider_id.clone()).await?;
+        let methods = load_connection_methods(client.clone(), provider_id.clone(), directory).await?;
         let method = methods
             .iter()
             .find(|method| {
@@ -138,31 +147,33 @@ pub async fn save_custom_provider(
                 method_id: method.method_id.clone(),
                 input: serde_json::json!({"key": key}),
             },
+            directory,
         )
         .await?;
         let ProviderConnectResult::Connected { connection } = result else {
             return Err(Feedback::owned("网关返回了无效的连接状态", vec![]));
         };
-        select_first_connection(&client, &connection).await?;
+        select_first_connection(&client, &connection, directory).await?;
     }
-    load_settings(endpoint, config).await
+    load_settings(endpoint, config, directory).await
 }
 
 pub(crate) async fn select_first_connection(
     client: &GatewayClient,
     connection: &ProviderConnectionSummary,
+    directory: Option<&str>,
 ) -> Result<(), Feedback> {
     if connection.inference_available != Some(false)
         && !connection.selected
         && !client
-            .provider_connections(None)
+            .provider_connections(directory)
             .await
             .map_err(connection_error)?
             .iter()
             .any(|other| other.provider_id == connection.provider_id && other.selected)
     {
         client
-            .select_provider_connection(None, &connection.connection_id)
+            .select_provider_connection(directory, &connection.connection_id)
             .await
             .map_err(connection_error)?;
     }

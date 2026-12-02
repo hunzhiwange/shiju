@@ -19,50 +19,6 @@ pub struct ProviderListResponse {
     pub connected: Vec<String>,
 }
 
-/// Provider 支持的认证方式。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "lowercase")]
-pub enum ProviderAuthMethodDto {
-    /// OAuth 浏览器或设备授权。
-    Oauth { label: String },
-    /// API 密钥认证。
-    Api { label: String },
-}
-
-impl ProviderAuthMethodDto {
-    /// 返回适合用户展示的认证方式名称。
-    pub fn label(&self) -> &str {
-        match self {
-            Self::Oauth { label } | Self::Api { label } => label,
-        }
-    }
-}
-
-/// Provider ID 到认证方式列表的映射。
-pub type ProviderAuthMethodsResponse = HashMap<String, Vec<ProviderAuthMethodDto>>;
-
-/// OAuth 授权启动信息。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ProviderOAuthAuthorizationDto {
-    /// 用户应打开的授权 URL。
-    pub url: String,
-    /// 授权方式标识。
-    pub method: String,
-    /// 授权流程说明。
-    pub instructions: String,
-}
-
-#[derive(Serialize)]
-struct ProviderOAuthAuthorizeRequest {
-    method: usize,
-}
-
-#[derive(Serialize)]
-struct ProviderOAuthCallbackRequest<'a> {
-    method: usize,
-    code: &'a str,
-}
-
 impl GatewayModelProviderClient {
     /// 获取指定目录上下文下可用的 provider 列表。
     pub async fn provider_list(
@@ -73,7 +29,16 @@ impl GatewayModelProviderClient {
     }
 
     pub async fn refresh_provider_list(&self) -> Result<ProviderListResponse, String> {
-        self.transport.get_json("/v1/provider", &[("refresh".into(), "true".into())]).await
+        self.refresh_provider_list_for_directory(None).await
+    }
+
+    pub async fn refresh_provider_list_for_directory(
+        &self,
+        directory: Option<&str>,
+    ) -> Result<ProviderListResponse, String> {
+        let mut query = directory_query(directory);
+        query.push(("refresh".into(), "true".into()));
+        self.transport.get_json("/v1/provider", &query).await
     }
 
     pub async fn provider_connection_methods(
@@ -170,52 +135,6 @@ impl GatewayModelProviderClient {
         let id = encode_path_segment(required_value("provider ID", provider_id)?);
         self.transport
             .delete_json(&format!("/v1/auth/{id}"), &directory_query(directory), &())
-            .await
-    }
-
-    /// 获取全部 provider 的可用认证方式。
-    pub async fn provider_auth_methods(&self) -> Result<ProviderAuthMethodsResponse, String> {
-        self.provider_auth_methods_for(None).await
-    }
-
-    pub async fn provider_auth_methods_for(
-        &self,
-        directory: Option<&str>,
-    ) -> Result<ProviderAuthMethodsResponse, String> {
-        self.transport.get_json("/v1/provider/auth", &directory_query(directory)).await
-    }
-
-    /// 启动指定 provider 的 OAuth 授权流程。
-    pub async fn provider_oauth_authorize(
-        &self,
-        provider_id: &str,
-        method: usize,
-    ) -> Result<Option<ProviderOAuthAuthorizationDto>, String> {
-        let provider_id = required_value("provider id", provider_id)?;
-        self.transport
-            .post_json(
-                &format!("/v1/provider/{}/oauth/authorize", encode_path_segment(provider_id)),
-                &[],
-                &ProviderOAuthAuthorizeRequest { method },
-            )
-            .await
-    }
-
-    /// 完成指定 provider 的 OAuth 回调。
-    pub async fn provider_oauth_callback(
-        &self,
-        provider_id: &str,
-        method: usize,
-        code: &str,
-    ) -> Result<bool, String> {
-        let provider_id = required_value("provider id", provider_id)?;
-        let code = required_value("OAuth callback code", code)?;
-        self.transport
-            .post_json(
-                &format!("/v1/provider/{}/oauth/callback", encode_path_segment(provider_id)),
-                &[],
-                &ProviderOAuthCallbackRequest { method, code },
-            )
             .await
     }
 }

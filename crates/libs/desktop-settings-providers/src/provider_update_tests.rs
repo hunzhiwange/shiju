@@ -12,7 +12,7 @@ struct Fixture { provider_settings: ProviderSettingsState, model_settings: crate
 fn app() -> Fixture { Fixture::default() }
 fn update(app: &mut Fixture, message: SettingsMessage) -> Task<Message> {
     let endpoint = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 8080);
-    super::update(&mut app.provider_settings, &mut app.model_settings, endpoint.clone(), desktop_config::ConfigAccess::new(endpoint, None), false, message).0
+    super::update(&mut app.provider_settings, Some(&mut app.model_settings), endpoint.clone(), desktop_config::ConfigAccess::new(endpoint, None), false, message).0
 }
 
 fn catalog_item(provider_id: &str, provider_name: &str) -> ModelCatalogEntry {
@@ -59,7 +59,7 @@ fn refresh_results_preserve_unconfigured_patterns_and_empty_catalog() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProvidersRefreshed(loaded(Vec::new(), false, Vec::new())),
+        SettingsMessage::ProvidersRefreshed(None, loaded(Vec::new(), false, Vec::new())),
     );
 
     assert!(!app.provider_settings.loading);
@@ -69,7 +69,7 @@ fn refresh_results_preserve_unconfigured_patterns_and_empty_catalog() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProvidersRefreshed(Err("refresh failed".to_string().into())),
+        SettingsMessage::ProvidersRefreshed(None, Err("refresh failed".to_string().into())),
     );
     assert_eq!(app.provider_settings.save_error.as_deref(), Some("refresh failed"));
 }
@@ -131,7 +131,7 @@ fn remote_sync_results_replace_configured_data_and_reset_progress() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderModelsSyncDone(loaded(
+        SettingsMessage::ProviderModelsSyncDone(None, loaded(
             vec!["New"],
             true,
             vec![catalog_item("new", "New")],
@@ -148,7 +148,7 @@ fn remote_sync_results_replace_configured_data_and_reset_progress() {
     app.provider_settings.models_syncing = true;
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderModelsSyncDone(Err("sync failed".to_string().into())),
+        SettingsMessage::ProviderModelsSyncDone(None, Err("sync failed".to_string().into())),
     );
     assert_eq!(app.provider_settings.save_error.as_deref(), Some("sync failed"));
     assert!(!app.provider_settings.models_syncing);
@@ -229,7 +229,7 @@ fn connect_submit_validates_key_and_handles_both_results() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderConnectDone(loaded(Vec::new(), false, Vec::new())),
+        SettingsMessage::ProviderConnectDone(None, loaded(Vec::new(), false, Vec::new())),
     );
     assert!(app.provider_settings.connect_modal.is_none());
     assert!(app.provider_settings.connect_error.is_none());
@@ -263,7 +263,7 @@ fn disconnect_messages_manage_confirmation_and_result_errors() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderDisconnectDone(Err("disconnect failed".to_string().into())),
+        SettingsMessage::ProviderDisconnectDone(None, Err("disconnect failed".to_string().into())),
     );
     assert!(!app.provider_settings.loading);
     assert_eq!(app.provider_settings.save_error.as_deref(), Some("disconnect failed"));
@@ -272,7 +272,7 @@ fn disconnect_messages_manage_confirmation_and_result_errors() {
     assert!(app.provider_settings.loading);
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderDisconnectDone(loaded(Vec::new(), false, Vec::new())),
+        SettingsMessage::ProviderDisconnectDone(None, loaded(Vec::new(), false, Vec::new())),
     );
     assert!(!app.provider_settings.loading);
     assert!(app.provider_settings.disconnect_confirm_provider_id.is_none());
@@ -301,7 +301,7 @@ fn custom_provider_open_close_and_edit_results_manage_modal_state() {
         headers: vec![ProviderHeaderDraft::default()],
         models: vec![CustomProviderModelDraft::default()],
     };
-    let _ = update(&mut app, SettingsMessage::CustomProviderEditLoaded(Ok(draft)));
+    let _ = update(&mut app, SettingsMessage::CustomProviderEditLoaded(None, Ok(draft)));
     assert!(!app.provider_settings.loading);
     assert!(app.provider_settings.custom_provider_modal_open);
     assert_eq!(app.provider_settings.custom_editing_provider_id.as_deref(), Some("custom"));
@@ -312,7 +312,7 @@ fn custom_provider_open_close_and_edit_results_manage_modal_state() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::CustomProviderEditLoaded(Err("invalid config".to_string().into())),
+        SettingsMessage::CustomProviderEditLoaded(None, Err("invalid config".to_string().into())),
     );
     assert_eq!(app.provider_settings.save_error.as_deref(), Some("invalid config"));
 }
@@ -716,7 +716,7 @@ fn custom_provider_save_validates_each_boundary_and_handles_results() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::CustomProviderSaveDone(Err("save failed".to_string().into())),
+        SettingsMessage::CustomProviderSaveDone(None, Err("save failed".to_string().into())),
     );
     assert!(!app.provider_settings.loading);
     assert_eq!(app.provider_settings.save_error.as_deref(), Some("save failed"));
@@ -725,7 +725,7 @@ fn custom_provider_save_validates_each_boundary_and_handles_results() {
     app.provider_settings.custom_editing_provider_id = Some("custom".to_string());
     let _ = update(
         &mut app,
-        SettingsMessage::CustomProviderSaveDone(loaded(
+        SettingsMessage::CustomProviderSaveDone(None, loaded(
             vec!["Saved"],
             true,
             vec![catalog_item("saved", "Saved")],
@@ -775,14 +775,14 @@ fn catalog_and_popular_provider_messages_cover_success_error_and_bounds() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderCatalogLoaded(Err("catalog failed".to_string().into())),
+        SettingsMessage::ProviderCatalogLoaded(None, Err("catalog failed".to_string().into())),
     );
     assert!(!app.provider_settings.catalog_loading);
     assert_eq!(app.provider_settings.save_error.as_deref(), Some("catalog failed"));
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProviderCatalogLoaded(Ok(vec![catalog_item("openai", "OpenAI")])),
+        SettingsMessage::ProviderCatalogLoaded(None, Ok(vec![catalog_item("openai", "OpenAI")])),
     );
     assert_eq!(app.provider_settings.catalog_items.len(), 1);
 
@@ -831,7 +831,7 @@ fn shiju_official_provider_messages_are_idempotent() {
 
     let _ = update(
         &mut app,
-        SettingsMessage::ProvidersRefreshed(loaded(vec!["shiju", "openai"], true, Vec::new())),
+        SettingsMessage::ProvidersRefreshed(None, loaded(vec!["shiju", "openai"], true, Vec::new())),
     );
     assert_eq!(app.provider_settings.popular_patterns, ["openai"]);
 
@@ -839,7 +839,7 @@ fn shiju_official_provider_messages_are_idempotent() {
         let endpoint = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1);
         let (_, effect) = super::update(
             &mut app.provider_settings,
-            &mut app.model_settings,
+            Some(&mut app.model_settings),
             endpoint.clone(),
             desktop_config::ConfigAccess::new(endpoint, None),
             account_active,

@@ -9,9 +9,9 @@ use serde_json::json;
 #[test]
 fn task_builders_schedule_runtime_work() {
     let tasks = [
-        refresh_task(endpoint(), config()),
-        sync_remote_task(endpoint(), config()),
-        load_catalog_task(endpoint()),
+        refresh_task(endpoint(), config(), None),
+        sync_remote_task(endpoint(), config(), None),
+        load_catalog_task(endpoint(), None),
         save_popular_providers_task(config(), vec!["OpenAI".to_string()]),
     ];
 
@@ -22,7 +22,7 @@ fn task_builders_schedule_runtime_work() {
 
 #[test]
 fn providers_refreshed_message_preserves_success_payload() {
-    let message = providers_refreshed_message(Ok((
+    let message = providers_refreshed_message(None, Ok((
         std::collections::HashMap::new(),
         vec!["openai".to_string()],
         true,
@@ -30,7 +30,7 @@ fn providers_refreshed_message_preserves_success_payload() {
         Vec::new(),
     )));
 
-    let Message::Settings(SettingsMessage::ProvidersRefreshed(Ok((
+    let Message::Settings(SettingsMessage::ProvidersRefreshed(None, Ok((
         providers,
         patterns,
         configured,
@@ -51,24 +51,24 @@ fn providers_refreshed_message_preserves_success_payload() {
 // 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn provider_result_messages_preserve_errors() {
-    let refreshed = providers_refreshed_message(Err("refresh failed".to_string().into()));
-    let synced = provider_models_sync_done_message(Err("sync failed".to_string().into()));
+    let refreshed = providers_refreshed_message(None, Err("refresh failed".to_string().into()));
+    let synced = provider_models_sync_done_message(None, Err("sync failed".to_string().into()));
 
     assert!(matches!(
         refreshed,
-        Message::Settings(SettingsMessage::ProvidersRefreshed(Err(error)))
+        Message::Settings(SettingsMessage::ProvidersRefreshed(None, Err(error)))
             if error.display(config_ui::DesktopLocale::SimplifiedChinese) == "refresh failed"
     ));
     assert!(matches!(
         synced,
-        Message::Settings(SettingsMessage::ProviderModelsSyncDone(Err(error)))
+        Message::Settings(SettingsMessage::ProviderModelsSyncDone(None, Err(error)))
             if error.display(config_ui::DesktopLocale::SimplifiedChinese) == "sync failed"
     ));
 }
 
 #[test]
 fn provider_models_sync_done_message_preserves_success_payload() {
-    let message = provider_models_sync_done_message(Ok((
+    let message = provider_models_sync_done_message(None, Ok((
         std::collections::HashMap::new(),
         vec!["anthropic".to_string()],
         false,
@@ -76,7 +76,7 @@ fn provider_models_sync_done_message_preserves_success_payload() {
         Vec::new(),
     )));
 
-    let Message::Settings(SettingsMessage::ProviderModelsSyncDone(Ok((
+    let Message::Settings(SettingsMessage::ProviderModelsSyncDone(None, Ok((
         providers,
         patterns,
         configured,
@@ -95,16 +95,16 @@ fn provider_models_sync_done_message_preserves_success_payload() {
 
 #[test]
 fn provider_catalog_loaded_message_preserves_success_and_error() {
-    let loaded = provider_catalog_loaded_message(Ok(Vec::new()));
-    let failed = provider_catalog_loaded_message(Err("catalog failed".to_string().into()));
+    let loaded = provider_catalog_loaded_message(None, Ok(Vec::new()));
+    let failed = provider_catalog_loaded_message(None, Err("catalog failed".to_string().into()));
 
     assert!(matches!(
         loaded,
-        Message::Settings(SettingsMessage::ProviderCatalogLoaded(Ok(items))) if items.is_empty()
+        Message::Settings(SettingsMessage::ProviderCatalogLoaded(None, Ok(items))) if items.is_empty()
     ));
     assert!(matches!(
         failed,
-        Message::Settings(SettingsMessage::ProviderCatalogLoaded(Err(error)))
+        Message::Settings(SettingsMessage::ProviderCatalogLoaded(None, Err(error)))
             if error.display(config_ui::DesktopLocale::SimplifiedChinese) == "catalog failed"
     ));
 }

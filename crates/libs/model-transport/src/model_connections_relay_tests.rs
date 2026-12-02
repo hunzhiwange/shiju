@@ -560,14 +560,10 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
                 if exhausted {
                     return StatusCode::TOO_MANY_REQUESTS.into_response();
                 }
-                (
-                    [("content-type", "text/event-stream")],
-                    concat!(
-                        "data: {\"type\":\"response.created\",\"response\":{\"object\":\"response\",\"status\":\"in_progress\",\"id\":\"upstream\"}}\n\n",
-                        "data: {\"type\":\"response.completed\",\"response\":{\"object\":\"response\",\"status\":\"completed\",\"id\":\"upstream\",\"output\":[]}}\n\n"
-                    ),
-                )
-                    .into_response()
+                axum::response::Response::new(axum::body::Body::from(concat!(
+                    "data: {\"type\":\"response.created\",\"response\":{\"object\":\"response\",\"status\":\"in_progress\",\"id\":\"upstream\"}}\n\n",
+                    "data: {\"type\":\"response.completed\",\"response\":{\"object\":\"response\",\"status\":\"completed\",\"id\":\"upstream\",\"output\":[]}}\n\n"
+                )))
             }
         }),
     );
@@ -585,7 +581,12 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     };
     let credential = BoundCredential::chatgpt("fixture-subscription").unwrap();
     let transport = ProviderTransport::new().unwrap();
-    let success = br#"{"model":"selected","input":[{"type":"message","role":"system","content":"instruction"}],"stream":true,"store":true,"temperature":0.2}"#;
+    let success = br#"{"model":"selected","input":[{"type":"message","role":"system","content":"instruction"}],
+        "stream":true,"store":true,"temperature":0.2,
+        "tools":[{"type":"function","name":"lookup","strict":true,"parameters":{
+            "type":"object","additionalProperties":false,"required":["answers","default"],
+            "properties":{"answers":{"type":"object","additionalProperties":false},
+                          "default":{"type":"string","default":"initial"}}}}]}"#;
     let response = crate::provider_transport::with_loopback_chatgpt(
         address,
         transport.execute_bound(
@@ -599,6 +600,7 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     )
     .await
     .unwrap();
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
     let wire = to_bytes(response.into_body(), 8192).await.unwrap();
     assert!(std::str::from_utf8(&wire).unwrap().contains("response.completed"));
     let (headers, outgoing) = requests.recv().await.unwrap();
@@ -608,6 +610,12 @@ async fn model_connection_chatgpt_keeps_the_responses_endpoint_and_subscription_
     assert_eq!(outgoing["store"], false);
     assert_eq!(outgoing["stream"], true);
     assert!(outgoing.get("temperature").is_none());
+    let tool = &outgoing["tools"][0]["tools"][0];
+    assert_eq!(tool["strict"], true);
+    assert_eq!(tool["parameters"]["properties"]["answers"], json!({
+        "type":"object", "additionalProperties":false, "properties":{}, "required":[],
+    }));
+    assert_eq!(tool["parameters"]["properties"]["default"], json!({"type":"string"}));
 
     let exhausted = br#"{"model":"selected","input":"exhausted","stream":true}"#;
     let error = crate::provider_transport::with_loopback_chatgpt(

@@ -721,7 +721,11 @@ fn update_navigation(
             }
             if visible {
                 let tab = app.navigation_panels.system_settings_tab;
-                crate::app::components::system_settings::task_settings::load(app, tab)
+                if tab == crate::app::components::system_settings::SystemTab::Providers {
+                    crate::app::message::settings::providers::refresh_for_current_project(app)
+                } else {
+                    crate::app::components::system_settings::task_settings::load(app, tab)
+                }
             } else {
                 app.task_settings_project = None;
                 crate::app::message::editor::metrics::commit(app, None)

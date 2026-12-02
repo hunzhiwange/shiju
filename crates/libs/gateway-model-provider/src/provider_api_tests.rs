@@ -59,6 +59,24 @@ async fn provider_list_omits_directory_query_when_directory_is_none() {
 }
 
 #[tokio::test]
+async fn provider_list_refresh_preserves_the_directory_scope() {
+    let server = test_support::server(vec![(
+        200,
+        json!({"all": [], "default": {}, "connected": []}),
+    )]);
+
+    server
+        .client()
+        .refresh_provider_list_for_directory(Some("/tmp/worktree"))
+        .await
+        .expect("refresh provider list");
+
+    let request = server.take_request();
+    assert_eq!(request.path, "/v1/provider?directory=%2Ftmp%2Fworktree&refresh=true");
+    server.join();
+}
+
+#[tokio::test]
 async fn provider_list_surfaces_error_for_non_success_status() {
     let server = test_support::server(vec![(404, json!({"error": "missing"}))]);
 

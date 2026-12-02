@@ -16,7 +16,7 @@ use super::messages::{
     WebSearchMessage,
 };
 use super::models::models_refresh_task;
-use super::providers::refresh_task;
+use super::providers::refresh_for_current_project;
 
 pub(crate) fn open_agent_management(
     app: &mut App,
@@ -171,15 +171,11 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     super::messages::ThemesMessage::Refresh,
                 )))
             } else if tab == SystemTab::Providers {
-                app.provider_settings.loading = true;
-                app.provider_settings.connect_error = None;
-                app.provider_settings.save_error = None;
-                refresh_task()
+                refresh_for_current_project(app)
             } else if tab == SystemTab::Models {
                 app.model_settings.active_tab = crate::app::state::ModelConfigTab::Models;
-                app.model_settings.loading = true;
                 app.model_settings.save_error = None;
-                models_refresh_task()
+                models_refresh_task(app)
             } else if tab == SystemTab::Runtime {
                 app.runtime_settings.save_error = None;
                 Task::done(Message::Settings(SettingsMessage::Runtime(RuntimeMessage::Refresh)))
@@ -309,9 +305,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.navigation_panels.system_settings_help_tab = None;
             let refresh = match tab {
                 crate::app::state::ModelConfigTab::Models => {
-                    app.model_settings.loading = true;
                     app.model_settings.save_error = None;
-                    models_refresh_task()
+                    models_refresh_task(app)
                 }
                 crate::app::state::ModelConfigTab::ModelRoutes
                 | crate::app::state::ModelConfigTab::QueryClassification => Task::done(
@@ -319,9 +314,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 ),
                 crate::app::state::ModelConfigTab::Multimodal => {
                     app.multimodal_settings.save_error = None;
-                    app.model_settings.loading = true;
                     app.model_settings.save_error = None;
-                    let refresh = models_refresh_task();
+                    let refresh = models_refresh_task(app);
                     #[cfg(not(target_arch = "wasm32"))]
                     let refresh = Task::batch([refresh, super::multimodal::refresh_media_catalog(app)]);
                     refresh

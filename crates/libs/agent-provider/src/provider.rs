@@ -320,6 +320,14 @@ pub async fn settings_provider_list(
     Ok((snapshot.settings.providers.clone(), snapshot.defaults.clone()))
 }
 
+/// Read the desktop's existing local credentials when the gateway has verified the caller.
+pub async fn settings_provider_list_for_local_gateway(
+    refresh: bool,
+) -> Result<(HashMap<String, Info>, HashMap<String, String>), CatalogError> {
+    let snapshot = catalog_state(refresh).await?;
+    Ok((snapshot.settings.providers.clone(), snapshot.defaults.clone()))
+}
+
 /// 撤销当前作用域的目录缓存；等待进行中的初始化结束后再清除。
 pub async fn invalidate_cache() {
     *instance_state()().await.lock().await = None;
@@ -911,25 +919,15 @@ async fn build_state_from_config(
             }
 
             // 集成认证系统的提供商信息
-            for (provider_id, info) in auth::all() {
+            for (provider_id, auth::Info::Api(api)) in auth::all() {
                 if connections.contains_key(&provider_id) {
                     continue;
                 }
-                let (next_source, next_key) = match info {
-                    auth::Info::Api(api) => (ProviderSource::Api, Some(api.key)),
-                    auth::Info::Oauth(_) => {
-                        (ProviderSource::Api, Some(auth::OAUTH_DUMMY_KEY.to_string()))
-                    }
-                    auth::Info::Wellknown(_) => {
-                        (ProviderSource::Api, Some(auth::OAUTH_DUMMY_KEY.to_string()))
-                    }
-                };
-
                 if let Some(p) = database.get_mut(&provider_id) {
-                    p.source = next_source;
+                    p.source = ProviderSource::Api;
                     // 只在当前密钥为空时更新
                     if p.key.as_deref().unwrap_or_default().trim().is_empty() {
-                        p.key = next_key;
+                        p.key = Some(api.key);
                     }
                 }
             }

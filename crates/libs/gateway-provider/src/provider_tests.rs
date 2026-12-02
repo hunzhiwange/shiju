@@ -1,32 +1,15 @@
-// 覆盖提供商目录、认证方式与 OAuth 路由契约。
+// 覆盖提供商目录与路由契约。
 
 use super::*;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::Query;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use tower::ServiceExt;
 
-fn json_request(method: Method, uri: &str, body: serde_json::Value) -> Request<Body> {
-    Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(axum::http::header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
-        .expect("request should build")
-}
-
-async fn response_json(response: axum::response::Response) -> serde_json::Value {
-    let body = to_bytes(response.into_body(), usize::MAX).await.expect("body should be readable");
-    serde_json::from_slice(&body).expect("response should be json")
-}
-
-// OAuth 请求形状与路由委托分开验证，避免协议校验被后端未实现状态掩盖。
 #[test]
 fn router_builds_with_unit_state() {
     let _ = router::<()>();
 }
-
-// 拒绝路径除状态码外还检查状态保持不变，防止错误响应掩盖已发生的副作用。
 
 #[tokio::test]
 async fn provider_list_returns_defaults_and_sorted_connections() {
@@ -61,84 +44,20 @@ async fn provider_list_returns_defaults_and_sorted_connections() {
 }
 
 #[tokio::test]
-async fn router_oauth_authorize_reports_unsupported() {
-    let response = router::<()>()
-        .layer(Extension(TenantScope::default()))
-        .oneshot(json_request(
-            Method::POST,
-            "/provider/custom/oauth/authorize",
-            serde_json::json!({"method": 7}),
-        ))
-        .await
-        .expect("route should respond");
-
-    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
-    assert!(response_json(response).await["error"].as_str().unwrap().contains("unsupported"));
-}
-
-#[tokio::test]
-async fn router_oauth_callback_accepts_absent_code_and_reports_unsupported() {
-    let response = router::<()>()
-        .layer(Extension(TenantScope::default()))
-        .oneshot(json_request(
-            Method::POST,
-            "/provider/custom/oauth/callback",
-            serde_json::json!({"method": 1}),
-        ))
-        .await
-        .expect("route should respond");
-
-    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
-}
-
-#[tokio::test]
-async fn router_oauth_routes_reject_invalid_json_shapes() {
+async fn router_does_not_expose_retired_provider_auth_routes() {
     let app = router::<()>().layer(Extension(TenantScope::default()));
-    let missing_method = app
-        .clone()
-        .oneshot(json_request(
-            Method::POST,
-            "/provider/custom/oauth/authorize",
-            serde_json::json!({}),
-        ))
-        .await
-        .expect("route should respond");
-    let non_numeric_method = app
-        .oneshot(json_request(
-            Method::POST,
-            "/provider/custom/oauth/callback",
-            serde_json::json!({"method": "first", "code": null}),
-        ))
-        .await
-        .expect("route should respond");
-
-    assert_eq!(missing_method.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(non_numeric_method.status(), StatusCode::UNPROCESSABLE_ENTITY);
-}
-
-#[tokio::test]
-async fn router_rejects_wrong_method_and_unknown_oauth_action() {
-    let app = router::<()>().layer(Extension(TenantScope::default()));
-    let wrong_method = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/provider/custom/oauth/authorize")
-                .body(Body::empty())
-                .expect("request should build"),
-        )
-        .await
-        .expect("route should respond");
-    let unknown_action = app
-        .oneshot(json_request(
-            Method::POST,
-            "/provider/custom/oauth/unknown",
-            serde_json::json!({"method": 0}),
-        ))
-        .await
-        .expect("route should respond");
-
-    assert_eq!(wrong_method.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(unknown_action.status(), StatusCode::NOT_FOUND);
+    for (method, path) in [
+        (Method::GET, "/provider/auth"),
+        (Method::POST, "/provider/custom/oauth/authorize"),
+        (Method::POST, "/provider/custom/oauth/callback"),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"method":0}"#))
+            .expect("request should build");
+        let response = app.clone().oneshot(request).await.expect("route should respond");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
 }

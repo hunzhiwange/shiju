@@ -8,20 +8,10 @@ use std::fs;
 use serde_json::json;
 
 use super::{all_from, get_from, remove_from, resolve_filepath, set_to, write_auth_file};
-use auth_types::{ApiInfo, Info, OauthInfo, WellKnownInfo};
+use auth_types::{ApiInfo, Info};
 
 fn api_info(key: &str) -> Info {
     Info::Api(ApiInfo { key: key.to_string() })
-}
-
-fn oauth_info(refresh: &str) -> Info {
-    Info::Oauth(OauthInfo {
-        refresh: refresh.to_string(),
-        access: "access-token".to_string(),
-        expires: 123,
-        account_id: Some("account-1".to_string()),
-        enterprise_url: None,
-    })
 }
 
 fn assert_api_key(info: Option<Info>, expected: &str) {
@@ -97,7 +87,7 @@ fn all_from_returns_empty_when_path_is_directory() {
 }
 
 #[test]
-fn all_from_reads_valid_entries_and_ignores_malformed_entries() {
+fn all_from_loads_api_keys_among_unsupported_and_malformed_entries() {
     let temp = tempfile::tempdir().expect("temp dir should be created");
     let path = temp.path().join("auth.json");
 
@@ -127,23 +117,8 @@ fn all_from_reads_valid_entries_and_ignores_malformed_entries() {
 
     let data = all_from(&path);
 
-    assert_eq!(data.len(), 3);
+    assert_eq!(data.len(), 1);
     assert_api_key(data.get("api").cloned(), "api-key");
-    match data.get("oauth") {
-        Some(Info::Oauth(oauth)) => {
-            assert_eq!(oauth.refresh, "refresh-token");
-            assert_eq!(oauth.account_id.as_deref(), Some("account-1"));
-        }
-        other => panic!("expected oauth info, got {other:?}"),
-    }
-    match data.get("wellknown") {
-        Some(Info::Wellknown(wellknown)) => {
-            assert_eq!(wellknown.key, "wellknown-key");
-            assert_eq!(wellknown.token, "wellknown-token");
-        }
-        other => panic!("expected wellknown info, got {other:?}"),
-    }
-    assert!(!data.contains_key("bad"));
 }
 
 #[test]
@@ -163,17 +138,14 @@ fn set_to_creates_parent_directory_and_preserves_existing_entries() {
     let path = temp.path().join("nested").join("auth.json");
 
     set_to(&path, "openai", &api_info("old-key")).expect("first auth should be written");
-    set_to(&path, "anthropic", &oauth_info("refresh-token"))
+    set_to(&path, "anthropic", &api_info("anthropic-key"))
         .expect("second auth should be written");
     set_to(&path, "openai", &api_info("new-key")).expect("auth should be overwritten");
 
     let data = all_from(&path);
     assert_eq!(data.len(), 2);
     assert_api_key(data.get("openai").cloned(), "new-key");
-    match data.get("anthropic") {
-        Some(Info::Oauth(oauth)) => assert_eq!(oauth.refresh, "refresh-token"),
-        other => panic!("expected oauth info, got {other:?}"),
-    }
+    assert_api_key(data.get("anthropic").cloned(), "anthropic-key");
 }
 
 #[test]
@@ -191,46 +163,12 @@ fn set_to_replaces_malformed_file_with_requested_entry() {
 }
 
 #[test]
-fn set_to_round_trips_oauth_boundary_fields() {
-    let temp = tempfile::tempdir().expect("temp dir should be created");
-    let path = temp.path().join("auth.json");
-    let info = Info::Oauth(OauthInfo {
-        refresh: "refresh-value".to_string(),
-        access: "access-value".to_string(),
-        expires: i64::MIN,
-        account_id: None,
-        enterprise_url: Some("https://enterprise.example".to_string()),
-    });
-
-    set_to(&path, "oauth-provider", &info).expect("oauth auth should be written");
-
-    match get_from(&path, "oauth-provider") {
-        Some(Info::Oauth(oauth)) => {
-            assert_eq!(oauth.refresh, "refresh-value");
-            assert_eq!(oauth.access, "access-value");
-            assert_eq!(oauth.expires, i64::MIN);
-            assert!(oauth.account_id.is_none());
-            assert_eq!(oauth.enterprise_url.as_deref(), Some("https://enterprise.example"));
-        }
-        other => panic!("expected oauth info, got {other:?}"),
-    }
-}
-
-#[test]
 fn remove_from_deletes_matching_entry_and_keeps_others() {
     let temp = tempfile::tempdir().expect("temp dir should be created");
     let path = temp.path().join("auth.json");
 
     set_to(&path, "openai", &api_info("openai-key")).expect("openai auth should be written");
-    set_to(
-        &path,
-        "known",
-        &Info::Wellknown(WellKnownInfo {
-            key: "wellknown-key".to_string(),
-            token: "wellknown-token".to_string(),
-        }),
-    )
-    .expect("wellknown auth should be written");
+    set_to(&path, "anthropic", &api_info("anthropic-key")).expect("anthropic auth should be written");
 
     remove_from(&path, "openai").expect("openai auth should be removed");
     remove_from(&path, "missing").expect("missing auth removal should still write");
@@ -238,10 +176,7 @@ fn remove_from_deletes_matching_entry_and_keeps_others() {
     let data = all_from(&path);
     assert_eq!(data.len(), 1);
     assert!(!data.contains_key("openai"));
-    match data.get("known") {
-        Some(Info::Wellknown(wellknown)) => assert_eq!(wellknown.token, "wellknown-token"),
-        other => panic!("expected wellknown info, got {other:?}"),
-    }
+    assert_api_key(data.get("anthropic").cloned(), "anthropic-key");
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_routing_services::adapter_selection::{ProviderType, auth_headers};
+use axum::http::{HeaderMap, HeaderValue, header};
 use model_protocols::{
     ModelProtocol, ProtocolAuthentication, ProtocolEndpoint, ProtocolEvidence,
     ProtocolEvidenceKind, ProtocolModelScope,
@@ -462,14 +462,38 @@ impl Account {
     }
 }
 
-fn headers(session: &CopilotSession) -> Result<axum::http::HeaderMap, StatusCode> {
+fn headers(session: &CopilotSession) -> Result<HeaderMap, StatusCode> {
     let token = session
         .authorization
         .to_str()
         .ok()
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    auth_headers(ProviderType::GitHubCopilot, token)
+    if token.is_empty() || token.len() > 16384 || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let mut authorization = session.authorization.clone();
+    authorization.set_sensitive(true);
+    let mut headers = HeaderMap::new();
+    headers.insert(header::AUTHORIZATION, authorization);
+    for (name, value) in [
+        ("editor-version", "vscode/1.110.1"),
+        ("editor-plugin-version", "copilot-chat/0.38.2"),
+        ("copilot-integration-id", "vscode-chat"),
+        ("user-agent", "GitHubCopilotChat/0.38.2"),
+        ("x-github-api-version", "2025-10-01"),
+        ("openai-intent", "conversation-agent"),
+        ("x-initiator", "user"),
+        ("x-interaction-type", "conversation-agent"),
+        ("x-vscode-user-agent-library-version", "electron-fetch"),
+    ] {
+        headers.insert(header::HeaderName::from_static(name), HeaderValue::from_static(value));
+    }
+    let request_id = HeaderValue::from_str(&uuid::Uuid::new_v4().to_string())
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    headers.insert("x-request-id", request_id.clone());
+    headers.insert("x-agent-task-id", request_id);
+    Ok(headers)
 }
 
 async fn read_models(mut response: reqwest::Response) -> Result<Models, ApiError> {

@@ -15,16 +15,19 @@ use crate::provider_message::ProvidersLoaded;
 use crate::provider_tasks::load_gateway_providers;
 use crate::provider_helpers::{build_catalog_from_sources};
 
-fn providers_refreshed_message(result: ProvidersLoaded) -> Message {
-    Message::Settings(SettingsMessage::ProvidersRefreshed(result))
+fn providers_refreshed_message(directory: Option<String>, result: ProvidersLoaded) -> Message {
+    Message::Settings(SettingsMessage::ProvidersRefreshed(directory, result))
 }
 
-fn provider_models_sync_done_message(result: ProvidersLoaded) -> Message {
-    Message::Settings(SettingsMessage::ProviderModelsSyncDone(result))
+fn provider_models_sync_done_message(directory: Option<String>, result: ProvidersLoaded) -> Message {
+    Message::Settings(SettingsMessage::ProviderModelsSyncDone(directory, result))
 }
 
-fn provider_catalog_loaded_message(result: Result<Vec<ModelCatalogEntry>, Feedback>) -> Message {
-    Message::Settings(SettingsMessage::ProviderCatalogLoaded(result))
+fn provider_catalog_loaded_message(
+    directory: Option<String>,
+    result: Result<Vec<ModelCatalogEntry>, Feedback>,
+) -> Message {
+    Message::Settings(SettingsMessage::ProviderCatalogLoaded(directory, result))
 }
 
 fn popular_providers_saved_message(result: Result<(), Feedback>) -> Message {
@@ -44,13 +47,18 @@ fn popular_providers_patch(list: Vec<String>) -> serde_json::Value {
 ///
 /// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
-pub fn refresh_task(endpoint: GatewayEndpoint, config: ConfigAccess) -> Task<Message> {
+pub fn refresh_task(
+    endpoint: GatewayEndpoint,
+    config: ConfigAccess,
+    directory: Option<String>,
+) -> Task<Message> {
+    let request_directory = directory.clone();
     Task::perform(
         async move {
             model_provider::invalidate_cache().await;
-            crate::provider_tasks::load_settings(endpoint, config).await
+            crate::provider_tasks::load_settings(endpoint, config, request_directory.as_deref()).await
         },
-        providers_refreshed_message,
+        move |result| providers_refreshed_message(directory.clone(), result),
     )
 }
 
@@ -60,14 +68,19 @@ pub fn refresh_task(endpoint: GatewayEndpoint, config: ConfigAccess) -> Task<Mes
 ///
 /// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
-pub fn sync_remote_task(endpoint: GatewayEndpoint, config: ConfigAccess) -> Task<Message> {
+pub fn sync_remote_task(
+    endpoint: GatewayEndpoint,
+    config: ConfigAccess,
+    directory: Option<String>,
+) -> Task<Message> {
+    let request_directory = directory.clone();
     Task::perform(
         async move {
             provider_models::refresh().await;
             model_provider::invalidate_cache().await;
-            crate::provider_tasks::load_settings(endpoint, config).await
+            crate::provider_tasks::load_settings(endpoint, config, request_directory.as_deref()).await
         },
-        provider_models_sync_done_message,
+        move |result| provider_models_sync_done_message(directory.clone(), result),
     )
 }
 
@@ -75,15 +88,18 @@ pub fn sync_remote_task(endpoint: GatewayEndpoint, config: ConfigAccess) -> Task
 ///
 /// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
-pub fn load_catalog_task(endpoint: GatewayEndpoint) -> Task<Message> {
+pub fn load_catalog_task(endpoint: GatewayEndpoint, directory: Option<String>) -> Task<Message> {
+    let request_directory = directory.clone();
     Task::perform(
         async move {
             model_provider::invalidate_cache().await;
-            let providers = load_gateway_providers(endpoint).await.map_err(Feedback::gateway)?;
+            let providers = load_gateway_providers(endpoint, request_directory.as_deref())
+                .await
+                .map_err(Feedback::gateway)?;
             let raw_providers = provider_models::get().await;
             Ok(build_catalog_from_sources(&raw_providers, &providers))
         },
-        provider_catalog_loaded_message,
+        move |result| provider_catalog_loaded_message(directory.clone(), result),
     )
 }
 

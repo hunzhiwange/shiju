@@ -28,8 +28,6 @@ pub struct CodexBrowserStart {
     target_account_id: Option<String>,
     redirect_uri: String,
     client: Client,
-    #[cfg(feature = "test-support")]
-    oauth_fixture: Option<Url>,
     callback: LoopbackCallback,
     polling: tokio::sync::Mutex<()>,
 }
@@ -97,36 +95,9 @@ impl CodexBrowserStart {
             target_account_id,
             redirect_uri,
             client,
-            #[cfg(feature = "test-support")]
-            oauth_fixture: None,
             callback,
             polling: tokio::sync::Mutex::new(()),
         })
-    }
-
-    #[cfg(feature = "test-support")]
-    #[doc(hidden)]
-    pub fn with_loopback_oauth(
-        flows: &AuthFlows,
-        scope: AuthAccountScope<'_>,
-        input: AuthStartRequest,
-        address: std::net::SocketAddr,
-        lifetime: Duration,
-    ) -> Result<Self, AuthErrorCode> {
-        if !address.ip().is_loopback() || address.port() == 0 {
-            return Err(AuthErrorCode::InvalidInput);
-        }
-        let origin =
-            Url::parse(&format!("http://{address}")).map_err(|_| AuthErrorCode::InvalidInput)?;
-        let mut started = Self::start_on(flows, scope, input, true, 0, lifetime)?;
-        started.client = Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|_| AuthErrorCode::ExecutionHostUnavailable)?;
-        started.oauth_fixture = Some(origin);
-        Ok(started)
     }
 
     pub async fn poll(
@@ -141,20 +112,7 @@ impl CodexBrowserStart {
             &AccountCredential,
         ) -> Result<(), AuthErrorCode>,
     ) -> Result<AuthFlow, AuthErrorCode> {
-        self.poll_with(
-            flows,
-            scope,
-            |_request| {
-                #[cfg(feature = "test-support")]
-                if let Some(origin) = &self.oauth_fixture {
-                    let mut url = origin.clone();
-                    url.set_path(_request.url().path());
-                    *_request.url_mut() = url;
-                }
-            },
-            persist,
-        )
-        .await
+        self.poll_with(flows, scope, |_| {}, persist).await
     }
 
     pub(super) async fn poll_with(

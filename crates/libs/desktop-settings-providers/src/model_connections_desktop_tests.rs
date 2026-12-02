@@ -16,6 +16,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const PROVIDER: &str = "shiju-desktop-connection-fixture";
 const KEY: &str = "fixture-only-key";
 const LOGIN: &str = "https://login.fixture.invalid/authorize";
+const PROJECT_DIRECTORY: &str = "/fixture/project";
 
 type Pending = tokio::task::JoinHandle<Option<Message>>;
 
@@ -50,7 +51,7 @@ impl Fixture {
         let config = desktop_config::ConfigAccess::new(self.endpoint.clone(), None);
         crate::provider_update::update(
             &mut self.state,
-            &mut self.models,
+            Some(&mut self.models),
             self.endpoint.clone(),
             config,
             false,
@@ -87,7 +88,13 @@ impl Fixture {
     fn exchange(&self, expected: &str, body: Value) -> Value {
         let request = self.requests.recv_timeout(TIMEOUT).expect("gateway request");
         let (head, input) = request.split_once("\r\n\r\n").unwrap();
-        assert_eq!(head.lines().next().unwrap(), format!("{expected} HTTP/1.1"));
+        let query = match self.state.directory.as_deref() {
+            Some(PROJECT_DIRECTORY) if expected.contains(" /v1/provider") => {
+                "?directory=%2Ffixture%2Fproject"
+            }
+            _ => "",
+        };
+        assert_eq!(head.lines().next().unwrap(), format!("{expected}{query} HTTP/1.1"));
         self.responses.send(Some(body.to_string())).unwrap();
         if input.is_empty() { Value::Null } else { serde_json::from_str(input).unwrap() }
     }

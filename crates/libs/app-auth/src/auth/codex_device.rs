@@ -47,15 +47,8 @@ pub struct CodexDeviceAuth {
 pub struct CodexDeviceStart {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
-    deadline: Instant,
     target_account_id: Option<String>,
     grant: Arc<Mutex<Option<DeviceGrant>>>,
-}
-
-impl CodexDeviceStart {
-    pub fn deadline(&self) -> Instant {
-        self.deadline
-    }
 }
 
 #[derive(Clone)]
@@ -213,7 +206,7 @@ impl CodexDeviceAuth {
             user_code: Some(challenge.user_code),
             can_paste: None,
         };
-        Ok(CodexDeviceStart { response, flow_id, deadline, target_account_id, grant })
+        Ok(CodexDeviceStart { response, flow_id, target_account_id, grant })
     }
 
     /// Commit only within the original flow's scope, after upstream authorization.

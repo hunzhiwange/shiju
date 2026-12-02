@@ -116,24 +116,24 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
             message @ SettingsMessage::QuickMessages(_) => SettingsRoute::QuickMessages(message),
             SettingsMessage::AgentConfigSaved { tag, result } => SettingsRoute::AgentConfigSaved { tag, result },
             message @ (SettingsMessage::ProvidersRefresh
-        | SettingsMessage::ProvidersRefreshed(_)
+        | SettingsMessage::ProvidersRefreshed(..)
         | SettingsMessage::ProviderModelsSyncRemote
         | SettingsMessage::ProviderModelsSyncTick
-        | SettingsMessage::ProviderModelsSyncDone(_)
+        | SettingsMessage::ProviderModelsSyncDone(..)
         | SettingsMessage::ProviderConnection(_)
         | SettingsMessage::ProviderConnectOpen(_)
         | SettingsMessage::ProviderConnectClose
         | SettingsMessage::ProviderConnectApiKeyChanged(_)
         | SettingsMessage::ProviderConnectSubmit
-        | SettingsMessage::ProviderConnectDone(_)
+        | SettingsMessage::ProviderConnectDone(..)
         | SettingsMessage::ProviderDisconnectRequested(_)
         | SettingsMessage::ProviderDisconnectCanceled
         | SettingsMessage::ProviderDisconnectConfirmed(_)
         | SettingsMessage::ProviderDisconnect(_)
-        | SettingsMessage::ProviderDisconnectDone(_)
+        | SettingsMessage::ProviderDisconnectDone(..)
         | SettingsMessage::CustomProviderOpen
         | SettingsMessage::CustomProviderEditOpen(_)
-        | SettingsMessage::CustomProviderEditLoaded(_)
+        | SettingsMessage::CustomProviderEditLoaded(..)
         | SettingsMessage::CustomProviderClose
         | SettingsMessage::CustomProviderTabSelected(_)
         | SettingsMessage::CustomProviderIdChanged(_)
@@ -167,20 +167,20 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::CustomProviderModelsDiscover
         | SettingsMessage::CustomProviderModelsDiscovered { .. }
         | SettingsMessage::CustomProviderSave
-        | SettingsMessage::CustomProviderSaveDone(_)
+        | SettingsMessage::CustomProviderSaveDone(..)
         | SettingsMessage::PopularProviderRemove(_)
         | SettingsMessage::PopularProvidersSaved(_)
         | SettingsMessage::ProviderCatalogOpen
         | SettingsMessage::ProviderCatalogClose
         | SettingsMessage::ProviderCatalogQueryChanged(_)
-        | SettingsMessage::ProviderCatalogLoaded(_)
+        | SettingsMessage::ProviderCatalogLoaded(..)
         | SettingsMessage::ProviderCatalogAddToPopular(_) ) => SettingsRoute::ProvidersRefresh(message),
             message @ (SettingsMessage::ModelsRefresh
-        | SettingsMessage::ModelsRefreshed(_)
+        | SettingsMessage::ModelsRefreshed(_, _)
         | SettingsMessage::ModelsSetAll(_)
         | SettingsMessage::ProviderModelsSetAll(_, _)
         | SettingsMessage::ProviderModelsReset(_)
-        | SettingsMessage::ProviderModelsResetCompleted(_, _)
+        | SettingsMessage::ProviderModelsResetCompleted(_, _, _)
         | SettingsMessage::ProviderModelsExpansionToggled(_)
         | SettingsMessage::ModelStatusesSaved(_, _)
         | SettingsMessage::ModelQueryChanged(_)

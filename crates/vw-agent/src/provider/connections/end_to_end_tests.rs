@@ -28,9 +28,6 @@ pub fn model_connections_end_to_end_registry_covers_every_method() {
         ("api-key", ApiKey),
         ("environment-key", Local),
         ("chatgpt-token-sharing", Browser),
-        ("chatgpt-browser", Browser),
-        #[cfg(unix)]
-        ("codex-device-code", DeviceCode),
         #[cfg(unix)]
         ("copilot-device", DeviceCode),
         #[cfg(unix)]
@@ -219,7 +216,7 @@ pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
     if isolate("model_connections_end_to_end_gateway_denies_unavailable_methods", |path| {
         let mut providers = provider_model_cache::bundled_models("connection_withdrawal");
         providers.retain(|id, _| {
-            matches!(id.as_str(), "anthropic" | "google" | "xai" | "zai" | "zhipuai")
+            matches!(id.as_str(), "anthropic" | "google" | "openai" | "xai" | "zai" | "zhipuai")
         });
         std::fs::write(path, serde_json::to_vec(&providers).unwrap()).unwrap();
     })
@@ -235,6 +232,7 @@ pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
     for (provider, method) in [
         ("anthropic", "api-key"),
         ("google", "api-key"),
+        ("openai", "api-key"),
         ("xai", "api-key"),
         ("zai", "api-key"),
         ("zhipuai", "api-key"),
@@ -253,6 +251,43 @@ pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
             "supergrok-device" | "google-ai-plan" | "opencode-console-oauth" | "kimi-native-device"
         ) && !GLM_CODING_PLAN_PROVIDERS.contains(&entry.provider_id.as_str())
     }));
+
+    for method in ["chatgpt-browser", "codex-device-code"] {
+        assert!(!methods.iter().any(|entry| entry.method_id == method));
+        let (status, _) = gateway
+            .request(
+                HttpMethod::POST,
+                "/provider/connections",
+                json!({"provider_id": "openai", "method_id": method, "input": {}}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        let (status, _) = gateway
+            .request(
+                HttpMethod::GET,
+                &format!("/provider/connections/flows/{method}/retired-flow"),
+                Value::Null,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+
+        let tenant = gateway.tenant.clone();
+        let directory = gateway.directory.clone();
+        let saved = on_storage_thread(move || {
+            let registry = chatgpt::open_registry(&tenant, &directory)?;
+            registry.store.save_managed_connection(
+                &registry.owner(),
+                "openai",
+                method,
+                "retired-owner".into(),
+                format!("retired-{method}"),
+                true,
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(gateway.select(&saved.connection_id).await.0, StatusCode::NOT_FOUND);
+    }
 
     let xai = gateway.connect("xai", "api-key", json!({"key": "fixture-xai-api-key"})).await;
     assert_eq!(gateway.select(&xai.connection_id).await.0, StatusCode::OK);
@@ -862,12 +897,6 @@ pub use super::vertex_express_key_tests::model_connection_vertex_express_key_gat
 pub use super::poe_oauth_tests::model_connection_poe_oauth_gateway_lifecycle;
 
 pub use super::digitalocean_oauth_tests::model_connection_digitalocean_oauth_gateway_lifecycle;
-
-#[cfg(unix)]
-pub use super::codex_browser_tests::model_connection_codex_browser_gateway_selects_only_legacy_codex;
-
-#[cfg(unix)]
-pub use super::codex_device_tests::model_connection_codex_device_gateway_lifecycle;
 
 #[cfg(unix)]
 pub use super::azure_entra_tests::integration::model_connection_azure_entra_gateway_routes_selected_deployments;

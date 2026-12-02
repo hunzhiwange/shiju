@@ -5,6 +5,7 @@
 pub async fn load_gateway_providers() -> Result<std::collections::HashMap<String, Info>, String> {
     desktop_settings_providers::provider_tasks::load_gateway_providers(
         crate::app::config::gateway_client()?.endpoint().clone(),
+        None,
     ).await
 }
 

@@ -2,7 +2,7 @@
 
 use std::io::{Read, Write};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::Subcommand;
 use serde_json::{Value, json};
 
@@ -10,13 +10,11 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// Provider 查询与 OAuth 操作。
+/// Provider 查询与连接操作。
 #[derive(Subcommand, Debug)]
 pub enum ProviderCommands {
     /// 列出 Gateway 可见的 provider。
     List,
-    /// 列出 provider 支持的认证方式。
-    Auth,
     /// 列出稳定方法 ID 和可用方式。
     ConnectionMethods,
     /// 列出当前用户的模型连接。
@@ -46,12 +44,6 @@ pub enum ProviderCommands {
         #[command(subcommand)]
         command: ProviderConnectionFlowCommands,
     },
-    /// 执行 provider OAuth 流程。
-    Oauth {
-        /// OAuth 操作。
-        #[command(subcommand)]
-        command: ProviderOauthCommands,
-    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -69,32 +61,6 @@ pub enum ProviderConnectionFlowCommands {
         method_id: String,
         #[arg(value_parser = parse_required_value)]
         flow_id: String,
-    },
-}
-
-/// Provider OAuth 操作。
-#[derive(Subcommand, Debug)]
-pub enum ProviderOauthCommands {
-    /// 启动 OAuth 授权。
-    Authorize {
-        /// Provider 稳定标识。
-        #[arg(value_parser = parse_required_value)]
-        provider_id: String,
-        /// Provider 认证方式索引。
-        #[arg(long)]
-        method: usize,
-    },
-    /// 提交 OAuth 回调 code。
-    Callback {
-        /// Provider 稳定标识。
-        #[arg(value_parser = parse_required_value)]
-        provider_id: String,
-        /// Provider 认证方式索引。
-        #[arg(long)]
-        method: usize,
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`；格式为 `{"code":"..."}`。
-        #[arg(long, value_parser = parse_required_value)]
-        input: String,
     },
 }
 
@@ -236,12 +202,6 @@ pub async fn run_provider<R: Read, W: Write>(
                 .await
                 .map_err(anyhow::Error::msg)?
         ),
-        ProviderCommands::Auth => json!(
-            client
-                .provider_auth_methods_for(directory)
-                .await
-                .map_err(anyhow::Error::msg)?
-        ),
         ProviderCommands::ConnectionMethods => {
             json!(
                 client
@@ -315,37 +275,6 @@ pub async fn run_provider<R: Read, W: Write>(
                     .map_err(anyhow::Error::msg)?
             )
         }
-        ProviderCommands::Oauth {
-            command:
-                ProviderOauthCommands::Authorize {
-                    provider_id,
-                    method,
-                },
-        } => {
-            json!(
-                client
-                    .provider_oauth_authorize(&provider_id, method)
-                    .await
-                    .map_err(anyhow::Error::msg)?
-            )
-        }
-        ProviderCommands::Oauth {
-            command:
-                ProviderOauthCommands::Callback {
-                    provider_id,
-                    method,
-                    input,
-                },
-        } => {
-            let input = read_json_input(&input, stdin)?;
-            let code = required_json_string(&input, "code")?;
-            json!(
-                client
-                    .provider_oauth_callback(&provider_id, method, code)
-                    .await
-                    .map_err(anyhow::Error::msg)?
-            )
-        }
     };
     output::write_json(writer, &response, context.output_format())
 }
@@ -403,16 +332,6 @@ fn dispose_response(context: &ApiContext, scope: &str, disposed: bool) -> Value 
             "directory": directory,
         }
     })
-}
-
-fn required_json_string<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
-    let Some(value) = value.get(field).and_then(Value::as_str).map(str::trim) else {
-        bail!("OAuth callback {field} must be a string");
-    };
-    if value.is_empty() {
-        bail!("OAuth callback {field} must not be empty");
-    }
-    Ok(value)
 }
 
 fn parse_required_value(value: &str) -> Result<String, String> {

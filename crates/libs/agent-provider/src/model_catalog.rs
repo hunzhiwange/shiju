@@ -26,7 +26,7 @@ pub struct ConnectionCatalogKey {
     pub method_id: String,
     /// Opaque gateway revision of the account binding and selection.
     pub binding_revision: String,
-    /// Local routing changes invalidate grants obtained on the old endpoint.
+    /// An endpoint change invalidates grants obtained for the previous endpoint.
     pub endpoint_revision: Option<(String, String)>,
 }
 

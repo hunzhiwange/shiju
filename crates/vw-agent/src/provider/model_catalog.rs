@@ -14,16 +14,19 @@ mod connections {
     use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
     use crate::provider::connections::bedrock_key;
-    use crate::provider::connections::{GLM_CODING_PLAN_PROVIDERS, RETIRED_UMANS_CODING_PLAN};
+    use crate::provider::connections::{
+        GLM_CODING_PLAN_PROVIDERS, MANAGED_ACCOUNT_METHOD_ID, RETIRED_UMANS_CODING_PLAN,
+        is_registered_method,
+    };
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
-    use crate::provider::connections::scnet_token;
+    use crate::provider::connections::{digitalocean_oauth, kimi_code};
+    use crate::provider::connections::opencode_console_key;
     use crate::provider::connections::tencent_token;
+    use crate::provider::connections::scnet_token;
     use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::minimax_token;
     use crate::provider::connections::{openrouter_key, stepfun_plan};
     use model_transport::xiaomi_token;
-    use crate::provider::connections::{digitalocean_oauth, kimi_code};
-    use crate::provider::connections::opencode_console_key;
     use crate::provider::connections::tencent_coding;
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
@@ -221,6 +224,9 @@ mod connections {
         refresh: bool,
     ) -> Result<ConnectionCatalog, Error> {
         let mut key = key(tenant.clone(), directory, selection);
+        if !is_registered_method(&key.method_id) {
+            return Ok(ConnectionCatalog::Unavailable);
+        }
         if key.method_id == bedrock_profile::METHOD_ID {
             let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
             if !bedrock_profile::eligible(&owner, selection) {
@@ -321,9 +327,7 @@ mod connections {
             return chatgpt_catalog(key, discover, refresh).await;
         }
         if key.provider_id == "openai"
-            && (key.method_id == super::super::connections::MANAGED_ACCOUNT_METHOD_ID
-                || super::super::connections::is_codex_device_method(&key.method_id)
-                || super::super::connections::codex_browser::is_method(&key.method_id))
+            && key.method_id == MANAGED_ACCOUNT_METHOD_ID
             && matches!(selection.credential, ConnectionCredential::Managed { .. })
         {
             return managed_codex_catalog(key, discover, refresh).await;

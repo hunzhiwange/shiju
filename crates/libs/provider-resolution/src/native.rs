@@ -59,21 +59,11 @@ pub(crate) async fn load_state_impl(apply_enabled_filter: bool) -> State {
         }
     }
 
-    for (provider_id, info) in auth::all() {
-        let (next_source, next_key) = match info {
-            auth::Info::Api(api) => (ProviderSource::Api, Some(api.key)),
-            auth::Info::Oauth(_) => {
-                (ProviderSource::Api, Some(auth_types::OAUTH_DUMMY_KEY.to_string()))
-            }
-            auth::Info::Wellknown(_) => {
-                (ProviderSource::Api, Some(auth_types::OAUTH_DUMMY_KEY.to_string()))
-            }
-        };
-
+    for (provider_id, auth::Info::Api(api)) in auth::all() {
         if let Some(p) = database.get_mut(&provider_id) {
-            p.source = next_source;
+            p.source = ProviderSource::Api;
             if p.key.as_deref().unwrap_or_default().trim().is_empty() {
-                p.key = next_key;
+                p.key = Some(api.key);
             }
         }
     }

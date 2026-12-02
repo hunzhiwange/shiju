@@ -23,18 +23,28 @@ mod connection;
 
 fn set_provider_projection(
     state: &mut ProviderSettingsState,
-    models: &mut ModelSettingsState,
+    models: Option<&mut ModelSettingsState>,
     providers: std::collections::HashMap<String, model_types::Info>,
     connections: Vec<model_types::ProviderConnectionSummary>,
 ) {
-    models.providers = crate::models::summarize_models(providers.clone());
+    if let Some(models) = models {
+        models.catalog_directory.clone_from(&state.directory);
+        models.providers = crate::models::summarize_models(providers.clone());
+    }
     state.providers = summarize_providers(providers);
     for provider in &mut state.providers {
         if !is_shiju_official_provider_id(&provider.id) {
-            let mut entries = connections.iter().filter(|connection| connection.provider_id == provider.id).peekable();
-            provider.connected = entries.peek().is_some();
-            if provider.connected {
-                let label = if entries.any(|connection| connection.selected) { "使用中" } else { "已连接" };
+            let mut entries = connections
+                .iter()
+                .filter(|connection| connection.provider_id == provider.id)
+                .peekable();
+            if entries.peek().is_some() {
+                provider.connected = true;
+                let label = if entries.any(|connection| connection.selected) {
+                    "使用中"
+                } else {
+                    "已连接"
+                };
                 provider.source_label = Feedback::owned(label, vec![]);
             }
         }
@@ -46,6 +56,31 @@ fn reset_models_sync_state(state: &mut ProviderSettingsState) {
     state.models_syncing = false;
     state.models_sync_progress = 0.0;
     state.models_sync_label = String::new().into();
+}
+
+pub fn change_directory(
+    state: &mut ProviderSettingsState,
+    endpoint: GatewayEndpoint,
+    directory: Option<String>,
+) -> Task<Message> {
+    if state.directory == directory {
+        return Task::none();
+    }
+    let close = connection::close(state, endpoint);
+    state.directory = directory;
+    state.providers.clear();
+    state.connections.clear();
+    state.catalog_items.clear();
+    state.catalog_open = false;
+    state.catalog_loading = false;
+    state.custom_provider_modal_open = false;
+    state.custom_editing_provider_id = None;
+    state.custom_models_discovering = false;
+    state.custom = CustomProviderDraft::default();
+    state.custom_model_modal = None;
+    state.disconnect_confirm_provider_id = None;
+    reset_models_sync_state(state);
+    close
 }
 
 fn replace_popular_patterns(state: &mut ProviderSettingsState, patterns: Vec<String>) {
@@ -101,7 +136,33 @@ fn toggle_modality(
 ///
 /// 参数来自已匹配的消息载荷或当前设置状态，函数只在当前消息边界内产生状态变更。
 /// 返回的 `Task` 用于继续执行异步保存、加载或通知清理；没有后续动作时返回空任务。
-fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsState, endpoint: GatewayEndpoint, config: ConfigAccess, _account_active: bool, effect: &mut Option<Message>, message: SettingsMessage) -> Task<Message> {
+fn update_task(
+    state: &mut ProviderSettingsState,
+    models: Option<&mut ModelSettingsState>,
+    endpoint: GatewayEndpoint,
+    config: ConfigAccess,
+    _account_active: bool,
+    effect: &mut Option<Message>,
+    message: SettingsMessage,
+) -> Task<Message> {
+    let completed_directory = match &message {
+        SettingsMessage::ProviderModelsSyncDone(directory, _)
+        | SettingsMessage::ProvidersRefreshed(directory, _)
+        | SettingsMessage::ProviderConnectDone(directory, _)
+        | SettingsMessage::ProviderDisconnectDone(directory, _)
+        | SettingsMessage::CustomProviderSaveDone(directory, _)
+        | SettingsMessage::CustomProviderEditLoaded(directory, _)
+        | SettingsMessage::ProviderCatalogLoaded(directory, _) => Some(directory),
+        _ => None,
+    };
+    if completed_directory.is_some_and(|directory| directory != &state.directory) {
+        if let SettingsMessage::ProviderConnectDone(directory, _) = &message
+            && state.connect_modal.as_ref().is_some_and(|modal| &modal.directory == directory)
+        {
+            state.connect_modal = None;
+        }
+        return Task::none();
+    }
     match message {
         SettingsMessage::ProviderConnection(event) => connection::update(state, endpoint, config, effect, event),
         SettingsMessage::ProvidersRefresh => {
@@ -112,7 +173,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.connect_error = None;
             state.save_error = None;
             state.disconnect_confirm_provider_id = None;
-            refresh_task(endpoint, config)
+            refresh_task(endpoint, config, state.directory.clone())
         }
         SettingsMessage::ProviderModelsSyncRemote => {
             if state.loading || state.models_syncing {
@@ -125,7 +186,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.models_sync_progress = 0.08;
             state.models_sync_label =
                 Feedback::owned("正在从 models.dev 拉取模型目录…", vec![]);
-            sync_remote_task(endpoint, config)
+            sync_remote_task(endpoint, config, state.directory.clone())
         }
         SettingsMessage::ProviderModelsSyncTick => {
             if !state.models_syncing {
@@ -142,7 +203,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             };
             Task::none()
         }
-        SettingsMessage::ProviderModelsSyncDone(res) => match res {
+        SettingsMessage::ProviderModelsSyncDone(_, res) => match res {
             Ok((providers, patterns, configured, catalog, connections)) => {
                 set_provider_projection(state, models, providers, connections);
                 if configured {
@@ -162,7 +223,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
                 Task::none()
             }
         },
-        SettingsMessage::ProvidersRefreshed(res) => match res {
+        SettingsMessage::ProvidersRefreshed(_, res) => match res {
             Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
                 set_provider_projection(state, models, providers, connections);
@@ -233,7 +294,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             Task::none()
         }
         SettingsMessage::ProviderConnectSubmit => connection::submit(state, endpoint),
-        SettingsMessage::ProviderConnectDone(res) => match res {
+        SettingsMessage::ProviderConnectDone(_, res) => match res {
             Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
                 set_provider_projection(state, models, providers, connections);
@@ -275,13 +336,23 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             else { return Task::none() };
             state.loading = true;
             state.connect_error = None;
-            Task::perform(async move {
-                let client = vw_gateway_client::GatewayClient::new(endpoint.clone()).map_err(crate::provider_tasks::connection_error)?;
-                client.disconnect_provider(None, &connection_id).await.map_err(crate::provider_tasks::connection_error)?;
-                crate::provider_tasks::load_settings(endpoint, config).await
-            }, |result| Message::Settings(SettingsMessage::ProviderDisconnectDone(result)))
+            let directory = state.directory.clone();
+            let request_directory = directory.clone();
+            Task::perform(
+                async move {
+                    use crate::provider_tasks::connection_error;
+                    let client = vw_gateway_client::GatewayClient::new(endpoint.clone())
+                        .map_err(connection_error)?;
+                    let directory = request_directory.as_deref();
+                    client.disconnect_provider(directory, &connection_id).await.map_err(connection_error)?;
+                    crate::provider_tasks::load_settings(endpoint, config, directory).await
+                },
+                move |result| {
+                    Message::Settings(SettingsMessage::ProviderDisconnectDone(directory.clone(), result))
+                },
+            )
         }
-        SettingsMessage::ProviderDisconnectDone(res) => match res {
+        SettingsMessage::ProviderDisconnectDone(_, res) => match res {
             Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
                 set_provider_projection(state, models, providers, connections);
@@ -328,11 +399,12 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.custom_model_modal = None;
             state.custom_provider_modal_open = false;
             state.custom_editing_provider_id = None;
-            Task::perform(crate::provider_tasks::load_custom_provider_draft(endpoint, config, provider_id), |res| {
-                Message::Settings(SettingsMessage::CustomProviderEditLoaded(res))
+            let directory = state.directory.clone();
+            Task::perform(crate::provider_tasks::load_custom_provider_draft(endpoint, config, provider_id, directory.clone()), move |res| {
+                Message::Settings(SettingsMessage::CustomProviderEditLoaded(directory.clone(), res))
             })
         }
-        SettingsMessage::CustomProviderEditLoaded(res) => match res {
+        SettingsMessage::CustomProviderEditLoaded(_, res) => match res {
             Ok(draft) => {
                 state.loading = false;
                 state.custom_models_discovering = false;
@@ -660,11 +732,12 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.loading = true;
             state.save_error = None;
             state.custom.api_key.clear();
-            Task::perform(crate::provider_tasks::save_custom_provider(endpoint, config, draft), |res| {
-                Message::Settings(SettingsMessage::CustomProviderSaveDone(res))
+            let directory = state.directory.clone();
+            Task::perform(crate::provider_tasks::save_custom_provider(endpoint, config, draft, directory.clone()), move |res| {
+                Message::Settings(SettingsMessage::CustomProviderSaveDone(directory.clone(), res))
             })
         }
-        SettingsMessage::CustomProviderSaveDone(res) => match res {
+        SettingsMessage::CustomProviderSaveDone(_, res) => match res {
             Ok((providers, patterns, configured, catalog, connections)) => {
                 state.loading = false;
                 state.custom_models_discovering = false;
@@ -716,7 +789,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.custom_model_modal = None;
             state.custom_provider_modal_open = false;
             state.catalog_loading = state.catalog_items.is_empty();
-            load_catalog_task(endpoint)
+            load_catalog_task(endpoint, state.directory.clone())
         }
         SettingsMessage::ProviderCatalogClose => {
             state.catalog_open = false;
@@ -726,7 +799,7 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
             state.catalog_query = v;
             Task::none()
         }
-        SettingsMessage::ProviderCatalogLoaded(res) => match res {
+        SettingsMessage::ProviderCatalogLoaded(_, res) => match res {
             Ok(items) => {
                 state.catalog_items = items;
                 state.catalog_loading = false;
@@ -754,7 +827,14 @@ fn update_task(state: &mut ProviderSettingsState, models: &mut ModelSettingsStat
 #[path = "provider_update_tests.rs"]
 mod updates_tests;
 
-pub fn update(state: &mut ProviderSettingsState, models: &mut ModelSettingsState, endpoint: GatewayEndpoint, config: ConfigAccess, _account_active: bool, message: SettingsMessage) -> (Task<Message>, Option<Message>) {
+pub fn update(
+    state: &mut ProviderSettingsState,
+    models: Option<&mut ModelSettingsState>,
+    endpoint: GatewayEndpoint,
+    config: ConfigAccess,
+    _account_active: bool,
+    message: SettingsMessage,
+) -> (Task<Message>, Option<Message>) {
     let mut effect = None;
     let task = update_task(state, models, endpoint, config, _account_active, &mut effect, message);
     (task, effect)

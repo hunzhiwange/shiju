@@ -1,8 +1,14 @@
 use super::*;
 
 #[test]
-fn model_connections_end_to_end_authorization_and_refresh_keep_the_selected_account() {
+fn model_connections_end_to_end_authorization_and_refresh_keep_the_project_selection() {
     Fixture::with(|fixture| {
+        fixture.state.directory = Some(PROJECT_DIRECTORY.into());
+        fixture.state.loading = true;
+        drop(fixture.update(SettingsMessage::ProvidersRefreshed(None, Err("old scope".into()))));
+        assert!(fixture.state.loading);
+        assert!(fixture.state.save_error.is_none());
+        fixture.state.loading = false;
         let start = fixture.update(SettingsMessage::ProviderConnectOpen(PROVIDER.into())).0;
         let start = fixture.run(start);
         fixture.exchange(
@@ -46,6 +52,7 @@ fn model_connections_end_to_end_authorization_and_refresh_keep_the_selected_acco
         fixture.exchange("GET /v1/provider/connections", connections.clone());
         fixture.exchange("GET /v1/provider/connections", connections.clone());
         fixture.finish_refresh(pending, &connections);
+        assert_eq!(fixture.models.catalog_directory.as_deref(), Some(PROJECT_DIRECTORY));
         assert!(fixture.state.connections[0].selected);
         assert!(!fixture.state.connections[1].selected);
 

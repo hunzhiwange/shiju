@@ -19,22 +19,11 @@ use crate::test_cli::Cli;
 const PROVIDER_ID: &str = "openai /合作";
 const ENCODED_PROVIDER_ID: &str = "openai%20%2F%E5%90%88%E4%BD%9C";
 const CREDENTIAL_SENTINEL: &str = "credential-sentinel-5f8c";
-const OAUTH_CODE_SENTINEL: &str = "oauth-code-sentinel-9a21";
 
 #[tokio::test(flavor = "current_thread")]
 async fn api_control_commands_protect_credentials_and_destructive_actions() {
     let responses = vec![
         (200, json!({"all": [], "default": {}, "connected": []})),
-        (200, json!({"openai": [{"type": "api", "label": "API Key"}]})),
-        (
-            200,
-            json!({
-                "url": "https://example.test/oauth",
-                "method": "browser",
-                "instructions": "open the URL"
-            }),
-        ),
-        (200, json!(true)),
         (200, json!(true)),
         (200, json!(true)),
         (200, json!([])),
@@ -96,15 +85,6 @@ async fn api_control_commands_protect_credentials_and_destructive_actions() {
     assert!(instance_error.contains("platform-a/company-b"));
     assert!(instance_error.contains("/tmp/instance one"));
     assert!(matches!(requests.try_recv(), Err(TryRecvError::Empty)));
-    let callback_error = run_command(
-        &common,
-        &["provider", "oauth", "callback", PROVIDER_ID, "--method", "1", "--input", "-"],
-        br#"{"code":"  "}"#,
-    )
-    .await
-    .expect_err("blank OAuth callback code must be rejected");
-    assert!(callback_error.contains("must not be empty"));
-    assert!(matches!(requests.try_recv(), Err(TryRecvError::Empty)));
 
     user_surfaces.extend(run_command(&common, &["provider", "list"], b"").await.unwrap());
     assert_request(
@@ -112,57 +92,6 @@ async fn api_control_commands_protect_credentials_and_destructive_actions() {
         "GET",
         "/v1/provider?directory=%2Ftmp%2Finstance+one",
         Value::Null,
-    );
-
-    user_surfaces.extend(run_command(&common, &["provider", "auth"], b"").await.unwrap());
-    assert_request(
-        &requests.recv().expect("provider auth methods"),
-        "GET",
-        "/v1/provider/auth",
-        Value::Null,
-    );
-
-    user_surfaces.extend(
-        run_command(
-            &common,
-            &["provider", "oauth", "authorize", PROVIDER_ID, "--method", "1"],
-            b"",
-        )
-        .await
-        .unwrap(),
-    );
-    assert_request(
-        &requests.recv().expect("provider OAuth authorize"),
-        "POST",
-        &format!("/v1/provider/{ENCODED_PROVIDER_ID}/oauth/authorize"),
-        json!({"method": 1}),
-    );
-
-    let mut callback_file = tempfile::NamedTempFile::new().expect("create OAuth callback file");
-    write!(callback_file, "{{\"code\":\"{OAUTH_CODE_SENTINEL}\"}}").expect("write OAuth callback");
-    user_surfaces.extend(
-        run_command(
-            &common,
-            &[
-                "provider",
-                "oauth",
-                "callback",
-                PROVIDER_ID,
-                "--method",
-                "1",
-                "--input",
-                callback_file.path().to_str().expect("UTF-8 callback path"),
-            ],
-            b"",
-        )
-        .await
-        .unwrap(),
-    );
-    assert_request(
-        &requests.recv().expect("provider OAuth callback"),
-        "POST",
-        &format!("/v1/provider/{ENCODED_PROVIDER_ID}/oauth/callback"),
-        json!({"method": 1, "code": OAUTH_CODE_SENTINEL}),
     );
 
     user_surfaces.extend(
@@ -249,10 +178,8 @@ async fn api_control_commands_protect_credentials_and_destructive_actions() {
 
     let surfaces = String::from_utf8(user_surfaces).expect("UTF-8 user surfaces");
     let traces = captured.joined();
-    for secret in [CREDENTIAL_SENTINEL, OAUTH_CODE_SENTINEL] {
-        assert!(!surfaces.contains(secret), "user output exposed {secret}");
-        assert!(!traces.contains(secret), "tracing exposed {secret}");
-    }
+    assert!(!surfaces.contains(CREDENTIAL_SENTINEL), "user output exposed credentials");
+    assert!(!traces.contains(CREDENTIAL_SENTINEL), "tracing exposed credentials");
 }
 
 async fn run_command(common: &[&str], command: &[&str], input: &[u8]) -> Result<Vec<u8>, String> {

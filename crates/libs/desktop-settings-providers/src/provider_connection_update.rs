@@ -37,7 +37,9 @@ pub(super) fn open(
 ) -> Task<Message> {
     state.connection_generation = state.connection_generation.wrapping_add(1);
     let generation = state.connection_generation;
+    let directory = state.directory.clone();
     state.connect_modal = Some(ProviderConnectState {
+        directory: directory.clone(),
         provider_id: provider_id.clone(),
         provider_name,
         busy: true,
@@ -45,7 +47,12 @@ pub(super) fn open(
     });
     Task::perform(
         async move {
-            crate::provider_tasks::load_connection_methods(gateway(endpoint)?, provider_id).await
+            crate::provider_tasks::load_connection_methods(
+                gateway(endpoint)?,
+                provider_id,
+                directory.as_deref(),
+            )
+            .await
         },
         move |result| connection_event(ConnectionEvent::Methods(generation, result)),
     )
@@ -135,6 +142,7 @@ fn submit_connection(
         method_id: method.method_id.clone(),
         input: input.into(),
     };
+    let directory = modal.directory.clone();
     modal.api_key.clear();
     modal.account_id.clear();
     modal.fields.clear();
@@ -142,7 +150,7 @@ fn submit_connection(
     state.connect_error = None;
     let generation = state.connection_generation;
     Task::perform(
-        async move { connect_provider(gateway(endpoint)?, request).await },
+        async move { connect_provider(gateway(endpoint)?, request, directory.as_deref()).await },
         move |result| connection_event(ConnectionEvent::Started(generation, result)),
     )
 }
@@ -158,6 +166,7 @@ fn flow_request(
         return Task::none();
     };
     let flow_id = flow.id.clone();
+    let directory = modal.directory.clone();
     #[cfg(target_arch = "wasm32")]
     if delay {
         // The web executor has no Tokio timer. Its status button performs the same read.
@@ -179,9 +188,9 @@ fn flow_request(
             }
             let client = gateway(endpoint)?;
             let result = if cancel {
-                client.cancel_provider_connection_flow(None, &method, &flow_id).await
+                client.cancel_provider_connection_flow(directory.as_deref(), &method, &flow_id).await
             } else {
-                client.provider_connection_flow(None, &method, &flow_id).await
+                client.provider_connection_flow(directory.as_deref(), &method, &flow_id).await
             };
             result.map_err(connection_error)
         },
@@ -215,15 +224,17 @@ fn account_action(
     }
     modal.busy = true;
     modal.revoke_confirmation = None;
+    let directory = modal.directory.clone();
     state.connect_error = None;
     let generation = state.connection_generation;
     Task::perform(
         async move {
             let client = gateway(endpoint)?;
+            let directory = directory.as_deref();
             if revoke {
-                client.disconnect_provider(None, &id).await.map_err(connection_error)?;
+                client.disconnect_provider(directory, &id).await.map_err(connection_error)?;
             } else {
-                client.select_provider_connection(None, &id).await.map_err(connection_error)?;
+                client.select_provider_connection(directory, &id).await.map_err(connection_error)?;
             }
             Ok(())
         },
@@ -302,8 +313,12 @@ pub(super) fn update(
         }
         ConnectionEvent::AccountUpdated(current, result) if current == generation => {
             modal.busy = false;
+            let directory = modal.directory.clone();
             if modal.close_requested {
                 close_modal(state);
+            }
+            if directory != state.directory {
+                return Task::none();
             }
             if let Err(error) = result {
                 if state.connect_modal.is_some() {
@@ -314,7 +329,7 @@ pub(super) fn update(
                 return Task::none();
             }
             state.loading = true;
-            return crate::provider_refresh::refresh_task(endpoint, config);
+            return crate::provider_refresh::refresh_task(endpoint, config, directory);
         }
         ConnectionEvent::Started(current, result) if current == generation => match result {
             Ok(ProviderConnectResult::Connected { connection }) => {
@@ -434,12 +449,19 @@ fn connected(
 
     modal.flow = None;
     modal.busy = true;
-    state.loading = true;
+    let directory = modal.directory.clone();
+    let request_directory = directory.clone();
+    if directory == state.directory {
+        state.loading = true;
+    }
     Task::perform(
         async move {
-            select_first_connection(&gateway(endpoint.clone())?, &connection).await?;
-            crate::provider_tasks::load_settings(endpoint, config).await
+            let directory = request_directory.as_deref();
+            select_first_connection(&gateway(endpoint.clone())?, &connection, directory).await?;
+            crate::provider_tasks::load_settings(endpoint, config, directory).await
         },
-        |result| Message::Settings(SettingsMessage::ProviderConnectDone(result)),
+        move |result| {
+            Message::Settings(SettingsMessage::ProviderConnectDone(directory.clone(), result))
+        },
     )
 }

@@ -1,12 +1,13 @@
 //! Resolve ordinary model relay credentials on the gateway execution host.
 
 use super::{
-    API_KEY_METHOD_ID, ApiError, ConnectionCredential, StatusCode, codex_browser, environment_key, on_storage_thread, unavailable,
-    unsupported,
+    API_KEY_METHOD_ID, ApiError, ConnectionCredential, StatusCode, environment_key,
+    on_storage_thread, unsupported,
 };
+#[cfg(target_os = "macos")]
 use super::{
-    AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_METHOD_ID, is_codex_device_method,
-    managed_access_error,
+    AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_METHOD_ID, managed_access_error,
+    unavailable,
 };
 
 /// Open only the exact selection projected into the model catalog. A switch,
@@ -192,12 +193,10 @@ pub(crate) async fn credential(
                 }
                 RelayCredential::Key(registry.store.open_api_key(&encrypted)?)
             }
+            #[cfg(target_os = "macos")]
             ConnectionCredential::Managed { principal, account_id }
                 if selected.summary.provider_id == "openai"
-                    && (is_codex_device_method(&selected.summary.method_id)
-                        || (cfg!(target_os = "macos")
-                            && selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID)
-                        || codex_browser::is_method(&selected.summary.method_id)) =>
+                    && selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID =>
             {
                 let authorization = registry.authorize_managed(AuthService::CodexOauth)?;
                 if authorization.principal != principal {
@@ -279,17 +278,16 @@ pub(crate) async fn credential(
             Some(base) => BoundCredential::minimax_token(key, base),
             None => BoundCredential::api_key(key),
         },
+        RelayCredential::BedrockKey { key, base } => BoundCredential::bedrock_key(key, base),
+        RelayCredential::KimiCode { key, base } => {
+            BoundCredential::kimi_code(key, base, &crate::installation::user_agent())
+        }
         RelayCredential::OpenCodeGo { key, session } => BoundCredential::opencode_go(key, &session),
         RelayCredential::OpenCodeConsole { key, session } => {
             BoundCredential::opencode_console(key, &session, &crate::installation::user_agent())
         }
         RelayCredential::DigitalOcean(account) => {
             super::digitalocean_oauth::relay_credential(account).await
-        }
-        RelayCredential::AzureCli(cli) => cli.credential(&model).await,
-        RelayCredential::BedrockKey { key, base } => BoundCredential::bedrock_key(key, base),
-        RelayCredential::KimiCode { key, base } => {
-            BoundCredential::kimi_code(key, base, &crate::installation::user_agent())
         }
         RelayCredential::AzureCli(cli) => cli.credential(&model).await,
         RelayCredential::VertexAdc(account) => account.credential(&model, &connection_id).await,
@@ -301,32 +299,57 @@ pub(crate) async fn credential(
         }
         #[cfg(unix)]
         RelayCredential::Copilot(account) => account.relay_credential().await,
+        #[cfg(target_os = "macos")]
         RelayCredential::Codex { accounts, tenant, host, principal, account_id } => {
-            use app_routing_services::adapter_selection::{
-                AccountAdapter, ProviderType, managed_target,
-            };
+            use axum::http::{HeaderMap, HeaderValue, header};
             use model_transport::quota_gate::{Account, admit};
-            use vw_agent_apps::auth::gemini_refresh::GeminiScope;
+            use vw_agent_apps::auth::{
+                codex_refresh::CodexRefresh, credential_file::AccountCredential, flow::AuthAccountScope,
+            };
 
             let quota =
                 Account(tenant.clone(), principal.clone(), host.clone(), account_id.clone());
             admit(&quota)?;
-            static ADAPTER: tokio::sync::OnceCell<AccountAdapter> =
+            static ADAPTER: tokio::sync::OnceCell<CodexRefresh> =
                 tokio::sync::OnceCell::const_new();
             let adapter = ADAPTER
-                .get_or_try_init(|| async { AccountAdapter::new(ProviderType::CodexOAuth) })
+                .get_or_try_init(|| async { CodexRefresh::new() })
                 .await
                 .map_err(relay_account_status)?;
-            let target = managed_target(
-                &accounts,
-                adapter,
-                GeminiScope { tenant: &tenant, principal: &principal, host: &host },
-                &account_id,
-                "/responses",
-            )
-            .await
-            .map_err(relay_account_status)?;
-            BoundCredential::codex(target.url, target.headers, quota)
+            let scope = AuthAccountScope {
+                tenant: &tenant,
+                principal: &principal,
+                host: &host,
+                service: AuthService::CodexOauth,
+            };
+            let token = accounts.codex_access_token(adapter, scope, &account_id).await
+                .map_err(relay_account_status)?;
+            let lease = accounts.managed_official_lease(scope, &account_id)
+                .map_err(relay_account_status)?;
+            let AccountCredential::CodexAuth(material) =
+                lease.read().map_err(|_| relay_account_status(AuthErrorCode::StorageUnavailable))?
+            else {
+                return Err(StatusCode::UNAUTHORIZED);
+            };
+            let account = material.pointer("/tokens/account_id")
+                .and_then(serde_json::Value::as_str)
+                .ok_or(StatusCode::UNAUTHORIZED)?;
+            if token.is_empty() || token.len() > 16384 || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|_| StatusCode::UNAUTHORIZED)?;
+            authorization.set_sensitive(true);
+            let mut account = HeaderValue::from_str(account).map_err(|_| StatusCode::UNAUTHORIZED)?;
+            account.set_sensitive(true);
+            let mut headers = HeaderMap::new();
+            headers.insert(header::AUTHORIZATION, authorization);
+            headers.insert("chatgpt-account-id", account);
+            headers.insert("originator", HeaderValue::from_static("codex_cli_rs"));
+            headers.insert("version", HeaderValue::from_static("0.159.0"));
+            let url = reqwest::Url::parse("https://chatgpt.com/backend-api/codex/responses")
+                .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+            BoundCredential::codex(url, headers, quota)
         }
     }
 }
@@ -340,8 +363,8 @@ fn uses_credential_revision(method: &str) -> bool {
 }
 
 enum RelayCredential {
-    BedrockKey { key: String, base: String },
     AzureKey { target: model_transport::credential::azure_key::AzureKeyTarget, key: String },
+    BedrockKey { key: String, base: String },
     AzureCli(super::azure_entra::AzureCli),
     DigitalOcean(super::digitalocean_oauth::Account),
     VertexAdc(super::vertex_adc::Account),
@@ -354,6 +377,7 @@ enum RelayCredential {
     ChatGpt(super::chatgpt::Account),
     #[cfg(unix)]
     Copilot(super::copilot_device::Account),
+    #[cfg(target_os = "macos")]
     Codex {
         accounts: AuthAccountStore,
         tenant: vw_api_transport::TenantScope,
@@ -363,6 +387,7 @@ enum RelayCredential {
     },
 }
 
+#[cfg(target_os = "macos")]
 fn relay_account_status(error: AuthErrorCode) -> StatusCode {
     match error {
         AuthErrorCode::Unauthenticated | AuthErrorCode::ReauthRequired => StatusCode::UNAUTHORIZED,

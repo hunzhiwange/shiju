@@ -29,7 +29,7 @@ pub(crate) fn reset(app: &mut App, generation: u64) -> Task<Message> {
         return app.show_error_toast(error.display(app.general_settings.desktop_locale));
     }
     let Some(account) = app.account.active_account() else {
-        return super::tasks::refresh_task();
+        return super::tasks::refresh_task(app.provider_settings.directory.clone());
     };
     let account_id = account.id().to_string();
     let credential = match account.skill_hub_credential().gateway_credential() {
@@ -87,7 +87,7 @@ pub(crate) fn configured(
     }
     match result {
         Ok(()) => Task::batch([
-            super::tasks::refresh_task(),
+            super::tasks::refresh_task(app.provider_settings.directory.clone()),
             app.show_success_toast(
                 Feedback::owned("识矩模型已自动配置", vec![]).display(app.general_settings.desktop_locale),
             ),

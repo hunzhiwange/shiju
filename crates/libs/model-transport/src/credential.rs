@@ -45,6 +45,7 @@ pub struct BoundCredential(BoundAuth);
 enum BoundAuth {
     ApiKey(String),
     DigitalOceanOAuth { key: String, base: String, operation: reqwest::Url },
+    AzureKey { target: azure_key::AzureKeyTarget, key: String },
     BedrockKey { key: String, base: String },
     Snowflake {
         key: String,
@@ -53,17 +54,16 @@ enum BoundAuth {
         oauth: bool,
     },
     StepFunPlan { key: String, base: String, operation: reqwest::Url },
-    AzureKey { target: azure_key::AzureKeyTarget, key: String },
-    TencentToken { key: String, base: &'static str },
     KuaeCoding(String),
     ScnetToken(String),
+    TencentToken { key: String, base: &'static str },
     TencentCoding(String),
     AlibabaToken { key: String, base: &'static str },
     AlibabaCoding { key: String, base: &'static str },
-    KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
     VolcengineCoding(String),
     MiniMaxToken { key: String, base: &'static str },
     XiaomiToken { key: String, base: &'static str },
+    KimiCode { key: String, base: &'static str, user_agent: header::HeaderValue },
     OpenCode {
         key: String,
         session: header::HeaderValue,
@@ -99,19 +99,6 @@ impl BoundCredential {
         Ok(Self(BoundAuth::ApiKey(key)))
     }
 
-    pub fn azure_key(
-        target: azure_key::AzureKeyTarget,
-        key: String,
-    ) -> Result<Self, StatusCode> {
-        validate_key(&key)?;
-        Ok(Self(BoundAuth::AzureKey { target, key }))
-    }
-
-    #[cfg(feature = "test-support")]
-    pub(super) fn is_azure_key(&self) -> bool {
-        matches!(&self.0, BoundAuth::AzureKey { .. })
-    }
-
     /// Bind the Snowflake grant to the selected account's Cortex Chat operation.
     pub fn snowflake_oauth(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
         Self::snowflake(key, api, true)
@@ -134,6 +121,19 @@ impl BoundCredential {
             return Err(StatusCode::UNAUTHORIZED);
         }
         Ok(Self(BoundAuth::BedrockKey { key, base }))
+    }
+
+    pub fn azure_key(
+        target: azure_key::AzureKeyTarget,
+        key: String,
+    ) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        Ok(Self(BoundAuth::AzureKey { target, key }))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(super) fn is_azure_key(&self) -> bool {
+        matches!(&self.0, BoundAuth::AzureKey { .. })
     }
 
     pub fn stepfun_plan(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
@@ -160,18 +160,6 @@ impl BoundCredential {
         Ok(Self(BoundAuth::AlibabaToken { key, base }))
     }
 
-    pub fn scnet_token(key: String) -> Result<Self, StatusCode> {
-        if !is_scnet_token_key(&key) {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
-        Ok(Self(BoundAuth::ScnetToken(key)))
-    }
-
-    pub fn volcengine_coding(key: String) -> Result<Self, StatusCode> {
-        validate_key(&key)?;
-        Ok(Self(BoundAuth::VolcengineCoding(key)))
-    }
-
     /// Bind the already selected regional Coding Plan key to its Chat operation.
     pub fn alibaba_coding(key: String, base: &'static str) -> Result<Self, StatusCode> {
         if !key.strip_prefix("sk-sp-").is_some_and(|suffix| !suffix.is_empty())
@@ -186,6 +174,18 @@ impl BoundCredential {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(Self(BoundAuth::AlibabaCoding { key, base }))
+    }
+
+    pub fn scnet_token(key: String) -> Result<Self, StatusCode> {
+        if !is_scnet_token_key(&key) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(Self(BoundAuth::ScnetToken(key)))
+    }
+
+    pub fn volcengine_coding(key: String) -> Result<Self, StatusCode> {
+        validate_key(&key)?;
+        Ok(Self(BoundAuth::VolcengineCoding(key)))
     }
 
     pub fn tencent_coding(key: String) -> Result<Self, StatusCode> {
@@ -790,11 +790,6 @@ pub fn credential(
     }
     match current_auth {
         Some(auth_types::Info::Api(api)) if real_key(&api.key) => Ok(api.key.trim().into()),
-        Some(auth_types::Info::Oauth(oauth))
-            if real_key(&oauth.access) && oauth.expires > chrono::Utc::now().timestamp_millis() =>
-        {
-            Ok(oauth.access)
-        }
         _ => Err(StatusCode::UNAUTHORIZED),
     }
 }

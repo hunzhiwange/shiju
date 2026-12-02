@@ -11,11 +11,11 @@ use axum::{
 };
 use gateway_types::ApiError;
 use model_types::{
-    ProviderConnectRequest, ProviderConnectResult, ProviderConnectionFlow, ProviderConnectionKind,
-    ProviderConnectionMethod, ProviderConnectionSummary,
+    ProviderConnectRequest, ProviderConnectResult, ProviderConnectionFlow, ProviderConnectionMethod,
+    ProviderConnectionSummary,
 };
 use serde::Serialize;
-use std::{collections::BTreeMap, marker::PhantomData, net::SocketAddr};
+use std::{marker::PhantomData, net::SocketAddr};
 use vw_api_transport::id::TenantScope;
 
 pub const API_KEY_METHOD_ID: &str = "api-key";
@@ -97,7 +97,6 @@ where
     H: ConnectionHost,
 {
     Router::new()
-        .route("/provider/auth", get(legacy_methods::<H>))
         .route("/provider/connection-methods", get(methods::<H>))
         .route("/provider/connections", get(list::<H>).post(connect::<H>))
         .route("/provider/connections/{connection_id}/select", post(select::<H>))
@@ -112,34 +111,6 @@ async fn methods<H: ConnectionHost>(
     ScopedConnectionRequest(context, _): ScopedConnectionRequest<H>,
 ) -> impl IntoResponse {
     H::connection_request(context, ConnectionAction::Methods).await.map(Json)
-}
-
-#[derive(Serialize)]
-struct LegacyMethod {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    label: String,
-    id: String,
-}
-
-async fn legacy_methods<H: ConnectionHost>(
-    ScopedConnectionRequest(context, _): ScopedConnectionRequest<H>,
-) -> Result<impl IntoResponse, ApiError> {
-    let ConnectionReply::Methods(methods) =
-        H::connection_request(context, ConnectionAction::Methods).await?
-    else {
-        return Err(ApiError::internal("invalid connection method response"));
-    };
-    let mut providers = BTreeMap::<_, Vec<_>>::new();
-    for method in methods.into_iter().filter(|method| method.kind == ProviderConnectionKind::ApiKey)
-    {
-        providers.entry(method.provider_id).or_default().push(LegacyMethod {
-            kind: "api",
-            label: method.label,
-            id: method.method_id,
-        });
-    }
-    Ok(Json(providers))
 }
 
 async fn list<H: ConnectionHost>(

@@ -12,8 +12,15 @@ pub(super) struct Host;
 impl ProviderHost for Host {
     fn settings_provider_list(
         refresh: bool,
+        allow_local_credentials: bool,
     ) -> HostFuture<Result<SettingsProviderList, agent_provider::provider::CatalogError>> {
-        Box::pin(crate::provider::provider::settings_provider_list(refresh))
+        Box::pin(async move {
+            if allow_local_credentials {
+                crate::provider::provider::ensure_host();
+                return agent_provider::provider::settings_provider_list_for_local_gateway(refresh).await;
+            }
+            crate::provider::provider::settings_provider_list(refresh).await
+        })
     }
 
     fn resolve_directory(query: &InstanceQuery, headers: &HeaderMap) -> String {
@@ -65,7 +72,16 @@ async fn provider_list(
     query: Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<ProviderListResponse>, ApiError> {
-    gateway_provider::provider_list::<Host>(tenant, query, headers, None).await
+    gateway_provider::provider_list::<Host>(
+        tenant,
+        query,
+        headers,
+        None,
+        None,
+        None,
+        axum::http::Uri::from_static("/provider"),
+    )
+    .await
 }
 
 #[cfg(test)]

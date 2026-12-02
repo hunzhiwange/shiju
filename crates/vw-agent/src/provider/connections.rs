@@ -1,5 +1,8 @@
 //! Gateway model connection registry. Provider adapters enter through this dispatcher.
 
+#[cfg(any(test, feature = "model-connection-test-support"))]
+mod snowflake_oauth_tests;
+
 pub(super) mod digitalocean_oauth;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod digitalocean_oauth_tests;
@@ -14,25 +17,22 @@ pub(super) mod bedrock_key;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod bedrock_key_tests;
 
-#[cfg(unix)]
-mod codex_device;
+pub(crate) mod chatgpt;
+pub(crate) mod bedrock_profile;
+#[cfg(any(test, feature = "model-connection-test-support"))]
+mod bedrock_profile_tests;
 
 pub(super) mod alibaba_token;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod alibaba_token_tests;
 
-pub(crate) mod chatgpt;
-pub(crate) mod bedrock_profile;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod bedrock_profile_tests;
 pub(super) mod alibaba_coding;
 pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
 pub(crate) mod kimi_code;
 pub(super) mod poe_oauth;
-pub(super) mod codex_browser;
 pub(super) mod azure_key;
 pub(super) mod manual_key;
 pub(super) mod openrouter_key;
@@ -64,17 +64,21 @@ mod kimi_code_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod environment_key_tests;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod chatgpt_tests;
 #[cfg(test)]
 mod glm_coding_tests;
 #[cfg(test)]
 mod umans_coding_tests;
 #[cfg(test)]
 mod google_ai_plan_tests;
+#[cfg(any(test, feature = "model-connection-test-support"))]
+mod chatgpt_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod volcengine_coding_tests;
+
+pub(super) mod tencent_coding;
+#[cfg(any(test, feature = "model-connection-test-support"))]
+mod tencent_coding_tests;
 
 pub(super) mod volcengine_coding;
 
@@ -82,10 +86,6 @@ pub(super) mod xiaomi_token;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod xiaomi_token_tests;
-
-pub(super) mod tencent_coding;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod tencent_coding_tests;
 
 pub(super) mod tencent_token;
 
@@ -100,9 +100,6 @@ pub(super) mod snowflake_oauth;
 pub(super) mod snowflake_pat;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod snowflake_pat_tests;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod snowflake_oauth_tests;
-
 pub(super) mod stepfun_plan;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod stepfun_plan_tests;
@@ -138,12 +135,6 @@ fn unavailable_coding_plan(provider: &str) -> Option<&'static str> {
         }
         _ => return None,
     })
-}
-
-const CODEX_DEVICE_METHOD_ID: &str = "codex-device-code";
-
-pub(super) fn is_codex_device_method(method_id: &str) -> bool {
-    cfg!(unix) && method_id == CODEX_DEVICE_METHOD_ID
 }
 
 const MANAGED_SERVICES: &[(&str, AuthService)] = &[
@@ -183,29 +174,6 @@ struct Method {
 const METHODS: &[Method] = &[
     snowflake_oauth::METHOD,
     snowflake_pat::METHOD,
-    Method {
-        id: codex_browser::METHOD_ID,
-        label: "Codex browser (legacy)",
-        kind: ProviderConnectionKind::Browser,
-        trusted_login_hosts: &["auth.openai.com"],
-        fields: &[],
-        capabilities: &[],
-        available: codex_browser::available,
-        connect: codex_browser::connect,
-        flow: Some(codex_browser::flow),
-    },
-    #[cfg(unix)]
-    Method {
-        id: CODEX_DEVICE_METHOD_ID,
-        label: "Codex device code (legacy)",
-        kind: ProviderConnectionKind::DeviceCode,
-        trusted_login_hosts: &["auth.openai.com"],
-        fields: &[],
-        capabilities: &[],
-        available: codex_device::available,
-        connect: codex_device::connect,
-        flow: Some(codex_device::flow),
-    },
     Method {
         id: API_KEY_METHOD_ID,
         label: "API key",
@@ -315,6 +283,10 @@ impl Method {
             capabilities: self.capabilities.iter().map(|capability| (*capability).to_owned()).collect(),
         }
     }
+}
+
+pub(super) fn is_registered_method(id: &str) -> bool {
+    Method::resolve(id).is_ok()
 }
 
 #[derive(Deserialize)]
@@ -636,6 +608,9 @@ impl Registry {
         credential: &ConnectionCredential,
         require_ready: bool,
     ) -> Result<(), ApiError> {
+        if !is_registered_method(&summary.method_id) {
+            return Err(ApiError::not_found("model connection not found"));
+        }
         if require_ready && let Some(reason) = unavailable_coding_plan(&summary.provider_id) {
             return Err(ApiError::not_implemented(reason));
         }
@@ -817,15 +792,9 @@ mod azure_key_tests;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod openrouter_key_tests;
 
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod codex_browser_tests;
-
 #[cfg(all(any(test, feature = "model-connection-test-support"), unix))]
 #[path = "connections/copilot_device_tests.rs"]
 mod copilot_device_tests;
-
-#[cfg(all(any(test, feature = "model-connection-test-support"), unix))]
-mod codex_device_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod gitlab_oauth_tests;

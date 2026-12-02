@@ -114,6 +114,7 @@ pub struct ModelSettingsState {
     pub capability_filter: ModelCapabilityFilter,
     /// 提供者模型列表
     pub providers: Vec<ProviderModelsSummary>,
+    pub catalog_directory: Option<String>,
     /// 保存错误信息
     pub save_error: Option<desktop_i18n::settings_models::messages::Feedback>,
     /// 模型详情对话框状态

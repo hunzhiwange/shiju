@@ -84,8 +84,8 @@ fn entries(app: AppId) -> Vec<Entry<'static>> {
                         );
                         ids
                     }
-                    ClaudePreset::Desktop { routes, .. } => {
-                        routes.iter().map(|route| route.target.model.as_str()).collect()
+                    ClaudePreset::Desktop { model_ids, .. } => {
+                        model_ids.iter().map(String::as_str).collect()
                     }
                 };
                 row!(row, &row.name, row.base_url.as_deref(), models)

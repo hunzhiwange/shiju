@@ -17,8 +17,6 @@ pub fn connection_label(locale: DesktopLocale, label: &str) -> &str {
         }
         "API key" => text(locale, "API 密钥"),
         "Existing managed account" => text(locale, "已有托管账号"),
-        "Codex browser (legacy)" => text(locale, "Codex 浏览器登录（旧版）"),
-        "Codex device code (legacy)" => text(locale, "Codex 设备码登录（旧版）"),
         _ => label,
     }
 }

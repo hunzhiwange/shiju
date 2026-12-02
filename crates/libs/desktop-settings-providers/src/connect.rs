@@ -28,7 +28,9 @@ pub fn modal<'a>(
     let modal = state
         .connect_modal
         .as_ref()
-        .filter(|modal| !is_shiju_official_provider_id(&modal.provider_id))?;
+        .filter(|modal| {
+            modal.directory == state.directory && !is_shiju_official_provider_id(&modal.provider_id)
+        })?;
     let locale = style.locale;
     let label = |source: &'static str| connection_text(locale, source);
     let close = Message::Settings(SettingsMessage::ProviderConnectClose);
@@ -231,7 +233,8 @@ pub fn modal<'a>(
                 ),
             );
         }
-        for capability in &method.capabilities {
+        for capability in method.capabilities.iter().filter(|value| value.as_str() != "reauthorize")
+        {
             body = body.push(
                 text(connection_label(locale, capability))
                     .size(SETTINGS_CONTROL_TEXT_SIZE)

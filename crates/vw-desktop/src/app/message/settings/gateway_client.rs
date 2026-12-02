@@ -39,6 +39,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let user_changed = old_endpoint.user_id() != endpoint.user_id();
     let connection_changed = !same_connection(&old_endpoint, &endpoint);
     let preferences = if connection_changed || user_changed {
+        app.subagents.clear();
+        #[cfg(not(target_arch = "wasm32"))]
         crate::app::cli_workbench::recovery::endpoint_changed(app);
         app.agents_settings.gateway_changed();
         app.acp_settings.gateway_changed();

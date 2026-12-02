@@ -93,6 +93,7 @@ struct TestHost;
 impl ProviderHost for TestHost {
     fn settings_provider_list(
         _: bool,
+        _: bool,
     ) -> HostFuture<Result<SettingsProviderList, SettingsProviderError>> {
         Box::pin(async {
             let io = json!({"text":true,"audio":false,"image":false,"video":false,"pdf":false});
@@ -303,7 +304,7 @@ impl ConnectionHost for TestHost {
 }
 
 #[tokio::test]
-async fn model_connections_management_routes_and_legacy_unsupported() {
+async fn model_connections_management_discovers_current_methods() {
     let (app, _root) = app();
     let (status, summaries) = alice(&app, "GET", "/v1/provider/connections", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
@@ -314,11 +315,39 @@ async fn model_connections_management_routes_and_legacy_unsupported() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(methods[0]["method_id"], API_KEY_METHOD_ID);
     assert_eq!(methods[1]["method_id"], "fixture-account");
-    let (_, legacy) = alice(&app, "GET", "/v1/provider/auth", Value::Null).await;
-    assert_eq!(legacy["openai"][0]["id"], API_KEY_METHOD_ID);
-    let (status, _) =
-        alice(&app, "POST", "/v1/provider/openai/oauth/authorize", json!({"method":0})).await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+}
+
+#[tokio::test]
+async fn local_legacy_catalog_requires_default_direct_gateway_scope() {
+    let root = tempfile::tempdir().unwrap();
+    let database = GlobalDatabase::new(root.path().join("settings.db")).unwrap();
+    for (local, peer, host, forwarded, tenant, expected) in [
+        (true, "127.0.0.1:10000", "localhost:3000", false, TenantScope::default(), true),
+        (false, "127.0.0.1:10000", "localhost:3000", false, TenantScope::default(), false),
+        (true, "192.0.2.1:10000", "localhost:3000", false, TenantScope::default(), false),
+        (true, "127.0.0.1:10000", "remote.example", false, TenantScope::default(), false),
+        (true, "127.0.0.1:10000", "localhost:3000", true, TenantScope::default(), false),
+        (true, "127.0.0.1:10000", "localhost:3000", false,
+            TenantScope::default().with_user_id(UserId::new("foreign-user").unwrap()), false),
+        (true, "127.0.0.1:10000", "localhost:3000", false,
+            TenantScope::new("fixture", "foreign-company").unwrap(), false),
+    ] {
+        let app = router::<(), TestHost>()
+            .layer(Extension(tenant))
+            .layer(Extension(database.clone()))
+            .layer(Extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap())));
+        let app = if local { app.layer(Extension(LocalProviderCatalog)) } else { app };
+        let mut request = Request::builder().uri("/provider").header(header::HOST, host);
+        if forwarded {
+            request = request.header(header::FORWARDED, "for=192.0.2.1");
+        }
+        let response = app.oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+        assert!(!String::from_utf8_lossy(&body).contains(SECRET));
+        let catalog: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(catalog["connected"], if expected { json!(["openai"]) } else { json!([]) });
+    }
 }
 
 #[tokio::test]

@@ -18,6 +18,7 @@ struct Host;
 impl ProviderHost for Host {
     fn settings_provider_list(
         _: bool,
+        _: bool,
     ) -> HostFuture<Result<SettingsProviderList, gateway_provider::SettingsProviderError>> {
         unreachable!()
     }
@@ -101,7 +102,7 @@ async fn legacy_api_key_operations_use_scoped_host() {
 async fn legacy_auth_rejects_unsupported_and_invalid_credentials() {
     let response =
         request(Method::PUT, r#"{"type":"wellknown","key":"name","token":"fixture-token"}"#).await;
-    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let response =
         request(Method::PUT, r#"{"type":"api","key":"fixture-secret","principal":"bob"}"#).await;
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);

@@ -8,7 +8,7 @@ fn provider_update(app: &mut App, message: crate::provider_message::SettingsMess
     let endpoint = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1);
     let _ = crate::provider_update::update(
         &mut app.provider_settings,
-        &mut crate::state::ModelSettingsState::default(),
+        None,
         endpoint.clone(),
         desktop_config::ConfigAccess::new(endpoint, None),
         false,
@@ -233,7 +233,7 @@ async fn ui_refresh_09_preserves_values_and_disabled_states() {
     screenshot(&app, &mut renderer, &Theme::Light, Size::new(420, 620), "provider-models-empty");
     provider_update(
         &mut app,
-        crate::provider_message::SettingsMessage::CustomProviderSaveDone(Err(
+        crate::provider_message::SettingsMessage::CustomProviderSaveDone(None, Err(
             "Fixture save failed".into(),
         )),
     );

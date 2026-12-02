@@ -4,7 +4,7 @@ use crate::provider_message::SettingsMessage;
 
 fn update(state: &mut ProviderSettingsState, message: SettingsMessage) {
     let endpoint = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1);
-    let _ = crate::provider_update::update(state, &mut ModelSettingsState::default(), endpoint.clone(), desktop_config::ConfigAccess::new(endpoint, None), false, message);
+    let _ = crate::provider_update::update(state, Some(&mut ModelSettingsState::default()), endpoint.clone(), desktop_config::ConfigAccess::new(endpoint, None), false, message);
 }
 
 // 验证提供商顶层消息转发及连接状态清理。
@@ -64,7 +64,7 @@ fn update_forwards_disconnect_error_and_clears_confirmation() {
 
     update(
         &mut state,
-        SettingsMessage::ProviderDisconnectDone(Err("disconnect denied".to_string().into())),
+        SettingsMessage::ProviderDisconnectDone(None, Err("disconnect denied".to_string().into())),
     );
 
     assert_eq!(state.save_error.as_deref(), Some("disconnect denied"));

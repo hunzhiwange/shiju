@@ -20,6 +20,44 @@ fn provider_summary() -> ProviderModelsSummary {
 }
 
 #[test]
+fn model_catalog_uses_the_draft_worktree_then_the_project_directory() {
+    let mut app = app();
+    app.navigation_tabs.project_path = Some("/project".into());
+    assert_eq!(model_catalog_directory(&app).as_deref(), Some("/project"));
+
+    app.current_session_runtime_mut().open_draft("/project".into(), "/draft-worktree".into());
+    assert_eq!(model_catalog_directory(&app).as_deref(), Some("/draft-worktree"));
+
+    app.session_state.active_session_id = Some("draft".into());
+    app.get_session_runtime_mut("draft").draft = Some(crate::app::state::SessionDraft {
+        project_path: "/project".into(),
+        directory: "/project/worktree".into(),
+        history_len: 0,
+    });
+    assert_eq!(model_catalog_directory(&app).as_deref(), Some("/project/worktree"));
+}
+
+#[test]
+fn model_catalog_reloads_the_current_project_after_a_stale_response() {
+    let mut app = app();
+    app.navigation_tabs.project_path = Some("/current-project".into());
+    app.model_settings.catalog_directory = Some("/previous-project".into());
+    app.model_settings.loading = true;
+
+    let task = update(
+        &mut app,
+        SettingsMessage::ModelsRefreshed(
+            Some("/previous-project".into()),
+            Ok(vec![provider_summary()]),
+        ),
+    );
+
+    assert!(task.is_some());
+    assert!(app.model_settings.providers.is_empty());
+    assert_eq!(app.model_settings.catalog_directory.as_deref(), Some("/current-project"));
+}
+
+#[test]
 fn model_toggle_updates_locally_and_starts_save_without_reloading() {
     let mut app = app();
     app.session_state.auto_model = false;

@@ -14,7 +14,7 @@ use iced::Task;
 
 use super::messages::SettingsMessage;
 
-pub use tasks::refresh_task;
+pub use tasks::refresh_for_current_project;
 
 /// 处理 `update` 对应的用户输入、异步结果或状态转换。
 ///

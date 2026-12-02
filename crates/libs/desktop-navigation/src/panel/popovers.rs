@@ -18,7 +18,7 @@ pub struct Context<'a> {
 #[derive(Default, Clone, Copy)]
 pub struct Inputs {
     pub requesting: bool,
-    pub models_empty: bool,
+    pub models_need_refresh: bool,
     pub models_loading: bool,
     pub acp_agents_empty: bool,
 }
@@ -46,7 +46,7 @@ pub fn update(app: Context<'_>, inputs: Inputs, message: Message) -> Option<Effe
             match target {
                 Popover::Model if app.visibility.model => {
                     return Some(Effect::RefreshModelSources {
-                        load_models: !inputs.models_loading && inputs.models_empty,
+                        load_models: !inputs.models_loading && inputs.models_need_refresh,
                     });
                 }
                 Popover::Acp if app.visibility.acp && inputs.acp_agents_empty => {

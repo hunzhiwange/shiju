@@ -99,7 +99,7 @@ async fn voice_credentials(config: &VoiceConfig) -> Result<(String, String), Tra
         })
         .or(match auth {
             Some(agent_auth::Info::Api(api)) => Some(api.key),
-            _ => None,
+            None => None,
         })
         .filter(|key| provider_model_discovery::is_real_bearer(key))
         .ok_or(TranscriptionError::Service(VoiceErrorCode::ProviderAuth))?;

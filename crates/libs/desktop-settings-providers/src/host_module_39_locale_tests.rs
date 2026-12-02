@@ -91,7 +91,7 @@ fn desktop_i18n_settings_models_validation_and_sync_keep_semantics_after_switch(
     let config = desktop_config::ConfigAccess::new(endpoint.clone(), None);
     let _ = crate::provider_update::update(
         &mut provider,
-        &mut models,
+        Some(&mut models),
         endpoint.clone(),
         config.clone(),
         false,
@@ -101,7 +101,7 @@ fn desktop_i18n_settings_models_validation_and_sync_keep_semantics_after_switch(
     provider.models_sync_progress = 0.34;
     let _ = crate::provider_update::update(
         &mut provider,
-        &mut models,
+        Some(&mut models),
         endpoint,
         config,
         false,

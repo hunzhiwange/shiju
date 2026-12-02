@@ -130,11 +130,11 @@ pub(in crate::provider) fn target(
     if provider_id == super::vertex_express_key::ANTHROPIC_PROVIDER {
         return Err(ApiError::bad_request("Vertex Express requires the Google publisher"));
     }
-    if provider_id == super::azure_key::PROVIDER {
-        return super::azure_key::api_target(config);
-    }
     if provider_id == super::bedrock_key::PROVIDER {
         return super::bedrock_key::target(config.providers.get(provider_id));
+    }
+    if provider_id == super::azure_key::PROVIDER {
+        return super::azure_key::api_target(config);
     }
     let provider = catalog.providers.get(provider_id);
     if provider_id == super::kuae_coding::PROVIDER {
@@ -162,15 +162,15 @@ pub(in crate::provider) fn target(
             .and_then(|provider| super::alibaba_token::target(provider_id, provider))
             .ok_or_else(|| ApiError::bad_request("invalid Alibaba Token Plan deployment"));
     }
-    if super::alibaba_coding::base(provider_id).is_some() {
-        return provider
-            .and_then(|provider| super::alibaba_coding::target(provider_id, provider))
-            .ok_or_else(|| ApiError::bad_request("invalid Alibaba Coding Plan deployment"));
-    }
     if provider_id == super::volcengine_coding::PROVIDER {
         return provider
             .and_then(super::volcengine_coding::target)
             .ok_or_else(|| ApiError::bad_request("invalid Volcengine Coding Plan deployment"));
+    }
+    if super::alibaba_coding::base(provider_id).is_some() {
+        return provider
+            .and_then(|provider| super::alibaba_coding::target(provider_id, provider))
+            .ok_or_else(|| ApiError::bad_request("invalid Alibaba Coding Plan deployment"));
     }
     if model_transport::xiaomi_token::region(provider_id).is_some() {
         return provider
@@ -302,11 +302,11 @@ pub(in crate::provider) async fn discover(
     #[cfg(any(test, feature = "model-connection-test-support"))]
     let models_url = {
         let mut url = models_url;
+        model_transport::provider_transport::use_loopback_minimax_token(&mut url);
+        model_transport::provider_transport::use_loopback_alibaba_token(&mut url);
         model_transport::provider_transport::use_loopback_volcengine_coding(&mut url);
         model_transport::provider_transport::use_loopback_scnet_token(&mut url);
         model_transport::provider_transport::use_loopback_stepfun(&mut url);
-        model_transport::provider_transport::use_loopback_minimax_token(&mut url);
-        model_transport::provider_transport::use_loopback_alibaba_token(&mut url);
         url
     };
     let headers = protocol.headers(key, false)?;

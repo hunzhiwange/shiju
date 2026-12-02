@@ -12,7 +12,7 @@ fn update(app: &mut Fixture, message: crate::provider_message::SettingsMessage) 
     let endpoint = gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1);
     let _ = crate::provider_update::update(
         &mut app.providers,
-        &mut app.model_settings,
+        Some(&mut app.model_settings),
         endpoint.clone(),
         desktop_config::ConfigAccess::new(endpoint, None),
         false,
@@ -83,11 +83,12 @@ fn provider(
 }
 
 #[test]
-fn provider_changes_update_available_models_without_opening_model_settings() {
+fn model_connections_refresh_preserves_legacy_api_source_and_available_models() {
     let mut app = Fixture::default();
     for message in [
         crate::provider_message::SettingsMessage::CustomProviderSaveDone
             as fn(
+                Option<String>,
                 crate::provider_message::ProvidersLoaded,
             ) -> crate::provider_message::SettingsMessage,
         crate::provider_message::SettingsMessage::ProviderConnectDone,
@@ -105,11 +106,13 @@ fn provider_changes_update_available_models_without_opening_model_settings() {
                 vec![model("custom", "latest", "Latest", "active")],
             ),
         )]);
-        update(&mut app, message(Ok((providers, Vec::new(), false, Vec::new(), Vec::new()))));
+        update(&mut app, message(None, Ok((providers, Vec::new(), false, Vec::new(), Vec::new()))));
+        assert!(app.providers.providers[0].connected);
+        assert_eq!(app.providers.providers[0].source_label.display(config_ui::DesktopLocale::SimplifiedChinese), "API 密钥");
         assert_eq!(app.model_settings.providers[0].models[0].id, "latest");
         assert!(app.model_settings.providers[0].models[0].enabled);
 
-        update(&mut app, message(Ok((HashMap::new(), Vec::new(), false, Vec::new(), Vec::new()))));
+        update(&mut app, message(None, Ok((HashMap::new(), Vec::new(), false, Vec::new(), Vec::new()))));
         assert!(app.model_settings.providers.is_empty());
     }
 }

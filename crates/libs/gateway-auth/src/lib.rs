@@ -40,17 +40,10 @@ enum LegacyApiKey {
 async fn auth_set<H: ConnectionHost>(
     scope: ScopedConnectionRequest<H>,
     Path(provider_id): Path<String>,
-    body: Result<Json<serde_json::Value>, JsonRejection>,
+    body: Result<Json<LegacyApiKey>, JsonRejection>,
 ) -> Result<Json<bool>, ApiError> {
-    let Json(info) = body.map_err(|error| ApiError {
+    let Json(LegacyApiKey::Api { key }) = body.map_err(|error| ApiError {
         status: error.status(),
-        message: "invalid provider credentials".into(),
-    })?;
-    if matches!(info.get("type").and_then(serde_json::Value::as_str), Some("oauth" | "wellknown")) {
-        return Err(ApiError::not_implemented("unsupported legacy provider credential type"));
-    }
-    let LegacyApiKey::Api { key } = serde_json::from_value(info).map_err(|_| ApiError {
-        status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
         message: "invalid provider credentials".into(),
     })?;
     let action = ConnectionAction::Connect {

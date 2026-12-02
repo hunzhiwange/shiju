@@ -190,7 +190,12 @@ pub fn persist_status_effect(
     let select_automatic = prepare_status_save(state, &changes, automatic, selected)?;
     let task = match reset {
         Some(provider) => iced::Task::perform(
-            crate::model_tasks::reset_statuses(endpoint, provider, changes),
+            crate::model_tasks::reset_statuses(
+                endpoint,
+                state.catalog_directory.clone(),
+                provider,
+                changes,
+            ),
             |message| message,
         ),
         None => {

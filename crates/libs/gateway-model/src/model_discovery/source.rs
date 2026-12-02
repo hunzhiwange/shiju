@@ -92,7 +92,7 @@ pub(super) fn prepare(
     require_endpoint(deployment, &base_url)?;
     let options = row
         .get("requestOptions")
-        .map(|value| serde_json::from_value(value.clone()))
+        .map(providers::request_options::read_stored)
         .transpose()
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
         .unwrap_or_default();

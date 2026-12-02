@@ -1,6 +1,6 @@
 //! Persist immutable bindings and permission choices in tenant/project scope.
 use anyhow::{Result, bail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vw_api_transport::{DEFAULT_USER_ID, TenantScope};
 use crate::agent_binding::AgentBinding;
 
@@ -26,13 +26,38 @@ fn store(home: &std::path::Path) -> Result<app_settings_store::settings_store::G
 
 pub async fn load_scoped(home: PathBuf, tenant: TenantScope, project: &str, session: &str) -> Result<Option<AgentBinding>> {
     let key = storage_key(&tenant, project, session)?;
-    agent_database::run_isolated(move || {
-        store(&home)?
-            .get(&tenant, "session.agent-binding", &key)?
-            .map(|payload| serde_json::from_str(&payload).map_err(Into::into))
-            .transpose()
-    })
-    .await?
+    agent_database::run_isolated(move || read_binding(&store(&home)?, &tenant, &key)).await?
+}
+
+/// Read scoped roles on the caller's isolated database thread, opening one settings store.
+pub fn load_scoped_agent_keys<'a>(
+    home: &Path,
+    tenant: &TenantScope,
+    project: &str,
+    sessions: impl Iterator<Item = &'a str>,
+) -> Result<Vec<Option<String>>> {
+    let mut sessions = sessions.peekable();
+    if sessions.peek().is_none() {
+        return Ok(Vec::new());
+    }
+    let store = store(home)?;
+    sessions
+        .map(|session| {
+            let key = storage_key(tenant, project, session)?;
+            Ok(read_binding(&store, tenant, &key)?.map(|binding| binding.agent))
+        })
+        .collect()
+}
+
+fn read_binding(
+    store: &app_settings_store::settings_store::GatewaySettingsStore,
+    tenant: &TenantScope,
+    key: &str,
+) -> Result<Option<AgentBinding>> {
+    store
+        .get(tenant, "session.agent-binding", key)?
+        .map(|payload| serde_json::from_str(&payload).map_err(Into::into))
+        .transpose()
 }
 
 pub async fn save_scoped(

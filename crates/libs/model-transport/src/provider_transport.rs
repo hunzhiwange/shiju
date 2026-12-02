@@ -99,24 +99,6 @@ pub async fn with_loopback_azure_entra<T>(
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
-    static CODEX_FIXTURE_ORIGIN: reqwest::Url;
-}
-
-#[cfg(feature = "test-support")]
-pub async fn with_loopback_codex<T>(
-    address: std::net::SocketAddr,
-    request: impl std::future::Future<Output = Result<T, StatusCode>>,
-) -> Result<T, StatusCode> {
-    if !address.ip().is_loopback() || address.port() == 0 {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let origin = reqwest::Url::parse(&format!("http://{address}"))
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
-    CODEX_FIXTURE_ORIGIN.scope(origin, request).await
-}
-
-#[cfg(feature = "test-support")]
-tokio::task_local! {
     static CHATGPT_FIXTURE_ORIGIN: reqwest::Url;
 }
 
@@ -233,6 +215,21 @@ pub fn use_loopback_minimax_token(url: &mut reqwest::Url) {
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
+    static ALIBABA_CODING_FIXTURE_ORIGIN: reqwest::Url;
+}
+
+#[cfg(feature = "test-support")]
+pub async fn with_loopback_alibaba_coding<T>(
+    address: std::net::SocketAddr,
+    test: impl std::future::Future<Output = T>,
+) -> T {
+    assert!(address.ip().is_loopback() && address.port() != 0);
+    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
+    ALIBABA_CODING_FIXTURE_ORIGIN.scope(origin, test).await
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
     static SCNET_TOKEN_FIXTURE_ORIGIN: reqwest::Url;
 }
 
@@ -283,21 +280,6 @@ pub fn use_loopback_volcengine_coding(url: &mut reqwest::Url) {
         origin.set_path(url.path());
         *url = origin;
     }
-}
-
-#[cfg(feature = "test-support")]
-tokio::task_local! {
-    static ALIBABA_CODING_FIXTURE_ORIGIN: reqwest::Url;
-}
-
-#[cfg(feature = "test-support")]
-pub async fn with_loopback_alibaba_coding<T>(
-    address: std::net::SocketAddr,
-    test: impl std::future::Future<Output = T>,
-) -> T {
-    assert!(address.ip().is_loopback() && address.port() != 0);
-    let origin = reqwest::Url::parse(&format!("http://{address}")).unwrap();
-    ALIBABA_CODING_FIXTURE_ORIGIN.scope(origin, test).await
 }
 
 #[cfg(feature = "test-support")]
@@ -618,11 +600,11 @@ impl ProviderTransport {
             // Gate on the resolved endpoint, including any deployment URL override.
             if codex_chat
                 && route.target == P::Chat
-                && vw_agent_apps::routing::moonshot_schema::upstream_requires_ref_sibling_all_of(
+                && model_protocol::moonshot_schema::upstream_requires_ref_sibling_all_of(
                     &route.endpoint.url,
                 )
             {
-                vw_agent_apps::routing::moonshot_schema::wrap_ref_siblings_in_chat_tools(
+                model_protocol::moonshot_schema::wrap_ref_siblings_in_chat_tools(
                     &mut converted,
                 );
             }
@@ -765,13 +747,6 @@ impl ProviderTransport {
             url = origin;
         }
         #[cfg(feature = "test-support")]
-        if codex_quota.is_some()
-            && let Ok(mut origin) = CODEX_FIXTURE_ORIGIN.try_with(Clone::clone)
-        {
-            origin.set_path(url.path());
-            url = origin;
-        }
-        #[cfg(feature = "test-support")]
         if chatgpt_plan && let Ok(mut origin) = CHATGPT_FIXTURE_ORIGIN.try_with(Clone::clone) {
             origin.set_path(url.path());
             url = origin;
@@ -784,14 +759,14 @@ impl ProviderTransport {
             url = origin;
         }
         #[cfg(feature = "test-support")]
-        use_loopback_volcengine_coding(&mut url);
-        #[cfg(feature = "test-support")]
         if credential.is_alibaba_coding()
             && let Ok(mut origin) = ALIBABA_CODING_FIXTURE_ORIGIN.try_with(Clone::clone)
         {
             origin.set_path(url.path());
             url = origin;
         }
+        #[cfg(feature = "test-support")]
+        use_loopback_volcengine_coding(&mut url);
         #[cfg(feature = "test-support")]
         if credential.is_alibaba_token() {
             use_loopback_alibaba_token(&mut url);
@@ -804,16 +779,16 @@ impl ProviderTransport {
             url = origin;
         }
         #[cfg(feature = "test-support")]
-        use_loopback_scnet_token(&mut url);
-        #[cfg(feature = "test-support")]
-        use_loopback_stepfun(&mut url);
-        #[cfg(feature = "test-support")]
         if credential.is_tencent_token()
             && let Ok((base, address)) = TENCENT_TOKEN_FIXTURE.try_with(|target| *target)
             && url.as_str().strip_prefix(base) == Some("/chat/completions")
         {
             url = reqwest::Url::parse(&format!("http://{address}{}", url.path())).unwrap();
         }
+        #[cfg(feature = "test-support")]
+        use_loopback_scnet_token(&mut url);
+        #[cfg(feature = "test-support")]
+        use_loopback_stepfun(&mut url);
         #[cfg(feature = "test-support")]
         if url.as_str().strip_prefix(crate::credential::KUAE_CODING_BASE)
             == Some("/chat/completions")
@@ -844,9 +819,21 @@ impl ProviderTransport {
         if vertex.is_some() {
             url = crate::vertex::fixture_url(url);
         }
-        let response = crate::execution::send(
+        let mut response = crate::execution::send(
             &self.client, url, headers, &body, model_headers, &cancel, credential,
         ).await?;
+        use reqwest::header::{CONTENT_TYPE, HeaderValue};
+        if chatgpt_plan
+            && native_responses
+            && streaming
+            && !response.headers().contains_key(CONTENT_TYPE)
+        {
+            // ChatGPT plan Responses can send SSE without Content-Type. The native
+            // decoder still validates the event framing and terminal response.
+            response
+                .headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+        }
         let response = if route.conversion_required && route.target != P::Chat {
             model_protocol::protocol_bridge_stream::response(
                 response,
@@ -908,6 +895,7 @@ impl ProviderTransport {
         crate::execution::chat_response(response, streaming, cancel)
     }
 }
+
 fn prepare_chatgpt_plan(input: &mut serde_json::Value) -> Result<(), StatusCode> {
     use serde_json::{Value, json};
     const NAMESPACE: &str = "shiju";
@@ -956,10 +944,21 @@ fn prepare_chatgpt_plan(input: &mut serde_json::Value) -> Result<(), StatusCode>
         let tools = tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
         let mut local = Vec::new();
         let mut grouped = Vec::new();
-        for tool in std::mem::take(tools) {
+        for mut tool in std::mem::take(tools) {
             match tool["type"].as_str() {
-                Some("function" | "custom") => local.push(tool),
-                Some("namespace" | "web_search" | "web_search_preview") => grouped.push(tool),
+                Some("function" | "custom") => {
+                    prepare_chatgpt_function(&mut tool);
+                    local.push(tool);
+                }
+                Some("namespace") => {
+                    if let Some(functions) = tool.get_mut("tools").and_then(Value::as_array_mut) {
+                        for function in functions {
+                            prepare_chatgpt_function(function);
+                        }
+                    }
+                    grouped.push(tool);
+                }
+                Some("web_search" | "web_search_preview") => grouped.push(tool),
                 _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
             }
         }
@@ -977,6 +976,15 @@ fn prepare_chatgpt_plan(input: &mut serde_json::Value) -> Result<(), StatusCode>
         }
     }
     Ok(())
+}
+
+fn prepare_chatgpt_function(tool: &mut serde_json::Value) {
+    if tool["type"] == "function"
+        && tool["strict"] == true
+        && let Some(schema) = tool.get_mut("parameters")
+    {
+        model_protocol::responses::normalize_strict_function_schema(schema);
+    }
 }
 
 fn validate_path(path: &str) -> Result<(), StatusCode> {

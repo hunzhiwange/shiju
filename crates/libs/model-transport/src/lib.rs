@@ -2,7 +2,7 @@
 pub mod binding;
 pub mod upstream;
 pub mod quota_gate;
-pub mod codex_oauth_transport;
+mod codex_oauth_transport;
 pub mod xai_oauth_transport;
 pub mod copilot_transport;
 pub use binding::{RelayBinding, RelayIdentity};

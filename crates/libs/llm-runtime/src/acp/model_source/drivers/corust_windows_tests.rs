@@ -1,4 +1,29 @@
 use super::*;
+use model_protocols::ModelProtocol;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource::{CliLocal, SessionModel},
+    AcpModelSourceCapability::Unsupported,
+    AcpModelSourceRejectionReason::UnsupportedCli,
+};
+
+#[test]
+fn windows_corust_agent_chat_wire_does_not_enable_model_sources() {
+    let api = serde_json::from_value(json!({
+        "id": "corust-chat-fixture",
+        "adapter": "openai-compatible",
+        "url": "https://example.invalid/v1/chat/completions",
+    }))
+    .unwrap();
+
+    assert_eq!(super::super::source_protocol("corust-agent", &api).unwrap(), ModelProtocol::Chat);
+    assert_eq!(
+        super::super::capabilities("corust-agent"),
+        vec![
+            Unsupported { source: SessionModel, reason: UnsupportedCli },
+            Unsupported { source: CliLocal, reason: UnsupportedCli },
+        ]
+    );
+}
 
 #[test]
 fn windows_corust_agent_rejects_private_relay_before_writing_configuration() {

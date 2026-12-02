@@ -11,6 +11,7 @@ CONTRACT = "crates/libs/acp-agent-registry/src/managed_runtime/windows/openclaw.
 INPUTS_ENV = "SHIJU_ACP_WINDOWS_OPENCLAW_INPUTS"
 TARGETS = {"x64": ("x86_64", "0x8664"), "arm64": ("aarch64", "0xaa64")}
 INSTALL = f"/desktop/acp-install/{AGENT}"
+INSTALL_ID = "openclaw-windows-pending-probe"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 SOURCES = ("cli_local", "session_model")
@@ -74,8 +75,15 @@ def verify_gateway_gates(context, check):
     install = json.loads(context.request(INSTALL))
     check(install["supported"] is False and install["commands"] == [],
           "openclaw_unreviewed_install_advertised")
-    require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT,
+    check(install.get("unavailable_reason") == NO_ARTIFACT,
+          "openclaw_install_unavailable_reason_mismatch")
+    query = f"?install_id={INSTALL_ID}"
+    require_rejection(context, check, f"{INSTALL}{query}&report=true", "POST", NO_ARTIFACT,
                       "openclaw_install_not_rejected")
+    progress = json.loads(context.request(f"{INSTALL}/progress{query}"))
+    check(progress is None, "openclaw_rejected_install_created_progress")
+    cancelled = json.loads(context.request(f"{INSTALL}{query}", method="DELETE"))
+    check(cancelled is False, "openclaw_rejected_install_still_cancellable")
 
     default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
     installed = json.loads(context.request("/global/config/acp/installed"))

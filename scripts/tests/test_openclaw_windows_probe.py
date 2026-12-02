@@ -22,8 +22,11 @@ def rejection(reason, status=400):
 
 def gateway_replies():
     return [
-        json.dumps({"supported": False, "commands": []}),
+        json.dumps({"supported": False, "commands": [],
+                    "unavailable_reason": openclaw.NO_ARTIFACT}),
         rejection(openclaw.NO_ARTIFACT),
+        "null",
+        "false",
         json.dumps({openclaw.AGENT: {"command": "", "args": []}}),
         json.dumps({openclaw.AGENT: False}),
         json.dumps({"connected": False, "model_source_capabilities": [
@@ -69,10 +72,14 @@ class OpenClawWindowsProbeTests(unittest.TestCase):
     def test_checks_install_and_both_model_source_rejections(self):
         context = self.gateway(gateway_replies())
         openclaw.verify_gateway_gates(context, verifier.check)
-        self.assertEqual(context.request.call_count, 7)
-        install = context.request.call_args_list[1]
-        self.assertEqual(install.args, (openclaw.INSTALL, None))
+        self.assertEqual(context.request.call_count, 9)
+        install, progress, cancel = context.request.call_args_list[1:4]
+        query = f"?install_id={openclaw.INSTALL_ID}"
+        self.assertEqual(install.args, (f"{openclaw.INSTALL}{query}&report=true", None))
         self.assertEqual(install.kwargs, {"method": "POST"})
+        self.assertEqual(progress.args, (f"{openclaw.INSTALL}/progress{query}",))
+        self.assertEqual(cancel.args, (f"{openclaw.INSTALL}{query}",))
+        self.assertEqual(cancel.kwargs, {"method": "DELETE"})
         for call, source in zip(context.request.call_args_list[-2:], openclaw.SOURCES):
             route, update = call.args
             self.assertEqual(route, "/session/fixture/acp-model-source?directory=workspace")
@@ -83,9 +90,9 @@ class OpenClawWindowsProbeTests(unittest.TestCase):
     def test_rejects_incorrect_advertisements(self):
         for index, reply, gate in (
             (0, {"supported": True, "commands": []}, "install"),
-            (2, {openclaw.AGENT: {"command": "node.exe", "args": ["acp"]}}, "launch"),
-            (3, {openclaw.AGENT: True}, "launch"),
-            (4, {"connected": False, "model_source_capabilities": [
+            (4, {openclaw.AGENT: {"command": "node.exe", "args": ["acp"]}}, "launch"),
+            (5, {openclaw.AGENT: True}, "launch"),
+            (6, {"connected": False, "model_source_capabilities": [
                 {"source": "cli_local", "status": "unsupported", "reason": "unsupported_cli"},
                 {"source": "session_model", "status": "supported"},
             ]}, "model_source"),
@@ -101,3 +108,19 @@ class OpenClawWindowsProbeTests(unittest.TestCase):
         replies[-2] = rejection(openclaw.NO_MODEL_SOURCE, 401)
         with self.assertRaisesRegex(verifier.Failure, "^openclaw_cli_local_not_rejected$"):
             openclaw.verify_gateway_gates(self.gateway(replies), verifier.check)
+
+    def test_rejects_wrong_install_reason_or_residual_install_state(self):
+        cases = (
+            (0, {"supported": False, "commands": [], "unavailable_reason": "未知的内置 ACP"},
+             "install_unavailable_reason_mismatch"),
+            (1, {"success": False, "message": openclaw.NO_ARTIFACT, "steps": []},
+             "install_not_rejected"),
+            (2, {"stage": "installing"}, "rejected_install_created_progress"),
+            (3, True, "rejected_install_still_cancellable"),
+        )
+        for index, reply, category in cases:
+            with self.subTest(category=category):
+                replies = gateway_replies()
+                replies[index] = json.dumps(reply)
+                with self.assertRaisesRegex(verifier.Failure, f"^openclaw_{category}$"):
+                    openclaw.verify_gateway_gates(self.gateway(replies), verifier.check)

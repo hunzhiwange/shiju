@@ -166,3 +166,7 @@ pub fn configure(_profile: &mut AcpLaunchProfile, _endpoint: &str) -> anyhow::Re
 #[cfg(all(test, unix))]
 #[path = "grok_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "grok_linux_tests.rs"]
+mod linux_tests;

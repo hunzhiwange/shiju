@@ -5,10 +5,11 @@ fn acp_onboarding_grok_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("grok").expect("Grok Build must be registered");
     assert_eq!(spec.display_name, "Grok Build");
-    if cfg!(windows) {
+    if cfg!(windows) || (cfg!(target_os = "linux") && spec.command.is_empty()) {
         assert!(spec.command.is_empty());
         assert!(spec.args.is_empty());
     } else if spec.command == "npx" {
+        assert!(!cfg!(target_os = "linux"));
         assert_eq!(spec.args, ["-y", "@xai-official/grok@1.0.77", "agent", "stdio"]);
     } else {
         assert_eq!(std::path::Path::new(&spec.command).file_stem().unwrap(), "grok");

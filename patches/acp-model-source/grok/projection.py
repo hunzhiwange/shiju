@@ -190,6 +190,13 @@ def forward_mcp(path, command):
     return peer.returncode
 
 
+def native_mcp(command):
+    environment = dict(os.environ)
+    environment.pop(TOKEN, None)
+    executable, *_ = command
+    os.execvpe(executable, command, environment)
+
+
 def valid_name(value, pattern):
     return isinstance(value, str) and pattern.fullmatch(value) and '__' not in value
 
@@ -373,6 +380,15 @@ class Selection:
                 policy = tool_policy(server)
                 if policy.get('allow') or policy.get('deny'):
                     raise UnsupportedMcpPolicy('Grok cannot enforce scoped MCP tool policy with remote transport')
+            if sys.platform == 'linux':
+                # Leave discovery with Grok while keeping the relay key out of
+                # any local stdio command in the mixed selection.
+                for server in servers:
+                    if server.get('type', 'stdio') == 'stdio':
+                        server['args'] = [
+                            '-I', str(self.script), 'native-mcp', server['command'], *server['args']
+                        ]
+                        server['command'] = sys.executable
             self.snapshot = None
             return
         self.generation += 1
@@ -545,6 +561,8 @@ if __name__ == '__main__':
     try:
         if sys.argv[1] == 'mcp':
             code = forward_mcp(Path(sys.argv[2]), sys.argv[3:])
+        elif sys.argv[1] == 'native-mcp':
+            code = native_mcp(sys.argv[2:])
         else:
             code = launch(Path(__file__), Path(sys.argv[1]), sys.argv[2], sys.argv[3:])
     except (OSError, ValueError, KeyError, TypeError):

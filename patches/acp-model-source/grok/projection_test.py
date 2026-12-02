@@ -7,8 +7,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from projection import Catalog, Selection, encode, project_request, project_stream, publish, read_catalog
+from projection import (
+    Catalog, Selection, TOKEN, encode, native_mcp, project_request, project_stream, publish, read_catalog,
+)
 
 SERVER = 'example'
 TOOL = {'name': 'lookup', 'description': 'Look up a symbol', 'inputSchema': {'type': 'object'}}
@@ -191,6 +194,23 @@ for line in sys.stdin:
             self.assertEqual(rejected['id'], 1)
             self.assertEqual(rejected['error']['code'], -32602)
             self.assertEqual(forwarded, initialize)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux mixed transport credential isolation')
+    def test_unscoped_mixed_transport_keeps_native_discovery_without_relay_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / 'projection.py'
+            selection = Selection(Path(folder), script)
+            local = {'name': SERVER, 'command': 'fixture', 'args': ['argument']}
+            remote = {'name': 'remote', 'type': 'http', 'url': 'http://127.0.0.1:12345'}
+            selection.bind({'cwd': folder, 'mcpServers': [local, remote]})
+            self.assertIsNone(selection.snapshot)
+            self.assertEqual(local['command'], sys.executable)
+            self.assertEqual(local['args'], ['-I', str(script), 'native-mcp', 'fixture', 'argument'])
+            self.assertEqual(remote['url'], 'http://127.0.0.1:12345')
+            with patch.dict(os.environ, {TOKEN: 'projection-key', 'OTHER': 'preserved'}, clear=True):
+                with patch('os.execvpe') as execute:
+                    native_mcp(local['args'][3:])
+                execute.assert_called_once_with('fixture', ['fixture', 'argument'], {'OTHER': 'preserved'})
 
     def test_resource_only_server_has_an_empty_catalog(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -1,6 +1,7 @@
 """Verify the fixed OpenCode Windows installation and its model-source gates."""
 
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -110,8 +111,7 @@ def verify_sources(context, check):
             check(False, f"opencode_{source}_not_rejected")
 
 
-def verify_initialize(context, entry, verifier):
-    state = context.root / "opencode-diagnostic"
+def private_opencode_environment(state):
     state.mkdir()
     env = {
         "OPENCODE_TEST_HOME": str(state),
@@ -129,11 +129,75 @@ def verify_initialize(context, entry, verifier):
     config_file = config / "opencode.json"
     config_file.write_text(json.dumps({"autoupdate": False, "share": "disabled"}), encoding="utf-8")
     env["OPENCODE_CONFIG"] = str(config_file)
+    return env
+
+
+def verify_initialize(context, entry, verifier):
+    env = private_opencode_environment(context.root / "opencode-diagnostic")
     result = json.loads(context.request("/desktop/acp-diagnostic/opencode-windows", {
         "command": str(entry), "args": ARGS, "env": env,
     }))
     verifier.check(result in ("connected", "authentication_required"), "opencode_initialize_failed")
     return result
+
+
+def initialize_receipt(peer, check):
+    result, _ = peer.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+    version = result.get("protocolVersion") if isinstance(result, dict) else None
+    check(type(version) is int and version == 1, "opencode_native_acp_version_mismatch")
+    capabilities = result.get("agentCapabilities", {})
+    check(isinstance(capabilities, dict) and capabilities.get("loadSession") is True,
+          "opencode_native_acp_load_unavailable")
+    mcp = capabilities.get("mcpCapabilities", {})
+    sessions = capabilities.get("sessionCapabilities", {})
+    auth = result.get("authMethods", [])
+    check(isinstance(mcp, dict) and isinstance(sessions, dict) and isinstance(auth, list)
+          and all(type(mcp.get(transport, False)) is bool for transport in ("http", "sse"))
+          and (sessions.get("resume") is None or isinstance(sessions["resume"], dict)),
+          "opencode_native_acp_capabilities_invalid")
+    return {
+        "protocol_version": 1,
+        "load_session": True,
+        "resume_advertised": sessions.get("resume") is not None,
+        "mcp_http": mcp.get("http", False),
+        "mcp_sse": mcp.get("sse", False),
+        "auth_method_count": len(auth),
+    }
+
+
+def verify_native_initialize(context, entry, verifier):
+    state = context.root / "opencode-native"
+    env = {**context.env, **private_opencode_environment(state)}
+    log = state / "initialize.json"
+    job_receipt = {}
+    # The Job begins with the worker. Its OpenCode subprocess inherits containment
+    # and the private password never needs to appear in command-line arguments.
+    command = [sys.executable, "-IB", str(Path(__file__).resolve()), str(entry),
+               context.architecture, str(state)]
+    with verifier.native_process(command, context.workspace, env, log, job_receipt) as (child, _):
+        verifier.check(child.wait(timeout=45) == 0, "opencode_native_initialize_failed")
+    verifier.check(job_receipt.get("remaining_processes") == 0,
+                   "opencode_native_initialize_cleanup_unverified")
+    receipt = json.loads(log.read_text(encoding="utf-8"))
+    receipt["job"] = job_receipt
+    return receipt
+
+
+def native_initialize_worker(entry, architecture, state):
+    # Isolated Python mode ignores environment-provided import paths.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from verify_acp_integration import Process
+    from verify_acp_windows import check, native_architecture
+
+    peer = Process([entry, *ARGS], Path.cwd(), os.environ.copy(), Path(state) / "native-stderr.log")
+    try:
+        check(native_architecture(peer.child._handle) == architecture,
+              "opencode_native_initialize_wrong_architecture")
+        receipt = initialize_receipt(peer, check)
+    finally:
+        peer.close()
+    check(peer.child.returncode == 0, "opencode_native_initialize_exit_failed")
+    print(json.dumps(receipt))
 
 
 def run(context):
@@ -179,5 +243,10 @@ def run(context):
 
     verify_sources(context, check)
     evidence["model_sources_rejected"] = True
+    evidence["native_initialize"] = verify_native_initialize(context, entry, verifier)
     evidence["diagnostic"] = verify_initialize(context, entry, verifier)
     check(False, BLOCKER)
+
+
+if __name__ == "__main__":
+    native_initialize_worker(*sys.argv[1:])

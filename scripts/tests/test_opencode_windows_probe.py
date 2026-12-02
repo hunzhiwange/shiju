@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+from contextlib import contextmanager
 from pathlib import Path
 import struct
 import sys
@@ -111,3 +112,70 @@ class OpenCodeWindowsProbeTests(unittest.TestCase):
             self.assertEqual(body["env"]["OPENCODE_CONFIG"], str(config))
             self.assertEqual(json.loads(config.read_text(encoding="utf-8")),
                              {"autoupdate": False, "share": "disabled"})
+
+    def test_native_initialize_records_capabilities_without_auth_payload(self):
+        peer = Mock()
+        peer.call.return_value = ({
+            "protocolVersion": 1,
+            "agentCapabilities": {
+                "loadSession": True,
+                "sessionCapabilities": {"resume": {}},
+                "mcpCapabilities": {"http": True, "sse": False},
+            },
+            "authMethods": [{"id": "fixture-private-auth"}],
+        }, [])
+        self.assertEqual(opencode.initialize_receipt(peer, verifier.check), {
+            "protocol_version": 1,
+            "load_session": True,
+            "resume_advertised": True,
+            "mcp_http": True,
+            "mcp_sse": False,
+            "auth_method_count": 1,
+        })
+        peer.call.assert_called_once_with(
+            "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+
+    def test_native_initialize_rejects_protocol_and_capability_regressions(self):
+        for hello, category in (
+            ({"protocolVersion": True}, "opencode_native_acp_version_mismatch"),
+            ({"protocolVersion": 1}, "opencode_native_acp_load_unavailable"),
+            ({"protocolVersion": 1, "agentCapabilities": {
+                "loadSession": True, "mcpCapabilities": {"sse": "true"},
+            }}, "opencode_native_acp_capabilities_invalid"),
+        ):
+            with self.subTest(category=category):
+                peer = Mock()
+                peer.call.return_value = (hello, [])
+                with self.assertRaisesRegex(verifier.Failure, f"^{category}$"):
+                    opencode.initialize_receipt(peer, verifier.check)
+
+    def test_native_initialize_requires_job_cleanup_and_keeps_password_out_of_argv(self):
+        for remaining in (0, 1):
+            with self.subTest(remaining=remaining), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                entry = root / opencode.ENTRY
+                context = Mock(root=root, workspace=root, architecture="arm64", env={})
+                child = Mock()
+                child.wait.return_value = 0
+
+                @contextmanager
+                def native_process(command, cwd, env, log, receipt):
+                    self.assertEqual(command[-3:], [str(entry), "arm64", str(log.parent)])
+                    self.assertEqual(cwd, root)
+                    self.assertEqual(env["OPENCODE_SERVER_PASSWORD"], "fixture-password")
+                    self.assertNotIn("fixture-password", command)
+                    log.write_text('{"protocol_version": 1}', encoding="utf-8")
+                    yield child, None
+                    receipt["remaining_processes"] = remaining
+
+                with patch.object(verifier, "native_process", native_process), patch.object(
+                    opencode.secrets, "token_hex", return_value="fixture-password",
+                ):
+                    if remaining == 0:
+                        self.assertEqual(opencode.verify_native_initialize(context, entry, verifier),
+                                         {"protocol_version": 1, "job": {"remaining_processes": 0}})
+                    else:
+                        with self.assertRaisesRegex(
+                            verifier.Failure, "^opencode_native_initialize_cleanup_unverified$",
+                        ):
+                            opencode.verify_native_initialize(context, entry, verifier)

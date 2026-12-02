@@ -130,3 +130,7 @@ pub(in crate::acp) fn validate_mcp(
     }
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "kilocode_linux_tests.rs"]
+mod linux_tests;

@@ -72,7 +72,9 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             );
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    verify_windows_history(&history_root, &history)?;
+    #[cfg(not(any(unix, windows)))]
     anyhow::bail!("iFlow history ACL verification unavailable on this platform");
     let history = history.to_str().ok_or_else(|| anyhow::anyhow!("iFlow history is not UTF-8"))?;
     profile.overlay_environment(std::collections::HashMap::from([
@@ -93,3 +95,15 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.append_arguments(&["--shiju-model-source".into()])?;
     Ok(())
 }
+
+#[cfg(windows)]
+fn verify_windows_history(root: &std::path::Path, history: &std::path::Path) -> anyhow::Result<()> {
+    use super::super::windows_private_dir::create_or_verify;
+
+    create_or_verify(root)?;
+    create_or_verify(history)
+}
+
+#[cfg(all(test, windows))]
+#[path = "iflow_windows_tests.rs"]
+mod windows_tests;

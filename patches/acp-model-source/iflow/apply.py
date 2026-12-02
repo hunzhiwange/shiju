@@ -83,5 +83,5 @@ position = entry.find('\n') + 1 if entry.startswith('#!') else 0
 entry = entry[:position] + marker + entry[position:]
 # Validate every context before mutating either file. Originals remain in the npm tarball.
 for path, content in zip(paths, [s, entry]):
-    path.write_text(content)
+    path.write_bytes(content.encode("utf-8"))
 print('Patched isolated iFlow 0.5.19 bundles')

@@ -1,9 +1,128 @@
 {
   "key": "iflow",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry": "bundle/entry.js",
+      "args": [
+        "--experimental-acp"
+      ],
+      "lock_sha256": "62d1bb6d5ac873132ea6ec67162eb40c07dec4380c24d7cbb7c3f82336158014",
+      "model_source_patch_sha256": "b48fdafaed7da33ceedb0bd630f4204d1e094938abede8cd0b1404d8a83985a4",
+      "archives": {
+        "@iflow-ai/iflow-cli": {
+          "version": "0.5.19",
+          "url": "https://registry.npmjs.org/@iflow-ai/iflow-cli/-/iflow-cli-0.5.19.tgz",
+          "size": 18086454,
+          "sha256": "4ac4ec1d6e52362c5794bb07213886bafb554d4036752b8af8c8ca08462ab365",
+          "integrity": "sha512-cOQNLXJAjqcKq6XQpx47EUV8ocY5sdLXiy7MfJm+b1miRlMJmrQvueT75w1h9UqzrlFPio2VluTxbLRBoR/QBA==",
+          "members": {
+            "LICENSE": "09d2d564b15d1a8be7713524b27aa8b10e55ae7cd8aeaf1e04e6059adda0de10",
+            "package.json": "6a85d1aecda0eeb88709d164c3261ba88099582be2622c8abed74c8b7e23be22",
+            "bundle/entry.js": "81de70778e7276b6410ae91a84e1481f88e4087984b95f882873e8e3024bc2c1",
+            "bundle/iflow.js": "3bc5c8873d4e5691322de7fac1b5cd530c2f797107c3c9beb11afd8e99cedddc",
+            "scripts/postinstall-ripgrep.js": "b907aeecf69406aeb6a4250b84fa638c0631d7a7b26d7fc14526385656a155b2",
+            "vendors/ripgrep/COPYING": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
+            "vendors/ripgrep/x64-win32/rg.exe": "f162b54de2adfc72d78adb1dbada2dedda111ae0a5e2f6e9500f4f909664c5d2"
+          }
+        },
+        "@lydell/node-pty": {
+          "version": "1.1.0",
+          "url": "https://registry.npmjs.org/@lydell/node-pty/-/node-pty-1.1.0.tgz",
+          "size": 14504,
+          "sha256": "31b83edeff5c5a22293fe25f70202c5379b44c17ca3f6f37e9b5d5f584a37d27",
+          "integrity": "sha512-VDD8LtlMTOrPKWMXUAcB9+LTktzuunqrMwkYR1DMRBkS6LQrCt+0/Ws1o2rMml/n3guePpS7cxhHF7Nm5K4iMw==",
+          "members": {
+            "LICENSE": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f",
+            "package.json": "9ad08ff9d997f0b22eda432b14799292d2166451814eb0240589726e56cbd418",
+            "index.js": "f744f3bd9bc7717b08a2f267d15f390bec078c9e0fcf0aaa46195a605bcd4275",
+            "requireBinary.js": "96f9281f2e3c5db821c504007658473b5c0981199c7cae5ccdb66f013f00ca94"
+          }
+        },
+        "@lydell/node-pty-win32-x64": {
+          "version": "1.1.0",
+          "url": "https://registry.npmjs.org/@lydell/node-pty-win32-x64/-/node-pty-win32-x64-1.1.0.tgz",
+          "size": 2272814,
+          "sha256": "f418f20ec3141320b78548330bd177ebfbe0c0ee7830309a5ba5392a205cea5f",
+          "integrity": "sha512-3N56BZ+WDFnUMYRtsrr7Ky2mhWGl9xXcyqR6cexfuCqcz9RNWL+KoXRv/nZylY5dYaXkft4JaR1uVu+roiZDAw==",
+          "members": {
+            "package.json": "d3b8576e55562557ba32b44a8a63b95708ba6ffe777f49122c37d63fa1516efb",
+            "conpty.node": "4a18d193930faea33f5bf9b737754dca6a987f8fd09fdcfe43b9767fcaa54834",
+            "conpty_console_list.node": "6f780d0a0dc023dcf9bf51a203c2f4955b1e2cf1b43efba36395559f82ffe372"
+          }
+        }
+      },
+      "node": {
+        "url": "https://nodejs.org/dist/v22.22.3/win-x64/node.exe",
+        "sha256": "780f44f2c53c108bae261ada21a525b4bfe733c020ac85e41bfe94479090ac9b"
+      },
+      "bundled_ripgrep": "vendors/ripgrep/x64-win32/rg.exe"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "entry": "bundle/entry.js",
+      "args": [
+        "--experimental-acp"
+      ],
+      "lock_sha256": "62d1bb6d5ac873132ea6ec67162eb40c07dec4380c24d7cbb7c3f82336158014",
+      "model_source_patch_sha256": "b48fdafaed7da33ceedb0bd630f4204d1e094938abede8cd0b1404d8a83985a4",
+      "archives": {
+        "@iflow-ai/iflow-cli": {
+          "version": "0.5.19",
+          "url": "https://registry.npmjs.org/@iflow-ai/iflow-cli/-/iflow-cli-0.5.19.tgz",
+          "size": 18086454,
+          "sha256": "4ac4ec1d6e52362c5794bb07213886bafb554d4036752b8af8c8ca08462ab365",
+          "integrity": "sha512-cOQNLXJAjqcKq6XQpx47EUV8ocY5sdLXiy7MfJm+b1miRlMJmrQvueT75w1h9UqzrlFPio2VluTxbLRBoR/QBA==",
+          "members": {
+            "LICENSE": "09d2d564b15d1a8be7713524b27aa8b10e55ae7cd8aeaf1e04e6059adda0de10",
+            "package.json": "6a85d1aecda0eeb88709d164c3261ba88099582be2622c8abed74c8b7e23be22",
+            "bundle/entry.js": "81de70778e7276b6410ae91a84e1481f88e4087984b95f882873e8e3024bc2c1",
+            "bundle/iflow.js": "3bc5c8873d4e5691322de7fac1b5cd530c2f797107c3c9beb11afd8e99cedddc",
+            "scripts/postinstall-ripgrep.js": "b907aeecf69406aeb6a4250b84fa638c0631d7a7b26d7fc14526385656a155b2",
+            "vendors/ripgrep/COPYING": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
+            "vendors/ripgrep/x64-win32/rg.exe": "f162b54de2adfc72d78adb1dbada2dedda111ae0a5e2f6e9500f4f909664c5d2"
+          }
+        },
+        "@lydell/node-pty": {
+          "version": "1.1.0",
+          "url": "https://registry.npmjs.org/@lydell/node-pty/-/node-pty-1.1.0.tgz",
+          "size": 14504,
+          "sha256": "31b83edeff5c5a22293fe25f70202c5379b44c17ca3f6f37e9b5d5f584a37d27",
+          "integrity": "sha512-VDD8LtlMTOrPKWMXUAcB9+LTktzuunqrMwkYR1DMRBkS6LQrCt+0/Ws1o2rMml/n3guePpS7cxhHF7Nm5K4iMw==",
+          "members": {
+            "LICENSE": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f",
+            "package.json": "9ad08ff9d997f0b22eda432b14799292d2166451814eb0240589726e56cbd418",
+            "index.js": "f744f3bd9bc7717b08a2f267d15f390bec078c9e0fcf0aaa46195a605bcd4275",
+            "requireBinary.js": "96f9281f2e3c5db821c504007658473b5c0981199c7cae5ccdb66f013f00ca94"
+          }
+        },
+        "@lydell/node-pty-win32-arm64": {
+          "version": "1.1.0",
+          "url": "https://registry.npmjs.org/@lydell/node-pty-win32-arm64/-/node-pty-win32-arm64-1.1.0.tgz",
+          "size": 2130128,
+          "sha256": "8d64b88dedfb8b5580e0f3580e3d8f522e51b2b4d95b6adb45ac8d0c3f4e9682",
+          "integrity": "sha512-JOMbCou+0fA7d/m97faIIfIU0jOv8sn2OR7tI45u3AmldKoKoLP8zHY6SAvDDnI3fccO1R2HeR1doVjpS7HM0w==",
+          "members": {
+            "package.json": "abd203fb65f8c78427bbbbc18e19f2df72b90deccf8f1c137e735fb59e708d2b",
+            "conpty.node": "1118301411a465ec6bc0c93d70f8b5e509f3aeb7549a3d7257e8fd7223a68968",
+            "conpty_console_list.node": "2a886d79e2895582ba018f9d3c88d5ed5b15ef603b25267dfb32206a42c67597"
+          }
+        }
+      },
+      "node": {
+        "url": "https://nodejs.org/dist/v22.22.3/win-arm64/node.exe",
+        "sha256": "65044d409333b941086486545992141d1145198d7f0e0fc0c3bf62080fd8ee51"
+      },
+      "bundled_ripgrep": null,
+      "supplemental_ripgrep": {
+        "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-pc-windows-msvc.zip",
+        "sha256": "e4abca10c3a64ebea742667dd7009449d49403db5460dd6873e389fa2945360f",
+        "member": "ripgrep-15.2.0-aarch64-pc-windows-msvc/rg.exe",
+        "member_sha256": "d33a29a9ef03c9f4c03be9e8d88498e6e2d2e566d64cdbdef97f9afc8f13120c",
+        "destination": "vendors/ripgrep/arm64-win32/rg.exe"
+      }
+    }
   }
 }

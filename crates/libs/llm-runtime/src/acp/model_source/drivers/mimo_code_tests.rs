@@ -12,6 +12,22 @@ fn mimo_code_routes_only_through_the_reviewed_chat_transport() {
     assert_eq!(verified_release("mimo-code"), Some("0.1.17"));
 }
 
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn mimo_code_intel_rejects_session_model_selection() {
+    use crate::acp::source_selection::validate_source_capability;
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceRejectionReason as Reason,
+    };
+
+    let capabilities = capabilities("mimo-code");
+    assert_eq!(
+        validate_source_capability(&capabilities, Source::SessionModel),
+        Err(Reason::UnsupportedCli)
+    );
+    assert_eq!(validate_source_capability(&capabilities, Source::CliLocal), Ok(()));
+}
+
 #[test]
 fn windows_mimo_code_rejects_an_unreviewed_launch_before_exposing_credentials() {
     let config = agent_config::schema::AcpAgentConfig {

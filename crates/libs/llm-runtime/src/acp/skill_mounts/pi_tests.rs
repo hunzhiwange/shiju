@@ -108,6 +108,44 @@ fn acp_platform_pi_contract_denies_skill_view_without_reviewed_sandbox() {
     target_env = "gnu",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[test]
+fn acp_linux_pi_keeps_chat_wire_and_gates_session_model() {
+    use crate::acp::model_source::drivers::{capabilities, source_protocol};
+    use model_protocols::ModelProtocol;
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceCapability as Capability,
+        AcpModelSourceRejectionReason as Reason,
+    };
+
+    for (adapter, path) in [
+        ("openai-compatible", "chat/completions"),
+        ("openai-responses", "responses"),
+    ] {
+        let api = serde_json::from_value(serde_json::json!({
+            "id": "fixture-pi-model",
+            "adapter": adapter,
+            "url": format!("http://127.0.0.1:12345/v1/{path}")
+        }))
+        .unwrap();
+        assert_eq!(source_protocol("pi", &api).unwrap(), ModelProtocol::Chat);
+    }
+    assert_eq!(
+        capabilities("pi"),
+        vec![
+            Capability::Unsupported {
+                source: Source::SessionModel,
+                reason: Reason::UnsupportedCli,
+            },
+            Capability::Supported { source: Source::CliLocal },
+        ]
+    );
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[tokio::test]
 #[ignore = "requires a private Linux npm prefix with the two fixed upstream Pi packages"]
 async fn acp_platform_pi_contract_native() {

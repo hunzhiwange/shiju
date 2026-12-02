@@ -217,7 +217,7 @@ def check_gates(context, query, server):
     sid = new_session(context, "session_model", query)
     reject(context, "session_model", f"/session/{sid}/acp-model-source" + query,
            {"agent": "pi", "selection": {"source": "session_model"}},
-           "no verified entry point", method="PUT")
+           "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体", method="PUT")
     route = "/chat/stream" + query
     probe = server.probe = NativeTurn()
     reject(context, "approval", route, chat(context, sid, probe.prompt, full_access=False),

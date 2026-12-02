@@ -213,3 +213,168 @@ fn queue_owner_runtime_options_from_send_copies_all_fields() {
     assert_eq!(runtime_options.max_queue_depth, Some(8));
     assert_eq!(runtime_options.prompt_retries, Some(3));
 }
+
+#[cfg(windows)]
+mod windows_owner {
+    use super::*;
+    use crate::{QUEUE_OWNER_ARGS_ENV, QUEUE_OWNER_PAYLOAD_ENV};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    };
+
+    const FIXTURE_DIR: &str = "SHIJU_ACP_OWNER_FIXTURE_DIR";
+
+    fn wait_for_file(path: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !path.is_file() {
+            assert!(Instant::now() < deadline, "missing fixture file {path:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn publish_fixture_result(dir: &Path, name: &str, content: &str) {
+        let temporary = dir.join(format!("{name}.tmp"));
+        std::fs::write(&temporary, content).unwrap();
+        std::fs::rename(temporary, dir.join(name)).unwrap();
+    }
+
+    #[test]
+    fn windows_owner_fixture_process() {
+        let Some(dir) = std::env::var_os(FIXTURE_DIR) else {
+            return;
+        };
+        let dir = Path::new(&dir);
+        if let Some(payload) = std::env::var_os(QUEUE_OWNER_PAYLOAD_ENV) {
+            let options: QueueOwnerRuntimeOptions =
+                serde_json::from_str(payload.to_str().unwrap()).unwrap();
+            assert_eq!(options.session_id, "windows-owner-fixture");
+            publish_fixture_result(dir, "owner", &std::process::id().to_string());
+        } else {
+            wait_for_file(&dir.join("start"));
+            let options = QueueOwnerRuntimeOptions {
+                session_id: "windows-owner-fixture".into(),
+                mcp_servers: None,
+                permission_mode: PermissionMode::DenyAll,
+                non_interactive_permissions: None,
+                auth_credentials: None,
+                auth_policy: None,
+                suppress_sdk_console_errors: None,
+                verbose: None,
+                ttl_ms: None,
+                max_queue_depth: None,
+                prompt_retries: None,
+            };
+            let outcome = match spawn_queue_owner_process(&options, None) {
+                Ok(()) => "spawned",
+                Err(QueueOwnerProcessError::Spawn(_)) => "rejected",
+                Err(error) => panic!("could not prepare queue owner: {error}"),
+            };
+            publish_fixture_result(dir, "submitter", outcome);
+        }
+        std::thread::sleep(Duration::from_secs(45));
+    }
+
+    fn submitter_job(allow_breakaway: bool) -> OwnedHandle {
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        assert!(!job.is_null(), "create submitter job");
+        // SAFETY: CreateJobObjectW transferred ownership of the new handle.
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if allow_breakaway {
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        }
+        let configured = unsafe {
+            SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                std::ptr::addr_of!(limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            )
+        };
+        assert_ne!(configured, 0, "configure submitter job");
+        job
+    }
+
+    fn start_submitter(job: &OwnedHandle, dir: &Path) -> std::process::Child {
+        let executable = std::env::current_exe().unwrap();
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let fixture = format!("{module}::windows_owner_fixture_process");
+        let args = serde_json::json!([executable, "--exact", fixture]).to_string();
+        let mut submitter = Command::new(executable)
+            .args(["--exact", &fixture])
+            .env(FIXTURE_DIR, dir)
+            .env(QUEUE_OWNER_ARGS_ENV, args)
+            .env_remove(QUEUE_OWNER_PAYLOAD_ENV)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        // The fixture waits for the marker before submitting to the queue.
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.as_raw_handle(), submitter.as_raw_handle()) };
+        if assigned == 0 {
+            let error = std::io::Error::last_os_error();
+            let _ = submitter.kill();
+            let _ = submitter.wait();
+            panic!("assign submitter to job: {error}");
+        }
+        std::fs::write(dir.join("start"), "").unwrap();
+        submitter
+    }
+
+    #[test]
+    fn windows_acp_owner_survives_submitter_job_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = submitter_job(true);
+        let mut submitter = start_submitter(&job, dir.path());
+        let outcome = dir.path().join("submitter");
+        wait_for_file(&outcome);
+        assert_eq!(std::fs::read_to_string(outcome).unwrap(), "spawned");
+        let owner_file = dir.path().join("owner");
+        wait_for_file(&owner_file);
+        let pid = std::fs::read_to_string(owner_file).unwrap().parse::<u32>().unwrap();
+        let owner = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid) };
+        assert!(!owner.is_null(), "open queue owner PID {pid}");
+        // SAFETY: OpenProcess transferred ownership of the new handle.
+        let owner = unsafe { OwnedHandle::from_raw_handle(owner) };
+
+        drop(job);
+        let submitter_wait = unsafe { WaitForSingleObject(submitter.as_raw_handle(), 5000) };
+        let owner_wait = unsafe { WaitForSingleObject(owner.as_raw_handle(), 0) };
+        // Always clean up the detached fixture before asserting.
+        let _ = unsafe { TerminateProcess(owner.as_raw_handle(), 0) };
+        let owner_exit = unsafe { WaitForSingleObject(owner.as_raw_handle(), 5000) };
+
+        eprintln!("submitter PID {} exit observation: {submitter_wait}", submitter.id());
+        eprintln!("owner PID {pid}, live observation: {owner_wait}, fixture exit: {owner_exit}");
+        assert_eq!(submitter_wait, WAIT_OBJECT_0);
+        assert!(!submitter.wait().unwrap().success());
+        assert_eq!(owner_wait, WAIT_TIMEOUT);
+        assert_eq!(owner_exit, WAIT_OBJECT_0);
+    }
+
+    #[test]
+    fn windows_acp_owner_rejects_host_job_that_forbids_breakaway() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = submitter_job(false);
+        let mut submitter = start_submitter(&job, dir.path());
+        let outcome = dir.path().join("submitter");
+        wait_for_file(&outcome);
+        assert_eq!(std::fs::read_to_string(outcome).unwrap(), "rejected");
+        assert!(!dir.path().join("owner").exists());
+        drop(job);
+        let observed = unsafe { WaitForSingleObject(submitter.as_raw_handle(), 5000) };
+        eprintln!("submitter PID {} exit observation: {observed}", submitter.id());
+        assert_eq!(observed, WAIT_OBJECT_0);
+        let _ = submitter.wait().unwrap();
+    }
+}

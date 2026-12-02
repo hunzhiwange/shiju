@@ -182,12 +182,20 @@ impl AcpClient {
     ) -> Result<PromptResult, AcpError> {
         *self.permission_stats.lock() = PermissionStats::default();
         self.prepare_actor_runtime(runtime, request.cwd.clone()).await?;
-        let runtime = runtime
+        let active_runtime = runtime
             .as_mut()
             .ok_or_else(|| AcpError::Initialize("ACP actor runtime is missing".to_string()))?;
 
-        self.run_actor_prompt_with_controls(runtime, request, event_tx, Some(command_rx), deferred)
-            .await
+        let result = self
+            .run_actor_prompt_with_controls(active_runtime, request, event_tx, Some(command_rx), deferred)
+            .await;
+        #[cfg(windows)]
+        if matches!(&result, Err(AcpError::Cancel(_)))
+            && let Some(active_runtime) = runtime.take()
+        {
+            self.shutdown_actor_runtime(active_runtime, Some("prompt_cancel_failed"), false).await;
+        }
+        result
     }
 }
 

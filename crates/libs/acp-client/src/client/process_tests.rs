@@ -805,3 +805,240 @@ kill 'KILL', $$;
     peer_round(peer_child.stdin.as_mut().unwrap(), &mut peer_output, "after cleanup").await;
     assert_eq!(peer.finalize_child(peer_child, peer_stderr).await.summary.exit_code, Some(0));
 }
+
+#[cfg(windows)]
+mod windows_process {
+    use super::*;
+    use crate::ConnectionDiagnostic;
+    use crate::types::PromptRequest;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::process::Stdio;
+    use tokio::process::Command;
+    use tokio::time::timeout;
+    use tokio_util::sync::CancellationToken;
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+
+    const FIXTURE: &str = r#"
+$ErrorActionPreference = 'Stop'
+$start = New-Object System.Diagnostics.ProcessStartInfo
+$start.FileName = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+$start.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60'
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$child = [System.Diagnostics.Process]::Start($start)
+$pidPath = Join-Path $env:SHIJU_ACP_FIXTURE_DIR 'pids'
+[IO.File]::WriteAllText($pidPath + '.tmp', ('{0} {1}' -f $PID, $child.Id))
+[IO.File]::Move($pidPath + '.tmp', $pidPath)
+
+function Reply($requestId, $result) {
+    [Console]::WriteLine((@{jsonrpc='2.0';id=$requestId;result=$result} | ConvertTo-Json -Compress -Depth 8))
+}
+while ($null -ne ($line = [Console]::ReadLine())) {
+    $message = ConvertFrom-Json $line
+    switch ($message.method) {
+        'initialize' {
+            if ($env:SHIJU_ACP_FIXTURE_MODE -eq 'timeout') {
+                Start-Sleep -Seconds 60
+            } elseif ($env:SHIJU_ACP_FIXTURE_MODE -eq 'reject') {
+                $reject = Join-Path $env:SHIJU_ACP_FIXTURE_DIR 'reject'
+                while (!(Test-Path -LiteralPath $reject)) { Start-Sleep -Milliseconds 20 }
+                [Console]::WriteLine((@{jsonrpc='2.0';id=$message.id;error=@{code=-32603;message='fixture rejected initialize'}} | ConvertTo-Json -Compress))
+            } else {
+                Reply $message.id @{protocolVersion=1;agentCapabilities=@{};authMethods=@()}
+            }
+        }
+        'session/new' { Reply $message.id @{sessionId=$env:SHIJU_ACP_FIXTURE_MODE} }
+        'session/prompt' {
+            $promptId = $message.id
+            [IO.File]::WriteAllText((Join-Path $env:SHIJU_ACP_FIXTURE_DIR 'prompt'), 'ready')
+        }
+        'session/cancel' {
+            if ($env:SHIJU_ACP_FIXTURE_MODE -eq 'cooperative') {
+                Reply $promptId @{stopReason='cancelled'}
+            }
+        }
+    }
+}
+"#;
+
+    fn fixture_client(dir: &std::path::Path, mode: &str) -> AcpClient {
+        let powershell = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        client_with_config(AcpAgentConfig {
+            command: powershell.to_str().unwrap().into(),
+            args: ["-NoProfile", "-NonInteractive", "-Command", FIXTURE]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            env: HashMap::from([
+                ("SHIJU_ACP_FIXTURE_DIR".into(), dir.to_str().unwrap().into()),
+                ("SHIJU_ACP_FIXTURE_MODE".into(), mode.into()),
+            ]),
+        })
+    }
+
+    struct ObservedProcess {
+        pid: u32,
+        handle: OwnedHandle,
+    }
+
+    impl ObservedProcess {
+        fn open(pid: u32) -> Self {
+            // SAFETY: the process ID came from the private fixture; use the same handle
+            // for all observations, including those after the process exits.
+            let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            assert!(!handle.is_null(), "open PID {pid}: {}", std::io::Error::last_os_error());
+            let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+            Self { pid, handle }
+        }
+
+        fn expect_alive(&self) {
+            let result = unsafe { WaitForSingleObject(self.handle.as_raw_handle(), 0) };
+            eprintln!("fixture PID {} live observation: {result}", self.pid);
+            assert_eq!(result, WAIT_TIMEOUT, "PID {} should still be running", self.pid);
+        }
+
+        fn expect_exited(&self) {
+            let result = unsafe { WaitForSingleObject(self.handle.as_raw_handle(), 5000) };
+            eprintln!("fixture PID {} exit observation: {result}", self.pid);
+            assert_eq!(result, WAIT_OBJECT_0, "PID {} should have exited", self.pid);
+        }
+    }
+
+    async fn wait_for_file(path: &std::path::Path) {
+        timeout(Duration::from_secs(8), async {
+            while !path.is_file() {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("missing fixture file {path:?}"));
+    }
+
+    async fn observe_tree(dir: &std::path::Path) -> [ObservedProcess; 2] {
+        let path = dir.join("pids");
+        wait_for_file(&path).await;
+        let pids = std::fs::read_to_string(path).unwrap();
+        let pids: Vec<_> = pids
+            .split_whitespace()
+            .map(|pid| ObservedProcess::open(pid.parse().unwrap()))
+            .collect();
+        let [root, child] = pids.try_into().ok().expect("two fixture process IDs");
+        root.expect_alive();
+        child.expect_alive();
+        [root, child]
+    }
+
+    #[tokio::test]
+    async fn windows_acp_process_prompt_cancel_isolates_two_sessions() {
+        let cancelled_dir = tempfile::tempdir().unwrap();
+        let cooperative_dir = tempfile::tempdir().unwrap();
+        let cancelled = fixture_client(cancelled_dir.path(), "unresponsive");
+        let cooperative = fixture_client(cooperative_dir.path(), "cooperative");
+
+        let a = tokio::spawn({
+            let client = cancelled.clone();
+            let request = PromptRequest::new(cancelled_dir.path().into(), "wait");
+            async move { client.run_prompt(request, &mut |_| {}).await }
+        });
+        let b = tokio::spawn({
+            let client = cooperative.clone();
+            let request = PromptRequest::new(cooperative_dir.path().into(), "wait");
+            async move { client.run_prompt(request, &mut |_| {}).await }
+        });
+        wait_for_file(&cancelled_dir.path().join("prompt")).await;
+        wait_for_file(&cooperative_dir.path().join("prompt")).await;
+        let cancelled_tree = observe_tree(cancelled_dir.path()).await;
+        let cooperative_tree = observe_tree(cooperative_dir.path()).await;
+
+        assert!(!cancelled.cancel("cooperative").await.unwrap());
+        assert!(cancelled.cancel("unresponsive").await.unwrap());
+        let result = timeout(Duration::from_secs(8), a).await.unwrap().unwrap();
+        assert!(matches!(result, Err(AcpError::Cancel(_))));
+        cancelled_tree.iter().for_each(ObservedProcess::expect_exited);
+        cooperative_tree.iter().for_each(ObservedProcess::expect_alive);
+
+        assert!(cooperative.cancel("cooperative").await.unwrap());
+        let result = timeout(Duration::from_secs(8), b).await.unwrap().unwrap().unwrap();
+        assert_eq!(result.finish_reason.as_deref(), Some("cancelled"));
+        cooperative_tree.iter().for_each(ObservedProcess::expect_alive);
+        cooperative.close().await.unwrap();
+        cooperative_tree.iter().for_each(ObservedProcess::expect_exited);
+        cancelled.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn windows_acp_process_diagnostic_timeout_reaps_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let diagnostic = tokio::spawn({
+            let client = fixture_client(dir.path(), "timeout");
+            async move { client.diagnose_connection(CancellationToken::new()).await }
+        });
+        let tree = observe_tree(dir.path()).await;
+        let result = timeout(Duration::from_secs(15), diagnostic).await.unwrap().unwrap();
+        assert_eq!(result, ConnectionDiagnostic::TimedOut);
+        tree.iter().for_each(ObservedProcess::expect_exited);
+    }
+
+    #[tokio::test]
+    async fn windows_acp_process_unavailable_executable_reports_spawn_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = client_with_config(AcpAgentConfig {
+            command: dir.path().join("missing.exe").to_str().unwrap().into(),
+            args: Vec::new(),
+            env: HashMap::new(),
+        });
+        assert!(matches!(client.spawn_child(), Err(AcpError::Spawn(_))));
+    }
+
+    #[tokio::test]
+    async fn windows_acp_process_initialize_failure_reaps_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = fixture_client(dir.path(), "reject");
+        let run = tokio::spawn({
+            let client = client.clone();
+            let request = PromptRequest::new(dir.path().into(), "wait");
+            async move { client.run_prompt(request, &mut |_| {}).await }
+        });
+        let tree = observe_tree(dir.path()).await;
+        std::fs::write(dir.path().join("reject"), "").unwrap();
+        let result = timeout(Duration::from_secs(8), run).await.unwrap().unwrap();
+        assert!(matches!(result, Err(AcpError::Initialize(_))));
+        tree.iter().for_each(ObservedProcess::expect_exited);
+        client.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn windows_process_fixture_host() {
+        let Some(dir) = std::env::var_os("SHIJU_ACP_TEST_HOST_DIR") else {
+            return;
+        };
+        let client = fixture_client(std::path::Path::new(&dir), "unresponsive");
+        let handles = client.spawn_child().expect("start ACP inside test host");
+        // The parent test kills this host without running destructors.
+        sleep(Duration::from_secs(30)).await;
+        drop(handles);
+    }
+
+    #[tokio::test]
+    async fn windows_acp_process_host_crash_closes_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let mut host = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(format!("{module}::windows_process_fixture_host"))
+            .env("SHIJU_ACP_TEST_HOST_DIR", dir.path())
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let host_process = ObservedProcess::open(host.id().unwrap());
+        let tree = observe_tree(dir.path()).await;
+        host.kill().await.unwrap();
+        host_process.expect_exited();
+        tree.iter().for_each(ObservedProcess::expect_exited);
+    }
+}

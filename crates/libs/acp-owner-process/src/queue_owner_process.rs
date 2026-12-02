@@ -217,8 +217,57 @@ pub fn spawn_queue_owner_process(
         }
     }
 
+    #[cfg(windows)]
+    spawn_persistent_windows_owner(&mut command).map_err(QueueOwnerProcessError::Spawn)?;
+    #[cfg(not(windows))]
     command.spawn().map_err(QueueOwnerProcessError::Spawn)?;
     Ok(())
+}
+
+#[cfg(windows)]
+fn spawn_persistent_windows_owner(command: &mut Command) -> io::Result<()> {
+    use std::os::windows::{io::AsRawHandle, process::CommandExt};
+    use windows_sys::Win32::{
+        Foundation::{HANDLE, NTSTATUS},
+        System::{
+            JobObjects::IsProcessInJob,
+            Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CREATE_SUSPENDED},
+        },
+    };
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtResumeProcess(process: HANDLE) -> NTSTATUS;
+    }
+
+    // The queue owner outlives the submitting host and creates its own
+    // foreground ACP jobs. Windows may disallow breaking away from a host job.
+    let mut child = command
+        .creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB | CREATE_SUSPENDED)
+        .spawn()?;
+    let process = child.as_raw_handle();
+    let mut in_job = 0;
+    // SAFETY: the handle is live and a null job queries membership in any job.
+    let result = if unsafe { IsProcessInJob(process, std::ptr::null_mut(), &mut in_job) } == 0 {
+        Err(io::Error::last_os_error())
+    } else if in_job != 0 {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Windows host job prevents a persistent ACP queue owner",
+        ))
+    } else {
+        // SAFETY: this owner was started suspended and verified independent.
+        let status = unsafe { NtResumeProcess(process) };
+        if status < 0 {
+            Err(io::Error::other(format!("Unable to resume queue owner: NTSTATUS {status:#x}")))
+        } else {
+            Ok(())
+        }
+    };
+    if result.is_err() && child.kill().is_ok() {
+        let _ = child.wait();
+    }
+    result
 }
 
 pub(crate) fn resolve_queue_owner_spawn_args_with_override(

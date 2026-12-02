@@ -45,6 +45,11 @@ impl AcpClient {
                     ))
                 })?
                 .map_err(|err| AcpError::Initialize(err.to_string()))?
+        } else if cfg!(windows) {
+            timeout(Duration::from_secs(30), response)
+                .await
+                .map_err(|_| AcpError::Initialize("Windows ACP initialization timed out".into()))?
+                .map_err(|err| AcpError::Initialize(err.to_string()))?
         } else {
             response.await.map_err(|err| AcpError::Initialize(err.to_string()))?
         };

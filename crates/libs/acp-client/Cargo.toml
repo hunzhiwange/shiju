@@ -28,5 +28,8 @@ tracing = "0.1"
 [dev-dependencies]
 tempfile = "3"
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [features]
 employee-acp-test-support = []

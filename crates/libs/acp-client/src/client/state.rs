@@ -71,7 +71,7 @@ pub(super) struct AcpEventClient {
 /// `child` 保留子进程控制权，`stderr_task` 异步收集标准错误输出，用于进程
 /// 初始化或会话创建失败时补充诊断上下文。
 pub(crate) struct ProcessHandles {
-    pub(super) child: Child,
+    pub(super) child: AgentChild,
     pub(super) stderr_task: Option<tokio::task::JoinHandle<String>>,
 }
 
@@ -100,7 +100,7 @@ pub(super) struct AcpClientActorHandle {
 
 pub(super) struct ActorRuntime {
     pub(super) cwd: PathBuf,
-    pub(super) child: Child,
+    pub(super) child: AgentChild,
     pub(super) stderr_task: Option<tokio::task::JoinHandle<String>>,
     pub(super) expected_session_id: Arc<Mutex<Option<String>>>,
     pub(super) event_rx: mpsc::UnboundedReceiver<InternalEvent>,

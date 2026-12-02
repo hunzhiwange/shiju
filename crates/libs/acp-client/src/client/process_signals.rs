@@ -8,6 +8,40 @@ use std::process::Command as StdCommand;
 #[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
+#[cfg(not(windows))]
+pub(crate) type AgentChild = Child;
+
+#[cfg(windows)]
+pub(crate) struct AgentChild {
+    pub(super) job: acp_host_io::windows_job::WindowsJob,
+    pub(super) process: tokio::process::Child,
+}
+
+#[cfg(windows)]
+impl std::ops::Deref for AgentChild {
+    type Target = tokio::process::Child;
+
+    fn deref(&self) -> &Self::Target {
+        &self.process
+    }
+}
+
+#[cfg(windows)]
+impl std::ops::DerefMut for AgentChild {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.process
+    }
+}
+
+#[cfg(windows)]
+pub(super) struct ProcessCleanupTargets;
+
+#[cfg(windows)]
+pub(super) fn process_cleanup_targets(_process_id: Option<u32>) -> ProcessCleanupTargets {
+    ProcessCleanupTargets
+}
+
+#[cfg(not(windows))]
 #[derive(Clone, Debug, Default)]
 pub(super) struct ProcessCleanupTargets {
     pub(super) process_groups: Vec<u32>,

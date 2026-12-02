@@ -137,6 +137,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -168,6 +169,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -219,7 +221,9 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

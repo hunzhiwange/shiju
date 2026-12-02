@@ -148,7 +148,8 @@ fn runtime_for_connection(
     conn: acp::ClientSideConnection,
     event_rx: mpsc::UnboundedReceiver<InternalEvent>,
 ) -> ActorRuntime {
-    let child = Command::new("true").spawn().expect("test child should spawn");
+    let child = super::process::spawn_agent_process(&mut Command::new("true"))
+        .expect("test child should spawn");
     let (_io_closed_tx, io_closed_rx) = oneshot::channel();
     let io_task = tokio::task::spawn(async {});
 

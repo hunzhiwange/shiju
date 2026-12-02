@@ -986,3 +986,201 @@ async fn acp_platform_spawn_terminal_kill_stops_descendant() {
     }
     assert!(stopped.is_ok(), "terminal descendant survived shutdown");
 }
+
+#[cfg(windows)]
+mod windows_terminal {
+    use super::*;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+
+    const FIXTURE: &str = r#"
+$ErrorActionPreference = 'Stop'
+$start = New-Object System.Diagnostics.ProcessStartInfo
+$start.FileName = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+$start.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60'
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$child = [System.Diagnostics.Process]::Start($start)
+[IO.File]::WriteAllText('pids.tmp', ('{0} {1}' -f $PID, $child.Id))
+[IO.File]::Move('pids.tmp', 'pids')
+while (!(Test-Path -LiteralPath 'exit')) { Start-Sleep -Milliseconds 20 }
+exit 0
+"#;
+
+    const SESSION: &str = "windows-terminal-fixture";
+
+    fn terminal_request(cwd: &Path) -> acp::CreateTerminalRequest {
+        let powershell = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        acp::CreateTerminalRequest::new(SESSION, powershell.to_str().unwrap())
+            .args(
+                ["-NoProfile", "-NonInteractive", "-Command", FIXTURE].map(str::to_owned).to_vec(),
+            )
+            .cwd(cwd.to_path_buf())
+    }
+
+    async fn start_terminal(
+        manager: &TerminalManager,
+        cwd: &Path,
+    ) -> (String, Vec<(u32, OwnedHandle)>) {
+        let request = terminal_request(cwd);
+        let response = manager.create_terminal(&request).await.unwrap();
+        let id = terminal_id_from_response(&response).unwrap();
+        let pid_file = cwd.join("pids");
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !pid_file.is_file() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let processes: Vec<_> = std::fs::read_to_string(pid_file)
+            .unwrap()
+            .split_whitespace()
+            .map(|pid| {
+                let pid = pid.parse().unwrap();
+                let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+                assert!(!handle.is_null(), "open PID {pid}: {}", std::io::Error::last_os_error());
+                // SAFETY: OpenProcess transferred ownership of a valid handle.
+                (pid, unsafe { OwnedHandle::from_raw_handle(handle) })
+            })
+            .collect();
+        assert_eq!(processes.len(), 2);
+        observe(&processes, WAIT_TIMEOUT);
+        (id, processes)
+    }
+
+    fn observe(processes: &[(u32, OwnedHandle)], expected: u32) {
+        let wait_ms = if expected == WAIT_OBJECT_0 { 5000 } else { 0 };
+        for (pid, handle) in processes {
+            let observed = unsafe { WaitForSingleObject(handle.as_raw_handle(), wait_ms) };
+            eprintln!("terminal PID {pid}, expected wait result {expected}, observed {observed}");
+            assert_eq!(observed, expected, "terminal PID {pid}");
+        }
+    }
+
+    #[tokio::test]
+    async fn windows_acp_terminal_kill_and_release_are_isolated() {
+        let first_dir = tempfile::tempdir().unwrap();
+        let second_dir = tempfile::tempdir().unwrap();
+        let manager = approve_all_manager(first_dir.path().into());
+        let (first_id, first) = start_terminal(&manager, first_dir.path()).await;
+        let (second_id, second) = start_terminal(&manager, second_dir.path()).await;
+
+        manager
+            .kill_terminal(&acp::KillTerminalRequest::new(SESSION, first_id.clone()))
+            .await
+            .unwrap();
+        observe(&first, WAIT_OBJECT_0);
+        observe(&second, WAIT_TIMEOUT);
+        assert!(manager.get_terminal(&first_id).is_some());
+
+        manager
+            .release_terminal(&acp::ReleaseTerminalRequest::new(SESSION, second_id.clone()))
+            .await
+            .unwrap();
+        observe(&second, WAIT_OBJECT_0);
+        assert!(manager.get_terminal(&second_id).is_none());
+    }
+
+    #[tokio::test]
+    async fn windows_acp_terminal_natural_exit_reaps_descendant() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = approve_all_manager(dir.path().into());
+        let (id, processes) = start_terminal(&manager, dir.path()).await;
+        std::fs::write(dir.path().join("exit"), "").unwrap();
+        let request = acp::WaitForTerminalExitRequest::new(SESSION, id);
+        let response =
+            tokio::time::timeout(Duration::from_secs(8), manager.wait_for_terminal_exit(&request))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(response.exit_status.exit_code, Some(0));
+        observe(&processes, WAIT_OBJECT_0);
+    }
+
+    #[tokio::test]
+    async fn windows_acp_terminal_manager_drop_reaps_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = approve_all_manager(dir.path().into());
+        let (_, processes) = start_terminal(&manager, dir.path()).await;
+        drop(manager);
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while processes.iter().any(|(_, handle)| {
+                (unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) }) == WAIT_TIMEOUT
+            }) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        observe(&processes, WAIT_OBJECT_0);
+    }
+    #[tokio::test]
+    async fn windows_terminal_fixture_in_restricted_job() {
+        let Some(dir) = std::env::var_os("SHIJU_ACP_TERMINAL_RESTRICTED_HOST") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !dir.join("start").is_file() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let manager = approve_all_manager(dir.clone());
+        let error = manager.create_terminal(&terminal_request(&dir)).await.unwrap_err();
+        assert!(error.to_string().contains("assign suspended ACP process"), "{error}");
+        assert!(!dir.join("pids").exists());
+    }
+
+    #[tokio::test]
+    async fn windows_acp_terminal_nested_job_failure_keeps_child_suspended() {
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_UILIMIT_HANDLES,
+            JOBOBJECT_BASIC_UI_RESTRICTIONS, JobObjectBasicUIRestrictions, SetInformationJobObject,
+        };
+
+        let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        assert!(!raw.is_null(), "create restricted host job");
+        // SAFETY: CreateJobObjectW returned a new owned handle.
+        let job = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let ui =
+            JOBOBJECT_BASIC_UI_RESTRICTIONS { UIRestrictionsClass: JOB_OBJECT_UILIMIT_HANDLES };
+        let configured = unsafe {
+            SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectBasicUIRestrictions,
+                std::ptr::addr_of!(ui).cast(),
+                std::mem::size_of_val(&ui) as u32,
+            )
+        };
+        assert_ne!(configured, 0, "set restrictions on host job");
+
+        let dir = tempfile::tempdir().unwrap();
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let mut host = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(format!("{module}::windows_terminal_fixture_in_restricted_job"))
+            .env("SHIJU_ACP_TERMINAL_RESTRICTED_HOST", dir.path())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let pid = host.id().unwrap();
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.as_raw_handle(), host.raw_handle().unwrap()) };
+        assert_ne!(assigned, 0, "assign host PID {pid}: {}", std::io::Error::last_os_error());
+        std::fs::write(dir.path().join("start"), "").unwrap();
+
+        let status =
+            tokio::time::timeout(Duration::from_secs(8), host.wait()).await.unwrap().unwrap();
+        eprintln!("restricted host PID {pid}, fixture exit: {status}");
+        assert!(status.success());
+        assert!(!dir.path().join("pids").exists());
+    }
+}

@@ -34,6 +34,8 @@ use crate::permission_prompt::{
     PermissionPromptOptions, can_prompt_for_permission, prompt_for_permission,
 };
 use crate::spawn_command_options::build_spawn_command;
+#[cfg(windows)]
+use crate::windows_job::WindowsJob;
 use acp_types::types::{
     ClientOperation, ClientOperationMethod, ClientOperationStatus, NonInteractivePermissionPolicy,
     OutputErrorCode, OutputErrorOrigin, PermissionMode,
@@ -90,6 +92,8 @@ struct TerminalState {
     truncated: bool,
     output_byte_limit: usize,
     exit_status: Option<TerminalExitState>,
+    #[cfg(windows)]
+    cleanup_error: Option<String>,
 }
 
 #[derive(Clone)]
@@ -196,6 +200,11 @@ impl TerminalManager {
 
             #[cfg(target_os = "linux")]
             child.process_group(0);
+            #[cfg(windows)]
+            let job = WindowsJob::new()?;
+            #[cfg(windows)]
+            let child = job.spawn(&mut child)?;
+            #[cfg(not(windows))]
             let child = child.spawn()?;
             let (command_tx, command_rx) = mpsc::unbounded_channel();
             let terminal = Arc::new(ManagedTerminal::new(output_byte_limit, command_tx));
@@ -209,7 +218,11 @@ impl TerminalManager {
                     child, group, terminal, command_rx, self.kill_grace_ms,
                 ));
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(windows)]
+            tokio::spawn(run_windows_terminal_process(
+                child, job, terminal, command_rx, self.kill_grace_ms,
+            ));
+            #[cfg(not(any(target_os = "linux", windows)))]
             {
                 let mut child = child;
                 if let Some(stdout) = child.stdout.take() {
@@ -422,25 +435,30 @@ impl TerminalManager {
     }
 
     async fn kill_process(&self, terminal: &Arc<ManagedTerminal>) -> Result<(), ErrorSource> {
-        if terminal.has_exited() {
-            return Ok(());
+        if !terminal.has_exited() {
+            let (done_tx, done_rx) = oneshot::channel();
+            if terminal.command_tx.send(TerminalCommand::Kill { done_tx }).is_ok() {
+                let _ = done_rx.await;
+            } else if !terminal.has_exited() {
+                return Err("terminal process controller unavailable".into());
+            }
         }
 
-        let (done_tx, done_rx) = oneshot::channel();
-        if terminal.command_tx.send(TerminalCommand::Kill { done_tx }).is_err() {
-            return if terminal.has_exited() {
-                Ok(())
-            } else {
-                Err("terminal process controller unavailable".into())
-            };
+        #[cfg(windows)]
+        {
+            let state = terminal.state.lock();
+            if let Some(error) = &state.cleanup_error {
+                return Err(error.clone().into());
+            }
+            if state.exit_status.is_none() {
+                return Err("terminal process controller stopped before recording exit".into());
+            }
         }
-
-        let _ = done_rx.await;
         Ok(())
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 impl Drop for TerminalManager {
     fn drop(&mut self) {
         for terminal in self.terminals.get_mut().values() {
@@ -458,6 +476,8 @@ impl ManagedTerminal {
                 truncated: false,
                 output_byte_limit,
                 exit_status: None,
+                #[cfg(windows)]
+                cleanup_error: None,
             }),
             exit_notify: Notify::new(),
             command_tx,
@@ -608,7 +628,58 @@ async fn run_linux_terminal_process(
     }
 }
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(windows)]
+async fn run_windows_terminal_process(
+    mut child: Child,
+    job: WindowsJob,
+    terminal: Arc<ManagedTerminal>,
+    mut command_rx: mpsc::UnboundedReceiver<TerminalCommand>,
+    kill_grace_ms: u64,
+) {
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let drain = async {
+        tokio::join!(
+            read_terminal_output(stdout, &terminal),
+            read_terminal_output(stderr, &terminal),
+        );
+    };
+    tokio::pin!(drain);
+
+    let stop = async {
+        let (status, command) = tokio::select! {
+            status = child.wait() => (Some(status), None),
+            command = command_rx.recv() => (None, command),
+        };
+        let grace = Duration::from_millis(kill_grace_ms);
+        let cleanup = job.shutdown(grace).await;
+        let status = match status {
+            Some(status) => status,
+            None => tokio::time::timeout(grace, child.wait())
+                .await
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::TimedOut, err))
+                .and_then(|result| result),
+        };
+        let cleanup_error = cleanup.err().as_ref().or(status.as_ref().err())
+            .map(|error| format!("could not confirm Windows terminal process tree shutdown: {error}"));
+        (status, command, cleanup_error)
+    };
+    tokio::pin!(stop);
+    let (status, command, cleanup_error) = tokio::select! {
+        result = &mut stop => {
+            let _ = tokio::time::timeout(Duration::from_millis(300), &mut drain).await;
+            result
+        }
+        () = &mut drain => stop.await,
+    };
+    terminal.state.lock().cleanup_error = cleanup_error;
+    terminal.record_exit(status.unwrap_or_else(|_| exit_status_from_failed_wait()));
+    if let Some(TerminalCommand::Kill { done_tx }) = command {
+        let _ = done_tx.send(());
+    }
+}
+
+#[cfg(any(test, not(any(target_os = "linux", windows))))]
 async fn run_terminal_process(
     mut child: Child,
     terminal: Arc<ManagedTerminal>,
@@ -634,7 +705,7 @@ async fn run_terminal_process(
     }
 }
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(any(target_os = "linux", windows))))]
 fn spawn_output_task<R>(reader: R, terminal: Arc<ManagedTerminal>)
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -658,7 +729,7 @@ where
     }
 }
 
-#[cfg(any(test, not(target_os = "linux")))]
+#[cfg(any(test, not(any(target_os = "linux", windows))))]
 async fn kill_child_process(
     child: &mut Child,
     terminal: &Arc<ManagedTerminal>,
@@ -702,7 +773,7 @@ fn send_terminate_signal(child: &Child) -> bool {
     send_signal(child, libc::SIGTERM)
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), any(test, not(windows))))]
 fn send_terminate_signal(child: &mut Child) -> bool {
     child.start_kill().is_ok()
 }
@@ -712,7 +783,7 @@ fn send_kill_signal(child: &Child) -> bool {
     send_signal(child, libc::SIGKILL)
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), any(test, not(windows))))]
 fn send_kill_signal(child: &mut Child) -> bool {
     child.start_kill().is_ok()
 }

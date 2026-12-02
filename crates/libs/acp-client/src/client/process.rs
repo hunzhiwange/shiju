@@ -5,6 +5,19 @@
 
 use super::*;
 
+pub(super) fn spawn_agent_process(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<AgentChild> {
+    #[cfg(windows)]
+    {
+        let job = acp_host_io::windows_job::WindowsJob::new()?;
+        let process = job.spawn(command)?;
+        Ok(AgentChild { job, process })
+    }
+    #[cfg(not(windows))]
+    command.spawn()
+}
+
 impl AcpClient {
     pub(super) fn managed_linux_iflow(&self) -> bool {
         cfg!(target_os = "linux")
@@ -637,7 +650,7 @@ impl AcpClient {
             "starting ACP agent process"
         );
 
-        let mut child = cmd.spawn().map_err(AcpError::Spawn)?;
+        let mut child = spawn_agent_process(&mut cmd).map_err(AcpError::Spawn)?;
         let stderr_task = child.stderr.take().map(|mut stderr| {
             tokio::spawn(async move {
                 let mut output = String::new();
@@ -841,7 +854,7 @@ impl AcpClient {
     #[cfg(test)]
     pub(crate) async fn finalize_child(
         &self,
-        child: Child,
+        child: AgentChild,
         stderr_task: Option<tokio::task::JoinHandle<String>>,
     ) -> FinalizedChild {
         let cleanup_targets = process_cleanup_targets(child.id());
@@ -850,10 +863,72 @@ impl AcpClient {
 
     pub(super) async fn finalize_child_with_cleanup_targets(
         &self,
-        mut child: Child,
+        child: AgentChild,
         stderr_task: Option<tokio::task::JoinHandle<String>>,
-        mut cleanup_targets: ProcessCleanupTargets,
+        cleanup_targets: ProcessCleanupTargets,
     ) -> FinalizedChild {
+        #[cfg(windows)]
+        let status = self.finalize_windows_child(child).await;
+        #[cfg(not(windows))]
+        let status = self.finalize_signal_child(child, cleanup_targets).await;
+        #[cfg(windows)]
+        let _ = cleanup_targets;
+
+        let stderr_output = match stderr_task {
+            Some(mut task) => match timeout(Duration::from_millis(300), &mut task).await {
+                Ok(Ok(output)) => output,
+                Ok(Err(_)) => String::new(),
+                Err(_) => {
+                    task.abort();
+                    let _ = task.await;
+                    String::new()
+                }
+            },
+            None => String::new(),
+        };
+
+        let summary = child_exit_summary(status.as_ref());
+
+        if stderr_output.trim().is_empty() {
+            tracing::debug!(
+                target: "vw_acp",
+                acp_agent = %self.agent_name,
+                exit_code = status.and_then(|value| value.code()).unwrap_or_default(),
+                "ACP agent process exited"
+            );
+            return FinalizedChild { summary, stderr_output };
+        }
+
+        let stderr_preview: String = stderr_output.chars().take(400).collect();
+        if self.verbose {
+            tracing::warn!(
+                target: "vw_acp",
+                acp_agent = %self.agent_name,
+                exit_code = status.and_then(|value| value.code()).unwrap_or_default(),
+                stderr_len = stderr_output.len(),
+                stderr = %stderr_output,
+                "ACP agent process wrote to stderr"
+            );
+            return FinalizedChild { summary, stderr_output };
+        }
+
+        tracing::warn!(
+            target: "vw_acp",
+            acp_agent = %self.agent_name,
+            exit_code = status.and_then(|value| value.code()).unwrap_or_default(),
+            stderr_len = stderr_output.len(),
+            stderr = %stderr_preview,
+            "ACP agent process wrote to stderr"
+        );
+        FinalizedChild { summary, stderr_output }
+    }
+
+    #[cfg(not(windows))]
+    async fn finalize_signal_child(
+        &self,
+        mut child: AgentChild,
+        mut cleanup_targets: ProcessCleanupTargets,
+    ) -> Option<ExitStatus> {
         let process_id = child.id();
         let graceful_timeout = Duration::from_millis(500);
         #[cfg(target_os = "linux")]
@@ -931,53 +1006,33 @@ impl AcpClient {
             cleanup_process_targets(cleanup_targets).await;
         }
 
-        let stderr_output = match stderr_task {
-            Some(mut task) => match timeout(Duration::from_millis(300), &mut task).await {
-                Ok(Ok(output)) => output,
-                Ok(Err(_)) => String::new(),
-                Err(_) => {
-                    task.abort();
-                    let _ = task.await;
-                    String::new()
-                }
-            },
-            None => String::new(),
-        };
+        status
+    }
 
-        let summary = child_exit_summary(status.as_ref());
-
-        if stderr_output.trim().is_empty() {
-            tracing::debug!(
+    #[cfg(windows)]
+    async fn finalize_windows_child(&self, child: AgentChild) -> Option<ExitStatus> {
+        let AgentChild { job, mut process } = child;
+        let process_id = process.id();
+        let graceful_exit = timeout(Duration::from_millis(500), process.wait()).await;
+        if let Err(error) = job.shutdown(Duration::from_secs(2)).await {
+            tracing::error!(
                 target: "vw_acp",
                 acp_agent = %self.agent_name,
-                exit_code = status.and_then(|value| value.code()).unwrap_or_default(),
-                "ACP agent process exited"
+                ?process_id,
+                %error,
+                "could not confirm Windows ACP process tree shutdown"
             );
-            return FinalizedChild { summary, stderr_output };
         }
-
-        let stderr_preview: String = stderr_output.chars().take(400).collect();
-        if self.verbose {
-            tracing::warn!(
-                target: "vw_acp",
-                acp_agent = %self.agent_name,
-                exit_code = status.and_then(|value| value.code()).unwrap_or_default(),
-                stderr_len = stderr_output.len(),
-                stderr = %stderr_output,
-                "ACP agent process wrote to stderr"
-            );
-            return FinalizedChild { summary, stderr_output };
+        if let Ok(Ok(status)) = graceful_exit {
+            return Some(status);
         }
-
-        tracing::warn!(
-            target: "vw_acp",
-            acp_agent = %self.agent_name,
-            exit_code = status.and_then(|value| value.code()).unwrap_or_default(),
-            stderr_len = stderr_output.len(),
-            stderr = %stderr_preview,
-            "ACP agent process wrote to stderr"
-        );
-        FinalizedChild { summary, stderr_output }
+        match timeout(Duration::from_millis(500), process.wait()).await {
+            Ok(Ok(status)) => Some(status),
+            result => {
+                tracing::warn!(target: "vw_acp", ?process_id, ?result, "could not reap ACP process");
+                None
+            }
+        }
     }
 }
 

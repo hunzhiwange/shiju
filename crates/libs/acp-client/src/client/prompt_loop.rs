@@ -103,20 +103,20 @@ impl AcpClient {
         let mut usage = None;
         let mut prompt_finished = false;
         let mut cancel_sent = false;
+        let mut cancel_deadline = None;
 
         'prompt_loop: loop {
             if prompt_finished {
                 let cancel_requested = self.cancelling_session_ids.lock().contains(&session_id);
                 if !cancel_sent && cancel_requested {
                     self.cancelling_session_ids.lock().insert(session_id.clone());
-                    if let Err(err) = runtime
-                        .conn
-                        .cancel(acp::CancelNotification::new(acp::SessionId::new(
-                            session_id.clone(),
-                        )))
-                        .await
-                    {
-                        prompt_error = Some(AcpError::Cancel(err.to_string()));
+                    if let Err(err) = send_prompt_cancel(
+                        &runtime.conn,
+                        &session_id,
+                        windows_prompt_cancel_deadline(),
+                    )
+                    .await {
+                        prompt_error = Some(err);
                     }
                 }
 
@@ -139,8 +139,9 @@ impl AcpClient {
                     match cancel_changed {
                         Ok(_) if *cancel_rx.borrow() => {
                             self.cancelling_session_ids.lock().insert(session_id.clone());
-                            if let Err(err) = runtime.conn.cancel(acp::CancelNotification::new(acp::SessionId::new(session_id.clone()))).await {
-                                prompt_error = Some(AcpError::Cancel(err.to_string()));
+                            cancel_deadline = windows_prompt_cancel_deadline();
+                            if let Err(err) = send_prompt_cancel(&runtime.conn, &session_id, cancel_deadline).await {
+                                prompt_error = Some(err);
                                 break 'prompt_loop;
                             }
                             cancel_sent = true;
@@ -162,6 +163,14 @@ impl AcpClient {
                             prompt_error = Some(AcpError::Prompt(err.to_string()));
                         }
                     }
+                }
+                () = async {
+                    if let Some(deadline) = cancel_deadline {
+                        tokio::time::sleep_until(deadline).await;
+                    }
+                }, if cancel_deadline.is_some() => {
+                    prompt_error = Some(AcpError::Cancel("ACP prompt did not stop after cancellation".into()));
+                    break 'prompt_loop;
                 }
                 command = async { command_rx.as_mut().expect("actor command receiver").recv().await }, if command_rx.is_some() => {
                     match command {
@@ -262,4 +271,25 @@ impl AcpClient {
         self.store_reusable_session(Some(actual.clone()));
         *session_id = actual;
     }
+}
+
+fn windows_prompt_cancel_deadline() -> Option<tokio::time::Instant> {
+    cfg!(windows).then(|| tokio::time::Instant::now() + Duration::from_millis(1500))
+}
+
+async fn send_prompt_cancel(
+    conn: &acp::ClientSideConnection,
+    session_id: &str,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<(), AcpError> {
+    let send =
+        conn.cancel(acp::CancelNotification::new(acp::SessionId::new(session_id.to_owned())));
+    let result = if let Some(deadline) = deadline {
+        tokio::time::timeout_at(deadline, send)
+            .await
+            .map_err(|_| AcpError::Cancel("Timed out sending ACP cancellation".into()))?
+    } else {
+        send.await
+    };
+    result.map_err(|err| AcpError::Cancel(err.to_string()))
 }

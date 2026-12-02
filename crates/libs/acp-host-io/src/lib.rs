@@ -11,6 +11,8 @@ pub mod permission_prompt;
 pub mod permissions;
 pub mod spawn_command_options;
 pub mod terminal;
+#[cfg(windows)]
+pub mod windows_job;
 
 #[cfg(test)]
 mod filesystem_tests;

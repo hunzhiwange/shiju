@@ -5,6 +5,17 @@ fn acp_onboarding_sigit_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("sigit").expect("siGit Code must be registered");
     assert_eq!(spec.display_name, "siGit Code");
+    #[cfg(windows)]
+    {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+        assert!(!acp_agent_registry::builtin_agent_install_supported("sigit"));
+        assert_eq!(
+            acp_agent_registry::windows_acp_model_sources("sigit"),
+            (false, false)
+        );
+    }
+    #[cfg(not(windows))]
     if spec.command == "npx" {
         assert_eq!(spec.args, ["-y", "@smbcloud/sigit@1.7.10", "--acp"]);
     } else {
@@ -46,7 +57,7 @@ for line in sys.stdin:
     let client = AcpClient::new(
         "fixture",
         AcpAgentConfig {
-            command: "python3".into(),
+            command: if cfg!(windows) { "python.exe" } else { "python3" }.into(),
             args: vec![
                 "-u".into(),
                 script.display().to_string(),
@@ -137,7 +148,7 @@ async fn acp_onboarding_sigit_missing_executable_fails() {
     let client = vw_acp::AcpClient::new(
         "sigit",
         vw_acp::AcpAgentConfig {
-            command: directory.path().join("missing-glm").display().to_string(),
+            command: directory.path().join("missing-sigit").display().to_string(),
             args: vec![],
             env: Default::default(),
         },
@@ -158,6 +169,9 @@ async fn acp_onboarding_sigit_unreviewed_launcher_is_rejected() {
         },
     );
     let error = client.create_session(directory.path()).await.unwrap_err();
+    #[cfg(windows)]
+    assert!(error.to_string().contains("当前 Windows 架构暂无受审 ACP 托管制品"));
+    #[cfg(not(windows))]
     assert!(error.to_string().contains("reviewed") || error.to_string().contains("Reviewed"));
     client.close().await.unwrap();
 }

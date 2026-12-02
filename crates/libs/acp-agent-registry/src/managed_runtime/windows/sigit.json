@@ -1,9 +1,23 @@
 {
   "key": "sigit",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.7.10",
+      "url": "https://github.com/getsigit/sigit/releases/download/v1.7.10/sigit-win-amd64.exe",
+      "bin": "sigit-win-amd64.exe",
+      "size": 73659904,
+      "sha256": "332057a6219dfdf2fdce1e515b80a1c75912ec34723b28e4816071e6aa751afc"
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "1.7.10",
+      "url": "https://github.com/getsigit/sigit/releases/download/v1.7.10/sigit-win-arm64.exe",
+      "bin": "sigit-win-arm64.exe",
+      "size": 60732928,
+      "sha256": "ec2452dc1eef001ed85f7ab0efb58db5cec52dfebcf261021e6d1715a56f92d1"
+    }
   }
 }

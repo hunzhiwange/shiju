@@ -20,6 +20,9 @@ use vw_api_transport::TenantScope;
 #[path = "acp_bound_tests/goose_macos.rs"]
 mod goose_macos;
 
+#[path = "acp_bound_tests/gemini_macos.rs"]
+mod gemini_macos;
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "acp_bound_tests/vibe_macos.rs"]
 mod vibe_macos;
@@ -81,6 +84,7 @@ struct Request {
     #[serde(default)]
     fields: std::collections::BTreeMap<String, Value>,
     chat_tool_result: Option<ChatToolResult>,
+    gemini_tool_exchange: Option<gemini_macos::ToolExchange>,
     frames: Vec<Value>,
 }
 
@@ -190,6 +194,10 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
                     for request in &turn.requests {
                         if request.frames.is_empty()
                             || request.fields.keys().any(|pointer| !pointer.starts_with('/'))
+                            || request.gemini_tool_exchange.as_ref().is_some_and(|exchange| {
+                                case.upstream_protocol != ModelProtocol::Gemini
+                                    || !exchange.is_valid()
+                            })
                             || request.chat_tool_result.as_ref().is_some_and(|tool| {
                                 case.upstream_protocol != ModelProtocol::Chat
                                     || tool.call_id.trim().is_empty()
@@ -270,6 +278,7 @@ fn inspect(
     let fields = expected.is_some_and(|request| {
         request.fields.iter().all(|(pointer, value)| body.pointer(pointer) == Some(value))
             && request.chat_tool_result.as_ref().is_none_or(|tool| tool.matches(body))
+            && request.gemini_tool_exchange.as_ref().is_none_or(|exchange| exchange.matches(body))
     });
     Receipt { endpoint, model, authenticated, fields }
 }
@@ -533,6 +542,9 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
     }
     if case.model_reasoning {
         model_config["reasoning"] = true.into();
+    }
+    if key == "gemini" && case.upstream_protocol == ModelProtocol::Gemini {
+        model_config["modalities"] = json!({"input":["text","image"],"output":["text"]});
     }
     if let Some(output) = case.model_output_limit {
         model_config["limit"] = json!({"output":output});

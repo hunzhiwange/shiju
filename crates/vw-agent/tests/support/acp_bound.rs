@@ -14,6 +14,9 @@ use vw_agent::provider::model_connection_test_support::acp_bound as suite;
 #[path = "acp_bound_deepagents_macos.rs"]
 mod deepagents_macos;
 
+#[path = "acp_bound_gemini_macos.rs"]
+mod gemini_macos;
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "acp_bound_nova_macos.rs"]
 mod nova_macos;
@@ -123,7 +126,7 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
             return Err("host belongs to a different platform");
         }
         let Some(runtime) = &spec.runtime else {
-            if let (Scenario::Bound { cases }, "vibe", "x86_64-apple-darwin") =
+            if let (Scenario::Bound { cases }, "vibe" | "gemini", "x86_64-apple-darwin") =
                 (&spec.scenario, key, host.as_str())
             {
                 suite::validate_selection_rejections(cases)?;
@@ -279,6 +282,9 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
+    if (platform, key) == ("macos", "gemini") {
+        return stage.join("workspace");
+    }
     // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
     // Corust and Cortex also reject HOME. Keep Nova's consent and the staged
     // Hermes runtime outside their fixture workspaces.
@@ -406,6 +412,9 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        if (platform, key) == ("macos", "gemini") && native == "aarch64-apple-darwin" {
+            gemini_macos::prepare(&workspace).expect("prepare the Gemini workspace probes");
+        }
         if deepagents {
             deepagents_macos::prepare(&workspace).expect("prepare the DeepAgents workspace probe");
         }

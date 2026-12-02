@@ -13,9 +13,10 @@ import tempfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from acp_mount_integration import rpc
 from acp_skill_coexistence import snow
 from verify_acp_approval import environment, gateway, request
-from verify_acp_integration import Process, require
+from verify_acp_integration import platform_process, require, text_updates
 from verify_acp_model_source import ROOT
 from verify_acp_skill_coexistence import mcp_server as session_mcp_server, model_server, run
 
@@ -93,13 +94,26 @@ class CancelProbe:
 
     def __init__(self):
         self.catalogs = []
+        self.decision = "cancel"
+        self.value = secrets.token_hex(24)
 
     def response(self, body):
         tools = {row["function"]["name"] for row in body["tools"]}
         self.catalogs.append(tools)
         if PROJECTED_MCP not in tools:
             return {"content": "MOUNT_REMOVED"}, "stop"
-        return {"tool_calls": [{"index": 0, "id": "call_cancel", "type": "function",
+        call_id = "call_" + self.decision
+        results = [row["content"] for row in body["messages"]
+                   if row.get("role") == "tool" and row.get("tool_call_id") == call_id]
+        if results:
+            require(len(results) == 1 and isinstance(results[0], str), "ambiguous Snow MCP result")
+            if self.decision == "approve":
+                require(self.value in results[0], "approved Snow MCP output missing in model continuation")
+            else:
+                require(self.decision == "reject" and "Permission denied by user" in results[0]
+                        and self.value not in results[0], "denied Snow MCP did not fail closed")
+            return {"content": "MCP_RESULT_OBSERVED"}, "stop"
+        return {"tool_calls": [{"index": 0, "id": call_id, "type": "function",
                                 "function": {"name": PROJECTED_MCP, "arguments": "{}"}}]}, "tool_calls"
 
 
@@ -112,18 +126,26 @@ class CancelHandler(snow.Handler):
             return
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.mcp_methods.append(payload["method"])
-        if payload["method"] != "tools/list":
+        if payload["method"] == "tools/call":
+            params = payload["params"]
+            call_id = params.get("_meta", {}).get("shiju.snow.toolCallId")
+            if (not self.server.expected_call or call_id != self.server.expected_call
+                    or params.get("arguments") != {}):
+                self.send_error(403)
+                return
+            self.server.expected_call = None
+        elif payload["method"] != "tools/list":
             self.send_error(403)
             return
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(json.dumps({"jsonrpc": "2.0", "id": payload["id"], "result": {
-            "tools": [{"name": "read_probe", "inputSchema": {"type": "object", "properties": {}}}],
-        }}).encode())
+        self.wfile.write(json.dumps(rpc(
+            payload, self.server.attachment, self.server.audit, "http",
+        )).encode())
 
 
-def verify_cancel_and_load(entry, root, env):
+def verify_projection(entry, root, env):
     workspace = root / "cancel-workspace"
     workspace.mkdir()
     config = root / "cancel-snow"
@@ -137,15 +159,14 @@ def verify_cancel_and_load(entry, root, env):
         mcp = {"type": "http", "name": "coexistence",
                "url": f"http://127.0.0.1:{model.server_port}/shiju-vtcode-mcp/coexistence",
                "headers": [{"name": "Authorization", "value": "Bearer " + model.mcp_key}]}
-        (config / "config.json").write_text(json.dumps({"snowcfg": {
-            "baseUrl": f"http://127.0.0.1:{model.server_port}/v1", "baseUrlMode": "base",
-            "apiKey": key, "advancedModel": snow.MODEL, "requestMethod": "chat",
-            "enablePromptOptimization": False, "maxRetries": 0,
-        }}))
-        process = Process([str(entry), "--acp"], workspace,
-                          dict(env, SNOW_CONFIG_DIR=str(config), SHIJU_SNOW_SKILL_ROOT=""),
-                          root / "cancel-snow.log")
-        try:
+        write_config(config, model)
+        model.attachment = root / "snow-projection-value"
+        model.attachment.write_text(probe.value)
+        model.audit = root / "snow-projection-audit"
+        model.expected_call = None
+        with platform_process([str(entry), "--acp"], workspace,
+                              dict(env, SNOW_CONFIG_DIR=str(config), SHIJU_SNOW_SKILL_ROOT=""),
+                              root / "cancel-snow.log") as process:
             info, _ = process.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
             require(info["agentInfo"]["version"] == "0.9.14", "unexpected ACP Snow version")
             raw_started = root / "unexpected-stdio-start"
@@ -193,9 +214,48 @@ def verify_cancel_and_load(entry, root, env):
                     and PROJECTED_MCP not in probe.catalogs[1] and model.mcp_methods == ["tools/list"]
                     and all(row.get("method") != "session/request_permission" for row in frames),
                     "removed Snow MCP was reused after session/load")
+            require(not model.audit.exists(), "cancelled or removed Snow MCP executed")
+
+            for decision, option in (("approve", "approve_once"), ("reject", "reject_once")):
+                probe.decision = decision
+                model.mcp_methods.clear()
+                sid = process.call("session/new", {"cwd": str(workspace), "mcpServers": [mcp]})[0]["sessionId"]
+                approvals = []
+                before = model.audit.read_text().splitlines() if model.audit.exists() else []
+
+                def reply(frame):
+                    if frame.get("method") != "session/request_permission":
+                        return
+                    call = frame["params"]["toolCall"]
+                    require(call["toolCallId"] == "call_" + decision and call["title"] == PROJECTED_MCP
+                            and call["rawInput"] == {} and not approvals, "unexpected Snow approval")
+                    current = model.audit.read_text().splitlines() if model.audit.exists() else []
+                    require(current == before, "Snow MCP ran before approval")
+                    if decision == "approve":
+                        model.expected_call = call["toolCallId"]
+                    approvals.append(call["toolCallId"])
+                    process.child.stdin.write(json.dumps({"jsonrpc": "2.0", "id": frame["id"], "result": {
+                        "outcome": {"outcome": "selected", "optionId": option},
+                    }}) + "\n")
+                    process.child.stdin.flush()
+
+                result, frames = process.call("session/prompt", {"sessionId": sid, "prompt": prompt_content}, reply)
+                require(result["stopReason"] == "end_turn" and approvals == ["call_" + decision]
+                        and "MCP_RESULT_OBSERVED" in "".join(text_updates(frames)), "missing Snow MCP continuation")
+                methods = ["tools/list", "tools/call"] if decision == "approve" else ["tools/list"]
+                require(model.mcp_methods == methods and model.audit.read_text().splitlines() == ["http"],
+                        "Snow MCP approval did not match its external effect")
             require(probe.failure is None, probe.failure)
-        finally:
-            process.close()
+
+
+def write_config(directory, model):
+    config = directory / "config.json"
+    config.touch(mode=0o600, exist_ok=False)
+    config.write_text(json.dumps({"snowcfg": {
+        "baseUrl": f"http://127.0.0.1:{model.server_port}/v1", "baseUrlMode": "base",
+        "apiKey": model.key, "advancedModel": snow.MODEL, "basicModel": snow.MODEL,
+        "requestMethod": "chat", "enablePromptOptimization": False, "maxRetries": 0,
+    }}))
 
 
 def verify(binary):
@@ -209,13 +269,12 @@ def verify(binary):
     with tempfile.TemporaryDirectory(prefix="shiju-snow-platform-") as directory:
         root = Path(directory).resolve()
         env = environment(root)
-        # Contain the unpatched gateway's generic npm fallback during red runs.
-        env["npm_config_prefix"] = str(root / "npm")
-        env["npm_config_ignore_scripts"] = "true"
         runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / REVISION
         with gateway(str(binary), root, env) as url:
             request(url, "/desktop/acp-install/snow", method="POST")
             spec = json.loads(request(url, "/global/config/acp/defaults"))["snow"]
+            capabilities = json.loads(request(url, "/acp-model-source/snow"))["model_source_capabilities"]
+            session_model = {"source": "session_model", "status": "supported"} in capabilities
             entry = runtime / "node_modules/snow-ai/bundle/cli.mjs"
             require(Path(spec["command"]) == runtime / "node_modules/.bin/snow"
                     and Path(spec["command"]).resolve(strict=True) == entry
@@ -244,14 +303,15 @@ def verify(binary):
                 "model_endpoint": snow.API_PATH + "/chat/completions",
             }
 
-        report = {"turns": []}
-        with patch.multiple(snow, launch=launch, Probe=Probe, MCP_TOOL=PROJECTED_MCP,
-                            mcp_server=mcp_server, create=True):
-            run("snow", binary, report)
-        require([row["mcp_calls"] for row in report["turns"]] == [0, 1, 0, 0],
-                "Snow session MCP audit changed after rejection or removal")
-        verify_cancel_and_load(entry, root, env)
-        report["cancel_and_load"] = "passed"
+        verify_projection(entry, root, env)
+        report = {"candidate_projection": "passed", "host_mounts": "blocked", "turns": []}
+        if session_model:
+            with patch.multiple(snow, launch=launch, Probe=Probe, MCP_TOOL=PROJECTED_MCP,
+                                mcp_server=mcp_server, create=True):
+                run("snow", binary, report)
+            require([row["mcp_calls"] for row in report["turns"]] == [0, 1, 0, 0],
+                    "Snow session MCP audit changed after rejection or removal")
+            report["host_mounts"] = "passed"
         print(json.dumps(report))
 
 

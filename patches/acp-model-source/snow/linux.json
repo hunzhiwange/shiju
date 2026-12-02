@@ -3,6 +3,8 @@
   "patched": "e041f175238895b5cfb109af8da186de61770537b811d8e6414c7e1e2f6515eb",
   "ripgrep": {
     "version": "1.18.0",
+    "integrity": "sha512-ns5lWe44tSfbTMbVUsyB+I1819PVSw4AdpgK0RNkzfWfwy6+3IUNSxwSrfTno1/oWaS/hERNz+XLWVyga2aJBQ==",
+    "entry_sha256": "107cf2aa0eaf6e9fb1a23cfe74cdbd322b1628af1812d05d9d46b650c4cc4c5d",
     "x86_64": {
       "package": "@vscode/ripgrep-linux-x64",
       "integrity": "sha512-mQ3bVrUpnD2vs7QT0vX90Lt0cnUq467uFtEktIdsJJmW296RoSULRGqWgzG1AKxyBpNDD6l4ZO4qKf6SgyC23Q==",

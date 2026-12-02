@@ -1,6 +1,7 @@
 """Unit coverage for Grok's Windows supplier and gateway checks."""
 
 import hashlib
+from contextlib import contextmanager
 import io
 import json
 from pathlib import Path
@@ -45,6 +46,7 @@ class GrokWindowsProbeTests(unittest.TestCase):
         for architecture in ("x64", "arm64"):
             with (self.subTest(architecture=architecture), patch.dict("os.environ", {}, clear=True),
                   patch.object(grok, "check_install", return_value=Path("grok.exe")) as install,
+                  patch.object(grok, "check_signature") as signature,
                   patch.object(grok, "check_stock_entry") as stock):
                 context = make_context(architecture, gateway_replies())
                 with self.assertRaisesRegex(verifier.Failure, f"^{grok.FIRST_BLOCKER}$"):
@@ -54,6 +56,7 @@ class GrokWindowsProbeTests(unittest.TestCase):
                 self.assertTrue(artifact["archive_url"].endswith(f"-windows-{target}.exe"))
                 self.assertEqual(artifact["archive_sha256"], artifact["files"]["grok.exe"])
                 stock.assert_called_once_with(context, verifier, Path("grok.exe"), ["agent", "stdio"])
+                signature.assert_called_once_with(context, verifier, Path("grok.exe"))
                 self.assertEqual(context.request.call_count, 3)
                 for call, source in zip(context.request.call_args_list[-2:], grok.SOURCES):
                     self.assertEqual(call.args, (
@@ -61,6 +64,92 @@ class GrokWindowsProbeTests(unittest.TestCase):
                         {"agent": grok.AGENT, "selection": {"source": source}},
                     ))
                     self.assertEqual(call.kwargs, {"method": "PUT"})
+
+    def test_signature_failure_prevents_execution_of_stock_entry(self):
+        context = make_context("x64", gateway_replies())
+        with (patch.dict("os.environ", {}, clear=True),
+              patch.object(grok, "check_install", return_value=Path("grok.exe")),
+              patch.object(grok, "check_signature", side_effect=verifier.Failure("untrusted")),
+              patch.object(grok, "check_stock_entry") as stock):
+            with self.assertRaisesRegex(verifier.Failure, "^untrusted$"):
+                grok.run(context)
+        stock.assert_not_called()
+
+    def signature_probe(self, architecture="x64", *, status="Valid", publisher="X Corp.",
+                        timestamped=True, remaining=0, exit_code=0, process_architecture=None):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        powershell.parent.mkdir(parents=True)
+        powershell.touch()
+        context = make_context(architecture, [])
+        context.root = context.workspace = root
+        context.env = {"SystemRoot": str(root)}
+        context._report = {}
+        child = Mock(handle=42)
+        child.wait.return_value = exit_code
+        calls = []
+
+        @contextmanager
+        def native_process(command, cwd, env, log, receipt):
+            calls.append((command, cwd, env))
+            log.write_text(json.dumps({"status": status, "publisher": publisher,
+                                       "timestamped": timestamped}), encoding="utf-8")
+            try:
+                yield child, None
+            finally:
+                receipt["remaining_processes"] = remaining
+
+        checks = SimpleNamespace(check=verifier.check, native_process=native_process,
+                                 native_architecture=Mock(return_value=process_architecture or architecture))
+        return context, checks, child, calls
+
+    def test_signature_verification_uses_system_powershell_and_literal_path(self):
+        for architecture in ("x64", "arm64"):
+            with self.subTest(architecture=architecture):
+                context, checks, child, calls = self.signature_probe(architecture)
+                entry = context.root / "space ' ; $name" / "grok.exe"
+                grok.check_signature(context, checks, entry)
+                command, cwd, env = calls[0]
+                self.assertEqual(command[0], str(Path(context.env["SystemRoot"]) /
+                                               "System32/WindowsPowerShell/v1.0/powershell.exe"))
+                self.assertEqual(command[1:5], ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+                self.assertNotIn(str(entry), command[-1])
+                self.assertIn("-LiteralPath $env:SHIJU_GROK_SIGNATURE_TARGET", command[-1])
+                self.assertEqual(env["SHIJU_GROK_SIGNATURE_TARGET"], str(entry))
+                self.assertNotIn("SHIJU_GROK_SIGNATURE_TARGET", context.env)
+                self.assertEqual(cwd, context.workspace)
+                child.wait.assert_called_once_with(timeout=60)
+                self.assertEqual(context._report["grok_signature"], {
+                    "status": "Valid", "publisher": "X Corp.", "timestamped": True,
+                    "process": {"architecture": architecture, "remaining_processes": 0},
+                })
+
+    def test_signature_rejects_untrusted_publisher_timestamp_and_process_failures(self):
+        cases = [
+            ({"status": status}, "grok_signature_not_trusted")
+            for status in ("NotSigned", "HashMismatch", "NotTrusted", "UnknownError")
+        ] + [
+            ({"publisher": "X.AI LLC"}, "grok_signature_publisher_mismatch"),
+            ({"timestamped": False}, "grok_signature_timestamp_missing"),
+            ({"remaining": 1}, "grok_signature_cleanup_unverified"),
+            ({"exit_code": 1}, "grok_signature_verification_failed"),
+        ]
+        for kwargs, reason in cases:
+            with self.subTest(reason=reason, kwargs=kwargs):
+                context, checks, _, _ = self.signature_probe(**kwargs)
+                with self.assertRaisesRegex(verifier.Failure, f"^{reason}$"):
+                    grok.check_signature(context, checks, context.root / "grok.exe")
+                self.assertNotIn("grok_signature", context._report)
+
+    def test_missing_system_powershell_rejects_without_launching(self):
+        context, checks, _, _ = self.signature_probe()
+        Path(context.env["SystemRoot"], "System32/WindowsPowerShell/v1.0/powershell.exe").unlink()
+        with patch.object(checks, "native_process") as spawn:
+            with self.assertRaisesRegex(verifier.Failure, "^grok_signature_verifier_missing$"):
+                grok.check_signature(context, checks, context.root / "grok.exe")
+        spawn.assert_not_called()
 
     def test_advertising_npx_prevents_cold_install(self):
         context = make_context("x64", [

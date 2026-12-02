@@ -136,6 +136,41 @@ def check_stock_entry(context, verifier, entry, args):
           "grok_stock_initialize_failed")
 
 
+def check_signature(context, verifier, entry):
+    """Ask Windows to validate trust before executing the pinned supplier PE."""
+    check = verifier.check
+    powershell = Path(context.env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    check(powershell.is_absolute() and powershell.is_file(), "grok_signature_verifier_missing")
+    script = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$signature = Get-AuthenticodeSignature -LiteralPath $env:SHIJU_GROK_SIGNATURE_TARGET
+[ordered]@{
+    status = $signature.Status.ToString()
+    publisher = $(if ($signature.SignerCertificate) {
+        $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+    } else { '' })
+    timestamped = ($null -ne $signature.TimeStamperCertificate)
+} | ConvertTo-Json -Compress
+"""
+    log = context.root / "grok-signature.json"
+    receipt = {}
+    env = {**context.env, "SHIJU_GROK_SIGNATURE_TARGET": str(entry)}
+    with verifier.native_process(
+        [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        context.workspace, env, log, receipt,
+    ) as (child, _):
+        receipt["architecture"] = verifier.native_architecture(child.handle)
+        check(child.wait(timeout=60) == 0, "grok_signature_verification_failed")
+    check(receipt.get("remaining_processes") == 0, "grok_signature_cleanup_unverified")
+    signature = json.loads(log.read_text(encoding="utf-8-sig"))
+    check(isinstance(signature, dict) and signature.get("status") == "Valid",
+          "grok_signature_not_trusted")
+    check(signature.get("publisher") == "X Corp.", "grok_signature_publisher_mismatch")
+    check(signature.get("timestamped") is True, "grok_signature_timestamp_missing")
+    context._report["grok_signature"] = {**signature, "process": receipt}
+
+
 def check_model_gates(context, check):
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     sources = options["model_source_capabilities"]
@@ -169,5 +204,6 @@ def run(context):
 
     entry = check_install(context, verifier, artifact)
     check_model_gates(context, check)
+    check_signature(context, verifier, entry)
     check_stock_entry(context, verifier, entry, artifact["args"])
     check(False, FIRST_BLOCKER)

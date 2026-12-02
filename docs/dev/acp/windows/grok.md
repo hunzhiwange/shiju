@@ -17,7 +17,7 @@
 
 ## 任务 53 接线与回归
 
-1. **生产安装。** `archive_format: pe` 将固定摘要的下载放入私有暂存中的唯一 `grok.exe`，复用共享架构校验和原子发布。探针依次核对冷装、生产网关发现与命令、幂等、篡改拒绝和恢复，随后以独占 `GROK_HOME` 检查原版版本和 `initialize` 诊断。双架构仍需核对标准用户/MSI 派生网关、取消和重试、重启发现、签名、授权登录及必要的 Git 依赖，再核准 `cli_local`。
+1. **生产安装。** `archive_format: pe` 将固定摘要的下载放入私有暂存中的唯一 `grok.exe`，复用共享架构校验和原子发布。探针依次核对冷装、生产网关发现与命令、幂等、篡改拒绝和恢复，再调用系统 PowerShell 的 `Get-AuthenticodeSignature`，要求 Windows 信任状态为 `Valid`、发行者为 `X Corp.` 且存在时间戳签名证书；失败时不执行原版入口。签名检查进程同样归入探针 Job，记录检查器架构、退出码及回收结果；检查器架构不能替代后续 Grok 子进程的原生架构核验。随后以独占 `GROK_HOME` 检查原版版本和 `initialize` 诊断。双架构仍需核对标准用户/MSI 派生网关、取消和重试、重启发现、签名实测、授权登录及必要的 Git 依赖，再核准 `cli_local`。
 2. **私有模型状态与直出。** `model_source/profile.rs::AcpLaunchProfile::new_for_agent` 当前仅给 GLM 开放 Windows DACL 构造。`drivers/grok.rs` 的持久目录和 TOML 校验仅支持 Unix，投影依赖 `/usr/bin/python3`，`projection.py` 使用 `fcntl.flock` 和 `O_NOFOLLOW`。复用共享 DACL、所有者及重解析点校验保护每个会话的状态和模型配置。为投影的独占会话锁和工具目录的共享/独占锁使用等效的 Windows 锁与拒绝重解析点的文件打开，并用受审核验的绝对 Python 入口执行。缺 Python 时直出能力应明确拒绝，且不能产生回退模型请求。复验代理绕过配置、回环令牌不传给 MCP 子进程、恢复重绑定、并发访问及取消后回收。
 3. **工具、技能与能力回读。** `skill_mounts/mod.rs::validate` 拒绝全部 Windows 选集，Grok 独占适配还按平台及制品摘要验证入口。待获原生证据后，以合约为准开放已证明的适配，核对原生技能优先级、私有选集可见范围和恢复后的撤除。共享 `controls.rs::annotate_model_source` 已清除 Windows 未验证平台元数据，取得原生模型请求证据之后再回读平台。共享 `Context.coexistence` 已支持选择 stdio，待私有投影接线后可用来覆盖 Grok 回环工具，另验证远程传输及混合名单拒绝。验证无挂载、挂载、撤除、拒绝四轮，核对原生工具和 MCP 的不同结果各自按原调用 ID 回到模型，名单拒绝优先，拒绝和撤权零下游调用。 [Darwin 技能基线](../skill-coexistence/grok.md)
 4. **原生会话与回收。** 分架构记录授权账户、工作区、选定模型、实际模型请求及最终会话 ID。核对新建、流式回复、取消、超时、崩溃、`load`/`resume`、网关重启恢复、SSE 重连、Job 和状态回收。回环模型和真实授权服务分开取证，另用固定 1.0.24 原版作协议差异对照。
@@ -33,3 +33,11 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding
 ```
 
 本轮完成静态制品审查、探针及测试编写。Cargo、单元测试、打包和 Windows 实机验收留待统一回归。两个架构的原生回环与真实服务均执行 0 项，终态、退出码、窗口权限、实际模型/会话 ID 及进程回收待取证。
+
+## 2026-12-03 接续实施
+
+复查共享工作区后，首个实施断点仍是 `AcpLaunchProfile::new_for_agent` 的 Windows 白名单仅允许 `glm-acp-agent`，Grok 在创建配置之前即被拒绝。共享 `private_state_directory` 也仍仅支持 Unix。`windows_private_dir` 已转用 `config_runtime_paths` 的安全原语，但尚未形成 Grok 的持久状态及投影锁接线。本卡按公共归属不修改这些共享文件，两个模型来源继续关闭。
+
+已补齐本 key 可独立实现的 Windows 原生签名检查及其正反单元用例：两架构检查路径、特殊字符路径经环境变量及 `-LiteralPath` 传递、不可信/被改/无签名、发行者不符、时间戳缺失、检查器失败及回收失败、系统检查器缺失，以及签名失败后不执行原版入口。签名回执只保存状态、发行者、时间戳布尔值与检查器回收信息。所有新增用例均未运行。
+
+可行替代已经对照：直接使用原生 PE 的安装无需 Node，可保留；直接绕过 Python 只能使用供应商原生工具发现，不能等价替代已受审的私有工具投影；从 PATH 选择任意 Python 不能建立受审解释器身份；WSL 或 x64 仿真不能替代 ARM64 原生验收。因此本项保持实施阻塞，未将环境缺失误记为仅待回归。需要共享集成项提供 Grok 私有启动/持久目录接线，以及受审 Windows Python 绝对入口、投影文件打开与锁/撤权等效实现后，才能继续本 key 的模型和技能接线。以上不需要供应商账号便可继续开发；最终原生回执另需已授权的双架构 Windows 网关环境。

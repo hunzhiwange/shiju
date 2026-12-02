@@ -175,6 +175,10 @@ fn configure_seatbelt(
 #[path = "vtcode_linux_tests.rs"]
 mod linux_tests;
 
+#[cfg(all(test, target_os = "macos", target_arch = "x86_64"))]
+#[path = "vtcode_macos_intel_tests.rs"]
+mod macos_intel_tests;
+
 #[cfg(all(test, windows))]
 #[path = "vtcode_windows_tests.rs"]
 mod tests;

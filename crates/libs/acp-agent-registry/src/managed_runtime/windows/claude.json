@@ -1,9 +1,173 @@
 {
   "key": "claude",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "legacy": {
+        "protocols": [
+          "converted_chat",
+          "native_messages"
+        ],
+        "code_version": "2.1.96",
+        "adapter": {
+          "package": "@agentclientprotocol/claude-agent-acp",
+          "version": "0.26.0",
+          "url": "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.26.0.tgz",
+          "size": 34942,
+          "sha256": "2cabc047ff06d0c8c10542f4f1e83abcb7acd42ec1beaef4aa34ba11ec95bd88",
+          "files": {
+            "package.json": "822baae8c24189370708779ece72fef22a741de2981a861bd4bc7ee034ed783d",
+            "dist/index.js": "2859ccaa5ba91ed27b80614eae47399370015acbcbc7d01d1408c71f7964565d",
+            "dist/acp-agent.js": "00e66a056cc39ba087dffe63da3b62d27fcff6694e6eee5fe3b25961e6218ddd",
+            "dist/lib.js": "0d80ee1628ae07d4dc7e17a1a59635ad491c6bacdd0d9b7601c3c2a13b5ca45f",
+            "dist/settings.js": "9bf60a23f0b9dbb4f159f6b6bbb9d334d6f0cb0d9ca5c9531d923635b56a35bb",
+            "dist/tools.js": "e3fef100a075f727824cc37dbb9629089bab9760c1efc0f761dfe698f75be630",
+            "dist/utils.js": "2a7cc008c0c0614420ec182e0c680a67a06efdfe3a78960ebebcb032326f06c6"
+          }
+        },
+        "sdk": {
+          "package": "@anthropic-ai/claude-agent-sdk",
+          "version": "0.2.96",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.2.96.tgz",
+          "size": 18883948,
+          "sha256": "d9d6568dd30980d521c95ff343319255ce0ee9433aaec7dcff13c0bbb450d42f",
+          "files": {
+            "package.json": "c478cf463b38e9b289e5b16640d60a39b1d2a1528e94b1f7d2578c8754064d9c",
+            "sdk.mjs": "d4b7aa175a37db7835d354fbdd8a6a0c03ad6a11ab32842d5362531b20ccd35b",
+            "cli.js": "d4d06b148b05d3d21ad250a9900b7c8c47780088712299acd9892a8777f76ab4"
+          }
+        }
+      },
+      "effort": {
+        "protocols": [
+          "native_messages"
+        ],
+        "code_version": "2.1.119",
+        "adapter": {
+          "package": "@agentclientprotocol/claude-agent-acp",
+          "version": "0.31.0",
+          "url": "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.31.0.tgz",
+          "size": 41510,
+          "sha256": "c30d39645d660445a1ec0ebae06505a6ae599baf2610b280e1b09cd249696e7e",
+          "files": {
+            "package.json": "fa3ff61211b3af3de18b57cf11575c1c4da823af99d154aae454c68e248e1ed5",
+            "dist/index.js": "0aa4c4255951db9614d2867df5e905e23167bb581d1391da50995c6491262239",
+            "dist/acp-agent.js": "1991036d67914038fee7526c2de89e4413cffaf7a1ffb705f2f03a1f8a65d1d8",
+            "dist/lib.js": "82ed7ebb6256eda8d27db24a5fcfbf0f8855c93abb0384708f5d029c2c03b8e2",
+            "dist/settings.js": "f46dc3041f4d658b1d3363c19e398605c407a3e66f7edf49ac016e5965176d26",
+            "dist/tools.js": "e4bb209c6cf52319b3c8af6c2e3bc1c2a165a728fa3406b9c1136949d9fa3bb3",
+            "dist/utils.js": "2a7cc008c0c0614420ec182e0c680a67a06efdfe3a78960ebebcb032326f06c6"
+          }
+        },
+        "sdk": {
+          "package": "@anthropic-ai/claude-agent-sdk",
+          "version": "0.2.119",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.2.119.tgz",
+          "size": 1077745,
+          "sha256": "a28128f5318999dea1ae2aa8ab4c0497908fee650323d4157905af6cabdeba4c",
+          "files": {
+            "package.json": "2db10595bb1769d0bc0250cfdef1d3200b0391e1b7b219d4df69d537a6ec9a55",
+            "sdk.mjs": "cabbcc5ba1703b6e31c04051a78875fc778795e88dbddb84f2b98ff4f3cf4d16",
+            "manifest.json": "cc7ca0fd459d886212e363d4ad439f6c61e26d30fb00bc9bfc4ada9228fc0676"
+          }
+        },
+        "engine": {
+          "package": "@anthropic-ai/claude-agent-sdk-win32-x64",
+          "version": "0.2.119",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.2.119.tgz",
+          "size": 78886584,
+          "sha256": "a5b4b62e1ce8188fd9be19b4e16c49fbb9c3f63c7805ca6a12cb9dafce8e7a64",
+          "files": {
+            "package.json": "712db83ea11f33785222512f3b469060d873fce1f89f38961b5cfbf1ed55d9a0",
+            "claude.exe": "e18c7dcfad4a3f5d33d202ec2dde630b648cf5b41622154d6210e793c7cceadc"
+          }
+        }
+      }
+    }
   },
   "aarch64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "legacy": {
+        "protocols": [
+          "converted_chat",
+          "native_messages"
+        ],
+        "code_version": "2.1.96",
+        "adapter": {
+          "package": "@agentclientprotocol/claude-agent-acp",
+          "version": "0.26.0",
+          "url": "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.26.0.tgz",
+          "size": 34942,
+          "sha256": "2cabc047ff06d0c8c10542f4f1e83abcb7acd42ec1beaef4aa34ba11ec95bd88",
+          "files": {
+            "package.json": "822baae8c24189370708779ece72fef22a741de2981a861bd4bc7ee034ed783d",
+            "dist/index.js": "2859ccaa5ba91ed27b80614eae47399370015acbcbc7d01d1408c71f7964565d",
+            "dist/acp-agent.js": "00e66a056cc39ba087dffe63da3b62d27fcff6694e6eee5fe3b25961e6218ddd",
+            "dist/lib.js": "0d80ee1628ae07d4dc7e17a1a59635ad491c6bacdd0d9b7601c3c2a13b5ca45f",
+            "dist/settings.js": "9bf60a23f0b9dbb4f159f6b6bbb9d334d6f0cb0d9ca5c9531d923635b56a35bb",
+            "dist/tools.js": "e3fef100a075f727824cc37dbb9629089bab9760c1efc0f761dfe698f75be630",
+            "dist/utils.js": "2a7cc008c0c0614420ec182e0c680a67a06efdfe3a78960ebebcb032326f06c6"
+          }
+        },
+        "sdk": {
+          "package": "@anthropic-ai/claude-agent-sdk",
+          "version": "0.2.96",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.2.96.tgz",
+          "size": 18883948,
+          "sha256": "d9d6568dd30980d521c95ff343319255ce0ee9433aaec7dcff13c0bbb450d42f",
+          "files": {
+            "package.json": "c478cf463b38e9b289e5b16640d60a39b1d2a1528e94b1f7d2578c8754064d9c",
+            "sdk.mjs": "d4b7aa175a37db7835d354fbdd8a6a0c03ad6a11ab32842d5362531b20ccd35b",
+            "cli.js": "d4d06b148b05d3d21ad250a9900b7c8c47780088712299acd9892a8777f76ab4"
+          }
+        }
+      },
+      "effort": {
+        "protocols": [
+          "native_messages"
+        ],
+        "code_version": "2.1.119",
+        "adapter": {
+          "package": "@agentclientprotocol/claude-agent-acp",
+          "version": "0.31.0",
+          "url": "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.31.0.tgz",
+          "size": 41510,
+          "sha256": "c30d39645d660445a1ec0ebae06505a6ae599baf2610b280e1b09cd249696e7e",
+          "files": {
+            "package.json": "fa3ff61211b3af3de18b57cf11575c1c4da823af99d154aae454c68e248e1ed5",
+            "dist/index.js": "0aa4c4255951db9614d2867df5e905e23167bb581d1391da50995c6491262239",
+            "dist/acp-agent.js": "1991036d67914038fee7526c2de89e4413cffaf7a1ffb705f2f03a1f8a65d1d8",
+            "dist/lib.js": "82ed7ebb6256eda8d27db24a5fcfbf0f8855c93abb0384708f5d029c2c03b8e2",
+            "dist/settings.js": "f46dc3041f4d658b1d3363c19e398605c407a3e66f7edf49ac016e5965176d26",
+            "dist/tools.js": "e4bb209c6cf52319b3c8af6c2e3bc1c2a165a728fa3406b9c1136949d9fa3bb3",
+            "dist/utils.js": "2a7cc008c0c0614420ec182e0c680a67a06efdfe3a78960ebebcb032326f06c6"
+          }
+        },
+        "sdk": {
+          "package": "@anthropic-ai/claude-agent-sdk",
+          "version": "0.2.119",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.2.119.tgz",
+          "size": 1077745,
+          "sha256": "a28128f5318999dea1ae2aa8ab4c0497908fee650323d4157905af6cabdeba4c",
+          "files": {
+            "package.json": "2db10595bb1769d0bc0250cfdef1d3200b0391e1b7b219d4df69d537a6ec9a55",
+            "sdk.mjs": "cabbcc5ba1703b6e31c04051a78875fc778795e88dbddb84f2b98ff4f3cf4d16",
+            "manifest.json": "cc7ca0fd459d886212e363d4ad439f6c61e26d30fb00bc9bfc4ada9228fc0676"
+          }
+        },
+        "engine": {
+          "package": "@anthropic-ai/claude-agent-sdk-win32-arm64",
+          "version": "0.2.119",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.2.119.tgz",
+          "size": 77256464,
+          "sha256": "38c435190e1601d8c8af1716acd909011ed3ff39414eda17509c113899415c5a",
+          "files": {
+            "package.json": "900f0a99af1c056d297ec4509011081c5f01563d3b6b5e789048fac4bb91a36e",
+            "claude.exe": "9e0deb10c45108612484ce558fad378206d5ac23feb203067450e6c38d001241"
+          }
+        }
+      }
+    }
   }
 }

@@ -15,6 +15,27 @@ fn new_state() -> TerminalState<Shell> {
 }
 
 #[test]
+fn project_workspace_persists_panel_visibility_without_tabs() {
+    let project = tempfile::tempdir().unwrap();
+    let snapshot = project.path().join("terminals.json");
+    let mut original = new_state();
+    original.save_workspace(&snapshot).unwrap();
+
+    let mut opened = new_state();
+    opened.set_visible(false);
+    assert!(opened.restore_workspace(&snapshot, project.path()).unwrap());
+    assert!(opened.is_visible);
+    assert!(opened.tabs.is_empty());
+    opened.set_visible(false);
+    opened.save_workspace(&snapshot).unwrap();
+
+    let mut closed = new_state();
+    assert!(closed.restore_workspace(&snapshot, project.path()).unwrap());
+    assert!(!closed.is_visible);
+    assert!(closed.tabs.is_empty());
+}
+
+#[test]
 fn project_workspace_restores_split_tabs_and_last_directories() {
     let temp = tempfile::tempdir().unwrap();
     let project = temp.path().canonicalize().unwrap();

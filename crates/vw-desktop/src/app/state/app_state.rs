@@ -59,6 +59,7 @@ pub struct App {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) work_browser_controller: crate::app::webview_runtime::WorkBrowserController,
     pub(crate) workspace_state: desktop_workspace::project_state::State<crate::app::Message>,
+    pub(crate) project_order: crate::app::project_order::State,
 
     /// 项目输入与查找领域状态
     pub(crate) project_input: desktop_workspace::basic::InputState,
@@ -133,6 +134,8 @@ pub struct App {
     pub(crate) terminal_project_override: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) terminal_projects_collapsed: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) terminal_projects_layout: iced::widget::pane_grid::State<bool>,
     /// 终端偏好设置写入队列；切换项目时仍持续保存。
     pub(crate) terminal_config_persistence:
         crate::app::message::terminal::config::ConfigPersistence,

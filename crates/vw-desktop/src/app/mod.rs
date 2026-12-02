@@ -18,6 +18,7 @@ pub(crate) mod git_workbench;
 mod project_switcher;
 #[cfg(not(target_arch = "wasm32"))]
 mod workbench_projects;
+mod project_order;
 pub(crate) mod desktop_lifecycle;
 #[cfg(any(unix, windows))]
 pub mod single_instance;

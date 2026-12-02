@@ -300,18 +300,27 @@ fn switch_project_terminal_is_noop_for_matching_paths() {
     assert!(app.terminals_by_project.is_empty());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn switch_project_terminal_saves_previous_and_creates_blank_without_new_project() {
-    let (mut app, _task) = crate::app::App::new();
-    app.terminal.is_visible = true;
+fn switching_to_a_page_without_a_project_keeps_the_current_terminal() {
+    let (_lock, _home, _environment) = crate::app::config::desktop_test_gateway::temp_home();
+    let (mut app, _) = crate::app::App::new();
+    let project = "/repo/alpha".to_string();
     app.terminal.height = 240.0;
 
-    let created = app.switch_project_terminal(Some("/repo/alpha".to_string()), None);
+    for visible in [false, true] {
+        app.navigation_tabs.project_path = None;
+        app.terminal.set_visible(visible);
+        assert!(!app.switch_project_terminal(Some(project.clone()), None));
+        assert_eq!(app.terminal_project_path(), Some(project.as_str()));
+        assert!(app.terminals_by_project.is_empty());
+        assert_eq!(app.terminal.is_visible, visible);
+        assert_eq!(app.terminal.height, 240.0);
 
-    assert!(!created);
-    assert!(app.terminals_by_project.contains_key("/repo/alpha"));
-    assert!(!app.terminal.is_visible);
-    assert_eq!(app.terminal.height, 240.0);
+        app.navigation_tabs.project_path = Some(project.clone());
+        assert!(!app.switch_project_terminal(None, Some(project.clone())));
+        assert!(app.terminal_project_override.is_none());
+    }
 }
 
 #[test]
@@ -320,6 +329,7 @@ fn switch_project_terminal_creates_new_terminal_then_restores_cached_state() {
     app.terminal.is_visible = true;
 
     assert!(app.switch_project_terminal(None, Some("/repo/alpha".to_string())));
+    assert!(!app.terminal.is_visible);
     app.terminal.is_visible = false;
     assert!(
         app.switch_project_terminal(
@@ -328,6 +338,7 @@ fn switch_project_terminal_creates_new_terminal_then_restores_cached_state() {
         )
     );
 
+    assert!(!app.terminal.is_visible);
     app.terminal.is_visible = true;
     let restored = app
         .switch_project_terminal(Some("/repo/beta".to_string()), Some("/repo/alpha".to_string()));

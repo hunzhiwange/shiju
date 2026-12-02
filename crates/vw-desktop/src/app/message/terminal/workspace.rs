@@ -17,6 +17,9 @@ enum StartupSurface {
 }
 
 fn storage_dir() -> Option<PathBuf> {
+    if !crate::app::config::gateway_client_endpoint().is_loopback() {
+        return None;
+    }
     project_dirs().map(|dirs| dirs.data_local_dir().join("terminal-workspaces"))
 }
 
@@ -83,14 +86,16 @@ pub(crate) fn flush(app: &mut App) {
         && let Some(storage) = crate::app::cli_workbench::workspace::storage_dir(&endpoint)
     {
         let surface = match app.navigation_tabs.screen {
-            Screen::ProjectTerminal if endpoint.is_loopback() => {
-                StartupSurface::ProjectTerminal(app.terminal_project_path().map(str::to_owned))
-            }
-            Screen::Project if app.terminal.needs_workspace_checkpoint() && endpoint.is_loopback() => {
-                app.terminal_project_path().map_or(StartupSurface::Home, |path| StartupSurface::Terminal(path.into()))
-            }
+            Screen::Project if endpoint.is_loopback() => app
+                .navigation_tabs
+                .project_path
+                .clone()
+                .map_or(StartupSurface::Home, StartupSurface::Terminal),
             Screen::AppTerminal => StartupSurface::AppTerminal,
             Screen::CliWorkbench => StartupSurface::Workbench,
+            _ if app.terminal.is_visible && endpoint.is_loopback() => {
+                StartupSurface::ProjectTerminal(app.terminal_project_path().map(str::to_owned))
+            }
             _ => StartupSurface::Home,
         };
         if let Err(error) = write_json(&storage.join("active-terminal.json"), &surface) {
@@ -120,6 +125,10 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
                 directory.is_absolute() && directory.is_dir()
             })
     };
+    let remembered = storage.as_deref().and_then(read_project);
+    if let Some(project) = remembered.as_ref().filter(|project| available(project)) {
+        return app.open_project_and_index(project.clone());
+    }
     let surface = storage.as_deref().and_then(|storage| {
         match read_json::<StartupSurface>(&storage.join("active-terminal.json")) {
             Ok(surface) => surface,
@@ -129,14 +138,6 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             }
         }
     });
-    if endpoint.is_loopback() && let Some(StartupSurface::ProjectTerminal(project)) = &surface {
-        let directory = project.clone().filter(|path| available(path));
-        return crate::app::project_switcher::open_project_terminal(app, directory);
-    }
-    let remembered = storage.as_deref().and_then(read_project);
-    if let Some(project) = remembered.as_ref().filter(|project| available(project)) {
-        return app.open_project_and_index(project.clone());
-    }
     let workbench = match &surface {
         Some(StartupSurface::Workbench) => Some(Surface::Workbench),
         Some(StartupSurface::AppTerminal) => Some(Surface::AppTerminal),
@@ -151,7 +152,12 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
     // Older clients stored the active project with the local terminal workspace.
     if remembered.is_none() && endpoint.is_loopback() {
         let legacy = match surface {
-            Some(StartupSurface::Terminal(project)) => Some(project),
+            Some(StartupSurface::Terminal(project) | StartupSurface::ProjectTerminal(Some(project))) => {
+                Some(project)
+            }
+            Some(StartupSurface::ProjectTerminal(None)) => {
+                return crate::app::project_switcher::show_project_terminal_panel(app);
+            }
             _ => storage_dir().as_deref().and_then(read_project),
         };
         if let Some(project) = legacy.filter(|project| available(project)) {

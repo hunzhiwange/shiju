@@ -135,6 +135,7 @@ impl App {
             work_browser_controller: crate::app::webview_runtime::WorkBrowserController::default(),
             // Project rows come from the gateway. Keep the old local history on disk as a record.
             workspace_state: desktop_workspace::project_state::State::new(&cfg, Vec::new(), recent_meta, cfg_project_worktree_enabled),
+            project_order: Default::default(),
 
             project_input: Default::default(),
             project_find: Default::default(),
@@ -232,6 +233,16 @@ impl App {
             terminal_project_override: None,
             #[cfg(not(target_arch = "wasm32"))]
             terminal_projects_collapsed: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            terminal_projects_layout: {
+                use iced::widget::pane_grid::{Axis, Configuration, State};
+                State::with_configuration(Configuration::Split {
+                    axis: Axis::Vertical,
+                    ratio: 0.10,
+                    a: Box::new(Configuration::Pane(false)),
+                    b: Box::new(Configuration::Pane(true)),
+                })
+            },
             appearance: desktop_settings_appearance::theme_state::State::new(&system_settings_cfg),
             input_feedback: Default::default(),
 

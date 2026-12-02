@@ -6,7 +6,8 @@ pub(super) fn project_view_tools(app: &App) -> iced::Element<'_, Message> {
  screen: app.navigation_tabs.screen, workspace_mode: app.navigation_mode.workspace_mode, desktop_locale: app.general_settings.desktop_locale,
  show_settings: app.navigation_panels.show_settings, show_diff: app.navigation_panels.show_diff, show_file_manager: app.file_manager.show_file_manager,
  work_sidebar_collapsed: app.navigation_sidebar.work_sidebar_collapsed, work_resources_visible: app.navigation_workspace.work_resources_visible,
- terminal_visible: app.terminal.is_visible,
+ #[cfg(not(target_arch = "wasm32"))] terminal_visible: crate::app::cli_workbench::terminal_panel_visible(app),
+ #[cfg(target_arch = "wasm32")] terminal_visible: false,
  #[cfg(not(target_arch = "wasm32"))] pet_visible: app.task_pet_window_id.is_some(),
  #[cfg(target_arch = "wasm32")] pet_visible: false,
  }).map(super::mapping::map_message)

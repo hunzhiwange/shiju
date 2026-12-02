@@ -637,11 +637,11 @@ pub(crate) fn open_terminal_at(app: &mut App, directory: std::path::PathBuf) -> 
         );
     }
     app.terminal.apply_app_theme(&app.appearance.app_theme);
-    app.terminal.is_visible = true;
+    app.terminal.set_visible(true);
     iced::Task::batch([
         crate::app::message::terminal::reap_retired_task(app),
         crate::app::message::terminal::event::focus_active_terminal(app),
-        app.save_desktop_preference("show_terminal", serde_json::Value::Bool(true)),
+        crate::app::message::terminal::save_panel_visibility(app),
     ])
 }
 

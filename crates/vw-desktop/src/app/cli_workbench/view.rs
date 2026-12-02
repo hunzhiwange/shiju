@@ -26,17 +26,16 @@ use super::{
     App, AgentLaunch, Dialog, Message, Project, SessionKey, Surface, Tab, Workbench,
     update::{Action, Event, draft_text},
 };
-use crate::app::components::terminal_panel::{group_tab, group_tab_foreground};
+use crate::app::components::terminal_panel::group_tab;
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar_row, project_header, project_query, sidebar_button,
     sidebar_header, sidebar_note, sidebar_section, sidebar_surface, vertical, with_project_menu,
+    with_sidebar_divider,
 };
 use crate::app::i18n::I18n;
 
 pub(super) const DIALOG_INPUT: &str = "cli-workbench-dialog-input";
 
-const SIDEBAR_DIVIDER_WIDTH: f32 = 1.0;
-const SIDEBAR_DIVIDER_HIT_WIDTH: f32 = 18.0;
 const TOOLBAR_BUTTON_INSET: f32 = 3.0;
 
 #[derive(Clone, Copy)]
@@ -103,8 +102,7 @@ pub(crate) fn terminal_gateway_view(app: &App) -> Option<Element<'_, Message>> {
     }
     let (id, project) = state.selected_project()?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
-    let dock_fullscreen = (!app.terminal.is_standalone()).then_some(app.terminal.is_fullscreen);
-    Some(workspace(ui, state, id, project, None, dock_fullscreen))
+    Some(workspace(ui, state, id, project, None, Some(app.terminal.is_fullscreen)))
 }
 
 pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {
@@ -114,12 +112,8 @@ pub(crate) fn terminal_gateway_tabs(app: &App) -> Option<Element<'_, Message>> {
     let layout = app.terminal.active_group();
     let (project_id, project) = state.terminal_ssh_project(app.terminal_project_path(), layout)?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
-    let tabs: Vec<_> = project.panes.grid.iter()
-        .flat_map(|(_, pane)| pane.tabs.iter().copied())
-        .filter_map(|id| {
-            let tab = project.tab_for_view(id)?;
-            Some((id, tab_label(state, tab), tab_indicator(ui, project, tab)))
-        })
+    let tabs: Vec<_> = project.layout_tabs()
+        .map(|tab| (tab.view_id, tab_label(state, tab), tab_indicator(ui, project, tab)))
         .collect();
     if tabs.is_empty() {
         return None;
@@ -153,15 +147,12 @@ fn tab_indicator(
 }
 
 fn local_terminal_tab(ui: View, selected: bool) -> Element<'static, Message> {
-    button(text(ui.label("本地终端")).size(13))
-        .on_press_maybe((!selected).then(|| ui.msg(Action::ShowLocalTerminal)))
-        .padding([5, 8])
-        .style(move |theme, status| {
-            let mut style = icon_btn_style(theme, status);
-            style.text_color = group_tab_foreground(theme, selected);
-            style
-        })
-        .into()
+    toolbar_icon(
+        Icon::Terminal,
+        ui.label("本地终端"),
+        TOOLBAR_BUTTON_INSET,
+        (!selected).then(|| ui.msg(Action::ShowLocalTerminal)),
+    )
 }
 
 pub(crate) fn terminal_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
@@ -224,12 +215,10 @@ pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, M
                     sidebar(app, ui, state, tooltip::Position::Right)
                 };
                 pane_grid::Content::new(body)
-            })
-            .spacing(SIDEBAR_DIVIDER_WIDTH)
-            .on_resize(SIDEBAR_DIVIDER_HIT_WIDTH - SIDEBAR_DIVIDER_WIDTH, move |event| {
+            });
+            let grid = with_sidebar_divider(grid, move |event| {
                 ui.msg(Action::ResizeSidebarWidth(event))
-            })
-            .style(sidebar_divider);
+            });
             let grid = if surface == Surface::AppTerminal { grid.min_size(0) } else { grid };
             container(grid).style(settings_divider_style).into()
         };
@@ -252,7 +241,7 @@ pub(crate) fn view(app: &App, id: window::Id, surface: Surface) -> Element<'_, M
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
-        let base = with_project_menu(app, app.navigation_tabs.screen, base);
+        let base = with_project_menu(app, crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen), base);
         overlay(ui, state, base)
     })
     .into()
@@ -300,20 +289,11 @@ fn sidebar<'a>(
         } else {
             sidebar_projects(app, ui, state, project_tooltip_position)
         })
-    })
-    .spacing(SIDEBAR_DIVIDER_WIDTH)
-    .on_resize(SIDEBAR_DIVIDER_HIT_WIDTH - SIDEBAR_DIVIDER_WIDTH, move |event| {
+    });
+    let grid = with_sidebar_divider(grid, move |event| {
         ui.msg(Action::ResizeSidebarSections(event))
-    })
-    .style(sidebar_divider);
+    });
     container(grid).style(settings_divider_style).into()
-}
-
-fn sidebar_divider(theme: &Theme) -> pane_grid::Style {
-    let mut style = pane_grid::default(theme);
-    style.picked_split.width = 2.0;
-    style.hovered_split.width = 2.0;
-    style
 }
 
 fn app_terminal_navigation(
@@ -366,13 +346,15 @@ fn sidebar_projects<'a>(
     state: &'a Workbench,
     tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
-    let projects_header = project_header(app, (!state.discovering).then_some(ui.msg(Action::Refresh)));
-    let query = project_query(app);
-    let mut matches = state.projects.iter().filter(|(_, project)| {
+    let list = crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen);
+    let projects_header = project_header(app, list, (!state.discovering).then_some(ui.msg(Action::Refresh)));
+    let query = project_query(app, list);
+    let mut matches: Vec<_> = state.projects.iter().filter(|(_, project)| {
         matches_project(&query, &project.name, &project.directory)
-    }).peekable();
+    }).collect();
+    app.project_order.sort(&mut matches, |(_, project)| &project.directory);
     let mut projects = column![].spacing(3);
-    if matches.peek().is_none() {
+    if matches.is_empty() {
         let label = match (state.discovering, state.surface, query.is_empty()) {
             (true, Surface::Workbench, _) => "正在读取工作台项目…",
             (true, _, _) => "正在读取项目…",
@@ -385,6 +367,7 @@ fn sidebar_projects<'a>(
         let selected = state.selected.as_ref() == Some(id);
         projects = projects.push(project_avatar_row(
             app,
+            list,
             project.name.clone(),
             &project.directory,
             Some(id),
@@ -884,8 +867,9 @@ fn layout_tabs<'a>(
 ) -> Element<'a, Message> {
     let button_inset = if ui.surface == Surface::AppTerminal { TOOLBAR_BUTTON_INSET } else { 0.0 };
     let mut tabs = row![].spacing(4).align_y(Alignment::Center);
-    let can_close = !project.parked_layouts.is_empty();
-    for id in project.layout_ids() {
+    let layout_ids: Vec<_> = project.layout_ids().collect();
+    let can_close = layout_ids.len() > 1;
+    for &id in &layout_ids {
         let selected = id == project.active_layout;
         let panes = if selected { Some(&project.panes) } else { project.parked_layouts.get(&id) };
         let mut working_session = None;
@@ -960,6 +944,9 @@ fn layout_tabs<'a>(
                 ui.locale,
                 ui.msg(Action::RenameLayout(project_id.into(), id, layout_label(project, id))),
                 can_close.then(|| ui.msg(Action::CloseLayout(project_id.into(), id))),
+                &layout_ids,
+                id,
+                |scope| ui.msg(Action::CloseLayouts(project_id.into(), id, scope)),
             ),
             point,
         ),

@@ -125,9 +125,9 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
             } else {
                 Path::new(&path).parent().unwrap_or(Path::new(root))
             };
-            let switch = show_project(app, project.clone());
+            let directory = dir.to_path_buf();
             app.select_terminal_project(project);
-            Task::batch([switch, project::file_tree::open_terminal_at(app, dir.to_path_buf())])
+            project::file_tree::open_terminal_at(app, directory)
         }
         FileTreeAction::AddToChat => add_to_chat(app, root, paths),
         FileTreeAction::Cut | FileTreeAction::Copy => {

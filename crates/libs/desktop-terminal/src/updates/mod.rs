@@ -40,17 +40,30 @@ pub fn update(
         | TerminalMessage::SelectProject(_)
         | TerminalMessage::ToggleProjects => Task::none(),
         #[cfg(not(target_arch = "wasm32"))]
-        TerminalMessage::NewGroup | TerminalMessage::SelectGroup(_) | TerminalMessage::CloseGroup(_) => {
+        TerminalMessage::NewGroup
+        | TerminalMessage::SelectGroup(_)
+        | TerminalMessage::CloseGroup(_)
+        | TerminalMessage::CloseGroups(..) => {
+            let fullscreen = terminal.is_fullscreen;
+            // Closing gateway-only groups must not launch a local terminal.
+            let replace_local_terminal = !matches!(message, TerminalMessage::CloseGroups(..))
+                || !terminal.tabs.is_empty();
             let changed = match message {
                 TerminalMessage::NewGroup => terminal.new_group(),
                 TerminalMessage::SelectGroup(id) => terminal.select_group(id),
                 TerminalMessage::CloseGroup(id) => terminal.close_group(id),
+                TerminalMessage::CloseGroups(id, scope) => terminal.close_groups(id, scope),
                 _ => unreachable!(),
             };
             if !changed {
                 return Task::none();
             }
-            if terminal.ensure_default_terminal(project_path.map(std::path::PathBuf::from)) {
+            if replace_local_terminal
+                && terminal.ensure_default_terminal(project_path.map(std::path::PathBuf::from))
+            {
+                if fullscreen != terminal.is_fullscreen {
+                    terminal.set_fullscreen(fullscreen);
+                }
                 terminal.apply_app_theme(theme);
             }
             Task::batch([
@@ -108,6 +121,7 @@ pub fn update(
         TerminalMessage::Add
         | TerminalMessage::Select(_)
         | TerminalMessage::Close(_)
+        | TerminalMessage::CloseTabs(..)
         | TerminalMessage::ReapRetired
         | TerminalMessage::TabContextOpen(_, _, _)
         | TerminalMessage::TabContextClose => tabs::update(terminal, theme, project_path, focused, effects, message),

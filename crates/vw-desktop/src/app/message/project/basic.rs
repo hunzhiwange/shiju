@@ -121,10 +121,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         ProjectMessage::OpenFolderPressed => {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                Some(crate::app::workbench_projects::update(
-                    app,
-                    crate::app::workbench_projects::Event::Add,
-                ))
+                Some(crate::app::workbench_projects::pick_project_folder(app))
             }
             #[cfg(target_arch = "wasm32")]
             Some(iced::Task::none())

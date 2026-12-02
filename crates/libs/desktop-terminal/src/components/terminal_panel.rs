@@ -2,7 +2,7 @@
 //!
 //! 该模块提供终端界面的完整视图渲染功能，包括：
 //! - 多标签页管理（添加、切换、关闭）
-//! - 标签页右键上下文菜单（重命名、关闭）
+//! - 标签页右键上下文菜单（重命名、关闭及批量关闭）
 //! - 终端内容显示区域与选区右键菜单
 //! - 标签页重命名模态对话框
 //!
@@ -19,8 +19,8 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_ui_controls::overlays::point_below::PointBelowOverlay;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, icon_svg, primary_action_btn_style,
-    rounded_action_btn_style, settings_close_button, settings_modal_card, settings_modal_header,
-    settings_modal_overlay_with_backdrop_dismiss, settings_muted_text_style,
+    rounded_action_btn_style, settings_close_button, settings_divider, settings_modal_card,
+    settings_modal_header, settings_modal_overlay_with_backdrop_dismiss, settings_muted_text_style,
     settings_text_input_style,
 };
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
@@ -28,7 +28,7 @@ use desktop_ui_controls::{right_click_area::RightClickArea, single_line_label::S
 use desktop_i18n::I18n;
 use crate::TerminalTab;
 use crate::{ViewInput, message};
-use crate::message::Message;
+use crate::message::{Message, TabCloseScope, TerminalMessage};
 
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "terminal_content_menu.rs"]
@@ -270,7 +270,7 @@ pub fn pane_header<'a, M: Clone + 'a>(
     locale: config_ui::DesktopLocale,
     controls: iced::widget::Row<'a, M>,
     on_blank_double_click: Option<M>,
-    on_message: impl Fn(Message) -> M + 'a,
+    on_message: impl Fn(Message) -> M + Clone + 'a,
 ) -> Element<'a, M> {
     let tab_header_height = TAB_HEIGHT;
     let i18n = I18n::new(locale);
@@ -279,9 +279,13 @@ pub fn pane_header<'a, M: Clone + 'a>(
 
     let mut tabs_row = row![].align_y(iced::Alignment::Center);
     let mut tabs_width = 0.0;
+    let mut tab_ids = Vec::new();
 
     // 遍历所有终端标签页，逐个构建 UI 元素
     for (index, (tab_id, title, indicator)) in tabs.into_iter().enumerate() {
+        if tab_context_menu_id.is_some() {
+            tab_ids.push(tab_id);
+        }
         // 判断当前标签页是否为激活状态
         // 如果没有指定激活 ID，则默认第一个标签页为激活
         let active = terminal_tab_is_active(active_id, tab_id, index);
@@ -400,44 +404,14 @@ pub fn pane_header<'a, M: Clone + 'a>(
 
         // ---------- 添加右键菜单支持 ----------
         // 包装标签页项以支持右键点击事件
-        let right_click_tab: Element<'_, Message> = Element::new(RightClickArea::new(
+        let right_click_tab = RightClickArea::new(
             tab_item.into(),
-            Box::new(move |p| {
-                Message::Terminal(message::TerminalMessage::TabContextOpen(tab_id, p.x, p.y))
+            Box::new(move |point| {
+                Message::Terminal(TerminalMessage::TabContextOpen(tab_id, point.x, point.y))
             }),
-        ));
-
-        // ---------- 条件渲染右键菜单 ----------
-        // 当此标签页的上下文菜单打开时，显示菜单覆盖层
-        let tab_with_overlay: Element<'_, Message> = if tab_context_menu_id
-            == Some(tab_id)
-        {
-            let context_menu = tab_context_menu(
-                locale,
-                Message::Batch(vec![
-                    Message::Terminal(message::TerminalMessage::RenameStart(tab_id)),
-                    Message::Terminal(message::TerminalMessage::TabContextClose),
-                ]),
-                can_close_tabs.then_some(Message::Batch(vec![
-                    Message::Terminal(message::TerminalMessage::Close(tab_id)),
-                    Message::Terminal(message::TerminalMessage::TabContextClose),
-                ])),
-            );
-
-            // 获取菜单显示位置，默认在标签栏下方
-            let (x, y) = tab_context_menu_pos.unwrap_or((0.0, tab_header_height));
-            // 使用 PointBelowOverlay 组件创建菜单覆盖层
-            PointBelowOverlay::new(right_click_tab, context_menu)
-                .show(true)
-                .anchor(Point::new(x, y))
-                .gap(2.0)
-                .on_close(Message::Terminal(message::TerminalMessage::TabContextClose))
-                .into()
-        } else {
-            right_click_tab
-        };
-
-        tabs_row = tabs_row.push(tab_with_overlay);
+        )
+        .use_global_position();
+        tabs_row = tabs_row.push(Element::new(right_click_tab));
     }
 
     // ==================== 构建可滚动的标签页栏 ====================
@@ -454,7 +428,7 @@ pub fn pane_header<'a, M: Clone + 'a>(
         .width(Length::Fill);
 
     let tabs_scroll: Element<'a, Message> = tabs_scroll.into();
-    let mut strip = iced::widget::stack![tabs_scroll.map(on_message)];
+    let mut strip = iced::widget::stack![tabs_scroll.map(on_message.clone())];
     if let Some(message) = on_blank_double_click {
         let blank = iced::widget::mouse_area(
             Space::new().width(Length::Fill).height(TAB_HEADER_HEIGHT),
@@ -464,38 +438,54 @@ pub fn pane_header<'a, M: Clone + 'a>(
         strip = strip.push(row![Space::new().width(tabs_width), blank]);
     }
     let toolbar = row![strip, controls].height(TAB_HEADER_HEIGHT);
-    container(toolbar).width(Length::Fill).style(terminal_surface_style).into()
+    let toolbar = container(toolbar).width(Length::Fill).style(terminal_surface_style);
+    let Some(tab_id) = tab_context_menu_id.filter(|id| tab_ids.contains(id)) else {
+        return toolbar.into();
+    };
+    let menu = tab_context_menu(
+        locale,
+        on_message(Message::Terminal(TerminalMessage::RenameStart(tab_id))),
+        can_close_tabs.then(|| on_message(Message::Terminal(TerminalMessage::Close(tab_id)))),
+        &tab_ids,
+        tab_id,
+        |scope| on_message(Message::Terminal(TerminalMessage::CloseTabs(tab_id, scope))),
+    );
+    let overlay = PointBelowOverlay::new(toolbar, menu)
+        .show(true)
+        .gap(2.0)
+        .close_on_target_click(true)
+        .capture_keyboard()
+        .on_close(on_message(Message::Terminal(TerminalMessage::TabContextClose)));
+    match tab_context_menu_pos {
+        Some((x, y)) => overlay.global_anchor(Point::new(x, y)),
+        None => overlay.anchor(Point::new(0.0, tab_header_height)),
+    }
+    .into()
 }
 
 pub fn tab_context_menu<'a, M: Clone + 'a>(
     locale: config_ui::DesktopLocale,
     rename: M,
     close: Option<M>,
-) -> Element<'a, M> {
-    rename_context_menu(locale, rename, (close, "关闭"))
-}
-
-pub fn group_context_menu<'a, M: Clone + 'a>(
-    locale: config_ui::DesktopLocale,
-    rename: M,
-    delete: Option<M>,
-) -> Element<'a, M> {
-    rename_context_menu(locale, rename, (delete, "删除"))
-}
-
-fn rename_context_menu<'a, M: Clone + 'a>(
-    locale: config_ui::DesktopLocale,
-    rename: M,
-    (remove, remove_label): (Option<M>, &'static str),
+    tab_ids: &[u64],
+    anchor: u64,
+    close_tabs: impl Fn(TabCloseScope) -> M,
 ) -> Element<'a, M> {
     let i18n = I18n::new(locale);
-    let menu_item = |icon, label, action: Option<M>, danger| {
+    let menu_item = |icon: Option<Icon>, label: &'static str, action: Option<M>, danger| {
         let enabled = action.is_some();
-        let icon = svg::Svg::new(assets::get_icon(icon))
-            .width(12)
-            .height(12)
-            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) });
-        button(row![icon, text(label)].spacing(6).align_y(iced::Alignment::Center))
+        let icon: Element<'a, M> = if let Some(icon) = icon {
+            svg::Svg::new(assets::get_icon(icon))
+                .width(12)
+                .height(12)
+                .style(move |theme: &Theme, _| svg::Style {
+                    color: Some(theme.palette().text.scale_alpha(if enabled { 1.0 } else { 0.4 })),
+                })
+                .into()
+        } else {
+            Space::new().width(12).into()
+        };
+        button(row![icon, text(label).size(13)].spacing(6).align_y(iced::Alignment::Center))
             .on_press_maybe(action)
             .padding([6, 12])
             .width(Length::Fill)
@@ -511,11 +501,20 @@ fn rename_context_menu<'a, M: Clone + 'a>(
                 }
             })
     };
+    let bulk_item = |label: &'static str, scope: TabCloseScope| {
+        let action = (!scope.targets(tab_ids, anchor).is_empty()).then(|| close_tabs(scope));
+        menu_item(None, i18n.__(label), action, true)
+    };
     container(column![
-        menu_item(Icon::Pencil, i18n.__("重命名"), Some(rename), false),
-        menu_item(Icon::Trash, i18n.__(remove_label), remove, true),
+        menu_item(Some(Icon::Pencil), i18n.__("重命名"), Some(rename), false),
+        menu_item(Some(Icon::Trash), i18n.__("关闭"), close, true),
+        settings_divider(),
+        bulk_item("关闭左侧", TabCloseScope::Left),
+        bulk_item("关闭右侧", TabCloseScope::Right),
+        settings_divider(),
+        bulk_item("关闭所有", TabCloseScope::All),
     ].spacing(2))
-    .width(Length::Fixed(108.0))
+    .width(Length::Fixed(150.0))
     .padding(6)
     .style(|theme: &Theme| {
         let palette = theme.extended_palette();
@@ -562,7 +561,7 @@ pub fn view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn panes_view_with_launch<'a, M: Clone + 'a>(
     app: ViewInput<'a>,
-    standalone: bool,
+    chat_actions: bool,
     on_message: impl Fn(Message) -> M + Clone + 'a,
     launch: impl Fn(iced::widget::pane_grid::Pane) -> Element<'a, M> + 'a,
 ) -> Element<'a, M> {
@@ -570,14 +569,14 @@ pub fn panes_view_with_launch<'a, M: Clone + 'a>(
         return container(column![]).into();
     }
 
-    panes_surface(pane_grid::view(app, standalone, on_message, launch))
+    panes_surface(pane_grid::view(app, chat_actions, on_message, launch))
 }
 
 pub fn panes_view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let i18n = I18n::new(app.desktop_locale);
-        panes_view_with_launch(app, false, |message| message, move |pane| {
+        panes_view_with_launch(app, true, |message| message, move |pane| {
             toolbar_tooltip(
                 toolbar_icon_button(
                     Icon::Plus,

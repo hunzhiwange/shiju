@@ -29,6 +29,8 @@ mod handles;
 pub(crate) use components::new_session_picker_layer;
 mod layout;
 pub(crate) use layout::with_session_sidebar;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use layout::with_terminal_dock;
 pub(crate) use layout::WorkSidebarModel;
 mod styles;
 use layout::{build_base_layout, build_work_layout, drag_badge_layer};

@@ -37,22 +37,29 @@ pub(super) fn status_bar(app: &App) -> Element<'_, Message> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn project_terminal_button(app: &App) -> Element<'static, Message> {
-    use crate::app::{Screen, i18n::I18n, project_switcher};
+    use crate::app::{i18n::I18n, project_switcher};
     use desktop_assets::assets::Icon;
-    use desktop_ui_controls::system_settings_common::{icon_svg, rounded_action_btn_style};
-    use iced::widget::{button, row, text};
+    use desktop_navigation::components::top_bar::widgets::{
+        icon_svg, icon_svg_style, icon_toggle_button_style,
+    };
+    use desktop_ui_controls::tooltip::tooltip_dark_style;
+    use iced::widget::{button, text, tooltip};
 
-    let label = I18n::new(app.general_settings.desktop_locale).__("项目终端");
-    let icon = icon_svg(Icon::Terminal, 14.0).style(|theme: &iced::Theme, _| {
-        iced::widget::svg::Style { color: Some(theme.palette().text) }
-    });
-    let active = app.navigation_tabs.screen == Screen::ProjectTerminal
-        && !app.navigation_panels.show_system_settings;
-    button(row![icon, text(label).size(12)].spacing(5).align_y(iced::Alignment::Center))
+    let label = I18n::new(app.general_settings.desktop_locale).__("聊天终端");
+    let active = project_switcher::project_terminal_active(app);
+    let action = project_switcher::surface_idle(app)
+        .then(|| project_switcher::terminal_entry_message(app));
+    let enabled = action.is_some();
+    let icon = icon_svg(Icon::Terminal).style(move |theme, _| icon_svg_style(theme, enabled));
+    let control = button(icon)
         .height(24)
-        .padding([1, 8])
-        .style(rounded_action_btn_style)
-        .on_press_maybe((!active).then(|| project_switcher::terminal_entry_message(app)))
+        .padding([4, 6])
+        .style(move |theme, status| icon_toggle_button_style(theme, status, enabled, active))
+        .on_press_maybe(action);
+    tooltip(control, text(label).size(12), tooltip::Position::Top)
+        .gap(8)
+        .padding(6)
+        .style(tooltip_dark_style)
         .into()
 }
 

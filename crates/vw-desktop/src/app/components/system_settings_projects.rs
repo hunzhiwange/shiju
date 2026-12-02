@@ -1,5 +1,5 @@
 //! Desktop project navigation and shared presentation adapters.
-use crate::app::{App, Message};
+use crate::app::{App, Message, Screen, project_order};
 use crate::app::message::{SettingsMessage, ProjectMessage};
 use crate::app::views::home::{project_avatar, parse_hex_color};
 use desktop_settings_workspace::system_settings_projects::{self as domain, Event, ViewState};
@@ -25,9 +25,17 @@ fn message(event: Event) -> Message {
         }
         Event::ProjectToolsMenuClosed => Message::Project(ProjectMessage::ProjectToolsMenuClosed),
         Event::OpenFolderPressed => Message::Project(ProjectMessage::OpenFolderPressed),
+        Event::OpenProjectContextMenu(path, point) => {
+            Message::ProjectOrdering(project_order::Event::OpenManagementMenu(path, point))
+        }
+        Event::ToggleProjectPin(path) => Message::ProjectOrdering(project_order::Event::TogglePin(path)),
+        Event::SortProjectsByName => Message::ProjectOrdering(project_order::Event::SortByName(
+            project_order::ProjectList::Page(Screen::Projects),
+        )),
+        Event::DragProject(event) => Message::ProjectOrdering(project_order::Event::Drag(project_order::ProjectList::Page(Screen::Projects), event)),
     }
 }
-pub(super) fn avatar<'a>(
+fn avatar<'a>(
     name: &str,
     path: &str,
     icon: Option<&str>,
@@ -37,12 +45,22 @@ pub(super) fn avatar<'a>(
     project_avatar(name, path, icon, color.and_then(parse_hex_color), size)
 }
 
-pub(super) fn appearance<'a>(app: &'a App, path: &str) -> (Option<&'a str>, Option<&'a str>) {
+fn appearance<'a>(app: &'a App, path: &str) -> (Option<&'a str>, Option<&'a str>) {
     app.workspace_state
         .recent_projects_meta
         .iter()
         .find(|meta| meta.path == path)
         .map_or((None, None), |meta| (meta.icon.as_deref(), meta.icon_color.as_deref()))
+}
+
+pub(crate) fn project_avatar_for_path<'a>(
+    app: &App,
+    name: &str,
+    path: &str,
+    size: f32,
+) -> Element<'a, Message> {
+    let (icon, color) = appearance(app, path);
+    avatar(name, path, icon, color, size)
 }
 
 fn state(app: &App) -> ViewState<'_> {
@@ -51,6 +69,9 @@ fn state(app: &App) -> ViewState<'_> {
         project_tools_menu_path: &app.workspace_state.project_tools_menu_path, recent_projects: &app.workspace_state.recent_projects,
         recent_projects_edits: &app.workspace_state.recent_projects_edits, recent_project_delete_confirm_idx: app.workspace_state.recent_project_delete_confirm_idx,
         recent_project_query: &app.workspace_state.recent_project_query, desktop_locale: app.general_settings.desktop_locale,
+        order: app.project_order.order(),
+        drag: app.project_order.drag(project_order::ProjectList::Page(Screen::Projects)),
+        project_menu_anchor: app.project_order.management_menu_anchor,
     }
 }
 pub(crate) fn project_paths(app: &App) -> Vec<String> {

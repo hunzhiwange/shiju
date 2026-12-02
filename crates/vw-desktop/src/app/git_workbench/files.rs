@@ -1038,6 +1038,7 @@ pub(crate) fn visible_editor(app: &App) -> Option<u64> {
     let state = &app.git_workbench;
     if app.navigation_tabs.screen != Screen::GitWorkbench
         || app.navigation_panels.show_system_settings
+        || app.terminal.is_fullscreen
         || !state.show_editor
         || state.switching_branch
     {

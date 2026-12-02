@@ -27,6 +27,9 @@ fn view_shape(app: &Projects) -> (usize, usize) {
         recent_project_delete_confirm_idx: app.recent_project_delete_confirm_idx,
         recent_project_query: "",
         desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
+        order: None,
+        drag: None,
+        project_menu_anchor: None,
     };
     let element = domain::view(&state, |event| event, avatar, &|_| (None, None));
     let children = element.as_widget().children();

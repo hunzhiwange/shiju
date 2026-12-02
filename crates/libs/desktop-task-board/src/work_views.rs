@@ -39,6 +39,7 @@ pub enum WorkFilterField {
     Label,
     Property(String),
     Advanced,
+    Projects,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -18,7 +18,7 @@ const DRAG_THRESHOLD: f32 = 5.0;
 
 pub(super) fn view<'a, M: Clone + 'a>(
     app: ViewInput<'a>,
-    standalone: bool,
+    chat_actions: bool,
     on_message: impl Fn(Message) -> M + Clone + 'a,
     launch: impl Fn(Pane) -> Element<'a, M> + 'a,
 ) -> Element<'a, M> {
@@ -49,21 +49,18 @@ pub(super) fn view<'a, M: Clone + 'a>(
                 controls = controls.push(split_menu::split_button(app, pane).map(on_message.clone()));
             }
             if top_right {
-                let (icon, label) = if standalone {
-                    (Icon::X, i18n.__("关闭"))
-                } else {
-                    (Icon::EyeSlash, i18n.__("隐藏终端面板"))
-                };
-                controls = controls.push(
-                    toolbar_tooltip(toolbar_icon_button(icon, Message::Hide), label)
+                controls = controls
+                    .push(
+                        toolbar_tooltip(
+                            toolbar_icon_button(Icon::EyeSlash, Message::Hide),
+                            i18n.__("隐藏终端面板"),
+                        )
                         .map(on_message.clone()),
-                );
-                if !standalone {
-                    controls = controls.push(fullscreen_button(app).map(on_message.clone()));
-                }
+                    )
+                    .push(fullscreen_button(app).map(on_message.clone()));
             }
 
-            pane_view(app, tabs, state.active_id, controls, new_shell, !standalone, on_message.clone())
+            pane_view(app, tabs, state.active_id, controls, new_shell, chat_actions, on_message.clone())
         },
     )
 }

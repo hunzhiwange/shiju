@@ -11,15 +11,29 @@ use iced::Task;
 pub(super) fn close_tab(
     terminal: &mut TerminalState,
     focused: &mut bool,
-    _effects: &mut Vec<Effect>,
+    effects: &mut Vec<Effect>,
     id: u64,
+    replacement: Option<(&iced::Theme, Option<&str>)>,
+) -> Task<TerminalMessage> {
+    close_tabs(terminal, focused, effects, &[id], replacement)
+}
+
+fn close_tabs(
+    terminal: &mut TerminalState,
+    focused: &mut bool,
+    _effects: &mut Vec<Effect>,
+    ids: &[u64],
     _replacement: Option<(&iced::Theme, Option<&str>)>,
 ) -> Task<TerminalMessage> {
     #[cfg(not(target_arch = "wasm32"))]
-    let was_active = terminal.active_id == Some(id);
+    let was_active = terminal.active_id.is_some_and(|id| ids.contains(&id));
     #[cfg(not(target_arch = "wasm32"))]
     let fullscreen = terminal.is_fullscreen;
-    if !terminal.close_terminal(id) {
+    let mut changed = false;
+    for &id in ids {
+        changed |= terminal.close_terminal(id);
+    }
+    if !changed {
         return Task::none();
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -127,6 +141,18 @@ pub(super) fn update(
             let replacement = None;
             close_tab(terminal, focused, effects, id, replacement)
         }
+        TerminalMessage::CloseTabs(id, scope) => {
+            terminal.tab_context_menu_id = None;
+            terminal.tab_context_menu_pos = None;
+            #[cfg(not(target_arch = "wasm32"))]
+            let ids = scope.targets(terminal.panes.tabs_containing(id), id).to_vec();
+            #[cfg(target_arch = "wasm32")]
+            let ids = {
+                let tabs: Vec<_> = terminal.tabs.iter().map(|tab| tab.id).collect();
+                scope.targets(&tabs, id).to_vec()
+            };
+            close_tabs(terminal, focused, effects, &ids, Some((theme, project_path)))
+        }
         TerminalMessage::ReapRetired => {
             terminal.reap_retired();
             Task::none()
@@ -137,7 +163,10 @@ pub(super) fn update(
             }
             *focused = true;
             #[cfg(not(target_arch = "wasm32"))]
-            terminal.apply_app_theme(theme);
+            {
+                terminal.group_menu = None;
+                terminal.apply_app_theme(theme);
+            }
             terminal.tab_context_menu_id = Some(id);
             terminal.tab_context_menu_pos = Some((x, y));
             #[cfg(not(target_arch = "wasm32"))]

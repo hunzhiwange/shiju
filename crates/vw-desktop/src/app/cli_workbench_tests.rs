@@ -803,6 +803,32 @@ fn cli_workbench_layout_tabs_keep_independent_splits_and_reopen_hidden_sessions(
 }
 
 #[test]
+fn cli_workbench_bulk_close_layouts_hides_sessions_and_keeps_one_group() {
+    let mut project = project("a", vec![session("a", "first", Process::Running)]);
+    let first = project.active_layout;
+    assert!(project.new_layout());
+    let anchor = project.active_layout;
+    let pane = project.panes.focused;
+    project.place_started(session("a", "second", Process::Running), anchor, pane, None);
+    assert!(project.new_layout());
+    let last = project.active_layout;
+    let pane = project.panes.focused;
+    project.place_started(session("a", "last", Process::Running), last, pane, None);
+
+    assert!(project.close_layouts(anchor, TabCloseScope::Right));
+    assert_eq!(project.layout_ids().collect::<Vec<_>>(), [first, anchor]);
+    assert_eq!(project.active_layout, anchor);
+    assert!(project.tabs["last"].hidden);
+    assert!(!project.tabs["second"].hidden);
+
+    assert!(project.close_layouts(anchor, TabCloseScope::All));
+    assert_eq!(project.layout_ids().collect::<Vec<_>>(), [project.active_layout]);
+    assert_ne!(project.active_layout, anchor);
+    assert!(project.panes.is_empty());
+    assert!(project.tabs.values().all(|tab| tab.hidden));
+}
+
+#[test]
 fn cli_workbench_layout_switch_restores_nested_split_geometry_and_focus() {
     use desktop_terminal::panes::PANE_SPACING;
     use iced::{Size, widget::pane_grid::{Direction, Node}};

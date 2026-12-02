@@ -72,6 +72,7 @@ impl Fixture {
             search_query: None,
             project_menu: None,
             project_path: self.project_path.as_deref(),
+            project_order: None,
         }
     }
 }

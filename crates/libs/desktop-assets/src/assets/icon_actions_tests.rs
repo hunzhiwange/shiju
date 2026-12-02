@@ -31,6 +31,7 @@ fn register_icons_inserts_every_action_icon_without_clearing_existing_entries() 
         Icon::PersonCircle,
         Icon::Bell,
         Icon::Eraser,
+        Icon::SortAlphaDown,
         Icon::ArrowRepeat,
         Icon::X,
         Icon::Terminal,
@@ -48,5 +49,5 @@ fn register_icons_inserts_every_action_icon_without_clearing_existing_entries() 
     }
 
     assert!(icons.contains_key(&sentinel));
-    assert_eq!(icons.len(), 24);
+    assert_eq!(icons.len(), 25);
 }

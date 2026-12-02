@@ -27,6 +27,7 @@ pub mod project_message;
 
 pub mod profile_update;
 pub mod projects;
+pub mod project_order;
 
 pub mod workspace_state;
 

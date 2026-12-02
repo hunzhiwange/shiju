@@ -129,6 +129,33 @@ fn closing_the_last_tab_in_the_active_group_replaces_it() {
     assert!(app.terminal.is_visible);
 }
 
+#[cfg(all(unix, not(target_arch = "wasm32")))]
+#[test]
+fn bulk_close_uses_the_clicked_pane_and_preserves_other_panes() {
+    use crate::message::TabCloseScope;
+    use iced::widget::pane_grid::Direction;
+
+    let mut app = test_app_with_blank_terminal();
+    let cwd = std::env::temp_dir();
+    let left = app.terminal.panes.focused;
+    assert!(app.terminal.add_terminal(Some(cwd.clone())));
+    let first = app.terminal.active_id.unwrap();
+    assert!(app.terminal.add_terminal(Some(cwd.clone())));
+    let anchor = app.terminal.active_id.unwrap();
+    app.terminal.split_terminal(left, Direction::Right, Some(cwd)).unwrap();
+    let right = app.terminal.active_id.unwrap();
+
+    let _ = update(&mut app, TerminalMessage::CloseTabs(anchor, TabCloseScope::Left));
+    assert_eq!(app.terminal.panes.tabs_containing(anchor), [anchor]);
+    assert!(app.terminal.tabs.iter().all(|tab| tab.id != first));
+    assert_eq!(app.terminal.active_id, Some(right));
+
+    let _ = update(&mut app, TerminalMessage::CloseTabs(anchor, TabCloseScope::All));
+    assert_eq!(app.terminal.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(), [right]);
+    assert_eq!(app.terminal.active_id, Some(right));
+    assert_eq!(app.terminal.panes.grid.len(), 1);
+}
+
 // 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
 // 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[cfg(all(unix, not(target_arch = "wasm32")))]

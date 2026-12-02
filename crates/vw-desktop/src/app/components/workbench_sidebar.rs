@@ -1,5 +1,6 @@
-//! 工作台和终端共享的项目侧栏控件。
-use super::system_settings_projects::{appearance, avatar};
+//! 工作台、终端和任务池共享的项目侧栏控件。
+use super::system_settings_projects::project_avatar_for_path;
+use crate::app::project_order::{self, ProjectList};
 use crate::app::workbench_projects::{Event, SEARCH_INPUT};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
@@ -10,22 +11,46 @@ use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     icon_btn, icon_svg, icons::{icon_btn_style, icon_btn_svg_style}, settings_divider,
     settings_muted_text_style, settings_panel_style, settings_text_input, with_settings_modal_escape,
+    theme::is_dark_theme,
 };
 use desktop_ui_controls::tooltip::{project_tooltip, tooltip_dark_style};
-use iced::widget::{Column, button, column, container, row, scrollable, text, tooltip};
-use iced::{Alignment, Element, Length, Theme};
+use desktop_workspace::project_order::view as project_drag;
+use iced::widget::{
+    Column, Space, button, column, container, pane_grid, row, scrollable, svg, text, tooltip,
+};
+use iced::{Alignment, Color, Element, Length, Theme};
+
+const PROJECT_LOGO_SIZE: f32 = 23.0;
+const SIDEBAR_BUTTON_PADDING: [u16; 2] = [4, 6];
+
+pub(crate) fn with_sidebar_divider<'a>(
+    grid: pane_grid::PaneGrid<'a, Message>,
+    on_resize: impl Fn(pane_grid::ResizeEvent) -> Message + 'a,
+) -> pane_grid::PaneGrid<'a, Message> {
+    const DIVIDER_WIDTH: f32 = 1.0;
+    const DIVIDER_HIT_WIDTH: f32 = 18.0;
+
+    grid.spacing(DIVIDER_WIDTH)
+        .on_resize(DIVIDER_HIT_WIDTH - DIVIDER_WIDTH, on_resize)
+        .style(|theme| {
+            let mut style = pane_grid::default(theme);
+            style.picked_split.width = 2.0;
+            style.hovered_split.width = 2.0;
+            style
+        })
+}
 
 pub(crate) fn project_avatar<'a>(
     app: &App,
     name: &str,
     directory: &str,
 ) -> Element<'a, Message> {
-    let (icon, color) = appearance(app, directory);
-    avatar(name, directory, icon, color, 23.0)
+    project_avatar_for_path(app, name, directory, PROJECT_LOGO_SIZE)
 }
 
 pub(crate) fn project_avatar_row<'a>(
     app: &App,
+    list: ProjectList,
     name: String,
     directory: &'a str,
     id: Option<&'a str>,
@@ -34,54 +59,104 @@ pub(crate) fn project_avatar_row<'a>(
     tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
     let badge = project_avatar(app, &name, directory);
-    let content = row![badge, SingleLineLabel::new(name.clone(), 13.0)]
+    let mut content = row![badge, SingleLineLabel::new(name.clone(), 13.0)]
         .spacing(7)
         .align_y(Alignment::Center);
-    let row = project_tooltip(sidebar_button(content, action, selected), name, directory, tooltip_position);
-    Element::new(RightClickArea::new(row, Box::new(move |point| {
-        Message::WorkbenchProjects(Event::OpenMenu(id.map(str::to_owned), directory.to_owned(), point))
-    })).preserve_on_right_click().use_global_position())
+    let order = app.project_order.order();
+    let pinned = order.is_some_and(|order| order.is_pinned(directory));
+    if pinned {
+        content = content.push(icon_svg(Icon::StarFill, 11.0).style(icon_btn_svg_style));
+    }
+    let drag = app.project_order.drag(list);
+    let drag_message = |event| Message::ProjectOrdering(project_order::Event::Drag(list, event));
+    let button = sidebar_button(content, action, selected).into();
+    let button = if order.is_some() {
+        let i18n = I18n::new(app.general_settings.desktop_locale);
+        project_drag::with_handle(
+            button,
+            PROJECT_LOGO_SIZE,
+            SIDEBAR_BUTTON_PADDING[1],
+            i18n,
+            directory,
+            drag.as_ref(),
+            drag_message,
+        )
+    } else {
+        button
+    };
+    let button = project_tooltip(button, name, directory, tooltip_position);
+    let row = RightClickArea::new(
+        button,
+        Box::new(move |point| {
+            Message::WorkbenchProjects(Event::OpenMenu(list, id.map(str::to_owned), directory.to_owned(), point))
+        }),
+    )
+    .preserve_on_right_click()
+    .use_global_position()
+    .into();
+    let can_drop = drag.as_ref().zip(order)
+        .is_some_and(|(drag, order)| order.is_pinned(drag.source) == pinned);
+    project_drag::drop_target(row, directory, drag.as_ref(), can_drop, drag_message)
 }
 
 pub(crate) fn project_header<'a>(
     app: &'a App,
+    list: ProjectList,
     refresh: Option<Message>,
 ) -> Element<'a, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let add = (refresh.is_some() && !app.workbench_projects.adding)
-        .then_some(Message::WorkbenchProjects(Event::Add));
-    let screen = app.navigation_tabs.screen;
-    let search = app.workbench_projects.search(screen);
+        .then_some(Message::WorkbenchProjects(Event::Add(list)));
+    let search = app.workbench_projects.search(list);
     let label = i18n.__("搜索项目");
-    let close = Message::WorkbenchProjects(Event::SearchClosed(screen));
+    let close = Message::WorkbenchProjects(Event::SearchClosed(list));
     let search_button = if search.is_some() {
         project_header_button(Icon::X, i18n.__("收起搜索"), Some(close.clone()))
     } else {
         project_header_button(
             Icon::Search,
             label,
-            Some(Message::WorkbenchProjects(Event::SearchOpened(screen))),
+            Some(Message::WorkbenchProjects(Event::SearchOpened(list))),
         )
     };
-    let actions = row![
-        search_button,
-        project_header_button(Icon::ArrowClockwise, i18n.__("刷新"), refresh),
-        project_header_button(Icon::Plus, i18n.__("新增项目"), add),
-    ]
-    .spacing(3)
-    .align_y(Alignment::Center);
+    let sort_button = (matches!(
+        list,
+        ProjectList::Terminal | ProjectList::Page(Screen::GitWorkbench | Screen::CliWorkbench)
+    ) || list.is_task_board())
+    .then(|| {
+        project_header_button(
+            Icon::SortAlphaDown,
+            i18n.__("按项目名称排序（A–Z）"),
+            app.project_order
+                .order()
+                .is_some()
+                .then_some(Message::ProjectOrdering(project_order::Event::SortByName(list))),
+        )
+    });
+    let actions = row![search_button]
+        .extend(sort_button)
+        .push(project_header_button(
+            Icon::ArrowClockwise,
+            i18n.__("刷新"),
+            refresh,
+        ))
+        .push(project_header_button(Icon::Plus, i18n.__("新增项目"), add))
+        .spacing(3)
+        .align_y(Alignment::Center)
+        .wrap()
+        .align_x(iced::alignment::Horizontal::Right);
     let header = sidebar_header(i18n.__("项目"), actions.into());
     let Some(search) = search else { return header };
     let input = settings_text_input(label, &search.query)
         .id(SEARCH_INPUT)
         .width(Length::Fill)
-        .on_input(move |query| Message::WorkbenchProjects(Event::SearchChanged(screen, query)));
+        .on_input(move |query| Message::WorkbenchProjects(Event::SearchChanged(list, query)));
     let mut controls = row![input].spacing(3).align_y(Alignment::Center);
     if !search.query.is_empty() {
         controls = controls.push(icon_btn(
             Icon::Eraser,
             i18n.__("清空"),
-            Some(Message::WorkbenchProjects(Event::SearchChanged(screen, String::new()))),
+            Some(Message::WorkbenchProjects(Event::SearchChanged(list, String::new()))),
         ));
     }
     let search_row = container(controls).padding([2, 7]).width(Length::Fill);
@@ -104,8 +179,8 @@ fn project_header_button(
         .into()
 }
 
-pub(crate) fn project_query(app: &App) -> String {
-    app.workbench_projects.search(app.navigation_tabs.screen)
+pub(crate) fn project_query(app: &App, list: ProjectList) -> String {
+    app.workbench_projects.search(list)
         .map_or_else(String::new, |search| search.query.trim().to_lowercase())
 }
 
@@ -115,31 +190,62 @@ pub(crate) fn matches_project(query: &str, name: &str, directory: &str) -> bool 
 
 pub(crate) fn with_project_menu<'a>(
     app: &App,
-    screen: Screen,
+    list: ProjectList,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let Some(menu) = app.workbench_projects.menu(screen) else { return base };
+    let menu = app.workbench_projects.menu(list);
+    let popup = menu.map_or_else(|| Space::new().into(), |menu| project_menu(app, list, menu));
+    let overlay = PointBelowOverlay::new(base, popup);
+    let overlay = if list.is_task_board() { overlay.within_window() } else { overlay };
+    match menu {
+        Some(menu) => overlay
+            .show(true)
+            .global_anchor(menu.point)
+            .gap(3.0)
+            .close_on_target_click(true)
+            .capture_keyboard()
+            .on_close(Message::WorkbenchProjects(Event::CloseMenu))
+            .into(),
+        None => overlay.into(),
+    }
+}
+
+fn project_menu(
+    app: &App,
+    list: ProjectList,
+    menu: &crate::app::workbench_projects::Menu,
+) -> Element<'static, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let item = |icon, label, event| {
+        let icon = icon_svg(icon, 15.0).style(|theme, _| svg::Style {
+            color: is_dark_theme(theme).then_some(Color::WHITE),
+        });
         sidebar_button(
-            row![icon_svg(icon, 15.0), text(label).size(13)].spacing(9).align_y(Alignment::Center),
+            row![icon, text(label).size(13)].spacing(9).align_y(Alignment::Center),
             Some(Message::WorkbenchProjects(event)), false,
         )
     };
     let mut items = column![item(Icon::Pencil, i18n.__("编辑项目"), Event::Edit)].spacing(3);
+    if let Some(order) = app.project_order.order() {
+        let pinned = order.is_pinned(&menu.directory);
+        items = items.push(item(
+            if pinned { Icon::Star } else { Icon::StarFill },
+            if pinned { i18n.__("取消置顶") } else { i18n.__("置顶") },
+            Event::TogglePin,
+        ));
+        let (up, down) = project_order::neighbors(app, list, &menu.directory);
+        if up.is_some() {
+            items = items.push(item(Icon::ArrowUp, i18n.__("上移"), Event::MoveUp));
+        }
+        if down.is_some() {
+            items = items.push(item(Icon::ArrowDown, i18n.__("下移"), Event::MoveDown));
+        }
+    }
+    items = items.push(item(Icon::Copy, i18n.__("复制路径"), Event::CopyPath));
     if !desktop_workspace::projects::is_builtin_workspace_project(&menu.directory) {
         items = items.push(settings_divider()).push(item(Icon::Trash, i18n.__("删除"), Event::Remove));
     }
-    items = items.push(item(Icon::Copy, i18n.__("复制路径"), Event::CopyPath));
-    let popup = container(items).width(168).padding(5).style(settings_panel_style);
-    PointBelowOverlay::new(base, popup)
-        .show(true)
-        .global_anchor(menu.point)
-        .gap(3.0)
-        .close_on_target_click(true)
-        .capture_keyboard()
-        .on_close(Message::WorkbenchProjects(Event::CloseMenu))
-        .into()
+    container(items).width(168).padding(5).style(settings_panel_style).into()
 }
 
 pub(crate) fn sidebar_section<'a>(
@@ -173,16 +279,18 @@ pub(crate) fn sidebar_button<'a>(
     action: Option<Message>,
     selected: bool,
 ) -> button::Button<'a, Message> {
-    button(content).padding([4, 6]).width(Length::Fill).on_press_maybe(action).style(
-        move |theme, status| {
+    button(content)
+        .padding(SIDEBAR_BUTTON_PADDING)
+        .width(Length::Fill)
+        .on_press_maybe(action)
+        .style(move |theme, status| {
             let mut style = icon_btn_style(theme, status);
             if selected && matches!(status, button::Status::Active | button::Status::Disabled) {
                 style.background =
                     Some(theme.extended_palette().primary.base.color.scale_alpha(0.12).into());
             }
             style
-        },
-    )
+        })
 }
 
 pub(crate) fn sidebar_surface(theme: &Theme) -> container::Style {

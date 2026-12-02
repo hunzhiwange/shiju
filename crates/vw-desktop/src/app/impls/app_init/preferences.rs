@@ -65,7 +65,7 @@ impl App {
         );
         self.file_manager.apply_preferences(&cfg);
         #[cfg(not(target_arch = "wasm32"))]
-        let restore_terminal_visibility = !self.terminal.has_saved_workspace();
+        let restore_terminal_visibility = self.terminal_project_path().is_none();
         #[cfg(target_arch = "wasm32")]
         let restore_terminal_visibility = true;
         if restore_terminal_visibility

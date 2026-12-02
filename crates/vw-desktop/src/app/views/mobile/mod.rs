@@ -73,19 +73,19 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .spacing(12)
         .into()
     };
-    let base = column![
-        header,
-        container(
-            container(content)
-                .padding(iced::Padding { top: 0.0, right: 7.0, bottom: 12.0, left: 7.0 })
-                .width(Length::Fill)
-                .max_width(430)
-                .height(Length::Fill)
-        )
-        .center_x(Length::Fill)
-        .height(Length::Fill),
-        bottom_navigation(app)
-    ]
+    let content = container(
+        container(content)
+            .padding(iced::Padding { top: 0.0, right: 7.0, bottom: 12.0, left: 7.0 })
+            .width(Length::Fill)
+            .max_width(430)
+            .height(Length::Fill),
+    )
+    .center_x(Length::Fill)
+    .height(Length::Fill)
+    .into();
+    #[cfg(not(target_arch = "wasm32"))]
+    let content = crate::app::views::project::with_terminal_dock(app, content);
+    let base = column![header, content, bottom_navigation(app)]
     .spacing(0)
     .width(Length::Fill)
     .height(Length::Fill)
@@ -156,9 +156,9 @@ fn bottom_navigation(app: &App) -> Element<'_, Message> {
     #[cfg(not(target_arch = "wasm32"))]
     let tabs = tabs.push(bottom_tab(
         get_icon(Icon::Terminal),
-        i18n.__("项目终端"),
+        i18n.__("聊天终端"),
         crate::app::project_switcher::terminal_entry_message(app),
-        false,
+        crate::app::project_switcher::project_terminal_active(app),
     ));
     let tabs = tabs
         .push(bottom_tab(

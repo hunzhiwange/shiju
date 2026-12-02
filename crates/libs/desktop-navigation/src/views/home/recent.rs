@@ -19,6 +19,7 @@ use desktop_ui_controls::system_settings_common::{
 };
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_workspace::project_message::edit_meta::RecentProjectMeta;
+use desktop_workspace::project_order::ProjectOrder;
 
 use super::common::{
     home_cjk_emphasis_font, home_emphasis_font, icon_svg, is_dark_theme, parse_hex_color,
@@ -66,6 +67,7 @@ pub enum ProjectMenuAction {
     Edit,
     CopyPath,
     Delete,
+    TogglePin,
 }
 
 /// 首页实际使用的只读工作区字段，不持有或复制宿主状态。
@@ -78,6 +80,7 @@ pub struct State<'a> {
     pub search_query: Option<&'a str>,
     pub project_menu: Option<&'a (String, Point)>,
     pub project_path: Option<&'a str>,
+    pub project_order: Option<&'a ProjectOrder>,
 }
 
 /// 渲染对应界面。
@@ -309,7 +312,7 @@ fn shortcut_panel(
 
 fn render_recent_projects_body<'a>(app: &State<'_>, i18n: I18n) -> Element<'a, Message> {
     let query = app.search_query.unwrap_or_default().trim().to_lowercase();
-    let projects: Vec<_> = app
+    let mut projects: Vec<_> = app
         .recent_projects
         .iter()
         .enumerate()
@@ -321,6 +324,9 @@ fn render_recent_projects_body<'a>(app: &State<'_>, i18n: I18n) -> Element<'a, M
             .then_some((path, name))
         })
         .collect();
+    if let Some(order) = app.project_order {
+        order.sort(&mut projects, |(path, _)| path);
+    }
     let recent_count = container(
         text(i18n.format("%u 个项目", &[projects.len().into()]).expect("valid project count"))
             .size(11),
@@ -420,9 +426,17 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
         project_meta.and_then(|meta| meta.icon_color.as_deref()).and_then(parse_hex_color);
     let accent = custom_color.unwrap_or_else(|| project_accent_color(path));
     let selected = app.project_path.is_some_and(|current| current == path);
+    let pinned = app.project_order.map(|order| order.is_pinned(path));
 
     let status_badge = container(
-        text(if selected { i18n.__("当前工作区") } else { i18n.__("最近项目") }).size(11),
+        text(if selected {
+            i18n.__("当前工作区")
+        } else if pinned == Some(true) {
+            i18n.__("置顶")
+        } else {
+            i18n.__("最近项目")
+        })
+        .size(11),
     )
     .padding([4, 10])
     .style(move |theme: &Theme| iced::widget::container::Style {
@@ -566,7 +580,7 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
     if let Some((menu_path, point)) = app.project_menu
         && menu_path == path
     {
-        PointBelowOverlay::new(card, project_menu(i18n, path))
+        PointBelowOverlay::new(card, project_menu(i18n, path, pinned))
             .show(true)
             .anchor(*point)
             .close_on_target_click(true)
@@ -578,7 +592,7 @@ fn recent_project_row<'a>(app: &State<'_>, path: &str, name: String) -> Element<
     }
 }
 
-fn project_menu(i18n: I18n, path: &str) -> Element<'static, Message> {
+fn project_menu(i18n: I18n, path: &str, pinned: Option<bool>) -> Element<'static, Message> {
     let action = |icon, label, message| {
         button(
             row![icon_svg(icon, 15.0).style(icon_btn_svg_style), text(label).size(13)]
@@ -595,6 +609,13 @@ fn project_menu(i18n: I18n, path: &str) -> Element<'static, Message> {
         action(Icon::Copy, i18n.__("复制路径"), ProjectMenuAction::CopyPath),
     ]
     .spacing(3);
+    if let Some(pinned) = pinned {
+        items = items.push(action(
+            if pinned { Icon::Star } else { Icon::StarFill },
+            if pinned { i18n.__("取消置顶") } else { i18n.__("置顶") },
+            ProjectMenuAction::TogglePin,
+        ));
+    }
     if !desktop_workspace::projects::is_builtin_workspace_project(path) {
         items = items.push(settings_divider()).push(action(
             Icon::Trash,

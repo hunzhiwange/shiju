@@ -22,6 +22,7 @@ pub(crate) fn open_session_draft(
     project_path: String,
     directory: String,
 ) -> iced::Task<Message> {
+    let terminal = restore_chat_terminal(app, &project_path);
     app.session_state.session_view_cache.navigation_generation += 1;
     app.cache_active_session_chat();
     app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
@@ -38,7 +39,11 @@ pub(crate) fn open_session_draft(
     app.reset_draft_full_access();
     app.sync_active_session_preferences();
     app.workspace_state.new_session_last_directory = Some(directory.clone());
-    app.save_desktop_preference("new_session_last_directory", serde_json::Value::String(directory))
+    let save = app.save_desktop_preference(
+        "new_session_last_directory",
+        serde_json::Value::String(directory),
+    );
+    iced::Task::batch([terminal, save])
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -298,6 +303,18 @@ fn resume_project_from_sidebar(app: &mut App, project_path: &str) -> iced::Task<
         }
         return app.open_project(project_path.to_owned());
     }
+    restore_chat_terminal(app, project_path)
+}
+
+fn restore_chat_terminal(app: &mut App, project_path: &str) -> iced::Task<Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.navigation_tabs.project_path.as_deref() == Some(project_path)
+        && app.select_terminal_project(project_path.to_owned())
+    {
+        return crate::app::message::terminal::reap_retired_task(app);
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (app, project_path);
     iced::Task::none()
 }
 

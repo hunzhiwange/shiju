@@ -71,6 +71,13 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
+    m.insert(
+        Icon::SortAlphaDown,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/sort-alpha-down.svg"
+        )),
+    );
+
     // 刷新/循环图标
     m.insert(
         Icon::ArrowRepeat,

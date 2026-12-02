@@ -19,18 +19,10 @@ mod workspace;
 pub fn view(app: &App) -> iced::Element<'_, Message> {
     use desktop_terminal::terminal_panel;
 
-    #[cfg(not(target_arch = "wasm32"))]
-    let standalone = app.terminal.is_standalone();
-    #[cfg(not(target_arch = "wasm32"))]
-    if standalone && app.terminal_project_path().is_none() {
-        let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-        let prompt = container(text(i18n.__("请选择项目"))).center(iced::Length::Fill).into();
-        return workspace::view(app, prompt);
-    }
     let input = desktop_terminal::ViewInput {
         tabs: &app.terminal.tabs,
         active_id: app.terminal.active_id,
-        is_visible: app.terminal.is_displayed(),
+        is_visible: app.terminal.is_visible,
         height: app.terminal.height,
         tab_context_menu_id: app.terminal.tab_context_menu_id,
         tab_context_menu_pos: app.terminal.tab_context_menu_pos,
@@ -45,10 +37,13 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
     };
     #[cfg(not(target_arch = "wasm32"))]
     if input.is_visible {
-        let panes = terminal_panel::panes_view_with_launch(input, standalone, map_message, |pane| {
-            crate::app::cli_workbench::terminal_launch_menu(app, pane)
+        let chat_actions = app.navigation_tabs.screen == crate::app::Screen::Project
+            && !app.navigation_panels.show_system_settings;
+        let content = workspace::view(app, move || {
+            terminal_panel::panes_view_with_launch(input, chat_actions, map_message, move |pane| {
+                crate::app::cli_workbench::terminal_launch_menu(app, pane)
+            })
         });
-        let content = workspace::view(app, panes);
         return terminal_panel::with_rename_overlay(input, content, map_message);
     }
     terminal_panel::view(input).map(map_message)

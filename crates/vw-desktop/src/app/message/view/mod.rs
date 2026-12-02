@@ -875,6 +875,14 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                             super::ProjectMessage::ProjectCopyPathPressed(path)
                         }
                         ProjectMenuAction::Delete => super::ProjectMessage::RecentRemovePressed(path),
+                        ProjectMenuAction::TogglePin => {
+                            use crate::app::project_order::{self, ProjectList};
+                            return project_order::toggle_pin(
+                                app,
+                                ProjectList::Page(crate::app::Screen::Home),
+                                &path,
+                            );
+                        }
                     };
                     super::project::update(app, message)
                 }

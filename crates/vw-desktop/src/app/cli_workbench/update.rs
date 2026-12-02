@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use desktop_terminal::message::TabCloseScope;
 use gateway_interaction::{
     GatewayInteractionClient, PendingPermissionReplyDto, PendingPermissionRequestDto,
 };
@@ -169,6 +170,7 @@ pub(crate) enum Action {
     NewLayout(String),
     SelectLayout(String, u64),
     CloseLayout(String, u64),
+    CloseLayouts(String, u64, TabCloseScope),
     OpenLayoutMenu(String, u64, iced::Point),
     CloseLayoutMenu(String),
     RenameLayout(String, u64, String),
@@ -1175,22 +1177,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             return Task::batch([track, start_default_shell(state, id, visible)]);
         }
         Action::Hide(key) => {
-            let mut emptied_layout = false;
-            if let Some(project) = state.projects.get_mut(&key.project) {
-                let was_empty = project.panes.is_empty();
-                project.hide(&key.session);
-                if project.panes.is_empty() {
-                    project.selected_gateway_layouts.remove(&project.active_layout);
-                    emptied_layout = !was_empty && state.selected.as_ref() == Some(&key.project);
-                }
-            }
-            if state.surface == Surface::Terminal {
-                state.checkpoint_layout();
-            }
-            if emptied_layout {
-                return fill_empty_layout(state, id, visible);
-            }
-            return super::terminal::focus(state);
+            return hide_tabs(state, id, &key.project, std::slice::from_ref(&key.session), visible);
         }
         Action::Stop(key) => return stop(state, id, key),
         Action::Stopped(key, result) => {
@@ -1303,8 +1290,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             state.sidebar_layout.resize_sections(event);
         }
         Action::NewLayout(project) if state.selected.as_ref() == Some(&project) => {
-            if let Some(project) = state.projects.get_mut(&project) {
-                project.new_layout();
+            if state.projects.get_mut(&project).is_some_and(Project::new_layout) {
                 return fill_empty_layout(state, id, visible);
             }
         }
@@ -1315,6 +1301,14 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::CloseLayout(project, layout) if state.selected.as_ref() == Some(&project) => {
             if state.projects.get_mut(&project).is_some_and(|project| project.close_layout(layout)) {
+                return fill_empty_layout(state, id, visible);
+            }
+        }
+        Action::CloseLayouts(project, layout, scope) if state.selected.as_ref() == Some(&project) => {
+            if state.projects.get_mut(&project)
+                .is_some_and(|project| project.close_layouts(layout, scope))
+            {
+                state.checkpoint_layout();
                 return fill_empty_layout(state, id, visible);
             }
         }
@@ -1380,11 +1374,12 @@ fn panel(
         Panel::Hide => return Task::none(),
     };
     let Some(project) = state.projects.get_mut(project_id) else { return Task::none() };
-    if state.surface == Surface::Terminal
-        && !project.selected_gateway_layouts.contains(&layout)
+    let gateway_strip = state.surface == Surface::Terminal
+        && !project.selected_gateway_layouts.contains(&layout);
+    if gateway_strip
         && !matches!(
             &event,
-            Term::Select(_) | Term::Close(_) | Term::RenameStart(_)
+            Term::Select(_) | Term::Close(_) | Term::CloseTabs(..) | Term::RenameStart(_)
                 | Term::TabContextOpen(..) | Term::TabContextClose
         )
     {
@@ -1400,8 +1395,26 @@ fn panel(
             }
         }
         Term::Close(view_id) => {
-            if let Some(key) = key(view_id) {
+            let key = key(view_id);
+            project.tab_menu = None;
+            if let Some(key) = key {
                 return update_window(state, id, Action::Hide(key), true);
+            }
+        }
+        Term::CloseTabs(view_id, scope) => {
+            project.tab_menu = None;
+            let strip_ids;
+            let tabs: &[u64] = if gateway_strip {
+                strip_ids = project.layout_tabs().map(|tab| tab.view_id).collect::<Vec<_>>();
+                &strip_ids
+            } else {
+                project.panes.tabs_containing(view_id)
+            };
+            let sessions: Vec<_> = scope.targets(tabs, view_id).iter()
+                .filter_map(|&id| project.tab_for_view(id).map(|tab| tab.session.id.clone()))
+                .collect();
+            if !sessions.is_empty() {
+                return hide_tabs(state, id, project_id, &sessions, true);
             }
         }
         Term::RenameStart(view_id) => {
@@ -1410,7 +1423,12 @@ fn panel(
                 return update_window(state, id, Action::Rename(key), true);
             }
         }
-        Term::TabContextOpen(view_id, x, y) => project.tab_menu = Some((view_id, x, y)),
+        Term::TabContextOpen(view_id, x, y) => {
+            project.layout_menu = None;
+            project.content_menu = None;
+            project.panes.split_menu = None;
+            project.tab_menu = Some((view_id, x, y));
+        }
         Term::TabContextClose => project.tab_menu = None,
         Term::ContentMenuOpen(view_id, position) => {
             project.panes.select(view_id);
@@ -1564,6 +1582,31 @@ pub(super) fn managed_codex_available(state: &Workbench) -> bool {
         && state.surface == Surface::Workbench
         && state.terminal_available
         && codex_agent(state).is_some_and(|agent| agent.supports(AcpModelSource::SessionModel))
+}
+
+fn hide_tabs(
+    state: &mut Workbench,
+    id: window::Id,
+    project_id: &str,
+    sessions: &[String],
+    visible: bool,
+) -> Task<Message> {
+    let mut emptied_layout = false;
+    if let Some(project) = state.projects.get_mut(project_id) {
+        let was_empty = project.panes.is_empty();
+        for session in sessions {
+            project.hide(session);
+        }
+        if project.panes.is_empty() {
+            project.selected_gateway_layouts.remove(&project.active_layout);
+            emptied_layout = !was_empty && state.selected.as_deref() == Some(project_id);
+        }
+    }
+    state.checkpoint_layout();
+    if emptied_layout {
+        return fill_empty_layout(state, id, visible);
+    }
+    super::terminal::focus(state)
 }
 
 fn fill_empty_layout(state: &mut Workbench, id: window::Id, visible: bool) -> Task<Message> {

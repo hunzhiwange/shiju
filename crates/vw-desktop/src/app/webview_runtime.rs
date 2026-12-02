@@ -18,6 +18,7 @@ pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool
     crate::app::digital_employees::is_fullscreen(app)
         || app.navigation_panels.show_system_settings
         || app.navigation_panels.show_about_modal
+        || (crate::app::cli_workbench::terminal_panel_visible(app) && app.terminal_ssh.has_dialog())
         || (app.navigation_tabs.screen == crate::app::Screen::Project
             && app.preview_state.show_preview_settings)
         || app.account.details_open

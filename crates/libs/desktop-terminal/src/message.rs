@@ -16,6 +16,26 @@ pub enum ContentAction {
     CloseTab,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum TabCloseScope {
+    Left,
+    Right,
+    All,
+}
+
+impl TabCloseScope {
+    pub fn targets(self, tabs: &[u64], anchor: u64) -> &[u64] {
+        let Some(index) = tabs.iter().position(|&id| id == anchor) else {
+            return &[];
+        };
+        match self {
+            Self::Left => &tabs[..index],
+            Self::Right => &tabs[index + 1..],
+            Self::All => tabs,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 /// 描述 TerminalMessage 支持的离散状态或消息分支。
 pub enum TerminalMessage {
@@ -45,6 +65,7 @@ pub enum TerminalMessage {
     TogglePaneMaximized(Id, Pane),
     Select(u64),
     Close(u64),
+    CloseTabs(u64, TabCloseScope),
     /// Drop terminals retired after iced cancelled their subscriptions.
     ReapRetired,
     #[cfg(not(target_arch = "wasm32"))]
@@ -59,6 +80,8 @@ pub enum TerminalMessage {
     SelectGroup(u64),
     #[cfg(not(target_arch = "wasm32"))]
     CloseGroup(u64),
+    #[cfg(not(target_arch = "wasm32"))]
+    CloseGroups(u64, TabCloseScope),
     #[cfg(not(target_arch = "wasm32"))]
     GroupMenuOpen(u64, iced::Point),
     #[cfg(not(target_arch = "wasm32"))]

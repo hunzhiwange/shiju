@@ -61,7 +61,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         .style(divider);
         container(grid).style(settings_divider_style).into()
     });
-    with_project_menu(app, Screen::GitWorkbench, base.into())
+    with_project_menu(app, crate::app::project_order::ProjectList::Page(Screen::GitWorkbench), base.into())
 }
 
 fn divider(theme: &Theme) -> pane_grid::Style {
@@ -77,15 +77,17 @@ fn projects<'a>(
     state: &'a Workbench,
     tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
-    let heading = project_header(app,
+    let list = crate::app::project_order::ProjectList::Page(Screen::GitWorkbench);
+    let heading = project_header(app, list,
         (!state.busy() && !state.projects_loading).then_some(message(Event::RefreshProjects)),
     );
-    let query = project_query(app);
-    let mut matches = state.projects.iter().filter(|project| {
+    let query = project_query(app, list);
+    let mut matches: Vec<_> = state.projects.iter().filter(|project| {
         matches_project(&query, &project.name, &project.directory)
-    }).peekable();
+    }).collect();
+    app.project_order.sort(&mut matches, |project| &project.directory);
     let mut rows = column![].spacing(3);
-    if matches.peek().is_none() {
+    if matches.is_empty() {
         let label = if state.projects_loading {
             i18n.__("加载中")
         } else if state.projects_error.is_some() {
@@ -102,6 +104,7 @@ fn projects<'a>(
         let selected = state.selected.as_deref() == Some(id);
         rows = rows.push(project_avatar_row(
             app,
+            list,
             project.name.clone(),
             &project.directory,
             Some(id),

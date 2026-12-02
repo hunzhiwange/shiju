@@ -110,15 +110,13 @@ fn needs_activity_animation_tick(app: &App, startup_transition_active: bool) -> 
 
     #[cfg(not(target_arch = "wasm32"))]
     if app.main_window_id.is_some()
-        && match app.navigation_tabs.screen {
-            Screen::CliWorkbench => app.cli_workbench.has_working_agent(),
-            Screen::AppTerminal => app.app_terminal.has_working_agent(),
-            Screen::Project | Screen::ProjectTerminal => {
-                crate::app::cli_workbench::terminal_panel_visible(app)
-                    && app.terminal_ssh.has_working_agent()
-            }
-            _ => false,
-        }
+        && ((crate::app::cli_workbench::terminal_panel_visible(app)
+            && app.terminal_ssh.has_working_agent())
+            || match app.navigation_tabs.screen {
+                Screen::CliWorkbench => app.cli_workbench.has_working_agent(),
+                Screen::AppTerminal => app.app_terminal.has_working_agent(),
+                _ => false,
+            })
     {
         return true;
     }
@@ -279,13 +277,30 @@ impl App {
             .unwrap_or_else(Subscription::none);
 
         #[cfg(not(target_arch = "wasm32"))]
-        let workbench_surface = {
-            use crate::app::cli_workbench::{Surface, terminal_panel_visible};
-            Surface::from_screen(self.navigation_tabs.screen).or_else(|| {
-                (terminal_panel_visible(self)
-                    && self.terminal_ssh.terminal_needs_refresh(self.terminal_project_path()))
-                    .then_some(Surface::Terminal)
-            })
+        let workbench_subs = {
+            use crate::app::cli_workbench::{Event, Surface, terminal_panel_visible};
+            let page = Surface::from_screen(self.navigation_tabs.screen);
+            let terminal_visible = terminal_panel_visible(self);
+            let project = self.terminal_project_path();
+            let refresh_ssh = terminal_visible && self.terminal_ssh.terminal_needs_refresh(project);
+            let tick_ssh = terminal_visible
+                && self.terminal_ssh.terminal_ssh_visible(project, self.terminal.active_group());
+
+            let refresh = page.into_iter().chain(refresh_ssh.then_some(Surface::Terminal));
+            let terminals = page
+                .filter(|_| !self.terminal.is_fullscreen && !self.navigation_panels.show_system_settings)
+                .into_iter()
+                .chain(tick_ssh.then_some(Surface::Terminal))
+                .filter(|surface| surface.state(self).has_visible_terminal());
+            Subscription::batch(refresh.map(|surface| {
+                iced::time::every(std::time::Duration::from_secs(3))
+                    .with(surface)
+                    .map(|(surface, _)| surface.message(Event::Tick))
+            }).chain(terminals.map(|surface| {
+                iced::time::every(std::time::Duration::from_millis(80))
+                    .with(surface)
+                    .map(|(surface, _)| surface.message(Event::TerminalTick))
+            })))
         };
 
         let events = Subscription::batch([
@@ -293,27 +308,7 @@ impl App {
             Subscription::run(browser_layout_stream),
             crate::app::components::daily_memory::subscription(&self.apps_catalog.daily_memory),
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(surface) = workbench_surface {
-                iced::time::every(std::time::Duration::from_secs(3))
-                    .with(surface)
-                    .map(|(surface, _)| surface.message(crate::app::cli_workbench::Event::Tick))
-            } else {
-                Subscription::none()
-            },
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(surface) = workbench_surface
-                && surface.state(self).has_visible_terminal()
-                && (surface != crate::app::cli_workbench::Surface::Terminal
-                    || self.terminal_ssh.terminal_ssh_visible(
-                        self.terminal_project_path(), self.terminal.active_group(),
-                    ))
-            {
-                iced::time::every(std::time::Duration::from_millis(80))
-                    .with(surface)
-                    .map(|(surface, _)| surface.message(crate::app::cli_workbench::Event::TerminalTick))
-            } else {
-                Subscription::none()
-            },
+            workbench_subs,
             {
                 #[cfg(not(target_arch = "wasm32"))]
                 if self.voice.settings.recording_hotkey.is_some() {
@@ -331,6 +326,7 @@ impl App {
                 &self.apps_catalog.drag,
                 self.main_window_id,
             ),
+            crate::app::project_order::subscription(self),
         ]);
 
         #[cfg(not(target_arch = "wasm32"))]

@@ -38,9 +38,20 @@ fn startup_restores_last_project_without_terminal_tabs() {
             Event::CatalogLoaded(request, scope_key(&endpoint), false, Ok(catalog.to_vec())),
         );
         assert_eq!(app.navigation_tabs.screen, Screen::Project);
+        let _ = app.update(Message::BootstrapAppConfig(Ok(serde_json::json!({
+            "show_terminal": true
+        }))));
+        assert!(!app.terminal.is_visible);
+        assert!(app.terminal.tabs.is_empty());
         app.navigation_tabs.project_path.unwrap()
     };
 
+    assert_eq!(restart(), last_path);
+    write_json(
+        &storage.join("active-terminal.json"),
+        &serde_json::json!({ "project_terminal": fallback_path }),
+    )
+    .unwrap();
     assert_eq!(restart(), last_path);
     last.close().unwrap();
     assert_eq!(restart(), fallback_path);

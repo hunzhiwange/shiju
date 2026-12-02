@@ -138,8 +138,6 @@ impl App {
         let content: Element<'_, Message> = match self.navigation_tabs.screen {
             Screen::Home => views::home::view(self),
             Screen::Project => views::project::view(self),
-            #[cfg(not(target_arch = "wasm32"))]
-            Screen::ProjectTerminal => components::terminal_panel::view(self),
             Screen::Preview => components::preview_panel::view(self),
             Screen::Apps => views::apps::view(self),
             #[cfg(not(target_arch = "wasm32"))]
@@ -196,12 +194,21 @@ impl App {
             .height(iced::Length::Fill)
             .into();
 
+        #[cfg(not(target_arch = "wasm32"))]
+        let content = if self.navigation_tabs.screen == Screen::Project {
+            content
+        } else {
+            views::project::with_terminal_dock(self, content)
+        };
+
         // 构建状态栏组件
         let status_bar: Element<'_, Message> = app_view_status::status_bar(self);
 
         #[cfg(not(target_arch = "wasm32"))]
-        let workbench_active = matches!(self.navigation_tabs.screen, Screen::CliWorkbench | Screen::AppTerminal | Screen::GitWorkbench | Screen::ProjectTerminal)
-            || (self.navigation_tabs.screen == Screen::Project && self.terminal.is_fullscreen);
+        let workbench_active = matches!(
+            self.navigation_tabs.screen,
+            Screen::CliWorkbench | Screen::AppTerminal | Screen::GitWorkbench
+        );
         #[cfg(target_arch = "wasm32")]
         let workbench_active = false;
         #[cfg(not(target_arch = "wasm32"))]
@@ -213,7 +220,13 @@ impl App {
         let main_view: Element<'_, Message> = if mobile_shell {
             views::mobile::narrow_view(self)
         } else if self.navigation_panels.show_system_settings {
-            let settings = iced::widget::column![top, components::system_settings::view(self)];
+            let settings_content = components::system_settings::view(self);
+            #[cfg(not(target_arch = "wasm32"))]
+            let settings_content = views::project::with_terminal_dock(
+                self,
+                iced::widget::container(settings_content).height(iced::Length::Fill).into(),
+            );
+            let settings = iced::widget::column![top, settings_content];
             #[cfg(not(target_arch = "wasm32"))]
             let settings = settings.push(status_bar);
             settings

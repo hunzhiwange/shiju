@@ -212,7 +212,8 @@ async fn status_bar_exposes_terminal_beside_notification() {
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .expect("tiny-skia headless renderer should be available");
-    let (app, _) = crate::app::App::new();
+    let (mut app, _) = crate::app::App::new();
+    app.terminal.set_visible(false);
     let mut status_bar = super::status_bar(&app);
     let limits = layout::Limits::new(Size::ZERO, Size::new(800.0, 40.0));
     let mut tree = Tree::new(status_bar.as_widget());
@@ -258,6 +259,84 @@ async fn status_bar_exposes_terminal_beside_notification() {
             ))
         )
     }));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn project_terminal_docks_and_toggles_without_changing_the_active_page() {
+    use crate::app::config::desktop_test_gateway::{set_gateway_port, temp_home};
+    use crate::app::{Screen, message::TerminalMessage, project_switcher};
+
+    let (_lock, _home, _environment) = temp_home();
+    set_gateway_port(1);
+    let (mut app, _) = crate::app::App::new();
+    app.terminal.set_visible(false);
+
+    for screen in [Screen::Apps, Screen::GitWorkbench] {
+        app.navigation_tabs.screen = screen;
+        let tabs = app.navigation_tabs.open_tabs.len();
+        let active_tab = app.navigation_tabs.active_tab_id.clone();
+
+        let show = project_switcher::terminal_entry_message(&app);
+        let _ = app.update(show);
+        assert!(app.terminal.is_visible);
+        assert!(!app.terminal.is_fullscreen);
+        assert!(app.terminal.height > 0.0);
+
+        let _ = app.update(Message::Terminal(TerminalMessage::ToggleFullscreen));
+        assert!(app.terminal.is_fullscreen);
+        let _ = app.update(Message::Terminal(TerminalMessage::ToggleFullscreen));
+        assert!(!app.terminal.is_fullscreen);
+
+        let hide = project_switcher::terminal_entry_message(&app);
+        let _ = app.update(hide);
+        assert!(!app.terminal.is_visible);
+        assert_eq!(app.navigation_tabs.screen, screen);
+        assert_eq!(app.navigation_tabs.active_tab_id, active_tab);
+        assert_eq!(app.navigation_tabs.open_tabs.len(), tabs);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn project_terminal_returns_to_current_chat_and_only_highlights_its_terminal() {
+    use crate::app::config::desktop_test_gateway::{set_gateway_port, temp_home};
+    use crate::app::{Screen, message::ViewMessage, project_switcher};
+
+    let (_lock, home, _environment) = temp_home();
+    set_gateway_port(1);
+    let current = tempfile::tempdir_in(home.path()).unwrap();
+    let other = tempfile::tempdir_in(home.path()).unwrap();
+    let current_path = current.path().to_str().unwrap();
+    let other_path = other.path().to_str().unwrap();
+    let (mut app, _) = crate::app::App::new();
+    app.terminal.set_visible(false);
+    let _ = app.open_project(current_path.to_owned());
+    let current_tab = app.navigation_tabs.active_tab_id.clone();
+    app.session_state.active_session_id = Some("current-chat".into());
+
+    app.select_terminal_project(other_path.to_owned());
+    app.terminal.set_visible(true);
+    assert_eq!(app.terminal_project_path(), Some(other_path));
+    assert!(!project_switcher::project_terminal_active(&app));
+
+    let _ = app.update(Message::View(ViewMessage::OpenApps));
+    assert_eq!(app.navigation_tabs.screen, Screen::Apps);
+    assert!(!project_switcher::project_terminal_active(&app));
+    let open = project_switcher::terminal_entry_message(&app);
+    let _ = app.update(open);
+
+    assert_eq!(app.navigation_tabs.screen, Screen::Project);
+    assert_eq!(app.navigation_tabs.active_tab_id, current_tab);
+    assert_eq!(app.session_state.active_session_id.as_deref(), Some("current-chat"));
+    assert_eq!(app.terminal_project_path(), Some(current_path));
+    assert!(project_switcher::project_terminal_active(&app));
+
+    app.terminal.set_fullscreen(true);
+    assert!(!project_switcher::project_terminal_active(&app));
+    let open = project_switcher::terminal_entry_message(&app);
+    let _ = app.update(open);
+    assert!(project_switcher::project_terminal_active(&app));
 }
 
 #[cfg(not(target_arch = "wasm32"))]

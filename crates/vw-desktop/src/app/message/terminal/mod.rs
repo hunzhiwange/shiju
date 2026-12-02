@@ -11,6 +11,15 @@ pub mod tabs;
 pub(crate) mod workspace;
 pub(crate) use tabs::reap_retired_task;
 
+pub(crate) fn save_panel_visibility(app: &mut App) -> Task<Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.terminal_project_path().is_some() {
+        workspace::checkpoint(app);
+        return Task::none();
+    }
+    app.save_desktop_preference("show_terminal", app.terminal.is_visible.into())
+}
+
 pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     if matches!(message, TerminalMessage::CheckpointWorkspace) {
@@ -18,6 +27,23 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
             workspace::checkpoint(app);
         }
         return Task::none();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(
+        &message,
+        TerminalMessage::Add
+            | TerminalMessage::AddToPane(_)
+            | TerminalMessage::NewGroup
+            | TerminalMessage::Split(..)
+            | TerminalMessage::ContentMenuAction(_, ContentAction::NewTerminal | ContentAction::Split(_))
+    ) && !crate::app::config::gateway_client_endpoint().is_loopback()
+    {
+        return app.show_localized_toast(
+            crate::app::state::ToastKind::Error,
+            "远端终端只能通过网关 PTY 打开",
+            vec![],
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -46,42 +72,37 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
                     vec![],
                 );
             }
-            if app.terminal.is_standalone() {
-                app.show_project_terminal(Some(path.clone()));
-            } else if !app.select_terminal_project(path.clone()) {
+            if !app.select_terminal_project(path.clone()) {
                 return Task::none();
             }
-            return Task::batch([
-                reap_retired_task(app),
-                event::focus_active_terminal(app),
-            ]);
+            return crate::app::project_switcher::show_project_terminal_panel(app);
         }
         _ => {}
     }
 
-    let project_path = app.navigation_tabs.project_path.as_deref();
+    let project_path = app.terminal_project_path().map(str::to_owned);
     #[cfg(not(target_arch = "wasm32"))]
-    let project_path = if app.terminal.is_standalone() {
-        app.workbench_projects.terminal_directory.as_deref()
-    } else {
-        app.terminal_project_override.as_deref().or(project_path)
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    let dock_tab = matches!(message, TerminalMessage::DockTab(..));
+    let checkpoint = matches!(
+        message,
+        TerminalMessage::DockTab(..) | TerminalMessage::CloseTabs(..) | TerminalMessage::CloseGroups(..)
+    );
     #[cfg(not(target_arch = "wasm32"))]
     let group_change = match &message {
-        TerminalMessage::NewGroup | TerminalMessage::SelectGroup(_) => Some(None),
-        TerminalMessage::CloseGroup(id) => Some(Some(*id)),
+        TerminalMessage::NewGroup | TerminalMessage::SelectGroup(_) => Some(Vec::new()),
+        TerminalMessage::CloseGroup(id) => Some(vec![*id]),
+        TerminalMessage::CloseGroups(..) => Some(app.terminal.groups().map(|(id, _)| id).collect()),
         _ => None,
     };
     let fullscreen = app.terminal.is_fullscreen;
+    #[cfg(not(target_arch = "wasm32"))]
+    let visible = app.terminal.is_visible;
     let mut focused = app.focus_area == FocusArea::Terminal;
     let mut effects = Vec::new();
     let task = desktop_terminal::updates::update(
         &mut app.terminal,
         &mut app.terminal_config_persistence,
         &app.appearance.app_theme,
-        project_path,
+        project_path.as_deref(),
         app.general_settings.desktop_locale,
         app.cursor_position.y,
         &mut focused,
@@ -90,7 +111,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
     )
     .map(Message::Terminal);
     #[cfg(not(target_arch = "wasm32"))]
-    if dock_tab && !app.shutdown_requested {
+    if (checkpoint || visible != app.terminal.is_visible) && !app.shutdown_requested {
         workspace::checkpoint(app);
     }
     if focused {
@@ -157,7 +178,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
                 "无法启动拆分终端",
                 vec![],
             ),
-            Effect::AppendChat(text) if !app.terminal.is_standalone() => {
+            Effect::AppendChat(text) if app.navigation_tabs.screen == crate::app::Screen::Project => {
                 let append = super::chat::update(app, super::ChatMessage::AppendText(text));
                 Task::batch([append, iced::widget::operation::focus(app.session_state.input_editor_id.clone())])
             }

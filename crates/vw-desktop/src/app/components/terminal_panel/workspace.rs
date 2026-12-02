@@ -1,6 +1,6 @@
 use desktop_assets::assets::Icon;
 use desktop_terminal::terminal_panel::{
-    TAB_HEIGHT, TAB_TOOLBAR_BUTTON_WIDTH, group_context_menu, rename_overlay,
+    TAB_HEIGHT, TAB_TOOLBAR_BUTTON_WIDTH, rename_overlay, tab_context_menu,
 };
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
@@ -9,51 +9,57 @@ use desktop_ui_controls::system_settings_common::{
     icon_svg, settings_divider, settings_divider_style,
 };
 use desktop_ui_controls::tooltip::tooltip_dark_style;
-use iced::widget::{Space, button, column, container, row, scrollable, svg, text, tooltip};
+use iced::widget::{
+    Space, button, column, container, pane_grid, row, scrollable, svg, text, tooltip,
+};
 use iced::{Alignment, Border, Element, Length, Theme};
 
 use super::group_tab;
 use crate::app::cli_workbench::{self, Event, Surface};
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar_row, project_header, project_query, sidebar_note,
-    sidebar_section, with_project_menu,
+    sidebar_section, with_project_menu, with_sidebar_divider,
 };
 use crate::app::message::TerminalMessage;
+use crate::app::project_order::ProjectList;
 use crate::app::project_switcher::Destination;
 use crate::app::workbench_projects;
 use crate::app::{App, Message};
 
-pub(super) fn view<'a>(app: &'a App, panes: Element<'a, Message>) -> Element<'a, Message> {
-    let choose_project = app.terminal.is_standalone() && app.terminal_project_path().is_none();
-    let mut terminal = column![].height(Length::Fill);
-    if !choose_project {
-        terminal = terminal.push(group_bar(app)).push(settings_divider());
-    }
-    if let Some(gateway) = cli_workbench::terminal_gateway_view(app) {
-        terminal = terminal.push(gateway);
-    } else {
+pub(super) fn view<'a>(
+    app: &'a App,
+    local_panes: impl Fn() -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let choose_project = app.terminal_project_path().is_none();
+    let terminal = || {
+        let mut terminal = column![].width(Length::Fill).height(Length::Fill);
+        if !choose_project {
+            terminal = terminal.push(group_bar(app)).push(settings_divider());
+        }
+        if let Some(gateway) = cli_workbench::terminal_gateway_view(app) {
+            return terminal.push(gateway);
+        }
         if let Some(tabs) = cli_workbench::terminal_gateway_tabs(app) {
             terminal = terminal.push(tabs).push(settings_divider());
         }
-        terminal = terminal.push(
-            container(panes).width(Length::Fill).height(Length::Fill).style(settings_divider_style),
-        );
-    }
-    let content = if app.terminal_projects_collapsed && !choose_project {
-        terminal.width(Length::Fill).into()
-    } else {
-        // The workbench reserves 20% of its width for the project and agent sidebar.
-        container(
-            row![
-                container(projects(app)).width(Length::FillPortion(1)).height(Length::Fill),
-                container(terminal).width(Length::FillPortion(9)).height(Length::Fill),
-            ]
-            .spacing(1),
+        terminal.push(
+            container(local_panes())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(settings_divider_style),
         )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(settings_divider_style)
-        .into()
+    };
+    let content = if app.terminal_projects_collapsed && !choose_project {
+        terminal().into()
+    } else {
+        let grid = pane_grid::PaneGrid::new(&app.terminal_projects_layout, |_, main, _| {
+            pane_grid::Content::new(if *main { terminal().into() } else { projects(app) })
+        });
+        let grid = with_sidebar_divider(grid, |event| {
+            Message::WorkbenchProjects(workbench_projects::Event::ResizeTerminalSidebar(event))
+        })
+        .min_size(0);
+        container(grid).style(settings_divider_style).into()
     };
     if let Some((_, draft)) = &app.terminal.group_rename {
         return rename_overlay(
@@ -87,7 +93,8 @@ fn group_bar(app: &App) -> Element<'_, Message> {
         Surface::AppTerminal.message(Event::Open { backend: None, native_app: None })
     };
     let mut groups = row![].spacing(4).align_y(Alignment::Center);
-    let can_close = app.terminal.groups().nth(1).is_some();
+    let group_ids: Vec<_> = app.terminal.groups().map(|(id, _)| id).collect();
+    let can_close = group_ids.len() > 1;
     for (id, selected) in app.terminal.groups() {
         let close = (selected && can_close).then(|| {
             container(icon_button(
@@ -143,13 +150,16 @@ fn group_bar(app: &App) -> Element<'_, Message> {
     .style(surface);
     let (menu, point) = match app.terminal.group_menu {
         Some((id, point)) => (
-            group_context_menu(
+            tab_context_menu(
                 app.general_settings.desktop_locale,
                 Message::Terminal(TerminalMessage::RenameGroupStart(
                     id,
                     group_title(app, id).to_owned(),
                 )),
                 can_close.then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
+                &group_ids,
+                id,
+                |scope| Message::Terminal(TerminalMessage::CloseGroups(id, scope)),
             ),
             point,
         ),
@@ -181,13 +191,16 @@ fn group_title(app: &App, id: u64) -> &str {
 
 fn projects(app: &App) -> Element<'_, Message> {
     let current = app.terminal_project_path();
-    let query = project_query(app);
-    let mut matches = app.workbench_projects.catalog().into_iter()
+    let list = ProjectList::Terminal;
+    let query = project_query(app, list);
+    let mut matches: Vec<_> = app.workbench_projects.catalog().into_iter()
         .flat_map(|projects| projects.values())
-        .filter(|project| matches_project(&query, &project.name, &project.directory)).peekable();
+        .filter(|project| matches_project(&query, &project.name, &project.directory))
+        .collect();
+    app.project_order.sort(&mut matches, |project| &project.directory);
     let local_gateway = crate::app::config::gateway_client_endpoint().is_loopback();
     let mut items = column![].spacing(3);
-    if matches.peek().is_none() {
+    if matches.is_empty() {
         let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
         let label = if app.workbench_projects.catalog_loading {
             "加载中"
@@ -203,6 +216,7 @@ fn projects(app: &App) -> Element<'_, Message> {
         let selected = current == Some(path);
         items = items.push(project_avatar_row(
             app,
+            list,
             project.name.clone(),
             path,
             Some(&project.id),
@@ -214,7 +228,7 @@ fn projects(app: &App) -> Element<'_, Message> {
     }
 
     let refresh = Message::WorkbenchProjects(workbench_projects::Event::RefreshTerminal);
-    with_project_menu(app, app.navigation_tabs.screen, sidebar_section(project_header(app, Some(refresh)), items))
+    with_project_menu(app, list, sidebar_section(project_header(app, list, Some(refresh)), items))
 }
 
 fn scrollbar() -> scrollable::Scrollbar {

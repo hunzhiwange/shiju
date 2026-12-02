@@ -101,14 +101,14 @@ pub(in crate::app::message) fn visible_editor(app: &App) -> Option<&PreviewTab> 
         return None;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if crate::app::digital_employees::is_fullscreen(app)
+    if app.terminal.is_fullscreen
+        || crate::app::digital_employees::is_fullscreen(app)
         || crate::app::shiju_apps::preview::is_fullscreen(app)
     {
         return None;
     }
     let visible = match app.navigation_tabs.screen {
         Screen::Preview => true,
-        Screen::Project if app.terminal.is_fullscreen => false,
         Screen::Project if app.navigation_mode.workspace_mode == WorkspaceMode::Work => {
             let workspace = &app.navigation_workspace;
             workspace.work_resources_visible

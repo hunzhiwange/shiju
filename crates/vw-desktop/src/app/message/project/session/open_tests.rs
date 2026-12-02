@@ -975,6 +975,41 @@ fn desktop_first_response_project_create_session_opens_a_blank_draft() {
     assert!(app.chat_view.chat.is_empty());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn opening_a_chat_or_creating_a_draft_restores_its_project_terminal() {
+    use crate::app::config::desktop_test_gateway::temp_home;
+    use crate::app::message::project::ProjectMessage;
+
+    let (_lock, home, _environment) = temp_home();
+    let project = home.path().join("chat").to_string_lossy().into_owned();
+    let mut app = app();
+    let _ = app.open_project(project.clone());
+
+    for create_draft in [false, true] {
+        let other = home.path().join(format!("terminal-{create_draft}"));
+        assert!(app.select_terminal_project(other.to_string_lossy().into_owned()));
+        app.terminal.set_visible(true);
+
+        if create_draft {
+            let _ = super::handle(&mut app, ProjectMessage::ProjectCreateSession(project.clone()));
+            assert!(app.session_state.active_session_id.is_none());
+        } else {
+            let _ = super::open_project_session(
+                &mut app,
+                project.clone(),
+                "existing-chat".into(),
+                None,
+                None,
+            );
+            assert_eq!(app.session_state.active_session_id.as_deref(), Some("existing-chat"));
+        }
+        assert_eq!(app.terminal_project_path(), Some(project.as_str()));
+        assert!(!app.terminal.is_visible);
+        assert!(app.terminal.tabs.is_empty());
+    }
+}
+
 #[test]
 fn project_create_session_ignores_duplicate_request_while_creation_is_running() {
     let mut app = app();

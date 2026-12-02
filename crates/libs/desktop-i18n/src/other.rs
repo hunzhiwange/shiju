@@ -9,7 +9,7 @@ pub fn tab_label(i18n: I18n, id: &str, raw: &str) -> String {
         "apps" => "应用",
         "cli_workbench" => "我的工作台",
         "app_terminal" => "应用终端",
-        "project_terminal" => "项目终端",
+        "project_terminal" => "聊天终端",
         "editor" => "文件编辑器",
         "usage" => "用量",
         "knowledge" => "知识库",

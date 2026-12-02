@@ -57,6 +57,7 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                 Task::done(Message::GatewayHealthTick),
                 Task::done(Message::Settings(message::SettingsMessage::ModelsRefresh)),
                 crate::app::workbench_projects::ensure_project_catalog(app),
+                crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
             ];
             // The catalog can arrive before the gateway bootstrap completes.
             tasks.push(crate::app::message::terminal::workspace::reopen(app));
@@ -195,6 +196,7 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                         }),
                     app.load_startup_sessions(),
                     crate::app::cli_workbench::recovery::gateway_ready(app),
+                    crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
                 ]));
             }
             #[cfg(target_arch = "wasm32")]
@@ -206,6 +208,7 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                     crate::app::message::settings::reload_agents_config_task(
                         app.agents_settings.project_path.clone(),
                     ),
+                    crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
                 ]));
             }
             Task::none()

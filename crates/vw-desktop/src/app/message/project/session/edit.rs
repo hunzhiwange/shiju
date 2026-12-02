@@ -83,9 +83,15 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 move |result| Message::Project(ProjectMessage::ProjectEditWorkflowSaved(generation, result)),
             ));
         }
-        ProjectMessage::ProjectToolsMenuToggled(value) => Event::ProjectToolsMenuToggled(value),
+        ProjectMessage::ProjectToolsMenuToggled(value) => {
+            app.project_order.management_menu_anchor = None;
+            Event::ProjectToolsMenuToggled(value)
+        }
         ProjectMessage::CurrentProjectMenuToggled(value) => Event::CurrentProjectMenuToggled(value),
-        ProjectMessage::ProjectToolsMenuClosed => Event::ProjectToolsMenuClosed,
+        ProjectMessage::ProjectToolsMenuClosed => {
+            app.project_order.management_menu_anchor = None;
+            Event::ProjectToolsMenuClosed
+        }
         ProjectMessage::ProjectEditOpened(path) => {
             let editor = &mut app.project_editor;
             if editor.project_edit_workflow_saving {
@@ -146,6 +152,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             editor.project_edit_workflow_dirty = true;
             Event::ProjectEditWorkflowIdChanged(value)
         }
+            app.project_order.management_menu_anchor = None;
         ProjectMessage::ProjectEditSaved => {
             let editor = &mut app.project_editor;
             if editor.project_edit_path.is_some()
@@ -208,7 +215,25 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Effect::SaveMeta => save_recent_projects_meta_background(app.workspace_state.recent_projects_meta.clone()),
             Effect::OpenFirst => {
                 #[cfg(not(target_arch = "wasm32"))]
-                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::AppTerminal | crate::app::Screen::GitWorkbench | crate::app::Screen::ProjectTerminal) {
+                if app.navigation_tabs.screen == crate::app::Screen::TaskBoard {
+                    use crate::app::project_order::{ProjectList, ordered_projects};
+
+                    let list = ProjectList::Page(crate::app::Screen::TaskBoard);
+                    let next = ordered_projects(app, list, false)
+                        .into_iter()
+                        .map(|(path, _)| path)
+                        .find(|path| std::path::Path::new(path).is_dir())
+                        .map(str::to_owned);
+                    if let Some(path) = next {
+                        tasks.push(crate::app::message::task_board::update(
+                            app,
+                            crate::app::message::TaskBoardMessage::OpenWorkProject(path),
+                        ));
+                        continue;
+                    }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::AppTerminal | crate::app::Screen::GitWorkbench) {
                     continue;
                 }
                 tasks.push(app.open_first_recent_project_or_home());
@@ -221,7 +246,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             }
             Effect::RuntimeError(err) => {
                 #[cfg(not(target_arch = "wasm32"))]
-                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::AppTerminal | crate::app::Screen::GitWorkbench | crate::app::Screen::ProjectTerminal)
+                if matches!(app.navigation_tabs.screen, crate::app::Screen::CliWorkbench | crate::app::Screen::AppTerminal | crate::app::Screen::GitWorkbench)
                     || app.terminal.is_fullscreen
                 {
                     tasks.push(app.show_localized_toast(crate::app::state::ToastKind::Error, "保存项目扩展配置失败: %s", vec![err.into()]));
@@ -236,6 +261,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     let client = crate::app::gateway_client()?;
                     let project = crate::app::message::project::helpers::resolve_gateway_project(&path).await?;
                     let scope = desktop_session::session_gateway::active_project_scope(crate::app::config::gateway_client_endpoint(), project.id.clone())?;
+            app.project_order.management_menu_anchor = None;
                     gateway_project::GatewayProjectClient::new(client.transport().clone()).project_update(&scope, &vw_api_project::UpdateProjectRequest {
                         name: Some(name), active_worktree_id: None,
                         icon,

@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use gateway_interaction::PendingPermissionRequestDto;
 use iced::{Task, widget::pane_grid, window};
+use desktop_terminal::message::TabCloseScope;
 use desktop_terminal::panes::TerminalPanes;
 use vw_api_types::cli_workbench::{
     CliWorkbenchDeliveryCapability, CliWorkbenchDraft, CliWorkbenchError, CliWorkbenchMessage, CliWorkbenchNativeApp,
@@ -118,14 +119,13 @@ impl Surface {
 }
 
 pub(crate) fn terminal_panel_visible(app: &App) -> bool {
-    !app.navigation_panels.show_system_settings
-        && match app.navigation_tabs.screen {
-            super::Screen::Project => app.terminal.is_visible,
-            super::Screen::ProjectTerminal => {
-                app.terminal.is_standalone() && app.terminal_project_path().is_some()
-            }
-            _ => false,
-        }
+    app.terminal.is_visible
+        && (app.navigation_tabs.screen != super::Screen::Project
+            || app.navigation_panels.show_system_settings
+            || app.mobile_layout.mode() == super::state::LayoutMode::Mobile
+            || app.terminal.is_fullscreen
+            || app.navigation_mode.workspace_mode == super::state::WorkspaceMode::Work
+            || !(app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen))
 }
 
 #[derive(Default)]
@@ -454,18 +454,24 @@ impl Project {
         self.tab_for_view(self.panes.grid.get(self.panes.focused)?.active_id?)
     }
 
+    fn layout_tabs(&self) -> impl Iterator<Item = &Tab> + '_ {
+        self.panes.grid.iter()
+            .flat_map(|(_, pane)| pane.tabs.iter())
+            .filter_map(|&id| self.tab_for_view(id))
+    }
+
     fn layout_ids(&self) -> impl Iterator<Item = u64> + '_ {
         self.parked_layouts.range(..self.active_layout).map(|(&id, _)| id)
             .chain(std::iter::once(self.active_layout))
             .chain(self.parked_layouts.range(self.active_layout..).map(|(&id, _)| id))
     }
 
-    fn new_layout(&mut self) {
+    fn new_layout(&mut self) -> bool {
         let id = self.next_layout;
-        let Some(next) = id.checked_add(1) else { return };
+        let Some(next) = id.checked_add(1) else { return false };
         self.next_layout = next;
         self.parked_layouts.insert(id, TerminalPanes::default());
-        self.select_layout(id);
+        self.select_layout(id)
     }
 
     fn select_layout(&mut self, id: u64) -> bool {
@@ -504,6 +510,23 @@ impl Project {
             }
             true
         });
+        true
+    }
+
+    fn close_layouts(&mut self, anchor: u64, scope: TabCloseScope) -> bool {
+        self.layout_menu = None;
+        let layouts: Vec<_> = self.layout_ids().collect();
+        let targets = scope.targets(&layouts, anchor);
+        if targets.is_empty() || (matches!(scope, TabCloseScope::All) && !self.new_layout()) {
+            return false;
+        }
+        let active = self.active_layout;
+        for &id in targets.iter().filter(|&&id| id != active) {
+            self.close_layout(id);
+        }
+        if targets.contains(&active) {
+            self.close_layout(active);
+        }
         true
     }
 
@@ -669,6 +692,10 @@ impl Project {
 }
 
 impl Workbench {
+    pub(super) fn project_names(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.projects.values().map(|project| (project.directory.as_str(), project.name.as_str()))
+    }
+
     pub(super) fn switcher_project_directory(&self) -> Option<&str> {
         if self.dialog.is_some() || !update::current_scope(self) {
             return None;
@@ -720,7 +747,7 @@ impl Workbench {
         &mut self,
         directory: Option<&str>,
         terminal: &super::TerminalState,
-        closed: Option<u64>,
+        closed: impl IntoIterator<Item = u64>,
     ) {
         let Some(directory) = directory else { return };
         if self.terminal_directory.as_deref() != Some(directory) {
@@ -733,11 +760,14 @@ impl Workbench {
         let Some(project) = project else {
             return;
         };
+        let mut closed = closed.into_iter()
+            .filter(|id| terminal.groups().all(|(group, _)| group != *id))
+            .peekable();
         let group = terminal.active_group();
         if project.active_layout != group {
             if project.active_layout == 1
                 && project.parked_layouts.is_empty()
-                && closed.is_none()
+                && closed.peek().is_none()
                 && terminal.groups().all(|(id, _)| id != 1)
             {
                 // Legacy SSH sessions were all saved under layout 1.
@@ -750,9 +780,11 @@ impl Workbench {
                 project.select_layout(group);
             }
         }
-        if let Some(closed) = closed.filter(|id| terminal.groups().all(|(group, _)| group != *id))
-            && project.close_layout(closed)
-        {
+        let mut changed = false;
+        for id in closed {
+            changed |= project.close_layout(id);
+        }
+        if changed {
             self.checkpoint_layout();
         }
     }

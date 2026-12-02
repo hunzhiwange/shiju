@@ -66,13 +66,16 @@ fn terminal_clipboard_shortcuts(
         ClipboardShortcutKind::Paste => ContentAction::PasteText,
         ClipboardShortcutKind::Cut => return Vec::new(),
     };
-    if let Some(surface) = Surface::from_screen(app.navigation_tabs.screen) {
-        return surface.clipboard_shortcut(app, action).into_iter().collect();
+    let mut shortcuts = Vec::new();
+    if !app.terminal.is_fullscreen
+        && !app.navigation_panels.show_system_settings
+        && let Some(surface) = Surface::from_screen(app.navigation_tabs.screen)
+    {
+        shortcuts.extend(surface.clipboard_shortcut(app, action));
     }
     if !terminal_panel_visible(app) {
-        return Vec::new();
+        return shortcuts;
     }
-    let mut shortcuts = Vec::new();
     if app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), app.terminal.active_group())
         && let Some(shortcut) = Surface::Terminal.clipboard_shortcut(app, action)
     {
@@ -223,8 +226,6 @@ impl App {
         let task = self.dispatch(message);
         let task = Task::batch([
             task,
-            #[cfg(not(target_arch = "wasm32"))]
-            crate::app::project_switcher::sync_terminal(self),
             message::preview::tab::focus_context_changed(self, preview_editor),
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::git_workbench::focus_context_changed(self, workbench_editor),
@@ -310,6 +311,7 @@ impl App {
         let task = match message {
             #[cfg(not(target_arch = "wasm32"))]
             Message::WorkbenchProjects(event) => crate::app::workbench_projects::update(self, event),
+            Message::ProjectOrdering(event) => crate::app::project_order::update(self, event),
             #[cfg(not(target_arch = "wasm32"))]
             message @ Message::CliWorkbench(_) => {
                 return self.update(message);

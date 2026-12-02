@@ -30,6 +30,8 @@ mod work_sidebar_tests;
 mod work_tests;
 
 use bottom::bottom_panel;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use bottom::with_terminal_dock;
 use main::main_area;
 use sidebar::sidebar_group;
 pub use work::build_work_layout;

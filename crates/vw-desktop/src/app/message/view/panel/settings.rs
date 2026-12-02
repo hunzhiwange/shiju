@@ -197,28 +197,42 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         ViewMessage::CloseInstallCliModal => update_panel(app, PanelMessage::CloseInstallCliModal),
         ViewMessage::ToggleTerminalPanel => {
-            #[cfg(not(target_arch = "wasm32"))]
-            if app.terminal.is_standalone() {
-                return super::tabs::update(app, ViewMessage::TabClosed(
-                    crate::app::project_switcher::TERMINAL_TAB_ID.into(),
-                ));
-            }
+            #[cfg(target_arch = "wasm32")]
             app.terminal.toggle_panel();
+            #[cfg(not(target_arch = "wasm32"))]
+            if !app.terminal.is_visible || crate::app::cli_workbench::terminal_panel_visible(app) {
+                app.terminal.toggle_panel();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.terminal.is_visible && !crate::app::cli_workbench::terminal_panel_visible(app) {
+                app.chat_interaction.chat_panel_fullscreen = false;
+                app.git.git_diff_fullscreen = false;
+            }
             if app.terminal.is_visible {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    let cwd = app.terminal_project_path().map(std::path::PathBuf::from);
-                    app.terminal.ensure_default_terminal(cwd);
+                    if crate::app::config::gateway_client_endpoint().is_loopback()
+                        && let Some(cwd) = app.terminal_project_path().map(std::path::PathBuf::from)
+                    {
+                        app.terminal.ensure_default_terminal(Some(cwd));
+                    }
                 }
 
                 #[cfg(not(target_arch = "wasm32"))]
                 app.terminal.apply_app_theme(&app.appearance.app_theme);
             }
-            let save = app.save_desktop_preference("show_terminal", app.terminal.is_visible.into());
+            let save = crate::app::message::terminal::save_panel_visibility(app);
             #[cfg(not(target_arch = "wasm32"))]
             if app.terminal.is_visible {
                 let focus = crate::app::message::terminal::event::focus_active_terminal(app);
                 return Task::batch([save, focus, crate::app::workbench_projects::ensure_project_catalog(app)]);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.workbench_projects.menu(crate::app::project_order::ProjectList::Terminal).is_some() {
+                app.workbench_projects.menu = None;
+            }
+            if app.focus_area == crate::app::FocusArea::Terminal {
+                app.focus_area = crate::app::FocusArea::None;
             }
             save
         }

@@ -1,4 +1,5 @@
 use crate::TerminalState;
+use crate::message::TabCloseScope;
 use crate::panes::TerminalPanes;
 
 impl<S: Copy + Into<&'static str>> TerminalState<S> {
@@ -74,6 +75,25 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         self.group_names.remove(&id);
         for id in closed.grid.iter().flat_map(|(_, pane)| pane.tabs.iter()) {
             self.close_terminal(*id);
+        }
+        true
+    }
+
+    pub(crate) fn close_groups(&mut self, anchor: u64, scope: TabCloseScope) -> bool {
+        self.group_menu = None;
+        let groups: Vec<_> = self.groups().map(|(id, _)| id).collect();
+        let targets = scope.targets(&groups, anchor);
+        if targets.is_empty() || (matches!(scope, TabCloseScope::All) && !self.new_group()) {
+            return false;
+        }
+
+        // Select a surviving group only after removing the other targets.
+        let active = self.active_group;
+        for &id in targets.iter().filter(|&&id| id != active) {
+            self.close_group(id);
+        }
+        if targets.contains(&active) {
+            self.close_group(active);
         }
         true
     }

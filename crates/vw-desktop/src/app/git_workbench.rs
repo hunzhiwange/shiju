@@ -106,6 +106,10 @@ impl Default for Workbench {
 }
 
 impl Workbench {
+    pub(super) fn project_names(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.projects.iter().map(|project| (project.directory.as_str(), project.name.as_str()))
+    }
+
     fn project(&self) -> Option<&Project> {
         let selected = self.selected.as_deref()?;
         self.projects.iter().find(|project| project.id == selected)

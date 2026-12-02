@@ -168,10 +168,6 @@ impl<T> SavedLayout<T> {
 }
 
 impl<S: Copy + Into<&'static str>> TerminalState<S> {
-    pub fn has_saved_workspace(&self) -> bool {
-        self.saved_workspace.is_some()
-    }
-
     pub fn needs_workspace_checkpoint(&self) -> bool {
         !self.tabs.is_empty() || !self.parked_groups.is_empty() || !self.group_names.is_empty()
             || self.saved_workspace.as_ref().is_some_and(|workspace| {
@@ -180,7 +176,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn save_workspace(&mut self, path: &Path) -> io::Result<()> {
-        if !self.needs_workspace_checkpoint() && self.saved_workspace.is_none() {
+        if !self.is_visible && !self.needs_workspace_checkpoint() && self.saved_workspace.is_none() {
             return Ok(());
         }
         let workspace = Workspace {

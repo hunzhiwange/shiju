@@ -3,40 +3,54 @@ use std::path::PathBuf;
 
 use desktop_terminal::workspace::{read_json, write_json};
 use desktop_workspace::views::modals::recent_project_remove;
+use iced::widget::pane_grid::ResizeEvent;
 use iced::{Element, Point, Task};
 use sha2::{Digest, Sha256};
 use vw_api_project::{GetProjectResponse, ProjectDto};
 use vw_api_types::cli_workbench::CliWorkbenchProject;
 use vw_gateway_client::{GatewayClient, GatewayEndpoint};
 
-use crate::app::message::{ProjectMessage, project};
+use crate::app::message::{ProjectMessage, TaskBoardMessage, project, task_board};
+use crate::app::project_order::ProjectList;
 use crate::app::state::ToastKind;
 use crate::app::{App, Message, RecentProjectMeta, Screen};
 
 type RemovedProjects = BTreeMap<String, BTreeSet<String>>;
 
+#[derive(Clone, Copy)]
+pub(crate) enum AddDestination {
+    Catalog,
+    Chat,
+    TaskBoard,
+}
+
 #[derive(Clone)]
 pub(crate) enum Event {
-    OpenMenu(Option<String>, String, Point),
+    OpenMenu(ProjectList, Option<String>, String, Point),
     CloseMenu,
+    TogglePin,
+    MoveUp,
+    MoveDown,
     CopyPath,
     Edit,
     EditLoaded(u64, Result<GetProjectResponse, String>),
     Remove,
     RemoveCanceled,
     RemoveConfirmed(String),
-    Add,
+    Add(ProjectList),
     Added {
         scope: String,
         from_picker: bool,
-        open_after_add: bool,
+        destination: AddDestination,
         result: Result<Option<(ProjectDto, String)>, String>,
     },
     RefreshTerminal,
+    RefreshTaskBoard,
+    ResizeTerminalSidebar(ResizeEvent),
     CatalogLoaded(u64, String, bool, Result<Vec<CliWorkbenchProject>, String>),
-    SearchOpened(Screen),
-    SearchChanged(Screen, String),
-    SearchClosed(Screen),
+    SearchOpened(ProjectList),
+    SearchChanged(ProjectList, String),
+    SearchClosed(ProjectList),
     SwitcherExpanded(Screen, bool),
     SwitchSurface(Screen, super::project_switcher::Destination),
 }
@@ -53,12 +67,12 @@ pub(crate) struct Menu {
     pub(crate) directory: String,
     pub(crate) point: Point,
     id: Option<String>,
-    screen: Screen,
+    list: ProjectList,
     scope: String,
 }
 
 pub(crate) struct Search {
-    screen: Screen,
+    list: ProjectList,
     pub(crate) query: String,
 }
 
@@ -68,12 +82,11 @@ pub(crate) struct State {
     pub(crate) adding: bool,
     search: Option<Search>,
     pub(super) switcher_screen: Option<Screen>,
-    pub(super) terminal_directory: Option<String>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
     pub(crate) catalog_loading: bool,
     catalog_request: u64,
     removing: Option<(String, String)>,
-    editing: Option<(String, Screen, String)>,
+    editing: Option<(String, ProjectList, String)>,
     edit_request: u64,
     removed: RemovedProjects,
     storage: Option<PathBuf>,
@@ -129,12 +142,18 @@ impl State {
         self.removed.get(&self.active_scope)
     }
 
-    pub(crate) fn menu(&self, screen: Screen) -> Option<&Menu> {
-        self.menu.as_ref().filter(|menu| menu.screen == screen)
+    pub(crate) fn menu(&self, list: ProjectList) -> Option<&Menu> {
+        self.menu.as_ref().filter(|menu| menu.list == list)
     }
 
-    pub(crate) fn search(&self, screen: Screen) -> Option<&Search> {
-        self.search.as_ref().filter(|search| search.screen == screen)
+    pub(crate) fn close_menu(&mut self, list: ProjectList) {
+        if self.menu(list).is_some() {
+            self.menu = None;
+        }
+    }
+
+    pub(crate) fn search(&self, list: ProjectList) -> Option<&Search> {
+        self.search.as_ref().filter(|search| search.list == list)
     }
 
     pub(crate) fn catalog(&self) -> Option<&BTreeMap<String, CliWorkbenchProject>> {
@@ -188,10 +207,9 @@ pub(crate) fn with_remove_confirmation<'a>(
 
 pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
     if app.workbench_projects.bind_endpoint(endpoint) {
-        if app.terminal.is_standalone() {
-            app.show_project_terminal(None);
-        } else {
-            app.workbench_projects.terminal_directory = None;
+        if let Some(previous) = app.terminal_project_override.take() {
+            let project = app.navigation_tabs.project_path.clone();
+            app.replace_project_terminal(Some(previous), project);
         }
         app.workspace_state.recent_projects.clear();
         app.workspace_state.recent_projects_edits.clear();
@@ -202,19 +220,41 @@ pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::OpenMenu(id, directory, point) => {
+        Event::OpenMenu(list, id, directory, point) if list.is_visible(app) => {
+            if list.is_task_board() {
+                app.task_board.task_board_context_menu = None;
+                app.task_board.work_sidebar_menu = None;
+                if list != ProjectList::TaskBoardPicker {
+                    app.task_board.work_toolbar_menu = None;
+                }
+            }
             app.workbench_projects.menu = Some(Menu {
                 id,
                 directory,
                 point,
-                screen: app.navigation_tabs.screen,
+                list,
                 scope: scope_key(&crate::app::config::gateway_client_endpoint()),
             });
         }
         Event::CloseMenu => app.workbench_projects.menu = None,
+        event @ (Event::TogglePin | Event::MoveUp | Event::MoveDown) => {
+            if let Some(menu) = app.workbench_projects.menu.take()
+                && menu.list.is_visible(app)
+                && menu.scope == scope_key(&crate::app::config::gateway_client_endpoint())
+            {
+                if matches!(event, Event::TogglePin) {
+                    return super::project_order::toggle_pin(app, menu.list, &menu.directory);
+                }
+                let (up, down) = super::project_order::neighbors(app, menu.list, &menu.directory);
+                let target = if matches!(event, Event::MoveUp) { up } else { down };
+                if let Some(target) = target.map(str::to_owned) {
+                    return super::project_order::move_to(app, menu.list, &menu.directory, &target);
+                }
+            }
+        }
         Event::CopyPath => {
             if let Some(menu) = app.workbench_projects.menu.take()
-                && menu.screen == app.navigation_tabs.screen
+                && menu.list.is_visible(app)
                 && menu.scope == scope_key(&crate::app::config::gateway_client_endpoint())
             {
                 return project::update(app, ProjectMessage::ProjectCopyPathPressed(menu.directory));
@@ -222,8 +262,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Edit => return edit(app),
         Event::EditLoaded(request, result) if request == app.workbench_projects.edit_request => {
-            if let Some((scope, screen, path)) = app.workbench_projects.editing.take()
-                && screen == app.navigation_tabs.screen
+            if let Some((scope, list, path)) = app.workbench_projects.editing.take()
+                && list.is_visible(app)
                 && scope == scope_key(&crate::app::config::gateway_client_endpoint())
                 && app.workbench_projects.removing.is_none()
                 && app.project_editor.project_edit_path.is_none()
@@ -248,20 +288,27 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Remove => {
             if let Some(menu) = app.workbench_projects.menu.take()
-                && menu.screen == app.navigation_tabs.screen
+                && menu.list.is_visible(app)
                 && menu.scope == scope_key(&crate::app::config::gateway_client_endpoint())
                 && !desktop_workspace::projects::is_builtin_workspace_project(&menu.directory)
             {
+                if menu.list.is_task_board() {
+                    app.task_board.work_toolbar_menu = None;
+                }
                 app.workbench_projects.removing = Some((menu.scope, menu.directory));
             }
         }
         Event::RemoveCanceled => app.workbench_projects.removing = None,
         Event::RemoveConfirmed(path) => return remove(app, path),
-        Event::Add if !app.workbench_projects.adding => {
-            let open_chat = app.navigation_tabs.screen != Screen::ProjectTerminal;
-            return add(app, None, open_chat);
+        Event::Add(list) if list.is_visible(app) => {
+            let destination = match list {
+                ProjectList::Terminal => AddDestination::Catalog,
+                list if list.is_task_board() => AddDestination::TaskBoard,
+                _ => AddDestination::Chat,
+            };
+            return pick_folder(app, destination);
         }
-        Event::Added { scope, from_picker, open_after_add, result } => {
+        Event::Added { scope, from_picker, destination, result } => {
             if from_picker {
                 app.workbench_projects.adding = false;
             }
@@ -281,8 +328,26 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             crate::app::projects::save_recent_projects_meta_background(
                 app.workspace_state.recent_projects_meta.clone(),
             );
-            if !open_after_add {
-                return refresh_lists(app);
+            match destination {
+                AddDestination::Catalog => return refresh_lists(app),
+                AddDestination::TaskBoard => {
+                    let list = ProjectList::Page(Screen::TaskBoard);
+                    let open = if list.is_visible(app) {
+                        if app
+                            .workbench_projects
+                            .search
+                            .as_ref()
+                            .is_some_and(|search| search.list.is_task_board())
+                        {
+                            app.workbench_projects.search = None;
+                        }
+                        task_board::update(app, TaskBoardMessage::OpenWorkProject(path))
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([open, refresh_lists(app)]);
+                }
+                AddDestination::Chat => {}
             }
             app.navigation_panels.show_system_settings = false;
             app.git.git_diff_fullscreen = false;
@@ -300,6 +365,18 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             return Task::batch([refresh, open]);
         }
         Event::RefreshTerminal => return refresh_catalog(app, true),
+        Event::RefreshTaskBoard if ProjectList::Page(Screen::TaskBoard).is_visible(app) => {
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            return Task::batch([
+                refresh_catalog(app, true),
+                super::project_order::ensure_loaded(app, endpoint),
+            ]);
+        }
+        Event::ResizeTerminalSidebar(event) if event.ratio.is_finite() => {
+            app
+                .terminal_projects_layout
+                .resize(event.split, event.ratio.clamp(0.07, 0.65));
+        }
         Event::CatalogLoaded(request, scope, show_error, result)
             if request == app.workbench_projects.catalog_request
                 && scope == scope_key(&crate::app::config::gateway_client_endpoint()) =>
@@ -322,14 +399,14 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Err(_) => {}
             }
         }
-        Event::SearchOpened(screen) if screen == app.navigation_tabs.screen => {
+        Event::SearchOpened(list) if list.is_visible(app) => {
             app.workbench_projects.menu = None;
-            app.workbench_projects.search = Some(Search { screen, query: String::new() });
+            app.workbench_projects.search = Some(Search { list, query: String::new() });
             return iced::widget::operation::focus(SEARCH_INPUT);
         }
-        Event::SearchChanged(screen, query) => {
+        Event::SearchChanged(list, query) if list.is_visible(app) => {
             if let Some(search) =
-                app.workbench_projects.search.as_mut().filter(|search| search.screen == screen)
+                app.workbench_projects.search.as_mut().filter(|search| search.list == list)
             {
                 search.query = query;
                 if search.query.is_empty() {
@@ -337,7 +414,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
         }
-        Event::SearchClosed(screen) if app.workbench_projects.search(screen).is_some() => {
+        Event::SearchClosed(list) if app.workbench_projects.search(list).is_some() => {
             app.workbench_projects.search = None;
         }
         Event::SwitcherExpanded(screen, expanded) if screen == app.navigation_tabs.screen => {
@@ -352,20 +429,26 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
 }
 
 fn edit(app: &mut App) -> Task<Message> {
-    let Some(Menu { id, directory, screen, scope, .. }) = app.workbench_projects.menu.take() else {
+    let Some(Menu { id, directory, list, scope, .. }) = app.workbench_projects.menu.take() else {
         return Task::none();
     };
     let endpoint = crate::app::config::gateway_client_endpoint();
-    if screen != app.navigation_tabs.screen || scope != scope_key(&endpoint) {
+    if !list.is_visible(app) || scope != scope_key(&endpoint) {
         return Task::none();
     }
+    let list = if list.is_task_board() {
+        app.task_board.work_toolbar_menu = None;
+        ProjectList::Page(Screen::TaskBoard)
+    } else {
+        list
+    };
     app.workbench_projects.edit_request = app.workbench_projects.edit_request.wrapping_add(1);
     app.workbench_projects.editing = None;
     let Some(id) = id else {
         return project::update(app, ProjectMessage::ProjectEditOpened(directory));
     };
     let request = app.workbench_projects.edit_request;
-    app.workbench_projects.editing = Some((scope, screen, directory));
+    app.workbench_projects.editing = Some((scope, list, directory));
     Task::perform(
         async move {
             let client = GatewayClient::new(endpoint)?;
@@ -390,15 +473,27 @@ pub(crate) fn open_dropped_directory(app: &mut App, path: &str) -> Option<Task<M
     Some(open_directory(app, path.to_owned()))
 }
 
+pub(crate) fn pick_project_folder(app: &mut App) -> Task<Message> {
+    pick_folder(app, AddDestination::Chat)
+}
+
+fn pick_folder(app: &mut App, destination: AddDestination) -> Task<Message> {
+    if app.workbench_projects.adding {
+        Task::none()
+    } else {
+        add(app, None, destination)
+    }
+}
+
 pub(crate) fn open_directory(app: &mut App, directory: String) -> Task<Message> {
-    add(app, Some(directory), true)
+    add(app, Some(directory), AddDestination::Chat)
 }
 
 pub(crate) fn register_directory(app: &mut App, directory: String) -> Task<Message> {
-    add(app, Some(directory), false)
+    add(app, Some(directory), AddDestination::Catalog)
 }
 
-fn add(app: &mut App, directory: Option<String>, open_after_add: bool) -> Task<Message> {
+fn add(app: &mut App, directory: Option<String>, destination: AddDestination) -> Task<Message> {
     let endpoint = crate::app::config::gateway_client_endpoint();
     if !crate::app::config::is_native_loopback_gateway(&endpoint) {
         return app.show_localized_toast(ToastKind::Error, "远程网关不支持选择本机目录。", vec![]);
@@ -428,7 +523,7 @@ fn add(app: &mut App, directory: Option<String>, open_after_add: bool) -> Task<M
             .await?;
             Ok(Some((project, directory)))
         },
-        move |result| Message::WorkbenchProjects(Event::Added { scope, from_picker, open_after_add, result }),
+        move |result| Message::WorkbenchProjects(Event::Added { scope, from_picker, destination, result }),
     )
 }
 
@@ -467,20 +562,12 @@ pub(crate) fn hide_project(app: &mut App, path: &str) -> std::io::Result<()> {
     }
     super::cli_workbench::remove_project(app, path);
     super::git_workbench::remove_project(app, path);
-    if app.workbench_projects.terminal_directory.as_deref() == Some(path) {
-        if app.terminal.is_standalone() {
-            app.show_project_terminal(None);
-        } else {
-            app.workbench_projects.terminal_directory = None;
-        }
-    }
     if app.terminal_project_override.as_deref() == Some(path) {
-        if app.terminal.is_standalone() {
-            app.terminal_project_override = None;
-        } else if let Some(directory) = app.navigation_tabs.project_path.clone() {
+        if let Some(directory) = app.navigation_tabs.project_path.clone() {
             app.select_terminal_project(directory);
         } else {
-            app.switch_project_terminal(Some(path.to_owned()), None);
+            app.terminal_project_override = None;
+            app.replace_project_terminal(Some(path.to_owned()), None);
         }
     }
     Ok(())

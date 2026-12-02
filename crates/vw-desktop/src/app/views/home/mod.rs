@@ -17,6 +17,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
         search_query: app.navigation_tabs.home_recent_project_search.as_deref(),
         project_menu: app.navigation_tabs.home_recent_project_menu.as_ref(),
         project_path: app.navigation_tabs.project_path.as_deref(),
+        project_order: app.project_order.order(),
     };
     desktop_navigation::views::home::view(&state, app.navigation_tabs.home_apps_bar_scroll_id.clone())
         .map(|event| {

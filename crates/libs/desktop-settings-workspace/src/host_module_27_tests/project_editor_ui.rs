@@ -701,6 +701,9 @@ fn view(app: &ProjectUi) -> Element<'_, Message> {
             recent_project_delete_confirm_idx: app.recent_project_delete_confirm_idx,
             recent_project_query: &app.recent_project_query,
             desktop_locale: app.desktop_locale,
+            order: None,
+            drag: None,
+            project_menu_anchor: None,
         },
         |event| match event {
             Event::OpenRecentPressed(path) => Message::OpenRecentPressed(path),

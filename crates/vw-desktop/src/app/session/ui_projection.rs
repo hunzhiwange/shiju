@@ -44,6 +44,7 @@ fn preserves_projection(message: &Message) -> bool {
         Message::None
         | Message::CopyDone
         | Message::Batch(_)
+        | Message::ProjectOrdering(_)
         | Message::SessionPinsLoaded(..)
         | Message::SessionDetailsHovered { .. }
         | Message::SessionDetailsLoaded(..) => true,

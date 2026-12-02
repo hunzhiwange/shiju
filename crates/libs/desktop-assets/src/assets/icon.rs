@@ -29,6 +29,8 @@ pub enum Icon {
     Globe,
     /// 无序列表图标
     ListUl,
+    /// A–Z 排序图标
+    SortAlphaDown,
     /// 链接图标
     Link,
     /// 45度倾斜链接图标

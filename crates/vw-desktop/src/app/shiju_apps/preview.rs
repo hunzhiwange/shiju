@@ -358,6 +358,7 @@ impl canvas::Program<Message> for Viewport {
 fn bounds(app: &App, preview: &Preview, viewport: Rectangle) -> Option<WebviewBounds> {
     if app.main_window_id.is_none()
         || app.navigation_tabs.screen != Screen::ShijuApps
+        || app.terminal.is_fullscreen
         || !matches!(app.startup_state, crate::app::state::NativeStartupState::Ready)
         || crate::app::webview_runtime::overlay_obscures_webview(app, !preview.fullscreen)
     {

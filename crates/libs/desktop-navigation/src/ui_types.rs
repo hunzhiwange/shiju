@@ -60,8 +60,6 @@ pub enum Screen {
     #[cfg(not(target_arch = "wasm32"))]
     AppTerminal,
     #[cfg(not(target_arch = "wasm32"))]
-    ProjectTerminal,
-    #[cfg(not(target_arch = "wasm32"))]
     GitWorkbench,
     Usage,
     Knowledge,

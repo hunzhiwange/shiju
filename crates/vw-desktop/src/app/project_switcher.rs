@@ -13,8 +13,8 @@ use iced::{Element, Length, Theme};
 
 use super::cli_workbench::{self, Surface};
 use super::i18n::I18n;
-use super::message::terminal;
-use super::state::ToastKind;
+use super::message::{ViewMessage, terminal, view};
+use super::state::{LayoutMode, ToastKind, WorkspaceMode};
 use super::workbench_projects::Event;
 use super::{App, Message, Screen};
 
@@ -24,7 +24,6 @@ const WIDTH: f32 = 286.0;
 const HEIGHT: f32 = 144.0;
 const ORB_SIZE: f32 = 28.0;
 const TARGET_SIZE: f32 = 38.0;
-pub(super) const TERMINAL_TAB_ID: &str = "project_terminal";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Destination {
@@ -35,12 +34,12 @@ pub(crate) enum Destination {
 }
 
 impl Destination {
-    fn screen(self) -> Screen {
+    fn screen(self) -> Option<Screen> {
         match self {
-            Self::Git => Screen::GitWorkbench,
-            Self::Workbench => Screen::CliWorkbench,
-            Self::AppTerminal => Screen::AppTerminal,
-            Self::ProjectTerminal => Screen::ProjectTerminal,
+            Self::Git => Some(Screen::GitWorkbench),
+            Self::Workbench => Some(Screen::CliWorkbench),
+            Self::AppTerminal => Some(Screen::AppTerminal),
+            Self::ProjectTerminal => None,
         }
     }
 }
@@ -51,22 +50,22 @@ fn available(app: &App) -> bool {
         && surface_idle(app)
 }
 
-fn surface_idle(app: &App) -> bool {
-    let terminal_idle = || {
-        !app.terminal_ssh.has_dialog()
-            && app.terminal.group_rename.is_none()
-            && app.terminal.tabs.iter().all(|tab| tab.edit_title.is_none())
-    };
+pub(super) fn surface_idle(app: &App) -> bool {
+    if cli_workbench::terminal_panel_visible(app)
+        && (app.terminal_ssh.has_dialog()
+            || app.terminal.group_rename.is_some()
+            || app.terminal.tabs.iter().any(|tab| tab.edit_title.is_some()))
+    {
+        return false;
+    }
     match app.navigation_tabs.screen {
         Screen::CliWorkbench => !app.cli_workbench.has_dialog(),
         Screen::AppTerminal => !app.app_terminal.has_dialog(),
-        Screen::ProjectTerminal => terminal_idle(),
         Screen::Project => {
             app.workspace_state.new_session_picker_project.is_none()
                 && !app.current_session_runtime_ref().is_some_and(|runtime| {
                     runtime.acp_options_state.open && runtime.acp_agent.is_some()
                 })
-                && (!cli_workbench::terminal_panel_visible(app) || terminal_idle())
         }
         _ => true,
     }
@@ -77,8 +76,7 @@ fn source_directory(app: &App) -> Option<&str> {
         Screen::GitWorkbench => app.git_workbench.switcher_project_directory(),
         Screen::CliWorkbench => app.cli_workbench.switcher_project_directory(),
         Screen::AppTerminal => app.app_terminal.switcher_project_directory(),
-        Screen::ProjectTerminal => app.terminal_project_path(),
-        Screen::Project if cli_workbench::terminal_panel_visible(app) => app.terminal_project_path(),
+        _ if cli_workbench::terminal_panel_visible(app) => app.terminal_project_path(),
         _ => None,
     }
     .filter(|directory| !directory.is_empty())
@@ -94,39 +92,66 @@ pub(super) fn close_if_hidden(app: &mut App) {
 
 pub(super) fn navigate(app: &mut App, source: Screen, target: Destination) -> iced::Task<Message> {
     app.workbench_projects.switcher_screen = None;
-    let settings = app.navigation_panels.show_system_settings;
-    if source != app.navigation_tabs.screen || (source == target.screen() && !settings) {
+    if source != app.navigation_tabs.screen || Some(source) == target.screen() {
         return iced::Task::none();
     }
-    let permitted = if matches!(target, Destination::ProjectTerminal) {
-        settings || surface_idle(app)
-    } else {
-        available(app)
-    };
-    if !permitted {
+    if matches!(target, Destination::ProjectTerminal) {
+        return if surface_idle(app) {
+            open_current_project_terminal(app)
+        } else {
+            iced::Task::none()
+        };
+    }
+    if !available(app) {
         return iced::Task::none();
     }
     let directory = source_directory(app).map(str::to_owned);
     match (target, directory) {
-        (Destination::ProjectTerminal, directory) => {
-            let candidates = [
-                directory,
-                app.workbench_projects.terminal_directory.clone(),
-                app.navigation_tabs.project_path.clone(),
-            ];
-            open_project_terminal(app, candidates.into_iter().flatten())
-        }
         (Destination::Git, Some(directory)) => super::git_workbench::open_project(app, directory),
         (Destination::Workbench | Destination::AppTerminal, Some(directory)) => {
-            let surface = Surface::from_screen(target.screen()).expect("CLI workbench destination");
+            let surface = target.screen().and_then(Surface::from_screen).expect("CLI workbench destination");
             let message = cli_workbench::Event::OpenProject(directory);
             app.update(surface.message(message))
         }
-        (_, None) => iced::Task::none(),
+        _ => iced::Task::none(),
+    }
+}
+
+pub(super) fn project_terminal_active(app: &App) -> bool {
+    if app.navigation_tabs.screen != Screen::Project
+        || app.navigation_tabs.project_path.is_none()
+        || app.navigation_tabs.project_path.as_deref() != app.terminal_project_path()
+        || app.navigation_panels.show_system_settings
+        || app.terminal.is_fullscreen
+        || !cli_workbench::terminal_panel_visible(app)
+    {
+        return false;
+    }
+    if app.mobile_layout.mode() == LayoutMode::Mobile {
+        return !app.mobile_layout.drawer_open && !app.mobile_layout.mine_open;
+    }
+    match app.navigation_mode.workspace_mode {
+        WorkspaceMode::Code => {
+            !app.git.git_diff_half_fullscreen || app.chat_interaction.chat_panel_half_fullscreen
+        }
+        WorkspaceMode::Work => {
+            !app.navigation_workspace.work_chat_fullscreen
+                && !app.navigation_workspace.work_resource_fullscreen
+                && !(app.navigation_workspace.work_resource_half_fullscreen
+                    && app.navigation_workspace.work_resources_visible
+                    && !app.navigation_workspace.work_chat_half_fullscreen)
+        }
     }
 }
 
 pub(super) fn terminal_entry_message(app: &App) -> Message {
+    if project_terminal_active(app)
+        || (cli_workbench::terminal_panel_visible(app)
+            && app.terminal_project_path().is_none()
+            && source_directory(app).is_none())
+    {
+        return Message::View(ViewMessage::ToggleTerminalPanel);
+    }
     Message::WorkbenchProjects(Event::SwitchSurface(
         app.navigation_tabs.screen,
         Destination::ProjectTerminal,
@@ -139,55 +164,66 @@ fn terminal_directory_available(app: &App, directory: &str) -> bool {
         && !app.workbench_projects.active_removed().is_some_and(|removed| removed.contains(directory))
 }
 
-pub(super) fn open_project_terminal(
-    app: &mut App,
-    candidates: impl IntoIterator<Item = String>,
-) -> iced::Task<Message> {
+fn open_current_project_terminal(app: &mut App) -> iced::Task<Message> {
     if !super::config::gateway_client_endpoint().is_loopback() {
         return app.show_localized_toast(ToastKind::Error, "远端终端只能通过网关 PTY 打开", vec![]);
     }
-    let directory = candidates.into_iter().find(|path| terminal_directory_available(app, path));
-    let tabs = &mut app.navigation_tabs;
-    if !tabs.open_tabs.iter().any(|tab| tab.id == TERMINAL_TAB_ID) {
-        tabs.open_tabs.push(desktop_navigation::components::top_bar::types::AppTab {
-            id: TERMINAL_TAB_ID.into(),
-            title: I18n::new(app.general_settings.desktop_locale).__("项目终端").into(),
-            screen: Screen::ProjectTerminal,
-            project_path: None,
-        });
-    }
-    tabs.active_tab_id = Some(TERMINAL_TAB_ID.into());
-    tabs.screen = Screen::ProjectTerminal;
-    app.session_state.session_view_cache.navigation_generation += 1;
+    let directory = if let Some(directory) = app.navigation_tabs.project_path.clone() {
+        if !terminal_directory_available(app, &directory) {
+            return app.show_localized_toast(ToastKind::Error, "项目目录不存在或不可访问", vec![]);
+        }
+        directory
+    } else if let Some(directory) = app
+        .terminal_project_path()
+        .into_iter()
+        .chain(source_directory(app))
+        .find(|path| terminal_directory_available(app, path))
+    {
+        directory.to_owned()
+    } else {
+        return show_project_terminal_panel(app);
+    };
+
+    let (tab_id, _) = desktop_workspace::projects::project_tab(&directory);
+    let open = if app.navigation_tabs.screen == Screen::Project
+        && app.navigation_tabs.project_path.as_deref() == Some(directory.as_str())
+    {
+        iced::Task::none()
+    } else if app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == tab_id) {
+        view::update(app, ViewMessage::TabSelected(tab_id))
+    } else {
+        app.open_project_and_index(directory.clone())
+    };
     app.navigation_panels.show_system_settings = false;
     app.navigation_panels.close_menu();
-    activate_terminal(app, directory)
-}
-
-fn activate_terminal(app: &mut App, directory: Option<String>) -> iced::Task<Message> {
-    let has_project = directory.is_some();
-    app.show_project_terminal(directory);
-    iced::Task::batch([
-        super::workbench_projects::ensure_project_catalog(app),
-        if has_project { terminal::event::focus_active_terminal(app) } else { iced::Task::none() },
-        terminal::reap_retired_task(app),
-    ])
-}
-
-pub(super) fn sync_terminal(app: &mut App) -> iced::Task<Message> {
-    let active = app.navigation_tabs.screen == Screen::ProjectTerminal;
-    if active == app.terminal.is_standalone() {
-        return iced::Task::none();
+    app.mobile_layout.drawer_open = false;
+    app.mobile_layout.mine_open = false;
+    app.select_terminal_project(directory);
+    if app.terminal.is_fullscreen {
+        app.terminal.set_fullscreen(false);
     }
-    if active {
-        let directory = app.workbench_projects.terminal_directory.clone().filter(|path| {
-            super::config::gateway_client_endpoint().is_loopback() && terminal_directory_available(app, path)
-        });
-        activate_terminal(app, directory)
+    match app.navigation_mode.workspace_mode {
+        WorkspaceMode::Code => {
+            app.chat_interaction.chat_panel_fullscreen = false;
+            app.git.git_diff_fullscreen = false;
+            app.git.git_diff_half_fullscreen = false;
+        }
+        WorkspaceMode::Work => {
+            app.navigation_workspace.work_chat_fullscreen = false;
+            app.navigation_workspace.work_resource_fullscreen = false;
+            app.navigation_workspace.work_resource_half_fullscreen = false;
+        }
+    }
+    iced::Task::batch([open, show_project_terminal_panel(app)])
+}
+
+pub(super) fn show_project_terminal_panel(app: &mut App) -> iced::Task<Message> {
+    let show = if cli_workbench::terminal_panel_visible(app) {
+        terminal::event::focus_active_terminal(app)
     } else {
-        app.leave_project_terminal();
-        terminal::reap_retired_task(app)
-    }
+        view::update(app, ViewMessage::ToggleTerminalPanel)
+    };
+    iced::Task::batch([show, terminal::reap_retired_task(app)])
 }
 
 pub(super) fn with_switcher<'a>(app: &App, base: Element<'a, Message>) -> Element<'a, Message> {
@@ -232,22 +268,30 @@ fn switcher(app: &App) -> Element<'static, Message> {
         (Destination::Git, Icon::GitBranch, "Git 工作台", 35.0, 86.0),
         (Destination::Workbench, Icon::Grid1x2, "我的工作台", 88.0, 29.0),
         (Destination::AppTerminal, Icon::Terminal, "应用终端", WIDTH - 88.0, 29.0),
-        (Destination::ProjectTerminal, Icon::FolderClosed, "项目终端", WIDTH - 35.0, 86.0),
+        (Destination::ProjectTerminal, Icon::FolderClosed, "聊天终端", WIDTH - 35.0, 86.0),
     ]
     .into_iter()
-    .filter(|(target, ..)| expanded && (has_project || matches!(target, Destination::ProjectTerminal)))
+    .filter(|_| expanded)
     {
-        let active = screen == target.screen();
+        let enabled = has_project || matches!(target, Destination::ProjectTerminal);
+        let active = match target {
+            Destination::ProjectTerminal => project_terminal_active(app),
+            _ => Some(screen) == target.screen(),
+        };
         let icon = icon_svg(icon, 17.0).style(move |theme: &Theme, _| iced::widget::svg::Style {
             color: Some(if active {
                 iced::Color::WHITE
-            } else {
+            } else if enabled {
                 theme.palette().text
+            } else {
+                theme.palette().text.scale_alpha(0.5)
             }),
         });
         let control = button(container(icon).center_x(TARGET_SIZE).center_y(TARGET_SIZE))
             .padding(0)
-            .on_press(Message::WorkbenchProjects(Event::SwitchSurface(screen, target)))
+            .on_press_maybe(
+                enabled.then_some(Message::WorkbenchProjects(Event::SwitchSurface(screen, target))),
+            )
             .style(move |theme, status| target_style(theme, status, active));
         let control = tooltip(control, text(i18n.__(label)).size(12), tooltip::Position::Top)
             .padding(6)

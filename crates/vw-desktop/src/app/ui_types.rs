@@ -18,6 +18,8 @@ pub enum Message {
     #[cfg(not(target_arch = "wasm32"))]
     #[allow(private_interfaces)]
     WorkbenchProjects(crate::app::workbench_projects::Event),
+    #[allow(private_interfaces)]
+    ProjectOrdering(crate::app::project_order::Event),
     #[cfg(not(target_arch = "wasm32"))]
     Voice(message::voice::Event),
     #[cfg(not(target_arch = "wasm32"))]

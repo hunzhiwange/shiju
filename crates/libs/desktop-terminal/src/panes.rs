@@ -52,6 +52,12 @@ impl TerminalPanes {
         self.grid.iter().find_map(|(pane, state)| state.tabs.contains(&id).then_some(*pane))
     }
 
+    pub fn tabs_containing(&self, id: u64) -> &[u64] {
+        self.owner(id)
+            .and_then(|pane| self.grid.get(pane))
+            .map_or(&[], |pane| pane.tabs.as_slice())
+    }
+
     pub fn select(&mut self, id: u64) -> bool {
         let Some(pane) = self.owner(id) else {
             return false;

@@ -1,0 +1,139 @@
+{
+  "platform": "macos",
+  "key": "openclaw",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/openclaw-2026.10.10-model-source-v3/node_modules/.bin/openclaw",
+        "version": "2026.10.10",
+        "sha256": "469e60c9f60b615ff71c985a54238ee532a8f949866d76aebe7d6e4bc7219902"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-openclaw-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-openclaw-model",
+              "turns": [
+                {
+                  "prompt": "Use the native read tool to open openclaw-bound-probe.txt.",
+                  "reply": "OPENCLAW_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-openclaw-read","object":"chat.completion.chunk","created":1,"model":"fixture-openclaw-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"probe0123456789abcdef01234567","type":"function","function":{"name":"read","arguments":"{\"path\":\"openclaw-bound-probe.txt\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-openclaw-read","object":"chat.completion.chunk","created":1,"model":"fixture-openclaw-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":24,"completion_tokens":8,"total_tokens":32}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-openclaw-first","object":"chat.completion.chunk","created":1,"model":"fixture-openclaw-model","choices":[{"index":0,"delta":{"role":"assistant","content":"OPENCLAW_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-openclaw-first","object":"chat.completion.chunk","created":1,"model":"fixture-openclaw-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":24,"completion_tokens":8,"total_tokens":32}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "probe0123456789abcdef01234567",
+                        "name": "read",
+                        "contains": "OPENCLAW_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session using the preceding tool result.",
+                  "reply": "OPENCLAW_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-openclaw-second","object":"chat.completion.chunk","created":1,"model":"fixture-openclaw-model","choices":[{"index":0,"delta":{"role":"assistant","content":"OPENCLAW_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-openclaw-second","object":"chat.completion.chunk","created":1,"model":"fixture-openclaw-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":24,"completion_tokens":8,"total_tokens":32}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "probe0123456789abcdef01234567",
+                        "name": "read",
+                        "contains": "OPENCLAW_BOUND_TOOL_RESULT"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this request open for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-openclaw-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-openclaw-model","choices":[{"index":0,"delta":{"role":"assistant","content":"OPENCLAW_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": null,
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-openclaw-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

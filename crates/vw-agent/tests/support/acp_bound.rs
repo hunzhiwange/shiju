@@ -138,7 +138,7 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
         let Some(runtime) = &spec.runtime else {
             if let (
                 Scenario::Bound { cases },
-                "cursor" | "droid" | "gemini" | "kilocode" | "kiro" | "vibe",
+                "cursor" | "droid" | "gemini" | "kilocode" | "kiro" | "openclaw" | "vibe",
                 "x86_64-apple-darwin",
             ) = (&spec.scenario, key, host.as_str())
             {
@@ -295,6 +295,10 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
+    if (platform, key) == ("macos", "openclaw") {
+        return stage.join("workspace");
+    }
+
     if matches!((platform, key), ("macos", "cursor" | "gemini" | "kilocode" | "kiro")) {
         return stage.join("workspace");
     }
@@ -443,6 +447,13 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        if (platform, key) == ("macos", "openclaw") && native == "aarch64-apple-darwin" {
+            fs::write(
+                workspace.join("openclaw-bound-probe.txt"),
+                b"OPENCLAW_BOUND_TOOL_RESULT\n",
+            )
+            .expect("prepare OpenClaw workspace probe");
+        }
         if (platform, key) == ("macos", "gemini") && native == "aarch64-apple-darwin" {
             gemini_macos::prepare(&workspace).expect("prepare the Gemini workspace probes");
         }

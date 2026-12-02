@@ -297,3 +297,7 @@ mod windows_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "openclaw_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "openclaw_macos_tests.rs"]
+mod macos_tests;

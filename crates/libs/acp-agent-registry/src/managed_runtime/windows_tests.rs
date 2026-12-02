@@ -49,7 +49,7 @@ fn pe_fixture(arch: &str) -> Vec<u8> {
 }
 
 fn fixture(bytes: &[u8]) -> NativeArtifact {
-    let target = serde_json::from_value(serde_json::json!({
+    reviewed_fixture(serde_json::json!({
         "status": "reviewed",
         "package": "fixture",
         "version": "1.0.0",
@@ -62,11 +62,83 @@ fn fixture(bytes: &[u8]) -> NativeArtifact {
         "archive_sha256": "a".repeat(64),
         "files": {"bin/fixture.exe": hex::encode(Sha256::digest(bytes))},
     }))
-    .unwrap();
+}
+
+fn reviewed_fixture(contract: serde_json::Value) -> NativeArtifact {
+    let target = serde_json::from_value(contract).unwrap();
     let Target::Reviewed { artifact } = target else {
         panic!("reviewed fixture did not select a native installer");
     };
     *artifact
+}
+
+fn raw_pe_contract(bytes: &[u8]) -> serde_json::Value {
+    let hash = hex::encode(Sha256::digest(bytes));
+    serde_json::json!({
+        "status": "reviewed",
+        "package": "fixture",
+        "version": "1.0.0",
+        "layout": "standalone",
+        "bin": "fixture.exe",
+        "args": ["--acp"],
+        "archive_format": "pe",
+        "archive_url": "https://example.invalid/fixture.exe",
+        "archive_size": bytes.len(),
+        "archive_sha256": hash,
+        "files": {"fixture.exe": hash},
+    })
+}
+
+#[test]
+fn windows_acp_raw_pe_uses_existing_tree_machine_and_command_checks() {
+    for (arch, foreign_arch) in [("x86_64", "aarch64"), ("aarch64", "x86_64")] {
+        let bytes = pe_fixture(arch);
+        let mut artifact = reviewed_fixture(raw_pe_contract(&bytes));
+        assert!(artifact.validate(b"").is_ok());
+        let runtime = tempfile::tempdir().unwrap();
+        let entry = runtime.path().join("fixture.exe");
+        std::fs::write(&entry, &bytes).unwrap();
+        let reviewed = verify_native(runtime.path(), &artifact, arch).unwrap();
+        assert_eq!(reviewed.0, entry.to_str().unwrap());
+        assert_eq!(reviewed.1, vec!["--acp".to_owned()]);
+        assert!(verify_identity(reviewed.clone(), entry.to_str().unwrap(), Some(&reviewed.1)).is_ok());
+        assert!(verify_identity(reviewed, entry.to_str().unwrap(), Some(&[])).is_err());
+        assert!(verify_native(runtime.path(), &artifact, foreign_arch).is_err());
+        artifact.archive_size = Some(bytes.len() as u64 + 1);
+        assert!(verify_native(runtime.path(), &artifact, arch).is_err());
+        artifact.archive_size = Some(bytes.len() as u64);
+        let mut tampered = bytes;
+        *tampered.last_mut().unwrap() ^= 1;
+        std::fs::write(&entry, tampered).unwrap();
+        assert!(verify_native(runtime.path(), &artifact, arch).is_err());
+    }
+}
+
+#[test]
+fn windows_acp_raw_pe_requires_one_unmodified_root_executable() {
+    let valid = raw_pe_contract(&pe_fixture("x86_64"));
+    for (field, value) in [
+        ("archive_size", serde_json::Value::Null),
+        ("archive_size", serde_json::json!(0)),
+        ("archive_sha256", serde_json::json!("0".repeat(64))),
+        ("engine", serde_json::json!("fixture.exe")),
+        ("original", valid["files"].clone()),
+        ("patch_sha256", serde_json::json!("0".repeat(64))),
+    ] {
+        let mut contract = valid.clone();
+        contract[field] = value;
+        assert!(reviewed_fixture(contract).validate(b"").is_err(), "{field}");
+    }
+    let hash = valid["archive_sha256"].clone();
+    let mut extra = valid.clone();
+    extra["files"]["extra.exe"] = hash.clone();
+    assert!(reviewed_fixture(extra).validate(b"").is_err());
+    let mut nested = valid.clone();
+    nested["bin"] = serde_json::json!("bin/fixture.exe");
+    nested["files"] = serde_json::json!({"bin/fixture.exe": hash});
+    assert!(reviewed_fixture(nested).validate(b"").is_err());
+    assert!(reviewed_fixture(valid).validate(b"patch").is_err());
+    assert!(matches!(fixture(&[]).archive_format, ArchiveFormat::Zip));
 }
 
 #[test]

@@ -82,14 +82,24 @@ enum Target {
     },
 }
 
-/// A fixed ZIP with paths relative to the standalone runtime root. The optional
-/// patch modifies pinned input files in place. Every installed file is pinned.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ArchiveFormat {
+    #[default]
+    Zip,
+    Pe,
+}
+
+/// Fixed download with installed paths relative to the standalone runtime root.
 #[derive(Deserialize)]
 struct NativeArtifact {
     #[serde(flatten)]
     contract: Contract,
     archive_url: String,
     archive_sha256: String,
+    #[serde(default)]
+    archive_format: ArchiveFormat,
+    archive_size: Option<u64>,
     #[serde(default)]
     original: std::collections::BTreeMap<String, String>,
     args: Vec<String>,
@@ -169,6 +179,18 @@ impl NativeArtifact {
                 !engine.to_ascii_lowercase().ends_with(".exe")
                     || !contract.files.contains_key(engine)
             })
+        {
+            return Err(INVALID_CONTRACT.into());
+        }
+        if matches!(self.archive_format, ArchiveFormat::Pe)
+            && (self.archive_size.is_none_or(|size| size == 0)
+                || contract.bin.contains('/')
+                || contract.files.len() != 1
+                || contract.files[&contract.bin] != self.archive_sha256
+                || contract.engine.is_some()
+                || contract.patch_sha256.is_some()
+                || !patch.is_empty()
+                || !self.original.is_empty())
         {
             return Err(INVALID_CONTRACT.into());
         }
@@ -308,6 +330,11 @@ fn verify_native(
         return Err("Windows ACP installation is incomplete".into());
     }
     let entry = directory.join(&artifact.contract.bin);
+    if matches!(artifact.archive_format, ArchiveFormat::Pe)
+        && entry.metadata().ok().map(|metadata| metadata.len()) != artifact.archive_size
+    {
+        return Err("Windows ACP executable size differs from the reviewed download".into());
+    }
     verify_pe(&entry, arch)?;
     if let Some(engine) = &artifact.contract.engine {
         verify_pe(&directory.join(engine), arch)?;

@@ -16,9 +16,11 @@ assets, runtime, agent = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 def run(args, cwd=None):
     subprocess.run(args, cwd=cwd, check=True, stdin=subprocess.DEVNULL)
 
-def copy_download(response, output):
+def copy_download(response, output, expected_size=None):
     length = response.headers.get('Content-Length', '')
     total = int(length) if length.isdecimal() else None
+    if expected_size is not None and total is not None and total != expected_size:
+        raise RuntimeError('Windows ACP executable download size mismatch')
     downloaded = 0
     last_bytes = 0
     last_time = time.monotonic()
@@ -30,13 +32,17 @@ def copy_download(response, output):
 
     report(0)
     while chunk := response.read1(256 * 1024):
-        output.write(chunk)
         downloaded += len(chunk)
+        if expected_size is not None and downloaded > expected_size:
+            raise RuntimeError('Windows ACP executable download exceeds the reviewed size')
+        output.write(chunk)
         now = time.monotonic()
         if now - last_time >= 0.5:
             report(int((downloaded - last_bytes) / (now - last_time)))
             last_bytes, last_time = downloaded, now
     print('SHIJU_DOWNLOAD null', flush=True)
+    if expected_size is not None and downloaded != expected_size:
+        raise RuntimeError('Windows ACP executable download size mismatch')
 
 def digest(path):
     result = hashlib.sha256()
@@ -129,22 +135,30 @@ def install_windows_native(arch):
                 raise RuntimeError('Windows ACP downloads require HTTPS')
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
-    archive_path = assets / 'artifact.zip'
+    is_pe = contract.get('archive_format') == 'pe'
+    archive_path = assets / 'artifact'
     url = contract['archive_url']
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
         raise RuntimeError('Windows ACP downloads require an HTTPS release URL')
     opener = urllib.request.build_opener(HttpsRedirect())
+    expected_size = contract['archive_size'] if is_pe else None
     with opener.open(url, timeout=30) as response, archive_path.open('xb') as output:
-        copy_download(response, output)
+        copy_download(response, output, expected_size)
     if digest(archive_path) != contract['archive_sha256']:
         raise RuntimeError('Windows ACP archive checksum mismatch')
+
+    runtime.mkdir()
+    if is_pe:
+        # Rust accepts exactly one pinned EXE at the root and verifies the tree
+        # and target PE machine before moving it into the published directory.
+        archive_path.rename(runtime / contract['bin'])
+        return
 
     # Rust has already validated each Windows path before staging the contract.
     # Extract only pinned regular files and never materialize archive links.
     original = contract.get('original', {})
     inputs = contract['files'] | original
-    runtime.mkdir()
     with zipfile.ZipFile(archive_path) as archive:
         members = {}
         for item in archive.infolist():

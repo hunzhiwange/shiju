@@ -35,7 +35,7 @@ Get-FileHash -Algorithm SHA256 $AcpMsi
 | 传输 | 公共四轮验收可使用 SSE、原生 Python stdio 或 Streamable HTTP 下游夹具。逐 key 探针仍须走实际挂载或宿主审批桥，证明原调用 ID、单次审批、实际下游读取及撤除和拒绝零调用。HTTP 夹具只记录抵达下游的证据。Codex、Dirac、Kilo Code、DeepAgents 等的受管入口和桥接按各自回执补齐。 |
 | 数字员工 | 专用回执已接入打包子命令、认证拒绝及通用模型来源拒绝的诊断。深度完成需观测认证聊天、原网关及 ACP 会话 ID、重连、停止、原生子进程身份和 Job 清空。当前 Windows 探针仍缺认证会话观测，诊断完成后保持非零。 |
 | 技能 | 网关私有视图能创建 Windows 选集，供应商挂载需另有逐 key 的受审入口、视图身份和撤除证据。GLM 当前发布代码读取 symlink 目标，Windows 视图复制内容，仍需验证扫描器契约及路径身份。请求、供应商准备和原生扫描器分派继续拒绝未受审选集。 |
-| 运行时 | 当前 Windows 安装路径支持固定 ZIP 及 GLM 兼容入口。需要单文件 PE、npm/Node 固定依赖树、私有历史、补丁或跨架构搜索依赖的候选仍按逐 key 回执的合约门禁处理。MiMo Windows 桌面原生工具增加当前完全访问授权检查，其模型来源仍由合约决定。 |
+| 运行时 | Windows 安装路径支持固定 ZIP、单文件原生 PE 及 GLM 兼容入口。逐 key 合约继续约束安装和模型来源。MiMo Windows 桌面原生工具要求当前完全访问授权。 |
 | 生命周期 | 普通 ACP/终端沿用先挂起、再分配 Job 的入口。异常退出正好落在创建与分配之间仍可能留下挂起进程。现有 AppContainer 路径提供创建时入 Job，其受限标准流形状不能直接替换稳定 Rust/Tokio 的普通子进程。分离的队列 owner 另有启动窗口。详见[生命周期回执](process-lifecycle.md)。 |
 | 原生隔离 | 低权限 AppContainer 需在两种架构实证零网络能力、工作区拒绝、授权回调、取消与回收。离线标准流入口只适用于满足其文件和子进程约束的进程，涉及直接工作区、原生子进程、网络或代理投影的 key 继续依赖各自授权与隔离证据。详见[原生隔离回执](../mcp-acceptance/windows/native-isolation.md)。 |
 
@@ -47,3 +47,17 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-host-io --lib window
 ```
 
 打包夹具回归使用 `python3 -m unittest discover -s scripts/tests -p test_windows_bundle.py`。原生回归记录实际有效用例数。macOS 运行本卡指定的 `vw-acp` 别名用例及已授权的 GLM 挂载烟测。
+
+## 单文件 PE 合约
+
+逐 key 会话在目标架构审定独立发行物后，可在该架构的 `reviewed`、`standalone` 条目中填写 `archive_format: "pe"`、固定 HTTPS `archive_url`、精确的 `archive_size` 和 `archive_sha256`。用根目录内唯一的 `bin` EXE 名作为 `files` 的唯一键，两个 SHA-256 必须相同。合约固定 ACP 启动参数，使用空补丁文件，省略 `engine`、`engine_version`、`original` 和 `patch_sha256`。下载按固定字节数停止并校验 SHA-256。网关在私有暂存和发布后复核文件集合、字节数、摘要及目标 PE 架构，发现与启动继续校验安装身份和参数。
+
+- OMP、Grok、Kimi 可按各自回执核对独立 EXE 的 URL、大小、摘要、目标架构、签名策略和启动参数，再由对应会话审核启用。选模能力单独取证，本轮保持候选合约。参见 [OMP](omp.md)、[Grok](grok.md) 和 [Kimi](kimi.md)。
+- Poolside 的固定下载为 tar.gz。归档内 EXE 的摘要可用于后续制品核验。现有合约继续等待归档安装和 EULA 同意接线。参见 [Poolside](poolside.md)。
+- Junie 沿用已审 ZIP 合约。第 17 卡 `90bba09fff` 确认 Windows CPython 的 `ZipInfo.filename` 已规范化反斜杠，现有白名单可直接匹配。
+
+本轮只编写了共享接线和测试，待统一回归两架构的错架构、篡改、下载超限、冷装、重启发现及幂等。
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-agent-registry --lib windows_acp_raw_pe_
+```

@@ -113,6 +113,48 @@ print('ISOLATED')
     assert!(!binding.accepts(&token, binding.identity()));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn acp_model_source_opencode_responses_keeps_selected_routes_and_private_xdg() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = tempfile::tempdir().unwrap();
+    let mut profile = profile();
+    profile.state_root = Some(state.path().to_owned());
+    let api = profile.model_api.as_mut().unwrap();
+    api.adapter = "openai-responses".into();
+    api.url = "https://example.invalid/v1/responses".into();
+    let endpoint = "http://127.0.0.1:12345";
+    configure(&mut profile, endpoint).unwrap();
+
+    let env = &profile.config().env;
+    let config: serde_json::Value =
+        serde_json::from_str(&env["OPENCODE_CONFIG_CONTENT"]).unwrap();
+    let provider = &config["provider"]["session-provider"];
+    assert_eq!(provider["npm"], "@ai-sdk/openai");
+    assert_eq!(provider["options"]["baseURL"], format!("{endpoint}/v1"));
+    assert_eq!(provider["options"]["apiKey"], "{env:VW_OPENCODE_RELAY_TOKEN}");
+    let selected = "session-provider/selected-model";
+    assert_eq!(config["model"], selected);
+    assert_eq!(config["small_model"], selected);
+    for agent in ["build", "plan", "general", "explore", "title", "summary", "compaction"] {
+        assert_eq!(config["agent"][agent]["model"], selected);
+    }
+    for key in ["XDG_CONFIG_HOME", "OPENCODE_CONFIG_DIR", "OPENCODE_TEST_HOME"] {
+        let path = Path::new(&env[key]);
+        assert!(path.starts_with(profile.directory()));
+        assert_eq!(path.symlink_metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    }
+    for key in ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+        let path = Path::new(&env[key]);
+        assert!(path.starts_with(state.path().join("acp-opencode-state")));
+        assert_eq!(path.symlink_metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    }
+    assert!(!env.contains_key("HOME"));
+    assert!(!env["OPENCODE_CONFIG_CONTENT"].contains(env["VW_OPENCODE_RELAY_TOKEN"].as_str()));
+    assert!(!env["OPENCODE_CONFIG_CONTENT"].contains("example.invalid"));
+}
+
 #[test]
 fn acp_model_source_opencode_conflicts_fail_before_creating_runtime_state() {
     for key in ["OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT", "XDG_DATA_HOME", "https_proxy"] {

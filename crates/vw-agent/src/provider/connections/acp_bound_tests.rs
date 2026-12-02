@@ -26,6 +26,9 @@ mod gemini_macos;
 #[path = "acp_bound_tests/responses_tool_result.rs"]
 mod responses_tool_result;
 
+#[path = "acp_bound_tests/opencode_macos.rs"]
+mod opencode_macos;
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "acp_bound_tests/kilocode_macos.rs"]
 mod kilocode_macos;
@@ -43,6 +46,7 @@ pub struct Case {
     connection: Connection,
     model: String,
     model_output_limit: Option<u64>,
+    model_tool_call: Option<bool>,
     #[serde(default)]
     model_temperature: bool,
     #[serde(default)]
@@ -258,6 +262,7 @@ struct Capture {
     goose_auxiliary: Option<goose_macos::AuxiliaryRequests>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     kilocode_title: Option<kilocode_macos::TitleRequests>,
+    opencode_title: Option<opencode_macos::TitleRequests>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     vibe_title: Option<vibe_macos::TitleRequests>,
     changed: Notify,
@@ -330,6 +335,11 @@ async fn inference(
         .await
         .ok()
         .and_then(|body| serde_json::from_slice::<Value>(&body).ok());
+    if let (Some(title), Some(body)) = (&capture.opencode_title, &json)
+        && let Some(response) = title.respond(&capture.case, &parts, body)
+    {
+        return response;
+    }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     if let (Some(auxiliary), Some(body)) = (&capture.goose_auxiliary, &json)
         && let Some(response) = auxiliary.respond(&capture.case, &parts, body)
@@ -524,6 +534,10 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
         Expected::Reject { .. } => Vec::new(),
     };
     let capture = Arc::new(Capture {
+        opencode_title: (key == "opencode"
+            && case.upstream_protocol == ModelProtocol::Responses
+            && matches!(&case.expected, Expected::Reply { .. }))
+        .then(opencode_macos::TitleRequests::default),
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         goose_auxiliary: (key == "goose" && matches!(&case.expected, Expected::Reply { .. }))
             .then(goose_macos::AuxiliaryRequests::default),
@@ -563,7 +577,9 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
         .ok_or("built-in ACP profile is unavailable")?;
     profile.enabled = true;
     profile.defaults.full_access = false;
-    let mut model_config = json!({"name":"ACP fixture","tool_call":true,"status":"active"});
+    let mut model_config = json!({
+        "name":"ACP fixture","tool_call":case.model_tool_call.unwrap_or(true),"status":"active"
+    });
     if case.model_temperature {
         model_config["temperature"] = true.into();
     }
@@ -761,6 +777,7 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                 result?;
             }
             println!("acp-bound-stage revocation");
+            let opencode_titles_before = capture.opencode_title.as_ref().map(|titles| titles.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             let auxiliary_before = capture.goose_auxiliary.as_ref().map(|requests| requests.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -791,6 +808,13 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             let result = chat_result(response, Some(revoked_error), "", false).await;
             assert_receipts(&capture.seen.lock().unwrap(), count)?;
             result?;
+            if let Some(titles) = &capture.opencode_title {
+                let count = titles.count();
+                if count == 0 || Some(count) != opencode_titles_before {
+                    return Err("OpenCode title request missing or continued after revocation");
+                }
+                println!("acp-bound-result opencode_title_requests={count}");
+            }
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             if let Some(requests) = &capture.goose_auxiliary {
                 if Some(requests.count()) != auxiliary_before {

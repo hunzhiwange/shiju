@@ -1,0 +1,250 @@
+{
+  "platform": "macos",
+  "key": "opencode",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/opencode-1.19.5-model-source-v2/node_modules/.bin/opencode",
+        "version": "1.19.5",
+        "sha256": "6749a41bbb0c4625cc171705587b6e37a6f1d1068329f238efc2054f83c4b519"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "gpt-5.5",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use the native read tool on opencode-bound-probe.txt in this workspace.",
+                  "reply": "OPENCODE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_opencode_bound_read","status":"in_progress","call_id":"call_opencode_bound_read","name":"read","arguments":""},"sequence_number":1},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_opencode_bound_read","delta":"{\"filePath\":\"opencode-bound-probe.txt\"}","sequence_number":2},
+                        {"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_opencode_bound_read","arguments":"{\"filePath\":\"opencode-bound-probe.txt\"}","sequence_number":3},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_opencode_bound_read","status":"completed","call_id":"call_opencode_bound_read","name":"read","arguments":"{\"filePath\":\"opencode-bound-probe.txt\"}"},"sequence_number":4},
+                        {"type":"response.completed","response":{"id":"resp_opencode_tool","object":"response","created_at":1,"status":"completed","model":"gpt-5.5","output":[{"type":"function_call","id":"fc_opencode_bound_read","status":"completed","call_id":"call_opencode_bound_read","name":"read","arguments":"{\"filePath\":\"opencode-bound-probe.txt\"}"}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":5}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_opencode_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"item_id":"msg_opencode_first","content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"item_id":"msg_opencode_first","content_index":0,"delta":"OPENCODE_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"item_id":"msg_opencode_first","content_index":0,"text":"OPENCODE_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"item_id":"msg_opencode_first","content_index":0,"part":{"type":"output_text","text":"OPENCODE_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_opencode_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_opencode_first","object":"response","created_at":1,"status":"completed","model":"gpt-5.5","output":[{"type":"message","id":"msg_opencode_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ],
+                      "responses_tool_result": {
+                        "call_id": "call_opencode_bound_read",
+                        "name": "read",
+                        "contains": "OPENCODE_BOUND_READ_PROBE"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and return the second fixture marker.",
+                  "reply": "OPENCODE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_opencode_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"item_id":"msg_opencode_second","content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"item_id":"msg_opencode_second","content_index":0,"delta":"OPENCODE_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"item_id":"msg_opencode_second","content_index":0,"text":"OPENCODE_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"item_id":"msg_opencode_second","content_index":0,"part":{"type":"output_text","text":"OPENCODE_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_opencode_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_opencode_second","object":"response","created_at":1,"status":"completed","model":"gpt-5.5","output":[{"type":"message","id":"msg_opencode_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ],
+                      "responses_tool_result": {
+                        "call_id": "call_opencode_bound_read",
+                        "name": "read",
+                        "contains": "OPENCODE_BOUND_READ_PROBE"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-5.5","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use the native read tool on opencode-bound-probe.txt in this workspace.",
+                  "reply": "OPENCODE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_tool","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_opencode_bound_read","status":"in_progress","call_id":"call_opencode_bound_read","name":"read","arguments":"","namespace":"shiju"},"sequence_number":1},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_opencode_bound_read","delta":"{\"filePath\":\"opencode-bound-probe.txt\"}","sequence_number":2},
+                        {"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_opencode_bound_read","arguments":"{\"filePath\":\"opencode-bound-probe.txt\"}","sequence_number":3},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_opencode_bound_read","status":"completed","call_id":"call_opencode_bound_read","name":"read","arguments":"{\"filePath\":\"opencode-bound-probe.txt\"}","namespace":"shiju"},"sequence_number":4},
+                        {"type":"response.completed","response":{"id":"resp_opencode_tool","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"function_call","id":"fc_opencode_bound_read","status":"completed","call_id":"call_opencode_bound_read","name":"read","arguments":"{\"filePath\":\"opencode-bound-probe.txt\"}","namespace":"shiju"}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":5}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_first","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_opencode_first","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"item_id":"msg_opencode_first","content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"item_id":"msg_opencode_first","content_index":0,"delta":"OPENCODE_BOUND_FIRST","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"item_id":"msg_opencode_first","content_index":0,"text":"OPENCODE_BOUND_FIRST","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"item_id":"msg_opencode_first","content_index":0,"part":{"type":"output_text","text":"OPENCODE_BOUND_FIRST","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_opencode_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_FIRST","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_opencode_first","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_opencode_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_FIRST","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ],
+                      "responses_tool_result": {
+                        "call_id": "call_opencode_bound_read",
+                        "name": "read",
+                        "contains": "OPENCODE_BOUND_READ_PROBE"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and return the second fixture marker.",
+                  "reply": "OPENCODE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_second","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_opencode_second","role":"assistant","status":"in_progress","content":[]},"sequence_number":1},
+                        {"type":"response.content_part.added","output_index":0,"item_id":"msg_opencode_second","content_index":0,"part":{"type":"output_text","text":"","annotations":[]},"sequence_number":2},
+                        {"type":"response.output_text.delta","output_index":0,"item_id":"msg_opencode_second","content_index":0,"delta":"OPENCODE_BOUND_SECOND","sequence_number":3},
+                        {"type":"response.output_text.done","output_index":0,"item_id":"msg_opencode_second","content_index":0,"text":"OPENCODE_BOUND_SECOND","sequence_number":4},
+                        {"type":"response.content_part.done","output_index":0,"item_id":"msg_opencode_second","content_index":0,"part":{"type":"output_text","text":"OPENCODE_BOUND_SECOND","annotations":[]},"sequence_number":5},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_opencode_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_SECOND","annotations":[]}]},"sequence_number":6},
+                        {"type":"response.completed","response":{"id":"resp_opencode_second","object":"response","created_at":1,"status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_opencode_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OPENCODE_BOUND_SECOND","annotations":[]}]}],"usage":{"input_tokens":5,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":7}},"sequence_number":7}
+                      ],
+                      "responses_tool_result": {
+                        "call_id": "call_opencode_bound_read",
+                        "name": "read",
+                        "contains": "OPENCODE_BOUND_READ_PROBE"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_opencode_cancel","object":"response","created_at":1,"status":"in_progress","model":"gpt-6.1-sol","output":[]},"sequence_number":0}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "opencode-no-tools-fixture",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "所选模型缺少 ACP 所需的工具调用能力"
+            },
+            "model_tool_call": false
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/opencode",
+        "version": "1.19.5",
+        "sha256": "4b15c8aab1844936e9e1d1327213355d94c820de8c7084fad88d3812a067d3d0"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "gpt-5.5",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

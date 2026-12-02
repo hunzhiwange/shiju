@@ -295,6 +295,10 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
+    if (platform, key) == ("macos", "opencode") {
+        return stage.join("workspace");
+    }
+
     if (platform, key) == ("macos", "openclaw") {
         return stage.join("workspace");
     }
@@ -473,6 +477,10 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         if native == "aarch64-apple-darwin" && key == "cortex-code" {
             fs::write(workspace.join("cortex-bound-probe.txt"), b"CORTEX_BOUND_TOOL_RESULT")
                 .expect("prepare Cortex workspace probe");
+        }
+        if native == "aarch64-apple-darwin" && key == "opencode" {
+            fs::write(workspace.join("opencode-bound-probe.txt"), b"OPENCODE_BOUND_READ_PROBE\n")
+                .expect("prepare OpenCode workspace probe");
         }
         if native == "aarch64-apple-darwin" && key == "kilocode" {
             fs::write(workspace.join("kilocode-bound-probe.txt"), b"Kilocode glob probe\n")

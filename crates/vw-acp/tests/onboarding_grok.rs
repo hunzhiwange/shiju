@@ -5,12 +5,23 @@ fn acp_onboarding_grok_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("grok").expect("Grok Build must be registered");
     assert_eq!(spec.display_name, "Grok Build");
-    if spec.command == "npx" {
+    if cfg!(windows) {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+    } else if spec.command == "npx" {
         assert_eq!(spec.args, ["-y", "@xai-official/grok@1.0.77", "agent", "stdio"]);
     } else {
         assert_eq!(std::path::Path::new(&spec.command).file_stem().unwrap(), "grok");
         assert_eq!(spec.args, ["agent", "stdio"]);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn acp_onboarding_grok_windows_rejects_npx_fallback() {
+    let args = ["-y", "@xai-official/grok@1.0.77", "agent", "stdio"].map(str::to_owned);
+    assert!(acp_agent_registry::verify_windows_acp_launch("grok", "npx", &args, false).is_err());
+    assert_eq!(acp_agent_registry::windows_acp_model_sources("grok"), (false, false));
 }
 
 async fn run_peer(deny: bool) {
@@ -43,16 +54,23 @@ for line in sys.stdin:
  else:result={}
  if 'id' in r:print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
 "#).unwrap();
+    let (python, mut args) = if cfg!(windows) {
+        ("py.exe", vec!["-3".into()])
+    } else {
+        ("python3", Vec::new())
+    };
+    args.extend([
+        "-u".into(),
+        script.display().to_string(),
+        capture.display().to_string(),
+        if deny { "deny" } else { "allow" }.into(),
+    ]);
+    let agent = if cfg!(windows) { "grok-test-peer" } else { "grok" };
     let client = AcpClient::new(
-        "grok",
+        agent,
         AcpAgentConfig {
-            command: "python3".into(),
-            args: vec![
-                "-u".into(),
-                script.display().to_string(),
-                capture.display().to_string(),
-                if deny { "deny" } else { "allow" }.into(),
-            ],
+            command: python.into(),
+            args,
             env: Default::default(),
         },
     )
@@ -137,7 +155,7 @@ async fn acp_onboarding_grok_missing_executable_fails() {
     let client = vw_acp::AcpClient::new(
         "grok",
         vw_acp::AcpAgentConfig {
-            command: directory.path().join("missing-glm").display().to_string(),
+            command: directory.path().join("missing-grok").display().to_string(),
             args: vec![],
             env: Default::default(),
         },

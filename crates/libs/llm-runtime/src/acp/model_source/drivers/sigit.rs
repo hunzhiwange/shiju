@@ -116,3 +116,7 @@ mod tests;
 #[cfg(all(test, windows))]
 #[path = "sigit_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "sigit_linux_tests.rs"]
+mod linux_tests;

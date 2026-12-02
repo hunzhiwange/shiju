@@ -27,7 +27,7 @@ REVISION = f"sigit-{VERSION}-model-source-v4"
 MCP_TOOL = "mcp__coexistence__read_probe"
 
 
-def launch(env):
+def launch(env, *, candidate=None):
     system, architecture = platform.system(), platform.machine()
     linux = system == "Linux"
     require(linux or (system, architecture) == ("Darwin", "arm64"), "unreviewed siGit platform")
@@ -38,12 +38,13 @@ def launch(env):
         linux_contract = json.loads(manifest.read_text())
         require(linux_contract["version"] == VERSION and architecture in linux_contract["targets"],
                 "unreviewed siGit Linux version or architecture")
-        require(os.environ.get("ACP_SIGIT_REVIEWED_DIR"), "set ACP_SIGIT_REVIEWED_DIR to a private Linux build")
+        candidate = candidate or os.environ.get("ACP_SIGIT_REVIEWED_DIR")
+        require(candidate, "set ACP_SIGIT_REVIEWED_DIR to a private Linux build")
         revision = linux_contract["revision"]
     manifest = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json"
     contract = json.loads(manifest.read_text())["sigit"]
     base = Path(os.environ.get("VIBEWINDOW_CONFIG_DIR", Path.home() / ".local/share/shiju"))
-    source = Path(os.environ.get("ACP_SIGIT_REVIEWED_DIR", base / "acp-runtime" / revision))
+    source = Path(candidate or os.environ.get("ACP_SIGIT_REVIEWED_DIR", base / "acp-runtime" / revision))
     require(contract["version"] == VERSION and (source / "build-receipt.json").is_file()
             and (source / "sigit").is_file(), "reviewed siGit executable unavailable")
     receipt = json.loads((source / "build-receipt.json").read_text())
@@ -51,7 +52,8 @@ def launch(env):
         require(receipt[field] == contract[field], "siGit build receipt mismatch")
     evidence = {}
     if linux:
-        require(source.name == revision and all(not (source / name).is_symlink()
+        require(source.is_absolute() and source.name == revision and not source.is_symlink()
+                and all(not (source / name).is_symlink()
                 for name in (linux_contract["entry"], "build-receipt.json")),
                 "invalid siGit Linux build location")
         platform_target = linux_contract["targets"][architecture]
@@ -126,6 +128,10 @@ def prepare_workspace(workspace):
 
 
 class Probe(ChatProbe):
+    def __init__(self, fixtures, mounted, rejected, *, previous_turns=False):
+        super().__init__(fixtures, mounted, rejected)
+        self.previous_turns = previous_turns
+
     def response(self, body):
         require(body["model"] == MODEL, "unexpected siGit model")
         tools = {item["function"]["name"]: item["function"] for item in body.get("tools", [])}
@@ -140,7 +146,11 @@ class Probe(ChatProbe):
                 return {"content": "SIGIT_BASELINE_DONE"}, "stop"
             catalog = tools["skill"]["description"]
             listed = re.findall(r"^- ([a-z0-9-]+): ", catalog, re.M)
-            envelope = json.dumps(body)
+            messages = body["messages"]
+            if self.previous_turns:
+                current = max(i for i, row in enumerate(messages) if row["role"] == "user")
+                messages = [row for row in messages[:current] if row["role"] == "system"] + messages[current:]
+            envelope = json.dumps(dict(body, messages=messages))
             for kind, skill in skills.items():
                 visible = kind == "native" or (kind == "selected" and self.mounted)
                 require(listed.count(skill["name"]) == int(visible), f"unexpected siGit {kind} catalog")

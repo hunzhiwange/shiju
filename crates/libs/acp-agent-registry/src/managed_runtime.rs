@@ -134,6 +134,10 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
 pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
     verify_fixed_linux_cli_launch(agent, command, args)?;
     #[cfg(target_os = "linux")]
+    if agent == "sigit" {
+        return verify_reviewed_agent_executable(agent, command);
+    }
+    #[cfg(target_os = "linux")]
     if matches!(
         linux_profiles::profile(agent),
         linux_profiles::Profile::Reviewed(_) | linux_profiles::Profile::ReviewedLocal(_)

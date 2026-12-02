@@ -200,6 +200,7 @@ fn non_windows_model_sources(agent: &str) -> (bool, bool) {
                     .is_ok_and(|command| command.is_some()))
     };
     let cli_local = !(matches!(agent, "amp-acp" | "harn")
+        || (agent == "sigit" && cfg!(target_os = "linux"))
         || (agent == "junie" && !super::LINUX_GNU)
         || (agent == "poolside" && verified));
     (cli_local, verified)

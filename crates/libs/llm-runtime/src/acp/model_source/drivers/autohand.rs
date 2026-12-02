@@ -53,6 +53,13 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     env.insert("NO_PROXY".into(), "127.0.0.1,localhost".into());
     env.insert("no_proxy".into(), "127.0.0.1,localhost".into());
     profile.overlay_environment(env)?;
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if profile.state_root.is_some() {
+        // AutoHand loads native history from AUTOHAND_HOME/sessions. Keep only
+        // that directory across launches while the relay config remains per request.
+        let sessions = profile.private_state_directory("acp-autohand-sessions")?;
+        std::os::unix::fs::symlink(sessions, profile.directory().join("sessions"))?;
+    }
     profile.write_config(
         "config.json",
         &serde_json::to_vec(&serde_json::json!({

@@ -206,8 +206,15 @@ impl AcpLaunchProfile {
     }
     /// Persistent SDK history is separate from revocable request credentials.
     pub fn claude_state_directory(&self) -> anyhow::Result<PathBuf> {
+        self.private_state_directory("acp-claude-state")
+    }
+
+    pub(super) fn private_state_directory(&self, namespace: &str) -> anyhow::Result<PathBuf> {
         #[cfg(not(unix))]
-        anyhow::bail!("private ACP state directory ACL verification unavailable");
+        {
+            let _ = namespace;
+            anyhow::bail!("private ACP state directory ACL verification unavailable");
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
@@ -225,7 +232,7 @@ impl AcpLaunchProfile {
                 .strip_prefix("vw-session-model:")
                 .ok_or_else(|| anyhow::anyhow!("invalid ACP state identity"))?;
             let mut path = root.to_path_buf();
-            for component in ["acp-claude-state", reference] {
+            for component in [namespace, reference] {
                 path.push(component);
                 match std::fs::DirBuilder::new().mode(0o700).create(&path) {
                     Ok(()) => {}

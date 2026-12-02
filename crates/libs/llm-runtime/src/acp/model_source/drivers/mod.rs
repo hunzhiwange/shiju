@@ -164,6 +164,7 @@ fn non_windows_model_sources(agent: &str) -> (bool, bool) {
             | "poolside"
             | "stakpak"
             | "deepagents"
+            | "autohand"
             | "glm-acp-agent"
             | "amp-acp"
             | "sigit"

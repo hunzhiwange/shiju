@@ -1,0 +1,134 @@
+{
+  "platform": "macos",
+  "key": "autohand",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/autohand-0.9.11-model-source-v1/node_modules/.bin/autohand",
+        "version": "0.9.11",
+        "sha256": "339bdb0c8f4f8b7f9076108434d910b2cd5e14f2593b48c0e5858e04e91950eb"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-autohand-chat",
+            "model_output_limit": 32768,
+            "model_temperature": true,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use the tool catalog to find the read_file tool.",
+                  "reply": "AUTOHAND_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-autohand-tool","object":"chat.completion.chunk","created":1,"model":"fixture-autohand-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_autohand_bound_search","type":"function","function":{"name":"tool_search","arguments":"{\"query\":\"read_file\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-autohand-tool","object":"chat.completion.chunk","created":1,"model":"fixture-autohand-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_autohand_bound_search",
+                        "name": "tool_search",
+                        "contains": "read_file"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-autohand-first","object":"chat.completion.chunk","created":1,"model":"fixture-autohand-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"AUTOHAND_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-autohand-first","object":"chat.completion.chunk","created":1,"model":"fixture-autohand-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue using the tool search result from the previous turn.",
+                  "reply": "AUTOHAND_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_autohand_bound_search",
+                        "name": "tool_search",
+                        "contains": "read_file"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-autohand-second","object":"chat.completion.chunk","created":1,"model":"fixture-autohand-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"AUTOHAND_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-autohand-second","object":"chat.completion.chunk","created":1,"model":"fixture-autohand-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for this model request to be cancelled.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-autohand-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-autohand-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"AUTOHAND_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/autohand",
+        "version": "0.9.11",
+        "sha256": "339bdb0c8f4f8b7f9076108434d910b2cd5e14f2593b48c0e5858e04e91950eb"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-autohand-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

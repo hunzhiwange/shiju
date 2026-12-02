@@ -345,6 +345,46 @@ fn built_in_agent_command_falls_back_to_definition_command() {
     assert_eq!(args, ["demo@latest", "acp"]);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_autohand_keeps_npm_flags_on_install_fallback_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _env_lock = agent_registry_env_test_lock();
+    let dir = TestDir::new("autohand-launch");
+    let _config_guard = EnvGuard::set_os("VIBEWINDOW_CONFIG_DIR", dir.path().as_os_str());
+    let _home_guard = EnvGuard::set_os("HOME", dir.path().as_os_str());
+    let _path_guard = EnvGuard::set_os("PATH", dir.path().as_os_str());
+    let binary = dir.path().join("fixture-autohand");
+    write_file(&binary);
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let definition = built_in_agent_definitions()
+        .iter()
+        .find(|entry| entry.name == "autohand")
+        .unwrap();
+    let fixture = |local_command_candidates: &'static [&'static str]| BuiltInAgentDefinition {
+        name: definition.name,
+        display_name: definition.display_name,
+        command: definition.command,
+        args: definition.args,
+        env: definition.env,
+        local_command_candidates,
+        local_args: definition.local_args,
+    };
+
+    let installed = built_in_agent_spec(&fixture(&["fixture-autohand"]));
+    assert_eq!(Path::new(&installed.command), binary.as_path());
+    assert_eq!(installed.args, ["--acp"]);
+    assert!(installed.env.is_empty());
+
+    let fallback = built_in_agent_spec(&fixture(&[]));
+    assert_eq!(fallback.command, "npx");
+    assert_eq!(fallback.env.len(), 2);
+    for (key, value) in definition.env {
+        assert_eq!(fallback.env.get(*key).map(String::as_str), Some(*value));
+    }
+}
+
 #[cfg(not(windows))]
 #[test]
 fn built_in_agent_command_uses_opencode_resolution_with_acp_arg() {

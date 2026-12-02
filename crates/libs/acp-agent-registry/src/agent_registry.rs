@@ -737,11 +737,17 @@ pub fn built_in_agent_specs() -> BTreeMap<String, AgentCommandSpec> {
 
 fn built_in_agent_spec(definition: &BuiltInAgentDefinition) -> AgentCommandSpec {
     let (command, args) = built_in_agent_command(definition);
+    // The optional npm postinstall flags are only needed when npx installs the package.
+    let env = if cfg!(target_os = "macos") && definition.name == "autohand" && command != "npx" {
+        Default::default()
+    } else {
+        definition.env.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect()
+    };
     AgentCommandSpec {
         display_name: definition.display_name.to_string(),
         command,
         args,
-        env: definition.env.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect(),
+        env,
     }
 }
 

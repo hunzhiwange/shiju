@@ -5,6 +5,10 @@ fn profile() -> AcpLaunchProfile {
 }
 
 fn profile_with_args(args: &[&str]) -> AcpLaunchProfile {
+    profile_for_session(args, "session")
+}
+
+fn profile_for_session(args: &[&str], session: &str) -> AcpLaunchProfile {
     let mut profile = AcpLaunchProfile::new(
         &agent_config::schema::AcpAgentConfig {
             command: "autohand".into(),
@@ -14,7 +18,7 @@ fn profile_with_args(args: &[&str]) -> AcpLaunchProfile {
         model_transport::RelayIdentity {
             tenant: Default::default(),
             project: "project".into(),
-            session: "session".into(),
+            session: session.into(),
             provider: "provider".into(),
             model: "selected-model".into(),
             generation: 0,
@@ -83,6 +87,53 @@ fn autohand_private_model_configuration_is_revoked() {
     drop(profile);
     assert!(!path.exists());
     assert!(!binding.accepts(&token, binding.identity()));
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn acp_macos_autohand_reuses_private_history_with_a_fresh_relay() {
+    use std::os::unix::fs::MetadataExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let launch = |port| {
+        let mut profile = profile();
+        profile.state_root = Some(root.path().to_path_buf());
+        autohand::configure(&mut profile, &format!("http://127.0.0.1:{port}")).unwrap();
+        profile
+    };
+    let first = launch(12345);
+    let first_home = first.directory().to_path_buf();
+    let sessions = std::fs::read_link(first_home.join("sessions")).unwrap();
+    assert_eq!(sessions.metadata().unwrap().mode() & 0o777, 0o700);
+    std::fs::write(sessions.join("history"), b"fixture history").unwrap();
+    let first_binding = first.binding.clone();
+    let first_token = first_binding.bearer_token().to_owned();
+    drop(first);
+
+    let second = launch(12346);
+    assert!(!first_home.exists());
+    assert!(!first_binding.accepts(&first_token, first_binding.identity()));
+    assert!(!second.binding.accepts(&first_token, second.binding.identity()));
+    let recovered = second.directory().join("sessions/history");
+    assert_eq!(std::fs::read(recovered).unwrap(), b"fixture history");
+    let config: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(second.directory().join("config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(config["openai"]["baseUrl"], "http://127.0.0.1:12346/v1");
+    assert_eq!(config["openai"]["apiKey"], second.binding.bearer_token());
+
+    let mut unrelated = profile_for_session(&["--acp"], "unrelated-session");
+    unrelated.state_root = Some(root.path().to_path_buf());
+    autohand::configure(&mut unrelated, "http://127.0.0.1:12347").unwrap();
+    assert!(!unrelated.directory().join("sessions/history").exists());
+
+    std::fs::remove_dir_all(&sessions).unwrap();
+    std::os::unix::fs::symlink(root.path(), &sessions).unwrap();
+    let mut redirected = profile();
+    redirected.state_root = Some(root.path().to_path_buf());
+    assert!(autohand::configure(&mut redirected, "http://127.0.0.1:12348").is_err());
+    assert!(!redirected.directory().join("config.json").exists());
 }
 
 #[test]

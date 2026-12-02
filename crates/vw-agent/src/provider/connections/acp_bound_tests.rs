@@ -26,6 +26,8 @@ pub struct Case {
     model: String,
     model_output_limit: Option<u64>,
     #[serde(default)]
+    model_temperature: bool,
+    #[serde(default)]
     model_reasoning: bool,
     client_protocol: ModelProtocol,
     upstream_protocol: ModelProtocol,
@@ -484,6 +486,9 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
     profile.enabled = true;
     profile.defaults.full_access = false;
     let mut model_config = json!({"name":"ACP fixture","tool_call":true,"status":"active"});
+    if case.model_temperature {
+        model_config["temperature"] = true.into();
+    }
     if case.model_reasoning {
         model_config["reasoning"] = true.into();
     }

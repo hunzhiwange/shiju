@@ -1,0 +1,76 @@
+{
+  "platform": "linux",
+  "key": "droid",
+  "hosts": {
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/droid-1.9.0-cli-linux-v1/droid",
+        "version": "1.9.0",
+        "sha256": "205b94a003aec97a2343212ad40bc378bc0bdbf6d7826bd6e07372b2b3ec5cec"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-droid-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "config/acp-runtime/droid-1.9.0-cli-linux-v1/droid",
+        "version": "1.9.0",
+        "sha256": "a5e5c1f0465d4ee73fbac38e444716f5dcafe68afb862a846a978a93f8c0ae97"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-droid-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

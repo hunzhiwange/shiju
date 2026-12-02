@@ -3,6 +3,8 @@
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import sys
 from urllib.error import HTTPError
 
@@ -12,6 +14,7 @@ INSTALL = f"/desktop/acp-install/{AGENT}"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 CANDIDATE_ENV = "SHIJU_ACP_WINDOWS_SIGIT_CANDIDATE"
+STOCK_ENV = "SHIJU_ACP_WINDOWS_SIGIT_STOCK"
 SOURCES = ("cli_local", "session_model")
 
 
@@ -41,6 +44,33 @@ def check_candidate(context, verifier, path, candidate):
     }
 
 
+def check_stock_version(context, verifier, source, candidate):
+    check = verifier.check
+    entry = context.root / candidate["bin"]
+    with source.open("rb") as binary, entry.open("xb") as private_copy:
+        shutil.copyfileobj(binary, private_copy, 64 * 1024)
+    # Execute the private copy only after checking its actual bytes.
+    check_candidate(context, verifier, entry, candidate)
+    state = context.root / "sigit-stock-config"
+    state.mkdir()
+    env = {**context.env, "SIGIT_CONFIG_DIR": str(state),
+           "PATH": str(Path(context.env["SystemRoot"]) / "System32")}
+    log = context.root / "sigit-stock-version.log"
+    receipt = context._report["sigit_stock_version"] = {"process": {}}
+    with verifier.native_process([str(entry), "--version"], context.workspace,
+                                 env, log, receipt["process"]) as (child, _):
+        arch = verifier.native_architecture(child.handle)
+        check(arch == context.architecture, "sigit_stock_process_wrong_architecture")
+        check(child.wait(timeout=20) == 0, "sigit_stock_version_failed")
+        receipt["architecture"] = arch
+    check(receipt["process"].get("remaining_processes") == 0,
+          "sigit_stock_version_cleanup_unverified")
+    version = log.read_text(encoding="utf-8", errors="replace").strip()
+    check(re.fullmatch(r"(?i)sigit(?: code)? v?" + re.escape(VERSION), version) is not None,
+          "sigit_stock_version_mismatch")
+    receipt["version"] = VERSION
+
+
 def run(context):
     # The acceptance CLI defines Failure in __main__ when invoked as a script.
     verifier = sys.modules[type(context).__module__]
@@ -57,11 +87,15 @@ def run(context):
           and candidate["url"] == f"https://github.com/getsigit/sigit/releases/download/v{VERSION}/{expected_entry}",
           "sigit_candidate_contract_changed")
     local_exe = os.environ.get(CANDIDATE_ENV)
+    stock = os.environ.get(STOCK_ENV)
+    check(stock in (None, "") or (stock == "1" and local_exe),
+          "sigit_stock_input_invalid")
     if local_exe:
         check_candidate(context, verifier, Path(local_exe), candidate)
 
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
+    check(instructions["supported"] is False and instructions["commands"] == []
+          and instructions.get("unavailable_reason") == NO_ARTIFACT,
           "sigit_unreviewed_install_advertised")
     require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT,
                       "sigit_unreviewed_install_rejection")
@@ -77,12 +111,19 @@ def run(context):
     check(options["connected"] is False and len(actual) == len(expected)
           and all(item in actual for item in expected),
           "sigit_unreviewed_model_source_advertised")
+    check("verified_cli_release" not in options and "verified_platform" not in options,
+          "sigit_unverified_platform_metadata_advertised")
 
     session = context.new_session()
     route = f"/session/{session}/acp-model-source" + context.query
     for source in SOURCES:
+        selection = {"source": source}
+        if source == "session_model":
+            selection["model"] = "sigit-fixture/sigit-windows"
         require_rejection(context, check, route, "PUT", NO_MODEL_SOURCE,
                           f"sigit_{source}_selection_not_rejected",
-                          {"agent": AGENT, "selection": {"source": source}})
+                          {"agent": AGENT, "selection": selection})
 
+    if stock:
+        check_stock_version(context, verifier, Path(local_exe), candidate)
     check(False, "sigit_reviewed_windows_artifact_unavailable")

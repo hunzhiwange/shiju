@@ -176,6 +176,26 @@ async fn acp_onboarding_sigit_unreviewed_launcher_is_rejected() {
     client.close().await.unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_sigit_unreviewed_native_pe_cannot_be_discovered_or_launched() {
+    let command = std::env::current_exe().unwrap();
+    let command = command.to_str().unwrap();
+    let args = ["--acp".to_owned()];
+    let unavailable = "当前 Windows 架构暂无受审 ACP 托管制品";
+    assert_eq!(
+        acp_agent_registry::verify_windows_acp_installation("sigit", command, &args).unwrap_err(),
+        unavailable
+    );
+    for session_model in [false, true] {
+        assert_eq!(
+            acp_agent_registry::verify_windows_acp_launch("sigit", command, &args, session_model)
+                .unwrap_err(),
+            unavailable
+        );
+    }
+}
+
 #[test]
 fn acp_onboarding_sigit_protocol_config_ids_persist_without_renaming() {
     let record = serde_json::json!({"vwacp":{"desired_config_options":{

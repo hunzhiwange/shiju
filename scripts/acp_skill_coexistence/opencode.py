@@ -24,36 +24,37 @@ NATIVE_DIR = ".agents/skills"
 REVISION = "opencode-1.19.5-model-source-v2"
 MCP_TOOL = "coexistence_read_probe"
 MCP_REJECTION = "The user rejected permission to use this specific tool call."
+LINUX_ENTRY = Path("node_modules/opencode-ai/reviewed/opencode")
 
 
-def launch_linux(env):
-    target = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine())
+def linux_review(architecture):
+    target = {"x86_64": "x64", "aarch64": "arm64"}.get(architecture)
     require(target is not None, "unreviewed OpenCode Linux architecture")
     manifest = ROOT / "patches/acp-model-source/opencode/linux.json"
     contract = json.loads(manifest.read_text())
+    return contract, contract["targets"][target]
+
+
+def launch_linux(env):
+    contract, target = linux_review(platform.machine())
     revision = contract["revision"]
-    relative = Path("node_modules/opencode-ai/reviewed/opencode")
     base = Path(os.environ.get("VIBEWINDOW_CONFIG_DIR", Path.home() / ".local/share/shiju"))
-    source = base / "acp-runtime" / revision / relative
+    source = base / "acp-runtime" / revision / LINUX_ENTRY
     runtime = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / revision
-    entry = runtime / relative
+    entry = runtime / LINUX_ENTRY
     require(source.is_file() and not source.is_symlink(), "reviewed OpenCode Linux binary unavailable")
     entry.parent.mkdir(parents=True)
     shutil.copy2(source, entry)
-    shutil.copy2(source.parent.parent / "package.json", entry.parent.parent / "package.json")
     sha256 = hashlib.sha256()
     with entry.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             sha256.update(block)
     digest = sha256.hexdigest()
-    require(digest == contract["targets"][target]["patched_sha256"], "OpenCode Linux digest mismatch")
-    link = runtime / "node_modules/.bin/opencode"
-    link.parent.mkdir()
-    link.symlink_to("../opencode-ai/reviewed/opencode")
+    require(digest == target["patched_sha256"], "OpenCode Linux digest mismatch")
     version = subprocess.run([str(entry), "--version"], env=env, capture_output=True, timeout=15)
     require(version.returncode == 0 and version.stdout.strip().decode() == contract["version"],
             "unexpected OpenCode Linux version")
-    return {"command": str(link), "args": ["acp"]}, {
+    return {"command": str(entry), "args": ["acp"]}, {
         "version": contract["version"], "revision": revision, "sha256": digest,
         "entry": "reviewed/opencode", "model_endpoint": "/v1/chat/completions"}
 

@@ -224,3 +224,7 @@ pub fn reject_existing_configuration(paths: &[std::path::PathBuf]) -> anyhow::Re
     }
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "opencode_linux_tests.rs"]
+mod linux_tests;

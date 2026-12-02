@@ -1,0 +1,212 @@
+{
+  "platform": "macos",
+  "key": "omp",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/omp-18.22.0-model-source-v1/omp",
+        "version": "18.22.0",
+        "sha256": "d185113d63eba23925e5d70ab661a424b827c06c98f8e766c3bf4ad62ddaff9a"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-omp-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Read omp-fixture.txt as raw text, then reply with the fixture marker.",
+                  "reply": "OMP_CHAT_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-omp-tool","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_omp_chat_read","type":"function","function":{"name":"read","arguments":"{\"path\":\"omp-fixture.txt:raw\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-omp-tool","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/messages/2/tool_calls/0/id": "call_omp_chat_read",
+                        "/messages/2/tool_calls/0/function/name": "read",
+                        "/messages/3/role": "tool",
+                        "/messages/3/tool_call_id": "call_omp_chat_read",
+                        "/messages/3/content": "OMP_FIXTURE_CONTENT"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-omp-first","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"OMP_CHAT_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-omp-first","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and reply with the second fixture marker.",
+                  "reply": "OMP_CHAT_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/4/content": "OMP_CHAT_FIRST"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-omp-second","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"OMP_CHAT_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-omp-second","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for this model request to be cancelled.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-omp-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-omp-chat","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "请重新选择连接",
+              "turns": [
+                {
+                  "prompt": "Read omp-fixture.txt as raw text, then reply with the fixture marker.",
+                  "reply": "OMP_PLAN_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_omp_tool","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_omp_plan_read","call_id":"call_omp_plan_read","name":"read","arguments":"","status":"in_progress"}},
+                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_omp_plan_read","delta":"{\"path\":\"omp-fixture.txt:raw\"}"},
+                        {"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_omp_plan_read","arguments":"{\"path\":\"omp-fixture.txt:raw\"}"},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_omp_plan_read","call_id":"call_omp_plan_read","name":"read","arguments":"{\"path\":\"omp-fixture.txt:raw\"}","status":"completed"}},
+                        {"type":"response.completed","response":{"id":"resp_omp_tool","object":"response","status":"completed","model":"gpt-6.1-sol","output":[{"type":"function_call","id":"fc_omp_plan_read","call_id":"call_omp_plan_read","name":"read","arguments":"{\"path\":\"omp-fixture.txt:raw\"}","status":"completed"}]}}
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/input/2/type": "function_call",
+                        "/input/2/call_id": "call_omp_plan_read",
+                        "/input/2/name": "read",
+                        "/input/3/type": "function_call_output",
+                        "/input/3/call_id": "call_omp_plan_read",
+                        "/input/3/output": "OMP_FIXTURE_CONTENT"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_omp_first","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_omp_first","role":"assistant","status":"in_progress","content":[]}},
+                        {"type":"response.content_part.added","item_id":"msg_omp_first","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}},
+                        {"type":"response.output_text.delta","item_id":"msg_omp_first","output_index":0,"content_index":0,"delta":"OMP_PLAN_FIRST"},
+                        {"type":"response.content_part.done","item_id":"msg_omp_first","output_index":0,"content_index":0,"part":{"type":"output_text","text":"OMP_PLAN_FIRST","annotations":[]}},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_omp_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_FIRST","annotations":[]}]}},
+                        {"type":"response.completed","response":{"id":"resp_omp_first","object":"response","status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_omp_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_FIRST","annotations":[]}]}]}}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this conversation and reply with the second fixture marker.",
+                  "reply": "OMP_PLAN_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/input/4/content": "OMP_PLAN_FIRST"
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_omp_second","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}},
+                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_omp_second","role":"assistant","status":"in_progress","content":[]}},
+                        {"type":"response.content_part.added","item_id":"msg_omp_second","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}},
+                        {"type":"response.output_text.delta","item_id":"msg_omp_second","output_index":0,"content_index":0,"delta":"OMP_PLAN_SECOND"},
+                        {"type":"response.content_part.done","item_id":"msg_omp_second","output_index":0,"content_index":0,"part":{"type":"output_text","text":"OMP_PLAN_SECOND","annotations":[]}},
+                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_omp_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_SECOND","annotations":[]}]}},
+                        {"type":"response.completed","response":{"id":"resp_omp_second","object":"response","status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_omp_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_SECOND","annotations":[]}]}]}}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for this model request to be cancelled.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/store": false
+                      },
+                      "frames": [
+                        {"type":"response.created","response":{"id":"resp_omp_cancel","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}}
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": {
+        "discovery": "installed",
+        "entry": "bin/omp",
+        "version": "18.22.0",
+        "sha256": "a1933196fe54bac3d518ccf7e5cc11849dd207b710cda431c465a12d173ff035"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-omp-chat",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

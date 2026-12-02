@@ -17,9 +17,26 @@
 - **会话模型与同端口桥**。原版 `acp.ts` 通过 `Server.listen` 启动 SDK 的内部 HTTP 监听。Darwin 受审补丁改为进程内 `app.fetch`。当前 Windows LPAC 从默认空能力集启动，入口仅接收可执行路径、参数与私有标准句柄，缺少给 MiMo 的私有配置及受控读路径，也无法直接沿用回环 HTTP。现有 MiMo 宿主受管分支硬门禁为 Darwin ARM64 和 Seatbelt，技能分支需要生成并追加 Seatbelt 规则。最小后续接线是复用现有 stdio-only 补丁构建并固定两份 Windows PE，在低权限进程与宿主之间增加请求绑定的私有 IPC，将现有模型/MCP 转发经此通道提供给 MiMo，同时只授予工作区与选中视图需要的读取权。保留独立凭证、目录过滤、逐次审批和取消撤销。完成后才为该路径开启技能门禁和 `session_model`。 [固定 ACP 入口](https://github.com/XiaomiMiMo/MiMo-Code/blob/3704f8d8854cb5c4d4a73ff82c0a1d1008b8a564/packages/cli/src/cli/cmd/acp.ts) · [已审补丁](../../../../patches/acp-model-source/mimo-code/stdio-only.patch) · [Windows 隔离宿主](../../../../crates/libs/acp-host-io/src/isolated_stdio/windows.rs) · [现有技能投影](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mimo_code.rs)
 - **能力元数据**。任务 53 已让 `annotate_model_source` 在 Windows 省略验证版本和平台。探针断言这两个字段缺席，并对两种来源各发一次实际选择请求，核对网关因缺少已验证的入口而返回 HTTP 400。 [能力注解](../../../../crates/libs/llm-runtime/src/acp/controls.rs)
 
-Linux 提交 `962da9586c` 提供了按调用 ID 绑定审批的候选补丁和仅限 GNU Linux 的构建入口，可供后续移植参考。当前共享工作区仍缺 Windows x64/ARM64 补丁 PE 与接收私有配置、限定文件读取和转发模型/MCP 的 AppContainer IPC 入口。 [Linux 候选构建](../../../../patches/acp-model-source/mimo-code/build-linux-candidate.py) · [任务 53 回执](packaging.md)
+Linux 提交 `962da9586c` 提供了按调用 ID 绑定审批的候选补丁。Windows 现已移植候选补丁并补构建入口，但没有运行构建，当前共享工作区仍缺 Windows x64/ARM64 补丁 PE 与接收私有配置、限定文件读取和转发模型/MCP 的 AppContainer IPC 入口。 [Linux 候选构建](../../../../patches/acp-model-source/mimo-code/build-linux-candidate.py) · [任务 53 回执](packaging.md)
 
 固定版源码已退役原生 `compose`，历史消息中的该名称会回落到默认代理，显式选择未知代理会拒绝。Windows 回归应以回读的实际模式执行 build 和 plan 目录及权限正反用例，并确认 compose 遗留消息和显式选择的各自行为。原生 shell 依环境在 PowerShell、Git Bash 与 cmd 之间选择，不能把安装或握手证据当作 shell 执行支持。 [固定代理模式](https://github.com/XiaomiMiMo/MiMo-Code/blob/3704f8d8854cb5c4d4a73ff82c0a1d1008b8a564/packages/cli/src/agent/agent.ts) · [固定 Windows Shell 选择](https://github.com/XiaomiMiMo/MiMo-Code/blob/3704f8d8854cb5c4d4a73ff82c0a1d1008b8a564/packages/cli/src/shell/shell.ts)
+
+## Windows 候选构建实施
+
+新增 [构建入口](../../../../patches/acp-model-source/mimo-code/build-windows-candidate.py)、[独立候选清单](../../../../patches/acp-model-source/mimo-code/windows-candidate.json) 和 [Windows 审批补丁](../../../../patches/acp-model-source/mimo-code/windows-mcp-approval.patch)。源码、锁文件与 stdio-only 补丁沿用已固定摘要；Bun 1.3.14 两架构工具包固定 npm 元数据中的 SHA-512 SRI，下载后校验再解包。来源为 [x64 元数据](https://registry.npmjs.org/@oven/bun-windows-x64/1.3.14) 和 [ARM64 元数据](https://registry.npmjs.org/@oven/bun-windows-aarch64/1.3.14)。固定源码的 `script/build.ts` 已列出 Windows x64、ARM64 原生目标。
+
+入口复用公共探针的 Windows 11 原生进程检查、PE 架构检查和原子 owner-only DACL 目录创建，拒绝提权及仿真宿主。解包拒绝链接、跨根路径、Windows 驱动器/ADS、保留设备名和大小写重名。依赖安装使用冻结锁及禁用安装脚本；构建只选择当前原生目标。产物留在新建私有目录的 `candidate` 下，回执绑定源码、补丁、工具链完整性、目标架构及最终 EXE 摘要，不安装到生产目录。候选回执明确保留 `cli_local=false`、`session_model=false`。
+
+补丁只在 Windows 且存在 `VW_ACP_LAUNCH_REFERENCE` 时约束受管审批：必须有原调用 ID，只接受单次批准，取消或其他选项均拒绝；模型 MCP 调用携带原调用 ID，并拒绝通过会话建立、加载、恢复及分叉参数直连 MCP。它没有提供 AppContainer IPC，也没有改写原版原生工具默认授权。候选不能作为生产来源或隔离替代；共享授权和受控通道接线完成前禁止解除现有门禁。
+
+统一回归时，在两个架构的 Windows 标准用户 PowerShell 分别运行以下命令。`$AcpCandidateParent` 为现有、无重解析点的绝对父目录；脚本在其下新建私有子目录并输出候选路径。上游构建脚本自带版本 smoke test，本轮没有执行。
+
+```powershell
+py -3 patches/acp-model-source/mimo-code/build-windows-candidate.py "$AcpCandidateParent"
+py -3 -m unittest discover -s scripts/tests -p test_mimo_code_windows_candidate.py
+```
+
+新增 7 个单元测试方法，覆盖两架构候选回执、冻结安装参数、输入篡改、Windows 路径与链接拒绝、Bun 入口歧义、非原生宿主及提权拒绝。测试使用本地夹具和 mock，不启动构建或下载。全部尚未执行，不计为通过用例。
 
 ## 待回归
 

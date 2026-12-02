@@ -12,9 +12,24 @@ fn acp_linux_auggie_managed_model_remains_gated() {
         source: Source::SessionModel,
         reason: Reason::UnsupportedCli,
     }));
+    assert_eq!(acp_agent_registry::reviewed_agent_command("auggie").unwrap(), None);
     let error = model_source::verify_session_model_launch("auggie", "auggie", &["--acp".into()])
         .unwrap_err();
     assert_eq!(error.to_string(), "auggie: no verified Linux session_model launch");
+}
+
+#[test]
+fn acp_linux_auggie_client_protocol_stays_chat_for_responses_upstream() {
+    let api = serde_json::from_value(serde_json::json!({
+        "id": "fixture",
+        "adapter": "openai",
+        "url": "https://example.invalid/v1/responses"
+    }))
+    .unwrap();
+    assert_eq!(
+        super::super::source_protocol("auggie", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
 }
 
 #[test]

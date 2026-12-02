@@ -546,11 +546,13 @@ impl ProviderTransport {
                 prepare_chatgpt_plan(&mut input, true)?;
             }
         }
-        // The direct Messages bridge preserves ordering and hosted search on the
-        // OpenAI Responses API. Other deployments keep their existing bridge.
+        let claude_session = identity.session.ends_with(":claude");
+        let claude_chatgpt = chatgpt_plan && claude_session;
+        // The direct Messages bridge preserves text and tool ordering on the OpenAI
+        // Responses API. A bound Claude SDK also uses it with the ChatGPT plan.
         let messages_responses = messages_request
             && matches!(&credential, CredentialSource::Bound(_))
-            && !chatgpt_plan
+            && (!chatgpt_plan || claude_chatgpt)
             && route.target == P::Responses
             && url.as_str() == "https://api.openai.com/v1/responses";
         let mut search = model_protocol::hosted_search::Search::default();
@@ -648,6 +650,12 @@ impl ProviderTransport {
             if required.contains(&C::Tools) && !model.capabilities.toolcall {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
+            let upstream_owns_sampling = claude_chatgpt
+                || (claude_session && identity.provider == "openai" && !model.capabilities.temperature);
+            if upstream_owns_sampling && input["temperature"].as_f64() == Some(1.0) {
+                // Claude's reviewed SDK supplies this default when thinking is off.
+                input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature");
+            }
             (_, _, search) = model_protocol::hosted_search::request(&input)?;
             let mut converted = model_protocol::messages_responses_request::to_responses(&input)?;
             let exceeds_output_limit = model.limit.output > 0
@@ -665,6 +673,14 @@ impl ProviderTransport {
                 })
             {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+            if claude_chatgpt {
+                // The Messages SDK requires an output limit. Validate it against the
+                // selected model above, then let the subscription endpoint set the limit.
+                converted
+                    .as_object_mut()
+                    .ok_or(StatusCode::BAD_REQUEST)?
+                    .remove("max_output_tokens");
             }
             converted["model"] = model.api.id.clone().into();
             converted

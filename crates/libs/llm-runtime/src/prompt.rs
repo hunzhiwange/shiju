@@ -200,7 +200,7 @@ pub fn validate_acp_model_connection(
     if model.connection().is_none() {
         return Ok(None);
     }
-    native_acp_connection_protocol(model, reviewed_connection_agent(agent)?).map(Some)
+    acp_connection_protocol(model, reviewed_connection_agent(agent)?).map(Some)
 }
 
 fn reviewed_connection_agent(agent: Option<&str>) -> Result<&str, &'static str> {
@@ -225,15 +225,17 @@ pub fn acp_model_connection_filter(agent: Option<&str>) -> impl Fn(&provider::Mo
         model.connection().is_none()
             || reviewed
                 .get_or_init(|| reviewed_connection_agent(agent))
-                .is_ok_and(|agent| native_acp_connection_protocol(model, agent).is_ok())
+                .is_ok_and(|agent| acp_connection_protocol(model, agent).is_ok())
     }
 }
 
-pub(crate) fn native_acp_connection_protocol(
+pub(crate) fn acp_connection_protocol(
     model: &provider::Model,
     agent: &str,
 ) -> Result<model_protocols::ModelProtocol, &'static str> {
     use model_transport::routing_selection::{Execution, select};
+    use model_protocols::ModelProtocol::{Messages, Responses};
+    use provider_protocol_routes::ConversionSupport;
     use provider_protocol_routes::RouteCapability::{Streaming, Text, Tools};
     use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
 
@@ -247,10 +249,26 @@ pub(crate) fn native_acp_connection_protocol(
     }
     let source = crate::acp::model_source::drivers::source_protocol(agent, &model.api)
         .map_err(|_| Reason::UnsupportedProtocol.message())?;
-    let route = select(model, source, &[Text, Streaming, Tools], &[], Execution::Relay)
+    let required = [Text, Streaming, Tools];
+    let claude_responses = [ConversionSupport {
+        source: Messages,
+        target: Responses,
+        capabilities: &required,
+    }];
+    let conversions = if agent == "claude" && model.provider_id == "openai" {
+        &claude_responses[..]
+    } else {
+        &[]
+    };
+    let route = select(model, source, &required, conversions, Execution::Relay)
         .map_err(|_| Reason::UnsupportedProtocol.message())?;
     if matches!(route.endpoint.authentication, model_protocols::ProtocolAuthentication::None {}) {
         return Err(Reason::MissingCredentials.message());
+    }
+    if route.conversion_required
+        && !crate::acp::model_source::drivers::claude::is_openai_responses_bridge(&route)
+    {
+        return Err(Reason::UnsupportedProtocol.message());
     }
     Ok(source)
 }

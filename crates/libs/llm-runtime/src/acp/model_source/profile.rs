@@ -88,6 +88,7 @@ pub struct AcpLaunchProfile {
     pub model_supports_tool_call: bool,
     pub state_root: Option<PathBuf>,
     pub model_api: Option<model_types::ApiInfo>,
+    pub(super) model_has_connection: bool,
     /// A selected native provider/model that must be applied by ACP RPC before prompt.
     pub session_model_id: Option<String>,
     pub(in crate::acp) vtcode_linux_sandbox: Option<acp_client::VtcodeLinuxSandbox>,
@@ -175,6 +176,7 @@ impl AcpLaunchProfile {
                 model_supports_tool_call: false,
                 state_root: None,
                 model_api: None,
+                model_has_connection: false,
                 session_model_id: None,
                 vtcode_linux_sandbox: None,
                 managed_mcp_current: None,
@@ -191,6 +193,7 @@ impl AcpLaunchProfile {
         self.model_reasoning_options = resolved.capabilities.reasoning_options.clone();
         self.model_supports_tool_call = resolved.capabilities.toolcall;
         self.model_api = Some(resolved.api.clone());
+        self.model_has_connection = resolved.connection().is_some();
     }
 
     pub fn config(&self) -> &AcpAgentConfig {

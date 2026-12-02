@@ -162,7 +162,7 @@ fn bound_provider(model: &provider::Model) -> provider::Info {
 
 #[test]
 fn managed_acp_bound_connection_admission_checks_native_protocol() {
-    use crate::prompt::{acp_model_connection_filter, native_acp_connection_protocol};
+    use crate::prompt::{acp_connection_protocol, acp_model_connection_filter};
     use model_protocols::ModelProtocol::{Chat, Gemini, Messages, Responses};
 
     for (agent, adapter, expected) in [
@@ -172,7 +172,7 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
         ("gemini", "google", Gemini),
     ] {
         let model = bound_model("bound-provider", adapter);
-        assert_eq!(native_acp_connection_protocol(&model, agent), Ok(expected));
+        assert_eq!(acp_connection_protocol(&model, agent), Ok(expected));
     }
 
     let mut model = bound_model("bound-provider", "anthropic");
@@ -186,14 +186,14 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
     assert!(!acp_model_connection_filter(None)(&model));
     info.key = Some("fixture-legacy-key".into());
     assert!(validate_session_model("unreviewed-agent", &model, &info, None).is_err());
-    assert!(native_acp_connection_protocol(&model, "codex").is_err());
+    assert!(acp_connection_protocol(&model, "codex").is_err());
 
     use vw_api_acp_model::acp_model_source::AcpModelSourceRejectionReason as Reason;
     model.capabilities.catalog_execution.as_mut().unwrap().tool_calls_unsupported = true;
-    assert_eq!(native_acp_connection_protocol(&model, "claude"), Err(Reason::UnsupportedModelCapability.message()));
+    assert_eq!(acp_connection_protocol(&model, "claude"), Err(Reason::UnsupportedModelCapability.message()));
     model.capabilities.catalog_execution.as_mut().unwrap().tool_calls_unsupported = false;
     model.api.protocols = Some(Vec::new());
-    assert_eq!(native_acp_connection_protocol(&model, "claude"), Err(Reason::UnsupportedProtocol.message()));
+    assert_eq!(acp_connection_protocol(&model, "claude"), Err(Reason::UnsupportedProtocol.message()));
     model.api.protocols = Some(vec![model_protocols::ProtocolEndpoint {
         protocol: Messages,
         url: format!("{}/messages", model.api.url),
@@ -207,7 +207,26 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
             checked_at: "2026-12-02".into(),
         }],
     }]);
-    assert_eq!(native_acp_connection_protocol(&model, "claude"), Err(Reason::MissingCredentials.message()));
+    assert_eq!(acp_connection_protocol(&model, "claude"), Err(Reason::MissingCredentials.message()));
+}
+
+#[test]
+fn managed_claude_bound_responses_requires_the_official_openai_endpoint() {
+    use crate::prompt::{acp_connection_protocol, acp_model_connection_filter};
+    use model_protocols::ModelProtocol::Messages;
+
+    let mut model = bound_model("openai", "openai-responses");
+    assert!(acp_connection_protocol(&model, "claude").is_err());
+    model.api.url = "https://api.openai.com/v1".into();
+    model.capabilities.temperature = false;
+    assert_eq!(acp_connection_protocol(&model, "claude"), Ok(Messages));
+    assert!(acp_connection_protocol(&model, "nova").is_err());
+    let supported = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    assert_eq!(acp_model_connection_filter(Some("claude"))(&model), supported);
+    assert_eq!(validate_session_model("claude", &model, &bound_provider(&model), None).is_ok(), supported);
+
+    model.provider_id = "other-provider".into();
+    assert!(acp_connection_protocol(&model, "claude").is_err());
 }
 
 #[test]

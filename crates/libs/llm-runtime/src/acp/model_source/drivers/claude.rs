@@ -13,6 +13,18 @@ mod claude_linux_tests;
 #[path = "claude_windows_tests.rs"]
 mod claude_windows_tests;
 
+pub(crate) fn is_openai_responses_bridge(route: &provider_protocol_routes::ProtocolRoute) -> bool {
+    use model_protocols::{ModelProtocol, ProtocolAuthentication};
+    route.binding.provider == "openai"
+        && route.source == ModelProtocol::Messages
+        && route.target == ModelProtocol::Responses
+        && route.endpoint.url == "https://api.openai.com/v1/responses"
+        && matches!(
+            route.endpoint.authentication,
+            ProtocolAuthentication::Bearer {} | ProtocolAuthentication::OAuthBearer {}
+        )
+}
+
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)
         .map_err(|_| anyhow::anyhow!("Claude relay endpoint is invalid"))?;
@@ -34,9 +46,11 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         program == Some("claude-agent-acp") && config.args.is_empty(),
         "Claude managed launch requires verified ACP adapter arguments"
     );
-    let native_messages = !super::launch_route("claude", profile)?.conversion_required;
+    let route = super::launch_route("claude", profile)?;
+    let native_messages = !route.conversion_required;
+    let bound_responses = profile.model_has_connection && is_openai_responses_bridge(&route);
     anyhow::ensure!(
-        profile.model_supports_temperature && profile.model_supports_tool_call,
+        (profile.model_supports_temperature || bound_responses) && profile.model_supports_tool_call,
         "Claude requires a selected model supporting temperature and tools"
     );
     let model = profile.model_alias.clone();

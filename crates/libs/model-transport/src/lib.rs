@@ -10,6 +10,8 @@ pub use model_relay_state::ConnectionRelayIdentity;
 pub use upstream::upstream_http_client;
 #[cfg(test)]
 mod binding_tests;
+#[cfg(all(test, feature = "test-support"))]
+mod claude_chatgpt_relay_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod copilot_transport_tests;
 

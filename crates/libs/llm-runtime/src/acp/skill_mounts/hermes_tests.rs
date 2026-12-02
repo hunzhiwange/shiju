@@ -1,6 +1,9 @@
 #[test]
-fn acp_skill_mount_hermes_accepts_reviewed_directory_contract() {
-    assert!(super::super::validate("hermes", true).is_ok());
+fn acp_skill_mount_hermes_respects_platform_directory_contract() {
+    assert_eq!(
+        super::super::validate("hermes", true).is_ok(),
+        !cfg!(any(target_os = "linux", windows))
+    );
     assert!(super::super::validate("hermes", false).is_ok());
 }
 

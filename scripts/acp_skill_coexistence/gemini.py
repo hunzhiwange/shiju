@@ -32,27 +32,32 @@ def launch(env):
             "unreviewed Gemini platform")
     if linux:
         require(platform.libc_ver()[0] == "glibc", "Gemini Linux fixture requires glibc")
-    contract = json.loads((ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json")
-                          .read_text())["gemini"]
-    require(contract["version"] == "0.66.0", "Gemini version differs from coexistence pin")
     require(shutil.which("node", path=env["PATH"]), "Node is unavailable")
     base = Path(os.environ.get("VIBEWINDOW_CONFIG_DIR", Path.home() / ".local/share/shiju"))
     revision = LINUX_REVISION if linux else REVISION
     runtime = Path(os.environ.get("GEMINI_COEXISTENCE_RUNTIME", base / "acp-runtime" / revision))
-    require((runtime / "node_modules" / contract["package"]).is_dir(),
-            "reviewed Gemini package is unavailable")
-    config = Path(env["VIBEWINDOW_CONFIG_DIR"])
-    private = config / "acp-runtime" / revision
+    private = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / revision
     shutil.copytree(runtime, private, symlinks=True)
-    package = private / "node_modules" / contract["package"]
+    spec, artifact = installed_runtime(private, linux=linux)
+    prepare_trust(env, Path(env["VIBEWINDOW_CONFIG_DIR"]).parent / "workspace")
+    return spec, artifact
+
+
+def installed_runtime(runtime, *, linux):
+    contract = json.loads((ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json")
+                          .read_text())["gemini"]
+    require(contract["version"] == "0.66.0", "Gemini version differs from coexistence pin")
+    runtime = runtime.resolve(strict=True)
+    package = runtime / "node_modules" / contract["package"]
     metadata = json.loads((package / "package.json").read_text())
     require((metadata["name"], metadata["version"]) == (contract["package"], contract["version"]),
             "Gemini package identity differs from contract")
     if linux:
-        lock = json.loads((private / "package-lock.json").read_text())["packages"]
+        lock = json.loads((runtime / "package-lock.json").read_text())["packages"]
         require(lock["node_modules/" + contract["package"]]["integrity"] == contract["integrity"],
                 "Gemini package integrity differs from contract")
-        require(not any((private / "node_modules" / name).exists()
+        require(not any(os.path.lexists(modules / name)
+                        for modules in (runtime / "node_modules", package / "node_modules")
                         for name in metadata.get("optionalDependencies", {})),
                 "Gemini Linux fixture requires the reviewed JavaScript-only installation")
     hashes = dict(contract["files"])
@@ -60,23 +65,28 @@ def launch(env):
         hashes.update(json.loads((ROOT / "patches/acp-model-source/gemini/linux-hashes.json")
                                  .read_text()))
     for name, digest in hashes.items():
-        require(hashlib.sha256((package / name).read_bytes()).hexdigest() == digest,
+        file = package / name
+        require((not linux or file.resolve(strict=True) == file)
+                and hashlib.sha256(file.read_bytes()).hexdigest() == digest,
                 "Gemini artifact digest differs from contract")
-    entry = private / "node_modules/.bin/gemini"
-    require(entry.resolve() == (package / contract["bin"]).resolve(),
+    entry = runtime / "node_modules/.bin/gemini"
+    require(entry.resolve(strict=True) == package / contract["bin"] and os.access(entry, os.X_OK),
             "Gemini launcher differs from the reviewed entry")
-    # Enable native folder trust and grant it only to this private workspace.
-    root = config.parent
-    trust = root / "gemini-trusted-folders.json"
-    trust.write_text(json.dumps({str(root / "workspace"): "TRUST_FOLDER"}))
-    defaults = root / "gemini-system-defaults.json"
+    return {"command": str(entry), "args": ["--experimental-acp"], "env": {}}, {
+        "version": contract["version"], "sha256": hashes,
+        "revision": LINUX_REVISION if linux else REVISION,
+        "entry": contract["bin"], "integrity": contract["integrity"],
+        "model_endpoint": f"{API_PATH}/models/{MODEL}:streamGenerateContent"}
+
+
+def prepare_trust(env, workspace):
+    # This trust grant is restricted to the private acceptance workspace.
+    trust = workspace.parent / "gemini-trusted-folders.json"
+    trust.write_text(json.dumps({str(workspace): "TRUST_FOLDER"}))
+    defaults = workspace.parent / "gemini-system-defaults.json"
     defaults.write_text(json.dumps({"security": {"folderTrust": {"enabled": True}}}))
     env.update(GEMINI_CLI_TRUSTED_FOLDERS_PATH=str(trust),
                GEMINI_CLI_SYSTEM_DEFAULTS_PATH=str(defaults))
-    return {"command": str(entry), "args": ["--experimental-acp"], "env": {}}, {
-        "version": contract["version"], "sha256": hashes, "revision": revision,
-        "entry": contract["bin"], "integrity": contract["integrity"],
-        "model_endpoint": f"{API_PATH}/models/{MODEL}:streamGenerateContent"}
 
 
 class Probe:

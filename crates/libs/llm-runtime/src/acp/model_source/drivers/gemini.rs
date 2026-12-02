@@ -184,3 +184,7 @@ fn ensure_private_history(
         Ok(())
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "gemini_linux_tests.rs"]
+mod linux_tests;

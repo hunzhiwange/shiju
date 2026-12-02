@@ -161,3 +161,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 #[cfg(test)]
 #[path = "qwen_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "qwen_linux_tests.rs"]
+mod linux_tests;

@@ -26,35 +26,42 @@ def launch(env):
     system, machine = platform.system(), platform.machine()
     linux = system == "Linux" and machine in ("x86_64", "aarch64")
     require(linux or (system, machine) == ("Darwin", "arm64"), "unreviewed Qwen platform")
-    contract = json.loads((ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json")
-                          .read_text())["qwen"]
-    require(contract["version"] == "0.26.7", "Qwen version differs from coexistence pin")
     require(shutil.which("node", path=env["PATH"]), "Node is unavailable")
-    revision = "qwen-0.26.7-model-source-v2"
-    files = contract["files"]
-    args = ["--acp"]
-    if linux:
-        manifest = json.loads((ROOT / "patches/acp-model-source/qwen/linux.json").read_text())
-        require(all(manifest[left] == contract[right] for left, right in (
-            ("package", "package"), ("version", "version"), ("entry", "bin"),
-            ("integrity", "integrity"),
-        )), "Qwen Linux manifest differs from the reviewed package contract")
-        target = f"{machine}-unknown-linux-gnu"
-        native_files = manifest["targets"][target]["files"]
-        revision = manifest["managed_revision"]
-        files = {**files, **manifest["overlay_files"]}
-        args = manifest["args"]
+    revision = linux_manifest()["managed_revision"] if linux else "qwen-0.26.7-model-source-v2"
     if source := os.environ.get("QWEN_COEXISTENCE_RUNTIME"):
         runtime = Path(source).resolve()
     else:
         config = os.environ.get("VIBEWINDOW_CONFIG_DIR")
         base = Path(config) if config else Path.home() / ".local/share/shiju"
         runtime = base / "acp-runtime" / revision
-    require((runtime / "node_modules" / contract["package"]).is_dir(),
-            "reviewed Qwen package is unavailable")
     private = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / revision
     shutil.copytree(runtime, private, symlinks=True)
-    package = private / "node_modules" / contract["package"]
+    return verify_package(private, linux_arch=machine if linux else None)
+
+
+def linux_manifest():
+    return json.loads((ROOT / "patches/acp-model-source/qwen/linux.json").read_text())
+
+
+def verify_package(runtime, *, linux_arch=None):
+    contract = json.loads((ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/contracts.json")
+                          .read_text())["qwen"]
+    require(contract["version"] == "0.26.7", "Qwen version differs from coexistence pin")
+    files = contract["files"]
+    args = ["--acp"]
+    if linux_arch is not None:
+        manifest = linux_manifest()
+        require(all(manifest[left] == contract[right] for left, right in (
+            ("package", "package"), ("version", "version"), ("entry", "bin"),
+            ("integrity", "integrity"),
+        )), "Qwen Linux manifest differs from the reviewed package contract")
+        target = f"{linux_arch}-unknown-linux-gnu"
+        native_files = manifest["targets"][target]["files"]
+        files = {**files, **manifest["overlay_files"]}
+        args = manifest["args"]
+    require((runtime / "node_modules" / contract["package"]).is_dir(),
+            "reviewed Qwen package is unavailable")
+    package = runtime / "node_modules" / contract["package"]
     metadata = json.loads((package / "package.json").read_text())
     require((metadata["name"], metadata["version"]) == (contract["package"], contract["version"]),
             "Qwen package identity differs from contract")
@@ -63,7 +70,7 @@ def launch(env):
                 "Qwen artifact digest differs from contract")
     entry = package / contract["bin"]
     artifact = {"version": contract["version"], "sha256": files}
-    if linux:
+    if linux_arch is not None:
         require(entry.resolve(strict=True) == entry and os.access(entry, os.X_OK),
                 "Qwen Linux entry is redirected or not executable")
         verified = {}

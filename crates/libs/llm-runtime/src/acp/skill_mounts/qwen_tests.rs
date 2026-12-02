@@ -1,6 +1,6 @@
 #[test]
-fn acp_skill_mount_qwen_accepts_reviewed_directory_contract() {
-    assert!(super::super::validate("qwen", true).is_ok());
+fn acp_skill_mount_qwen_respects_platform_review() {
+    assert_eq!(super::super::validate("qwen", true).is_ok(), !cfg!(any(target_os = "linux", windows)));
     assert!(super::super::validate("qwen", false).is_ok());
 }
 

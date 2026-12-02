@@ -17,6 +17,14 @@
 
 ## 统一回归
 
+### 2026-12-03 接续核对
+
+固定双架构安装、发现和 Chat wire 的代码已具备，不再把安装缺失作为阻塞。正式 `linux_driver("kilocode")` 仍无注册项，`verify_session_model_config` 在查找制品前拒绝；`KilocodeSandbox::command` 仍限定 Darwin arm64。新增 `acp_linux_kilocode_rejects_managed_launch_before_executable_lookup`，覆盖受管目录形状、两个原生命令名和两组 ACP 参数，锁定启动阶段拒绝，不依赖本机安装。测试仅编写，未执行。
+
+共享工作区已出现 `RestrictedStdioPaths` 与 `prepare_restricted_stdio`，因此不能再笼统记录“没有 Linux 隔离底座”。但该入口仅向隔离进程提供 Unix stream socket，当前 KiloCode 配置使用 `http://127.0.0.1` 模型地址，Linux v3 补丁只接受指定回环端口的 HTTP MCP 挂载。现有制品没有匹配该隔离入口的模型及 MCP Unix 传输接线，不能直接替换 Seatbelt 启动器或开放宿主网络作为等价路径。共享底座的并行变更不属于本任务交付。
+
+任务 136 或前序 Linux 隔离任务需交付：双架构固定摘要的匹配制品及模型/MCP 受控传输、会话私有配置与工作区隔离、生产 ACP 启动和生命周期接线，再注册平台驱动。共有 `kilocode.rs` 与驱动分派由其所有者收口。本卡绑定 Chat 正向和 ChatGPT 协议拒绝仍为实施阻塞；平台选模拒绝、启动门控、`cli_local` 原生 Chat 对照可独立统一回归，均不声称已通过。
+
 在两种非 root GNU 原生主机上分别记录 `rustc -vV` 的实际 host，并将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向仅含对应架构受管制品的无凭据暂存树。核对入口的 `--version` 和 SHA-256。绑定入口应精确命中 1 项，执行两个相互隔离的拒绝场景。CLI 本地对照沿用前序任务 29 的命令。
 
 ```sh

@@ -1,15 +1,16 @@
 //! Request-local, size-bounded SSE conversion; cancellation drops the upstream stream.
-use model_relay_state::RelayIdentity;
 use super::{
     responses::{self, ChatTools},
+    stream_observer::InvalidStream,
 };
-use model_relay_state::reference_scope::References;
 use axum::{
     body::{Body, Bytes},
     http::StatusCode,
     response::Response,
 };
 use futures_util::{Stream, StreamExt};
+use model_relay_state::RelayIdentity;
+use model_relay_state::reference_scope::References;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc};
 use tokio_util::sync::CancellationToken;
@@ -503,30 +504,33 @@ impl Decoder {
         Ok(out)
     }
     fn push(&mut self, bytes: &[u8]) -> Result<String, StatusCode> {
-        if self.resident.is_none() {
-            self.observer.push(bytes).map_err(|error| match error {
-                super::stream_observer::InvalidStream::LimitExceeded => {
-                    StatusCode::PAYLOAD_TOO_LARGE
-                }
-                super::stream_observer::InvalidStream::Malformed => StatusCode::BAD_GATEWAY,
-            })?;
-        }
+        let status = |error| match error {
+            InvalidStream::LimitExceeded => StatusCode::PAYLOAD_TOO_LARGE,
+            InvalidStream::Malformed => StatusCode::BAD_GATEWAY,
+        };
         let mut out = String::new();
-        for line in self.pending.push(bytes, LIMIT).map_err(|error| match error {
-            super::stream_observer::InvalidStream::LimitExceeded => StatusCode::PAYLOAD_TOO_LARGE,
-            super::stream_observer::InvalidStream::Malformed => StatusCode::BAD_GATEWAY,
-        })? {
-            if line.is_empty() {
-                if !self.data.is_empty() {
-                    let data = std::mem::take(&mut self.data);
-                    out.push_str(&self.frame(data.trim_end_matches('\n'))?);
+        // Validate only through the terminal frame, even when the transport
+        // delivers trailing bytes in the same chunk.
+        for fragment in bytes.split_inclusive(|byte| *byte == b'\n') {
+            if self.resident.is_none() {
+                self.observer.push(fragment).map_err(status)?;
+            }
+            for line in self.pending.push(fragment, LIMIT).map_err(status)? {
+                if line.is_empty() {
+                    if !self.data.is_empty() {
+                        let data = std::mem::take(&mut self.data);
+                        out.push_str(&self.frame(data.trim_end_matches('\n'))?);
+                        if self.done {
+                            return Ok(out);
+                        }
+                    }
+                } else if let Some(data) = line.strip_prefix("data:") {
+                    if self.data.len().saturating_add(data.len()).saturating_add(1) > LIMIT {
+                        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+                    }
+                    self.data.push_str(data.strip_prefix(' ').unwrap_or(data));
+                    self.data.push('\n');
                 }
-            } else if let Some(data) = line.strip_prefix("data:") {
-                if self.data.len().saturating_add(data.len()).saturating_add(1) > LIMIT {
-                    return Err(StatusCode::PAYLOAD_TOO_LARGE);
-                }
-                self.data.push_str(data.strip_prefix(' ').unwrap_or(data));
-                self.data.push('\n');
             }
         }
         Ok(out)
@@ -672,3 +676,7 @@ pub fn anthropic_chat_body(
     decoder.signed_blocks = Some(blocks);
     decoded_body(body.into_data_stream(), decoder, cancel)
 }
+
+#[cfg(test)]
+#[path = "responses_stream_tests.rs"]
+mod tests;

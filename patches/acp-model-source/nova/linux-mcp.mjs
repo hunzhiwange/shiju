@@ -62,7 +62,7 @@ export async function projectedOperation(request, signal) {
   }
   const chunks = [];
   let bytes = 0;
-  for await (const chunk of response.body) {
+  for await (const chunk of response) {
     bytes += chunk.byteLength;
     if (bytes > maxBody) throw new Error('Nova MCP response too large');
     chunks.push(chunk);

@@ -8,6 +8,6 @@
     "scripts/bin-wrapper.mjs": "9bed9d8f9a9947644e91678eb09150306d9bd21e9412044abc17f7e37ab28f7f",
     "dist/cli.js": "904c873dae2a9eba307496bfa72bbbf3df84372711166a0540a1b58bbd077249",
     "dist/shiju-session-mcp.mjs": "d1b76f29960a03e75b2c5a1488edb8c906946582e3ba151082bb0d1061446d1f",
-    "dist/shiju-linux-mcp.mjs": "543d9c5af618dd1059745afc3e99bb06603c95a1bec9ae58a48ee1a0fa13d992"
+    "dist/shiju-linux-mcp.mjs": "82cd5fa35217f1a9e306563d0a559177b3a18a00cca9db74d6eee2366ba6c64e"
   }
 }

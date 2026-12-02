@@ -57,3 +57,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 #[cfg(all(test, windows))]
 #[path = "nova_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "nova_linux_tests.rs"]
+mod linux_tests;

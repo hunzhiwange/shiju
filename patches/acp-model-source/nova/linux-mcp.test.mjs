@@ -53,3 +53,52 @@ test('projected invocation preserves its call identity and does not retry a refu
     name: request.name, arguments: request.arguments, _meta: { 'shiju.nova.toolCallId': 'model-call' },
   });
 });
+
+test('projected tool discovery and results read the Node HTTP response stream', async (t) => {
+  const tools = [{ name: 'read_probe', inputSchema: { type: 'object' } }];
+  const content = [{ type: 'text', text: 'fixture result' }];
+  const listener = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const rpc = JSON.parse(Buffer.concat(chunks));
+    const result = rpc.method === 'tools/list' ? { tools } : { content };
+    response.write('{"jsonrpc":"2.0","id":1,');
+    response.end(`"result":${JSON.stringify(result)}}`);
+  });
+  t.after(() => listener.close());
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const base = `http://127.0.0.1:${listener.address().port}/`;
+  const [server] = selectProjectedServers(
+    [{ ...definition, url: base + 'shiju-vtcode-mcp/selected' }], base, modelToken, 'launch',
+  );
+  const signal = new AbortController().signal;
+  assert.deepEqual(await projectedOperation({ server, operation: 'list' }, signal), tools);
+  assert.deepEqual(await projectedOperation({
+    server, operation: 'call', name: 'read_probe', arguments: {}, callId: 'model-call',
+  }, signal), { content });
+});
+
+test('cancellation closes a projection response while Nova is reading it', { timeout: 5000 }, async (t) => {
+  const listener = createServer((request, response) => {
+    response.once('close', () => listener.emit('projectionClosed'));
+    response.write('{"jsonrpc":"2.0","id":1,');
+    listener.emit('projectionStarted');
+  });
+  t.after(() => listener.closeAllConnections());
+  t.after(() => listener.close());
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const base = `http://127.0.0.1:${listener.address().port}/`;
+  const [server] = selectProjectedServers(
+    [{ ...definition, url: base + 'shiju-vtcode-mcp/selected' }], base, modelToken, 'launch',
+  );
+  const started = once(listener, 'projectionStarted');
+  const closed = once(listener, 'projectionClosed');
+  const controller = new AbortController();
+  const result = assert.rejects(projectedOperation({ server, operation: 'list' }, controller.signal), /abort/i);
+  await started;
+  controller.abort();
+  await result;
+  await closed;
+});

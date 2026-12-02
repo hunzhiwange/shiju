@@ -88,11 +88,12 @@ class Probe(MessagesProbe):
             return {"content": "Nova fixture session"}
         self.requests += 1
         skills = self.fixtures["skills"]
+        native = tuple(kind for kind in ("native", "project") if kind in skills)
         if self.requests == 1:
             envelope = json.dumps(body)
             require(DISABLED_SKILL not in envelope, "Nova exposed a disabled native skill")
             for kind, skill in skills.items():
-                visible = kind == "native" or (kind == "selected" and self.mounted)
+                visible = kind in native or (kind == "selected" and self.mounted)
                 require((skill["name"] in envelope) == visible, f"unexpected Nova {kind} catalog")
                 require(skill["body"] not in envelope and skill["attachment"] not in envelope,
                         "Nova included skill contents before activation")
@@ -106,7 +107,7 @@ class Probe(MessagesProbe):
                              {"action": "search", "query": "invoke_skill", "activate": True})
         if "capabilities" in self.calls:
             correlated_result(results, self.calls["capabilities"], '"active":true')
-        for kind in ("native", "selected") if self.mounted else ("native",):
+        for kind in (*native, "selected") if self.mounted else native:
             skill = skills[kind]
             if kind not in self.calls:
                 return self.call(tools, kind, "invoke_skill", {"skill_name": skill["name"]})

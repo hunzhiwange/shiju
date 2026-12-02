@@ -1,61 +1,56 @@
 use serde_json::Value;
-use std::{path::Path, process::Command};
+use std::{env, path::Path, process::Command};
 
 #[test]
-#[ignore = "requires a Linux shiju gateway and a private reviewed Nova install with test consent"]
-fn acp_platform_nova_contract() {
-    let gateway = std::env::var_os("SHIJU_ACP_NOVA_GATEWAY_BIN")
-        .expect("set SHIJU_ACP_NOVA_GATEWAY_BIN to the current Linux shiju gateway binary");
-    let gateway = Path::new(&gateway).canonicalize().unwrap();
+#[ignore = "requires Linux GNU, the pinned Nova archive, Node.js and authorized test consent"]
+fn acp_linux_nova_native_candidate_contract() {
+    let archive = env::var_os("SHIJU_ACP_NOVA_ARCHIVE")
+        .expect("set SHIJU_ACP_NOVA_ARCHIVE to the pinned Nova 1.1.65 archive");
+    let consent = env::var_os("ACP_NOVA_TEST_CONSENT")
+        .expect("set ACP_NOVA_TEST_CONSENT to the authorized test consent file");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let temp = tempfile::tempdir().unwrap();
-    let report = temp.path().join("nova-platform.json");
-    let status = Command::new("python3")
-        .arg(root.join("scripts/verify_acp_skill_coexistence.py"))
-        .args(["--agent", "nova", "--gateway-bin"])
-        .arg(gateway)
-        .arg("--output")
-        .arg(&report)
-        .status()
+    let result = Command::new("python3")
+        .env("PYTHONPATH", root.join("scripts"))
+        .args(["-m", "acp_skill_coexistence.nova_linux_acceptance", "--archive"])
+        .arg(archive)
+        .arg("--consent")
+        .arg(consent)
+        .output()
         .unwrap();
-
-    let evidence: Value = serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
-    assert!(status.success(), "Nova gateway contract failed at {}: {evidence}", evidence["stage"]);
-    assert_eq!(evidence["passed"], true);
-    assert_eq!(evidence["platform"], format!("Linux-{}", std::env::consts::ARCH));
+    assert!(
+        result.status.success(),
+        "Nova candidate acceptance failed: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let evidence: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(evidence["scope"], "native_candidate");
+    assert_eq!(evidence["architecture"], std::env::consts::ARCH);
     assert_eq!(evidence["artifact"]["version"], "1.1.65");
     assert_eq!(evidence["artifact"]["revision"], "nova-1.1.65-model-source-v5");
-    assert_eq!(evidence["artifact"]["entry"], "scripts/bin-wrapper.mjs");
-    assert_eq!(evidence["artifact"]["model_protocol"], "anthropic");
     assert_eq!(
-        evidence["artifact"]["sha256"]["dist/cli.js"],
+        evidence["artifact"]["files"]["dist/cli.js"],
         "904c873dae2a9eba307496bfa72bbbf3df84372711166a0540a1b58bbd077249"
     );
 
     let turns = evidence["turns"].as_array().unwrap();
     assert_eq!(turns.len(), 4);
-    for (turn, phase) in turns.iter().zip(["baseline", "mounted", "removed", "rejected"]) {
+    for (turn, phase) in turns.iter().zip(["baseline", "mounted", "rejected", "removed"]) {
         assert_eq!(turn["phase"], phase);
-        assert_eq!(turn["source"], "session_model");
-        assert_eq!(turn["model"], "coexistence-fixture/selected-model");
-        assert_eq!(turn["done"], 1);
-        assert_eq!(turn["errors"], 0);
-        let selected = matches!(phase, "mounted" | "rejected");
-        let calls = turn["calls"].as_object().unwrap();
-        assert!(calls.contains_key("native"));
-        assert!(calls.contains_key("native_read"));
-        assert_eq!(calls.contains_key("selected"), selected);
-        assert_eq!(calls.contains_key("selected_read"), selected);
-        assert_eq!(calls.contains_key("mcp"), selected);
-        assert_eq!(turn["mcp_calls"], if phase == "mounted" { 1 } else { 0 });
+        let tool_results = if matches!(phase, "mounted" | "rejected") { 7 } else { 4 };
+        assert_eq!(turn["tool_results"], tool_results);
+        assert!(turn["model_requests"].as_u64().unwrap() > tool_results);
+        assert_eq!(turn["continuation_requests"], 1);
+        assert_eq!(turn["mcp_executions"], u64::from(phase == "mounted"));
         assert_eq!(
-            turn["mcp_decisions"],
+            turn["approvals"],
             match phase {
-                "mounted" => serde_json::json!(["once"]),
-                "rejected" => serde_json::json!(["reject"]),
+                "mounted" => serde_json::json!(["allow_once"]),
+                "rejected" => serde_json::json!(["reject_once"]),
                 _ => serde_json::json!([]),
             }
         );
-        assert!(turn["model_requests"].as_u64().unwrap() > calls.len() as u64);
+        if phase == "mounted" {
+            assert_eq!(turn["recovered_without_mounts"], 1);
+        }
     }
 }

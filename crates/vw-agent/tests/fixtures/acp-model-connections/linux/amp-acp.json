@@ -1,0 +1,76 @@
+{
+  "platform": "linux",
+  "key": "amp-acp",
+  "hosts": {
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/amp-acp-0.12.0-model-source-linux-v6/node_modules/.bin/amp-acp",
+        "version": "0.12.0",
+        "sha256": "d56eae64eb5cf820fd6ea982e8298cedca182a1b52fe104965ee89fa19ed40c9"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "amp-messages-fixture",
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "messages",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    },
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/amp-acp-0.12.0-model-source-linux-v6/node_modules/.bin/amp-acp",
+        "version": "0.12.0",
+        "sha256": "d56eae64eb5cf820fd6ea982e8298cedca182a1b52fe104965ee89fa19ed40c9"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "amp-messages-fixture",
+            "client_protocol": "messages",
+            "upstream_protocol": "messages",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "messages",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

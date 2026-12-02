@@ -132,6 +132,35 @@ fn binding_directory(profile: &AcpLaunchProfile) -> PathBuf {
     profile.state_root.as_ref().unwrap().join("acp-glm-state").join(reference)
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_glm_client_protocol_stays_chat_with_a_responses_api() {
+    let upstream = model_types::ApiInfo {
+        id: "fixture-provider".into(),
+        url: "https://example.test/v1".into(),
+        adapter: "openai-responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("glm-acp-agent", &upstream).unwrap(),
+        model_protocols::ModelProtocol::Chat,
+    );
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_glm_rejects_redirected_binding_state_before_publishing_the_relay() {
+    let root = state_root();
+    let target = state_root();
+    let launch = profile(root.path());
+    let binding = binding_directory(&launch);
+    ensure_private_directory(binding.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(target.path(), &binding).unwrap();
+
+    assert_unpublished(launch);
+    assert_eq!(std::fs::read_dir(target.path()).unwrap().count(), 0);
+}
+
 #[test]
 fn glm_state_directory_rejects_insecure_existing_directory() {
     let root = state_root();

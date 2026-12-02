@@ -1,0 +1,206 @@
+{
+  "platform": "linux",
+  "key": "glm-acp-agent",
+  "hosts": {
+    "aarch64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/glm-acp-agent-1.17.1-model-source-v5/node_modules/glm-acp-agent/dist/index.js",
+        "version": "1.17.1",
+        "sha256": "d0d9237bffcbd5017a0085aa3c4625c29e2b750f87c358fa9c455d3cd4cdbd98"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "deepseek-v4.1-flash-1017",
+            "model_output_limit": 32768,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/deepseek-v4.1-flash-1017",
+              "turns": [
+                {
+                  "prompt": "Read the synthetic models.json file.",
+                  "reply": "GLM_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/1/role": "user"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-glm-read","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_glm_bound_read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-glm-read","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_glm_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-glm-first","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"GLM_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-glm-first","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in this conversation and return the second fixture marker.",
+                  "reply": "GLM_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/4/role": "assistant",
+                        "/messages/4/content": "GLM_BOUND_FIRST",
+                        "/messages/5/role": "user"
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_glm_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-glm-second","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"GLM_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-glm-second","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold the inference stream open for the cancellation fixture.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-glm-cancel","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"GLM_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-unknown-linux-gnu": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/glm-acp-agent-1.17.1-model-source-v5/node_modules/glm-acp-agent/dist/index.js",
+        "version": "1.17.1",
+        "sha256": "d0d9237bffcbd5017a0085aa3c4625c29e2b750f87c358fa9c455d3cd4cdbd98"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "deepseek-v4.1-flash-1017",
+            "model_output_limit": 32768,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/deepseek-v4.1-flash-1017",
+              "turns": [
+                {
+                  "prompt": "Read the synthetic models.json file.",
+                  "reply": "GLM_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/1/role": "user"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-glm-read","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_glm_bound_read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-glm-read","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_glm_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-glm-first","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"GLM_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-glm-first","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue in this conversation and return the second fixture marker.",
+                  "reply": "GLM_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/messages/4/role": "assistant",
+                        "/messages/4/content": "GLM_BOUND_FIRST",
+                        "/messages/5/role": "user"
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_glm_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-glm-second","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"GLM_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-glm-second","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Hold the inference stream open for the cancellation fixture.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-glm-cancel","object":"chat.completion.chunk","created":1,"model":"deepseek-v4.1-flash-1017","choices":[{"index":0,"delta":{"role":"assistant","content":"GLM_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -53,3 +53,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 #[cfg(all(test, target_os = "linux"))]
 #[path = "goose_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, windows))]
+#[path = "goose_windows_tests.rs"]
+mod windows_tests;

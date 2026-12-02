@@ -2,7 +2,7 @@
 use super::validation::object_keys;
 use axum::{body::Body, http::StatusCode, response::Response};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 const UNSUPPORTED: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 
 /// Only an explicit integer zero with no requested thoughts means disabled.
@@ -50,6 +50,11 @@ fn schema(v: &Value) -> Result<Value, StatusCode> {
     }
     Ok(v)
 }
+/// Convert text and unsigned function history before sending an upstream request.
+/// A supplied call ID must round-trip exactly. Legacy calls without IDs can be
+/// paired by name only when the pending call is unique. Ambiguous history and
+/// unsupported parts such as media or thought signatures return 422. Unknown
+/// or mismatched IDs and incomplete tool history return 400.
 pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
     object_keys(
         body,
@@ -74,10 +79,18 @@ pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
         }
         messages.push(json!({"role":"system","content":text}));
     }
-    let mut pending = BTreeMap::<String, String>::new();
-    let mut used = std::collections::BTreeSet::new();
     let contents =
         body["contents"].as_array().filter(|v| !v.is_empty()).ok_or(StatusCode::BAD_REQUEST)?;
+    // Reserve wire IDs across the whole history before assigning IDs to legacy calls.
+    let explicit_ids: BTreeSet<_> = contents
+        .iter()
+        .filter_map(|content| content["parts"].as_array())
+        .flatten()
+        .filter_map(|part| part["functionCall"]["id"].as_str())
+        .collect();
+    let mut pending = BTreeMap::<String, &str>::new();
+    let mut used = BTreeSet::new();
+    let mut next_generated_id = 0;
     for content in contents {
         object_keys(content, &["role", "parts"])?;
         let role = match content["role"].as_str().unwrap_or("user") {
@@ -92,7 +105,9 @@ pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
         for part in content["parts"].as_array().ok_or(StatusCode::BAD_REQUEST)? {
             if let Some(t) = part.get("text") {
                 object_keys(part, &["text"])?;
-                if awaiting_results && !pending.is_empty() {
+                // The Chat turn places assistant text before calls and follow-up
+                // user text after results. Reject parts that would change order.
+                if !calls.is_empty() || (awaiting_results && !pending.is_empty()) {
                     return Err(UNSUPPORTED);
                 }
                 text.push_str(t.as_str().ok_or(StatusCode::BAD_REQUEST)?);
@@ -104,14 +119,21 @@ pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
                     return Err(StatusCode::BAD_REQUEST);
                 }
                 let name = string(call, "name")?;
-                let id = match call.get("id") {
-                    Some(_) => string(call, "id")?.to_owned(),
-                    None => format!("gemini_call_{}", used.len()),
+                let id = if call.get("id").is_some() {
+                    string(call, "id")?.to_owned()
+                } else {
+                    loop {
+                        let id = format!("gemini_call_{next_generated_id}");
+                        next_generated_id += 1;
+                        if !explicit_ids.contains(id.as_str()) {
+                            break id;
+                        }
+                    }
                 };
                 if !used.insert(id.clone()) {
                     return Err(StatusCode::BAD_REQUEST);
                 }
-                pending.insert(id.clone(), name.into());
+                pending.insert(id.clone(), name);
                 calls.push(json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}}));
             } else if let Some(result) = part.get("functionResponse") {
                 object_keys(part, &["functionResponse"])?;
@@ -121,19 +143,24 @@ pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
                 }
                 let name = string(result, "name")?;
                 let id = if result.get("id").is_some() {
-                    string(result, "id")?.to_owned()
+                    let id = string(result, "id")?;
+                    if !explicit_ids.contains(id) {
+                        return Err(StatusCode::BAD_REQUEST);
+                    }
+                    id.to_owned()
                 } else {
-                    let ids = pending
+                    let mut ids = pending
                         .iter()
-                        .filter(|(_, n)| n.as_str() == name)
-                        .map(|(id, _)| id.clone())
-                        .collect::<Vec<_>>();
-                    if ids.len() != 1 {
+                        .filter_map(|(id, pending_name)| (*pending_name == name).then_some(id));
+                    let Some(id) = ids.next() else {
+                        return Err(UNSUPPORTED);
+                    };
+                    if ids.next().is_some() || explicit_ids.contains(id.as_str()) {
                         return Err(UNSUPPORTED);
                     }
-                    ids[0].clone()
+                    id.clone()
                 };
-                if pending.remove(&id).as_deref() != Some(name) {
+                if pending.remove(&id) != Some(name) {
                     return Err(StatusCode::BAD_REQUEST);
                 }
                 results.push(json!({"role":"tool","tool_call_id":id,"content":result["response"].to_string()}));
@@ -291,8 +318,8 @@ pub fn from_chat(body: &Value, model: &str) -> Result<Value, StatusCode> {
     } else if !message["content"].is_null() {
         return Err(UNSUPPORTED);
     }
+    let mut ids = BTreeSet::new();
     if let Some(calls) = message.get("tool_calls") {
-        let mut ids = std::collections::BTreeSet::new();
         for (index, call) in calls.as_array().ok_or(StatusCode::BAD_GATEWAY)?.iter().enumerate() {
             object_keys(call, &["id", "type", "function", "index"])?;
             // Some compatible providers retain the stream position in full replies.
@@ -317,7 +344,11 @@ pub fn from_chat(body: &Value, model: &str) -> Result<Value, StatusCode> {
         }
     }
     let reason = match choice["finish_reason"].as_str() {
+        Some("tool_calls") if ids.is_empty() => return Err(StatusCode::BAD_GATEWAY),
         Some("stop" | "tool_calls") => "STOP",
+        Some("length" | "content_filter") if !ids.is_empty() => {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
         Some("length") => "MAX_TOKENS",
         Some("content_filter") => "SAFETY",
         _ => return Err(UNSUPPORTED),

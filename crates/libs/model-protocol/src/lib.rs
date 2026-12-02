@@ -36,6 +36,8 @@ pub mod stream_observer;
 pub mod compaction_prompt;
 pub mod forced_sse;
 pub mod gemini_stream;
+#[cfg(test)]
+mod gemini_responses_tests;
 pub mod compaction_v2;
 #[cfg(test)]
 mod compaction_v2_tests;

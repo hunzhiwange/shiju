@@ -142,6 +142,9 @@ impl Decoder {
         Ok(output)
     }
 }
+/// Return Gemini frames from a native or Chat body. Converted tool calls are
+/// released with the validated terminal frame. Conversion failures write a
+/// Gemini error frame, and cancellation interrupts the converted body.
 pub async fn response(
     response: reqwest::Response,
     model: String,
@@ -200,7 +203,20 @@ pub async fn response(
                 return None;
             }
             loop {
-                let next = tokio::select! {biased;()=cancel.cancelled()=>return None,next=stream.next()=>next};
+                let next = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => {
+                        if decoder.native {
+                            return None;
+                        }
+                        decoder.done = true;
+                        return Some((
+                            Err(std::io::Error::other("relay cancelled")),
+                            (stream, decoder, cancel),
+                        ));
+                    }
+                    next = stream.next() => next,
+                };
                 let result = match next {
                     Some(Ok(bytes)) => decoder.push(&bytes),
                     None if decoder.native

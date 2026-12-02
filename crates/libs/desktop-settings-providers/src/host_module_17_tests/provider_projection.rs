@@ -116,3 +116,39 @@ fn model_connections_refresh_preserves_legacy_api_source_and_available_models() 
         assert!(app.model_settings.providers.is_empty());
     }
 }
+
+#[test]
+fn model_connections_refresh_distinguishes_saved_and_selected_accounts() {
+    use crate::provider_message::SettingsMessage;
+    use config_ui::DesktopLocale;
+    use model_types::ProviderConnectionSummary;
+    use serde_json::json;
+
+    let mut app = Fixture::default();
+    let providers = HashMap::from([(
+        "openai".into(),
+        provider("openai", "OpenAI", ProviderSource::Custom, None, Vec::new()),
+    )]);
+    for (selected, available, label) in
+        [(false, true, "待选用"), (true, true, "使用中"), (true, false, "不可用")]
+    {
+        let account: ProviderConnectionSummary = serde_json::from_value(json!({
+            "connection_id": "chatgpt-fixture",
+            "provider_id": "openai",
+            "method_id": "chatgpt-token-sharing",
+            "selected": selected,
+            "inference_available": available,
+        }))
+        .unwrap();
+        update(
+            &mut app,
+            SettingsMessage::ProvidersRefreshed(
+                None,
+                Ok((providers.clone(), Vec::new(), false, Vec::new(), vec![account])),
+            ),
+        );
+        let summary = &app.providers.providers[0];
+        assert!(summary.connected);
+        assert_eq!(summary.source_label.display(DesktopLocale::SimplifiedChinese), label);
+    }
+}

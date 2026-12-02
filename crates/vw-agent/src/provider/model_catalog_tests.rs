@@ -330,6 +330,7 @@ async fn model_connections_catalog_gateway_applies_selected_account_discovery_an
 
     with_tenant_scope(tenant.clone(), async {
         let (settings, _) = super::provider::settings_provider_list(false).await.unwrap();
+        assert!(matches!(settings[PROVIDER_ID].source, model_types::ProviderSource::Api));
         assert_eq!(settings[PROVIDER_ID].models["account-model"].api.url, endpoint);
         assert_eq!(settings[PROVIDER_ID].models["saved-model"].status, "unavailable");
         assert!(!serde_json::to_string(&settings[PROVIDER_ID]).unwrap().contains(ACCOUNT_KEY));
@@ -349,6 +350,8 @@ async fn model_connections_catalog_gateway_applies_selected_account_discovery_an
         let (settings, _) = super::provider::settings_provider_list(true).await.unwrap();
         assert!(!settings[PROVIDER_ID].models.contains_key("account-model"));
         store.disconnect(&owner, &connection.connection_id).unwrap();
+        let (settings, _) = super::provider::settings_provider_list(false).await.unwrap();
+        assert!(matches!(settings[PROVIDER_ID].source, model_types::ProviderSource::Config));
         assert!(super::provider::get_model(PROVIDER_ID, "saved-model").await.is_err());
     })
     .await;

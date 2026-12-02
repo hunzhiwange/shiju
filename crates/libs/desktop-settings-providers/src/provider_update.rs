@@ -34,16 +34,20 @@ fn set_provider_projection(
     state.providers = summarize_providers(providers);
     for provider in &mut state.providers {
         if !is_shiju_official_provider_id(&provider.id) {
-            let mut entries = connections
+            let account = connections
                 .iter()
                 .filter(|connection| connection.provider_id == provider.id)
-                .peekable();
-            if entries.peek().is_some() {
+                .min_by_key(|connection| {
+                    (connection.inference_available == Some(false), !connection.selected)
+                });
+            if let Some(account) = account {
                 provider.connected = true;
-                let label = if entries.any(|connection| connection.selected) {
+                let label = if account.inference_available == Some(false) {
+                    "不可用"
+                } else if account.selected {
                     "使用中"
                 } else {
-                    "已连接"
+                    "待选用"
                 };
                 provider.source_label = Feedback::owned(label, vec![]);
             }

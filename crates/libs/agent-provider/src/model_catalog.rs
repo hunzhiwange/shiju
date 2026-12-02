@@ -305,10 +305,12 @@ pub(crate) fn project_connections(
         };
         runtime_provider.key = None;
         runtime_provider.env.clear();
-        runtime_provider.source = ProviderSource::Api;
         settings_provider.key = None;
         settings_provider.options.clear();
-        settings_provider.source = ProviderSource::Api;
+        if binding.is_some() {
+            runtime_provider.source = ProviderSource::Api;
+            settings_provider.source = ProviderSource::Api;
+        }
         let deployment_names = matches!(
             connection, ConnectionCatalog::Selected { snapshot, .. } if snapshot.public_models.is_some()
         );

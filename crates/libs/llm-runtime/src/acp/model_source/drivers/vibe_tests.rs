@@ -116,6 +116,77 @@ fn acp_model_source_vibe_selects_native_protocol_and_rejects_remote_relay() {
     assert!(!profile.directory().join("session-model.toml").exists());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn acp_macos_vibe_launch_uses_the_protocol_selected_for_the_connection() {
+    use ModelProtocol::{Chat, Messages, Responses};
+
+    for (adapter, url, protocol, style, base) in [
+        (
+            " openai-compatible ",
+            "https://example.invalid/v1",
+            Chat,
+            "openai",
+            "http://127.0.0.1:12345/v1",
+        ),
+        (
+            " openai ",
+            "https://example.invalid/v1/responses/",
+            Responses,
+            "openai-responses",
+            "http://127.0.0.1:12345/v1",
+        ),
+        (
+            " openai-responses ",
+            "https://example.invalid/v1",
+            Responses,
+            "openai-responses",
+            "http://127.0.0.1:12345/v1",
+        ),
+        (
+            " anthropic ",
+            "https://example.invalid/v1",
+            Messages,
+            "anthropic",
+            "http://127.0.0.1:12345",
+        ),
+        (" google ", "https://example.invalid/v1beta", Chat, "openai", "http://127.0.0.1:12345/v1"),
+    ] {
+        let mut profile = profile();
+        let api = profile.model_api.as_mut().unwrap();
+        api.adapter = adapter.into();
+        api.url = url.into();
+        assert_eq!(super::super::source_protocol("vibe", api).unwrap(), protocol);
+
+        configure(&mut profile, "http://127.0.0.1:12345").unwrap();
+        let config =
+            std::fs::read_to_string(profile.directory().join("session-model.toml")).unwrap();
+        let value: toml::Value = toml::from_str(&config).unwrap();
+        assert_eq!(value["providers"][0]["api_style"].as_str(), Some(style));
+        assert_eq!(value["providers"][0]["api_base"].as_str(), Some(base));
+    }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn acp_macos_vibe_intel_keeps_client_model_binding_gated() {
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceCapability as Capability,
+        AcpModelSourceRejectionReason as Reason,
+    };
+
+    assert_eq!(
+        super::super::capabilities("vibe"),
+        vec![
+            Capability::Unsupported {
+                source: Source::SessionModel,
+                reason: Reason::UnsupportedCli
+            },
+            Capability::Supported { source: Source::CliLocal },
+        ],
+    );
+}
+
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",

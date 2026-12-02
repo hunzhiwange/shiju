@@ -1,4 +1,24 @@
 use super::AcpLaunchProfile;
+use model_protocols::ModelProtocol;
+
+pub(super) fn source_protocol(api: &model_types::ApiInfo) -> anyhow::Result<ModelProtocol> {
+    Ok(match api.adapter.trim() {
+        "openai" | "openai-compatible" => {
+            let endpoint = reqwest::Url::parse(api.url.trim())
+                .map_err(|_| anyhow::anyhow!("Vibe selected model endpoint is invalid"))?;
+            if endpoint.path().trim_end_matches('/').ends_with("/responses") {
+                ModelProtocol::Responses
+            } else {
+                ModelProtocol::Chat
+            }
+        }
+        "openai-responses" => ModelProtocol::Responses,
+        "anthropic" => ModelProtocol::Messages,
+        // Vibe has no native Gemini adapter.
+        "google" => ModelProtocol::Chat,
+        _ => anyhow::bail!("Vibe selected model protocol is unsupported"),
+    })
+}
 
 /// Requires the reviewed Mistral Vibe 3.0.4 session-binding patch. The explicit
 /// flag makes an unpatched binary reject startup instead of ignoring isolation.
@@ -7,22 +27,11 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         .model_api
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("Vibe requires selected model transport metadata"))?;
-    let style = match api.adapter.as_str() {
-        "openai-responses" => "openai-responses",
-        "openai" | "openai-compatible" => {
-            let upstream = reqwest::Url::parse(&api.url)
-                .map_err(|_| anyhow::anyhow!("Vibe selected model endpoint is invalid"))?;
-            if upstream.path().trim_end_matches('/').ends_with("/responses") {
-                "openai-responses"
-            } else {
-                "openai"
-            }
-        }
-        "anthropic" => "anthropic",
-        // Vibe has no native Gemini adapter. The existing Chat relay performs
-        // the supported low-level conversion using the selected Provider.
-        "google" => "openai",
-        _ => anyhow::bail!("Vibe selected model protocol is unsupported"),
+    let style = match source_protocol(api)? {
+        ModelProtocol::Chat => "openai",
+        ModelProtocol::Responses => "openai-responses",
+        ModelProtocol::Messages => "anthropic",
+        ModelProtocol::Gemini => anyhow::bail!("Vibe selected model protocol is unsupported"),
     };
     anyhow::ensure!(
         profile.model_supports_temperature,

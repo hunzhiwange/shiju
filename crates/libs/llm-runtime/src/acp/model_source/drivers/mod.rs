@@ -290,12 +290,7 @@ pub fn source_protocol(
             }
             _ => anyhow::bail!("Copilot selected model protocol is unsupported"),
         },
-        "vibe" => match model_transport::routing_selection::configured_api_protocol(api)
-            .map_err(|_| anyhow::anyhow!("ACP selected model protocol is unsupported"))?
-        {
-            P::Gemini => P::Chat,
-            protocol => protocol,
-        },
+        "vibe" => vibe::source_protocol(api)?,
         _ => anyhow::bail!("ACP session_model driver is not verified"),
     })
 }

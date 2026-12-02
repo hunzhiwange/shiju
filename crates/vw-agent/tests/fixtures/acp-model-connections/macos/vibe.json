@@ -1,0 +1,142 @@
+{
+  "platform": "macos",
+  "key": "vibe",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/vibe-3.0.4-model-source-v4/bin/vibe-acp",
+        "version": "3.0.4",
+        "sha256": "80547aa0b83be7cd1d63536ff041daf93cae8b43fd7c6ee645ff1da67927b7b1"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-vibe-chat",
+            "model_temperature": true,
+            "model_output_limit": 8192,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型",
+              "turns": [
+                {
+                  "prompt": "Use read_file to read models.json in this workspace.",
+                  "reply": "VIBE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","created":1,"model":"fixture-vibe-chat","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_vibe_bound_read","type":"function","function":{"name":"read_file","arguments":"{\"file_path\":\"models.json\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-vibe-tool","object":"chat.completion.chunk","created":1,"model":"fixture-vibe-chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_vibe_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-vibe-first","object":"chat.completion.chunk","created":1,"model":"fixture-vibe-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"VIBE_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-vibe-first","object":"chat.completion.chunk","created":1,"model":"fixture-vibe-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session and reply with the second fixture marker.",
+                  "reply": "VIBE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "chat_tool_result": {
+                        "call_id": "call_vibe_bound_read",
+                        "name": "read_file",
+                        "contains": "{}"
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-vibe-second","object":"chat.completion.chunk","created":1,"model":"fixture-vibe-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"VIBE_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-vibe-second","object":"chat.completion.chunk","created":1,"model":"fixture-vibe-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this response open for the cancellation probe.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {"id":"chatcmpl-vibe-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-vibe-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"VIBE_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "fixture-vibe-gemini",
+            "model_temperature": true,
+            "client_protocol": "chat",
+            "upstream_protocol": "gemini",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "model_reasoning": true,
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "chat",
+              "error": "Vibe requires a model supporting temperature"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-vibe-chat",
+            "model_temperature": true,
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "responses",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

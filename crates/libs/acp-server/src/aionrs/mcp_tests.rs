@@ -1,16 +1,44 @@
-use super::{Approvals, take_approval};
+use super::{Approval, Approvals, take_approval};
 use serde_json::json;
 
 #[test]
 fn aionrs_mcp_approval_only_consumes_the_exact_call_once() {
     let approvals = Approvals::default();
     let args = json!({"symbol": "mountRueSiteApp"});
-    approvals.lock().unwrap().insert("callers".into(), args.clone());
+    approvals.lock().unwrap().insert(
+        "callers".into(),
+        Approval { arguments: args.clone(), call_id: None },
+    );
 
-    assert!(!take_approval(&approvals, "query", &args));
-    assert!(!take_approval(&approvals, "callers", &json!({"symbol": "other"})));
-    assert!(take_approval(&approvals, "callers", &args));
-    assert!(!take_approval(&approvals, "callers", &args));
+    assert!(!take_approval(&approvals, "query", &args, None));
+    assert!(!take_approval(&approvals, "callers", &json!({"symbol": "other"}), None));
+    assert!(take_approval(&approvals, "callers", &args, None));
+    assert!(!take_approval(&approvals, "callers", &args, None));
+}
+
+#[test]
+fn acp_linux_aionrs_mcp_grant_requires_the_matching_call_id() {
+    let approvals = Approvals::default();
+    let args = json!({"symbol": "mountRueSiteApp"});
+    approvals.lock().unwrap().insert(
+        "callers".into(),
+        Approval {
+            arguments: args.clone(),
+            call_id: Some("approved-call".into()),
+        },
+    );
+
+    assert!(!take_approval(&approvals, "callers", &args, None));
+    assert!(!take_approval(&approvals, "callers", &args, Some("other-call")));
+    assert!(!take_approval(&approvals, "other", &args, Some("approved-call")));
+    assert!(!take_approval(
+        &approvals,
+        "callers",
+        &json!({"symbol": "other"}),
+        Some("approved-call"),
+    ));
+    assert!(take_approval(&approvals, "callers", &args, Some("approved-call")));
+    assert!(!take_approval(&approvals, "callers", &args, Some("approved-call")));
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -87,7 +115,7 @@ async fn aionrs_mcp_routes_real_graph_results_through_a_read_only_mount() {
         });
         let denied = mount.request(call.clone(), &catalog, &approvals).await.unwrap();
         assert_eq!(denied["error"]["code"], -32000);
-        approvals.lock().unwrap().insert(name, args);
+        approvals.lock().unwrap().insert(name, Approval { arguments: args, call_id: None });
         let result = mount.request(call.clone(), &catalog, &approvals).await.unwrap();
         assert_ne!(result["result"]["isError"], true);
         assert!(

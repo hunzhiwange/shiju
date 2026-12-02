@@ -289,7 +289,7 @@ impl SessionBackend for AionrsBackend {
                             if allow && is_mcp {
                                 #[cfg(unix)]
                                 process.mcp.as_ref().ok_or_else(|| failure("missing MCP broker"))?
-                                    .approve(name, arguments)?;
+                                    .approve(name, arguments, &call)?;
                             }
                             if allow { approved.insert(call.clone()); }
                             process.send(if allow { json!({"type":"tool_approve","call_id":call,"scope":"once"}) }

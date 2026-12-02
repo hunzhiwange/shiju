@@ -21,7 +21,13 @@ const LIMIT: usize = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 type Catalog = Arc<Mutex<HashSet<String>>>;
-type Approvals = Arc<Mutex<HashMap<String, Value>>>;
+type Approvals = Arc<Mutex<HashMap<String, Approval>>>;
+
+struct Approval {
+    arguments: Value,
+    // The reviewed macOS engine does not send the extra metadata.
+    call_id: Option<String>,
+}
 
 pub struct Broker {
     socket: PathBuf,
@@ -65,12 +71,21 @@ impl Broker {
         self.catalog.lock().unwrap().contains(name)
     }
 
-    pub fn approve(&self, name: String, arguments: Value) -> Result<(), BackendError> {
+    pub fn approve(&self, name: String, arguments: Value, call_id: &str) -> Result<(), BackendError> {
+        if cfg!(target_os = "linux") && call_id.trim().is_empty() {
+            return Err(failure("missing MCP approval call ID"));
+        }
         let mut approvals = self.approvals.lock().unwrap();
         if approvals.contains_key(&name) {
             return Err(failure("concurrent approval for the same MCP tool"));
         }
-        approvals.insert(name, arguments);
+        approvals.insert(
+            name,
+            Approval {
+                arguments,
+                call_id: cfg!(target_os = "linux").then(|| call_id.to_owned()),
+            },
+        );
         Ok(())
     }
 
@@ -198,14 +213,20 @@ impl Mount {
                 let Some(name) = body.pointer("/params/name").and_then(Value::as_str) else {
                     return Ok(rpc_error(id));
                 };
+                let call_id = body.pointer("/params/_meta/shijuCallId").and_then(Value::as_str);
                 let allowed = self
                     .tools
                     .get(name)
                     .zip(body.pointer("/params/arguments"))
-                    .filter(|(_, args)| take_approval(approvals, name, args))
+                    .filter(|(_, args)| take_approval(approvals, name, args, call_id))
                     .map(|(original, _)| original.clone());
                 let Some(original) = allowed else { return Ok(rpc_error(id)) };
                 body["params"]["name"] = Value::String(original);
+                if cfg!(target_os = "linux")
+                    && let Some(metadata) = body.pointer_mut("/params/_meta").and_then(Value::as_object_mut)
+                {
+                    metadata.remove("shijuCallId");
+                }
                 if self.codegraph
                     && let Some(path) = body.pointer_mut("/params/arguments/projectPath")
                 {
@@ -296,9 +317,19 @@ fn prepare_codegraph_workspace(workspace: &Path, scratch: &Path) -> Result<(), B
     Ok(())
 }
 
-fn take_approval(approvals: &Approvals, name: &str, arguments: &Value) -> bool {
+fn take_approval(
+    approvals: &Approvals,
+    name: &str,
+    arguments: &Value,
+    call_id: Option<&str>,
+) -> bool {
     let mut grants = approvals.lock().unwrap();
-    if grants.get(name) != Some(arguments) {
+    let Some(grant) = grants.get(name) else {
+        return false;
+    };
+    if &grant.arguments != arguments
+        || grant.call_id.as_deref().is_some_and(|expected| call_id != Some(expected))
+    {
         return false;
     }
     grants.remove(name);

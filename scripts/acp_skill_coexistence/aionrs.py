@@ -30,6 +30,16 @@ SOURCE_SHA256 = "102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd0668
 MCP_TOOL = "mcp__coexistence__read_probe"
 
 
+def linux_candidate_identity(receipt, machine):
+    target = f"{machine}-unknown-linux-gnu"
+    patch = ROOT / "patches/acp-model-source/aionrs/linux-mcp-call-id.patch"
+    digest = hashlib.sha256(patch.read_bytes()).hexdigest()
+    require(receipt.get("target") == target, "unexpected aionrs candidate target")
+    require(receipt.get("linux_mcp_patch_sha256") == digest,
+            "aionrs candidate receipt is missing the Linux MCP call-ID patch")
+    return {"target": target, "linux_mcp_patch_sha256": digest}
+
+
 def launch(env):
     system, machine = platform.system(), platform.machine()
     linux_machine = {"x86_64": 62, "aarch64": 183}.get(machine) if system == "Linux" else None
@@ -46,12 +56,13 @@ def launch(env):
                 "Linux aionrs probe requires an explicit absolute candidate directory")
     source = Path(source_path if source_path is not None else
                   Path.home() / ".local/share/shiju/acp-runtime" / REVISION)
-    target = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / REVISION
-    target.mkdir(parents=True, mode=0o700)
     receipt = json.loads((source / "build-receipt.json").read_text())
     require(receipt["version"] == VERSION and receipt["source_sha256"] == SOURCE_SHA256
             and receipt["patch_sha256"] == contract["patch_sha256"],
             "unreviewed aionrs build receipt")
+    candidate = linux_candidate_identity(receipt, machine) if linux_machine is not None else {}
+    target = Path(env["VIBEWINDOW_CONFIG_DIR"]) / "acp-runtime" / REVISION
+    target.mkdir(parents=True, mode=0o700)
     digests = {}
     for name, field in (("aionrs", "engine_sha256"), ("aionrs-acp", "sha256")):
         artifact = target / name
@@ -72,7 +83,7 @@ def launch(env):
     return {"command": str(target / "aionrs-acp"), "args": []}, {
         "version": VERSION, "revision": REVISION, "platform": f"{system}-{machine}",
         "source_sha256": SOURCE_SHA256, "patch_sha256": receipt["patch_sha256"],
-        "sha256": digests,
+        "sha256": digests, **candidate,
     }
 
 

@@ -24,7 +24,6 @@ use vw_api_transport::{
     COMPANY_ID_HEADER, DEFAULT_COMPANY_ID, DEFAULT_PLATFORM_ID, PLATFORM_ID_HEADER, TenantScope,
 };
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "employee_acp_external_model.rs"]
 mod external_model;
 
@@ -594,17 +593,17 @@ async fn events(response: reqwest::Response) -> (String, Vec<Value>) {
 }
 
 #[allow(dead_code)] // The model-connection target uses the extended fixture on macOS and Linux.
+#[allow(dead_code)] // The bound gateway target uses run_bound.
 pub async fn run(binary: &Path) -> usize {
     run_inner(binary, false).await
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[allow(dead_code)] // The CLI integration target also includes this shared fixture.
 pub async fn run_bound(binary: &Path) -> usize {
     run_inner(binary, true).await
 }
 
-async fn run_inner(binary: &Path, _check_external_model: bool) -> usize {
+async fn run_inner(binary: &Path, check_external_model: bool) -> usize {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let root = tempfile::Builder::new().prefix("employee acp ").tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
@@ -686,8 +685,7 @@ async fn run_inner(binary: &Path, _check_external_model: bool) -> usize {
             .collect();
         assert_eq!(chunks, [prefix, " private-marker"]);
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if _check_external_model {
+    if check_external_model {
         external_model::assert_external_model_cleared(&chat, &gateway, &private).await;
     }
     // Only the private employee has a record so far. Retain its path to simulate

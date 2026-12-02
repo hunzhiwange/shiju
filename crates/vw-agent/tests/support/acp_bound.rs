@@ -158,8 +158,7 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
             }
             return Err("missing reviewed runtime metadata");
         };
-        let local_review = matches!(platform, "macos" | "linux")
-            && runtime.discovery == Discovery::Employee
+        let local_review = runtime.discovery == Discovery::Employee
             && runtime.version.is_empty()
             && runtime.sha256.is_empty();
         if !relative(&runtime.entry)
@@ -400,12 +399,8 @@ pub async fn run(test: &str, platform: &str, key: &str) {
                     debug_assertions
                 ))]
                 {
-                    #[cfg(any(target_os = "macos", target_os = "linux"))]
                     let submissions = employee_fixture::run_bound(entry.as_deref().unwrap()).await;
-                    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-                    let submissions = employee_fixture::run(entry.as_deref().unwrap()).await;
                     assert!(submissions > 0, "employee upstream did not receive a turn");
-                    #[cfg(any(target_os = "macos", target_os = "linux"))]
                     println!(
                         "acp-bound-result external_model_cleared=true external_inference_requests=0"
                     );
@@ -617,6 +612,18 @@ pub fn contract(registrations: &[(&str, &str, &str)]) {
         card.hosts.keys().map(String::as_str).collect::<Vec<_>>(),
         ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
     );
+    let windows_employee =
+        include_bytes!("../fixtures/acp-model-connections/windows/employee-acp.json");
+    let card = parse_card(windows_employee, "windows", "employee-acp").unwrap();
+    assert_eq!(
+        card.hosts.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["aarch64-pc-windows-msvc", "x86_64-pc-windows-msvc"]
+    );
+    for host in card.hosts.values() {
+        let runtime = host.runtime.as_ref().unwrap();
+        assert_eq!(runtime.entry.as_path(), Path::new("bin/shiju.exe"));
+        assert!(runtime.version.is_empty() && runtime.sha256.is_empty());
+    }
     assert!(!reviewed_metadata("0.8.10", ""));
     assert!(!relative(Path::new("../runtime")));
     suite::assert_receipt_contract();

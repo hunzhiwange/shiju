@@ -1,0 +1,14 @@
+{
+  "platform": "windows",
+  "key": "employee-acp",
+  "hosts": {
+    "aarch64-pc-windows-msvc": {
+      "runtime": {"discovery": "employee", "entry": "bin/shiju.exe"},
+      "scenario": {"kind": "employee"}
+    },
+    "x86_64-pc-windows-msvc": {
+      "runtime": {"discovery": "employee", "entry": "bin/shiju.exe"},
+      "scenario": {"kind": "employee"}
+    }
+  }
+}

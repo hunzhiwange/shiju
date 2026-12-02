@@ -21,6 +21,11 @@ def locate_codex(entry, env):
         raise Unavailable('Codex adapter package identity differs')
     if hashlib.sha256(bundle.read_bytes()).hexdigest() != contract['files']['dist/index.js']:
         raise Unavailable('Codex adapter hash differs from reviewed contract')
+    verify_engine(bundle, contract, env)
+    return {'command': str(Path(command).absolute()), 'args': [], 'env': {}}
+
+
+def verify_engine(bundle, contract, env, *, expected_wrapper=None, platform_package=None):
     node = shutil.which('node', path=env.get('PATH'))
     if not node:
         raise Unavailable('Node is unavailable')
@@ -29,13 +34,22 @@ def locate_codex(entry, env):
     if result.returncode:
         raise Unavailable('adapter-resolved Codex engine resolution failed')
     engine = Path(result.stdout.decode().strip())
+    if expected_wrapper is not None and engine != expected_wrapper:
+        raise Unavailable('Codex engine wrapper resolved outside the reviewed layout')
     package = json.loads((engine.parent.parent / 'package.json').read_text())
     if (package.get('name'), package.get('version')) != (contract['engine'], contract['engine_version']):
         raise Unavailable('adapter-resolved Codex engine package differs')
+    if platform_package is not None:
+        name, expected_metadata = platform_package
+        program = "console.log(require('node:module').createRequire(process.argv[1]).resolve(process.argv[2]))"
+        result = subprocess.run([node, '-e', program, str(engine), name + '/package.json'],
+                                env=env, capture_output=True, timeout=20)
+        if result.returncode or Path(result.stdout.decode().strip()) != expected_metadata:
+            raise Unavailable('Codex platform archive resolved outside the reviewed layout')
     result = subprocess.run([node, str(engine), '--version'], env=env, capture_output=True, timeout=20)
     if result.returncode or not re.search(r'(?<![\w.])' + re.escape(contract['engine_version']) + r'(?![\w.])', result.stdout.decode()):
         raise Unavailable('adapter-resolved Codex engine version differs')
-    return {'command': str(Path(command).absolute()), 'args': [], 'env': {}}
+    return engine
 
 
 def responses_message(fixture, body):

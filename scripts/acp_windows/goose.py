@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 AGENT = "goose"
 VERSION = "1.57.0"
 INSTALL = f"/desktop/acp-install/{AGENT}"
+DIAGNOSTIC = "/desktop/acp-diagnostic/goose-stock-windows"
 DEFAULTS = "/global/config/acp/defaults"
 INSTALLED = "/global/config/acp/installed"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
@@ -84,6 +85,10 @@ def verify_install(context, verifier, target):
             binary.flush()
             check(json.loads(context.request(INSTALLED))[AGENT] is False,
                   "goose_tampered_install_discovered")
+            report = install()
+            check(report["success"] is False
+                  and report["message"] == "Windows ACP artifact checksum mismatch",
+                  "goose_tampered_install_not_rejected")
         finally:
             binary.seek(-1, 2)
             binary.write(original)
@@ -121,19 +126,40 @@ def verify_stock_entry(context, verifier, entry):
         context._report["goose_install"][name + "_exit_code"] = status
 
 
+def verify_stock_diagnostic(context, check, entry):
+    # This gateway route sends initialize only. Its draft command is the
+    # verified installed PE and uses the same private config as the CLI checks.
+    status = json.loads(context.request(DIAGNOSTIC, {
+        "command": str(entry), "args": ["acp"],
+        "env": {"GOOSE_PATH_ROOT": str(context.root / "goose-stock"),
+                "GOOSE_DISABLE_KEYRING": "true"},
+    }))
+    allowed = ("connected", "authentication_required", "startup_failed", "handshake_failed",
+               "timed_out", "cancelled")
+    context._report["goose_install"]["diagnostic"] = status if status in allowed else "unexpected"
+    check(status in ("connected", "authentication_required"), "goose_stock_initialize_failed")
+
+
+def verify_install_capability(context, check):
+    instructions = json.loads(context.request(INSTALL))
+    x64 = context.architecture == "x64"
+    check(instructions["supported"] is x64 and instructions["commands"] == []
+          and instructions.get("unavailable_reason") == (None if x64 else NO_ARTIFACT),
+          "goose_install_capability_mismatch")
+
+
 def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
     path = verifier.ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/windows/goose.json"
     contract = json.loads(path.read_text(encoding="utf-8"))
     check(contract["key"] == AGENT, "goose_contract_key_changed")
-    instructions = json.loads(context.request(INSTALL))
-    check(instructions["commands"] == [], "goose_unpinned_install_commands")
+    verify_install_capability(context, check)
     if context.architecture == "arm64":
         candidate = contract["aarch64"]
         check(candidate["status"] == "pending" and candidate["candidate"]["version"] == VERSION
-              and candidate["candidate"]["target"] == "aarch64-pc-windows-msvc"
-              and instructions["supported"] is False, "goose_arm64_install_gate_changed")
+              and candidate["candidate"]["target"] == "aarch64-pc-windows-msvc",
+              "goose_arm64_install_gate_changed")
         require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT,
                           "goose_arm64_install_not_rejected")
         spec = json.loads(context.request(DEFAULTS))[AGENT]
@@ -146,9 +172,10 @@ def run(context):
     target = contract["x86_64"]
     check(target["version"] == VERSION and target["status"] == "reviewed"
           and target["bin"] == "goose-package/goose.exe" and target["args"] == ["acp"]
-          and target["cli_local"] is False and target["session_model"] is False
-          and instructions["supported"] is True, "goose_x64_install_gate_changed")
+          and target["cli_local"] is False and target["session_model"] is False,
+          "goose_x64_install_gate_changed")
     entry = verify_install(context, verifier, target)
     verify_model_gates(context, check)
     verify_stock_entry(context, verifier, entry)
+    verify_stock_diagnostic(context, check, entry)
     check(False, "goose_stock_launch_lacks_safe_approval_restore")

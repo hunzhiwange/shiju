@@ -22,6 +22,8 @@
 2. `llm-runtime/acp/skill_mounts/mod.rs::validate` 对所有 Windows 已选技能提前拒绝。Goose 扫描钩子还要求 Darwin `build-receipt.json` 的固定补丁值。待 Windows 扫描器有受审制品后，只对有对应合约的 Goose 放行并按 Windows 安装身份校验。历史目录由网关按现有私有目录 DACL 和租户/项目/会话启动引用隔离，供应商拒绝重解析路径。复验项目与全局同名优先级、撤除、其他供应商能力和不同账户/租户间的拒绝。
 3. `llm-runtime/acp/request.rs::validate_linux_session_mcp` 只处理 Linux。当前 Goose 的模型来源门禁会先阻断请求。任务 53 在开启来源前应接入 Goose 的受审 Windows MCP 合约，入口只传批准选集。用真实只读 tree 与 MCP 同轮验证调用 ID 和返回，并在空选集恢复、显式拒绝和中断审批恢复后核对零次未授权执行。
 
+复查共享工作区时，网关安装接口已带 `unavailable_reason`，桌面诊断已能调用网关的 `/desktop/acp-diagnostic/{id}`。Goose 探针使用已校验的原版 PE 和私有配置执行 `initialize` 对照。诊断只记录固定状态，`connected` 或 `authentication_required` 仍只证明握手。共享启动参数、Windows 技能门禁和 MCP 入口的上述断点仍在。现有 Goose 构建输入、补丁和回执仍只有 Darwin 或 Linux 路径，未见可接入的 Windows 安全补丁产物或 ARM64 原生制品。
+
 ## 回归
 
 从仓库根分别在 x64 和 ARM64 Windows 标准用户环境运行。
@@ -29,6 +31,7 @@
 ```powershell
 py -3 scripts/verify_acp_windows.py --agent goose --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 py -3 -m unittest discover -s scripts/tests -p test_goose_windows_probe.py
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding_goose windows_goose_
 ```
 
-当前探针的 x64 预期先核对冷装、发现、幂等、摘要篡改拒绝、两个模型来源拒绝及原版 CLI 参数，再以 `goose_stock_launch_lacks_safe_approval_restore` 结束。ARM64 核对安装拒绝、发现为空及两个模型来源拒绝，以 `goose_native_arm64_release_unavailable` 结束。正式通过仍需当前双架构网关、受审 Goose、运行期进程身份、登录与模型回读、恢复、审批、MCP/技能共存、取消和清理的原生回执。已编写 3 个 Python 单元测试。Cargo、单元测试、网关探针、打包、原生运行及真实模型均未运行。有效原生用例数为 0，退出码和进程回收待采集。
+当前探针的 x64 预期先核对冷装、发现、幂等、篡改后的发现和重装拒绝、两个模型来源拒绝、原版 CLI 参数与网关握手，再以 `goose_stock_launch_lacks_safe_approval_restore` 结束。ARM64 核对安装说明原因、安装请求拒绝、发现为空及两个模型来源拒绝，以 `goose_native_arm64_release_unavailable` 结束。正式通过仍需当前双架构网关、受审 Goose、运行期进程身份、登录与模型回读、恢复、审批、MCP/技能共存、取消和清理的原生回执。已编写 6 个 Python 单元测试和 1 个 Rust 集成测试。Cargo、单元测试、网关探针、打包、原生运行及真实模型均未运行。有效原生用例数为 0，退出码和进程回收待采集。

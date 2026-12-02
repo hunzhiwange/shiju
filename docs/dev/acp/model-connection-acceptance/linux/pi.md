@@ -17,11 +17,20 @@
 
 ## 统一回归
 
+2026-12-03 接续静态复核：前序任务 37 的编号文件已清理，交付以 `linux_profiles/pi.rs`、`linux.json` 和原生探针为准。当前正式发现仍为 `Profile::Local`，没有 Linux Pi 专用受审模型驱动；`validate_linux_session_model_target` 仍拒绝 Pi。共享网关选模、连接授权和验收入口已经存在，不再列为实施阻塞。
+
+本次新增两个 GNU 双架构单测（尚未运行）：
+
+- `acp_linux_pi_bound_route_accepts_chat_and_rejects_responses`：独立检查绑定准入所用的无 Pi 跨协议转换合同，Chat 解析到 Bearer `/v1/chat/completions`；Responses-only 返回 `ConversionUnavailable`。它只证明待回归的协议断言已写好，不代表生产选模已越过平台门控。通用 `launch_route` 的转换集合不能代替 `prompt::acp_connection_protocol` 的绑定准入合同。
+- `acp_linux_pi_unreviewed_launch_preserves_selection_gate_and_writes_no_config`：覆盖 `cli_local` 允许、`session_model` 拒绝、显式绝对路径不能绕过启动门控，以及直接调用驱动拒绝后环境、命令、模型 ID 和配置目录无新增变更。
+
+仍缺少的实施输入是两个 GNU 架构各自构建后的完整 `managed_files` 摘要，以及适用于 Linux 的受审 RPC 文件、进程和网络隔离入口。现有补丁明确将受限启动限定为 Darwin arm64 和 `/usr/bin/sandbox-exec`；上游包摘要、esbuild 输入摘要或复制 Darwin 构建均不能等价替代。需由前序 Linux 安装/隔离任务交付这些输入后再接通绑定 Chat 正向链路、生产入口独立协议拒绝、两轮与工具 ID 回放、取消和撤权。本卡保留已阻塞；已编写的协议、平台拒绝和原生 `cli_local` 分支可独立进入统一回归，真实账户验收另需获授权账户环境。本轮未运行 Cargo、任何测试或实机验收，实际执行测试数仍为 0。
+
 在两个 GNU 原生目标分别用 `rustc -vV` 核对 host，记录 OS、glibc、源码修订、Node 和 Pi 版本及实际制品摘要。将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向无凭据暂存树。保留 npm 包结构，将官方安装前缀的 `lib` 放入暂存树的 `bin/lib`，在 `bin/pi-acp` 使用指向 `lib/node_modules/pi-acp/dist/index.js` 的相对链接。将该架构的 Node 放入 `bin/node`。整个暂存树的 `bin` 内链接均须在该子树内解析。
 
 ```sh
-python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_pi_keeps_chat_wire_and_gates_session_model
+python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_pi_
 python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_linux_pi -- --ignored --exact --nocapture
 ```
 
-红灯和绿灯在对应源码版本使用同一绑定命令。每种架构预期精确命中 1 项绑定用例，包含两个隔离连接场景。记录实际命中数、退出码、脱敏的 `acp-bound-runtime`、`acp-bound-result` 及已执行分支。本地配置另按前序探针回归。
+红灯和绿灯在对应源码版本使用同一绑定命令。每种架构预期命中 3 项 `acp_linux_pi_` 单测，绑定用例精确命中 1 项、包含两个隔离连接场景。记录实际命中数、退出码、脱敏的 `acp-bound-runtime`、`acp-bound-result` 及已执行分支。本地配置另按前序探针回归。

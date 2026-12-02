@@ -146,6 +146,93 @@ fn acp_linux_pi_keeps_chat_wire_and_gates_session_model() {
     target_env = "gnu",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
+#[test]
+fn acp_linux_pi_bound_route_accepts_chat_and_rejects_responses() {
+    use crate::acp::model_source::drivers::source_protocol;
+    use model_protocols::{ModelProtocol, ProtocolAuthentication};
+    use model_transport::routing_selection::{Execution, select_api};
+    use provider_protocol_routes::{
+        RouteCapability::{Streaming, Text, Tools},
+        RouteRejection,
+    };
+
+    let required = [Text, Streaming, Tools];
+    let mut api = model_types::ApiInfo {
+        id: "fixture-pi-model".into(),
+        url: "http://127.0.0.1:3210/v1".into(),
+        adapter: "openai-compatible".into(),
+        protocols: None,
+    };
+    let source = source_protocol("pi", &api).unwrap();
+    assert_eq!(source, ModelProtocol::Chat);
+    // Bound connection admission supplies no Pi cross-protocol conversions.
+    let route =
+        select_api(&api, "openai-compatible", source, &required, &required, &[], Execution::Relay)
+            .unwrap();
+    assert_eq!(route.endpoint.protocol, ModelProtocol::Chat);
+    assert_eq!(route.endpoint.url, "http://127.0.0.1:3210/v1/chat/completions");
+    assert_eq!(route.endpoint.authentication, ProtocolAuthentication::Bearer {});
+    assert!(!route.conversion_required);
+
+    api.id = "gpt-6.1-sol".into();
+    api.adapter = "openai-responses".into();
+    api.url = "http://127.0.0.1:3210/backend-api/codex/responses".into();
+    let source = source_protocol("pi", &api).unwrap();
+    assert_eq!(source, ModelProtocol::Chat);
+    let error = select_api(&api, "openai", source, &required, &required, &[], Execution::Relay)
+        .unwrap_err();
+    assert_eq!(error.reasons, [RouteRejection::ConversionUnavailable]);
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn acp_linux_pi_unreviewed_launch_preserves_selection_gate_and_writes_no_config() {
+    use crate::acp::{model_source, source_selection::validate_source_capability};
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource::{CliLocal, SessionModel},
+        AcpModelSourceRejectionReason::UnsupportedCli,
+    };
+
+    let capabilities = model_source::drivers::capabilities("pi");
+    assert_eq!(validate_source_capability(&capabilities, CliLocal), Ok(()));
+    assert_eq!(validate_source_capability(&capabilities, SessionModel), Err(UnsupportedCli));
+    let config = agent_config::schema::AcpAgentConfig {
+        command: "/unreviewed/pi-acp/dist/index.js".into(),
+        ..Default::default()
+    };
+    let error =
+        model_source::verify_session_model_launch("pi", &config.command, &config.args).unwrap_err();
+    assert_eq!(error.to_string(), "pi: no verified Linux session_model launch");
+
+    let identity = model_transport::RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "session:pi-linux".into(),
+        provider: "provider".into(),
+        model: "selected-model".into(),
+        generation: 0,
+    };
+    let mut profile = model_source::profile::AcpLaunchProfile::new(&config, identity).unwrap();
+    let environment = profile.config().env.clone();
+    let error =
+        model_source::drivers::pi::configure(&mut profile, "http://127.0.0.1:12345").unwrap_err();
+    assert_eq!(error.to_string(), "No matching reviewed host ACP executable for this Linux target");
+    assert_eq!(profile.config().command, config.command);
+    assert_eq!(profile.config().args, config.args);
+    assert_eq!(profile.config().env, environment);
+    assert!(profile.session_model_id.is_none());
+    assert_eq!(std::fs::read_dir(profile.directory()).unwrap().count(), 0);
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[tokio::test]
 #[ignore = "requires a private Linux npm prefix with the two fixed upstream Pi packages"]
 async fn acp_platform_pi_contract_native() {

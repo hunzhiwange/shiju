@@ -26,6 +26,14 @@ mod gemini_macos;
 #[path = "acp_bound_tests/responses_tool_result.rs"]
 mod responses_tool_result;
 
+#[path = "acp_bound_tests/cross_backend.rs"]
+mod cross_backend;
+pub use cross_backend::run as cross_backend_regression;
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "acp_bound_tests/stakpak_macos.rs"]
+mod stakpak_macos;
+
 #[path = "acp_bound_tests/opencode_macos.rs"]
 mod opencode_macos;
 
@@ -98,6 +106,12 @@ struct Request {
     gemini_tool_exchange: Option<gemini_macos::ToolExchange>,
     responses_tool_result: Option<responses_tool_result::ToolResult>,
     frames: Vec<Value>,
+}
+
+impl Request {
+    fn streaming(&self) -> bool {
+        self.fields.get("/stream") != Some(&Value::Bool(false))
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -208,6 +222,10 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
                     }
                     for request in &turn.requests {
                         if request.frames.is_empty()
+                            || (!request.streaming()
+                                && (case.upstream_protocol != ModelProtocol::Chat
+                                    || request.frames.len() != 1
+                                    || !request.frames[0].is_object()))
                             || request.fields.keys().any(|pointer| !pointer.starts_with('/'))
                             || request.gemini_tool_exchange.as_ref().is_some_and(|exchange| {
                                 case.upstream_protocol != ModelProtocol::Gemini
@@ -242,15 +260,18 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub fn validate_selection_rejections(cases: &[Case]) -> Result<(), &'static str> {
+pub fn validate_prelaunch_rejections(cases: &[Case]) -> Result<(), &'static str> {
     validate_cases(cases)?;
     if cases
         .iter()
-        .all(|case| matches!(&case.expected, Expected::Reject { phase: Phase::Selection, .. }))
+        .all(|case| matches!(&case.expected, Expected::Reject {
+            phase: Phase::Connection | Phase::Selection,
+            ..
+        }))
     {
         Ok(())
     } else {
-        Err("a card without an ACP artifact can only assert selection rejection")
+        Err("a card without an ACP artifact can only assert prelaunch rejection")
     }
 }
 
@@ -295,7 +316,8 @@ fn inspect(
                     .any(|(name, value)| name == "alt" && value == "sse")
             })
     } else {
-        body["model"].as_str() == Some(case.model.as_str()) && body["stream"] == true
+        body["model"].as_str() == Some(case.model.as_str())
+            && body["stream"] == expected.is_none_or(Request::streaming)
     };
     let fields = expected.is_some_and(|request| {
         request.fields.iter().all(|(pointer, value)| body.pointer(pointer) == Some(value))
@@ -382,6 +404,17 @@ async fn inference(
         expected.unwrap()
     };
     let (request, cancel) = request;
+    if !request.streaming() {
+        if *cancel {
+            let guard = UpstreamStreamGuard(capture.closed.clone());
+            let body = Body::from_stream(futures_util::stream::poll_fn(move |_| {
+                let _until_response_closes = &guard;
+                std::task::Poll::<Option<Result<axum::body::Bytes, std::convert::Infallible>>>::Pending
+            }));
+            return ([("content-type", "application/json")], body).into_response();
+        }
+        return Json(request.frames[0].clone()).into_response();
+    }
     let mut sse = String::new();
     for frame in &request.frames {
         if matches!(
@@ -731,6 +764,8 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                 };
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                 let send = goose_macos::with_tool_approval(send, &gateway, key, &session_id, turn);
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                let send = stakpak_macos::with_tool_approval(send, &gateway, key, &session_id, turn);
                 count += turn.requests.len();
                 let result = if turn.cancel {
                     let stop = async {
@@ -897,6 +932,20 @@ pub fn assert_receipt_contract() {
     }
     assert_chat_tool_result_contract();
     responses_tool_result::assert_contract();
+
+    let chat: Case = serde_json::from_value(json!({
+        "connection":"api_key", "model":"bound-model", "client_protocol":"chat",
+        "upstream_protocol":"chat", "expected":{"outcome":"reject","phase":"selection","error":"fixture rejection"}
+    })).unwrap();
+    let request: Request = serde_json::from_value(json!({
+        "fields":{"/stream":false}, "frames":[{"object":"chat.completion"}]
+    })).unwrap();
+    let uri = "/v1/chat/completions".parse().unwrap();
+    let body = json!({"model":"bound-model","stream":false});
+    assert_eq!(inspect(&chat, &uri, &headers, &body, Some(&request)), VALID);
+    assert!(!inspect(
+        &chat, &uri, &headers, &json!({"model":"bound-model","stream":true}), Some(&request)
+    ).model);
 }
 
 fn assert_chat_tool_result_contract() {

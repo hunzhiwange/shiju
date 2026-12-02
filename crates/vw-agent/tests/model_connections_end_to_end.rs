@@ -127,6 +127,11 @@ async fn model_connection_vertex_adc_gateway_identity_permissions_and_protocols(
 #[path = "support/acp_bound.rs"]
 mod acp_bound;
 
+#[tokio::test]
+async fn acp_bound_connection_cross_backend_regression() {
+    acp_bound::cross_backend_regression().await;
+}
+
 macro_rules! acp_bound_cases {
     ($($case:ident => $platform:literal / $key:literal),+ $(,)?) => {
         const ACP_BOUND_CASES: &[(&str, &str, &str)] = &[

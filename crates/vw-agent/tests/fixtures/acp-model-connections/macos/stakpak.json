@@ -124,6 +124,11 @@
                         "/messages/5/role": "tool",
                         "/messages/5/tool_call_id": "call_stakpak_bound_view"
                       },
+                      "chat_tool_result": {
+                        "call_id": "call_stakpak_bound_view",
+                        "name": "stakpak__view",
+                        "contains": "STAKPAK_BOUND_TOOL_RESULT"
+                      },
                       "frames": [
                         {
                           "id": "chatcmpl-stakpak-second",
@@ -184,21 +189,7 @@
                               "finish_reason": null
                             }
                           ]
-                        },
-                        {
-                          "id": "chatcmpl-stakpak-cancel",
-                          "object": "chat.completion.chunk",
-                          "created": 0,
-                          "model": "stakpak-chat-fixture",
-                          "choices": [
-                            {
-                              "index": 0,
-                              "delta": {},
-                              "finish_reason": "stop"
-                            }
-                          ]
-                        },
-                        "[DONE]"
+                        }
                       ]
                     }
                   ]

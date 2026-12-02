@@ -91,83 +91,9 @@
             "client_protocol": "chat",
             "upstream_protocol": "responses",
             "expected": {
-              "outcome": "reply",
-              "revoked_error": "请重新选择连接",
-              "turns": [
-                {
-                  "prompt": "Read omp-fixture.txt as raw text, then reply with the fixture marker.",
-                  "reply": "OMP_PLAN_FIRST",
-                  "requests": [
-                    {
-                      "fields": {
-                        "/store": false
-                      },
-                      "frames": [
-                        {"type":"response.created","response":{"id":"resp_omp_tool","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}},
-                        {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_omp_plan_read","call_id":"call_omp_plan_read","name":"read","arguments":"","status":"in_progress"}},
-                        {"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_omp_plan_read","delta":"{\"path\":\"omp-fixture.txt:raw\"}"},
-                        {"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_omp_plan_read","arguments":"{\"path\":\"omp-fixture.txt:raw\"}"},
-                        {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_omp_plan_read","call_id":"call_omp_plan_read","name":"read","arguments":"{\"path\":\"omp-fixture.txt:raw\"}","status":"completed"}},
-                        {"type":"response.completed","response":{"id":"resp_omp_tool","object":"response","status":"completed","model":"gpt-6.1-sol","output":[{"type":"function_call","id":"fc_omp_plan_read","call_id":"call_omp_plan_read","name":"read","arguments":"{\"path\":\"omp-fixture.txt:raw\"}","status":"completed"}]}}
-                      ]
-                    },
-                    {
-                      "fields": {
-                        "/input/2/type": "function_call",
-                        "/input/2/call_id": "call_omp_plan_read",
-                        "/input/2/name": "read",
-                        "/input/3/type": "function_call_output",
-                        "/input/3/call_id": "call_omp_plan_read",
-                        "/input/3/output": "OMP_FIXTURE_CONTENT"
-                      },
-                      "frames": [
-                        {"type":"response.created","response":{"id":"resp_omp_first","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}},
-                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_omp_first","role":"assistant","status":"in_progress","content":[]}},
-                        {"type":"response.content_part.added","item_id":"msg_omp_first","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}},
-                        {"type":"response.output_text.delta","item_id":"msg_omp_first","output_index":0,"content_index":0,"delta":"OMP_PLAN_FIRST"},
-                        {"type":"response.content_part.done","item_id":"msg_omp_first","output_index":0,"content_index":0,"part":{"type":"output_text","text":"OMP_PLAN_FIRST","annotations":[]}},
-                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_omp_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_FIRST","annotations":[]}]}},
-                        {"type":"response.completed","response":{"id":"resp_omp_first","object":"response","status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_omp_first","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_FIRST","annotations":[]}]}]}}
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "prompt": "Continue this conversation and reply with the second fixture marker.",
-                  "reply": "OMP_PLAN_SECOND",
-                  "requests": [
-                    {
-                      "fields": {
-                        "/input/4/content": "OMP_PLAN_FIRST"
-                      },
-                      "frames": [
-                        {"type":"response.created","response":{"id":"resp_omp_second","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}},
-                        {"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_omp_second","role":"assistant","status":"in_progress","content":[]}},
-                        {"type":"response.content_part.added","item_id":"msg_omp_second","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}},
-                        {"type":"response.output_text.delta","item_id":"msg_omp_second","output_index":0,"content_index":0,"delta":"OMP_PLAN_SECOND"},
-                        {"type":"response.content_part.done","item_id":"msg_omp_second","output_index":0,"content_index":0,"part":{"type":"output_text","text":"OMP_PLAN_SECOND","annotations":[]}},
-                        {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_omp_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_SECOND","annotations":[]}]}},
-                        {"type":"response.completed","response":{"id":"resp_omp_second","object":"response","status":"completed","model":"gpt-6.1-sol","output":[{"type":"message","id":"msg_omp_second","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OMP_PLAN_SECOND","annotations":[]}]}]}}
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "prompt": "Wait for this model request to be cancelled.",
-                  "reply": "",
-                  "requests": [
-                    {
-                      "fields": {
-                        "/store": false
-                      },
-                      "frames": [
-                        {"type":"response.created","response":{"id":"resp_omp_cancel","object":"response","status":"in_progress","model":"gpt-6.1-sol","output":[]}}
-                      ]
-                    }
-                  ],
-                  "cancel": true
-                }
-              ]
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
             }
           }
         ]

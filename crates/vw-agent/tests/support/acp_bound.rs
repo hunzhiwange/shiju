@@ -40,6 +40,57 @@ mod employee_fixture;
 
 const CHILD_CASE: &str = "SHIJU_ACP_BOUND_CHILD_CASE";
 const RUNTIME_ROOT: &str = "SHIJU_ACP_BOUND_RUNTIME_ROOT";
+const CROSS_BACKEND_CHILD: &str = "SHIJU_ACP_BOUND_CROSS_BACKEND_CHILD";
+
+pub async fn cross_backend_regression() {
+    if std::env::var_os(CROSS_BACKEND_CHILD).is_some() {
+        suite::cross_backend_regression().await;
+        return;
+    }
+    let registrations = super::ACP_BOUND_CASES;
+    for &(_, platform, key) in registrations {
+        let path = fixture_path(platform, key);
+        let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        parse_card(&bytes, platform, key).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    }
+    #[cfg(windows)]
+    {
+        let stage = tempfile::tempdir().unwrap();
+        let source = stage.path().join("source");
+        fs::create_dir_all(source.join("windows")).unwrap();
+        fs::write(source.join("windows/probe"), b"fixture").unwrap();
+        let target = stage.path().join("config/acp-runtime");
+        copy_runtime(&source, &target).unwrap();
+        drop(
+            config_runtime_paths::windows_private_dir::DirectoryGuard::open_private(
+                &target.join("windows"),
+                false,
+            )
+            .expect("staged ACP runtime must have a private DACL"),
+        );
+        assert_eq!(fs::read(target.join("windows/probe")).unwrap(), b"fixture");
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().canonicalize().unwrap();
+    fs::write(home.join("models.json"), "{}").unwrap();
+    let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .env_clear()
+        .args(["acp_bound_connection_cross_backend_regression", "--exact", "--nocapture"])
+        .env(CROSS_BACKEND_CHILD, "1");
+    isolated_env(&mut command, &home, &home);
+    let output = tokio::time::timeout(Duration::from_secs(100), command.output())
+        .await
+        .expect("cross-backend gateway regression timed out")
+        .expect("start isolated cross-backend regression");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "isolated cross-backend regression exited with {}\n{stdout}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -139,21 +190,10 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
             return Err("host belongs to a different platform");
         }
         let Some(runtime) = &spec.runtime else {
-            if let (
-                Scenario::Bound { cases },
-                "cursor"
-                    | "droid"
-                    | "gemini"
-                    | "kilocode"
-                    | "kiro"
-                    | "openclaw"
-                    | "qoder"
-                    | "trae"
-                    | "vibe",
-                "x86_64-apple-darwin",
-            ) = (&spec.scenario, key, host.as_str())
+            if let Scenario::Bound { cases } = &spec.scenario
+                && key != "employee-acp"
             {
-                suite::validate_selection_rejections(cases)?;
+                suite::validate_prelaunch_rejections(cases)?;
                 continue;
             }
             return Err("missing reviewed runtime metadata");
@@ -251,6 +291,11 @@ fn copy_runtime(source: &Path, target: &Path) -> std::io::Result<()> {
         let destination = target.join(entry.path().strip_prefix(source).unwrap());
         let kind = entry.file_type();
         if kind.is_dir() {
+            #[cfg(windows)]
+            if destination == target.join("windows") && target.ends_with("config/acp-runtime") {
+                config_runtime_paths::windows_private_dir::create_or_verify(&destination)?;
+                continue;
+            }
             fs::create_dir_all(&destination)?;
         } else if kind.is_file() {
             fs::copy(entry.path(), destination)?;
@@ -278,6 +323,8 @@ fn copy_runtime(source: &Path, target: &Path) -> std::io::Result<()> {
 }
 
 fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &Path) {
+    let temp = home.join("t");
+    fs::create_dir_all(&temp).unwrap();
     let mut paths = vec![home.join("bin")];
     #[cfg(unix)]
     paths.extend(["/usr/bin", "/bin"].map(PathBuf::from));
@@ -292,9 +339,9 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
         .env("USERPROFILE", home)
         .env("LOCALAPPDATA", home)
         .env("APPDATA", home)
-        .env("TMPDIR", home)
-        .env("TEMP", home)
-        .env("TMP", home)
+        .env("TMPDIR", &temp)
+        .env("TEMP", &temp)
+        .env("TMP", &temp)
         .env("NO_PROXY", "127.0.0.1,localhost")
         .env("VIBEWINDOW_TEST_ROOT", home)
         .env("VIBEWINDOW_CONFIG_DIR", home.join("config"))
@@ -325,7 +372,8 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
     if platform == "macos"
         && matches!(
             key,
-            "auggie" | "corust-agent" | "cortex-code" | "deepagents" | "droid" | "hermes" | "nova"
+            "aionrs" | "auggie" | "corust-agent" | "cortex-code" | "deepagents" | "droid"
+                | "hermes" | "nova" | "omp" | "stakpak" | "vtcode"
         )
     {
         return stage.join("workspace");
@@ -449,7 +497,12 @@ pub async fn run(test: &str, platform: &str, key: &str) {
     };
     let mut receipts = Vec::new();
     for index in 0..case_count {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = if (platform, key) == ("macos", "aionrs") {
+            tempfile::Builder::new().prefix("s").tempdir_in("/tmp")
+        } else {
+            tempfile::tempdir()
+        }
+        .expect("create isolated ACP staging tree");
         let home = directory.path().canonicalize().unwrap();
         // Copy executable material only. Never inherit the caller's config or accounts.
         if let Some(source) = &source {
@@ -465,6 +518,18 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         fs::write(home.join("models.json"), "{}").unwrap();
         let workspace = fixture_workspace(&home, platform, key);
         fs::create_dir_all(&workspace).unwrap();
+        if native == "aarch64-apple-darwin" {
+            match key {
+                "omp" => fs::write(workspace.join("omp-fixture.txt"), b"OMP_FIXTURE_CONTENT"),
+                "stakpak" => fs::write(
+                    workspace.join("stakpak-bound-probe.txt"),
+                    b"STAKPAK_BOUND_TOOL_RESULT",
+                ),
+                "vtcode" => fs::write(workspace.join("vtcode-bound-probe.txt"), b"fixture"),
+                _ => Ok(()),
+            }
+            .expect("prepare the isolated workspace probe");
+        }
         if (platform, key) == ("macos", "trae") && native == "aarch64-apple-darwin" {
             let skill = home.join(".agents/skills/trae-bound-probe");
             fs::create_dir_all(&skill).expect("prepare TRAE native skill directory");

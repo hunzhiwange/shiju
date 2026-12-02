@@ -93,6 +93,11 @@
                         "/messages/5/role": "tool",
                         "/messages/5/tool_call_id": "call_vtcode_bound_list"
                       },
+                      "chat_tool_result": {
+                        "call_id": "call_vtcode_bound_list",
+                        "name": "list_files",
+                        "contains": "vtcode-bound-probe.txt"
+                      },
                       "frames": [
                         {
                           "id": "chatcmpl-vtcode-second",

@@ -27,6 +27,7 @@ def rejection(reason):
 
 
 def gateway_replies():
+    selection_error = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
     return [
         json.dumps({"supported": False, "commands": [], "unavailable_reason": qwen.NO_ARTIFACT}),
         rejection(qwen.NO_ARTIFACT),
@@ -36,8 +37,8 @@ def gateway_replies():
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in qwen.SOURCES
         ]}),
-        rejection(qwen.NO_MODEL_SOURCE),
-        rejection(qwen.NO_MODEL_SOURCE),
+        rejection(selection_error),
+        rejection(selection_error),
     ]
 
 
@@ -101,6 +102,8 @@ class QwenWindowsProbeTests(unittest.TestCase):
              "qwen_unreviewed_launch_advertised"),
             (5, "{}", "qwen_cli_local_not_rejected"),
             (6, rejection("invalid provider"), "qwen_session_model_not_rejected"),
+            (6, rejection("This CLI has no verified entry point for the selected model source"),
+             "qwen_session_model_not_rejected"),
         ):
             with self.subTest(category=category), patch.dict("os.environ", {}, clear=True):
                 replies = gateway_replies()

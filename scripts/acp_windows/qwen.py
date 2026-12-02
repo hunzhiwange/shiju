@@ -27,7 +27,7 @@ DIAGNOSTIC_STATUSES = ("connected", "authentication_required", "startup_failed",
 TARGETS = {"x64": ("x86_64", 0x8664), "arm64": ("aarch64", 0xAA64)}
 INSTALL = f"/desktop/acp-install/{AGENT}"
 NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
-NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
+NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 SOURCES = ("cli_local", "session_model")
 BLOCKER = "qwen_windows_managed_node_entry_unavailable"
 

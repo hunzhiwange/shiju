@@ -23,6 +23,13 @@ mod goose_macos;
 #[path = "acp_bound_tests/gemini_macos.rs"]
 mod gemini_macos;
 
+#[path = "acp_bound_tests/responses_tool_result.rs"]
+mod responses_tool_result;
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "acp_bound_tests/kilocode_macos.rs"]
+mod kilocode_macos;
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "acp_bound_tests/vibe_macos.rs"]
 mod vibe_macos;
@@ -85,6 +92,7 @@ struct Request {
     fields: std::collections::BTreeMap<String, Value>,
     chat_tool_result: Option<ChatToolResult>,
     gemini_tool_exchange: Option<gemini_macos::ToolExchange>,
+    responses_tool_result: Option<responses_tool_result::ToolResult>,
     frames: Vec<Value>,
 }
 
@@ -201,6 +209,10 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
                                 case.upstream_protocol != ModelProtocol::Gemini
                                     || !exchange.is_valid()
                             })
+                            || request.responses_tool_result.as_ref().is_some_and(|tool| {
+                                case.upstream_protocol != ModelProtocol::Responses
+                                    || !tool.is_valid()
+                            })
                             || request.chat_tool_result.as_ref().is_some_and(|tool| {
                                 case.upstream_protocol != ModelProtocol::Chat
                                     || tool.call_id.as_ref().is_some_and(|id| id.trim().is_empty())
@@ -245,6 +257,8 @@ struct Capture {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     goose_auxiliary: Option<goose_macos::AuxiliaryRequests>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    kilocode_title: Option<kilocode_macos::TitleRequests>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     vibe_title: Option<vibe_macos::TitleRequests>,
     changed: Notify,
     closed: mpsc::UnboundedSender<()>,
@@ -282,6 +296,7 @@ fn inspect(
         request.fields.iter().all(|(pointer, value)| body.pointer(pointer) == Some(value))
             && request.chat_tool_result.as_ref().is_none_or(|tool| tool.matches(body))
             && request.gemini_tool_exchange.as_ref().is_none_or(|exchange| exchange.matches(body))
+            && request.responses_tool_result.as_ref().is_none_or(|tool| tool.matches(body))
     });
     Receipt { endpoint, model, authenticated, fields }
 }
@@ -318,6 +333,12 @@ async fn inference(
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     if let (Some(auxiliary), Some(body)) = (&capture.goose_auxiliary, &json)
         && let Some(response) = auxiliary.respond(&capture.case, &parts, body)
+    {
+        return response;
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let (Some(title), Some(body)) = (&capture.kilocode_title, &json)
+        && let Some(response) = title.respond(&capture.case, &parts, body)
     {
         return response;
     }
@@ -506,6 +527,9 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         goose_auxiliary: (key == "goose" && matches!(&case.expected, Expected::Reply { .. }))
             .then(goose_macos::AuxiliaryRequests::default),
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        kilocode_title: (key == "kilocode" && matches!(&case.expected, Expected::Reply { .. }))
+            .then(kilocode_macos::TitleRequests::default),
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         vibe_title: (key == "vibe" && matches!(&case.expected, Expected::Reply { .. }))
             .then(vibe_macos::TitleRequests::default),
@@ -740,6 +764,8 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             let auxiliary_before = capture.goose_auxiliary.as_ref().map(|requests| requests.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            let kilocode_titles_before = capture.kilocode_title.as_ref().map(|titles| titles.count());
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             let vibe_titles_before = capture.vibe_title.as_ref().map(|requests| requests.count());
             let (status, removed) = gateway
                 .request(
@@ -771,6 +797,14 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                     return Err("Goose auxiliary inference continued after revocation");
                 }
                 println!("acp-bound-result goose_auxiliary_requests={}", requests.count());
+            }
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(titles) = &capture.kilocode_title {
+                let count = titles.count();
+                if count == 0 || Some(count) != kilocode_titles_before {
+                    return Err("Kilocode title request missing or continued after revocation");
+                }
+                println!("acp-bound-result kilocode_title_requests={count}");
             }
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             if let Some(requests) = &capture.vibe_title {
@@ -838,6 +872,7 @@ pub fn assert_receipt_contract() {
         assert_eq!(assert_receipts(&[receipt], 1), Err(reason));
     }
     assert_chat_tool_result_contract();
+    responses_tool_result::assert_contract();
 }
 
 fn assert_chat_tool_result_contract() {

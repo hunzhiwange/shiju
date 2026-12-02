@@ -135,7 +135,7 @@ fn parse_card(bytes: &[u8], platform: &str, key: &str) -> Result<Card, &'static 
         let Some(runtime) = &spec.runtime else {
             if let (
                 Scenario::Bound { cases },
-                "cursor" | "droid" | "gemini" | "vibe",
+                "cursor" | "droid" | "gemini" | "kilocode" | "vibe",
                 "x86_64-apple-darwin",
             ) = (&spec.scenario, key, host.as_str())
             {
@@ -292,7 +292,7 @@ fn isolated_env(command: &mut tokio::process::Command, home: &Path, workspace: &
 }
 
 fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
-    if matches!((platform, key), ("macos", "cursor" | "gemini")) {
+    if matches!((platform, key), ("macos", "cursor" | "gemini" | "kilocode")) {
         return stage.join("workspace");
     }
     // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
@@ -451,6 +451,10 @@ pub async fn run(test: &str, platform: &str, key: &str) {
         if native == "aarch64-apple-darwin" && key == "cortex-code" {
             fs::write(workspace.join("cortex-bound-probe.txt"), b"CORTEX_BOUND_TOOL_RESULT")
                 .expect("prepare Cortex workspace probe");
+        }
+        if native == "aarch64-apple-darwin" && key == "kilocode" {
+            fs::write(workspace.join("kilocode-bound-probe.txt"), b"Kilocode glob probe\n")
+                .expect("prepare Kilocode workspace probe");
         }
         if native == "aarch64-apple-darwin" && key == "hermes" {
             let skill = workspace.join(".hermes/skills/hermes-bound-probe");

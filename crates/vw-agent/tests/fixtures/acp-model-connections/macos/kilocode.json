@@ -1,0 +1,141 @@
+{
+  "platform": "macos",
+  "key": "kilocode",
+  "hosts": {
+    "aarch64-apple-darwin": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/kilocode-7.8.18-model-source-v2/node_modules/@kilocode/cli/reviewed/kilocode",
+        "version": "7.8.18",
+        "sha256": "ffc69891010b026c41d2c04da987d311adc54408b3f83f7d6712243e1c38c88d"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-kilocode-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-kilocode-model",
+              "turns": [
+                {
+                  "prompt": "Use glob to locate the isolated fixture probe.",
+                  "reply": "KILOCODE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-kilocode-glob","object":"chat.completion.chunk","created":1,"model":"fixture-kilocode-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_kilocode_bound_glob","type":"function","function":{"name":"glob","arguments":"{\"pattern\":\"kilocode-bound-probe.txt\"}"}}]},"finish_reason":null}]},
+                        {"id":"chatcmpl-kilocode-glob","object":"chat.completion.chunk","created":1,"model":"fixture-kilocode-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-kilocode-first","object":"chat.completion.chunk","created":1,"model":"fixture-kilocode-model","choices":[{"index":0,"delta":{"role":"assistant","content":"KILOCODE_BOUND_FIRST"},"finish_reason":null}]},
+                        {"id":"chatcmpl-kilocode-first","object":"chat.completion.chunk","created":1,"model":"fixture-kilocode-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_kilocode_bound_glob",
+                        "name": "glob",
+                        "contains": "kilocode-bound-probe.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session using the preceding tool result.",
+                  "reply": "KILOCODE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-kilocode-second","object":"chat.completion.chunk","created":1,"model":"fixture-kilocode-model","choices":[{"index":0,"delta":{"role":"assistant","content":"KILOCODE_BOUND_SECOND"},"finish_reason":null}]},
+                        {"id":"chatcmpl-kilocode-second","object":"chat.completion.chunk","created":1,"model":"fixture-kilocode-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":8,"total_tokens":28}},
+                        "[DONE]"
+                      ],
+                      "chat_tool_result": {
+                        "call_id": "call_kilocode_bound_glob",
+                        "name": "glob",
+                        "contains": "kilocode-bound-probe.txt"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this request open for cancellation.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {"id":"chatcmpl-kilocode-cancel","object":"chat.completion.chunk","created":1,"model":"fixture-kilocode-model","choices":[{"index":0,"delta":{"role":"assistant","content":"KILOCODE_BOUND_PENDING"},"finish_reason":null}]}
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            },
+            "model_output_limit": 8192,
+            "model_temperature": true
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
+            }
+          }
+        ]
+      }
+    },
+    "x86_64-apple-darwin": {
+      "runtime": null,
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "fixture-kilocode-model",
+            "client_protocol": "chat",
+            "upstream_protocol": "chat",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          },
+          {
+            "connection": "chat_gpt",
+            "model": "gpt-6.1-sol",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
+              "outcome": "reject",
+              "phase": "selection",
+              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

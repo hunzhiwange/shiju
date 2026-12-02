@@ -68,3 +68,12 @@ mod linux_tests;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "codebuddy_macos_tests.rs"]
 mod macos_tests;
+
+#[cfg(all(
+    test,
+    target_os = "windows",
+    target_env = "msvc",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "codebuddy_windows_tests.rs"]
+mod windows_tests;

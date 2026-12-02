@@ -25,6 +25,17 @@ def rejection(reason="当前网关平台不支持该 ACP 模型来源，请检�
     return HTTPError("", 400, "", {}, io.BytesIO(json.dumps({"error": reason}).encode()))
 
 
+def new_source_context(*replies):
+    context = Mock(query="?directory=workspace")
+    context.new_session.return_value = "fixture"
+    context.request.side_effect = [json.dumps(source_options()), *replies]
+    return context
+
+
+def disconnected_session():
+    return json.dumps({"connected": False})
+
+
 def discovery_replies(entry=None):
     spec = {"command": str(entry), "args": qoder.ARGS} if entry else {"command": "", "args": []}
     return [json.dumps({qoder.AGENT: spec}), json.dumps({qoder.AGENT: entry is not None})]
@@ -32,22 +43,40 @@ def discovery_replies(entry=None):
 
 class QoderWindowsProbeTests(unittest.TestCase):
     def test_gate_checks_rejection_for_both_sources(self):
-        context = Mock(query="?directory=workspace")
-        context.new_session.return_value = "fixture"
-        context.request.side_effect = [json.dumps(source_options()), rejection(), rejection()]
+        context = new_source_context(
+            rejection(), disconnected_session(), rejection(), disconnected_session(),
+        )
 
         qoder.verify_sources(context, verifier.check)
 
-        self.assertEqual(context.request.call_count, 3)
-        for call, selection in zip(context.request.call_args_list[1:], [
+        self.assertEqual(context.request.call_count, 5)
+        for index, selection in zip((1, 3), [
             {"source": "cli_local"},
             {"source": "session_model", "model": "qoder-fixture/qoder-windows"},
         ]):
+            call = context.request.call_args_list[index]
             self.assertEqual(call.args, (
                 "/session/fixture/acp-model-source?directory=workspace",
                 {"agent": qoder.AGENT, "selection": selection},
             ))
             self.assertEqual(call.kwargs, {"method": "PUT"})
+            read = context.request.call_args_list[index + 1]
+            self.assertEqual(read.args, ("/session/fixture/acp-options?directory=workspace",))
+            self.assertEqual(read.kwargs, {})
+
+    def test_gate_rejects_session_changes_after_an_http_rejection(self):
+        for state in (
+            {"connected": True},
+            {"connected": False, "selected_model": {"source": "session_model"}},
+        ):
+            with self.subTest(state=state):
+                context = new_source_context(
+                    rejection(), disconnected_session(), rejection(), json.dumps(state),
+                )
+                with self.assertRaisesRegex(
+                    verifier.Failure, "^qoder_session_model_rejected_selection_changed_session$",
+                ):
+                    qoder.verify_sources(context, verifier.check)
 
     def test_gate_rejects_unreviewed_advertisement_and_unrelated_http_400(self):
         context = Mock(query="?directory=workspace")
@@ -62,9 +91,7 @@ class QoderWindowsProbeTests(unittest.TestCase):
             "This CLI has no verified entry point for the selected model source",
         ):
             with self.subTest(error=error):
-                context.request.side_effect = [
-                    json.dumps(source_options()), rejection(), rejection(error),
-                ]
+                context = new_source_context(rejection(), disconnected_session(), rejection(error))
                 with self.assertRaisesRegex(verifier.Failure, "^qoder_session_model_selection_not_rejected$"):
                     qoder.verify_sources(context, verifier.check)
 

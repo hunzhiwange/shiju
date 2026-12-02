@@ -35,7 +35,9 @@ def verify_sources(context, check):
     check(options["connected"] is False and len(capabilities) == len(expected)
           and all(item in capabilities for item in expected), "qoder_unreviewed_source_advertised")
 
-    route = f"/session/{context.new_session()}/acp-model-source" + context.query
+    session = f"/session/{context.new_session()}"
+    route = f"{session}/acp-model-source" + context.query
+    options_route = f"{session}/acp-options" + context.query
     for source in SOURCES:
         selection = {"source": source}
         if source == "session_model":
@@ -49,6 +51,9 @@ def verify_sources(context, check):
                       == NO_MODEL_SOURCE, category)
         else:
             check(False, category)
+        saved = json.loads(context.request(options_route))
+        check(saved["connected"] is False and saved.get("selected_model") is None,
+              f"qoder_{source}_rejected_selection_changed_session")
 
 
 def verify_tamper_rejection(context, check, entry, install):

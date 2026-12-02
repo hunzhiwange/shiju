@@ -13,18 +13,23 @@ fn harn_selected_model_uses_chat_protocol() {
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 #[test]
 fn acp_macos_harn_intel_keeps_both_model_sources_gated() {
+    use crate::acp::source_selection::validate_source_capability;
     use vw_api_acp_model::acp_model_source::{
         AcpModelSource as Source, AcpModelSourceCapability as Capability,
         AcpModelSourceRejectionReason as Reason,
     };
 
-    assert_eq!(
-        capabilities("harn"),
-        vec![
-            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli },
-            Capability::Unsupported { source: Source::CliLocal, reason: Reason::UnsupportedCli },
-        ]
-    );
+    let capabilities = capabilities("harn");
+    for source in [Source::SessionModel, Source::CliLocal] {
+        assert!(capabilities.contains(&Capability::Unsupported {
+            source,
+            reason: Reason::UnsupportedCli,
+        }));
+        assert_eq!(
+            validate_source_capability(&capabilities, source),
+            Err(Reason::UnsupportedCli)
+        );
+    }
 }
 
 fn profile() -> AcpLaunchProfile {

@@ -240,6 +240,19 @@ fn acp_public_permission_options_only_expose_host_modes() {
     assert_eq!(kinds(project_options(&host(), Some(info), None)), [model, effort]);
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_acp_model_source_does_not_project_historical_release() {
+    let mut options = AcpSessionOptions {
+        verified_cli_release: Some("historical release".into()),
+        verified_platform: Some("Darwin arm64".into()),
+        ..Default::default()
+    };
+    annotate_model_source(&host(), &mut options, "vtcode");
+    assert!(options.verified_cli_release.is_none());
+    assert!(options.verified_platform.is_none());
+}
+
 fn host() -> Host {
     Host {
         tenant: vw_api_transport::TenantScope::default,

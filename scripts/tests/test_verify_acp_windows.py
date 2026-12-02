@@ -103,6 +103,72 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(verifier.Failure, "unexpected_mcp_audit"):
             self.turn("rejected").evidence(audit, 5)
 
+    def test_mounted_turn_requires_selected_transport(self):
+        audit = self.ctx.root / "audit"
+        self.ctx.mcp_transport = "stdio"
+        audit.write_text("sse\n", encoding="ascii")
+        with self.assertRaisesRegex(verifier.Failure, "unexpected_mcp_audit"):
+            self.turn("mounted").evidence(audit, 0)
+        audit.write_text("stdio\n", encoding="ascii")
+        self.assertEqual(self.turn("mounted").evidence(audit, 0)["mcp_calls"], 1)
+
+    def test_http_bridge_fixture_audits_only_the_authorized_read(self):
+        with self.ctx.coexistence(transport="http") as config:
+            self.ctx._mcp_attachment.write_text("private marker", encoding="ascii")
+            request = Request(config["url"], json.dumps({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "read_probe", "arguments": {}},
+            }).encode(), {header["name"]: header["value"] for header in config["headers"]})
+            with build_opener(ProxyHandler({})).open(request, timeout=5) as response:
+                self.assertEqual(json.load(response)["result"]["content"][0]["text"], "private marker")
+        self.assertEqual(self.report["mcp_transport"], "http")
+
+    def test_stdio_fixture_returns_a_read_from_the_reviewed_absolute_command(self):
+        with patch.object(verifier, "pe_architecture", return_value="x64"), patch.object(
+            verifier, "host_architecture", return_value="x64"
+        ), self.ctx.coexistence(transport="stdio") as config:
+            self.ctx._mcp_attachment.write_text("private marker", encoding="ascii")
+            self.assertTrue(Path(config["command"]).is_absolute())
+            self.assertEqual(config["env"], [])
+            child = subprocess.run(
+                [config["command"], *config["args"]], text=True, capture_output=True, check=True,
+                input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                  "params": {"name": "read_probe", "arguments": {}}}) + "\n",
+                timeout=5,
+            )
+            self.assertEqual(json.loads(child.stdout)["result"]["content"][0]["text"], "private marker")
+        self.assertEqual(self.report["mcp_transport"], "stdio")
+
+    def test_employee_diagnostics_without_authenticated_turns_remain_incomplete(self):
+        self.ctx.agent = "employee-acp"
+        self.ctx.employee_diagnostics_observed()
+        with self.assertRaisesRegex(verifier.Failure, "employee_authenticated_turn_evidence_required"):
+            self.ctx.finish()
+
+    def test_employee_evidence_uses_its_own_lifecycle_and_identity(self):
+        self.ctx.agent = "employee-acp"
+        self.ctx.employee_diagnostics_observed()
+        stream = STREAM.replace('"chat.done"', '"chat.done","session_id":"private-gateway-session"')
+        for phase in ("authenticated", "reconnected", "stopped"):
+            observed = (stream.replace('"chat.done"', '"chat.done","finish_reason":"cancelled"')
+                        if phase == "stopped" else stream)
+            self.ctx.employee_turn(phase, observed,
+                                   gateway_session="private-gateway-session", acp_session="private-acp-session")
+        with self.assertRaisesRegex(verifier.Failure, "adapter_identity_missing"):
+            self.ctx.finish()
+        self.report["adapters"].append({"architecture": "x64", "version": "1.2.3", "sha256": "a" * 64})
+        self.ctx.finish()
+        self.assertEqual(self.report["turns"], {})
+        self.assertNotIn("private-", json.dumps(self.report["employee"]))
+
+    def test_employee_reconnect_rejects_a_replaced_backend_session(self):
+        self.ctx.agent = "employee-acp"
+        self.ctx.employee_diagnostics_observed()
+        stream = STREAM.replace('"chat.done"', '"chat.done","session_id":"gateway"')
+        self.ctx.employee_turn("authenticated", stream, gateway_session="gateway", acp_session="original")
+        with self.assertRaisesRegex(verifier.Failure, "employee_session_changed"):
+            self.ctx.employee_turn("reconnected", stream, gateway_session="gateway", acp_session="other")
+
     def test_caught_failure_remains_first_failure(self):
         with self.assertRaisesRegex(verifier.Failure, "probe_caught_failure"):
             with self.ctx.coexistence():

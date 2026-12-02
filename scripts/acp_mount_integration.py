@@ -393,7 +393,11 @@ def run(shiju, output):
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == '--mcp-stdio':
         for line in sys.stdin:
-            response = rpc(json.loads(line), sys.argv[2], sys.argv[3], 'stdio')
+            request = json.loads(line)
+            if len(sys.argv) == 5 and request.get('method') == 'tools/call':
+                with Path(sys.argv[4]).open('a', encoding='ascii') as attempts:
+                    attempts.write('stdio\n')
+            response = rpc(request, sys.argv[2], sys.argv[3], 'stdio')
             if response:
                 print(json.dumps(response), flush=True)
     else:

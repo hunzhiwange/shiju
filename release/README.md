@@ -10,7 +10,7 @@ Release publishing is driven by cargo-dist and GitHub Actions.
 - `scripts/package-release.sh --kind all` produces a local `shiju-<target>` archive containing the CLI, ACP, desktop, and webview binaries. Its individual package kinds produce `shiju-cli-<target>`, `shiju-acp-<target>`, and `shiju-desktop-<target>` archives.
 - macOS publishes per-architecture DMG files for `x86_64-apple-darwin` and `aarch64-apple-darwin`.
 - Linux publishes portable archives plus `.deb` and `.rpm` packages for `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`.
-- Windows publishes portable zip archives plus MSI installers for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`.
+- Windows also packages the desktop, webview helper, CLI, ACP, and service launcher together as `ShiJu-<target>-dist.zip` and `ShiJu-<target>-dist.msi` for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. CI uses the same prebuilt binaries for both formats and checks their PE architecture.
 - npm publishes the CLI installer package as `shiju`, so users can run `npm install -g shiju`.
 
 Install the CLI with any of these commands, then run `shiju --help`:
@@ -59,6 +59,7 @@ wix extension add --global WixToolset.UI.wixext/5.0.2
 Before publishing, verify on Windows: initial install to a path containing spaces
 and Chinese characters, visible completion page, shortcut/CLI launch, upgrade
 preserving that folder, repair, cancellation, and uninstall cleanup. Test x64 and ARM64.
+The ACP install and upgrade procedure is recorded in the [Windows packaging receipt](../docs/dev/acp/windows/packaging.md).
 
 ## Required GitHub Secrets
 

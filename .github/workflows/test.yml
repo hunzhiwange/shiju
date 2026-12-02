@@ -20,6 +20,9 @@ on:
       - "scripts/package_shiju_web.py"
       - "scripts/web/**"
       - "scripts/tests/test_package_shiju_web.py"
+      - "scripts/bundle_windows.sh"
+      - "scripts/tests/test_windows_bundle.py"
+      - "release/windows/**"
   pull_request:
     paths:
       - "**/*.rs"
@@ -36,6 +39,9 @@ on:
       - "scripts/package_shiju_web.py"
       - "scripts/web/**"
       - "scripts/tests/test_package_shiju_web.py"
+      - "scripts/bundle_windows.sh"
+      - "scripts/tests/test_windows_bundle.py"
+      - "release/windows/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
@@ -47,6 +53,13 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  test-windows-package-inputs:
+    name: Test Windows package inputs
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 -m unittest discover -s scripts/tests -p test_windows_bundle.py
+
   clippy:
     name: Clippy
     runs-on: ubuntu-22.04

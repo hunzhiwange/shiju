@@ -117,6 +117,4 @@ def run(context):
            category="employee_missing_account_refusal",
            body={**chat, "options": {"employee_target": target}})
 
-    # The generic deep suite requires executing tools and MCP that this agent rejects.
-    # Keep the diagnostic/control checks above separate from an authenticated turn.
-    raise acceptance.Failure("employee_authenticated_turn_evidence_required")
+    context.employee_diagnostics_observed()

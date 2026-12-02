@@ -206,11 +206,19 @@ pub fn project_options(
 }
 
 pub fn annotate_model_source(host: &Host, options: &mut AcpSessionOptions, agent: &str) {
-    options.verified_cli_release =
-        (host.verified_release)(agent).map(str::to_owned);
-    options.verified_platform =
-        options.verified_cli_release.as_ref().map(|_| "Darwin arm64".into());
     options.model_source_capabilities = (host.capabilities)(agent);
+    #[cfg(windows)]
+    {
+        // These fields require native model-request evidence for the release and architecture.
+        options.verified_cli_release = None;
+        options.verified_platform = None;
+    }
+    #[cfg(not(windows))]
+    {
+        options.verified_cli_release = (host.verified_release)(agent).map(str::to_owned);
+        options.verified_platform =
+            options.verified_cli_release.as_ref().map(|_| "Darwin arm64".into());
+    }
     if options.selected_model.is_none() && !options.connected {
         use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
         options.acp_model_source = if options.model_source_capabilities.iter().any(|capability| {

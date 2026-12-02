@@ -67,6 +67,11 @@ impl AcpClient {
         unrestricted: bool,
     ) -> Result<(), AcpError> {
         let backend = crate::agent_registry::desktop_permission_agent(agent_name);
+        if cfg!(windows) && !unrestricted && backend == Some("mimo-code") {
+            return Err(AcpError::Initialize(
+                "mimo-code on Windows requires a current full access grant for native tools".into(),
+            ));
+        }
         if !unrestricted && backend.is_some_and(acp_agent_registry::linux_native_only) {
             return Err(AcpError::Initialize(format!(
                 "{agent_name} on Linux requires a current full access grant for native tools"

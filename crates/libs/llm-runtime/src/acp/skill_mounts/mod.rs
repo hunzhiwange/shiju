@@ -278,6 +278,9 @@ mod outbound_tests;
 
 
 pub fn prepare_supplier(agent: &str, view: Option<&MountedSkills>) -> Result<(), Error> {
+    #[cfg(windows)]
+    validate(agent, view.is_some())?;
+
     if matches!(agent, "claude" | "claude code")
         && let Some(view) = view
     {
@@ -292,6 +295,9 @@ pub fn configure_native_scanner(
     config: &mut agent_config::schema::AcpAgentConfig,
     view: Option<&MountedSkills>,
 ) -> Result<(), Error> {
+    #[cfg(windows)]
+    validate(agent, view.is_some())?;
+
     if agent == "grok" {
         grok::configure(config, view)?;
     } else if agent == "kimi" {

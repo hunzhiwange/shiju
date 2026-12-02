@@ -25,12 +25,14 @@ py -3 scripts/verify_acp_windows.py --agent claude --gateway "$env:SHIJU_ACP_WIN
 每个 key 在 `scripts/acp_windows/<key_with_underscores>.py` 提供 `AGENT = "<key>"` 及 `run(context)`。脚本绑定具体文件、记录源码摘要，并在已认证的私有网关启动后调用探针。
 
 1. 使用 `context.request(route, body=None, method=None)` 配置网关和探针的原生入口。使用 `context.env` 和 `context.workspace` 准备夹具，启动子进程时显式使用私有环境。使用 `context.new_session()` 创建本次独占的测试会话。若用例要求原会话恢复，可在本轮使用属于同一次运行的会话 ID。
-2. 使用 `with context.coexistence() as mcp:` 创建保持整个测试期间存活的只读 SSE MCP 服务。将返回的服务器定义按供应商实际挂载方式接到网关。按 `baseline`、`mounted`、`removed`、`rejected` 顺序进入 `with context.turn(phase) as turn:`。每轮使用 `turn.native_path` 的私有只读文件。供应商探针负责安装与能力检查、技能夹具、挂载选集及撤除的对应网关操作。
+2. 使用 `with context.coexistence(transport="sse") as mcp:` 创建保持整个测试期间存活的只读 MCP 夹具。按供应商受审传输选择 `sse`、`stdio` 或 `http`。stdio 使用同架构 Python 的绝对路径和空环境覆盖，HTTP 可作为宿主审批桥的下游。将返回的定义按实际挂载方式接到网关。按 `baseline`、`mounted`、`removed`、`rejected` 顺序进入 `with context.turn(phase) as turn:`。每轮使用 `turn.native_path` 的私有只读文件。供应商探针负责安装与能力检查、技能夹具、挂载选集及撤除的对应网关操作。
 3. 使用 `turn.chat(session_id, body, approves_mcp=..., approves_read=...)` 完成聊天。请求体使用现有聊天 API 并指定 `acp_model_source`，脚本固定工作目录和审批模式。两个回调仅匹配当前轮准确的夹具操作。MCP 匹配具体 `coexistence/read_probe` 工具和空参数，原生读匹配探针发出的只读技能与私有文件操作。公共检查器只在 `mounted` 轮同意 MCP。拒绝轮仍可发现工具，调用尝试数必须为零。
 4. 在观测供应商真实模型请求时调用 `turn.model_request(endpoint, results=(), calls=None)`。将该请求中的工具结果规范化为含 `tool_use_id`、`is_error` 和 `content` 的字典。将对应模型响应中发出的新调用以角色到原始 ID 的映射传入 `calls`。每次实际请求记录一次。基础和撤除轮包含 `native` 与 `native_read`；挂载和拒绝轮还包含 `selected`、`selected_read` 与 `mcp`。原生文件及 MCP 响应中的本轮随机值由公共脚本校验；拒绝轮要求模型收到带原 ID 的错误结果。不要将随机值放进用户提示。公共检查器要求实际模型续轮、非空 SSE 回复、单一成功终态和无错误事件。
 5. 用 `context.adapter_identity(pid, version)` 在进程存活时记录当前网关 Job 内真实 ACP 进程的架构、二进制摘要和已观测版本。Node 等入口使用实际宿主进程，探针还应按 key 记录供应商入口脚本或引擎的独立制品身份。取消、恢复、账号切换、不支持模式及其它各 key 专有检查由适配器探针和回执覆盖。发生缺口或错误时抛出异常，可使用由小写字母、数字和下划线组成的固定失败类别。
 
 ## 回执、私有日志与清理
+
+`employee-acp` 使用认证宿主专用回执。诊断记录子命令、认证拒绝和通用能力拒绝。完整回执需在同一运行中观察认证聊天、重连和停止，并以实际网关及 ACP 会话 ID 核对连续性，记录原生员工子进程身份及 Job 清空。当前探针仅产生诊断回执，深度验收仍待补证。
 
 标准输出是一份 JSON 回执，包含 key、模型边界、Windows 与进程架构、网关和适配器身份、逐轮请求与审计计数、经随机盐脱敏的会话和调用 ID、首个失败阶段及退出码。回环与真实服务分别保存。脚本退出码为 `0` 表示本次公共深度检查完成，`1` 表示失败或缺证，`130` 表示中断。网关进程退出码单独记录，正常收尾由 Job Object 终止自有进程并确认成员已清空。供应商若要求验证原生优雅退出，应另留对应证据。
 

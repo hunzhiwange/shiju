@@ -17,7 +17,7 @@
 
 ## 第 53 卡共享接线及验证缺口
 
-1. `scripts/verify_acp_windows.py` 的 `Context.finish` 要求所有 key 具备 `PHASES` 四轮、MCP 单次真实审计与子进程身份；`acp-server/src/employee.rs` 的 `session_directory` 会拒绝 MCP。因此本探针完成基础对照后返回 `employee_authenticated_turn_evidence_required`，任何基础对照失败优先返回其实际失败。最小修复是在共享验收器为固定的 `employee-acp` 接入专用证据路径，要求认证聊天、原 ACP/网关会话 ID、停止与重连、能力拒绝和真实子进程身份及 Job 清空证据。普通适配器继续使用四轮验收器。
+1. 共享验收器已接入 `employee-acp` 专用结果，核对认证聊天、网关与 ACP 会话 ID 连续性、重连、停止、子进程身份及 Job 清空。当前探针产生基础诊断，认证会话观测仍待接入，返回 `employee_authenticated_turn_evidence_required`。现有私有产品回环用例增加了重启和停止后原 ACP 会话 ID 的读回断言。
 2. `acp-server/src/employee_state.rs` 的所有权检查和 `O_NOFOLLOW` 仅在 Unix 生效。受管根在 Windows 已由 `config_runtime_paths::windows_private_dir::create_or_verify` 核对 DACL 和重解析点。第 53 卡应让员工状态根及其账号/目标子目录使用同一机制，并在锁与状态文件读写处拒绝重解析点。实机对照应包括缺失目录、正常 ACL、可被其他用户访问的 DACL、重解析目录或文件、并发持锁与重启恢复。
 3. 补 Windows 标准用户回执。现有网关要求直连本地回环，远端或经代理的数字员工请求应返回 403，实机验证须保留该负对照。还需补双用户与跨租户 HTTP 读取/停止/重放拒绝、普通 ACP 子进程实际环境清除、运行中员工进程身份和停止后的 Job 清空。真实服务需要已授权测试账号及员工目标，凭据和原始追踪留在私有验证目录。
 

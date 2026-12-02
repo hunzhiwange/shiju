@@ -667,6 +667,9 @@ async fn employee_acp_gateway_roundtrip() {
                 .is_some_and(|name| name.starts_with("local-") && name.ends_with(".json"))
         })
         .expect("private employee ACP record is on disk");
+    let initial_record: Value = serde_json::from_slice(&fs::read(&private_record).unwrap()).unwrap();
+    let original_acp_session = initial_record["acp_session_id"].as_str().unwrap();
+    assert!(!original_acp_session.is_empty());
 
     let (alice, bob) = tokio::join!(
         chat.answer(&gateway, ALICE, None, Some(SHARED), "alice-marker", "answer alice-marker"),
@@ -755,6 +758,7 @@ async fn employee_acp_gateway_roundtrip() {
     );
     let migrated: Value = serde_json::from_slice(&fs::read(&private_record).unwrap()).unwrap();
     assert_eq!(migrated["agent_command"], stable_reference);
+    assert_eq!(migrated["acp_session_id"].as_str(), Some(original_acp_session));
     assert_eq!(
         chat.answer(&gateway, ALICE, Some(&alice), None, "recall", "marker alice-marker").await,
         alice
@@ -820,6 +824,8 @@ async fn employee_acp_gateway_roundtrip() {
         chat.answer(&gateway, ALICE, Some(&private), None, "after-stop", "answer after-stop").await,
         private
     );
+    let resumed: Value = serde_json::from_slice(&fs::read(&private_record).unwrap()).unwrap();
+    assert_eq!(resumed["acp_session_id"].as_str(), Some(original_acp_session));
 
     product.lock().unwrap().revoked = true;
     drop(gateway);

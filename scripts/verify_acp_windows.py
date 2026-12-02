@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "crates/libs/acp-agent-registry/src/agent_registry.rs"
 PROBES = ROOT / "scripts/acp_windows"
 PHASES = ("baseline", "mounted", "removed", "rejected")
+MCP_TRANSPORTS = ("sse", "stdio", "http")
 MACHINES = {0x8664: "x64", 0xAA64: "arm64"}
 MODEL_SOURCES = ("cli_local", "session_model")
 VERSION = r"\d{1,8}\.\d{1,8}\.\d{1,8}(?:[-+][A-Za-z0-9.-]{1,48})?"
@@ -289,6 +290,13 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class AuditedMcpHandler(SseMcpHandler):
+    def do_GET(self):
+        if self.server.transport == "http":
+            if self.authorized():
+                self.reply(405)
+        else:
+            super().do_GET()
+
     def do_POST(self):
         if not self.authorized():
             return
@@ -301,7 +309,14 @@ class AuditedMcpHandler(SseMcpHandler):
                 raise ValueError
             if request.get("method") == "tools/call":
                 with self.server.attempts.open("a", encoding="ascii") as audit:
-                    audit.write("sse\n")
+                    audit.write(self.server.transport + "\n")
+            if self.server.transport == "http":
+                if self.path != "/mcp":
+                    self.reply(404)
+                    return
+                response = mcp_rpc(request, self.server.attachment, self.server.audit, "http")
+                self.reply(200 if response is not None else 202, response)
+                return
             channel = self.server.channels.get(self.path.removeprefix("/messages/"))
             if not self.path.startswith("/messages/") or channel is None:
                 self.reply(404)
@@ -316,17 +331,27 @@ class AuditedMcpHandler(SseMcpHandler):
 
 
 @contextmanager
-def readonly_mcp(attachment, attempts):
+def readonly_mcp(attachment, attempts, transport):
+    success = attempts.with_suffix(".success.log")
+    if transport == "stdio":
+        python = Path(sys.executable).resolve(strict=True)
+        check(pe_architecture(python) == host_architecture(), "mcp_stdio_architecture_mismatch")
+        yield {"name": "coexistence", "command": str(python),
+               "args": [str(ROOT / "scripts/acp_mount_integration.py"), "--mcp-stdio",
+                        str(attachment), str(success), str(attempts)], "env": []}
+        return
     key = secrets.token_hex(24)
     with model_server(AuditedMcpHandler, key) as server:
         server.attachment = attachment
         server.attempts = attempts
-        server.audit = attempts.with_suffix(".success.log")
+        server.audit = success
+        server.transport = transport
         server.channels = {}
         server.stopping = threading.Event()
         try:
-            yield {"name": "coexistence", "type": "sse",
-                   "url": f"http://127.0.0.1:{server.server_port}/sse",
+            endpoint = "sse" if transport == "sse" else "mcp"
+            yield {"name": "coexistence", "type": transport,
+                   "url": f"http://127.0.0.1:{server.server_port}/{endpoint}",
                    "headers": [{"name": "Authorization", "value": "Bearer " + key}]}
         finally:
             server.stopping.set()
@@ -379,7 +404,7 @@ def wait_gateway(child, log, token):
     raise Failure("gateway_startup_timeout")
 
 
-def stream_counts(stream):
+def stream_events(stream):
     events = []
     for frame in re.split(r"\r?\n\r?\n", stream):
         data = "\n".join(line[5:].lstrip(" ") for line in frame.splitlines()
@@ -388,6 +413,11 @@ def stream_counts(stream):
             event = json.loads(data)
             check(isinstance(event, dict), "invalid_sse_event")
             events.append(event)
+    return events
+
+
+def stream_counts(stream):
+    events = stream_events(stream)
     types = [event.get("type") for event in events]
     check(types.count("chat.done") == 1 and "chat.error" not in types, "gateway_turn_failed")
     terminal = types.index("chat.done")
@@ -531,7 +561,8 @@ class Turn:
                 routes = stream.read().decode("ascii").splitlines()
         else:
             routes = []
-        check(routes == (["sse"] if self.phase == "mounted" else []), "unexpected_mcp_audit")
+        check(routes == ([self.context.mcp_transport] if self.phase == "mounted" else []),
+              "unexpected_mcp_audit")
         check(set(self.calls) == set(self.results), "missing_tool_result")
         try:
             verify_turn({**counts, "calls": self.results, "model_requests": self.requests,
@@ -558,6 +589,7 @@ class Context:
         self.token = secrets.token_hex(32)
         self._report = report
         self._phase = None
+        self.mcp_transport = "sse"
 
     def redact_id(self, value):
         return hashlib.sha256((self.token + value).encode()).hexdigest()[:20]
@@ -598,21 +630,61 @@ class Context:
         finally:
             win._winapi.CloseHandle(handle)
 
+    def employee_diagnostics_observed(self):
+        check(self.agent == "employee-acp" and "employee" not in self._report,
+              "unexpected_employee_evidence")
+        self._report["employee"] = {"authenticated_host_diagnostics": True, "turns": {}}
+
+    def employee_turn(self, phase, stream, *, gateway_session, acp_session):
+        """Record a stream and its observed backend session from the authenticated host."""
+        try:
+            check(self.agent == "employee-acp" and "employee" in self._report,
+                  "unexpected_employee_evidence")
+            turns = self._report["employee"]["turns"]
+            phases = ("authenticated", "reconnected", "stopped")
+            check(len(turns) < len(phases) and phase == phases[len(turns)],
+                  "unexpected_employee_turn_order")
+            gateway_session = self.redact_id(safe_id(gateway_session))
+            acp_session = self.redact_id(safe_id(acp_session))
+            events = stream_events(stream)
+            done = [event for event in events if event["type"] == "chat.done"]
+            check(len(done) == 1 and
+                  self.redact_id(safe_id(done[0].get("session_id"))) == gateway_session and
+                  not any(event["type"] in ("chat.error", "chat.tool", "chat.tool_calls") for event in events),
+                  "employee_invalid_stream")
+            cancelled = done[0].get("finish_reason") == "cancelled"
+            check(cancelled == (phase == "stopped"), "employee_invalid_stop")
+            if not cancelled:
+                stream_counts(stream)
+            if turns:
+                original = turns["authenticated"]
+                check(original["session"] == gateway_session and original["acp_session"] == acp_session,
+                      "employee_session_changed")
+            turns[phase] = {"session": gateway_session, "acp_session": acp_session,
+                            "cancelled": cancelled}
+        except BaseException as error:
+            record_failure(self._report, error)
+            raise
+
     @contextmanager
-    def coexistence(self):
+    def coexistence(self, *, transport="sse"):
         """Keep a single read-only MCP server across mount and removal."""
-        check(self._phase is None, "duplicate_coexistence_fixture")
+        check(self.agent != "employee-acp" and self._phase is None, "duplicate_coexistence_fixture")
+        check(transport in MCP_TRANSPORTS, "invalid_mcp_transport")
         self._phase = 0
+        self.mcp_transport = transport
+        self._report["mcp_transport"] = transport
         self._mcp_attachment = self.root / "attachment.txt"
         self._mcp_attachment.touch(exist_ok=False)
         self._mcp_audit = self.root / "mcp-audit.txt"
-        with readonly_mcp(self._mcp_attachment, self._mcp_audit) as config:
+        with readonly_mcp(self._mcp_attachment, self._mcp_audit, transport) as config:
             yield config
         self._verify_audit()
 
     def _verify_audit(self):
-        observed = self._mcp_audit.read_text(encoding="ascii").splitlines() if self._mcp_audit.exists() else []
-        check(observed == ["sse"], "unexpected_mcp_audit")
+        for audit in (self._mcp_audit, self._mcp_audit.with_suffix(".success.log")):
+            observed = audit.read_text(encoding="ascii").splitlines() if audit.exists() else []
+            check(observed == [self.mcp_transport], "unexpected_mcp_audit")
 
     @contextmanager
     def turn(self, phase):
@@ -635,6 +707,13 @@ class Context:
 
     def finish(self):
         check(self._report["first_failure"] is None, "probe_caught_failure")
+        if self.agent == "employee-acp":
+            employee = self._report.get("employee", {})
+            check(employee.get("authenticated_host_diagnostics") is True, "employee_diagnostics_missing")
+            check(tuple(employee["turns"]) == ("authenticated", "reconnected", "stopped"),
+                  "employee_authenticated_turn_evidence_required")
+            check(self._report["adapters"], "adapter_identity_missing")
+            return
         check(tuple(self._report["turns"]) == PHASES, "incomplete_turns")
         check(self._report["adapters"], "adapter_identity_missing")
         self._verify_audit()
@@ -724,7 +803,7 @@ def accept(args):
                 record_failure(report, Failure("private_cleanup_failed"))
                 if report["exit_code"] == 0:
                     report["exit_code"] = 1
-    report["turn_count"] = len(report["turns"])
+    report["turn_count"] = len(report.get("employee", report)["turns"])
     return report
 
 

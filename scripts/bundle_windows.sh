@@ -212,6 +212,35 @@ build_acp_binary() {
   build_windows_package -p vw-acp --bin acp --all-features
 }
 
+verify_prebuilt_architecture() {
+  "$(python_bin)" - "$TARGET" "$BIN_DIR" "$@" <<'PY'
+from pathlib import Path
+import sys
+
+target, directory, *names = sys.argv[1:]
+machines = {"x86_64-pc-windows-msvc": 0x8664, "aarch64-pc-windows-msvc": 0xAA64}
+if target not in machines:
+    sys.exit(f"Error: unsupported prebuilt Windows target: {target}")
+for name in names:
+    path = Path(directory) / name
+    with path.open("rb") as executable:
+        dos = executable.read(64)
+        if len(dos) != 64 or dos[:2] != b"MZ":
+            sys.exit(f"Error: invalid prebuilt Windows executable: {path}")
+        offset = int.from_bytes(dos[60:64], "little")
+        executable.seek(offset)
+        pe = executable.read(26)
+        if offset < 64 or len(pe) != 26 or pe[:4] != b"PE\0\0":
+            sys.exit(f"Error: invalid prebuilt Windows executable: {path}")
+        if int.from_bytes(pe[4:6], "little") != machines[target]:
+            sys.exit(f"Error: prebuilt executable architecture does not match {target}: {path}")
+        optional_size = int.from_bytes(pe[20:22], "little")
+        flags = int.from_bytes(pe[22:24], "little")
+        if optional_size < 112 or not flags & 2 or flags & 0x2000 or pe[24:26] != b"\x0b\x02":
+            sys.exit(f"Error: invalid prebuilt Windows executable: {path}")
+PY
+}
+
 # Parse the workflow before Cargo runs so edits during compilation cannot shift reads.
 main() {
   BIN_DIR="$TARGET_ROOT/$TARGET/$PROFILE"
@@ -231,6 +260,7 @@ main() {
         exit 1
       fi
     done
+    verify_prebuilt_architecture "${required_binaries[@]}"
     echo "Packaging prebuilt Windows binaries from $BIN_DIR..."
   fi
 

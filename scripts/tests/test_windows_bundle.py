@@ -4,6 +4,7 @@ import os
 import json
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +13,15 @@ import zipfile
 
 
 REPO = Path(__file__).resolve().parents[2]
+MACHINES = {"x86_64-pc-windows-msvc": 0x8664, "aarch64-pc-windows-msvc": 0xAA64}
+
+
+def fixture_pe(target, name):
+    dos = bytearray(64)
+    dos[:2] = b"MZ"
+    dos[60:64] = (64).to_bytes(4, "little")
+    pe = struct.pack("<4sH14xHHH", b"PE\0\0", MACHINES[target], 112, 2, 0x20B)
+    return bytes(dos) + pe + name.encode()
 
 
 class WindowsBundleTests(unittest.TestCase):
@@ -26,7 +36,7 @@ class WindowsBundleTests(unittest.TestCase):
                     binary_dir = root / "target-dir" / target / "dist"
                     binary_dir.mkdir(parents=True)
                     for name in binaries:
-                        (binary_dir / name).write_text("prebuilt:" + name)
+                        (binary_dir / name).write_bytes(fixture_pe(target, name))
                     commands = root / "bin"
                     commands.mkdir()
                     cargo_marker = root / "cargo-called"
@@ -49,7 +59,7 @@ class WindowsBundleTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     with zipfile.ZipFile(next(output.glob("*.zip"))) as archive:
                         for name in binaries:
-                            self.assertEqual(archive.read(name).decode(), "prebuilt:" + name)
+                            self.assertEqual(archive.read(name), fixture_pe(target, name))
                     shutil.rmtree(output)
                     for name in binaries:
                         with self.subTest(missing=name):
@@ -61,7 +71,17 @@ class WindowsBundleTests(unittest.TestCase):
                             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                             self.assertIn(f"expected prebuilt executable not found: {binary_dir / name}", result.stderr)
                             self.assertFalse(output.exists())
-                            (binary_dir / name).write_text("prebuilt:" + name)
+                            alternate = next(candidate for candidate in MACHINES if candidate != target)
+                            (binary_dir / name).write_bytes(fixture_pe(alternate, name))
+                            result = subprocess.run(
+                                ["bash", str(REPO / "scripts/bundle_windows.sh")],
+                                cwd=root, env=env, capture_output=True, text=True, check=False,
+                            )
+                            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                            self.assertIn("prebuilt executable architecture does not match", result.stderr)
+                            self.assertIn(name, result.stderr)
+                            self.assertFalse(output.exists())
+                            (binary_dir / name).write_bytes(fixture_pe(target, name))
                     self.assertFalse(cargo_marker.exists())
 
     def test_packaging_finishes_when_script_changes_during_build(self):
@@ -152,7 +172,7 @@ Path(sys.argv[sys.argv.index('-out') + 1]).write_text('fixture MSI')
                 binary_dir = root / "target" / target / "dist"
                 binary_dir.mkdir(parents=True)
                 for name in ("shi-ju.exe", "vw-webview.exe", "shiju.exe", "acp.exe"):
-                    (binary_dir / name).write_text(name)
+                    (binary_dir / name).write_bytes(fixture_pe(target, name))
                 env = dict(
                     os.environ, PATH=f"{commands}:{os.environ['PATH']}", TARGET=target,
                     PROFILE="dist", MODE="app", SKIP_BUILD="1", OUT_DIR=str(output),
@@ -178,6 +198,10 @@ Path(sys.argv[sys.argv.index('-out') + 1]).write_text('fixture MSI')
                 self.assertEqual({file.attrib["Name"] for file in files}, {"shi-ju.exe", "vw-webview.exe", "shiju.exe", "acp.exe", "Start ShiJu Service.cmd"})
                 for file in files:
                     self.assertTrue((output / file.attrib["Source"]).is_file())
+                launcher = document.find(".//w:Shortcut[@Id='ShiJuServiceShortcut']", namespaces)
+                self.assertEqual(launcher.attrib["Target"], "[INSTALLFOLDER]Start ShiJu Service.cmd")
+                path = document.find(".//w:Environment[@Id='PathEnv']", namespaces)
+                self.assertEqual((path.attrib["System"], path.attrib["Permanent"]), ("yes", "no"))
                 license_variable = document.find(".//w:WixVariable[@Id='WixUILicenseRtf']", namespaces)
                 license_rtf = (output / license_variable.attrib["Value"]).read_text()
                 self.assertTrue(license_rtf.startswith(r"{\rtf1"))

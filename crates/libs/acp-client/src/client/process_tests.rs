@@ -821,6 +821,12 @@ mod windows_process {
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
 
+    #[test]
+    fn windows_acp_process_mimo_desktop_route_requires_full_access() {
+        assert!(super::AcpClient::ensure_desktop_native_access("mimo-code", false).is_err());
+        assert!(super::AcpClient::ensure_desktop_native_access("mimo-code", true).is_ok());
+    }
+
     const FIXTURE: &str = r#"
 $ErrorActionPreference = 'Stop'
 $start = New-Object System.Diagnostics.ProcessStartInfo

@@ -3,8 +3,14 @@
 import json
 from pathlib import Path
 import re
+import secrets
 import sys
+from types import SimpleNamespace
 from urllib.error import HTTPError
+
+from acp_skill_coexistence import copilot as chat_fixture
+from verify_acp_model_source import isolated_environment
+from verify_acp_skill_coexistence import model_server
 
 AGENT = "copilot"
 VERSION = "1.0.105"
@@ -14,7 +20,7 @@ INSTALL = f"/desktop/acp-install/{AGENT}"
 INSTALL_REPORT = INSTALL + "?report=true"
 DEFAULTS = "/global/config/acp/defaults"
 INSTALLED = "/global/config/acp/installed"
-NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
+NO_MODEL_SOURCE = "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
 DEEP_BLOCKER = "copilot_windows_reviewed_session_model_unavailable"
 
 
@@ -78,6 +84,7 @@ def verify_install(context, verifier):
           "copilot_version_mismatch")
     check(receipt.get("remaining_processes") == 0, "copilot_version_cleanup_unverified")
     context._report["copilot_install"] = receipt
+    return entry
 
 
 def verify_tamper_rejection(context, entry, check):
@@ -108,7 +115,8 @@ def verify_sources(context, check):
           and {"source": "cli_local", "status": "supported"} in sources
           and {"source": "session_model", "status": "unsupported",
                "reason": "unsupported_cli"} in sources, "copilot_model_source_gate_mismatch")
-    route = f"/session/{context.new_session()}/acp-model-source" + context.query
+    session = context.new_session()
+    route = f"/session/{session}/acp-model-source" + context.query
     native = {"source": "cli_local"}
     selected = json.loads(context.request(route, {"agent": AGENT, "selection": native}, method="PUT"))
     check(selected["selected_model"] == native, "copilot_cli_local_selection_not_confirmed")
@@ -121,10 +129,94 @@ def verify_sources(context, check):
                   "copilot_session_model_wrong_rejection")
     else:
         check(False, "copilot_session_model_not_rejected")
+    return session
+
+
+class NativeChatProbe(chat_fixture.Probe):
+    def __init__(self, filename, marker):
+        super().__init__({}, mounted=False, rejected=False)
+        self.filename = filename
+        self.marker = marker
+        self.prompts = [f"Copilot Windows fixture {secrets.token_hex(12)}" for _ in range(2)]
+        self.replies = [f"COPILOT_WINDOWS_{secrets.token_hex(12)}" for _ in range(2)]
+        self.observed_turns = set()
+
+    def response(self, body):
+        if body["model"] != chat_fixture.MODEL:
+            raise AssertionError("unexpected Copilot native model")
+        messages = body["messages"]
+        users = json.dumps([row["content"] for row in messages if row["role"] == "user"])
+        self.requests += 1
+        if self.prompts[0] not in users:
+            return {"content": "Fixture helper response"}, "stop"
+        if body.get("stream") is not True:
+            raise AssertionError("Copilot turn did not request streaming")
+        second_turn = self.prompts[1] in users
+        if "view" not in self.calls:
+            tools = {item["function"]["name"]: item["function"] for item in body.get("tools", [])}
+            return self.call(tools, "view", "view", {"path": self.filename})
+        if self.marker not in self.result(messages, "view"):
+            raise AssertionError("Copilot tool result omitted the fixture content")
+        if second_turn and not any(
+            row["role"] == "assistant" and self.replies[0] in json.dumps(row.get("content"))
+            for row in messages
+        ):
+            raise AssertionError("Copilot second turn omitted the first reply")
+        index = int(second_turn)
+        self.observed_turns.add(index)
+        return {"content": self.replies[index]}, "stop"
+
+
+def verify_native_chat(context, verifier, entry, session):
+    check = verifier.check
+    releases = json.loads(
+        (verifier.ROOT / "docs/shiju/acp-model-source/cli-versions.json").read_text(encoding="utf-8")
+    )
+    release = next(row for row in releases["entries"] if row["key"] == AGENT)
+    marker = secrets.token_hex(24)
+    note = context.workspace / "copilot-model-probe.txt"
+    note.write_text(marker, encoding="ascii")
+    probe = NativeChatProbe(note.name, marker)
+    key = secrets.token_hex(24)
+    profile = "copilot-windows-model-probe"
+    with model_server(chat_fixture.Handler, key) as model:
+        model.probe = probe
+        fixture = SimpleNamespace(
+            url=f"http://127.0.0.1:{model.server_port}", key=key, models=[chat_fixture.MODEL],
+        )
+        env = isolated_environment(release, context.root / "copilot-cli-local", fixture, "cli-local")
+        env.update(COPILOT_OFFLINE="true", COPILOT_AUTO_UPDATE="false")
+        context.request("/global/config", {
+            "acp": {AGENT: {"command": str(entry), "args": ARGS, "env": env}},
+            "agents": {profile: {"enabled": True, "runtime": {"kind": "acp", "backend": AGENT},
+                                "defaults": {"skills": {"mode": "fixed", "value": []},
+                                             "mcp": {"mode": "fixed", "value": []}}}},
+        }, method="PATCH")
+        for index, prompt in enumerate(probe.prompts):
+            stream = context.request("/chat/stream" + context.query, {
+                "session_id": session, "agent": profile, "acp_model_source": "cli_local",
+                "options": {"full_access": False, "cwd": str(context.workspace)},
+                "messages": [{"role": "user", "content": prompt}],
+            }, sse=True)
+            verifier.stream_counts(stream)
+            text = "".join(event["delta"] for event in verifier.stream_events(stream)
+                           if event["type"] == "chat.delta")
+            check(probe.replies[index] in text, "copilot_cli_local_reply_missing")
+    check(probe.failure is None and probe.observed_turns == {0, 1}
+          and set(probe.completed) == {"view"}, "copilot_cli_local_continuation_missing")
+    options = json.loads(context.request(f"/session/{session}/acp-options" + context.query))
+    check(options["selected_model"] == {"source": "cli_local"},
+          "copilot_cli_local_model_source_changed")
+    context._report["copilot_cli_local"] = {
+        "protocol": "chat", "authenticated": True, "turns": 2, "inference_requests": probe.requests,
+        "tool_call_id": context.redact_id(probe.completed["view"]), "tool_result_replayed": True,
+    }
 
 
 def run(context):
     verifier = sys.modules[type(context).__module__]
-    verify_install(context, verifier)
-    verify_sources(context, verifier.check)
+    entry = verify_install(context, verifier)
+    session = verify_sources(context, verifier.check)
+    verifier.check(context.model == "loopback", "copilot_cli_local_probe_requires_loopback")
+    verify_native_chat(context, verifier, entry, session)
     verifier.check(False, DEEP_BLOCKER)

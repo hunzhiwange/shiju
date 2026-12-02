@@ -22,6 +22,7 @@ def session_model_rejection(reason=copilot.NO_MODEL_SOURCE):
 def context_with_selection_response(response):
     context = verifier.Context.__new__(verifier.Context)
     context.query = "?directory=fixture"
+    context.model = "loopback"
     context.new_session = Mock(return_value="fixture")
     options = {
         "model_source_capabilities": [
@@ -38,10 +39,12 @@ def context_with_selection_response(response):
 class CopilotWindowsProbeTests(unittest.TestCase):
     def test_cli_local_readback_and_session_model_rejection_still_fail_deep(self):
         context = context_with_selection_response(session_model_rejection())
-        with patch.object(copilot, "verify_install") as verify_install:
+        with patch.object(copilot, "verify_install") as verify_install, \
+                patch.object(copilot, "verify_native_chat") as verify_native_chat:
             with self.assertRaisesRegex(verifier.Failure, f"^{copilot.DEEP_BLOCKER}$"):
                 copilot.run(context)
         verify_install.assert_called_once_with(context, verifier)
+        verify_native_chat.assert_called_once_with(context, verifier, verify_install.return_value, "fixture")
         for source in ("cli_local", "session_model"):
             context.request.assert_any_call(
                 "/session/fixture/acp-model-source" + context.query,
@@ -58,6 +61,31 @@ class CopilotWindowsProbeTests(unittest.TestCase):
         context = context_with_selection_response(session_model_rejection("directory missing"))
         with self.assertRaisesRegex(verifier.Failure, "^copilot_session_model_wrong_rejection$"):
             copilot.verify_sources(context, verifier.check)
+
+    def test_native_chat_requires_the_same_tool_result_in_the_second_turn(self):
+        probe = copilot.NativeChatProbe("probe.txt", "fixture-marker")
+        first_user = {"role": "user", "content": probe.prompts[0]}
+        request = {"model": copilot.chat_fixture.MODEL, "stream": True, "messages": [first_user],
+                   "tools": [{"function": {"name": "view", "parameters": {
+                       "required": ["path"], "properties": {"path": {}},
+                   }}}]}
+        delta, finish = probe.response(request)
+        self.assertEqual(finish, "tool_calls")
+        call, = delta["tool_calls"]
+        self.assertEqual(json.loads(call["function"]["arguments"]), {"path": "probe.txt"})
+        result = {"role": "tool", "tool_call_id": call["id"], "content": "fixture-marker"}
+        request["messages"].append(result)
+        self.assertEqual(probe.response(request), ({"content": probe.replies[0]}, "stop"))
+        request["messages"].extend([
+            {"role": "assistant", "content": probe.replies[0]},
+            {"role": "user", "content": probe.prompts[1]},
+        ])
+        result["tool_call_id"] = "other-call"
+        with self.assertRaisesRegex(AssertionError, "result missing or ambiguous"):
+            probe.response(request)
+        result["tool_call_id"] = call["id"]
+        self.assertEqual(probe.response(request), ({"content": probe.replies[1]}, "stop"))
+        self.assertEqual(probe.observed_turns, {0, 1})
 
     def test_tamper_is_visible_until_restored(self):
         with tempfile.TemporaryDirectory() as directory:

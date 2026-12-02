@@ -120,6 +120,38 @@ fn dimcode_rejects_project_provider_override() {
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
+fn acp_linux_dimcode_keeps_bound_model_gated() {
+    use vw_api_acp_model::acp_model_source::{
+        AcpModelSource as Source, AcpModelSourceCapability as Capability,
+        AcpModelSourceRejectionReason as Reason,
+    };
+
+    assert_eq!(
+        capabilities("dimcode"),
+        vec![
+            Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli },
+            Capability::Supported { source: Source::CliLocal },
+        ]
+    );
+    let error = super::super::verify_session_model_launch("dimcode", "dim", &["acp".into()])
+        .unwrap_err();
+    assert_eq!(error.to_string(), "dimcode: no verified Linux session_model launch");
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn acp_linux_dimcode_uses_chat_even_for_responses_upstream() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        adapter: "openai-responses".into(),
+        protocols: None,
+    };
+    assert_eq!(source_protocol("dimcode", &api).unwrap(), model_protocols::ModelProtocol::Chat);
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
 fn acp_platform_dimcode_contract_rejects_unmanaged_project_mcp() {
     let workspace = tempfile::tempdir().unwrap();
     let project_mcp = workspace.path().join(".mcp.json");

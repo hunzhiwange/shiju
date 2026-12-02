@@ -5,13 +5,35 @@ fn acp_onboarding_harn_registry_contract() {
     let specs = built_in_agent_specs();
     let spec = specs.get("harn").expect("Harn must be registered");
     assert_eq!(spec.display_name, "Harn");
-    assert_eq!(
-        std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
-        "harn"
-    );
     assert_eq!(vw_acp::resolve_agent_spec("harn"), Some(spec.clone()));
     assert!(spec.env.is_empty());
-    assert_eq!(spec.args, ["serve", "acp", "--session-environment", "isolated"]);
+    #[cfg(not(windows))]
+    {
+        assert_eq!(
+            std::path::Path::new(&spec.command).file_stem().unwrap().to_str().unwrap(),
+            "harn"
+        );
+        assert_eq!(spec.args, ["serve", "acp", "--session-environment", "isolated"]);
+    }
+    #[cfg(windows)]
+    {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_harn_rejects_upstream_exe_for_both_builtin_model_sources() {
+    use acp_agent_registry::{verify_windows_acp_launch, windows_acp_model_sources};
+
+    assert_eq!(windows_acp_model_sources("harn"), (false, false));
+    let args = ["serve", "acp", "--session-environment", "isolated"].map(str::to_owned);
+    for session_model in [false, true] {
+        let error = verify_windows_acp_launch("harn", "harn.exe", &args, session_model)
+            .unwrap_err();
+        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+    }
 }
 
 async fn run_peer(deny: bool) {

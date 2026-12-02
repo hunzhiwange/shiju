@@ -7,6 +7,7 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(!cfg!(windows), "Harn has no reviewed Windows managed launch");
     anyhow::ensure!(
         profile.config().args.is_empty(),
         "Harn custom launch arguments are not verified"

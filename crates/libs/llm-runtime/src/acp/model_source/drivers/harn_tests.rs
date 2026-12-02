@@ -11,7 +11,10 @@ fn harn_selected_model_uses_chat_protocol() {
 }
 
 fn profile() -> AcpLaunchProfile {
-    AcpLaunchProfile::new(
+    // GLM is currently the only adapter allowed to allocate a Windows launch directory.
+    let private_directory_fixture = if cfg!(windows) { "glm-acp-agent" } else { "" };
+    AcpLaunchProfile::new_for_agent(
+        private_directory_fixture,
         &agent_config::schema::AcpAgentConfig { command: "harn".into(), ..Default::default() },
         model_transport::RelayIdentity {
             tenant: Default::default(),
@@ -25,6 +28,7 @@ fn profile() -> AcpLaunchProfile {
     .unwrap()
 }
 
+#[cfg(not(windows))]
 #[test]
 fn harn_rejects_unreviewed_arguments_and_environment() {
     for config in [
@@ -44,4 +48,22 @@ fn harn_rejects_unreviewed_arguments_and_environment() {
         assert!(harn::configure(&mut p, "http://127.0.0.1:12345", "/workspace").is_err());
         assert!(!p.config().env.contains_key("SHIJU_HARN_RELAY_TOKEN"));
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_harn_rejects_managed_launch_before_writing_private_state() {
+    let mut profile = profile();
+    let workspace = tempfile::tempdir().unwrap();
+    let error = harn::configure(
+        &mut profile,
+        "http://127.0.0.1:12345",
+        workspace.path().to_str().unwrap(),
+    )
+    .unwrap_err();
+    assert_eq!(error.to_string(), "Harn has no reviewed Windows managed launch");
+    for name in ["providers.toml", "agent.harn", "state"] {
+        assert!(!profile.directory().join(name).exists());
+    }
+    assert!(!profile.config().env.contains_key("SHIJU_HARN_RELAY_TOKEN"));
 }

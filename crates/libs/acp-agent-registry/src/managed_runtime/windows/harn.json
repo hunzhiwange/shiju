@@ -1,7 +1,13 @@
 {
   "key": "harn",
   "x86_64": {
-    "status": "pending"
+    "status": "pending",
+    "candidate": {
+      "version": "0.10.201",
+      "url": "https://github.com/burin-labs/harn/releases/download/v0.10.201/harn-x86_64-pc-windows-msvc.zip",
+      "sha256": "65b7023f20d2280e45d34cc0b7fd630fcc2c873e831694753ff000e4d7fa0fff",
+      "size": 88900726
+    }
   },
   "aarch64": {
     "status": "pending"

@@ -1,4 +1,33 @@
 use super::*;
+use vw_api_acp_model::acp_model_source::{
+    AcpModelSource as Source, AcpModelSourceCapability as Capability,
+    AcpModelSourceRejectionReason as Reason,
+};
+
+#[test]
+fn windows_poolside_keeps_both_model_sources_gated() {
+    let capabilities = super::super::capabilities("poolside");
+    for source in [Source::SessionModel, Source::CliLocal] {
+        assert!(capabilities.contains(&Capability::Unsupported {
+            source,
+            reason: Reason::UnsupportedCli,
+        }));
+    }
+}
+
+#[test]
+fn windows_poolside_keeps_chat_client_protocol_for_responses_models() {
+    let api = model_types::ApiInfo {
+        id: "gpt-6.1-sol".into(),
+        adapter: "openai".into(),
+        url: "https://example.invalid/v1/responses".into(),
+        protocols: None,
+    };
+    assert_eq!(
+        super::super::source_protocol("poolside", &api).unwrap(),
+        model_protocols::ModelProtocol::Chat
+    );
+}
 
 #[test]
 fn windows_poolside_rejects_unreviewed_launch_before_injecting_relay_configuration() {

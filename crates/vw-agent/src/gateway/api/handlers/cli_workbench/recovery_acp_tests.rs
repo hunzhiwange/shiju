@@ -175,26 +175,29 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
     let restarted = gateway();
     let status_before = snapshot(&restarted, &scope, directories.clone()).await.unwrap();
     assert!(status_before.sessions[0].previous_turn_interrupted);
-    let reopen = |gateway: Arc<Supervisor>| {
+    let recover = |gateway: Arc<Supervisor>, action| {
         let scope = scope.clone();
-        let directories = directories.clone();
-        let id = id.clone();
         async move {
             let authority = Authority::recovery_fixture(gateway.clone());
-            let launch_scope = scope.clone();
-            gateway
-                .dispatch(&scope, &id, &directories, RecoveryRequest::Manual, |store, record| {
-                    recovery_acp::reopen(launch_scope, store, record, authority)
-                })
-                .await
-                .unwrap();
-            snapshot(&gateway, &scope, directories).await.unwrap().sessions.remove(0)
+            let Json(mut recovery) = apply(
+                Extension(scope.tenant_scope().clone()),
+                Query(ProjectQuery { project: scope.project_id().as_ref().to_owned() }),
+                authority,
+                Json(action),
+            )
+            .await
+            .unwrap();
+            assert_eq!(recovery.sessions.len(), 1);
+            recovery.sessions.remove(0)
         }
     };
-    let restored = reopen(restarted.clone()).await;
+    let restored = recover(restarted.clone(), Action::Automatic).await;
     assert_eq!(restored.id, id);
     assert_eq!(restored.status, Status::Reopened);
     assert!(restored.previous_turn_interrupted);
+    let repeated = recover(restarted, Action::Automatic).await;
+    assert_eq!(repeated.id, id);
+    assert_eq!(repeated.status, Status::Reopened);
     let seen = std::fs::read_to_string(&rpc).unwrap();
     assert_eq!(seen.lines().filter(|line| line.starts_with("session/new:")).count(), 1);
     assert_eq!(
@@ -234,7 +237,7 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
         workbench.deliveries.retain(|(project, _), _| project != &scope);
     }
     std::fs::write(root.join("unsupported"), "").unwrap();
-    let unsupported = reopen(gateway()).await;
+    let unsupported = recover(gateway(), Action::Retry { session_id: id.clone() }).await;
     assert_eq!(unsupported.status, Status::Unavailable);
     assert_eq!(unsupported.reason, Some(Reason::UnsupportedTarget));
     let seen = std::fs::read_to_string(&rpc).unwrap();

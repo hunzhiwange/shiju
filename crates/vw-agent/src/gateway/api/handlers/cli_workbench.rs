@@ -505,50 +505,20 @@ async fn start(
     let auto_resume = request.auto_resume;
     Host::with_tenant_instance(tenant, directory.clone(), move || {
         Box::pin(async move {
-            if agent_project::instance::project().is_none_or(|actual| actual.id != expected_project)
-            {
-                return Err(gateway_types::ApiError::not_found("project context changed"));
-            }
-            let profile = Host::agent(&selected)
-                .await
-                .ok_or_else(|| gateway_types::ApiError::not_found("ACP profile unavailable"))?;
-            let config_agent_profile::AgentRuntime::Acp { backend } = profile.runtime else {
-                return Err(gateway_types::ApiError::bad_request("ACP profile required"));
-            };
-            if source == AcpModelSource::CliLocal && profile.force_model_selection {
-                return Err(gateway_types::ApiError::bad_request(
-                    "ACP profile requires its bound gateway model",
-                ));
-            }
-            if auto_resume
-                && (backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND
-                    || acp_client::AcpClient::ensure_desktop_native_access(&backend, false).is_err())
-            {
-                return Err(gateway_types::ApiError::bad_request(
-                    "ACP recovery is unavailable for this profile",
-                ));
-            }
-            if !llm_runtime::acp::model_source::drivers::capabilities(&backend)
-                .contains(&AcpModelSourceCapability::Supported { source })
-            {
-                return Err(gateway_types::ApiError::bad_request(
-                    "ACP model source unavailable",
-                ));
-            }
-            Host::prepare_binding(
+            Ok(validate_acp_start(
+                &expected_project,
                 &session_id,
-                Some(&selected),
+                &selected,
+                source,
                 model.as_deref(),
                 FsPath::new(&workspace),
-                session_engine::admission::EmployeeAdmission::Unverified,
+                auto_resume,
             )
-            .await
-            .and_then(|(binding, _)| binding.validate_selection(Some(&selected), Some(&backend)))
-            .map_err(|_| gateway_types::ApiError::bad_request("ACP profile unavailable"))
+            .await)
         })
     })
     .await
-    .map_err(|_| unavailable())?;
+    .map_err(|_| unavailable())??;
 
     #[cfg(not(target_arch = "wasm32"))]
     let child_access =
@@ -579,6 +549,49 @@ async fn start(
         return recovery_acp::start(session, authority).await;
     }
     insert_session(session, None)
+}
+
+async fn validate_acp_start(
+    expected_project: &str,
+    session_id: &str,
+    selected: &str,
+    source: AcpModelSource,
+    model: Option<&str>,
+    workspace: &FsPath,
+    auto_resume: bool,
+) -> Result<(), WorkbenchError> {
+    let invalid = |message| error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, message);
+    if agent_project::instance::project().is_none_or(|actual| actual.id != expected_project) {
+        return Err(not_found());
+    }
+    let profile = Host::agent(selected).await.ok_or_else(not_found)?;
+    let config_agent_profile::AgentRuntime::Acp { backend } = profile.runtime else {
+        return Err(invalid("ACP profile required"));
+    };
+    if source == AcpModelSource::CliLocal && profile.force_model_selection {
+        return Err(invalid("ACP profile requires its bound gateway model"));
+    }
+    if auto_resume
+        && (backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND
+            || acp_client::AcpClient::ensure_desktop_native_access(&backend, false).is_err())
+    {
+        return Err(invalid("ACP recovery is unavailable for this profile"));
+    }
+    if !llm_runtime::acp::model_source::drivers::capabilities(&backend)
+        .contains(&AcpModelSourceCapability::Supported { source })
+    {
+        return Err(invalid("ACP model source unavailable"));
+    }
+    Host::prepare_binding(
+        session_id,
+        Some(selected),
+        model,
+        workspace,
+        session_engine::admission::EmployeeAdmission::Unverified,
+    )
+    .await
+    .and_then(|(binding, _)| binding.validate_selection(Some(selected), Some(&backend)))
+    .map_err(|_| invalid("ACP profile unavailable"))
 }
 
 fn insert_session(

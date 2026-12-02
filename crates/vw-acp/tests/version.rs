@@ -1,17 +1,58 @@
 //! 验证 vwacp 版本解析的优先级与缺省行为。
 //!
-//! 版本可来自 npm 环境变量或显式 package.json；当来源不可用时应返回稳定的
-//! UNKNOWN_VERSION，而不是让调用方处理文件系统错误。
+//! 普通查询支持 npm 版本元数据，制品查询使用编译时版本。
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vw_acp::{ResolveAcpxVersionParams, UNKNOWN_VERSION, resolve_vwacp_version};
 
 static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn acp_version_and_build_version_report_the_compiled_version_by_default() {
+    let workspace = tempfile::tempdir().unwrap();
+    for flag in ["--version", "-V", "--build-version"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_acp"))
+            .current_dir(workspace.path())
+            .env_remove("npm_package_name")
+            .env_remove("npm_package_version")
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{flag}");
+        assert_eq!(
+            std::str::from_utf8(&output.stdout).unwrap().trim_end(),
+            concat!("vw-acp ", env!("CARGO_PKG_VERSION")),
+            "{flag}",
+        );
+        assert!(output.stderr.is_empty(), "{flag}");
+    }
+}
+
+#[test]
+fn acp_build_version_ignores_npm_package_metadata() {
+    let workspace = tempfile::tempdir().unwrap();
+    for (flag, expected) in [
+        ("--version", "vw-acp 42.0.0"),
+        ("--build-version", concat!("vw-acp ", env!("CARGO_PKG_VERSION"))),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_acp"))
+            .current_dir(workspace.path())
+            .env("npm_package_name", "vwacp")
+            .env("npm_package_version", "42.0.0")
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{flag}");
+        assert_eq!(std::str::from_utf8(&output.stdout).unwrap().trim_end(), expected);
+        assert!(output.stderr.is_empty(), "{flag}");
+    }
+}
 
 /// 生成版本解析测试使用的临时目录。
 ///

@@ -5,7 +5,8 @@
 use super::{parse_version, read_package_version, resolve_version_from_ancestors, ResolveAcpxVersionParams, UNKNOWN_VERSION, VersionSource};
 
 const MODULE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-const SOURCE: VersionSource = VersionSource { package_name: "vw-acp", module_dir: MODULE_DIR };
+const SOURCE: VersionSource =
+    VersionSource { package_name: "vw-acp", package_version: "1.2.3", module_dir: MODULE_DIR };
 
 fn env_version(env: Option<&HashMap<String, String>>) -> Option<String> {
     super::env_version(env, SOURCE)
@@ -229,14 +230,12 @@ fn resolve_vwacp_version_uses_package_path_or_unknown() {
 }
 
 #[test]
-fn resolve_vwacp_version_without_params_uses_ancestor_package_or_unknown() {
+fn resolve_vwacp_version_without_package_metadata_uses_the_compiled_version() {
     let _lock = env_lock();
     let _name = EnvGuard::unset("npm_package_name");
     let _version = EnvGuard::unset("npm_package_version");
-    let expected = resolve_version_from_ancestors(&PathBuf::from(MODULE_DIR))
-        .unwrap_or_else(|| UNKNOWN_VERSION.to_string());
-
-    assert_eq!(resolve_vwacp_version(None), expected);
+    let source = VersionSource { module_dir: "", ..SOURCE };
+    assert_eq!(super::resolve_vwacp_version(None, source), SOURCE.package_version);
 }
 
 #[test]

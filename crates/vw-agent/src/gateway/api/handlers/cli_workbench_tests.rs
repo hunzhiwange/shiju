@@ -84,6 +84,18 @@ async fn cli_workbench_acp_lists_sessions_for_registered_project() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["message"], "model requires the session_model source");
 
+    let (status, body) = request(
+        &tenant,
+        "POST",
+        &path,
+        json!({"target": {"kind": "acp", "agent": "acp-missing-workbench-fixture"},
+            "acp": {"model_source": "cli_local"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "not_found");
+    assert_eq!(request(&tenant, "GET", &path, Value::Null).await.1, json!([]));
+
     let directory = gateway_project::encode_path_segment(&project.worktree);
     let path = format!("/v1/cli-workbench/projects?directory={directory}");
     let (status, body) = request(&tenant, "GET", &path, Value::Null).await;
@@ -251,7 +263,7 @@ for line in sys.stdin:
             previous = req['id']
             send(dict(method='session/update', params=dict(sessionId=req['params']['sessionId'],
                 update=dict(sessionUpdate='agent_message_chunk', content=dict(type='text', text='old history')))))
-    if method is None and req.get('id') == 'permission-2':
+    if method is None and pending and req.get('id') == f"permission-{pending['id']}":
         outcome = req['result']['outcome']
         if outcome.get('optionId') == 'allow':
             complete(pending, 'second result')
@@ -299,7 +311,7 @@ for line in sys.stdin:
             # Replay the older RPC response while the second prompt owns the workbench turn.
             send(dict(id=previous, result=dict(stopReason='end_turn')))
             pending = req
-            send(dict(id='permission-2', method='session/request_permission',
+            send(dict(id=f"permission-{req['id']}", method='session/request_permission',
                 params=dict(sessionId=req['params']['sessionId'],
                     toolCall=dict(toolCallId='fixture-call', kind='edit', title='Fixture edit'),
                     options=[dict(optionId='allow', kind='allow_once', name='Allow'),
@@ -424,6 +436,20 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    #[cfg(target_os = "linux")]
+    {
+        let (status, rejected) = request(
+            &tenant,
+            "POST",
+            &sessions,
+            json!({"target": target, "acp": {"model_source": "session_model"}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{rejected}");
+        assert_eq!(rejected["code"], "invalid_request");
+        assert_eq!(rejected["message"], "ACP model source unavailable");
+        assert!(!calls.exists());
+    }
     for target in [json!({"kind": "shell"}), json!({"kind": "native_cli", "app_id": "claude"})] {
         let (status, body) = request(&tenant, "POST", &sessions, json!({"target": target})).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
@@ -440,6 +466,15 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     let (status, _) =
         request(&tenant, "POST", &format!("{foreign_sessions}/{id}/messages"), first.clone()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, rejected) = request(
+        &tenant,
+        "POST",
+        &sessions,
+        json!({"target": target, "acp": acp, "auto_resume": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{rejected}");
+    assert_eq!(rejected["code"], "unavailable");
     let (status, _) = request(
         &TenantScope::new("workbench-fixture", "foreign").unwrap(),
         "POST",
@@ -493,6 +528,22 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
         .append_pair("directory", root.to_str().unwrap())
         .finish();
     let permission_path = format!("/v1/permission/{permission}/reply?{query}");
+    let foreign_query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("directory", foreign_root.to_str().unwrap())
+        .finish();
+    let foreign_permission = format!("/v1/permission/{permission}/reply?{foreign_query}");
+    let (status, reply) =
+        request(&tenant, "POST", &foreign_permission, json!({"reply": "once"})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
+    let (status, reply) = request(
+        &tenant,
+        "POST",
+        &format!("{foreign_sessions}/{id}/stop"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
+    assert_eq!(request(&tenant, "GET", &second_path, Value::Null).await.1, pending);
     let (status, reply) =
         request(&tenant, "POST", &permission_path, json!({"reply": "once"})).await;
     assert_eq!(status, StatusCode::OK, "{reply}");
@@ -509,18 +560,70 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     let entry = projects["projects"].as_array().unwrap().iter()
         .find(|entry| entry["id"] == project.id.as_str()).unwrap();
     assert_eq!(entry["sessions"][0]["recent_request_ids"], json!(["first", "second"]));
-    assert_eq!(std::fs::read_to_string(calls).unwrap(), "first turn\nsecond turn\n");
+    assert_eq!(std::fs::read_to_string(&calls).unwrap(), "first turn\nsecond turn\n");
+
+    let (status, third) =
+        request(&tenant, "POST", &send, json!({"request_id": "third", "text": "second turn"})).await;
+    assert_eq!(status, StatusCode::OK, "{third}");
+    let third_path = format!("{send}/third");
+    let pending = wait_for_state(&tenant, &third_path, |value| {
+        value["state"] == "waiting_for_approval"
+    })
+    .await;
+    let cancelled_permission = pending["approval_request_id"].as_str().unwrap();
+    assert_ne!(cancelled_permission, permission);
+
+    let foreign_calls = foreign_root.join("prompts.txt");
+    crate::config::update_project_for_tenant(
+        &tenant,
+        &foreign_root,
+        json!({"acp": {"claude": {"command": "python3", "args": [script, foreign_calls]}}}),
+    )
+    .await
+    .unwrap();
+    let (status, foreign_session) =
+        request(&tenant, "POST", &foreign_sessions, json!({"target": target, "acp": acp})).await;
+    assert_eq!(status, StatusCode::CREATED, "{foreign_session}");
+    let foreign_id = foreign_session["id"].as_str().unwrap();
+    let foreign_route = format!("{foreign_sessions}/{foreign_id}");
 
     let (status, _) = request(&tenant, "POST", &format!("{route}/stop"), Value::Null).await;
     assert_eq!(status, StatusCode::OK);
+    let cancelled = wait_for_state(&tenant, &third_path, |value| value["state"] == "failed").await;
+    assert_eq!(cancelled["turn_id"], third["turn_id"]);
+    assert_eq!(cancelled["error"], "cancelled");
+    assert!(cancelled["approval_request_id"].is_null());
+    let expired = format!("/v1/permission/{cancelled_permission}/reply?{query}");
+    let (status, reply) = request(&tenant, "POST", &expired, json!({"reply": "once"})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
     let (status, closed) =
-        request(&tenant, "POST", &send, json!({"request_id": "third", "text": "third turn"})).await;
+        request(&tenant, "POST", &send, json!({"request_id": "fourth", "text": "fourth turn"})).await;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(closed["code"], "closed");
+    let foreign_send = format!("{foreign_route}/messages");
+    let (status, reply) = request(
+        &tenant,
+        "POST",
+        &foreign_send,
+        json!({"request_id": "first", "text": "first turn"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let foreign_first = wait_for_state(&tenant, &format!("{foreign_send}/first"), |value| {
+        value["state"] == "completed"
+    })
+    .await;
+    assert_eq!(foreign_first["id"]["target_session_id"], foreign_id);
+    assert_eq!(foreign_first["output"], "first result");
+    assert_eq!(std::fs::read_to_string(foreign_calls).unwrap(), "first turn\n");
+    let (status, reply) =
+        request(&tenant, "POST", &format!("{foreign_route}/stop"), Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let (_, list) = request(&tenant, "GET", &sessions, Value::Null).await;
-            if list[0]["state"] == "exited" {
+            let (_, foreign_list) = request(&tenant, "GET", &foreign_sessions, Value::Null).await;
+            if list[0]["state"] == "exited" && foreign_list[0]["state"] == "exited" {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -528,4 +631,5 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     })
     .await
     .expect("ACP process did not exit");
+    assert_eq!(std::fs::read_to_string(calls).unwrap(), "first turn\nsecond turn\nsecond turn\n");
 }

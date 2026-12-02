@@ -4,6 +4,7 @@ pub use acp_cli_model::version::{ResolveAcpxVersionParams, UNKNOWN_VERSION};
 
 const SOURCE: acp_cli_model::version::VersionSource = acp_cli_model::version::VersionSource {
     package_name: env!("CARGO_PKG_NAME"),
+    package_version: env!("CARGO_PKG_VERSION"),
     module_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/src"),
 };
 

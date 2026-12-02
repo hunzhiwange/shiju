@@ -13,6 +13,7 @@ pub const UNKNOWN_VERSION: &str = "0.0.0-unknown";
 #[derive(Debug, Clone, Copy)]
 pub struct VersionSource {
     pub package_name: &'static str,
+    pub package_version: &'static str,
     pub module_dir: &'static str,
 }
 
@@ -88,7 +89,7 @@ pub fn resolve_vwacp_version(params: Option<ResolveAcpxVersionParams<'_>>, sourc
     }
 
     resolve_version_from_ancestors(&PathBuf::from(source.module_dir))
-        .unwrap_or_else(|| UNKNOWN_VERSION.to_string())
+        .unwrap_or_else(|| source.package_version.to_string())
 }
 
 pub fn get_vwacp_version(source: VersionSource) -> String {

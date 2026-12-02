@@ -1,7 +1,22 @@
+use model_protocols::ModelProtocol;
+use model_types::ApiInfo;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource as Source, AcpModelSourceCapability as Capability,
     AcpModelSourceRejectionReason as Reason,
 };
+
+#[test]
+fn acp_linux_hermes_keeps_chat_as_client_protocol() {
+    for adapter in ["openai-compatible", "openai-responses"] {
+        let api = ApiInfo {
+            id: "fixture-hermes".into(),
+            url: "http://127.0.0.1:1/v1".into(),
+            adapter: adapter.into(),
+            protocols: None,
+        };
+        assert_eq!(super::super::source_protocol("hermes", &api).unwrap(), ModelProtocol::Chat);
+    }
+}
 
 #[test]
 fn acp_linux_hermes_local_install_does_not_enable_host_model_or_mounts() {

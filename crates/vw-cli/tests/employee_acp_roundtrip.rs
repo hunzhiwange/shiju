@@ -1,14 +1,16 @@
-#![cfg(all(unix, feature = "employee-acp-test-support", debug_assertions))]
+#![cfg(all(any(unix, windows), feature = "employee-acp-test-support", debug_assertions))]
+
+#[cfg(unix)]
+use std::{os::unix::process::CommandExt, time::Instant};
 
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
     net::SocketAddr,
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use axum::{
@@ -312,9 +314,10 @@ fn submit(product: &mut Product, id: Uuid, key: Option<&str>, payload: &Value) -
 
 #[tokio::test]
 #[ignore = "invoked by the roundtrip in an isolated process"]
-async fn seed_and_exec_gateway() {
+async fn seed_gateway() {
     let root = std::env::current_dir().unwrap();
-    assert_eq!(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap(), root.as_os_str());
+    let configured_root = PathBuf::from(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap());
+    assert_eq!(configured_root.canonicalize().unwrap(), root.canonicalize().unwrap());
     let _ = rustls::crypto::ring::default_provider().install_default();
     vw_agent::Config::load_or_init().await.unwrap();
     let tenant = TenantScope::default();
@@ -338,13 +341,37 @@ async fn seed_and_exec_gateway() {
     )
     .await
     .unwrap();
-    panic!("exec shiju gateway: {}", gateway_command().exec());
+    #[cfg(unix)]
+    {
+        panic!("exec shiju gateway: {}", gateway_command().exec());
+    }
 }
 
 fn gateway_command() -> Command {
     let mut command = Command::new(BINARY);
     command.args(["gateway", "--host", "127.0.0.1", "--port", "0"]);
     command
+}
+
+fn gateway_fixture_environment(command: &mut Command, root: &Path, address: SocketAddr) {
+    command
+        .env_clear()
+        .env("HOME", root)
+        .env("TMPDIR", root)
+        .env("VIBEWINDOW_TEST_ROOT", root)
+        .env(FIXTURE_ADDRESS, address.to_string())
+        .current_dir(root)
+        .stdin(Stdio::null());
+    #[cfg(unix)]
+    command.env("PATH", "/usr/bin:/bin");
+    #[cfg(windows)]
+    command
+        .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
+        .env("USERPROFILE", root)
+        .env("APPDATA", root)
+        .env("LOCALAPPDATA", root)
+        .env("TEMP", root)
+        .env("TMP", root);
 }
 
 struct Gateway {
@@ -357,13 +384,16 @@ impl Drop for Gateway {
         if matches!(self.child.try_wait(), Ok(Some(_))) {
             return;
         }
-        let _ = Command::new("/bin/kill").args(["-TERM", &self.child.id().to_string()]).status();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
+        #[cfg(unix)]
+        {
+            let _ = Command::new("/bin/kill").args(["-TERM", &self.child.id().to_string()]).status();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
             }
-            std::thread::sleep(Duration::from_millis(20));
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -405,22 +435,27 @@ impl Gateway {
     async fn start(root: &Path, address: SocketAddr, seed: bool, client: &reqwest::Client) -> Self {
         let log = tempfile::NamedTempFile::new_in(root).unwrap();
         let output = OpenOptions::new().append(true).open(log.path()).unwrap();
-        let mut command = if seed {
-            let mut command = Command::new(std::env::current_exe().unwrap());
-            command.args(["--ignored", "--exact", "seed_and_exec_gateway", "--nocapture"]);
-            command
-        } else {
-            gateway_command()
-        };
+        let mut command = gateway_command();
+        if seed {
+            let mut seeder = Command::new(std::env::current_exe().unwrap());
+            seeder.args(["--ignored", "--exact", "seed_gateway", "--nocapture"]);
+            #[cfg(unix)]
+            {
+                command = seeder;
+            }
+            #[cfg(windows)]
+            {
+                gateway_fixture_environment(&mut seeder, root, address);
+                let seeded = seeder.output().unwrap();
+                assert!(
+                    seeded.status.success()
+                        && String::from_utf8_lossy(&seeded.stdout).contains("1 passed"),
+                    "isolated gateway configuration seed failed"
+                );
+            }
+        }
+        gateway_fixture_environment(&mut command, root, address);
         let child = command
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("HOME", root)
-            .env("TMPDIR", root)
-            .env("VIBEWINDOW_TEST_ROOT", root)
-            .env(FIXTURE_ADDRESS, address.to_string())
-            .current_dir(root)
-            .stdin(Stdio::null())
             .stdout(output.try_clone().unwrap())
             .stderr(output)
             .spawn()
@@ -540,7 +575,7 @@ async fn events(response: reqwest::Response) -> (String, Vec<Value>) {
 #[tokio::test]
 async fn employee_acp_gateway_roundtrip() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let root = tempfile::tempdir().unwrap();
+    let root = tempfile::Builder::new().prefix("employee acp ").tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
     let directory = root_path.join("workspace");
     fs::create_dir(&directory).unwrap();
@@ -564,6 +599,42 @@ async fn employee_acp_gateway_roundtrip() {
         chat.send(&gateway, no_login, Uuid::new_v4(), None, Some(PRIVATE), "missing login").await;
     assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
     assert!(product.lock().unwrap().iam_checks.is_empty());
+
+    let employee_request = Chat::auth(
+        chat.client
+            .post(format!("{}/v1/chat/stream", gateway.base))
+            .query(&[("directory", chat.directory.to_str().unwrap())]),
+        ALICE,
+    );
+    let proxied = employee_request
+        .try_clone()
+        .unwrap()
+        .header("x-forwarded-for", "203.0.113.7")
+        .json(&json!({
+            "agent": "acp-employee-acp",
+            "messages": [{"role": "user", "content": "proxied request"}],
+            "options": {"employee_target": {"kind": "private", "employee_id": PRIVATE.id}}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(proxied.status(), StatusCode::FORBIDDEN);
+    assert!(product.lock().unwrap().iam_checks.is_empty());
+
+    let forged = employee_request
+        .json(&json!({
+            "agent": "acp-employee-acp",
+            "messages": [{"role": "user", "content": "forged target"}],
+            "options": {
+                "employee_target": {"kind": "private", "employee_id": PRIVATE.id, "user_id": BOB.user}
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(forged.json::<Value>().await.unwrap(), json!({"error": "invalid employee_target"}));
+    assert!(product.lock().unwrap().sends.is_empty());
 
     let response =
         chat.send(&gateway, ALICE, Uuid::new_v4(), None, Some(PRIVATE), "private-marker").await;

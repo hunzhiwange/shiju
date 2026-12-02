@@ -206,6 +206,21 @@ async fn assert_employee_binding(
         .await
         .unwrap();
 
+    let other_tenant = TenantScope::new(tenant.platform_id().as_ref(), "43")
+        .unwrap()
+        .with_user_id(tenant.user_id().clone());
+    assert!(
+        session_engine::binding_store::load_scoped(
+            crate::global::paths().home.clone(),
+            other_tenant,
+            project,
+            session,
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+
     let session = session.to_owned();
     let workspace = std::path::PathBuf::from(directory);
     super::shared::with_tenant_instance(tenant.clone(), directory.to_owned(), move || {

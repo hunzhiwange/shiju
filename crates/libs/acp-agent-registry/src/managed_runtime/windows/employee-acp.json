@@ -1,9 +1,13 @@
 {
   "key": "employee-acp",
   "x86_64": {
-    "status": "authenticated_host"
+    "status": "authenticated_host",
+    "binary": "shiju.exe",
+    "subcommand": "employee-acp"
   },
   "aarch64": {
-    "status": "authenticated_host"
+    "status": "authenticated_host",
+    "binary": "shiju.exe",
+    "subcommand": "employee-acp"
   }
 }

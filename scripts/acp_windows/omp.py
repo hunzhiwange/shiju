@@ -81,6 +81,7 @@ def check_install(context, verifier, target, arch, evidence):
     response = install()
     check(response["success"] is True and "发布托管运行时" not in response["steps"],
           "omp_install_not_idempotent")
+    check_candidate(verifier, entry, target, context.architecture)
     evidence["idempotent"] = True
     with entry.open("r+b") as image:
         image.seek(-1, os.SEEK_END)
@@ -98,6 +99,7 @@ def check_install(context, verifier, target, arch, evidence):
             image.seek(-1, os.SEEK_END)
             image.write(original)
     check(installed() is True, "omp_restored_entry_not_discovered")
+    check_candidate(verifier, entry, target, context.architecture)
     evidence["tamper_rejected"] = True
     return entry
 

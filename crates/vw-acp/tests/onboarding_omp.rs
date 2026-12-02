@@ -7,7 +7,10 @@ fn acp_onboarding_omp_registry_contract() {
     assert_eq!(spec.display_name, "omp");
     assert_eq!(vw_acp::resolve_agent_spec("omp"), Some(spec.clone()));
     assert!(spec.env.is_empty());
-    if spec.command == "npx" {
+    if cfg!(windows) {
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+    } else if spec.command == "npx" {
         assert_eq!(spec.args, ["-y", "@oh-my-pi/pi-coding-agent@18.22.0", "acp"]);
     } else {
         assert_eq!(std::path::Path::new(&spec.command).file_stem().unwrap(), "omp");
@@ -15,6 +18,27 @@ fn acp_onboarding_omp_registry_contract() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_omp_candidate_does_not_enable_gateway_launch_or_install() {
+    let unavailable = acp_agent_registry::builtin_agent_install_unavailable_reason("omp")
+        .expect("raw candidate must not enable managed installation");
+    assert_eq!(unavailable, "当前 Windows 架构暂无受审 ACP 托管制品");
+    assert!(acp_agent_registry::manual_install_commands("omp").is_empty());
+    assert_eq!(acp_agent_registry::windows_acp_model_sources("omp"), (false, false));
+    for session_model in [false, true] {
+        let error = acp_agent_registry::verify_windows_acp_launch(
+            "omp",
+            r"C:\private\omp.exe",
+            &["acp".into()],
+            session_model,
+        )
+        .unwrap_err();
+        assert_eq!(error, unavailable);
+    }
+}
+
+#[cfg(not(windows))]
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};
     let directory = tempfile::tempdir().unwrap();
@@ -123,11 +147,13 @@ for line in sys.stdin:
     }
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_omp_session_lifecycle() {
     run_peer(false).await;
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
 async fn acp_onboarding_omp_permission_denial() {
     run_peer(true).await;

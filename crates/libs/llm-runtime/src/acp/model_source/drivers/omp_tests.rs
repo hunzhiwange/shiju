@@ -12,8 +12,7 @@ fn omp_routes_only_through_the_reviewed_chat_transport() {
     assert_eq!(verified_release("omp"), Some("18.22.0"));
 }
 
-#[test]
-fn omp_rejects_an_unreviewed_binary_before_exposing_credentials() {
+fn omp_launch_profile() -> AcpLaunchProfile {
     let config = agent_config::schema::AcpAgentConfig {
         command: "omp".into(),
         args: vec!["acp".into()],
@@ -27,10 +26,29 @@ fn omp_rejects_an_unreviewed_binary_before_exposing_credentials() {
         model: "provider/model".into(),
         generation: 0,
     };
-    let mut profile = AcpLaunchProfile::new(&config, identity).unwrap();
+    AcpLaunchProfile::new(&config, identity).unwrap()
+}
+
+#[test]
+fn omp_rejects_an_unreviewed_binary_before_exposing_credentials() {
+    let mut profile = omp_launch_profile();
     let error = omp::configure(&mut profile, "http://127.0.0.1:12345/", "/workspace");
     assert!(error.is_err());
     assert!(!profile.config().env.contains_key("SHIJU_OMP_RELAY_TOKEN"));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_omp_managed_driver_requires_isolation_before_staging() {
+    let mut profile = omp_launch_profile();
+    let initial_env = profile.config().env.clone();
+    let initial_files = std::fs::read_dir(profile.directory()).unwrap().count();
+    let error = omp::configure(&mut profile, "http://127.0.0.1:12345/", "C:\\workspace")
+        .unwrap_err();
+    assert_eq!(error.to_string(), omp::WINDOWS_SANDBOX_UNAVAILABLE);
+    assert_eq!(profile.config().env, initial_env);
+    assert_eq!(std::fs::read_dir(profile.directory()).unwrap().count(), initial_files);
+    assert!(profile.session_model_id.is_none());
 }
 
 #[cfg(all(

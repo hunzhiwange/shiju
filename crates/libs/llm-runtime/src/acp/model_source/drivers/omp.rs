@@ -5,12 +5,15 @@ use serde_json::json;
 use std::{collections::HashMap, path::Path};
 
 const PROVIDER: &str = "shiju-session";
+pub(super) const WINDOWS_SANDBOX_UNAVAILABLE: &str =
+    "OMP managed model source requires a Windows sandbox with a private model and MCP relay";
 
 pub fn configure(
     profile: &mut AcpLaunchProfile,
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(!cfg!(windows), "{WINDOWS_SANDBOX_UNAVAILABLE}");
     anyhow::ensure!(
         !cfg!(target_os = "linux"),
         "OMP managed model source requires Linux equivalents for its process and MCP sandboxes"

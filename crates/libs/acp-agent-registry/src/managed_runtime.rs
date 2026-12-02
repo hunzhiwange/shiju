@@ -772,7 +772,55 @@ pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<()
 
 #[cfg(target_os = "macos")]
 pub fn verify_bound_model_executable(agent: &str, command: &str) -> Result<(), String> {
+    if agent == "grok" {
+        return verify_macos_grok_executable(command);
+    }
     verify_reviewed_non_windows_executable(agent, command, true)
+}
+
+#[cfg(target_os = "macos")]
+fn verify_macos_grok_executable(command: &str) -> Result<(), String> {
+    use std::{
+        io::Read,
+        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    };
+
+    if !cfg!(target_arch = "aarch64") {
+        return Err(
+            "Grok Build bound connections require the reviewed Darwin arm64 executable".into()
+        );
+    }
+    let path = Path::new(command);
+    if !path.is_absolute() {
+        return Err("Grok Build executable must be absolute".into());
+    }
+    let mut binary = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| "Missing Grok Build executable")?;
+    let metadata = binary.metadata().map_err(|_| "Cannot inspect Grok Build executable")?;
+    if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+        return Err("Invalid Grok Build executable".into());
+    }
+    let mut digest = Sha256::new();
+    let mut block = [0; 64 * 1024];
+    loop {
+        let size = binary.read(&mut block).map_err(|_| "Cannot read Grok Build executable")?;
+        if size == 0 {
+            break;
+        }
+        digest.update(&block[..size]);
+    }
+    // Same native 1.0.77 release reviewed for the Darwin arm64 Grok ACP entry.
+    if hex::encode(digest.finalize())
+        != "197c66a63e5ac46e07450b0ca21d141ce665050a412180f185dadfae1c7a5b2a"
+    {
+        return Err(
+            "Grok Build bound connections require the reviewed native 1.0.77 executable".into()
+        );
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]

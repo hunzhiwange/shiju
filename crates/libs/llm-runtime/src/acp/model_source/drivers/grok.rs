@@ -170,3 +170,7 @@ mod tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "grok_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "grok_macos_tests.rs"]
+mod macos_tests;

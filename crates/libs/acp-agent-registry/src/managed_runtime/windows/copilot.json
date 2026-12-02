@@ -1,9 +1,41 @@
 {
   "key": "copilot",
   "x86_64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "@github/copilot-win32-x64",
+    "version": "1.0.105",
+    "bin": "copilot.exe",
+    "args": [
+      "--acp",
+      "--stdio",
+      "--no-auto-update"
+    ],
+    "archive_url": "https://github.com/github/copilot-cli/releases/download/v1.0.105/copilot-win32-x64.zip",
+    "archive_sha256": "34e16e9cf47de0e1534920171d6f39fa246638bddbb6ece820870b382bcc061a",
+    "files": {
+      "copilot.exe": "ab6d710d551c137c766a6c8ef6ee2e7779c106870c96b9a91a91fa17b9748624"
+    },
+    "cli_local": true,
+    "session_model": false
   },
   "aarch64": {
-    "status": "pending"
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "@github/copilot-win32-arm64",
+    "version": "1.0.105",
+    "bin": "copilot.exe",
+    "args": [
+      "--acp",
+      "--stdio",
+      "--no-auto-update"
+    ],
+    "archive_url": "https://github.com/github/copilot-cli/releases/download/v1.0.105/copilot-win32-arm64.zip",
+    "archive_sha256": "647876bca9ca6ea77f5a28d002e1d135d1bb899c12bcd3f2eb1e860d6199ed90",
+    "files": {
+      "copilot.exe": "54ad3e79aafa326934794890b00a50c5a2b064278810e9427e62f5f812e1e297"
+    },
+    "cli_local": true,
+    "session_model": false
   }
 }

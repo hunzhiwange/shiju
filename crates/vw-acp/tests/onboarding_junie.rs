@@ -13,22 +13,52 @@ fn acp_onboarding_junie_registry_contract() {
     assert_eq!(spec.args, ["--acp=true"]);
 }
 
-#[cfg(windows)]
-#[tokio::test]
-async fn windows_junie_rejects_install_and_launch_until_the_archive_layout_is_supported() {
+#[test]
+fn windows_junie_pins_both_native_installations_and_keeps_model_sources_disabled() {
+    let contract: serde_json::Value = serde_json::from_str(include_str!(
+        "../../libs/acp-agent-registry/src/managed_runtime/windows/junie.json"
+    ))
+    .unwrap();
+    assert_eq!(contract["key"], "junie");
+    for (arch, upstream, count) in [("x86_64", "amd64", 171), ("aarch64", "aarch64", 128)] {
+        let target = &contract[arch];
+        assert_eq!(target["status"], "reviewed");
+        assert_eq!(target["args"], serde_json::json!(["--acp=true"]));
+        assert_eq!(target["archive_url"], format!(
+            "https://github.com/JetBrains/junie/releases/download/4100.5/junie-release-4100.5-windows-{upstream}.zip"
+        ));
+        let files = target["files"].as_object().unwrap();
+        assert_eq!(files.len(), count);
+        assert_eq!(target["bin"], "junie/junie.exe");
+        assert_eq!(target["engine"], "junie/runtime/bin/java.exe");
+        for file in [
+            "junie/junie.exe",
+            "junie/runtime/bin/java.exe",
+            "junie/runtime/bin/jli.dll",
+            "junie/runtime/bin/server/jvm.dll",
+            "junie/app/junie.cfg",
+            &format!("junie/app/junie-release-4100.5-windows-{upstream}.jar"),
+        ] {
+            assert!(files.contains_key(file), "Missing pinned dependency {file}");
+        }
+        assert_eq!(target["cli_local"], false);
+        assert_eq!(target["session_model"], false);
+    }
+}
+
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn windows_junie_advertises_install_but_rejects_model_launches() {
     use acp_agent_registry::{
-        builtin_agent_install_supported, install_builtin_agent, manual_install_commands,
-        verify_windows_acp_launch, windows_acp_model_sources,
+        builtin_agent_install_supported, manual_install_commands, verify_windows_acp_launch,
+        windows_acp_model_sources,
     };
 
     let specs = vw_acp::built_in_agent_specs();
     let spec = specs.get("junie").expect("Junie must be registered");
     assert_eq!(spec.display_name, "Junie");
-    assert!(spec.command.is_empty() && spec.args.is_empty());
-    assert!(!builtin_agent_install_supported("junie"));
+    assert!(builtin_agent_install_supported("junie"));
     assert!(manual_install_commands("junie").is_empty());
-    let reason = "当前 Windows 架构暂无受审 ACP 托管制品";
-    assert_eq!(install_builtin_agent("junie").await.unwrap_err(), reason);
     assert_eq!(windows_acp_model_sources("junie"), (false, false));
     for session_model in [false, true] {
         let error = verify_windows_acp_launch(
@@ -38,7 +68,7 @@ async fn windows_junie_rejects_install_and_launch_until_the_archive_layout_is_su
             session_model,
         )
         .unwrap_err();
-        assert_eq!(error, reason);
+        assert_eq!(error, "Windows ACP has no reviewed launch for the selected model source");
     }
 }
 

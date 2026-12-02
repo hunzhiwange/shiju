@@ -1,11 +1,14 @@
-"""Unit coverage for the Junie probe's Windows gateway assertions."""
+"""Unit coverage for Junie's Windows install and model-source probes."""
 
+import hashlib
 import io
 import json
 from pathlib import Path
 import sys
+import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -13,23 +16,18 @@ from acp_windows import junie
 import verify_acp_windows as verifier
 
 
-def rejection(reason):
-    body = io.BytesIO(json.dumps({"error": reason}).encode())
-    return HTTPError("", 400, "", {}, body)
+def model_gate_responses():
+    def rejected():
+        body = io.BytesIO(json.dumps({"error": junie.NO_MODEL_SOURCE}).encode())
+        return HTTPError("", 400, "", {}, body)
 
-
-def gateway_responses():
     return [
-        json.dumps({"supported": False, "commands": []}),
-        json.dumps({"junie": {"command": ""}}),
-        json.dumps({"junie": False}),
-        rejection(junie.NO_ARTIFACT),
         json.dumps({"connected": False, "model_source_capabilities": [
             {"source": source, "status": "unsupported", "reason": "unsupported_cli"}
             for source in junie.MODEL_SOURCES
         ]}),
-        rejection(junie.NO_MODEL_SOURCE),
-        rejection(junie.NO_MODEL_SOURCE),
+        rejected(),
+        rejected(),
     ]
 
 
@@ -39,28 +37,69 @@ class JunieProbeTests(unittest.TestCase):
         self.context.query = "?directory=workspace"
         self.context.new_session = Mock(return_value="junie-fixture")
 
-    def test_expected_rejections_still_fail_deep_acceptance(self):
-        self.context.request = Mock(side_effect=gateway_responses())
-        with self.assertRaisesRegex(verifier.Failure, "^junie_windows_archive_layout_unsupported$"):
-            junie.run(self.context)
+    def test_installed_stock_bundle_still_does_not_satisfy_deep_acceptance(self):
+        self.context.architecture = "arm64"
+        self.context.request = Mock(side_effect=model_gate_responses())
+        with patch.object(junie, "check_install", return_value=Path("junie.exe")) as install, \
+             patch.object(junie, "check_stock_entry") as stock:
+            with self.assertRaisesRegex(verifier.Failure, "^junie_windows_reviewed_isolation_bridge_missing$"):
+                junie.run(self.context)
+        self.assertEqual(install.call_args.args[2]["status"], "reviewed")
+        stock.assert_called_once_with(self.context, verifier, Path("junie.exe"), ["--acp=true"])
         route = "/session/junie-fixture/acp-model-source?directory=workspace"
         self.assertEqual(self.context.request.call_args_list[-2:], [
             call(route, {"agent": "junie", "selection": {"source": source}}, method="PUT")
             for source in junie.MODEL_SOURCES
         ])
 
-    def test_unreviewed_launcher_in_defaults_is_reported(self):
-        self.context.request = Mock(side_effect=[
-            json.dumps({"supported": False, "commands": []}),
-            json.dumps({"junie": {"command": "junie.exe", "args": ["--acp=true"]}}),
-        ])
-        with self.assertRaisesRegex(verifier.Failure, "^junie_unverified_launcher_exposed$"):
-            junie.run(self.context)
-        self.context.new_session.assert_not_called()
-
     def test_accepted_session_model_is_reported(self):
-        responses = gateway_responses()
+        responses = model_gate_responses()
         responses[-1] = "{}"
         self.context.request = Mock(side_effect=responses)
         with self.assertRaisesRegex(verifier.Failure, "^junie_session_model_not_rejected$"):
-            junie.run(self.context)
+            junie.check_model_gates(self.context, verifier.check)
+
+    def test_jar_is_restored_even_if_gateway_wrongly_accepts_tampering(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.context.root, self.context._report = root, {}
+            self.context.env = {"LOCALAPPDATA": str(root)}
+            self.context.architecture = "x64"
+            runtime = root / "shiju/acp-runtime/windows/junie-4100.5-x86_64"
+            original = {
+                "junie/junie.exe": b"launcher",
+                "junie/runtime/bin/java.exe": b"java",
+                "junie/app/junie-release-4100.5-windows-amd64.jar": b"jar",
+            }
+            contract = {
+                "version": "4100.5", "args": ["--acp=true"],
+                "bin": "junie/junie.exe", "engine": "junie/runtime/bin/java.exe",
+                "archive_sha256": "a" * 64,
+                "files": {key: hashlib.sha256(value).hexdigest() for key, value in original.items()},
+            }
+            entry = runtime / contract["bin"]
+            jar_name = next(name for name in original if name.endswith(".jar"))
+            self.context.request = Mock(side_effect=[
+                json.dumps({"supported": True, "commands": []}),
+                json.dumps({"junie": {"command": ""}}),
+                json.dumps({"junie": False}),
+                json.dumps({"junie": True}),
+                json.dumps({"junie": {"command": str(entry), "args": contract["args"]}}),
+                json.dumps({"junie": True}),
+            ])
+
+            def install(_context, _verifier):
+                if entry.is_file():
+                    return {"success": True, "steps": []}
+                for name, contents in original.items():
+                    path = runtime / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(contents)
+                return {"success": True, "steps": ["发布托管运行时"]}
+
+            with patch.object(junie, "install", side_effect=install):
+                reader = SimpleNamespace(check=verifier.check, linked=verifier.linked,
+                                         sha256=verifier.sha256, pe_architecture=lambda _: "x64")
+                with self.assertRaisesRegex(verifier.Failure, "^junie_tampered_jar_discovered$"):
+                    junie.check_install(self.context, reader, contract)
+            self.assertEqual((runtime / jar_name).read_bytes(), original[jar_name])

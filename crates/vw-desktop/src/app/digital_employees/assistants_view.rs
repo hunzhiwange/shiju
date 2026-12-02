@@ -10,8 +10,8 @@ use iced::{Alignment, Length};
 use super::assistants::{Assistant, List, ListEvent, PAGE_SIZE, RunFilter, Snapshot, message};
 use super::portraits;
 use super::view::{
-    Item, Tone, action, card, divider, label, page_header, page_notice, portrait_frame, segment,
-    segmented, status_label, strong,
+    Item, Tone, action, card, count_badge, divider, label, page_header, page_notice,
+    portrait_frame, segment, segmented, status_label, strong,
 };
 
 pub(super) fn view<'a>(i18n: desktop_i18n::I18n, state: &'a List, width: f32, actor: Option<&'a str>) -> Item<'a> {
@@ -230,19 +230,17 @@ fn filters<'a>(i18n: desktop_i18n::I18n, state: &'a List, data: &Snapshot, width
     )
     .width(156);
     let published = data.mine.iter().filter(|item| item.publish_status == "PUBLISHED").count();
+    let drafts = data.mine.len() - published;
     let runs = data.mine.iter().map(|item| item.usage_count).sum::<u64>();
-    let fields = row![
-        search,
-        run,
-        label(
-            i18n.format("本人已发布 %s · 草稿 %s · 今日执行 %s", &[format!("{}", published).into(), format!("{}", data.mine.len() - published).into(), format!("{}", runs).into()]).expect("valid workbench template"),
-            12,
-            Tone::Muted,
-        ),
+    let summary = row![
+        count_badge(i18n.__("本人已发布"), Some(published as u64), Icon::Check, Tone::Green),
+        count_badge(i18n.__("草稿"), Some(drafts as u64), Icon::Pencil, Tone::Warning),
+        count_badge(i18n.__("今日执行"), Some(runs), Icon::Play, Tone::Blue),
     ]
     .spacing(8)
     .align_y(Alignment::Center)
     .wrap();
+    let fields = row![search, run, summary].spacing(8).align_y(Alignment::Center).wrap();
     column![segmented(scopes.wrap().into()), fields].spacing(10).into()
 }
 

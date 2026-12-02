@@ -9,8 +9,8 @@ use iced::{Alignment, Length};
 
 use super::departments;
 use super::view::{
-    Item, Tone, action, card, divider, label, page_header, page_notice, segment, segmented,
-    status_label, strong,
+    Item, Tone, action, card, count_badge, divider, label, page_header, page_notice, segment,
+    segmented, status_label, strong,
 };
 use super::workflows::{Department, List, ListEvent, PAGE_SIZE, Sort, Status, Workflow, message};
 
@@ -111,11 +111,7 @@ fn filters<'a>(i18n: desktop_i18n::I18n,
             message(ListEvent::Sort(value.value))
         })
         .width(216),
-        label(
-            active.map_or_else(|| i18n.__("执行中任务 —").to_owned(), |count| i18n.format("执行中任务 %s", &[format!("{}", count).into()]).expect("valid workbench template")),
-            12,
-            Tone::Muted,
-        ),
+        count_badge(i18n.__("执行中任务"), active, Icon::Play, Tone::Blue),
     ]
     .spacing(8)
     .align_y(Alignment::Center)

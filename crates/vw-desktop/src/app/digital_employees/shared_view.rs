@@ -16,8 +16,8 @@ use super::{departments, portraits};
 use super::shared::{Kind, ListEvent, Runtime, Shared, message};
 use super::shared_api::{Access, Directory, Operation, SharedEmployee};
 use super::view::{
-    Item, Tone, action, divider, format_time, label, page_header, page_notice, panel_style,
-    portrait_frame, segment, segmented, status_label, strong, table_header_style,
+    Item, Tone, action, count_badge, divider, format_time, label, page_header, page_notice,
+    panel_style, portrait_frame, segment, segmented, status_label, strong, table_header_style,
 };
 
 pub(super) fn view<'a>(i18n: desktop_i18n::I18n,
@@ -176,7 +176,12 @@ fn filters<'a>(i18n: desktop_i18n::I18n,
         search,
         department,
         runtime,
-        label(i18n.format("岗位模板 %s", &[format!("{}", value(directory.templates)).into()]).expect("valid workbench template"), 13, Tone::Muted),
+        count_badge(
+            i18n.__("岗位模板"),
+            directory.templates.map(|total| total as u64),
+            Icon::FileText,
+            Tone::Blue,
+        ),
     ]
     .spacing(8)
     .align_y(Alignment::Center)

@@ -900,6 +900,23 @@ pub(super) fn status_label<'a>(title: &'a str, tone: Tone) -> Item<'a> {
     row![dot, label(title, 12, tone)].spacing(6).align_y(Alignment::Center).into()
 }
 
+pub(super) fn count_badge(
+    title: &'static str,
+    value: Option<u64>,
+    glyph: Icon,
+    tone: Tone,
+) -> Item<'static> {
+    let tone = if value.unwrap_or_default() == 0 { Tone::Muted } else { tone };
+    container(
+        row![icon(glyph, 14, tone), label(title, 12, Tone::Muted), strong(count(value), 16, tone)]
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
+    .padding([5, 9])
+    .style(move |theme| tint_style(theme, tone, 8.0))
+    .into()
+}
+
 pub(super) fn segment<'a>(
     title: impl iced::widget::text::IntoFragment<'a>,
     selected: bool,

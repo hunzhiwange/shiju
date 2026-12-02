@@ -60,9 +60,14 @@ impl super::Host {
         let Ok(managed) = managed_claude_binding(row) else {
             return ClaudeLiveResult::Failed;
         };
+        let legacy = match profile {
+            Some(ClaudeProfile { config: ClaudeConfig::Official { account }, .. }) => account,
+            _ => None,
+        };
         let previous_owner = self.state.claude_managed_login.as_ref();
         if owns_slot == Some(false)
-            || (managed.is_some() || previous_owner.is_some()) && owns_slot != Some(true)
+            || (managed.is_some() || legacy.is_some() || previous_owner.is_some())
+                && owns_slot != Some(true)
         {
             return ClaudeLiveResult::Failed;
         }
@@ -74,21 +79,23 @@ impl super::Host {
         {
             return ClaudeLiveResult::Failed;
         }
-        let legacy = match profile {
-            Some(ClaudeProfile { config: ClaudeConfig::Official { account }, .. }) => account,
-            _ => None,
-        };
         if legacy.is_some() && previous_owner.is_some() {
             return ClaudeLiveResult::Failed;
         }
 
-        if self.login.as_ref().is_some_and(|login| login.recover(&self.tx, keychain).is_err()) {
+        let default_login = self.login.as_ref();
+        let authorized_login = default_login.filter(|_| owns_slot == Some(true));
+        if let Some(login) = authorized_login {
+            if login.recover(&self.tx, keychain).is_err() {
+                return ClaudeLiveResult::RecoveryRequired;
+            }
+        } else if default_login.is_some_and(|login| !matches!(login.has_journal(), Ok(false))) {
             return ClaudeLiveResult::RecoveryRequired;
         }
         let mut operation = None;
         let mut account_lease = None;
         if managed.is_some() || legacy.is_some() {
-            let Some(login) = &self.login else {
+            let Some(login) = authorized_login else {
                 return ClaudeLiveResult::Failed;
             };
             let Ok(accounts) = store.claude_accounts(&self.root) else {
@@ -160,7 +167,7 @@ impl super::Host {
             operation,
             managed,
         );
-        let settled = self.login.as_ref().map(|login| login.settle(&self.tx, keychain)).transpose();
+        let settled = authorized_login.map(|login| login.settle(&self.tx, keychain)).transpose();
         drop(account_lease);
         if settled.is_err() {
             return ClaudeLiveResult::RecoveryRequired;

@@ -101,6 +101,84 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn claude_switch_without_login_policy_applies_settings_and_preserves_login_journal() {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    const CHILD: &str = "SHIJU_CLAUDE_SWITCH_TEST_CHILD";
+    let Some(home) = std::env::var_os(CHILD) else {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().canonicalize().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+            .env(CHILD, &home)
+            .env("VIBEWINDOW_TEST_ROOT", &home)
+            .env_remove("SHIJU_AGENT_APPS_ACCESS_FILE")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    };
+    let home = PathBuf::from(home);
+    assert_eq!(agent_paths::paths().home, home);
+    let directory = home.join(".claude");
+    std::fs::create_dir(&directory).unwrap();
+    let file = directory.join("settings.json");
+    std::fs::write(&file, br#"{"env":{"USER_FLAG":"yes"}}"#).unwrap();
+
+    let tenant = TenantScope::new("p", "a").unwrap();
+    let db = GlobalDatabase::for_home(&home).unwrap();
+    let store = app_provider_services::AppProviderStore::new(db.clone()).unwrap();
+    store.ensure_official_preset(&tenant, AppId::Claude).unwrap();
+    let profile = ClaudeProfile {
+        name: "Fixture".into(),
+        config: ClaudeConfig::ThirdParty {
+            base_url: "https://fixture.example".into(),
+            api_key: "fake-claude-key".into(),
+            api_key_header: false,
+        },
+        model: None,
+    };
+    store.claude_save(&tenant, "custom", &profile, None, true).unwrap();
+    let app = super::claude::router_with_policy(None).layer(Extension(tenant)).layer(Extension(db));
+    let switch = |id: &str| {
+        let request = Request::post(format!("/app-providers/claude/{id}/switch"))
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"targetHostId":"desktop-local"}"#))
+            .unwrap();
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 1024).await.unwrap();
+            serde_json::from_slice::<ClaudeResult>(&body).unwrap().live
+        }
+    };
+    assert_eq!(switch("custom").await, ClaudeLiveResult::Applied);
+    let applied = std::fs::read(&file).unwrap();
+    let live: Value = serde_json::from_slice(&applied).unwrap();
+    assert_eq!(live["env"]["ANTHROPIC_BASE_URL"], "https://fixture.example");
+    assert_eq!(live["env"]["ANTHROPIC_AUTH_TOKEN"], "fake-claude-key");
+    assert_eq!(live["env"]["USER_FLAG"], "yes");
+
+    let journal = directory.join(".shiju-login.json");
+    let journal_bytes = b"unfinished login fixture";
+    std::fs::write(&journal, journal_bytes).unwrap();
+    std::fs::set_permissions(&journal, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(switch("claude-official").await, ClaudeLiveResult::RecoveryRequired);
+    assert_eq!(std::fs::read(&journal).unwrap(), journal_bytes);
+    assert_eq!(std::fs::read(&file).unwrap(), applied);
+
+    std::fs::remove_file(journal).unwrap();
+    assert_eq!(switch("claude-official").await, ClaudeLiveResult::Applied);
+    let live: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(live["env"], json!({"USER_FLAG":"yes"}));
+}
+
+#[tokio::test]
 async fn cc04_ui_paths_saved_directory_is_used_by_native_activation_and_import() {
 use vw_api_app_provider_environment::paths::*;
     use gateway_http::AgentAppsReadError;

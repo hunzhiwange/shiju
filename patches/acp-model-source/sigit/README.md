@@ -95,10 +95,14 @@ symlinks, applies four patches in order with isolated Git configuration, preserv
 Cargo.lock/LICENSE/NOTICE and compares the resulting tree (including executable
 modes) with the compiled recipe. It never compiles or enables installation.
 
-During authorized regression on each non-root native GNU target with Rust 1.99.1:
+During authorized regression on each non-root native GNU target with Rust 1.99.1,
+prepare outside the checkout so the repository's ancestor Cargo configuration
+cannot affect the vendor build. Use the scheduler's actual shared slot root.
 
 ```sh
-python3 patches/acp-model-source/sigit/prepare_linux.py build target/acp-sigit-inputs/readonly-v7 /absolute/private/candidates/sigit-1.7.10-linux-readonly-v7
+python3 patches/acp-model-source/sigit/prepare_linux.py check-source "$SIGIT_INPUT/prepared"
+python3 patches/acp-model-source/sigit/prepare_linux.py build "$SIGIT_INPUT/prepared" \
+  "$SIGIT_INPUT/sigit-1.7.10-linux-readonly-v7" --cargo-slot-root "$SHARED_SLOT_ROOT"
 ```
 
 The explicit build uses the repository Cargo slot, native pinned toolchain and
@@ -132,4 +136,5 @@ origin or token changes. Tool requests are denied. The process lease holds both
 stage/state locks and the relay until the child is reaped. CLI-local and v6
 Skill/MCP capabilities stay independently gated.
 
-No Cargo build, unit test, native session or release validation has run for v7.
+Source preparation and the Python preflight tests have run. Cargo, native
+sessions and release validation still require the scheduled regression.

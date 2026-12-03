@@ -163,15 +163,10 @@ def needed(binary, env):
     return re.findall(r'\(NEEDED\).*\[([^\]]+)\]', text)
 
 
-def build(prepared, output):
-    contract = manifest()
-    target = platform.machine() + '-unknown-linux-gnu'
-    if (platform.system() != 'Linux' or os.geteuid() == 0 or target not in contract['targets']
-            or not (os.confstr('CS_GNU_LIBC_VERSION') or '').startswith('glibc ')):
-        raise ValueError('siGit build requires a non-root native GNU Linux host')
-    if os.path.lexists(output):
-        raise FileExistsError(output)
+def check_source(prepared, contract):
     source = prepared / 'source'
+    if source.resolve(strict=True) != source or not source.is_dir():
+        raise ValueError('siGit prepared source path must be canonical')
     source_identity(source, contract)
     if tree_digest(source) != contract['prepared_tree_sha256']:
         raise ValueError('siGit prepared source was modified')
@@ -179,6 +174,20 @@ def build(prepared, output):
     for parent in source.parents:
         if any((parent / '.cargo' / name).exists() for name in ['config', 'config.toml']):
             raise ValueError('Ambient Cargo configuration outside siGit source')
+    return source
+
+
+def build(prepared, output, cargo_slot_root=REPO):
+    contract = manifest()
+    target = platform.machine() + '-unknown-linux-gnu'
+    if (platform.system() != 'Linux' or os.geteuid() == 0 or target not in contract['targets']
+            or not (os.confstr('CS_GNU_LIBC_VERSION') or '').startswith('glibc ')):
+        raise ValueError('siGit build requires a non-root native GNU Linux host')
+    if os.path.lexists(output):
+        raise FileExistsError(output)
+    source = check_source(prepared, contract)
+    if cargo_slot_root.resolve(strict=True) != cargo_slot_root or not cargo_slot_root.is_dir():
+        raise ValueError('siGit Cargo slot root must be an existing canonical directory')
     import pwd
     toolbin = Path(pwd.getpwuid(os.geteuid()).pw_dir) / '.rustup/toolchains' / (contract['rust_toolchain'] + '-' + target) / 'bin'
     for tool in ['cargo', 'rustc']:
@@ -207,9 +216,19 @@ def build(prepared, output):
     command = [str(toolbin / 'cargo'), 'build', '--locked', '-j', '1', '--release',
                '--target', target, '-p', 'sigit', '--bin', 'sigit']
     copier = 'import os,pathlib,shutil,sys; shutil.copyfile(pathlib.Path(os.environ["CARGO_TARGET_DIR"])/sys.argv[1]/"release/sigit",sys.argv[2])'
-    commands = shlex.join(command) + ' && ' + shlex.join(['/usr/bin/python3', '-c', copier, target, str(stage / 'package/sigit')])
-    subprocess.run(['/usr/bin/python3', str(REPO / 'scripts/cargo_slot.py'), 'sh', '-c', commands],
-                   cwd=source, env=env, check=True)
+    commands = ('cd ' + shlex.quote(str(source)) + ' && ' + shlex.join(command) + ' && '
+                + shlex.join(['/usr/bin/python3', '-c', copier, target, str(stage / 'package/sigit')]))
+    runner = """
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from cargo_slot import run
+
+sys.exit(run(sys.argv[3:], root=Path(sys.argv[2])))
+"""
+    subprocess.run(['/usr/bin/python3', '-I', '-c', runner, str(REPO / 'scripts'),
+                    str(cargo_slot_root), 'sh', '-c', commands], env=env, check=True)
     source_identity(source, contract)
     binary = stage / 'package/sigit'; binary.chmod(0o700)
     verify_elf(binary, contract['targets'][target])
@@ -231,9 +250,15 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest='mode', required=True)
     prep = modes.add_parser('prepare'); prep.add_argument('output', type=Path); prep.add_argument('--archive', type=Path)
+    check = modes.add_parser('check-source'); check.add_argument('prepared', type=Path)
     native = modes.add_parser('build'); native.add_argument('prepared', type=Path); native.add_argument('output', type=Path)
+    native.add_argument('--cargo-slot-root', type=Path, default=REPO)
     options = cli.parse_args()
     if options.mode == 'prepare':
         prepare(options.output.absolute(), options.archive)
+    elif options.mode == 'check-source':
+        contract = manifest()
+        check_source(options.prepared.absolute(), contract)
+        print(contract['prepared_tree_sha256'])
     else:
-        build(options.prepared.absolute(), options.output.absolute())
+        build(options.prepared.absolute(), options.output.absolute(), options.cargo_slot_root.absolute())

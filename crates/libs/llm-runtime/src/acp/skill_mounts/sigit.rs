@@ -8,6 +8,9 @@ pub(in crate::acp) fn configure(
     profile: &mut AcpLaunchProfile,
     view: Option<&impl SkillLease>,
 ) -> Result<(), Error> {
+    if cfg!(target_os = "linux") {
+        return super::validate("sigit", view.is_some());
+    }
     let roots = selection(view).map_err(to_api_error)?;
     profile
         .overlay_environment(HashMap::from([("SIGIT_MANAGED_SKILL_DIRS".into(), roots)]))

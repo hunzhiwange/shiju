@@ -2,6 +2,20 @@ use super::*;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 #[test]
+fn sigit_linux_uses_the_isolated_workspace_and_disables_native_callbacks() {
+    let workspace = Path::new("/host/private/project");
+    let isolated = Path::new(acp_host_io::isolated_stdio::ISOLATED_UNIX_RELAY_WORKSPACE);
+    let mut config = crate::types::AcpAgentConfig::default();
+    let native = AcpClient::new("sigit", config.clone());
+    assert_eq!(native.protocol_workspace(workspace), workspace);
+    assert!(!native.sandboxed_native_io());
+    config.env.insert("VW_ACP_LAUNCH_REFERENCE".into(), "vw-session-model:abcd".into());
+    let readonly = AcpClient::new("sigit", config);
+    assert_eq!(readonly.protocol_workspace(workspace), isolated);
+    assert!(readonly.sandboxed_native_io());
+}
+
+#[test]
 fn sigit_linux_relay_rejects_nonlocal_and_extra_routes() {
     assert_eq!(relay("http://127.0.0.1:12345/").unwrap().port(), 12345);
     for endpoint in [

@@ -82,8 +82,18 @@ impl AcpClient {
             && crate::verify_reviewed_agent_executable("aionrs", self.config.command.trim()).is_ok()
     }
 
+    fn managed_sigit_linux(&self) -> bool {
+        cfg!(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )) && self.agent_name == "sigit"
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+    }
+
     pub(super) fn sandboxed_native_io(&self) -> bool {
         self.agent_name == acp_agent_registry::EMPLOYEE_ACP_BACKEND
+            || self.managed_sigit_linux()
             || self.droid_sandbox.is_some() || self.managed_restricted_pi() || self.auggie_sandbox.is_some() || self.kilocode_sandbox.is_some() || self.hermes_sandbox.is_some() || self.opencode_sandbox.is_some() || self.openclaw_sandbox.is_some() || self.managed_vtcode() || self.managed_aionrs() || self.managed_cortex()
     }
 
@@ -147,7 +157,7 @@ impl AcpClient {
             return junie_windows::spawn(self, directory);
         }
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if self.agent_name == "sigit" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE") {
+        if self.managed_sigit_linux() {
             return sigit_linux::spawn(self, directory);
         }
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -861,7 +871,11 @@ impl AcpClient {
 
     pub(super) fn protocol_workspace<'a>(&self, workspace: &'a Path) -> &'a Path {
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if self.vtcode_linux_sandbox.is_some() || self.auggie_sandbox.is_some() || self.kilocode_sandbox.is_some() {
+        if self.vtcode_linux_sandbox.is_some()
+            || self.auggie_sandbox.is_some()
+            || self.kilocode_sandbox.is_some()
+            || self.managed_sigit_linux()
+        {
             return Path::new(acp_host_io::isolated_stdio::ISOLATED_UNIX_RELAY_WORKSPACE);
         }
         workspace

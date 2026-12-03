@@ -5,6 +5,28 @@ fn acp_skill_coexistence_sigit_empty_selection_registers_no_sources() {
     assert_eq!(super::selection(None::<&MountedSkills>).unwrap(), "[]");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_sigit_empty_selection_keeps_readonly_launch_environment() {
+    use crate::acp::model_source::profile::AcpLaunchProfile;
+    use model_transport::RelayIdentity;
+
+    let mut profile = AcpLaunchProfile::new(
+        &Default::default(),
+        RelayIdentity {
+            tenant: Default::default(),
+            project: "test".into(),
+            session: "test".into(),
+            provider: "test".into(),
+            model: "test".into(),
+            generation: 0,
+        },
+    )
+    .unwrap();
+    super::configure(&mut profile, None::<&MountedSkills>).unwrap();
+    assert!(!profile.config().env.contains_key("SIGIT_MANAGED_SKILL_DIRS"));
+}
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 fn acp_skill_coexistence_sigit_registers_only_the_validated_view() {

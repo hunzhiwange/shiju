@@ -87,3 +87,22 @@ class SigitLinuxPrepareTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'native GNU'):
                 builder.build(Path('/prepared'), Path('/output'))
             run.assert_not_called()
+
+    def test_prepared_source_rejects_ambient_cargo_config(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            prepared = root / 'prepared'
+            source = prepared / 'source'
+            source.mkdir(parents=True)
+            contract = {}
+            for name, key in [('Cargo.lock', 'lock_sha256'), ('LICENSE', 'license_sha256'),
+                              ('NOTICE', 'notice_sha256')]:
+                path = source / name
+                path.write_text(name)
+                contract[key] = builder.digest(path)
+            contract['prepared_tree_sha256'] = builder.tree_digest(source)
+            self.assertEqual(builder.check_source(prepared, contract), source)
+            (root / '.cargo').mkdir()
+            (root / '.cargo' / 'config.toml').touch()
+            with self.assertRaisesRegex(ValueError, 'Ambient Cargo configuration'):
+                builder.check_source(prepared, contract)

@@ -1,0 +1,28 @@
+{
+  "fixture_sha256": "a2a5e54795be259450b1e58225aa1a12a47ae4b1f9c56f927444d1b1aa4f7866",
+  "offline_only": true,
+  "qemu_used": false,
+  "cargo_used": false,
+  "python_tests": 8,
+  "python_passed": true,
+  "python_command": "python3 -m unittest discover -s scripts/tests -p test_auggie_qemu45.py",
+  "startup_filter": "vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn",
+  "collection_fields": [
+    "stage",
+    "status"
+  ],
+  "collection_stages": [
+    "credential",
+    "bound_model"
+  ],
+  "missing_label_attribution": "unknown",
+  "status_range": [
+    100,
+    599
+  ],
+  "warning_gate_in_a9": "identity.provider == openai",
+  "fixture_provider_unchanged": "auggie-linux-loopback",
+  "known_limitation": "Existing warnings do not label this custom provider; target enabling does not remove the provider gate or prove the absence of either rejection",
+  "next_binary_source": "await exact approved 8de source/SHA receipt; frozen binary hashes must be updated before execution",
+  "new_binary_target_logging_requires_static_review": true
+}

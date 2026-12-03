@@ -13,6 +13,22 @@ from acp_skill_coexistence.probes import auggie_qemu45 as fixture
 
 
 class Round45Tests(unittest.TestCase):
+    def test_relay_filter_keeps_protocol_and_only_the_existing_warn_target(self):
+        env = {"RUST_LOG": "vw_acp::protocol_boundary=debug", "untouched": "opaque"}
+        fixture.enable_relay_warnings(env)
+        self.assertEqual(env, {"RUST_LOG": "vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn",
+                               "untouched": "opaque"})
+
+    def test_only_closed_warning_stage_and_status_are_kept(self):
+        text = ('private-prefix OpenAI relay credential resolution failed \x1b[31mstatus\x1b[0m=403 secret\n'
+                '{"message":"OpenAI relay bound model validation failed","status":409,"private":"secret"}\n'
+                'unknown private warning status=403\n'
+                'OpenAI relay credential resolution failed status=999 private\n')
+        self.assertEqual(fixture.relay_warning_observations(text), {"attribution": "observed", "events": [
+            {"stage": "credential", "status": 403}, {"stage": "bound_model", "status": 409}]})
+        self.assertEqual(fixture.relay_warning_observations("unknown private warning status=403"),
+                         {"attribution": "unknown", "events": []})
+
     def test_bridge_failure_keeps_only_a_bounded_http_status(self):
         for status in (401, 403, 429, 502, 503, 504):
             self.assertEqual(fixture.bridge_http_status(

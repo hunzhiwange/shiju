@@ -1,0 +1,56 @@
+{
+  "arm40_binary_source": "1086d4184bb87e5225e93eed16a1724575e27753",
+  "arm40_fixture_source": "9dc3bbdd167d901ee8bd0b62d96e507762b2b43a",
+  "amd64_binary_and_base_fixture_source": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "actual_configured_model_fixture_block_equal": true,
+  "configured_block_sha256": "24a1100f05d171fa29b65ae8e8b6ffe20b7a9d0ff571fa15f9a989f288ffa8da",
+  "http_fixture_model_server_body_equal": true,
+  "http_fixture_model_server_sha256": "9e06ed5b4e3d381a7f92d863a07a63cf1459bb3ffc5aea3a83ac3b58a818f01c",
+  "fixture_listener": "IPv4 127.0.0.1, per-run ephemeral TCP port",
+  "configured_provider_base": "http://127.0.0.1:<that-port>/v1",
+  "provider_key": "auggie-linux-loopback",
+  "method": "api-key",
+  "adapter": "openai-compatible",
+  "managed_supplier_authority": "http://127.0.0.1:1 via request-private Unix socket",
+  "common_supplier_js_sha256_equal": {
+    "package/augment.mjs": true,
+    "package/session-model.mjs": true,
+    "package/linux-http.mjs": true,
+    "package/linux-launch.mjs": true,
+    "package/linux-mcp.mjs": true
+  },
+  "source_files": {
+    "crates/libs/model-transport/src/provider_transport.rs": {
+      "arm40_sha256": "a2e218a3fadad6153fa70ac198df50405d9aeb4bd0246c31a042c7f012c48f13",
+      "amd64_sha256": "a2e218a3fadad6153fa70ac198df50405d9aeb4bd0246c31a042c7f012c48f13",
+      "equal": true
+    },
+    "crates/libs/model-transport/src/credential.rs": {
+      "arm40_sha256": "e2b477ef6184b556174ea24cbe75b7a8dd5da8a5af753721a3da47b5a9c9e69c",
+      "amd64_sha256": "e2b477ef6184b556174ea24cbe75b7a8dd5da8a5af753721a3da47b5a9c9e69c",
+      "equal": true
+    },
+    "crates/libs/model-transport/src/routing_selection.rs": {
+      "arm40_sha256": "a9d08b7956d6dddae99f8b581870d4cee9489710ca720c96172cfe7316aa535f",
+      "amd64_sha256": "a9d08b7956d6dddae99f8b581870d4cee9489710ca720c96172cfe7316aa535f",
+      "equal": true
+    },
+    "crates/vw-agent/src/provider/connections/relay.rs": {
+      "arm40_sha256": "94436997560e5a86ad17dd9bab2150466cf32771db82bdea071abd726673f75d",
+      "amd64_sha256": "94436997560e5a86ad17dd9bab2150466cf32771db82bdea071abd726673f75d",
+      "equal": true
+    }
+  },
+  "endpoint_contract": "Configured Chat fallback; exact selected URL origin and deployment; model scope Models; Configuration evidence; default Bearer authentication; credential ApiKey accepts Bearer/ApiKeyHeader",
+  "execute_bound_role": "checks model/provider/connection/revision identity before execute_model routing; no architecture-dependent host allowlist found in compared path",
+  "known_actual_differences": [
+    "ARM64 versus x86_64 native Node/guard/ABI artifacts",
+    "source commits and filesystem/user identity",
+    "per-run ephemeral authority port",
+    "AMD64 fixture later adds PUT timeout180 and QEMU startup observation, without changing configured model fixture authority"
+  ],
+  "existing_warning_gate": "Both existing warnings are guarded by identity.provider == openai; custom fixture keeps its original provider, so absence of warnings remains unknown",
+  "runtime_endpoint_grant_or_403_branch_proven_equal": false,
+  "no_extra_network_authority_added": true,
+  "qemu_used_for_this_comparison": false
+}

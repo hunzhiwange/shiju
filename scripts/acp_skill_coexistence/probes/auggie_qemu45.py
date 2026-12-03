@@ -49,6 +49,29 @@ def bridge_http_status(error):
     return int(match[1]) if match else None
 
 
+def enable_relay_warnings(env):
+    env["RUST_LOG"] = "vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn"
+
+
+def relay_warning_observations(text):
+    markers = {
+        "OpenAI relay credential resolution failed": "credential",
+        "OpenAI relay bound model validation failed": "bound_model",
+    }
+    observations = []
+    for raw in text.splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+        status = re.search(r'\bstatus"?\s*[:=]\s*([1-5][0-9]{2})\b', line)
+        if status:
+            for marker, stage in markers.items():
+                if marker in line:
+                    observations.append({"stage": stage, "status": int(status[1])})
+                    break
+        if len(observations) == 128:
+            break
+    return {"attribution": "observed" if observations else "unknown", "events": observations}
+
+
 def process_snapshot(proc, owner, runner):
     if not owner:
         return []
@@ -117,6 +140,7 @@ def run(args):
       import re
       while root.exists():
        boundaries=[]
+       relay_warnings=[]
        cpu=[]
        for proc in Path('/proc').iterdir():
         if not proc.name.isdigit():continue
@@ -143,7 +167,9 @@ def run(args):
         log.write_text(json.dumps(old,indent=2)+'\n')
        for p in root.rglob('debug.log'):
         try:
-         for line in p.read_text(errors='replace').splitlines():
+         text=p.read_text(errors='replace')
+         relay_warnings.extend(relay_warning_observations(text)['events'])
+         for line in text.splitlines():
           if 'ACP protocol boundary' not in line:continue
           line=re.sub(r'\x1b\[[0-9;]*m','',line)
           direction=re.search(r'direction[= ]+(Inbound|Outbound)',line)
@@ -151,6 +177,7 @@ def run(args):
           if direction and stage:boundaries.append({'direction':direction[1],'stage':stage[1]})
         except OSError:pass
        if boundaries:(out/'production-45-protocol-edges.json').write_text(json.dumps(boundaries,indent=2)+'\n')
+       (out/'production-45-relay-rejections.json').write_text(json.dumps({'attribution':'observed' if relay_warnings else 'unknown','events':relay_warnings[:128]},indent=2)+'\n')
        time.sleep(1)
      threading.Thread(target=watch,daemon=True).start()
      return env
@@ -189,6 +216,13 @@ def run(args):
       (out/'production-45-gateway-exits.json').write_text(json.dumps([{'exit_code':child.poll(),'still_running':child.poll() is None} for child in gateway_children],indent=2)+'\n')
     runner.gateway=captured_gateway
     original_request=runner.Context.request
+    original_start=runner.Context.start_gateway
+    def start_gateway(self):
+     # The frozen driver sets its protocol filter before each model gateway.
+     # Only these two existing, status-only warnings are additionally enabled.
+     enable_relay_warnings(self.env)
+     return original_start(self)
+    runner.Context.start_gateway=start_gateway
     original_remember=runner.Context._remember_gateway
     original_close=runner.Context.close_gateway
     process_events=[];stream_events=[];api_events=[]

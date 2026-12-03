@@ -1,6 +1,6 @@
 # OMP 18.22.0 Windows 回执
 
-任务 12 的实施状态为已阻塞。x64 与 ARM64 已配置固定 PE 的网关安装和发现，代码待原生回归。两种模型来源仍关闭，受管启动缺少 Windows 隔离接线。
+任务 12 的实施状态为已阻塞。x64 与 ARM64 已配置固定 PE 安装和发现，已写入基于私有管道的模型消费者与网关接线。补丁 EXE 尚未制备和审定，两种模型来源继续关闭；文件、MCP、技能和持久恢复尚未接入该受限路径。
 
 ## 固定制品
 
@@ -42,3 +42,22 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding
 已评估的替代路径：普通 Job 只能收容生命周期，不能替代 OMP 所需的文件和网络隔离；现有离线 LPAC 不能承载 OMP 的 HTTP 模型与 MCP；Darwin Python/Seatbelt 启动器不能作为 Windows 实现。未以这些路径开启能力，也未修改冻结共享文件。
 
 任务 53 需提供可绑定本次私有状态、只读工作区和唯一模型/MCP 端点的 Windows 受控执行接口，并在 ACP 宿主接入等效启动路径；之后本卡才可替换平台拒绝和启动器。外部验收仍需 x64、ARM64 标准用户 Windows 11 环境及对应网关产物。上述命令留待统一回归，本轮没有新增运行证据。
+
+## 2026-12-03 宿主管道消费者实施
+
+本轮消费共享 `spawn_isolated_stdio_with_session_pipe`，交付 OMP 专属独立管道、普通 ACP actor 租约、launch profile 与网关模型绑定。模型服务在网关内存中复用既有 Chat handler，不启动回环监听器。`:omp` 绑定、选模引用、当前制品身份、撤权与启动前复核逐层保留。取消和提示终态回收上游模型流、私有管道及 Job；错误不伪造进程退出码。未绑定的受管请求不得退回普通进程。
+
+源码入口先通过一次 `configure` 获取别名和限额，在本次 LPAC scratch cwd 下生成相对私有状态，再加载原版 OMP。固定虚拟域名的 Chat POST 被转换为管道 open/read/close；不向进程交付供应商令牌、真实模型 URL 或宿主项目路径。强制关闭工具、扩展、LSP、技能、规则、上下文文件和持久会话。宿主拒绝 MCP 与子进程回调，移除恢复能力广告。该实现只覆盖模型流，不能据此声称工具共存或项目文件可用。
+
+固定来源见 [源码合约](../../../../patches/acp-model-source/omp/windows-source.json) 和 [制备说明](../../../../patches/acp-model-source/omp/WINDOWS.md)。已读取并核对固定 commit 的源码归档 SHA-256、锁文件、MIT 许可、x64 baseline/ARM64 原生插件 npm 完整性及逐文件摘要；Bun 1.4.4 按同架构 npm 完整性固定。`prepare_windows.py` 只下载、校验和添加固定覆盖文件，不构建、安装或发布。来源核对属于读取元数据与文件，没有执行供应商代码。
+
+新增源码制备、双架构 PE DLL 身份、管道正向流及拒绝/撤权、actor 生命周期、绑定及模型门禁的独立单测。没有执行 Cargo、单元测试、打包、源码制备脚本或原生验收；有效运行用例仍为 0。后续统一回归增加：
+
+```powershell
+py -3 -m unittest discover -s scripts/tests -p test_omp_windows_source.py
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-host-io --lib windows_omp_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client --lib windows_omp_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p model-relay-http --lib windows_omp_
+```
+
+当前首个断点已从“没有模型宿主通道”推进到“没有固定受审的管道版 EXE”。内置合约仍固定官方原版摘要且关闭两种模型来源，新驱动不能信任候选路径或来源回执绕过它。下一步在双架构私有环境制成候选，固定 EXE 身份并完成原生回归；完整任务还需文件/MCP/技能和历史的宿主代理实现。这些缺口保留跟踪，不将本卡标为完成。

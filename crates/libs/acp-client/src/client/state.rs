@@ -105,6 +105,7 @@ pub(super) enum ActorChild {
     Process(AgentChild),
     Stakpak(super::stakpak_windows::SessionLease),
     Mimo(super::mimo_windows::SessionLease),
+    Omp(super::omp_windows::SessionLease),
 }
 impl From<AgentChild> for ActorChild {
     fn from(child: AgentChild) -> Self {
@@ -118,6 +119,7 @@ impl ActorChild {
             Self::Process(child) => child.id(),
             Self::Stakpak(lease) => lease.id(),
             Self::Mimo(lease) => lease.id(),
+            Self::Omp(lease) => lease.id(),
         }
     }
     pub(super) fn exited(&mut self) -> std::io::Result<bool> {
@@ -125,6 +127,7 @@ impl ActorChild {
             Self::Harn(lease) => Ok(lease.id().is_none()),
             Self::Stakpak(lease) => Ok(lease.id().is_none()),
             Self::Mimo(lease) => Ok(lease.id().is_none()),
+            Self::Omp(lease) => Ok(lease.id().is_none()),
             Self::Process(child) => {
                 #[cfg(target_os = "linux")]
                 {

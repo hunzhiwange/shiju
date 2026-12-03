@@ -40,6 +40,12 @@ impl StakpakStdioRelay {
         Self::for_agent(binding, backend, host, ":mimo-code")
     }
 
+    pub fn new_omp(
+        binding: Arc<RelayBinding>, backend: Arc<dyn RelayBackend>, host: Arc<dyn RelayHost>,
+    ) -> anyhow::Result<Self> {
+        Self::for_agent(binding, backend, host, ":omp")
+    }
+
     fn for_agent(
         binding: Arc<RelayBinding>, backend: Arc<dyn RelayBackend>, host: Arc<dyn RelayHost>, suffix: &str,
     ) -> anyhow::Result<Self> {
@@ -167,3 +173,7 @@ mod tests;
 #[cfg(test)]
 #[path = "mimo_windows_tests.rs"]
 mod mimo_tests;
+
+#[cfg(test)]
+#[path = "omp_windows_tests.rs"]
+mod omp_tests;

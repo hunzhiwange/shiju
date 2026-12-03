@@ -1076,6 +1076,10 @@ pub async fn do_stream_request_acp<H: Host>(
             cached_client.client.bind_harn_linux_session(session).map_err(to_api_error)?;
         }
         #[cfg(windows)]
+        if let Some(session) = launch_profile.as_ref().and_then(|profile| profile.omp_windows_session.clone()) {
+            cached_client.client.bind_omp_windows_session(session).map_err(to_api_error)?;
+        }
+        #[cfg(windows)]
         if let Some(session) = launch_profile.as_ref().and_then(|profile| profile.mimo_windows_session.clone()) {
             cached_client.client.bind_mimo_windows_session(session).map_err(to_api_error)?;
         }

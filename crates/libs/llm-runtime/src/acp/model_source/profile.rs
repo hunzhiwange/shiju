@@ -84,6 +84,8 @@ pub struct AcpLaunchProfile {
     pub stakpak_windows_session: Option<acp_client::StakpakWindowsSession>,
     #[cfg(windows)]
     pub mimo_windows_session: Option<acp_client::MimoWindowsSession>,
+    #[cfg(windows)]
+    pub omp_windows_session: Option<acp_client::OmpWindowsSession>,
     pub gateway: Option<super::gateway::OwnedGateway>,
     #[allow(dead_code)] // Read by individual CLI drivers as they are verified.
     pub model_alias: String,
@@ -158,6 +160,7 @@ impl AcpLaunchProfile {
         #[cfg(windows)]
         let directory = {
             anyhow::ensure!(
+                _agent == "omp" ||
                 _agent == "grok" || _agent == "gemini" ||
                 matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak" || _agent == "mimo-code",
                 "private ACP launch directory ACL verification unavailable for this adapter"
@@ -224,6 +227,8 @@ impl AcpLaunchProfile {
                 stakpak_windows_session: None,
                 #[cfg(windows)]
                 mimo_windows_session: None,
+                #[cfg(windows)]
+                omp_windows_session: None,
                 gateway: None,
                 model_alias,
                 model_output_limit: model_state::DEFAULT_MODEL_OUTPUT_LIMIT,

@@ -155,3 +155,7 @@ pub(super) fn prepare_session_history(
 #[cfg(all(test, target_os = "linux"))]
 #[path = "omp_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(windows)]
+#[path = "omp_windows.rs"]
+pub mod windows;

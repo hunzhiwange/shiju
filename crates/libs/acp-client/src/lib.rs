@@ -23,6 +23,7 @@ pub fn droid_mcp_identity(server: &str, tool: &str) -> String {
 }
 
 pub use client::HarnLinuxSession;
+pub use client::OmpWindowsSession;
 pub use client::{MimoWindowsSession, StakpakWindowsSession, AcpClient, AuggieSandbox, ConnectionDiagnostic, DroidSandbox, HermesSandbox, KilocodeSandbox, OpenClawSandbox, OpenCodeSandbox, SkillMountLease, VtcodeLinuxSandbox};
 
 /// Consumed before spawning a gateway launch backed by a selected provider connection.

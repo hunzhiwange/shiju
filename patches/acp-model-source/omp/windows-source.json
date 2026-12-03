@@ -1,0 +1,77 @@
+{
+  "status": "not_deployed",
+  "version": "18.22.0",
+  "source_commit": "3e8cff3b7ce19a805c11a26a6dd1703066435851",
+  "source_url": "https://api.github.com/repos/can1357/oh-my-pi/tarball/3e8cff3b7ce19a805c11a26a6dd1703066435851",
+  "source_sha256": "82de7cd0c23cb1f6e8e92268ccfb29611268f1d7f3bcdae58980a64bbc5b2190",
+  "source_root": "can1357-oh-my-pi-3e8cff3",
+  "source_files": {
+    "bun.lock": "98ae668c5fafb53b5e256ff418e1c6416f1262f10432cf9522bb39853b2ef2f4",
+    "LICENSE": "16c45f9d667442781f03fa198914cc39abcaa48ec5ed8f644643e554ca2fbf63",
+    "packages/coding-agent/src/cli.ts": "7c58eea68e7159274fe14e5284673f6df7976d0dfdacd55823216efbce6ee1bf",
+    "packages/coding-agent/src/main.ts": "450eb069d22f5f5f9683af241a8c82f558d5ac33fe84f8a9836021631f2cba0a",
+    "scripts/ci-release-build-binaries.ts": "0665710007eeda3da5b21f975da273f3a827884d3680ab9f9faa5bdee481f13d"
+  },
+  "overlay": {
+    "windows-entry.ts": {
+      "destination": "packages/coding-agent/src/shiju-windows-entry.ts",
+      "sha256": "9c905651c7168d0a779da599b2525a9fad6d52bd12dde20437270817494088ed"
+    },
+    "build-windows.ts": {
+      "destination": "build-shiju-windows.ts",
+      "sha256": "e4971fbee4c3272c395f145232ff26e4c0042b87536aec623447eb21533cf1e5"
+    }
+  },
+  "targets": {
+    "x64": {
+      "bun": {
+        "version": "1.4.4",
+        "url": "https://registry.npmjs.org/@oven/bun-windows-x64-baseline/-/bun-windows-x64-baseline-1.4.4.tgz",
+        "integrity": "sha512-c+169V+ole29sk5GpFuh6Q4uNwRDqu9tXZAVUYIsdfGZeiJeduQ030BkxHi3PmNpj7w/ec2+oO2okRFVFC9i1g==",
+        "files": {
+          "package/bin/bun.exe": "bun.exe"
+        }
+      },
+      "natives": {
+        "version": "18.22.0",
+        "url": "https://registry.npmjs.org/@oh-my-pi/pi-natives-win32-x64/-/pi-natives-win32-x64-18.22.0.tgz",
+        "integrity": "sha512-FyZxHkg95vhP0+c9ktF9SQoS/EOdHIIbjN/cADaW07czr2BiQdzUDQ49EryhHwXvYLYRPEsIYV0MwXM1LySidA==",
+        "files": {
+          "package/pi_natives.win32-x64-baseline.node": "packages/natives/native/pi_natives.win32-x64-baseline.node",
+          "package/LICENSE": "shiju-natives-LICENSE",
+          "package/THIRD-PARTY-NOTICES.txt": "shiju-natives-THIRD-PARTY-NOTICES.txt"
+        },
+        "file_sha256": {
+          "packages/natives/native/pi_natives.win32-x64-baseline.node": "d7115af6f48a131784981e99ec1ade5bf9b4f85424bc111ffbf7d6d51a0c38ef",
+          "shiju-natives-LICENSE": "90179611795093ae17d4a6bc6e06da450a8e54bbeb147a065b4127e1e4b407a7",
+          "shiju-natives-THIRD-PARTY-NOTICES.txt": "a8b70a77494cc483a25df61fa5f3723f6f4cc9dd8e7e5c939cc2e708aaa8103f"
+        }
+      }
+    },
+    "arm64": {
+      "bun": {
+        "version": "1.4.4",
+        "url": "https://registry.npmjs.org/@oven/bun-windows-aarch64/-/bun-windows-aarch64-1.4.4.tgz",
+        "integrity": "sha512-n0ep5ZRPCZY1+dqFJpnnRUZB1wy4GYU6At8RF+pyzySCLjkN9R4rFh2PtBHAgF/lg1vOl3/CeER3pDM+p40ATA==",
+        "files": {
+          "package/bin/bun.exe": "bun.exe"
+        }
+      },
+      "natives": {
+        "version": "18.22.0",
+        "url": "https://registry.npmjs.org/@oh-my-pi/pi-natives-win32-arm64/-/pi-natives-win32-arm64-18.22.0.tgz",
+        "integrity": "sha512-I2t1pnyhKv5lIXFpV8QQmXrU5OZL9T8vfdXSsfZ9TY/LJZKfv9CEPFrfze2B5jZRw9LMyGM93jZpDmkKGtMU4A==",
+        "files": {
+          "package/pi_natives.win32-arm64.node": "packages/natives/native/pi_natives.win32-arm64.node",
+          "package/LICENSE": "shiju-natives-LICENSE",
+          "package/THIRD-PARTY-NOTICES.txt": "shiju-natives-THIRD-PARTY-NOTICES.txt"
+        },
+        "file_sha256": {
+          "packages/natives/native/pi_natives.win32-arm64.node": "4fb34d628591053abf0d2ba9f78ffac70d6a4c181f5515cbf41daa3c3c5a2569",
+          "shiju-natives-LICENSE": "90179611795093ae17d4a6bc6e06da450a8e54bbeb147a065b4127e1e4b407a7",
+          "shiju-natives-THIRD-PARTY-NOTICES.txt": "a8b70a77494cc483a25df61fa5f3723f6f4cc9dd8e7e5c939cc2e708aaa8103f"
+        }
+      }
+    }
+  }
+}

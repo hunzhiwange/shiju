@@ -42,6 +42,12 @@ ed76be54542bd9f74815b102943dcd2ad5c91fcd 的 ARM64 新三件套再次逐项 sha2
 
 固定 Node 24.22.3/Ubuntu loader 下实际加载原生执行锁：[x64](evidence/auggie/2026-12-03-x64-guard-negative.json)、[arm64](evidence/auggie/2026-12-03-arm64-guard-negative.json) 均成功解析 N-API，随后在 NoNewPrivs=0/Seccomp=0 时同步抛出 SHIJU_EXEC_LOCK，前后策略状态不变。仅证明双架构 ABI 和缺边界时拒绝；不能替代沙箱内全线程组 TSYNC 正向回执。
 
+c0f142462 ARM64 三件套摘要再次匹配。第八轮标准入口已通过选模/配置并进入受限启动，但 Bubblewrap 0.6.1 不识别公共启动器传入的 --disable-userns，子进程 exit 1；两种架构均以独立命令复现，见 [拒绝记录](evidence/auggie/2026-12-03-bwrap-061-refusal.json)。未删除限制或改用宽松策略。确认原因后仅向 UID/argv 匹配的本轮 runner 发送 SIGINT，保存[中断原始回执](evidence/auggie/2026-12-03-arm64-c0-attempt-8-interrupted.json)，gateway_cleanup=passed；中断不记作整轮通过，模型、MCP 与 TSYNC 正向均未取得证据。
+
+该失败还暴露验收脚本 ThreadPoolExecutor 退出会等待未结束 SSE：首次观察超时后，未来对象可能因网关 keepalive 一直未结束。失败路径现先释放夹具、取消原 request-ID 对应流；5 秒仍未退出或取消失败时关闭自有网关，再传播原失败。新增取消定位、取消失败/未释放、已完成无需取消独立用例，[Python 共 44 例通过](evidence/auggie/2026-12-03-python-failure-cleanup-44.txt)。这只约束失败清理，不跳过正文成功、原 call ID、工具计数或沙箱检查。
+
+共享任务 4 正准备摘要固定的严格 Bubblewrap 0.13.1，待提供受审入口后复用现有 c0 三件套继续验收，不重新编译网关。现成受限入口同受旧 flag 阻塞，因此未通过自制宽松 seccomp/文件系统来制造独立正向锁回执；双架构负向 ABI 结果与已有脚本结果保留。
+
 ## 来源和完整性
 
 [linux-runtime.json](../../../../../patches/acp-model-source/auggie/linux-runtime.json) 固定 Node 24.22.3、Auggie 0.37.1、node-pty 1.2.0-beta.14，以及双架构的全部 37 个发布成员，覆盖 Node、patched bundle、session-model、linux-http、linux-mcp、launcher、原生执行锁、PTY JavaScript/ELF、许可证及八个系统库/loader。每个文件含 SHA-256 与 executable 位，不接受额外文件、链接或可写成员。
@@ -89,3 +95,11 @@ node --test patches/acp-model-source/auggie/linux-http.test.mjs patches/acp-mode
 ```
 
 确认实际测试数，并按架构归档真实回执。原生供应商账号授权模型另列；未提供授权时不访问付费模型。发布/安装支持结论仍以真实回执为准。
+
+### 严格 Bubblewrap 下的独立正向证据
+
+生产发现已由任务 4 提交 `b724ec723`。c0 三件套的第九/十轮仅用经授权的临时私有只读装载诊断，系统工具未被替换；首次模型请求仍未到达，失败后取消原请求并回收网关。配置形状核对排除了模型名、输出上限、空 token、session token 不一致和文件模式问题。记录见 `evidence/auggie/2026-12-03-arm64-c0-attempt-9-*.json` 与 `2026-12-03-arm64-c0-config-shape.json`。这些记录未通过完整离线验收。
+
+`2026-12-03-arm64-guard-positive.json` 证明同一实际 execve 在锁前 exit 0、锁后 EPERM；已有 Worker 和锁后新 Worker 均存活，8 个既有线程全部增加一层 seccomp，新线程继承双层。`2026-12-03-arm64-direct-vendor-prompt.json` 记录固定真实供应商经私有 Unix socket 完成一次模型请求、native view 工具目录和正常 end_turn。两项均为 ARM64 独立诊断，不是网关验收通过。
+
+可复用执行锁探针位于 `scripts/acp_skill_coexistence/probes/auggie_exec_lock.{rs,py,cjs}`。Rust 薄入口链接已有同架构 `process_sandbox` rlib；不自行运行 Cargo。Python 调用 `--candidate <37成员候选根> --launcher <薄入口二进制> --output <已有私有目录内回执>`；仅旧固定发现二进制的诊断额外传 `--bwrap-wrapper <已核验的私有装载包装>`。回执记录薄入口、源文件和 Node 探针摘要。正式回归使用生产发现逻辑，不依赖该临时包装。

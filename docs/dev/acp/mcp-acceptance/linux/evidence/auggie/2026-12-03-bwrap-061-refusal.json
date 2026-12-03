@@ -1,0 +1,27 @@
+{
+  "binary_source": "c0f14246231da99880b105cde793d33ced65efbc",
+  "architectures": {
+    "aarch64": {
+      "bubblewrap": "0.6.1",
+      "command": "bwrap --disable-userns --help",
+      "exit": 1,
+      "stderr": "bwrap: Unknown option --disable-userns"
+    },
+    "x86_64": {
+      "bubblewrap": "0.6.1",
+      "command": "bwrap --disable-userns --help",
+      "exit": 1,
+      "stderr": "bwrap: Unknown option --disable-userns"
+    }
+  },
+  "gateway_observation": {
+    "child_pid": 63369,
+    "child_state": "Z",
+    "child_exit_status": 1,
+    "gateway_pid": 62324,
+    "runner_pid": 62261,
+    "action": "Sent SIGINT only to the UID/argv-verified attempt-8 runner after confirming the shared option refusal",
+    "gateway_cleanup": "passed"
+  },
+  "scope": "Boundary option refusal; no model/MCP/TSYNC-positive acceptance. No flag removed or host policy relaxed."
+}

@@ -1,7 +1,7 @@
 """Exercise the pinned Auggie supplier through the real restricted Linux gateway."""
 
 from base64 import b64encode
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import hashlib
 from io import BytesIO
 import json
@@ -197,6 +197,20 @@ def complete(context, phase, stream, reply):
                    and all(row.get("type") != "chat.error" for row in rows))
 
 
+def stop_failed_turn(context, phase, query, request_id, pending):
+    """A failed observation must not leave the pool waiting on a live SSE body."""
+    if pending.done():
+        return
+    try:
+        get(context, phase, f"/chat/stream/{request_id}/stop" + query, {}, method="POST", timeout=5)
+    except Exception:
+        # Preserve the original turn failure, but release its owned transport.
+        context.close_gateway()
+        return
+    if not wait([pending], timeout=5).done:
+        context.close_gateway()
+
+
 def turn(context, phase, query, session, server, target, previous=(), *, cancel=False, probe=None,
          counter_service=None, rejected=False):
     probe = server.probe = probe or ChatProbe(previous)
@@ -240,6 +254,10 @@ def turn(context, phase, query, session, server, target, previous=(), *, cancel=
                 probe.release.set()
                 complete(context, phase, pending.result(timeout=30), probe.reply)
             context.check(phase, probe.requests > 0 and probe.failure is None)
+        except BaseException:
+            probe.release.set()
+            stop_failed_turn(context, phase, query, request_id, pending)
+            raise
         finally:
             probe.release.set()
     if phase == "session_model":

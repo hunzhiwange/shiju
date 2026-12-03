@@ -1,0 +1,286 @@
+{
+  "architecture": "aarch64",
+  "diagnostic_only": true,
+  "launcher_sha256": "f8ec39e1a276dc2f0103afaecf0b6a9e157d959d2c2bdf90d49f61abdff2bfbd",
+  "launcher_source_sha256": "ad8a81451b57311496420e2ea7a9b0ea580b550ea846e6511071d603c225069d",
+  "node_probe_sha256": "2ae1e934c1e07434045ae74d777fd9de0f8b6d839e07111b7f249c04c94f1c0b",
+  "temporary_mount_wrapper": true,
+  "tests": [
+    {
+      "mode": "baseline",
+      "frames": [
+        {
+          "phase": "before_worker",
+          "mode": "baseline",
+          "node": "v24.22.3",
+          "arch": "arm64",
+          "pid": 2
+        },
+        {
+          "phase": "before_lock",
+          "worker": 1
+        },
+        {
+          "phase": "exec_attempt"
+        },
+        {
+          "phase": "exec_replaced"
+        },
+        {
+          "eof": true
+        }
+      ],
+      "exit": 0,
+      "threads_before": {
+        "93951": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93952": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93953": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93954": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93955": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93956": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93957": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        }
+      },
+      "threads_with_worker": {
+        "93951": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93952": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93953": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93954": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93955": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93956": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93957": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93958": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        }
+      },
+      "threads_after_lock": null,
+      "private_namespaces_verified": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "reviewed_node_guard_mapping_verified": true,
+      "execve_denied": false
+    },
+    {
+      "mode": "locked",
+      "frames": [
+        {
+          "phase": "before_worker",
+          "mode": "locked",
+          "node": "v24.22.3",
+          "arch": "arm64",
+          "pid": 2
+        },
+        {
+          "phase": "before_lock",
+          "worker": 1
+        },
+        {
+          "phase": "locked",
+          "lock_return": 0,
+          "existing_worker_alive": true,
+          "new_worker_alive": true,
+          "worker": 2
+        },
+        {
+          "phase": "exec_attempt"
+        },
+        {
+          "eof": true
+        }
+      ],
+      "exit": 134,
+      "threads_before": {
+        "93976": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93977": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93978": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93979": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93980": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93981": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93982": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        }
+      },
+      "threads_with_worker": {
+        "93976": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93977": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93978": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93979": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93980": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93981": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93982": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        },
+        "93983": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 1
+        }
+      },
+      "threads_after_lock": {
+        "93976": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93977": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93978": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93979": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93980": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93981": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93982": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93983": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        },
+        "93984": {
+          "NoNewPrivs": 1,
+          "Seccomp": 2,
+          "Seccomp_filters": 2
+        }
+      },
+      "private_namespaces_verified": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "reviewed_node_guard_mapping_verified": true,
+      "execve_denied": true
+    }
+  ]
+}

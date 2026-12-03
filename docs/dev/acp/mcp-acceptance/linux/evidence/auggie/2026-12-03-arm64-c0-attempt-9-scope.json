@@ -1,0 +1,14 @@
+{
+  "diagnostic_only": true,
+  "binary_source": "c0f14246231da99880b105cde793d33ced65efbc",
+  "source_base": "b724ec723",
+  "fixture": "current 44-test failure-cleanup fixture",
+  "wrapper": "/tmp/shiju-bwrap-acp-arm64.5ftyFI/with-reviewed-bwrap",
+  "uid": 502,
+  "mount_namespace": "mnt:[4026532346]",
+  "bwrap_version": "bubblewrap 0.13.1",
+  "bwrap_sha256": "4f6f8c604e6640bebb98e49aa823b3dbb272bce3d8e54a1beb66818b8bab5c61",
+  "download_cache_preseeded": true,
+  "runtime_preinstalled": false,
+  "production_discovery_verified": false
+}

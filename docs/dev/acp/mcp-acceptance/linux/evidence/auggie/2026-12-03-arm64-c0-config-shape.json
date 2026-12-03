@@ -1,0 +1,13 @@
+[
+  {
+    "model": "deepseek-v4.1-flash-1017",
+    "endpoint": "http://127.0.0.1:1/",
+    "outputLimit": 1024,
+    "mcpTools": [],
+    "mcp_servers": 0,
+    "token_nonempty": true,
+    "same_session_token": true,
+    "config_mode": "0o600",
+    "session_mode": "0o600"
+  }
+]

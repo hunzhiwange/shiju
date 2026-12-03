@@ -1,0 +1,23 @@
+{
+  "diagnostic_only": true,
+  "protocol": 1,
+  "session_created": true,
+  "final": {
+    "stopReason": "end_turn"
+  },
+  "text": [
+    "DIRECT_NATIVE_REPLY"
+  ],
+  "requests": [
+    {
+      "model": "fixture",
+      "stream": true,
+      "native_view": true
+    }
+  ],
+  "exit": 0,
+  "stderr_selected": [
+    "Warning: Could not fetch tenant MCP server configurations: fetch failed (bad port)",
+    "Warning: Could not fetch user MCP server configurations: fetch failed (bad port)"
+  ]
+}

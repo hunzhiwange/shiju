@@ -34,6 +34,14 @@
 
 2026-12-03 ed76 ARM64 第七轮：新三件套 SHA-256 均匹配，在原始 umask 0002、无 runtime/cache 预置或命令环境转换覆盖下正式安装两次均成功，根模式两次均 0700，37 成员与 native initialize 有实际观察，安装根修复已新二进制复验。整轮仍被 ed76 尚未包含的预检环境修复拦住；202ac141f 和 c0f142462 均已提交，待最小下游增量后继续模型/沙箱/MCP/恢复。另以固定 Node/loader 实际加载双架构执行锁，均在缺继承 NNP/seccomp 时同步拒绝且不改策略，已证明 ABI/负向拒绝；未宣称 TSYNC 正向通过。原始回执和 AMD64 待编入口继续保留。
 
+2026-12-03 c0 ARM64 第八轮：二进制摘要匹配，已过此前选模/配置错误，进入受限启动；公共 --disable-userns 被 Jammy Bubblewrap 0.6.1 拒绝，子进程 exit 1。双架构独立命令均复现，未删限制/放宽策略。确认后只中断 UID/argv 匹配的本轮 runner，原始回执保留 interrupted 与 gateway_cleanup=passed，未宣称模型/MCP/正向 TSYNC 通过。任务 4 正准备受审 Bubblewrap 0.13.1，待入口后复用 c0 三件套继续，无需再编网关。
+
+失败还暴露线程池会等待未结束 SSE，已在本任务脚本补失败路径释放夹具、取消原 request-ID 流，5 秒未释放或取消失败则关闭自有网关，再传播原失败；新增独立取消清理用例后 Python 44 例通过。现成正向执行锁入口也受旧 Bwrap 参数阻塞，故未绕过策略制造通过；保留负向 ABI 与其他独立证据，待受审入口继续正向线程/exec 检查。
+
+2026-12-03 严格工具诊断继续：任务 4 已提交生产发现 b724ec723，现有 c0 二进制仍固定系统路径。经授权，仅在独立 mount namespace 内把核验的 0.13.1 只读绑定到该进程所见 /usr/bin/bwrap，再恢复普通用户运行；包装外系统 0.6.1 不变。第九/十轮已过旧工具参数拒绝，但 session_model 仍在首个模型请求前超时，原请求有界取消、gateway_cleanup=passed；未宣称网关模型/MCP 通过。实际配置的模型、1024 输出上限、固定逻辑端点、非空且相同会话 token 和 0600 模式均核对，未保存 token。需继续定位网关链路，并用含 b724ec723 的生产二进制正式复验。
+
+独立 ARM64 正向执行锁已复验：复用既有 process_sandbox rlib，薄探针不构建依赖；同一 execve 在锁前正常替换并 exit 0，锁后明确 EPERM。锁前已有 Node Worker 继续响应，锁后新 Worker 正常运行；全部 8 个存活线程 seccomp 从 1 层到 2 层，新线程同样继承双层与 NNP。核对私有 user/net/pid 空间及真实 loader/Node/扩展映射，未开放执行或网络。可复用探针与摘要回执已归档。另直接运行固定真实供应商，在相同受限命名空间经 Unix HTTP 回环完成 initialize、session/new、session/prompt，恰好 1 次模型请求、含 native view、返回 DIRECT_NATIVE_REPLY/end_turn、exit 0。两者均是临时装载独立诊断，不替代网关、双架构或授权模型验收。
+
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `auggie`，历史受审版本 `0.37.1`，对照 `docs/dev/acp/mcp-acceptance/auggie.md`。

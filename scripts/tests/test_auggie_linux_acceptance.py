@@ -1,6 +1,7 @@
 """Cover Auggie's artifact and candidate patch boundaries without launching the CLI."""
 
 from base64 import b64encode
+from concurrent.futures import Future
 import hashlib
 import importlib.util
 from io import BytesIO
@@ -32,6 +33,34 @@ class GatewayAcceptanceTests(unittest.TestCase):
         self.assertEqual(request["options"], {"cwd": "/private/workspace", "full_access": False,
                                                "acp_permission_mode": "approve-reads"})
         self.assertEqual(request["model"], acceptance.MODEL_ID)
+
+    def test_failed_turn_cancels_only_its_original_stream_and_releases_the_waiter(self):
+        context, pending = Mock(), Future()
+        def stopped(*args, **options):
+            pending.set_result("cancelled")
+            return json.dumps({"cancelled": True})
+        context.request.side_effect = stopped
+        acceptance.stop_failed_turn(context, "launch", "?directory=/owned", "original-stream", pending)
+        context.request.assert_called_once_with("launch", "/chat/stream/original-stream/stop?directory=/owned",
+                                                {}, method="POST", timeout=5)
+        context.close_gateway.assert_not_called()
+
+    def test_failed_turn_closes_its_gateway_if_stop_fails_or_does_not_release_the_stream(self):
+        for failure in (True, False):
+            context, pending = Mock(), Future()
+            context.request.side_effect = RuntimeError("stop unavailable") if failure else None
+            context.request.return_value = json.dumps({"cancelled": True})
+            with patch.object(acceptance, "wait", return_value=Mock(done=set())):
+                acceptance.stop_failed_turn(context, "launch", "", "original-stream", pending)
+            context.close_gateway.assert_called_once_with()
+            pending.cancel()
+
+    def test_completed_failed_turn_needs_no_further_cancellation(self):
+        context, pending = Mock(), Future()
+        pending.set_result("already closed")
+        acceptance.stop_failed_turn(context, "launch", "", "original-stream", pending)
+        context.request.assert_not_called()
+        context.close_gateway.assert_not_called()
 
     def test_loopback_catalog_advertises_only_the_authenticated_served_model(self):
         http = build_opener(ProxyHandler({}))

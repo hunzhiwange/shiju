@@ -1,3 +1,4 @@
+use super::failure::{Reason, failure as protocol_failure, public_message};
 use super::process::{Process, failure};
 use crate::server::*;
 use agent_client_protocol::{ModelInfo, SessionModelState};
@@ -370,7 +371,7 @@ impl SessionBackend for AionrsBackend {
                             if frame.kind == "info" && frame.msg_id.as_deref() == Some("") {
                                 continue;
                             }
-                            if frame.msg_id.as_deref() != Some(msg.as_str()) { return Err(failure("turn identity")); }
+                            if frame.msg_id.as_deref() != Some(msg.as_str()) { return Err(protocol_failure(Reason::TurnIdentity)); }
                             match frame.kind.as_str() {
                                 "stream_start" => {},
                                 "text_delta" => { let _ = events.send(BackendEvent::Text(frame.text.ok_or_else(|| failure("text"))?)); },
@@ -432,17 +433,16 @@ impl SessionBackend for AionrsBackend {
                                     let _ = events.send(BackendEvent::Terminal(BackendTermination::EndTurn)); return Ok(());
                                 }
                                 "info" => {},
-                                _ => return Err(failure("unexpected event")),
+                                "error" => return Err(protocol_failure(Reason::SupplierError)),
+                                _ => return Err(protocol_failure(Reason::UnexpectedEvent)),
                             }
                         }
                     }
                 }
             }.await;
-            if result.is_err() {
+            if let Err(error) = result {
                 process.kill().await;
-                let _ = events.send(BackendEvent::Error(
-                    "aionrs session terminated after a protocol failure".into(),
-                ));
+                let _ = events.send(BackendEvent::Error(public_message(&error).into()));
             }
         });
         Ok(BackendPrompt::new(

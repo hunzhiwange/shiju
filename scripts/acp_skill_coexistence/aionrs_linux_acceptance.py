@@ -26,7 +26,29 @@ INSTALL = '/desktop/acp-install/aionrs'
 
 
 class LinuxModelHandler(aionrs.Handler):
+    def observe_http(self):
+        headers = getattr(self, 'headers', None) or {}
+        row = {'method': self.command if self.command in ('GET', 'POST') else 'other',
+               'route': {'/v1/models': 'models', '/v1/chat/completions': 'chat_completions'}.get(
+                   getattr(self, 'path', None), 'other'),
+               'authenticated': headers.get('Authorization') == 'Bearer ' + self.server.key,
+               'elapsed_seconds': round(time.monotonic() - self.server.aionrs_http_started, 3)}
+        self._fixture_exchange = row
+        self.server.aionrs_http_observations.append(row)
+
+    def send_response(self, code, message=None):
+        if not getattr(self, '_fixture_exchange', None):
+            self.observe_http()
+        self._fixture_exchange['status'] = int(code)
+        return super().send_response(code, message)
+
+    def do_POST(self):
+        # Count before the existing strict route/auth/body checks, without storing any of them.
+        self.observe_http()
+        super().do_POST()
+
     def do_GET(self):
+        self.observe_http()
         if self.path != '/v1/models' or self.headers.get('Authorization') != 'Bearer ' + self.server.key:
             self.send_error(403)
             return
@@ -255,6 +277,12 @@ def run(context):
     results['cli_local'] = {'status': 'not_supported', 'reason': 'unsupported_by_version'}
     query = '?' + urlencode({'directory': str(context.workspace)})
     with model_server(LinuxModelHandler, secrets.token_hex(24)) as server:
+        server.aionrs_http_started = time.monotonic()
+        server.aionrs_http_observations = []
+        context._candidate['fixture_http'] = {
+            'counting_boundary': 'parsed HTTP handler entry, before route/auth/body checks',
+            'requests': server.aionrs_http_observations,
+        }
         configured_at = time.monotonic()
         context.request('session_model', '/global/config', {
             'workspace_dir': str(context.workspace), 'acp': {AGENT: spec},

@@ -164,3 +164,43 @@ class AionrsCancellationBudgetsTests(unittest.TestCase):
             with patch.object(driver, 'get', return_value={'cancelled': True}), self.assertRaises(AssertionError):
                 driver.stop_cancellation_turn(context, '', 'current', pending)
         self.assertEqual(context._candidate['cancellation_timing']['stop_elapsed_seconds'], 15)
+
+
+class AionrsHttpBoundaryTests(unittest.TestCase):
+    def handler(self, path, authorization):
+        from types import SimpleNamespace
+        handler = object.__new__(driver.LinuxModelHandler)
+        handler.command = 'POST'
+        handler.path = path
+        handler.headers = {'Authorization': authorization}
+        handler.server = SimpleNamespace(key='private-key', aionrs_http_started=0,
+                                         aionrs_http_observations=[])
+        return handler
+
+    def test_counts_post_before_strict_auth_and_body_validation_without_payloads(self):
+        from unittest.mock import patch
+        handler = self.handler('/unexpected?private-query', 'Bearer private-wrong-key')
+        def strict_validation():
+            self.assertEqual(len(handler.server.aionrs_http_observations), 1)
+            self.assertFalse(handler.server.aionrs_http_observations[0]['authenticated'])
+            raise AssertionError('strict validation unchanged')
+        with patch.object(driver.aionrs.Handler, 'do_POST', side_effect=strict_validation):
+            with self.assertRaisesRegex(AssertionError, 'strict validation unchanged'):
+                handler.do_POST()
+        row = handler.server.aionrs_http_observations[0]
+        self.assertEqual(row['route'], 'other')
+        self.assertNotIn('private', json.dumps(row))
+
+    def test_records_authenticated_route_and_status_only(self):
+        from unittest.mock import patch
+        handler = self.handler('/v1/chat/completions', 'Bearer private-key')
+        with patch.object(driver.aionrs.Handler, 'do_POST'):
+            handler.do_POST()
+        with patch.object(driver.aionrs.Handler, 'send_response') as send:
+            handler.send_response(422, 'private-response')
+        row = handler.server.aionrs_http_observations[0]
+        self.assertEqual(row['route'], 'chat_completions')
+        self.assertTrue(row['authenticated'])
+        self.assertEqual(row['status'], 422)
+        self.assertNotIn('private', json.dumps(row))
+        send.assert_called_once_with(422, 'private-response')

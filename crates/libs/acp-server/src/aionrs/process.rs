@@ -1,4 +1,7 @@
-use super::protocol::Frame;
+use super::{
+    failure::{Reason, failure as protocol_failure},
+    protocol::Frame,
+};
 use crate::server::BackendError;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{
@@ -12,6 +15,10 @@ pub fn failure(_: impl std::fmt::Display) -> BackendError {
         "aionrs transport or protocol failure; check the installed CLI revision".into(),
     )
 }
+fn decode_frame(bytes: &[u8]) -> Result<Frame, BackendError> {
+    serde_json::from_slice(bytes).map_err(|_| protocol_failure(Reason::InvalidFrame))
+}
+
 /// State and snapshot roots must be private at creation, regardless of umask.
 pub(super) fn private_directory_in(parent: Option<&Path>) -> std::io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
@@ -270,26 +277,27 @@ impl Process {
         tokio::time::timeout(Duration::from_secs(180), async {
             // Bound each NDJSON frame without allowing read_line to allocate without limit.
             loop {
-                let available = self.output.fill_buf().await.map_err(failure)?;
+                let available = self.output.fill_buf().await
+                    .map_err(|_| protocol_failure(Reason::Read))?;
                 if available.is_empty() {
-                    return Err(failure("EOF"));
+                    return Err(protocol_failure(Reason::Eof));
                 }
                 let end = available.iter().position(|b| *b == b'\n');
                 let count = end.map_or(available.len(), |n| n + 1);
                 if self.buffer.len() + count > 1024 * 1024 {
-                    return Err(failure("oversized frame"));
+                    return Err(protocol_failure(Reason::OversizedFrame));
                 }
                 self.buffer.extend_from_slice(&available[..count]);
                 self.output.consume(count);
                 if end.is_some() {
-                    let frame = serde_json::from_slice(&self.buffer).map_err(failure);
+                    let frame = decode_frame(&self.buffer);
                     self.buffer.clear();
                     return frame;
                 }
             }
         })
         .await
-        .map_err(failure)?
+        .map_err(|_| protocol_failure(Reason::FrameTimeout))?
     }
     #[cfg(unix)]
     pub async fn attach_mcp(

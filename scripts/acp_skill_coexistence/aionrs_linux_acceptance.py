@@ -70,6 +70,18 @@ def body(context, session, prompt):
             'messages': [{'role': 'user', 'content': prompt}]}
 
 
+def select_session(context, phase, query):
+    # A title commits the session immediately. Reserve first so source selection
+    # is persisted before the first chat turn commits it.
+    session = get(context, phase, '/session' + query, {})
+    selected = get(context, phase, f"/session/{session['id']}/acp-model-source" + query,
+                   {'agent': AGENT, 'selection': {'source': 'session_model',
+                    'model': f'{PROVIDER}/{aionrs.MODEL}'}}, method='PUT')
+    context.check(phase, selected['selected_model']['source'] == 'session_model'
+                  and selected['selected_model']['model'] == f'{PROVIDER}/{aionrs.MODEL}')
+    return session
+
+
 def turn(context, phase, query, session, server, previous=(), *, replay=False):
     probe = server.probe = ChatProbe(previous, replay=replay)
     rows = events(context.request(phase, '/chat/stream' + query, body(context, session, probe.prompt)))
@@ -137,11 +149,7 @@ def run(context):
             'provider_id': PROVIDER, 'method_id': 'api-key', 'input': {'key': server.key}})['connection']
         identifier = connection['connection_id']
         get(context, 'session_model', f'/provider/connections/{identifier}/select', None, method='POST')
-        session = get(context, 'session_model', '/session' + query, {'title': 'AionRS Linux Chat'})['id']
-        selected = get(context, 'session_model', f'/session/{session}/acp-model-source' + query,
-                       {'agent': AGENT, 'selection': {'source': 'session_model',
-                        'model': f'{PROVIDER}/{aionrs.MODEL}'}}, method='PUT')
-        context.check('session_model', selected['selected_model']['model'] == f'{PROVIDER}/{aionrs.MODEL}')
+        session = select_session(context, 'session_model', query)['id']
         first = turn(context, 'session_model', query, session, server)
         second = turn(context, 'continuation', query, session, server, (first,))
         results['session_model'] = {'status': 'passed', 'upstream': 'loopback'}

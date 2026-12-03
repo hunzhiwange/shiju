@@ -9,7 +9,7 @@ import time
 from verify_acp_integration import require
 from verify_acp_linux_model_mounts import CATALOG, review_policy
 from verify_acp_skill_coexistence import make_skill
-from .aionrs_linux_acceptance import PROFILE, body, events, get
+from .aionrs_linux_acceptance import PROFILE, body, events, get, select_session
 from . import aionrs
 
 GRAPH_TOOL = 'mcp__coexistence__rustcodegraph_node'
@@ -129,14 +129,7 @@ def run(context, query, server, runtime, policy, token):
     context.request('mounts', '/global/config', {'agents': {PROFILE: {
         'enabled': True, 'runtime': {'kind': 'acp', 'backend': 'aionrs'},
         'defaults': {'skills': {'mode': 'fixed', 'value': [fixtures['selected']['name']]}, 'mcp': {'mode': 'fixed', 'value': ['coexistence']}}}}}, method='PATCH')
-    def create(phase):
-        session = get(context, phase, '/session' + query, {'title': 'AionRS isolated tools'})
-        from .aionrs_linux_acceptance import PROVIDER
-        selected = get(context, phase, f"/session/{session['id']}/acp-model-source" + query,
-                       {'agent': 'aionrs', 'selection': {'source': 'session_model', 'model': f'{PROVIDER}/{aionrs.MODEL}'}}, method='PUT')
-        context.check(phase, selected['selected_model']['source'] == 'session_model')
-        return session
-    first = create('mounts')
+    first = select_session(context, 'mounts', query)
     review_policy(policy, context.home, token, first['projectID'])
     headers = {'X-Agent-Apps-Token': token}
     record = get(context, 'mounts', CATALOG, {'projectId': first['projectID'], 'id': 'coexistence',
@@ -145,7 +138,7 @@ def run(context, query, server, runtime, policy, token):
     get(context, 'mounts', CATALOG + '/coexistence', {'projectId': first['projectID'], 'expectedRevision': record['revision'],
         'linuxStdioSelection': {'action': 'select', 'sha256': sha256(graph), 'allowedTools': ['rustcodegraph_node']}}, method='PUT', extra_headers=headers)
     for rejected in (False, True):
-        session = first if not rejected else create('approval')
+        session = first if not rejected else select_session(context, 'approval', query)
         turn(context, query, session['id'], server, ToolsProbe(fixtures, rejected=rejected))
         context.effect('mounts', (context.workspace / 'edited.txt').read_text() == fixtures['after'] and (context.workspace / 'written.txt').read_text() == fixtures['written'])
     # Revocation applies to existing selections before any next model request.

@@ -1,10 +1,10 @@
 use super::style::{HEADER_HEIGHT, PANEL_INSET, SCROLL_INSET, muted_icon, quiet_action};
+use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_divider, settings_modal_card, settings_modal_header,
     settings_muted_text_style, settings_text_input,
 };
-use crate::app::components::workbench_sidebar::with_sidebar_divider;
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::TaskBoardDetailTab;

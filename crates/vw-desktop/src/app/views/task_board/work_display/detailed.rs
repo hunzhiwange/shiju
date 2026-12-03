@@ -1,6 +1,6 @@
 use super::super::{detail, style};
+use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::system_settings_common::{settings_divider, settings_muted_text_style};
-use crate::app::components::workbench_sidebar::with_sidebar_divider;
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};

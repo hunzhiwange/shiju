@@ -89,6 +89,7 @@ pub mod file_tree;
 /// 提供版本控制相关功能，包括查看变更、提交、分支管理等 Git 操作界面。
 pub mod git_panel;
 
+pub(crate) mod sidebar_divider;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod workbench_sidebar;
 

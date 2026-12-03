@@ -16,29 +16,12 @@ use desktop_ui_controls::system_settings_common::{
 use desktop_ui_controls::tooltip::{project_tooltip, tooltip_dark_style};
 use desktop_workspace::project_order::view as project_drag;
 use iced::widget::{
-    Column, Space, button, column, container, pane_grid, row, scrollable, svg, text, tooltip,
+    Column, Space, button, column, container, row, scrollable, svg, text, tooltip,
 };
 use iced::{Alignment, Color, Element, Length, Theme};
 
 const PROJECT_LOGO_SIZE: f32 = 23.0;
 const SIDEBAR_BUTTON_PADDING: [u16; 2] = [4, 6];
-
-pub(crate) fn with_sidebar_divider<'a>(
-    grid: pane_grid::PaneGrid<'a, Message>,
-    on_resize: impl Fn(pane_grid::ResizeEvent) -> Message + 'a,
-) -> pane_grid::PaneGrid<'a, Message> {
-    const DIVIDER_WIDTH: f32 = 1.0;
-    const DIVIDER_HIT_WIDTH: f32 = 18.0;
-
-    grid.spacing(DIVIDER_WIDTH)
-        .on_resize(DIVIDER_HIT_WIDTH - DIVIDER_WIDTH, on_resize)
-        .style(|theme| {
-            let mut style = pane_grid::default(theme);
-            style.picked_split.width = 2.0;
-            style.hovered_split.width = 2.0;
-            style
-        })
-}
 
 pub(crate) fn project_avatar<'a>(
     app: &App,

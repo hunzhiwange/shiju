@@ -26,11 +26,11 @@ use super::{
     App, AgentLaunch, Dialog, Message, Project, SessionKey, Surface, Tab, Workbench,
     update::{Action, Event, draft_text},
 };
+use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::terminal_panel::group_tab;
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar_row, project_header, project_query, sidebar_button,
     sidebar_header, sidebar_note, sidebar_section, sidebar_surface, vertical, with_project_menu,
-    with_sidebar_divider,
 };
 use crate::app::i18n::I18n;
 

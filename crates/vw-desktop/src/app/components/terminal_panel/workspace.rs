@@ -16,9 +16,10 @@ use iced::{Alignment, Border, Element, Length, Theme};
 
 use super::group_tab;
 use crate::app::cli_workbench::{self, Event, Surface};
+use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar_row, project_header, project_query, sidebar_note,
-    sidebar_section, with_project_menu, with_sidebar_divider,
+    sidebar_section, with_project_menu,
 };
 use crate::app::message::TerminalMessage;
 use crate::app::project_order::ProjectList;

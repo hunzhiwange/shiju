@@ -19,6 +19,7 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum ModelRequest {
+    Describe,
     Open { request: serde_json::Map<String, Value> },
     Read { stream: u64 },
     Close { stream: u64 },
@@ -27,6 +28,7 @@ enum ModelRequest {
 impl ModelRequest {
     fn payload(self) -> io::Result<Value> {
         match self {
+            Self::Describe => Ok(json!({"op": "describe"})),
             Self::Open { request } => {
                 if request.keys().any(|key| matches!(
                     key.to_ascii_lowercase().as_str(), "url" | "base_url" | "baseurl" | "endpoint" | "workspace" | "path" | "tools" | "tool_choice" | "parallel_tool_calls"

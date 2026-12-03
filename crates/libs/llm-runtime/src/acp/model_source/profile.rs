@@ -165,7 +165,7 @@ impl AcpLaunchProfile {
                 _agent == "omp" ||
                 _agent == "junie" ||
                 _agent == "grok" || _agent == "gemini" || _agent == "vibe" ||
-                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak" || _agent == "mimo-code",
+                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen" | "stakpak" | "mimo-code") || matches!(_agent, "codex" | "deepagents"),
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
             if _agent == "grok" {
@@ -196,16 +196,16 @@ impl AcpLaunchProfile {
                     _agent, &config.command, &config.args,
                 ).map_err(anyhow::Error::msg)?;
             }
-            if _agent == "qwen" {
-                // prepare_profile verifies the installation before allocation;
-                // the driver rechecks exact Node/JS identity before settings.
-                anyhow::ensure!(config.env.is_empty(), "Windows Qwen requires a gateway-owned launch environment");
-            }
             if _agent == "gemini" {
                 anyhow::ensure!(config.env.is_empty(), "Windows Gemini requires a gateway-owned launch environment");
             }
             if _agent == "mimo-code" {
                 anyhow::ensure!(config.env.is_empty(), "Windows MiMo requires a gateway-owned launch environment");
+            }
+            if _agent == "qwen" {
+                // prepare_profile verifies the installation before allocation;
+                // the driver rechecks exact Node/JS identity before settings.
+                anyhow::ensure!(config.env.is_empty(), "Windows Qwen requires a gateway-owned launch environment");
             }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)

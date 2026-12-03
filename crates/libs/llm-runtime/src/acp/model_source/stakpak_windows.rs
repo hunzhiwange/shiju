@@ -11,6 +11,7 @@ pub fn bind_windows_stakpak_session(
     let config = profile.config().clone();
     let reference = config.env[REFERENCE_ENV].clone();
     let binding = profile.binding.clone();
+    profile.session_model_id = Some(binding.identity().model.clone());
     profile.stakpak_windows_session = Some(acp_client::StakpakWindowsSession::new(
         reference,
         Arc::new(move |io, started, revoked| {

@@ -9,7 +9,7 @@
 
 ## 当前拒绝与正向待验
 
-旧 `stream_inner` 统一拒绝 ACP 使用所选连接。共享修复 `5fe52fb082` 改按已审适配器及模型合同检验。Windows 生产合约目前对 `session_model` 和 `cli_local` 均关闭，选模先返回 `UnsupportedCli`。静态复查定位到三处生产启动缺口。启动进程尚未为 OpenCode 注入一次性内部 HTTP 密码，Windows 私有启动目录仅接入 GLM，OpenCode 共享驱动要求裸 `acp` 且在非 Unix 上拒绝私有状态和管理员策略。Windows Job Object 用于进程回收，OpenCode 的内部监听和原生子工具还需通过受审执行边界验证。 [选模顺序](../../../../../crates/libs/llm-runtime/src/acp/source_selection.rs) · [私有启动目录](../../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [生产进程入口](../../../../../crates/libs/acp-client/src/client/process.rs) · [OpenCode 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/opencode.rs)
+旧 `stream_inner` 统一拒绝 ACP 使用所选连接。共享修复 `5fe52fb082` 改按已审适配器及模型合同检验。Windows 生产合约目前对 `session_model` 和 `cli_local` 均关闭，选模先返回 `UnsupportedCli`。静态复查定位到三处生产启动缺口。启动进程尚未为 OpenCode 注入一次性内部 HTTP 密码，Windows 私有启动 profile 仍未接受 OpenCode；提交 `04f51baa74` 已补 Windows 完整监听参数与私有状态 DACL 校验，管理员策略仍在非 Unix 上明确拒绝。Windows Job Object 用于进程回收，OpenCode 的内部监听和原生子工具还需通过受审执行边界验证。 [选模顺序](../../../../../crates/libs/llm-runtime/src/acp/source_selection.rs) · [私有启动目录](../../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [生产进程入口](../../../../../crates/libs/acp-client/src/client/process.rs) · [OpenCode 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/opencode.rs)
 
 | 场景 | 两架构静态预期 | 预期上游推理请求数 |
 | --- | --- | --- |
@@ -24,19 +24,30 @@ OpenCode 按选定模型分派协议。共享驱动为 Responses 选用 `@ai-sdk
 
 ## 统一回归
 
-双架构夹具接入已登记的 `acp_bound_windows_opencode`，包含表中的三项连接场景。独立 Windows 用例覆盖按模型选择 Responses 或 Chat，以及两个模型来源的能力与启动门槛。端到端回归前，任务 136 需让公用夹具先用现有 Windows 私有目录入口创建隔离树内的 `config/acp-runtime/windows`，再复制受审制品。当前复制逻辑通过 `create_dir_all` 创建该目录，正式发现要求受保护 DACL，静态上可能先在制品发现处退出。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/opencode.json) · [Windows 用例](../../../../../crates/libs/llm-runtime/tests/acp_opencode_windows.rs) · [公用夹具](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [正式发现](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
+双架构夹具接入已登记的 `acp_bound_windows_opencode`，包含表中的三项连接场景。独立 Windows 用例覆盖按模型选择 Responses 或 Chat，以及两个模型来源的能力与启动门槛。旧暂存 DACL 阻塞已由任务 136 的提交 `20f8c0ed88` 消除：`copy_runtime` 对隔离树内的 `config/acp-runtime/windows` 使用现有 `create_or_verify`，再复制受审制品。此处仅静态核对，不声称原生发现已通过。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/opencode.json) · [Windows 用例](../../../../../crates/libs/llm-runtime/tests/acp_opencode_windows.rs) · [公用夹具](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [正式发现](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs)
 
 在两种原生 Windows MSVC 主机分别准备所对应的无凭据安装树，将其根目录设为 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，核对 CLI 版本与 PE 摘要后执行。
 
 ```powershell
 rustc -vV
 py -3 -m unittest discover -s scripts/tests -p test_opencode_windows_probe.py
+py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_opencode_
 py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --test acp_opencode_windows
 py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_opencode -- --ignored --exact --nocapture
 ```
 
-每架构预期命中 2 项独立用例和 1 项网关用例。记录 OS、Rust host、源码版本、制品版本与摘要、退出码、实际命中数及脱敏结果。拒绝场景记录阶段与上游计数，上游协议及认证布尔值在零请求时不适用。
+每架构预期命中 5 项 Windows 驱动用例、2 项独立用例和 1 项网关用例。记录 OS、Rust host、源码版本、制品版本与摘要、退出码、实际命中数及脱敏结果。拒绝场景记录阶段与上游计数，上游协议及认证布尔值在零请求时不适用。
 
 生产隔离接通后，从正式聊天入口独立验收原生供应商 Responses。核对主请求与标题请求、两轮原生工具调用与同一调用 ID 的结果回放、XDG 与私有历史、取消后上游流关闭、错误来源及撤权后上游零新增请求。Chat 作为协议对照。ChatGPT 回环和获授权真实账户等任务 6 具备对应条件后分别留存回执。 [Responses 对照夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/opencode.json)
 
-本轮只做静态核对并编写用例。Cargo、红绿灯、单元测试、Windows 安装与回环、真实账户请求均未执行，实际测试数为 0。
+既有用例已编写，本轮只做静态核对。Cargo、红绿灯、单元测试、Windows 安装与回环、真实账户请求均未执行，实际测试数为 0。
+
+## 2026-12-03 接续结论
+
+现有双架构夹具已包含原生 Responses、Chat 的选模拒绝和 ChatGPT 的连接拒绝；两项独立用例及前序新增的五项驱动用例已覆盖当前可执行边界，无需重复编写。三项连接拒绝、参数限制和私有历史保护可独立进入统一回归，不等待 ChatGPT 正向开放。受审原版安装树仍需按各自主机准备，夹具暂存 DACL 不再列为实施阻塞。
+
+真实对话正向实施仍缺前序 Windows 任务 53 提供的受审执行边界及生产接线：支持内部回环服务、原生工具和子进程回收的隔离合同；最终子进程环境中的一次性 HTTP 认证；OpenCode 私有 XDG profile；Windows 管理员配置优先级与冲突拒绝。当前通用 Job Object 仅证明回收机制，不能替代工具权限边界，Darwin Seatbelt 也不是 Windows 等价路径。本卡不修改公共计划归属的共享生产入口，保留两个来源的关闭状态。
+
+任务 6 的 Windows 授权适配与隔离单测已编写，状态为待回归；生产 `available_locally` 仍限制 Unix。ChatGPT 正向分支另需双架构、异用户与获授权浏览器回执，再由所属任务开放入口，不再将其描述为完全缺少授权实现。原生 API key 拒绝分支独立于此条件。
+
+本卡维持 `已阻塞`，仅针对尚无受审 Windows 执行边界的正向实施；上述已写齐分支待统一回归。恢复输入为任务 53 的受审边界与接线交付，以及 x64/ARM64 原生主机和对应安装树；ChatGPT 分支另消费任务 6 的生产开放和授权回执。本次未运行 Cargo、测试或实机验收，实际执行测试数仍为 0。

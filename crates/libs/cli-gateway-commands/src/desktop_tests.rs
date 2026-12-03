@@ -135,3 +135,29 @@ async fn api_desktop_commands_cover_preferences_skills_and_guarded_host_actions(
         assert_request(&requests, method, path, body);
     }
 }
+
+
+#[tokio::test(flavor = "current_thread")]
+async fn desktop_acp_install_requires_host_confirmation_and_transmits_only_explicit_consent() {
+    let terms = json!({"agent":"poolside","version":"1.0.16","architecture":"x86_64",
+        "archive_sha256":"fixed-fixture-digest","terms_url":"https://poolside.ai/eula"});
+    let choice = json!({"accepted":true,"terms":terms});
+    let (port, requests) = spawn_server(vec![
+        json!({"supported":true,"shell":"PowerShell","commands":[],"terms":terms}),
+        json!("installed"), json!("installed"),
+    ]);
+    let port = port.to_string();
+    let common = ["--host", "127.0.0.1", "--port", port.as_str()];
+    let error = run_command(&common, &["desktop", "acp-install", "poolside"], b"").await.unwrap_err();
+    assert!(error.contains("--yes"));
+    assert!(matches!(requests.try_recv(), Err(TryRecvError::Empty)));
+    run_command(&common, &["desktop", "acp-install-instructions", "poolside"], b"").await.unwrap();
+    assert_request(&requests, "GET", "/v1/desktop/acp-install/poolside", Value::Null);
+    let yes = ["--host", "127.0.0.1", "--port", port.as_str(), "--yes"];
+    run_command(&yes, &["desktop", "acp-install", "poolside", "--consent", "-"],
+        &serde_json::to_vec(&choice).unwrap()).await.unwrap();
+    assert_request(&requests, "POST", "/v1/desktop/acp-install/poolside", json!({"consent":choice}));
+    // --yes alone confirms a host mutation, never manufactures supplier consent.
+    run_command(&yes, &["desktop", "acp-install", "poolside"], b"").await.unwrap();
+    assert_request(&requests, "POST", "/v1/desktop/acp-install/poolside", json!({}));
+}

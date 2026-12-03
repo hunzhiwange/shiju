@@ -14,14 +14,13 @@ use vw_api_acp_model::acp_model_source::{
 };
 
 #[test]
-fn windows_poolside_model_sources_require_a_reviewed_artifact() {
+fn windows_poolside_installation_keeps_model_sources_closed_until_isolation_is_reviewed() {
     let agent = "poolside";
-    let unavailable = "当前 Windows 架构暂无受审 ACP 托管制品";
-    assert_eq!(
-        acp_agent_registry::builtin_agent_install_unavailable_reason(agent).as_deref(),
-        Some(unavailable)
-    );
-    assert!(acp_agent_registry::reviewed_agent_command(agent).unwrap().is_none());
+    let unavailable = "Windows ACP has no reviewed launch for the selected model source";
+    assert!(acp_agent_registry::builtin_agent_install_supported(agent));
+    let terms = acp_agent_registry::builtin_agent_install_terms(agent).unwrap();
+    assert_eq!(terms.version, "1.0.16");
+    assert_eq!(terms.agent, agent);
 
     let available = capabilities(agent);
     assert_eq!(acp_agent_registry::windows_acp_model_sources(agent), (false, false));

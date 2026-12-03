@@ -1,6 +1,26 @@
 # Poolside 1.0.16 Windows 回执
 
-2026-12-03 重新下载并静态核对了两种原生架构的固定供应商制品。共享提交 `6b6773d57` 已接入固定 TAR.GZ，当前首个生产断点改为缺少显式 EULA 同意入口。Windows 合约保留 `pending`，生产网关关闭安装、默认启动与两种模型来源。Poolside 沙箱和暂存写回实现还依赖 Unix 宿主接口。
+2026-12-03 已接入显式 EULA 选择的生产安装路径，固定双架构 TAR.GZ 合约只开放安装、身份核验和发现。网关按当前请求校验用户明确选择的代理、版本、架构、归档摘要和条款 URL；旧入口、未同意和身份不符均在下载前拒绝。当前首个实施阻塞改为 Windows Docker 与宿主隔离入口，`cli_local`、`session_model` 继续关闭。未运行安装、Cargo、单元测试、打包、实机验收或发布。
+
+## 显式同意的网关与 CLI 入口
+
+`GET /v1/desktop/acp-install/poolside` 发布 `supported`、`commands` 和 `terms`。`terms` 包含 `agent`、固定 `version`、当前网关 `architecture`、固定 `archive_sha256` 以及 `terms_url: https://poolside.ai/eula`。安装能力不代表 Docker、模型、工具或技能通过；用户仍需自行阅读供应商条款。条款来自供应商 URL，ShiJu 不把制品版本冒充供应商条款版本。
+
+正常 CLI 入口沿用现有远端网关认证、租户上下文和宿主变更 `--yes` 门禁：
+
+```powershell
+shiju desktop acp-install-instructions poolside
+```
+
+用户阅读条款并明确决定接受后，可自行保存 JSON 文件 `poolside-consent.json`，内容是 `{"accepted":true,"terms":<本次 GET 返回的完整 terms 对象>}`。`<...>` 是说明占位，需由用户替换为原始 JSON 对象；不要执行自动把 `accepted` 写为 true 的脚本。随后使用相同网关连接参数执行：
+
+```powershell
+shiju desktop acp-install poolside --consent poolside-consent.json --yes
+```
+
+API 请求为 `POST /v1/desktop/acp-install/poolside`，JSON body `{"consent":{"accepted":true,"terms":<完整 terms 对象>}}`；仍可用既有 `report`、`install_id` 查询参数。没有条款要求的其他 ACP 继续用 `{}`。不接受环境变量、全局记忆或其他安装请求留下的同意，`--yes` 单独出现也不会填充同意。跨版本、跨架构、跨制品或改换条款 URL 必须重新选择。网关和注册层安装函数都校验，每个请求独立；直接调用旧 `install_builtin_agent`、`install_builtin_agent_with_log` 也不能绕过。无同意、拒绝和失配返回 `Explicit acceptance of the current Poolside artifact EULA is required`，在幂等发现和下载之前停止。
+
+桌面现有安装按钮保持原状，不自动代填许可选择；其旧客户端请求在网关被明确拒绝。固定安装参数为 `acp --sandbox required`；模型驱动及隔离门禁维持关闭。
 
 ## 制品身份
 
@@ -13,7 +33,7 @@
 
 ## 共享接线与剩余阻塞
 
-- **安装与用户同意**。共享 `NativeArtifact`、`install.py` 与 `windows_tar.py` 已支持固定 TAR.GZ 的精确压缩/解压字节数、原始成员白名单、摘要复核及私有原子发布，本 key 候选已补齐该字段形状。网关 `InstallQuery` 当前仅有 `report`、`install_id`，安装 GET/POST 未承载供应商条款、版本和用户明确同意；仓库安装路径也未发现 Poolside EULA 同意记录或专用导入入口。普通“安装”请求不能代替该确认。首方脚本的 `POOL_INSTALL_ACCEPT_EULA=1` 是其自身显式同意入口，ShiJu 不自动设置、不继承它作为本次同意凭证，也不执行脚本。需在网关及其调用者接好可核对的供应商条款同意边界，或提供用户主动完成首方安装后的固定制品受审导入，再考虑提升合约。双架构仍需冷装、取消、重试、幂等、重启发现、错误架构和摘要篡改回归。 [Windows 合约分发](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [固定制品安装器](../../../../crates/libs/acp-agent-registry/src/managed_runtime/install.py) · [网关安装接口](../../../../crates/libs/gateway-desktop/src/desktop_acp_install.rs)
+- **安装与用户同意**。共享 TAR.GZ 安装已接通本 key 的双架构 `reviewed` 合约，继续核对精确压缩/解压大小、完整文件清单、原始入口摘要与 PE 架构，并复用私有暂存及原子发布。新同意入口见上节。安装正向路径、取消、重试、幂等、重启发现、错误架构和摘要篡改仍留待统一回归；本轮只编写注册层、HTTP、客户端与 CLI 独立测试。 [网关安装接口](../../../../crates/libs/gateway-desktop/src/desktop_acp_install.rs) · [同意校验](../../../../crates/libs/acp-agent-registry/src/install_consent.rs)
 - **宿主私有状态和真实隔离**。`AcpLaunchProfile::new_for_agent` 的 Windows 私有 DACL 分支目前仅接收 GLM。任务 53 可复用已有 DACL 构造处理经审查的 Poolside 启动器，并保留非受审入口的拒绝。Poolside v3 的引擎用 Unix Docker socket，启用技能后使用 Seatbelt 限制宿主扫描和激活，MCP stdio 另走受审 worker。Windows 补丁需先确认原版引擎能通过 Windows Docker 端点运行固定镜像和只读绑定，再为宿主提供等效受控通路，将引擎、MCP worker 与 Docker 容器分别纳入权限和生命周期。保留本机回环模型绑定，禁止把可控制 Docker 的端点透传给模型工具，验证重解析点拒绝、私有目录读取范围及会话结束后的回收。 [私有启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [Poolside 启动器](../../../../patches/acp-model-source/poolside/launcher.py) · [MCP 桥](../../../../patches/acp-model-source/poolside/mcp_bridge.py) · [Windows 隔离标准流](../../../../crates/libs/acp-host-io/src/isolated_stdio/windows.rs)
 
 共享提交 `f1695da496` 已让 Windows 能力回读省略历史版本及平台，Poolside 探针补齐这两个字段的拒绝断言。同一提交增加了 stdio 和 HTTP 验收夹具，后续可用 stdio 与 Poolside 私有 HTTP 桥对接验证。当前 AppContainer 零能力入口通过私有标准流通信，直接 Docker 端点、挂载和宿主扫描仍需受控通路。 [能力注解](../../../../crates/libs/llm-runtime/src/acp/controls.rs) · [共享验收夹具](../../../../scripts/verify_acp_windows.py) · [原生隔离回执](../mcp-acceptance/windows/native-isolation.md)
@@ -22,7 +42,7 @@
 
 ## 待回归
 
-在 Windows 11 x64 与 ARM64 各用原生标准用户及对应网关运行。可将同架构原版归档的绝对路径设置为 `SHIJU_ACP_WINDOWS_POOLSIDE_ARCHIVE`，探针会检查归档、唯一 EXE、摘要和架构。生产网关探针检查安装、发现和两种模型来源的关闭行为。安装路径仍关闭时，设计的深度失败更新为 `poolside_explicit_eula_consent_unavailable`，前置断言失败会优先报告。
+在 Windows 11 x64 与 ARM64 各用原生标准用户及对应网关运行。可将同架构原版归档的绝对路径设置为 `SHIJU_ACP_WINDOWS_POOLSIDE_ARCHIVE`，探针会检查归档、唯一 EXE、摘要和架构。生产网关探针检查安装条款发布、无同意请求及旧入口拒绝、冷装环境发现与两种模型来源关闭。原版诊断与无同意/拒绝/错误版本的门禁检查后，深度失败更新为 `poolside_windows_docker_host_isolation_unavailable`，前置断言失败会优先报告。探针不为有效制品生成同意，不执行生产安装；正向安装需用户通过上述显式入口选择。
 
 已获授权的原版对照可同时设置 `SHIJU_ACP_WINDOWS_POOLSIDE_STOCK=1`。探针只使用私有目录中已核对的原版 PE，以 Job Object 运行 `--version` 并核对进程架构和退出回收，再通过网关诊断发送一次 `initialize`，固定启动参数为 `acp --sandbox required`。握手结果单独记录。若返回启动或握手失败，使用该诊断状态定位首次中断，Docker 映射、模型、提示和工具执行仍需后续回归。
 
@@ -45,7 +65,7 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding
 
 首个生产阻塞仍是共享任务 53 的 tar.gz 安装或经 EULA 同意的固定制品导入入口；后续还需 Poolside 私有 DACL 启动目录与等效 Windows Docker/宿主隔离实现。可行替代保留为显式授权的原版诊断，只核对版本与 initialize，不能作为安装、模型和工具支持证据。所需外部输入仍为获授权的双架构 Windows Docker 环境、供应商许可/同意依据与前述共享入口。按照快速执行约定，本轮未运行 Cargo、单元测试、打包或实机验收；新增测试留待统一回归。
 
-## 2026-12-03 TAR.GZ 共享修复后的候选清单
+## 2026-12-03 TAR.GZ 共享修复后的候选清单（显式同意接线前）
 
 两包重新从固定 v1.0.16 官方 URL 获取，压缩字节数、归档 SHA-256、唯一文件摘要及 PE Machine 均与上表一致。原始 TAR 头没有顶层目录前缀，文件类型为常规 `0`，没有链接、稀疏或扩展头；入口后仅有零填充。原始文件名不能改成 `pool.exe` 后再作为归档成员白名单。以下完整解压流字节数包含头、文件补齐和归档结束后的零块，不能用 EXE 大小代替。
 
@@ -59,3 +79,11 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test onboarding
 本轮读取的[首方安装脚本](https://downloads.poolside.ai/pool/install.ps1) SHA-256 为 `6f66d23ef04594cf0d7e259ff9d2df7be4fb1fd12dee7a8807562f873123a584`，第 22、169–190 行展示环境变量与交互同意分支，条款指向 [Poolside EULA](https://poolside.ai/eula)。此 URL 可更新，摘要只标识本次读取内容，不表示条款已接受。没有执行该脚本或任何供应商二进制。
 
 当前首个阻塞是上述 EULA 接线，后续依次需要私有启动目录、Windows Docker 与宿主隔离、双架构原生证据。已排除把普通安装点击、进程继承环境或原始 PE 合约当作替代同意通路；原版显式诊断仍保留。只完成静态包检查、代码和测试编写，未运行安装、Cargo、单元测试、打包、实机验收或发布。
+
+## 当前实施与待回归
+
+本轮已完成 EULA 请求形状、公开制品身份、注册层不可绕过校验、网关接线、认证客户端传递、CLI 正常入口，以及两架构固定生产安装合约。原有空 body 安装调用继续保留；一旦提交 body 就严格解析，畸形 JSON、缺项和未知字段不能被当作无同意静默忽略。独立测试覆盖精确身份正向选择、逐字段失配、明确拒绝、缺字段/错误类型、并行或后续请求不能复用、旧安装函数拒绝、租户请求头、CLI `--yes` 不等于同意。Python 探针与模型门禁测试已适配“安装可用但模型仍关闭”。不修改任务 53/Gemini 所有的 `windows.rs`、`install.py` 或共享安装格式测试。
+
+统一回归补：`acp-agent-registry --lib windows_poolside_`、`gateway-desktop --lib windows_poolside_`、`gateway-desktop-settings --lib acp_install_`、`cli-gateway-commands --lib desktop_acp_install_`、`llm-runtime --lib windows_poolside_`（均走 `scripts/cargo_slot.py` 且 `-j 1 --locked`），以及上文 Python 测试与双架构私有安装/拒绝探针。本轮仅通过定向 Rust/Python 静态语法、JSON 解析与 Git 差异检查；安装、模型和原生执行用例实际运行数均为零，不宣称正向安装已通过。
+
+当前首个真实实施断点是 Poolside 引擎的 Windows Docker 与宿主隔离/私有状态；需受控 Docker 端点、等效宿主扫描限制、容器/MCP worker 与宿主进程的权限及生命周期接线。安装可交付路径已写齐，禁止以本轮安装接线为依据打开模型、技能或工具能力。任务 16 保留 `已阻塞`，未完成的模型和原生证据按后续统一回归跟踪。

@@ -1,11 +1,12 @@
 //! 在网关主机安装固定白名单中的 ACP 包。
 use axum::{
+    body::Bytes,
     Json,
     extract::{Path, Query},
     response::{IntoResponse, Response},
 };
 use acp_agent_registry::builtin_agent_install_unavailable_reason;
-use gateway_desktop_settings::{AcpInstallInstructions, AcpInstallReport};
+use gateway_desktop_settings::{AcpInstallInstructions, AcpInstallReport, AcpInstallTerms};
 use gateway_types::ApiError;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -34,6 +35,10 @@ pub(super) async fn install_get(Path(agent): Path<String>) -> Json<AcpInstallIns
         shell: if cfg!(windows) { "PowerShell" } else { "POSIX shell" }.into(),
         commands: acp_agent_registry::manual_install_commands(&agent),
         unavailable_reason,
+        terms: acp_agent_registry::builtin_agent_install_terms(&agent).map(|terms| AcpInstallTerms {
+            agent: terms.agent, version: terms.version, architecture: terms.architecture,
+            archive_sha256: terms.archive_sha256, terms_url: terms.terms_url,
+        }),
     })
 }
 
@@ -44,13 +49,30 @@ pub(super) struct InstallQuery {
     install_id: Option<String>,
 }
 
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct InstallRequest {
+    consent: Option<acp_agent_registry::InstallConsent>,
+}
+
 pub(super) async fn install_post(
     Path(agent): Path<String>,
     Query(query): Query<InstallQuery>,
+    body: Bytes,
 ) -> Result<Response, ApiError> {
     if let Some(message) = builtin_agent_install_unavailable_reason(&agent) {
         return Err(ApiError::bad_request(message));
     }
+    // Preserve legacy empty-body installers. Any supplied body must be valid,
+    // strict JSON; malformed or partial consent is never silently ignored.
+    let request: InstallRequest = if body.is_empty() {
+        InstallRequest::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|_| ApiError::bad_request("Invalid ACP installation consent body"))?
+    };
+    acp_agent_registry::validate_install_consent(&agent, request.consent.as_ref())
+        .map_err(ApiError::bad_request)?;
     let cancellation = CancellationToken::new();
     let mut log = acp_agent_registry::InstallLog::default();
     {
@@ -67,7 +89,7 @@ pub(super) async fn install_post(
     }
     let _guard = InstallGuard;
     let result = cancellation
-        .run_until_cancelled(acp_agent_registry::install_builtin_agent_with_log(&agent, &mut log))
+        .run_until_cancelled(acp_agent_registry::install_builtin_agent_with_consent(&agent, &mut log, request.consent.as_ref()))
         .await
         .unwrap_or_else(|| Err(gateway_desktop_settings::ACP_INSTALL_CANCELLED.into()));
     let success_message = || format!("{agent} 安装完成，请测试连接；首次使用可能需要登录");

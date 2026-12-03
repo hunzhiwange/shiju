@@ -10,6 +10,26 @@ pub struct AcpInstallInstructions {
     pub commands: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms: Option<AcpInstallTerms>,
+}
+
+/// The exact gateway artifact and supplier terms the user is choosing.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpInstallTerms {
+    pub agent: String,
+    pub version: String,
+    pub architecture: String,
+    pub archive_sha256: String,
+    pub terms_url: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpInstallConsent {
+    pub accepted: bool,
+    pub terms: AcpInstallTerms,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -116,7 +136,14 @@ impl GatewayDesktopSettingsClient {
 
     /// 等待网关完成安装。
     pub async fn acp_install(&self, agent: &str) -> Result<String, String> {
-        self.request_acp_install(agent, false, None).await
+        self.request_acp_install(agent, false, None, None).await
+    }
+
+    /// Pass only a choice explicitly made by the current caller for these terms.
+    pub async fn acp_install_with_consent(
+        &self, agent: &str, consent: &AcpInstallConsent,
+    ) -> Result<String, String> {
+        self.request_acp_install(agent, false, None, Some(consent)).await
     }
 
     pub async fn acp_install_instructions(&self, agent: &str) -> Result<AcpInstallInstructions, String> {
@@ -140,7 +167,7 @@ impl GatewayDesktopSettingsClient {
             Legacy(String),
         }
 
-        match self.request_acp_install(agent, true, install_id).await? {
+        match self.request_acp_install(agent, true, install_id, None).await? {
             Reply::Report(report) => Ok(report),
             Reply::Legacy(message) => Ok(AcpInstallReport { success: true, message, steps: Vec::new() }),
         }
@@ -165,11 +192,13 @@ impl GatewayDesktopSettingsClient {
         agent: &str,
         report: bool,
         install_id: Option<&str>,
+        consent: Option<&AcpInstallConsent>,
     ) -> Result<T, String> {
         let path = acp_install_path(agent)?;
         let request = self.transport.long_running_client()?
             .post(format!("{}{}", self.transport.endpoint().base_url(), path))
-            .json(&serde_json::json!({}));
+            .json(&consent.map(|consent| serde_json::json!({"consent": consent}))
+                .unwrap_or_else(|| serde_json::json!({})));
         let request = if report { request.query(&[("report", true)]) } else { request };
         let request = if let Some(id) = install_id {
             request.query(&[("install_id", id)])

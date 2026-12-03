@@ -12,7 +12,7 @@ mod external;
 mod preferences;
 mod service;
 pub use service::{
-    AcpInstallInstructions, AcpInstallProgress, AcpInstallReport, McpExtension, McpInstallAction,
+    AcpInstallConsent, AcpInstallTerms, AcpInstallInstructions, AcpInstallProgress, AcpInstallReport, McpExtension, McpInstallAction,
     McpInstallInstructions, McpInstallStatus,
 };
 

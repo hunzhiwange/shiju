@@ -14,6 +14,19 @@ use cli_api_core::output;
 
 #[derive(Subcommand, Debug)]
 pub enum DesktopCommands {
+    /// Read the gateway's fixed ACP artifact and supplier terms before choosing.
+    AcpInstallInstructions {
+        #[arg(value_parser = required)]
+        agent: String,
+    },
+    /// Install an ACP on the gateway. --yes does not accept a supplier EULA.
+    AcpInstall {
+        #[arg(value_parser = required)]
+        agent: String,
+        /// JSON file (or -): {"accepted":true,"terms":<exact published terms>}.
+        #[arg(long, value_parser = required)]
+        consent: Option<String>,
+    },
     PreferencesGet,
     PreferencesPatch {
         #[arg(long, value_parser = required)]
@@ -93,6 +106,7 @@ impl DesktopCommands {
     pub fn dangerous_operation(&self, host: &str, port: u16) -> Option<String> {
         let endpoint = format!("http://{host}:{port}");
         let action = match self {
+            Self::AcpInstall { agent, .. } => format!("install ACP '{agent}'"),
             Self::PreferencesPatch { .. } => "patch desktop preferences".to_string(),
             Self::ToolPut { tool_type, .. } => format!("write desktop tool content '{tool_type}'"),
             Self::SkillCreate => "create desktop skill scaffold".to_string(),
@@ -105,7 +119,8 @@ impl DesktopCommands {
             Self::Reveal { path } => format!("reveal '{path}'"),
             Self::Service { command } => format!("run desktop service command '{command:?}'"),
             Self::ProjectPreferencesPut { .. } => "write desktop project preferences".to_string(),
-            Self::PreferencesGet
+            Self::AcpInstallInstructions { .. }
+            | Self::PreferencesGet
             | Self::ToolGet { .. }
             | Self::Skills
             | Self::SkillDetail { .. }
@@ -125,6 +140,18 @@ pub async fn run(
     let client = context.client();
     let project_path = context.directory();
     let response = match command {
+        DesktopCommands::AcpInstallInstructions { agent } => {
+            json!(client.acp_install_instructions(&agent).await.map_err(anyhow::Error::msg)?)
+        }
+        DesktopCommands::AcpInstall { agent, consent } => {
+            let message = if let Some(input) = consent {
+                let choice = parse::<vw_gateway_client::AcpInstallConsent>(&input, stdin, "ACP consent")?;
+                client.acp_install_with_consent(&agent, &choice).await
+            } else {
+                client.acp_install(&agent).await
+            }.map_err(anyhow::Error::msg)?;
+            json!({"message": message})
+        }
         DesktopCommands::PreferencesGet => {
             client.desktop_preferences_get().await.map_err(anyhow::Error::msg)?
         }

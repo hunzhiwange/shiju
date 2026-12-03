@@ -246,3 +246,5 @@ pub use gateway_cron::GatewayCronClient;
 pub use gateway_host_tools::GatewayHostToolsClient;
 
 pub use gateway_computer_control::GatewayComputerControlClient;
+
+pub use gateway_desktop_settings::{AcpInstallConsent, AcpInstallTerms, AcpInstallInstructions};

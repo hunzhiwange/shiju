@@ -65,12 +65,18 @@ class PoolsideWindowsTest(unittest.TestCase):
 
     def test_closed_sources_must_not_publish_historical_verification_metadata(self):
         def request(route, body=None, method=None):
-            if route == poolside.INSTALL:
+            if route.startswith(poolside.INSTALL):
                 if method == "POST":
-                    payload = json.dumps({"error": poolside.UNAVAILABLE}).encode()
+                    payload = json.dumps({"error": poolside.CONSENT_REQUIRED}).encode()
                     raise HTTPError(route, 400, "unavailable", {}, BytesIO(payload))
-                return json.dumps({"supported": False, "commands": [],
-                                   "unavailable_reason": poolside.UNAVAILABLE})
+                contract = json.loads((verifier.ROOT / (
+                    "crates/libs/acp-agent-registry/src/managed_runtime/windows/poolside.json"
+                )).read_text())
+                return json.dumps({"supported": True, "commands": [], "terms": {
+                    "agent": "poolside", "version": poolside.VERSION, "architecture": "x86_64",
+                    "archive_sha256": contract["x86_64"]["archive_sha256"],
+                    "terms_url": "https://poolside.ai/eula",
+                }})
             if route == "/global/config/acp/defaults":
                 return '{"poolside": {"command": ""}}'
             if route == "/global/config/acp/installed":
@@ -230,21 +236,20 @@ class PoolsideCandidateTest(unittest.TestCase):
             poolside.check_candidate(self.context, verifier, self.archive, candidate)
         self.assertFalse(self.entry.exists())
 
-    def test_pinned_candidates_remain_closed_and_have_complete_tar_manifests(self):
+    def test_reviewed_install_manifests_keep_model_sources_closed(self):
         contract = json.loads((verifier.ROOT / (
             "crates/libs/acp-agent-registry/src/managed_runtime/windows/poolside.json"
         )).read_text())
-        for architecture, entry_size, unpacked_size in (
-            ("x86_64", 50742672, 50749440), ("aarch64", 46838160, 46848000),
+        for architecture, unpacked_size in (
+            ("x86_64", 50749440), ("aarch64", 46848000),
         ):
             with self.subTest(architecture=architecture):
                 target = contract[architecture]
-                candidate = target["candidate"]
-                self.assertEqual(target["status"], "pending")
+                candidate = target
+                self.assertEqual(target["status"], "reviewed")
                 self.assertEqual(candidate["archive_format"], "tar_gz")
                 self.assertEqual(candidate["archive_unpacked_size"], unpacked_size)
-                self.assertEqual(candidate["bin_size"], entry_size)
                 self.assertEqual(list(candidate["files"]), [candidate["bin"]])
-                self.assertEqual(candidate["args"], ["acp"])
+                self.assertEqual(candidate["args"], ["acp", "--sandbox", "required"])
                 self.assertIs(candidate["cli_local"], False)
                 self.assertIs(candidate["session_model"], False)

@@ -20,7 +20,7 @@ STOCK_DIAGNOSTIC = "/desktop/acp-diagnostic/poolside-stock-windows"
 STOCK_ARGS = ("acp", "--sandbox", "required")
 DIAGNOSTIC_STATUSES = ("connected", "authentication_required", "startup_failed",
                        "handshake_failed", "timed_out", "cancelled")
-UNAVAILABLE = "当前 Windows 架构暂无受审 ACP 托管制品"
+CONSENT_REQUIRED = "Explicit acceptance of the current Poolside artifact EULA is required"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 
 
@@ -128,8 +128,8 @@ def run(context):
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     arch, release_arch = {"x64": ("x86_64", "amd64"), "arm64": ("aarch64", "arm64")}[context.architecture]
     target = contract[arch]
-    candidate = target["candidate"]
-    check(contract["key"] == AGENT and target["status"] == "pending"
+    candidate = {**target, "bin_size": {"x64": 50742672, "arm64": 46838160}[context.architecture]}
+    check(contract["key"] == AGENT and target["status"] == "reviewed"
           and candidate["version"] == VERSION and candidate["bin"] == f"pool-windows-{release_arch}.exe",
           "poolside_candidate_contract_changed")
     local_archive = os.environ.get("SHIJU_ACP_WINDOWS_POOLSIDE_ARCHIVE")
@@ -138,14 +138,27 @@ def run(context):
     entry = check_candidate(context, verifier, Path(local_archive), candidate) if local_archive else None
 
     instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == []
-          and instructions.get("unavailable_reason") == UNAVAILABLE,
-          "poolside_unreviewed_install_advertised")
-    reject(context, check, INSTALL, "POST", UNAVAILABLE, "poolside_unreviewed_install_rejection")
+    expected_terms = {
+        "agent": AGENT, "version": VERSION, "architecture": arch,
+        "archive_sha256": candidate["archive_sha256"], "terms_url": "https://poolside.ai/eula",
+    }
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and instructions.get("terms") == expected_terms,
+          "poolside_install_terms_mismatch")
+    # Never manufacture an acceptance for the valid artifact. These requests must
+    # stop before download, including the legacy report/cancellation entry shape.
+    reject(context, check, INSTALL, "POST", CONSENT_REQUIRED, "poolside_missing_consent_not_rejected", {})
+    reject(context, check, INSTALL + "?report=true&install_id=poolside-rejected", "POST",
+           CONSENT_REQUIRED, "poolside_parallel_entry_missing_consent_not_rejected", {})
+    reject(context, check, INSTALL, "POST", CONSENT_REQUIRED, "poolside_declined_consent_not_rejected",
+           {"consent": {"accepted": False, "terms": expected_terms}})
+    stale_terms = {**expected_terms, "version": "invalid-version"}
+    reject(context, check, INSTALL, "POST", CONSENT_REQUIRED, "poolside_stale_consent_not_rejected",
+           {"consent": {"accepted": True, "terms": stale_terms}})
     spec = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
     installed = json.loads(context.request("/global/config/acp/installed"))
     check(spec["command"] == "" and spec.get("args", []) == [] and installed.get(AGENT) is False,
-          "poolside_unreviewed_launch_advertised")
+          "poolside_rejected_install_changed_discovery")
 
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     sources = ("cli_local", "session_model")
@@ -170,4 +183,4 @@ def run(context):
 
     if stock:
         check_stock_entry(context, verifier, entry)
-    check(False, "poolside_explicit_eula_consent_unavailable")
+    check(False, "poolside_windows_docker_host_isolation_unavailable")

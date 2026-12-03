@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 /// 按网关所在平台安装内置代理，不接收任意命令、包名或 URL。
 pub async fn install_builtin_agent(agent: &str) -> Result<(), String> {
-    install(agent, &mut InstallLog::default()).await
+    install_builtin_agent_with_consent(agent, &mut InstallLog::default(), None).await
 }
 
 #[derive(Clone, Default, serde::Serialize)]
@@ -43,6 +43,17 @@ pub async fn install_builtin_agent_with_log(
     agent: &str,
     log: &mut InstallLog,
 ) -> Result<(), String> {
+    install_builtin_agent_with_consent(agent, log, None).await
+}
+
+/// Consent is checked for every request before discovery, downloads or staging.
+/// No environment variable or earlier/concurrent request can authorize this call.
+pub async fn install_builtin_agent_with_consent(
+    agent: &str,
+    log: &mut InstallLog,
+    consent: Option<&crate::InstallConsent>,
+) -> Result<(), String> {
+    crate::validate_install_consent(agent, consent)?;
     install(agent, log).await
 }
 

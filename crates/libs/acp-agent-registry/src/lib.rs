@@ -3,6 +3,10 @@
 pub mod agent_registry;
 #[cfg(not(target_arch = "wasm32"))]
 mod install;
+#[cfg(not(target_arch = "wasm32"))]
+mod install_consent;
+#[cfg(not(target_arch = "wasm32"))]
+pub use install_consent::{InstallConsent, InstallTerms, INSTALL_CONSENT_REQUIRED, builtin_agent_install_terms, validate_install_consent};
 mod managed_runtime;
 
 pub use agent_registry::{
@@ -12,7 +16,7 @@ pub use agent_registry::{
     resolve_agent_command, resolve_agent_spec, resolve_agent_spec_with_overrides,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use install::{builtin_agent_install_unavailable_reason, InstallDownload, InstallLog, InstallProgress, builtin_agent_install_supported, install_builtin_agent, install_builtin_agent_with_log, manual_install_commands, run_installer};
+pub use install::{builtin_agent_install_unavailable_reason, InstallDownload, InstallLog, InstallProgress, builtin_agent_install_supported, install_builtin_agent, install_builtin_agent_with_log, install_builtin_agent_with_consent, manual_install_commands, run_installer};
 pub use managed_runtime::{linux_native_only, verify_fixed_linux_cli_launch, verify_linux_acp_installation, reviewed_agent_command, verify_auggie_restricted_executable, verify_droid_restricted_executable, verify_openclaw_mcp_executable, verify_openclaw_restricted_executable, verify_reviewed_agent_executable, verify_vtcode_mcp_executable, verify_vtcode_skill_executable};
 #[cfg(target_os = "macos")]
 pub use managed_runtime::verify_bound_model_executable;
@@ -53,6 +57,6 @@ pub use managed_runtime::{reviewed_windows_glm_node, verify_windows_acp_installa
 
 #[cfg(target_os = "linux")]
 pub use managed_runtime::{
-    LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, LinuxRuntimeLease,
+    LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, LinuxRuntimeLease, LinuxSourceRecipe,
     is_linux_session_runtime_entry, stage_reviewed_linux_runtime, verify_reviewed_linux_host_entry,
 };

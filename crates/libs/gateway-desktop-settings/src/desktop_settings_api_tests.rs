@@ -653,3 +653,34 @@ async fn browser_install_posts_allowed_backend_with_tenant_headers() {
     assert_tenant_headers(&request, &scope);
     server.join();
 }
+
+
+#[tokio::test]
+async fn acp_install_consent_is_explicit_request_scoped_and_keeps_tenant_headers() {
+    let scope = TenantScope::new("desktop-platform", "desktop-company").unwrap();
+    let terms = crate::AcpInstallTerms {
+        agent: "poolside".into(), version: "1.0.16".into(), architecture: "x86_64".into(),
+        archive_sha256: "fixture-digest".into(), terms_url: "https://poolside.ai/eula".into(),
+    };
+    let server = test_support::server_with_tenant_scope(vec![
+        (200, json!({"supported":true,"shell":"PowerShell","commands":[],"terms":terms})),
+        (200, json!("installed")), (400, json!({"error":"consent required"})),
+    ], scope.clone());
+    let client = server.client();
+    let info = client.acp_install_instructions("poolside").await.unwrap();
+    assert_eq!(info.terms.as_ref(), Some(&terms));
+    let read = server.take_request();
+    assert_eq!(read.method, "GET");
+    assert_tenant_headers(&read, &scope);
+    let choice = crate::AcpInstallConsent { accepted: true, terms };
+    client.acp_install_with_consent("poolside", &choice).await.unwrap();
+    let accepted = server.take_request();
+    assert_eq!(accepted.body, json!({"consent":choice}));
+    assert_tenant_headers(&accepted, &scope);
+    // The same client must not cache the preceding choice for legacy callers.
+    assert!(client.acp_install("poolside").await.is_err());
+    let missing = server.take_request();
+    assert_eq!(missing.body, json!({}));
+    assert_tenant_headers(&missing, &scope);
+    server.join();
+}

@@ -106,3 +106,26 @@ SHIJU_HARN_TEST_ELF="${HARN_V6_ENGINE:?}" SHIJU_HARN_TEST_SHA256="${HARN_V6_ENGI
 ```
 
 独立引擎、安装和模型隔离审查表仍为空。待修复后 ARM64 正向实测、独立摘要审查、正式网关以及 AMD64 同架构回归。批准写入、MCP 和恢复保持原门控。
+
+## 2026-12-03 ARM64 TLS 修复复验
+
+- 使用 `c4b4cac935` 的固定配方与已核实的 ARM64 源码及 Cargo 下载缓存，离线串行构建 Harn CLI，退出 0，Cargo 用时 12m26s。旧编译中间目录已被上轮构建器清理，本轮保留专属增量目录。复制后复核 Harn 0.10.201、AArch64 ELF64 PIE、加载器、动态库与权限。引擎 SHA-256 为 `e4a6a3cadc0a2f5911fa908271fc685cf39598b2b51fe7a1de1682e7dc18cb25`。动态闭包原始输出 SHA-256 为 `cb8c8d8eb07903bcf795b550e55505b399aac102018be93d1eb4e636ae1a0c4d`，闭包各文件另有独立摘要。北京时间 22:24:53 已核对 Cargo、rustc、链接器和物理槽 1 锁全部退出。资产在 ARM64 客户机 `~/acp-acceptance/harn-task25.QhI1wV/tls-fixed`。 [修复后收据](harn-arm64-worker-tls-fixed.json)
+- 原探针在同一 ELF 上取得 4 次模型请求与 3 次模型响应，包含首轮读取和按原 ID 回传。此前的证书初始化 panic 已消失。第二轮无工具答复触发 Harn 完成确认，原夹具欠最后一次响应并最终超时。新增确认分支要求看到原生提示，再补回应。同架构只增量重编目标 `harn_linux_worker`，用时 3.75s。北京时间 22:27:13 再次确认槽 1 和全部构建进程已退出。
+- 更新后的探针直接运行，11.04s，退出 0，有效测试 1/1。通过真实受限 Worker 完成两个流式会话轮次，5 次合成 Chat 请求均通过认证。其中首轮读取通过 `call_harn_native_fixture_read` 原 ID 回传，第二轮读取首轮历史并完成确认，取消轮在真实模型 HTTP 流建立后中止。检查 MCP 和 load 均拒绝，原生进程处于独立 PID 命名空间，`NoNewPrivs=1`、`Seccomp=2`、`Seccomp_filters=2`。取消后回收原生及沙箱进程组，私有 relay 已删除。
+- 本次只验证 ARM64 受限 Worker。未运行 AMD64 Cargo、QEMU、正式网关安装与真实供应商账户。独立生产审查表、写入、MCP 和恢复门控保持原样。
+
+## AMD64 v6 构建前准备
+
+联网 Rosetta 容器 `shiju-aionrs-amd64-build-9ff` 的普通用户 UID 为 10001，实测 `x86_64`、glibc 2.35。固定 Harn 源码为 0.10.201，`rust-toolchain.toml` 要求 1.99.1。现有工具链实测 host 为 `x86_64-unknown-linux-gnu`、release 为 1.99.1。实际核验了 Cargo 和 rustc 文件摘要，未执行 Cargo。已用 `c4b4cac935` 的固定归档、补丁和锁文件完成 `--prepare-only`，退出 0。修复补丁 SHA-256 为 `4bae5e54437d452256aba642aeff6c11816e02822986a0b3060a283a17129e37`，准备收据 SHA-256 为 `cf9e1a6c2564325d27d00cca4d4e78b5375e02008c1dee25f5a7fffb2f2bb89b`，收据标明 `compiled=false`。
+
+`/home/acceptance/harn-v6-preflight/c4b4cac935` 的源码、许可、审查和空 Cargo home 目录均为 0700。审核目录保存输入及工具链 SHA。没有继承 AionRS 的已编译文件。构建脚本用同一 `/work` 根获取物理槽 1，采用独立编译目录。入口和固定 Cargo 转接脚本通过 shell 语法检查。后者解决了此环境没有 Rustup Cargo shim 的差异，只转发固定版本。AMD64 的 ELF、闭包、版本和本地回执仍待构建。Rosetta 只承担构建，隔离与网关必须在另行分配的完整 x86_64 内核环境验收。
+
+获分配统一 Rust 时段后，从宿主运行：
+
+```sh
+/tmp/shiju-acp-lima-rosetta-amd64/ssh-builder sudo -n nerdctl exec \
+  --user 10001:10001 shiju-aionrs-amd64-build-9ff \
+  /home/acceptance/harn-v6-preflight/c4b4cac935/build.sh
+```
+
+当前任务 1 占用统一 Rust 时段，QEMU 分配给任务 6。未运行上述命令、任何 Cargo、QEMU 或网关。后续审查的三个独立验收边界记录在任务 25。

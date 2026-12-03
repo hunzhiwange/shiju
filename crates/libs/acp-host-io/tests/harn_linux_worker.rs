@@ -330,6 +330,17 @@ async fn scenario() {
         assert!(body["messages"].as_array().unwrap().iter().any(|row|
             row["role"] == "assistant" && row["content"].to_string().contains(FIRST)));
         respond(&mut client, json!({"role":"assistant","content":SECOND}), "stop").await;
+        // This fixed Harn version asks the model to confirm a tool-free final answer.
+        let (mut client, confirmation) = chat_request(&listener).await;
+        assert!(
+            confirmation["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["content"].to_string().contains("restate it briefly")),
+            "Expected the native completion confirmation before starting cancellation"
+        );
+        respond(&mut client, json!({"role":"assistant","content":SECOND}), "stop").await;
         listener
     });
     assert!(peer.turn(6, session, "Read the approved file.", Some(&allowed)).await.contains(FIRST));
@@ -337,7 +348,9 @@ async fn scenario() {
     let listener = model_task.await.unwrap();
 
     peer.send(prompt_frame(8, session, "Wait for cancellation.")).await;
-    let (mut held, _) = chat_request(&listener).await;
+    let (mut held, cancelled) = chat_request(&listener).await;
+    assert!(cancelled["messages"].as_array().unwrap().iter().any(|row| row["role"] == "user"
+        && row["content"].to_string().contains("Wait for cancellation.")));
     held.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n").await.unwrap();
     peer.send(json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}))
         .await;
@@ -359,6 +372,6 @@ async fn scenario() {
         }
     }
     println!(
-        "Harn ARM64 Worker: initialize; two turns; 4 authenticated Chat requests; one correlated read; MCP and load denied; cancellation and cleanup"
+        "Harn ARM64 Worker: initialize; two turns; 5 authenticated Chat requests; one correlated read; MCP and load denied; cancellation and cleanup"
     );
 }

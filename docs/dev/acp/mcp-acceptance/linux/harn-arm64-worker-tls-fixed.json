@@ -1,0 +1,160 @@
+{
+  "scope": "ARM64 fixed-source v6 candidate and real restricted Worker with synthetic Chat upstream. No production install, gateway, provider account, or independent reproducibility verdict.",
+  "build_exit_code": 0,
+  "build_started": "2026-12-03T14:12:18Z",
+  "build_finished": "2026-12-03T14:24:45Z",
+  "engine_version": "harn 0.10.201",
+  "target": "aarch64-unknown-linux-gnu",
+  "glibc": "glibc 2.35",
+  "rustc": [
+    "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "binary: rustc",
+    "commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67",
+    "commit-date: 2026-10-13",
+    "host: aarch64-unknown-linux-gnu",
+    "release: 1.99.1",
+    "LLVM version: 23.1.1"
+  ],
+  "receipt": {
+    "version": "0.10.201",
+    "source_revision": "4914194ae9f56b0046210ca90ef6f927988e727e",
+    "source_sha256": "26aca7b48967035e57924268ba86fce9b0adc8b687d006346deb755d662f7d2f",
+    "patch_sha256": "30752aa0fadd36675e1b088cbca5eb8a20de3e98cc0cc1f5a0c5b7d1e10d420a",
+    "unix_relay_patch_sha256": "4bae5e54437d452256aba642aeff6c11816e02822986a0b3060a283a17129e37",
+    "cargo_lock_sha256": "847fdd1d35c684aa8d7e29cc7165cffe3fc61f578e3aa25710a7a965159a170e",
+    "rust_toolchain": "1.99.1",
+    "launcher_patch_sha256": "976bb1a827d06654d1e7139a39a5bda3870b68ca13098ad0c9ecb9d03271d3af",
+    "target": "aarch64-unknown-linux-gnu",
+    "engine_sha256": "e4a6a3cadc0a2f5911fa908271fc685cf39598b2b51fe7a1de1682e7dc18cb25"
+  },
+  "files": {
+    "LICENSE-APACHE": {
+      "sha256": "9d76cc919a35adc1886de5cba35ca298a9c08f22dd601db9ff2e79cf10b9390b",
+      "bytes": 10759,
+      "mode": "0o600",
+      "links": 1
+    },
+    "LICENSE-MIT": {
+      "sha256": "5dd385784746f992ae1662b9a89d7506e93d99a2c411a5e56de78063de1c51b8",
+      "bytes": 1072,
+      "mode": "0o600",
+      "links": 1
+    },
+    "agent.harn": {
+      "sha256": "6e312194b007bf517450839268573adfc902bc43f3d0ca9e7506e2d819d3e9a8",
+      "bytes": 2020,
+      "mode": "0o600",
+      "links": 1
+    },
+    "build-receipt.json": {
+      "sha256": "774268bf350819774640852c48d183f1d38f5178ee87fd12aada977a34d6013a",
+      "bytes": 685,
+      "mode": "0o600",
+      "links": 1
+    },
+    "harn": {
+      "sha256": "c27063ec7feb7fd69811b5cdc99a0a819e265a7f63b8a9baaa14632a109b2258",
+      "bytes": 18782,
+      "mode": "0o700",
+      "links": 1
+    },
+    "harn-native": {
+      "sha256": "e4a6a3cadc0a2f5911fa908271fc685cf39598b2b51fe7a1de1682e7dc18cb25",
+      "bytes": 903635840,
+      "mode": "0o700",
+      "links": 1
+    },
+    "shiju_stdio.py": {
+      "sha256": "e6870d58c6c59cb1f1d224a66cdaa8455b34057249912b7bce5b9e21f95a074a",
+      "bytes": 15971,
+      "mode": "0o600",
+      "links": 1
+    }
+  },
+  "elf": {
+    "class": "ELF64",
+    "machine": "AArch64",
+    "type": "DYN",
+    "encoding": "little endian",
+    "interpreter": "/lib/ld-linux-aarch64.so.1",
+    "needed": [
+      "libgcc_s.so.1",
+      "libm.so.6",
+      "libc.so.6",
+      "ld-linux-aarch64.so.1"
+    ],
+    "runpath": null,
+    "rpath": null,
+    "stack_executable": false,
+    "gnu_relro": true,
+    "glibc_versions": [
+      "GLIBC_2.17",
+      "GLIBC_2.18",
+      "GLIBC_2.25",
+      "GLIBC_2.27",
+      "GLIBC_2.28",
+      "GLIBC_2.29",
+      "GLIBC_2.30",
+      "GLIBC_2.32",
+      "GLIBC_2.33",
+      "GLIBC_2.34"
+    ],
+    "resolved_files_sha256": {
+      "/lib/aarch64-linux-gnu/libgcc_s.so.1": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485",
+      "/lib/aarch64-linux-gnu/libm.so.6": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879",
+      "/lib/aarch64-linux-gnu/libc.so.6": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636",
+      "/lib/ld-linux-aarch64.so.1": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4"
+    }
+  },
+  "readelf_sha256": {
+    "elf-header.txt": "be108c741b01f97bcbc3b947a4435d96d44adf532e7fded10e9ef2516ac468df",
+    "elf-program.txt": "4a09cd6393fe5aaa2b1ee58a9cb5cf8847933563f85c1ee435fb21d87895e854",
+    "elf-dynamic.txt": "9358c85837beedc4212752477219f571a8240fd1182c2fc596d1ae721c2ec8ba",
+    "elf-versions.txt": "b545eaec2e95536ab5b68d95a755fa809c3080f01f3615679275b959f3e9f153",
+    "elf-closure.txt": "cb8c8d8eb07903bcf795b550e55505b399aac102018be93d1eb4e636ae1a0c4d"
+  },
+  "build": {
+    "command": "cargo +1.99.1 build --offline --locked -j 1 --target aarch64-unknown-linux-gnu -p harn-cli --bin harn",
+    "recipe_commit": "c4b4cac935",
+    "duration_seconds_reported_by_cargo": 746,
+    "prepared_source_and_registry_cache_reused": true,
+    "old_compiler_intermediates_available": false,
+    "slot_1_released_utc": "2026-12-03T14:24:53Z"
+  },
+  "worker": {
+    "test": "harn_v6_native_readonly_worker",
+    "original_probe": {
+      "exit_code": 101,
+      "failure_boundary": "Native completion confirmation was not served after the second reply",
+      "observed_provider_requests": 4,
+      "observed_provider_responses": 3,
+      "log_sha256": "348cbc6b4a5a3833f3f947d621a35122ce8d5c00c5269d52eeb8ef4f77d8144b"
+    },
+    "confirmation_probe": {
+      "compile_duration_seconds": 3.75,
+      "slot_1_released_utc": "2026-12-03T14:27:13Z",
+      "test_binary_sha256": "4c433b2883fa6ab2c7d927099104b3de7fc2ce3c755246d5efc4ed0603201c0f",
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "duration_seconds": 11.04,
+      "started_utc": "2026-12-03T14:27:29Z",
+      "finished_utc": "2026-12-03T14:27:40Z",
+      "authenticated_streaming_chat_requests": 5,
+      "completed_turns": 2,
+      "correlated_read_tool_call_id": "call_harn_native_fixture_read",
+      "continued_with_first_turn_history": true,
+      "completion_confirmation_observed": true,
+      "pid_namespace": true,
+      "no_new_privs": 1,
+      "seccomp_mode": 2,
+      "seccomp_filters": 2,
+      "mcp_and_session_load_rejected": true,
+      "cancelled_turn": true,
+      "relay_removed": true,
+      "process_cleanup_verified": true,
+      "old_tls_initialization_failure_reproduced": false,
+      "log_sha256": "000074a7a12dea9f1714e1f34e2a854208ef844832ca22376c80e232bfe29362"
+    }
+  }
+}

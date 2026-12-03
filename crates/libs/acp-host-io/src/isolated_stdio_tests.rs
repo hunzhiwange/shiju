@@ -322,9 +322,13 @@ async fn acp_linux_restricted_stdio_enforces_mounts_and_blocks_offline_network()
     use super::isolated_stdio::{
         RestrictedStdioPaths, RestrictedWorkspaceWrite, spawn_restricted_stdio,
     };
-    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
-    let root = tempfile::tempdir().unwrap();
+    // Create inputs with private modes even when the parent test sets umask 0002.
+    let root = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let mkdir = |name: &str| {
         let path = root.path().join(name);
         std::fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
@@ -335,9 +339,20 @@ async fn acp_linux_restricted_stdio_enforces_mounts_and_blocks_offline_network()
     let config = mkdir("config");
     let skills = mkdir("skills");
     let state = mkdir("state");
-    std::fs::write(work.join("readable"), "workspace").unwrap();
-    std::fs::write(config.join("model"), "fixture").unwrap();
-    std::fs::write(skills.join("skill"), "skill").unwrap();
+    for (path, contents) in [
+        (work.join("readable"), "workspace"),
+        (config.join("model"), "fixture"),
+        (skills.join("skill"), "skill"),
+    ] {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .unwrap()
+            .write_all(contents.as_bytes())
+            .unwrap();
+    }
     let args = ["--exact", "isolated_stdio_tests::restricted_stdio_fixture", "--ignored", "--nocapture"]
         .map(OsString::from);
     let entry = std::env::current_exe().unwrap();

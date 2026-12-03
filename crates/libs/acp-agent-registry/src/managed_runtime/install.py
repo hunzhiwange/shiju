@@ -169,7 +169,8 @@ def install_windows_native(arch):
         sys.path.insert(0, str(assets))
         from windows_tar import extract
         extract(archive_path, runtime, inputs, contract.get('archive_root'),
-                contract['archive_unpacked_size'])
+                contract['archive_unpacked_size'], contract.get('archive_links', {}),
+                contract.get('archive_empty_directories', []))
     elif archive_format == 'zip':
         extract_reviewed_windows_zip(archive_path, runtime, primary_inputs)
     else:

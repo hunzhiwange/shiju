@@ -83,10 +83,10 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client --lib windows
 
 ## 固定 TAR.GZ 合约
 
-受审架构的 `reviewed`、`standalone` 条目可声明 `archive_format: "tar_gz"`、固定 HTTPS URL、归档 SHA-256、精确压缩字节数 `archive_size` 和精确解压字节数 `archive_unpacked_size`。解压字节数包括 TAR 头、文件补齐、结束块和尾部零填充。可用 `archive_root` 绑定一个精确的顶层目录，省略时按归档原始相对路径匹配。清单中的每个普通文件都必须出现，目录头只允许声明文件的祖先。版本与归档根支持 `+`，文件路径支持组件内空格和 `+`。提取逐块限制大小，拒绝路径别名、未声明成员、链接、稀疏文件和名称或属性扩展头。下载、补丁输入输出、发布前后的文件摘要、PE 架构和启动身份继续走既有网关路径。
+受审架构的 `reviewed`、`standalone` 条目可声明 `archive_format: "tar_gz"`、固定 HTTPS URL、归档 SHA-256、精确压缩字节数 `archive_size` 和精确解压字节数 `archive_unpacked_size`。解压字节数包括 TAR 头、文件补齐、结束块和尾部零填充。可用 `archive_root` 绑定一个精确的顶层目录，省略时按归档原始相对路径匹配。清单中的每个普通文件都必须出现，目录头只允许声明文件的祖先或 `archive_empty_directories` 的精确目录。版本与归档根支持 `+`，文件路径支持组件内空格、`+`、方括号和 npm scope。GNU 长名仅允许命名已声明成员并匹配紧随的截断头；拒绝 PAX、稀疏文件、路径别名、未声明成员及任意链接。`archive_links` 仅允许逐项固定的 Playwright CommonJS CLI 符号链接，在私有暂存内核对普通源文件身份与摘要，生成已哈希普通转发脚本，保留原模块的相对加载语义。默认没有转换条目，仍拒绝全部链接。下载、补丁输入输出、发布前后的文件摘要、PE 架构和启动身份继续走既有网关路径。
 
 - 第 16 卡可继续为 Poolside 审核归档内原名及精确解压字节数。正式启用仍依赖供应商 EULA 同意、Windows Docker 隔离和相应权限证据。参见 [Poolside](poolside.md)。
-- 第 20 卡可继续准备 Cortex Code 的版本、固定顶层目录和双架构逐文件清单。当前两个归档带 Playwright 链接，会被拒绝。继续生产安装需供应商提供或明确授权制备无链接固定制品，核对签名策略、ARM64 支持范围及受控工作区和中继。参见 [Cortex Code](cortex-code.md)。
+- 第 20 卡已接入 Cortex Code 双架构完整清单及两个固定 CLI 链接的本地普通文件物化，不重新打包或发布。安装合约 `reviewed`，两种模型来源保持关闭；受控工作区、模型/MCP 中继及原生签名/协议验收仍缺。参见 [Cortex Code](cortex-code.md)。
 
 本轮已编写正反单元测试。Cargo、测试、安装、打包及实机验收均待统一执行。
 

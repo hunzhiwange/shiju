@@ -15,9 +15,9 @@ INSTALL = f"/desktop/acp-install/{AGENT}"
 SOURCES = f"/acp-model-source/{AGENT}"
 DEFAULTS = "/global/config/acp/defaults"
 INSTALLED = "/global/config/acp/installed"
-NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 PE_MACHINES = {"x64": 0x8664, "arm64": 0xAA64}
+DEEP_BLOCKER = "cortex_code_windows_isolated_model_mcp_relays_unavailable"
 
 
 def reject(context, check, route, method, message, category, body=None):
@@ -98,6 +98,83 @@ def check_archive(verifier, path, candidate, architecture):
     check(seen == {version, entry}, "cortex_code_candidate_member_missing")
 
 
+def verify_installed_tree(verifier, runtime, target, architecture):
+    check = verifier.check
+    expected = target['files']
+    directories = set(target.get('archive_empty_directories', []))
+    for name in (*expected, *directories):
+        directories.update(parent.as_posix() for parent in Path(name).parents
+                           if parent != Path('.'))
+    seen_files = set()
+    seen_directories = set()
+    pending = [runtime]
+    while pending:
+        directory = pending.pop()
+        check(directory.is_dir() and not verifier.linked(directory),
+              'cortex_code_installed_directory_redirected')
+        for path in directory.iterdir():
+            name = path.relative_to(runtime).as_posix()
+            check(not verifier.linked(path), 'cortex_code_installed_path_redirected')
+            if path.is_dir():
+                check(name in directories, 'cortex_code_installed_extra_directory')
+                seen_directories.add(name)
+                pending.append(path)
+            else:
+                check(path.is_file() and name in expected,
+                      'cortex_code_installed_extra_file')
+                check(verifier.sha256(path) == expected[name], 'cortex_code_installed_digest_mismatch')
+                seen_files.add(name)
+    check(seen_files == expected.keys() and seen_directories == directories,
+          'cortex_code_installed_tree_incomplete')
+    entry = runtime / target['bin']
+    check(verifier.pe_architecture(entry) == architecture, 'cortex_code_installed_wrong_architecture')
+    return entry
+
+
+def install_runtime(context, verifier, target):
+    check = verifier.check
+    arch = {'x64': 'x86_64', 'arm64': 'aarch64'}[context.architecture]
+    config = context.env.get('VIBEWINDOW_CONFIG_DIR')
+    config_root = Path(config) if config else Path(context.env['LOCALAPPDATA']) / 'shiju'
+    runtime = config_root / 'acp-runtime/windows' / f'{AGENT}-{VERSION}-{arch}'
+    check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
+          'cortex_code_install_root_not_clean_private')
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions['supported'] is True and instructions['commands'] == [],
+          'cortex_code_managed_install_not_advertised')
+
+    def discovery(entry=None):
+        spec = json.loads(context.request(DEFAULTS))[AGENT]
+        installed = json.loads(context.request(INSTALLED))[AGENT]
+        if entry is None:
+            check(installed is False and spec['command'] == '' and not spec.get('args'),
+                  'cortex_code_unreviewed_runtime_discovered')
+        else:
+            command = Path(spec['command'])
+            check(installed is True and command.is_absolute() and command.resolve() == entry.resolve()
+                  and spec['args'] == ['acp', 'serve'], 'cortex_code_gateway_entry_mismatch')
+
+    def install():
+        return json.loads(verifier.http_body(context.url, INSTALL + '?report=true', context.token,
+                                             method='POST', timeout=610))
+
+    discovery()
+    report = install()
+    check(report['success'] is True and '发布托管运行时' in report['steps'],
+          'cortex_code_cold_install_failed')
+    entry = verify_installed_tree(verifier, runtime, target, context.architecture)
+    discovery(entry)
+    report = install()
+    check(report['success'] is True and '发布托管运行时' not in report['steps'],
+          'cortex_code_install_not_idempotent')
+    context._report['cortex_code_install'] = {
+        'version': VERSION, 'architecture': context.architecture,
+        'archive_sha256': target['archive_sha256'], 'files': len(target['files']),
+        'materialized_links': len(target['archive_links']),
+    }
+    return entry
+
+
 def run(context):
     # The executable verifier owns Failure when invoked as __main__.
     verifier = sys.modules[type(context).__module__]
@@ -107,8 +184,10 @@ def run(context):
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     target = contract[{"x64": "x86_64", "arm64": "aarch64"}[context.architecture]]
     candidate = target["candidate"]
-    check(contract["key"] == AGENT and target["status"] == "pending"
-          and candidate["version"] == VERSION, "cortex_code_contract_changed")
+    check(contract["key"] == AGENT and target["status"] == "reviewed"
+          and candidate["version"] == target['version'] == VERSION
+          and target['cli_local'] is False and target['session_model'] is False,
+          "cortex_code_contract_changed")
     evidence = {"architecture": context.architecture, "version": VERSION, "archive_checked": False}
     context._report["cortex_code_candidate"] = evidence
     archive = os.environ.get("SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE")
@@ -118,18 +197,7 @@ def run(context):
                         entry_sha256=candidate["entry_sha256"],
                         pe_machine=hex(PE_MACHINES[context.architecture]))
 
-    instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
-          "cortex_code_unreviewed_install_advertised")
-    check(instructions.get("unavailable_reason") == NO_ARTIFACT,
-          "cortex_code_install_capability_reason_mismatch")
-    reject(context, check, INSTALL, "POST", NO_ARTIFACT, "cortex_code_install_not_rejected")
-
-    spec = json.loads(context.request(DEFAULTS))[AGENT]
-    check(spec["command"] == "" and spec.get("args", []) == [],
-          "cortex_code_unreviewed_launch_advertised")
-    check(json.loads(context.request(INSTALLED))[AGENT] is False,
-          "cortex_code_unreviewed_runtime_discovered")
+    install_runtime(context, verifier, target)
     options = json.loads(context.request(SOURCES))
     sources = options["model_source_capabilities"]
     check(options["connected"] is False and len(sources) == 2
@@ -148,4 +216,4 @@ def run(context):
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"cortex_code_{source}_not_rejected",
                {"agent": AGENT, "selection": selection})
 
-    check(False, "cortex_code_managed_vendor_tar_install_unavailable")
+    check(False, DEEP_BLOCKER)

@@ -132,6 +132,10 @@ struct NativeArtifact {
     archive_size: Option<u64>,
     archive_unpacked_size: Option<u64>,
     archive_root: Option<String>,
+    #[serde(default)]
+    archive_links: std::collections::BTreeMap<String, NodeCliLink>,
+    #[serde(default)]
+    archive_empty_directories: Vec<String>,
     script: Option<String>,
     #[serde(default)]
     components: Vec<RuntimeComponent>,
@@ -157,6 +161,19 @@ struct ArchiveComponent {
     archive_format: String,
     members: std::collections::BTreeMap<String, String>,
 }
+
+/// A fixed npm CLI symlink becomes a regular forwarding script locally. Loading
+/// the original module preserves its relative requires; copying its bytes does not.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NodeCliLink {
+    #[serde(rename = "type")]
+    kind: String,
+    target: String,
+    source: String,
+}
+
+const PLAYWRIGHT_FORWARD: &[u8] = b"#!/usr/bin/env node\nrequire('../playwright-core/cli.js');\n";
 
 const NO_ARTIFACT: &str = "当前 Windows 架构暂无受审 ACP 托管制品";
 const AUTHENTICATED_HOST: &str = "数字员工 ACP 由认证宿主提供";
@@ -216,7 +233,16 @@ fn file_component_with(component: &str, extra: &[u8]) -> bool {
 }
 
 fn tar_artifact_path(path: &str) -> bool {
-    path.split('/').all(|component| file_component_with(component, b" +"))
+    let mut parent = "";
+    path.split('/').all(|component| {
+        let name = if parent == "node_modules" {
+            component.strip_prefix('@').unwrap_or(component)
+        } else {
+            component
+        };
+        parent = component;
+        file_component_with(name, b" +[]")
+    })
 }
 
 fn tar_paths_unambiguous(files: &std::collections::BTreeMap<String, String>) -> bool {
@@ -281,7 +307,9 @@ impl NativeArtifact {
             {
                 return Err(INVALID_CONTRACT.into());
             }
-        } else if self.archive_root.is_some() || self.archive_unpacked_size.is_some() {
+        } else if self.archive_root.is_some() || self.archive_unpacked_size.is_some()
+            || !self.archive_links.is_empty() || !self.archive_empty_directories.is_empty()
+        {
             return Err(INVALID_CONTRACT.into());
         }
         if contract.engine_version.is_some()
@@ -361,6 +389,9 @@ impl NativeArtifact {
         if (is_tar || self.script.is_some()) && !tar_paths_unambiguous(&contract.files) {
             return Err(INVALID_CONTRACT.into());
         }
+        if is_tar {
+            self.validate_tar_materialization()?;
+        }
         if self
             .original
             .iter()
@@ -374,6 +405,38 @@ impl NativeArtifact {
                 None => !patch.is_empty() || !self.original.is_empty(),
             }
         {
+            return Err(INVALID_CONTRACT.into());
+        }
+        Ok(())
+    }
+
+    fn validate_tar_materialization(&self) -> Result<(), String> {
+        let files = &self.contract.files;
+        let forward_hash = hex::encode(Sha256::digest(PLAYWRIGHT_FORWARD));
+        for (name, link) in &self.archive_links {
+            let base = name.strip_suffix("/.bin/playwright-core").ok_or(INVALID_CONTRACT)?;
+            if !base.ends_with("node_modules")
+                || link.kind != "symlink"
+                || link.target != "../playwright-core/cli.js"
+                || link.source != format!("{base}/playwright-core/cli.js")
+                || !files.contains_key(&link.source)
+                || self.archive_links.contains_key(&link.source)
+                || files.get(name) != Some(&forward_hash)
+                || self.original.contains_key(name)
+                || self.original.contains_key(&link.source)
+            {
+                return Err(INVALID_CONTRACT.into());
+            }
+        }
+        // Include empty directories in the alias/conflict check while keeping
+        // their identities separate from the ordinary file digest table.
+        let mut identities = files.clone();
+        for name in &self.archive_empty_directories {
+            if !tar_artifact_path(name) || identities.insert(name.clone(), String::new()).is_some() {
+                return Err(INVALID_CONTRACT.into());
+            }
+        }
+        if !tar_paths_unambiguous(&identities) {
             return Err(INVALID_CONTRACT.into());
         }
         Ok(())
@@ -495,7 +558,7 @@ fn ordinary(metadata: &std::fs::Metadata) -> bool {
     }
 }
 
-fn verify_tree(root: &Path, contract: &Contract) -> Result<usize, String> {
+fn verify_tree(root: &Path, contract: &Contract, empty_directories: &[String]) -> Result<usize, String> {
     let error = |_| "Cannot inspect Windows ACP installation";
     let metadata = root.symlink_metadata().map_err(error)?;
     if !metadata.is_dir() || !ordinary(&metadata) {
@@ -524,6 +587,7 @@ fn verify_tree(root: &Path, contract: &Contract) -> Result<usize, String> {
                     .range(prefix.clone()..)
                     .next()
                     .is_some_and(|(file, _)| file.starts_with(&prefix))
+                    && !empty_directories.iter().any(|dir| dir == &name || dir.starts_with(&prefix))
                 {
                     return Err("Unreviewed directory in Windows ACP installation".into());
                 }
@@ -558,8 +622,13 @@ fn verify_native(
     artifact: &NativeArtifact,
     arch: &str,
 ) -> Result<(String, Vec<String>), String> {
-    if verify_tree(directory, &artifact.contract)? != artifact.contract.files.len() {
+    if verify_tree(directory, &artifact.contract, &artifact.archive_empty_directories)? != artifact.contract.files.len() {
         return Err("Windows ACP installation is incomplete".into());
+    }
+    if artifact.archive_empty_directories.iter().any(|name| {
+        directory.join(name).symlink_metadata().map_or(true, |metadata| !metadata.is_dir() || !ordinary(&metadata))
+    }) {
+        return Err("Windows ACP installation is missing a reviewed directory".into());
     }
     let entry = directory.join(&artifact.contract.bin);
     if matches!(artifact.archive_format, ArchiveFormat::Pe)
@@ -848,3 +917,7 @@ mod components_tests;
 #[cfg(test)]
 #[path = "windows_archive_components_tests.rs"]
 mod archive_components_tests;
+
+#[cfg(test)]
+#[path = "windows_cortex_code_tests.rs"]
+mod cortex_code_tests;

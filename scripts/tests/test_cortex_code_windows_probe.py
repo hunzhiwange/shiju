@@ -28,8 +28,7 @@ class CortexCodeWindowsProbeTests(unittest.TestCase):
         struct.pack_into("<HHH", image, offset + 20, 112, 2, 0x20B)
         return bytes(image)
 
-    def make_context(self, architecture, *, install_status=400, rejected_source=True,
-                     installed=False, verified_platform=None):
+    def make_context(self, architecture, *, rejected_source=True, verified_platform=None):
         def reject(message, status=400):
             return HTTPError("", status, "", {}, io.BytesIO(
                 json.dumps({"error": message}).encode("utf-8"),
@@ -45,11 +44,6 @@ class CortexCodeWindowsProbeTests(unittest.TestCase):
             for source in ("cli_local", "session_model")
         ]
         context.request = Mock(side_effect=[
-            json.dumps({"supported": False, "commands": [],
-                        "unavailable_reason": cortex_code.NO_ARTIFACT}),
-            reject(cortex_code.NO_ARTIFACT, install_status),
-            json.dumps({cortex_code.AGENT: {"command": "", "args": []}}),
-            json.dumps({cortex_code.AGENT: installed}),
             json.dumps({"connected": False, "model_source_capabilities": available,
                         "verified_platform": verified_platform}),
             reject(cortex_code.NO_MODEL_SOURCE),
@@ -57,16 +51,23 @@ class CortexCodeWindowsProbeTests(unittest.TestCase):
         ])
         return context
 
+    def run_probe(self, context):
+        with patch.object(cortex_code, 'install_runtime') as install:
+            try:
+                cortex_code.run(context)
+            finally:
+                install.assert_called_once()
+
     @patch.dict("os.environ", {"SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE": ""})
-    def test_both_architectures_fail_deep_after_production_rejections(self):
+    def test_both_architectures_fail_deep_after_install_and_model_rejections(self):
         for architecture in ("x64", "arm64"):
             with self.subTest(architecture=architecture):
                 context = self.make_context(architecture)
                 with self.assertRaisesRegex(
-                    verifier.Failure, "^cortex_code_managed_vendor_tar_install_unavailable$",
+                    verifier.Failure, "^" + cortex_code.DEEP_BLOCKER + "$",
                 ):
-                    cortex_code.run(context)
-                self.assertEqual(context.request.call_count, 7)
+                    self.run_probe(context)
+                self.assertEqual(context.request.call_count, 3)
                 route = "/session/session-fixture/acp-model-source" + context.query
                 context.request.assert_any_call(
                     route,
@@ -81,18 +82,68 @@ class CortexCodeWindowsProbeTests(unittest.TestCase):
                     method="PUT",
                 )
 
-    @patch.dict("os.environ", {"SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE": ""})
-    def test_other_install_error_stops_before_source_checks(self):
-        context = self.make_context("arm64", install_status=403)
-        with self.assertRaisesRegex(verifier.Failure, "^cortex_code_install_not_rejected$"):
-            cortex_code.run(context)
-        self.assertEqual(context.request.call_count, 2)
+    def test_managed_install_requires_private_clean_root_and_advertised_support(self):
+        with tempfile.TemporaryDirectory() as directory:
+            context = self.make_context('arm64')
+            context.root = Path(directory).resolve()
+            context.env = {'VIBEWINDOW_CONFIG_DIR': str(context.root / 'config')}
+            context.request = Mock(return_value=json.dumps({'supported': False, 'commands': []}))
+            with self.assertRaisesRegex(verifier.Failure, '^cortex_code_managed_install_not_advertised$'):
+                cortex_code.install_runtime(context, verifier, {})
+            context.request.assert_called_once_with(cortex_code.INSTALL)
+
+    def test_managed_install_checks_complete_identity_discovery_and_idempotence(self):
+        for architecture, arch in [('x64', 'x86_64'), ('arm64', 'aarch64')]:
+            with self.subTest(architecture=architecture), tempfile.TemporaryDirectory() as directory:
+                context = self.make_context(architecture)
+                context.root = Path(directory).resolve()
+                config = context.root / 'config'
+                context.env = {'VIBEWINDOW_CONFIG_DIR': str(config)}
+                context.url = 'http://127.0.0.1:12345'
+                context.token = 'fixture-private-token'
+                runtime = config / 'acp-runtime/windows' / f'cortex-code-{cortex_code.VERSION}-{arch}'
+                entry = runtime / 'cortex.exe'
+                content = {'cortex.exe': self.pe_entry(architecture), 'resources/data.txt': b'fixed resource'}
+                target = {'bin': 'cortex.exe', 'archive_links': {},
+                          'archive_sha256': 'a' * 64, 'archive_empty_directories': ['resources/empty'],
+                          'files': {name: hashlib.sha256(data).hexdigest() for name, data in content.items()}}
+                context.request = Mock(side_effect=[
+                    json.dumps({'supported': True, 'commands': []}),
+                    json.dumps({'cortex-code': {'command': '', 'args': []}}),
+                    json.dumps({'cortex-code': False}),
+                    json.dumps({'cortex-code': {'command': str(entry), 'args': ['acp', 'serve']}}),
+                    json.dumps({'cortex-code': True}),
+                ])
+                installs = []
+
+                def install(*args, **kwargs):
+                    installs.append((args, kwargs))
+                    if len(installs) == 1:
+                        for name, data in content.items():
+                            path = runtime / name
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            path.write_bytes(data)
+                        (runtime / 'resources/empty').mkdir()
+                    return json.dumps({'success': True, 'steps': ['发布托管运行时'] if len(installs) == 1 else []})
+
+                with patch.object(verifier, 'http_body', side_effect=install):
+                    self.assertEqual(cortex_code.install_runtime(context, verifier, target), entry)
+                self.assertEqual(len(installs), 2)
+                self.assertEqual(context._report['cortex_code_install']['files'], 2)
+                self.assertEqual(context.request.call_count, 5)
+                (runtime / 'resources/data.txt').write_bytes(b'tampered')
+                with self.assertRaisesRegex(verifier.Failure, '^cortex_code_installed_digest_mismatch$'):
+                    cortex_code.verify_installed_tree(verifier, runtime, target, architecture)
+                (runtime / 'resources/data.txt').write_bytes(content['resources/data.txt'])
+                (runtime / 'unreviewed').mkdir()
+                with self.assertRaisesRegex(verifier.Failure, '^cortex_code_installed_extra_directory$'):
+                    cortex_code.verify_installed_tree(verifier, runtime, target, architecture)
 
     @patch.dict("os.environ", {"SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE": ""})
     def test_selected_source_is_checked_even_when_advertisement_is_closed(self):
         context = self.make_context("x64", rejected_source=False)
         with self.assertRaisesRegex(verifier.Failure, "^cortex_code_session_model_not_rejected$"):
-            cortex_code.run(context)
+            self.run_probe(context)
 
     def test_candidate_archive_requires_pinned_size_and_digest(self):
         data = b"archive fixture"
@@ -108,15 +159,9 @@ class CortexCodeWindowsProbeTests(unittest.TestCase):
                 cortex_code.check_archive(verifier, archive, metadata, "x64")
 
     @patch.dict("os.environ", {"SHIJU_ACP_WINDOWS_CORTEX_ARCHIVE": ""})
-    def test_unreviewed_runtime_or_verified_platform_is_rejected(self):
-        for fields, reason in (
-            ({"installed": True}, "unreviewed_runtime_discovered"),
-            ({"verified_platform": "Darwin arm64"}, "unverified_release_advertised"),
-        ):
-            with self.subTest(reason=reason), self.assertRaisesRegex(
-                verifier.Failure, "^cortex_code_" + reason + "$",
-            ):
-                cortex_code.run(self.make_context("x64", **fields))
+    def test_unverified_platform_is_rejected(self):
+        with self.assertRaisesRegex(verifier.Failure, '^cortex_code_unverified_release_advertised$'):
+            self.run_probe(self.make_context('x64', verified_platform='Darwin arm64'))
 
     def test_candidate_archive_requires_original_version_and_regular_entry(self):
         entry = self.pe_entry()

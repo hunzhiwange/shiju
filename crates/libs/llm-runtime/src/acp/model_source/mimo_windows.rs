@@ -1,13 +1,21 @@
 //! Bind ordinary ACP scheduling to the reviewed, offline Windows model pipe.
 use super::{profile::AcpLaunchProfile, profile::REFERENCE_ENV};
 use std::sync::Arc;
+use acp_host_io::isolated_stdio::MimoToolChannel;
 
 pub fn bind_windows_mimo_session(
     profile: &mut AcpLaunchProfile,
     backend: Arc<dyn model_relay_http::RelayBackend>,
     host: Arc<dyn model_relay_http::RelayHost>,
+    tools: Option<MimoToolChannel>,
 ) -> anyhow::Result<()> {
     validate(profile)?;
+    anyhow::ensure!(
+        tools.is_some() == profile.managed_mcp.is_some()
+            && profile.managed_mcp.as_ref().is_none_or(|(servers, _)| servers.is_empty())
+            && (tools.is_none() || profile.managed_mcp_current.is_some()),
+        "Windows MiMo requires private, reviewed tool bindings"
+    );
     let config = profile.config().clone();
     let reference = config.env[REFERENCE_ENV].clone();
     let binding = profile.binding.clone();
@@ -21,6 +29,7 @@ pub fn bind_windows_mimo_session(
                 binding.clone(),
                 backend.clone(),
                 host.clone(),
+                tools.clone(),
                 io,
                 started,
                 revoked,
@@ -36,6 +45,7 @@ async fn run(
     binding: Arc<model_transport::RelayBinding>,
     backend: Arc<dyn model_relay_http::RelayBackend>,
     host: Arc<dyn model_relay_http::RelayHost>,
+    tools: Option<MimoToolChannel>,
     io: tokio::io::DuplexStream,
     started: tokio::sync::oneshot::Sender<u32>,
     revoked: tokio::sync::oneshot::Receiver<()>,
@@ -67,6 +77,7 @@ async fn run(
                 async move { relay.lock().await.request(payload).await.map_err(|_| ()) }
             },
             configuration,
+            tools,
             revoked,
             move |pid| {
                 let _ = started.send(pid);
@@ -111,8 +122,7 @@ fn validate(profile: &AcpLaunchProfile) -> anyhow::Result<()> {
             && profile.config().env.get(REFERENCE_ENV)
                 == Some(&super::profile::launch_reference(profile.binding.identity())?)
             && profile.binding.identity().session.ends_with(":mimo-code")
-            && profile.model_supports_tool_call
-            && profile.managed_mcp.is_none(),
+            && profile.model_supports_tool_call,
         "Invalid Windows Mimo model-only launch"
     );
     // Official stock binaries on both architectures remain rejected by production

@@ -87,11 +87,12 @@ impl RelayServer {
         profile: &mut llm_runtime::acp::model_source::profile::AcpLaunchProfile,
         backend: ModelRelayBackend,
         context: crate::project::instance::Context,
+        tools: Option<acp_host_io::isolated_stdio::MimoToolChannel>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(context.project.id == profile.binding.identity().project
             && !context.directory.is_empty(), "relay project mismatch");
         let host = Arc::new(RelayContext { context, backend, ordinary: false });
-        llm_runtime::acp::model_source::bind_windows_mimo_session(profile, host.clone(), host)
+        llm_runtime::acp::model_source::bind_windows_mimo_session(profile, host.clone(), host, tools)
     }
     #[cfg(windows)]
     pub(crate) fn bind_omp_windows(

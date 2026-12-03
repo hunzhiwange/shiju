@@ -104,8 +104,7 @@ async fn prepare_with_mounts(
     }
     #[cfg(windows)]
     if agent == "mimo-code" {
-        anyhow::ensure!(mounts.is_none_or(|(_, servers)| servers.is_empty())
-            && openclaw_mcp.is_empty(), "MiMo Windows private model transport does not expose tools yet");
+        anyhow::ensure!(openclaw_mcp.is_empty(), "Windows MiMo does not accept direct MCP transport");
     }
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     let aionrs_native = if agent == "aionrs" {
@@ -154,9 +153,8 @@ async fn prepare_with_mounts(
     }
     #[cfg(windows)]
     if agent == "mimo-code" {
-        anyhow::ensure!(mounts.is_none_or(|(_, servers)| servers.is_empty())
-            && openclaw_mcp.is_empty(), "MiMo Windows private model transport does not expose tools yet");
-        RelayServer::bind_mimo_windows(&mut profile, backend, context)?;
+        let tools = projection.as_ref().map(|projection| projection.bind_private_mimo(&mut profile)).transpose()?;
+        RelayServer::bind_mimo_windows(&mut profile, backend, context, tools)?;
         return Ok(profile);
     }
     #[cfg(windows)]
@@ -416,6 +414,15 @@ async fn prepare_mcp_projection(
             }
         };
         return Ok((Some(projection), Some(std::sync::Arc::new(current))));
+    }
+    #[cfg(windows)]
+    if agent == "mimo-code" {
+        if servers.is_empty() {
+            return Ok((None, None));
+        }
+        // A Windows projection must supply an independently reviewed worker
+        // and a revocable project selection. The Darwin executor cannot run here.
+        anyhow::bail!("Windows MiMo MCP has no verified native worker or private tool candidate");
     }
     let _ = agent;
     Ok((Some(mimo_mcp::prepare(servers, directory, binding).await?), None))

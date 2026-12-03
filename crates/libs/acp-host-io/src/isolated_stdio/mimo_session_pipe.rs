@@ -1,19 +1,48 @@
-//! One model-only RPC stream, separate from ACP stdio and bound by its owner.
+//! Request-owned MiMo RPC stream, separate from ACP stdio.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{future::Future, io, path::Path, sync::Mutex};
+use std::{collections::BTreeSet, future::Future, io, path::Path, pin::Pin, sync::{Arc, Mutex}};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
 const METHOD: &str = "_shiju/mimo/model";
+const TOOL_METHOD: &str = "_shiju/mimo/tool";
 const LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
+struct Request<T> {
     jsonrpc: String,
     id: u64,
     method: String,
-    params: ModelRequest,
+    params: T,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MimoToolCall {
+    pub service: String,
+    pub tool: String,
+    pub call_id: String,
+    pub arguments: serde_json::Map<String, Value>,
+}
+
+pub type MimoToolDispatch = Arc<dyn Fn(MimoToolCall) -> Pin<Box<dyn Future<Output = Result<Value, ()>> + Send>> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct MimoToolChannel {
+    pub catalog: Arc<BTreeSet<String>>,
+    pub dispatch: MimoToolDispatch,
+}
+
+
+fn tool_identifier(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128 && !value.contains("__")
+        && !value.starts_with('_') && !value.ends_with('_')
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
+fn tool_call_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 256 && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 #[derive(Deserialize)]
@@ -63,17 +92,19 @@ async fn frame(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> io::Resul
     }
 }
 
-/// Route only MiMo model RPCs. The caller binds `model` to the existing
-/// gateway model policy and supplies the lease's cancellation/revocation future.
-/// This function owns its in-flight request and never spawns detached work.
-pub async fn serve_mimo_session_pipe<P, F, R>(
+/// Route MiMo model RPCs and optionally one approved tool call at a time.
+/// The transfer owns all in-flight work and stops on lease revocation.
+async fn serve_mimo_session_pipe<P, F, R, T, U>(
     pipe: P,
     mut model: F,
     configuration: Value,
+    tools: Option<T>,
     revoked: impl Future<Output = ()>,
 ) -> io::Result<()>
 where
     P: AsyncRead + AsyncWrite + Unpin,
+    T: Fn(MimoToolCall) -> U,
+    U: Future<Output = Result<Value, ()>>,
     F: FnMut(Value) -> R,
     R: Future<Output = Result<Value, ()>>,
 {
@@ -83,26 +114,41 @@ where
         let mut last_id = None;
         let mut configured = false;
         while let Some(bytes) = frame(&mut reader).await? {
-            let request: Request = serde_json::from_slice(&bytes)
+            let request: Request<serde::de::IgnoredAny> = serde_json::from_slice(&bytes)
                 .map_err(|_| io::Error::other("invalid MiMo session request"))?;
-            if request.jsonrpc != "2.0" || request.method != METHOD
-                || last_id.is_some_and(|id| request.id <= id)
-            {
+            if request.jsonrpc != "2.0" || last_id.is_some_and(|id| request.id <= id) {
                 return Err(io::Error::other("invalid MiMo session operation"));
             }
             last_id = Some(request.id);
-            let result = if matches!(&request.params, ModelRequest::Configure) {
-                if configured { return Err(io::Error::other("MiMo already configured")); }
-                configured = true;
-                Ok(configuration.clone())
-            } else {
-                if !configured { return Err(io::Error::other("MiMo configuration required")); }
-                model(request.params.payload()?).await
+            let result = match request.method.as_str() {
+                METHOD => {
+                    let operation = serde_json::from_slice::<Request<ModelRequest>>(&bytes)?.params;
+                    if matches!(operation, ModelRequest::Configure) {
+                        if configured { return Err(io::Error::other("MiMo already configured")); }
+                        configured = true;
+                        Ok(configuration.clone())
+                    } else {
+                        if !configured { return Err(io::Error::other("MiMo configuration required")); }
+                        model(operation.payload()?).await
+                    }
+                }
+                TOOL_METHOD if configured => {
+                    let dispatch = tools.as_ref().ok_or_else(|| io::Error::other("MiMo tool channel is disabled"))?;
+                    let call = serde_json::from_slice::<Request<MimoToolCall>>(&bytes)
+                        .map_err(|_| io::Error::other("invalid MiMo tool frame"))?.params;
+                    if !tool_identifier(&call.service) || !tool_identifier(&call.tool)
+                        || !tool_call_id(&call.call_id)
+                    {
+                        return Err(io::Error::other("invalid MiMo tool identity"));
+                    }
+                    dispatch(call).await
+                }
+                _ => return Err(io::Error::other("invalid MiMo session operation")),
             };
             let response = match result {
                 Ok(result) => json!({"jsonrpc": "2.0", "id": request.id, "result": result}),
                 Err(()) => json!({"jsonrpc": "2.0", "id": request.id,
-                    "error": {"code": -32000, "message": "MiMo model request rejected"}}),
+                    "error": {"code": -32000, "message": "MiMo private request rejected"}}),
             };
             let mut response = serde_json::to_vec(&response)?;
             response.push(b'\n');
@@ -130,6 +176,7 @@ pub async fn run_mimo_session_with_started<HI, HO, F, R>(
     mut host_output: HO,
     mut model: F,
     configuration: Value,
+    tools: Option<MimoToolChannel>,
     revoked: impl Future<Output = ()>,
     started: impl FnOnce(u32),
 ) -> io::Result<()>
@@ -150,6 +197,8 @@ where
         let pipe = child.take_session_pipe().ok_or_else(|| io::Error::other("missing model pipe"))?;
         let prompt = Mutex::new(None::<(Value, String)>);
         let initialization = Mutex::new(None::<Value>);
+        let catalog = tools.as_ref().map(|tools| tools.catalog.clone());
+        let permission = Mutex::new(None::<Value>);
         let input = async {
             let mut input = BufReader::new(host_input);
             while let Some(bytes) = frame(&mut input).await? {
@@ -184,6 +233,15 @@ where
                     Some("session/new") => {
                         restrict_session_setup(&mut request, &workspace)?;
                     }
+                    None if catalog.is_some() => {
+                        let expected = permission.lock().unwrap().take();
+                        if expected.as_ref() != request.get("id")
+                            || expected.is_none()
+                            || (request.get("result").is_some() == request.get("error").is_some())
+                        {
+                            return Err(io::Error::other("unmatched ACP permission response"));
+                        }
+                    }
                     _ => return Err(io::Error::other("unsupported host ACP operation")),
                 }
                 let mut bytes = serde_json::to_vec(&request)?;
@@ -203,7 +261,15 @@ where
                 if message.get("method").is_some()
                     && (message["method"].as_str() != Some("session/update") || message.get("id").is_some())
                 {
-                    return Err(io::Error::other("unsupported child ACP operation"));
+                    let active = prompt.lock().unwrap();
+                    let session = active.as_ref().map(|(_, session)| session.as_str());
+                    let mut pending = permission.lock().unwrap();
+                    if pending.is_some() || !catalog.as_ref().is_some_and(|catalog| {
+                        allow_tool_permission(&message, session, catalog)
+                    }) {
+                        return Err(io::Error::other("unsupported child ACP operation"));
+                    }
+                    *pending = message.get("id").cloned();
                 }
                 if initialization.lock().unwrap().as_ref() == message.get("id")
                     && let Some(result) = message.get_mut("result").and_then(Value::as_object_mut)
@@ -227,6 +293,17 @@ where
             }
             Ok(())
         };
+        let dispatch = tools.map(|tools| {
+            let prompt = &prompt;
+            move |call| {
+                let permitted = prompt.lock().unwrap().is_some();
+                let dispatch = tools.dispatch.clone();
+                async move {
+                    if !permitted { return Err(()); }
+                    dispatch(call).await
+                }
+            }
+        });
         let model_pipe = serve_mimo_session_pipe(pipe, |payload| {
             let permitted = prompt.lock().unwrap().is_some();
             let request = permitted.then(|| model(payload));
@@ -236,7 +313,7 @@ where
                     None => Err(()),
                 }
             }
-        }, configuration, revoked);
+        }, configuration, dispatch, revoked);
         let drain = async {
             tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await?;
             std::future::pending::<io::Result<()>>().await
@@ -251,6 +328,26 @@ where
     }.await;
     let shutdown = child.cancel().await;
     result.and(shutdown)
+}
+
+fn allow_tool_permission(message: &Value, session: Option<&str>, catalog: &BTreeSet<String>) -> bool {
+    let params = &message["params"];
+    let tool = &params["toolCall"];
+    let name = tool["title"].as_str();
+    message["jsonrpc"] == "2.0"
+        && message["method"] == "session/request_permission"
+        && message.get("id").is_some_and(|id| id.is_string() || id.is_i64())
+        && session.is_some()
+        && params["sessionId"].as_str() == session
+        && tool["kind"] == "other"
+        && name.is_some_and(|name| catalog.contains(name))
+        && tool["toolCallId"].as_str().is_some_and(tool_call_id)
+        && tool["rawInput"].is_object()
+        && params["options"].as_array().is_some_and(|options| {
+            options.len() == 2
+                && options.iter().filter(|option| option["kind"] == "allow_once").count() == 1
+                && options.iter().filter(|option| option["kind"] == "reject_once").count() == 1
+        })
 }
 
 fn restrict_session_setup(request: &mut Value, workspace: &str) -> io::Result<()> {

@@ -1,6 +1,10 @@
 use super::*;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
+fn no_tools() -> Option<fn(MimoToolCall) -> std::future::Ready<Result<Value, ()>>> {
+    None
+}
+
 async fn rpc(pipe: &mut BufReader<tokio::io::DuplexStream>, id: u64, params: Value) -> Value {
     let request = json!({"jsonrpc":"2.0", "id":id, "method":METHOD, "params":params});
     pipe.get_mut().write_all(format!("{request}\n").as_bytes()).await.unwrap();
@@ -21,7 +25,7 @@ async fn windows_mimo_pipe_bootstraps_once_then_forwards_bound_stream_bytes() {
             Some("close") => Ok(json!({"closed":true})),
             _ => panic!("unexpected model operation"),
         }
-    }, configuration, std::future::pending()));
+    }, configuration, no_tools(), std::future::pending()));
     let mut agent = BufReader::new(agent);
     assert_eq!(rpc(&mut agent, 1, json!({"op":"configure"})).await["result"], expected);
     assert_eq!(rpc(&mut agent, 2, json!({"op":"open","request":{"stream":true}})).await["result"]["stream"], 3);
@@ -43,7 +47,7 @@ async fn windows_mimo_pipe_rejects_reconfiguration_target_override_and_unknown_m
         let (agent, host) = tokio::io::duplex(4096);
         let served = tokio::spawn(serve_mimo_session_pipe(host, |_| async {
             panic!("invalid input reached model dispatch")
-        }, json!({}), std::future::pending()));
+        }, json!({}), no_tools(), std::future::pending()));
         let mut agent = BufReader::new(agent);
         rpc(&mut agent, 1, json!({"op":"configure"})).await;
         agent.get_mut().write_all(format!("{request}\n").as_bytes()).await.unwrap();
@@ -67,7 +71,7 @@ async fn windows_mimo_pipe_revokes_pending_model_without_detached_work() {
             let _guard = guard;
             std::future::pending().await
         }
-    }, json!({}), async { let _ = revoked.await; }));
+    }, json!({}), no_tools(), async { let _ = revoked.await; }));
     let mut agent = BufReader::new(agent);
     rpc(&mut agent, 1, json!({"op":"configure"})).await;
     let request = json!({"jsonrpc":"2.0","id":2,"method":METHOD,"params":{"op":"open","request":{}}});
@@ -76,4 +80,110 @@ async fn windows_mimo_pipe_revokes_pending_model_without_detached_work() {
     revoke.send(()).unwrap();
     served.await.unwrap().unwrap();
     assert!(dropped.await.is_err());
+}
+
+#[tokio::test]
+async fn windows_mimo_private_tool_frame_forwards_exact_invocation_and_result() {
+    let (agent, host) = tokio::io::duplex(4096);
+    let served = tokio::spawn(serve_mimo_session_pipe(
+        host,
+        |_| async { panic!("tool request reached the model") },
+        json!({}),
+        Some(|call: MimoToolCall| async move {
+            assert_eq!(call.service, "reviewed");
+            assert_eq!(call.tool, "lookup");
+            assert_eq!(call.call_id, "call_7");
+            assert_eq!(call.arguments["query"], "selected");
+            Ok(json!({"content":[{"type":"text","text":"result"}]}))
+        }),
+        std::future::pending(),
+    ));
+    let mut agent = BufReader::new(agent);
+    rpc(&mut agent, 1, json!({"op":"configure"})).await;
+    let request = json!({"jsonrpc":"2.0","id":2,"method":TOOL_METHOD,"params":{
+        "service":"reviewed","tool":"lookup","callId":"call_7","arguments":{"query":"selected"}
+    }});
+    agent.get_mut().write_all(format!("{request}\n").as_bytes()).await.unwrap();
+    let mut response = String::new();
+    agent.read_line(&mut response).await.unwrap();
+    let response: Value = serde_json::from_str(&response).unwrap();
+    assert_eq!(response["result"]["content"][0]["text"], "result");
+    drop(agent);
+    served.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn windows_mimo_private_tool_rejects_target_overrides_and_duplicate_fields() {
+    for params in [
+        r#"{"service":"reviewed","tool":"lookup","callId":"call_7","arguments":{},"url":"https://other.invalid"}"#,
+        r#"{"service":"reviewed","tool":"lookup","callId":"call_7","callId":"call_8","arguments":{}}"#,
+        r#"{"service":"../reviewed","tool":"lookup","callId":"call_7","arguments":{}}"#,
+        r#"{"service":"reviewed__different","tool":"lookup","callId":"call_7","arguments":{}}"#,
+        r#"{"service":"reviewed_","tool":"lookup","callId":"call_7","arguments":{}}"#,
+    ] {
+        let (agent, host) = tokio::io::duplex(4096);
+        let served = tokio::spawn(serve_mimo_session_pipe(
+            host, |_| async { Err(()) }, json!({}),
+            Some(|_: MimoToolCall| async { panic!("malformed tool request reached dispatch") }),
+            std::future::pending(),
+        ));
+        let mut agent = BufReader::new(agent);
+        rpc(&mut agent, 1, json!({"op":"configure"})).await;
+        agent.get_mut().write_all(format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"{TOOL_METHOD}\",\"params\":{params}}}\n",
+        ).as_bytes()).await.unwrap();
+        assert!(served.await.unwrap().is_err());
+    }
+}
+
+#[test]
+fn windows_mimo_private_permission_requires_current_session_and_selected_tool() {
+    let catalog = BTreeSet::from(["mcp__reviewed__lookup".to_owned()]);
+    let mut request = json!({"jsonrpc":"2.0","id":43,"method":"session/request_permission","params":{
+        "sessionId":"active","toolCall":{"title":"mcp__reviewed__lookup","kind":"other",
+            "toolCallId":"call_7","rawInput":{"query":"selected"}},
+        "options":[{"kind":"allow_once","optionId":"once"},{"kind":"reject_once","optionId":"reject"}]
+    }});
+    assert!(allow_tool_permission(&request, Some("active"), &catalog));
+    assert!(!allow_tool_permission(&request, Some("old"), &catalog));
+    request["params"]["toolCall"]["title"] = json!("mcp__other__lookup");
+    assert!(!allow_tool_permission(&request, Some("active"), &catalog));
+    request["params"]["toolCall"]["title"] = json!("mcp__reviewed__lookup");
+    request["params"]["options"][0]["kind"] = json!("allow_always");
+    assert!(!allow_tool_permission(&request, Some("active"), &catalog));
+}
+
+#[tokio::test]
+async fn windows_mimo_private_tool_call_drops_on_revocation() {
+    let (agent, host) = tokio::io::duplex(4096);
+    let (revoke, revoked) = tokio::sync::oneshot::channel();
+    let (entered, wait_for_call) = tokio::sync::oneshot::channel();
+    let (guard, dropped) = tokio::sync::oneshot::channel::<()>();
+    let started = Mutex::new(Some((entered, guard)));
+    let served = tokio::spawn(serve_mimo_session_pipe(
+        host,
+        |_| async { Err(()) },
+        json!({}),
+        Some(move |_: MimoToolCall| {
+            let (entered, guard) = started.lock().unwrap().take().unwrap();
+            async move {
+                let _ = entered.send(());
+                let _guard = guard;
+                std::future::pending().await
+            }
+        }),
+        async { let _ = revoked.await; },
+    ));
+    let mut agent = BufReader::new(agent);
+    rpc(&mut agent, 1, json!({"op":"configure"})).await;
+    let request = json!({"jsonrpc":"2.0","id":2,"method":TOOL_METHOD,"params":{
+        "service":"reviewed","tool":"lookup","callId":"call_7","arguments":{}
+    }});
+    agent.get_mut().write_all(format!("{request}\n").as_bytes()).await.unwrap();
+    wait_for_call.await.unwrap();
+    revoke.send(()).unwrap();
+    served.await.unwrap().unwrap();
+    assert!(dropped.await.is_err());
+    let mut response = String::new();
+    assert_eq!(agent.read_line(&mut response).await.unwrap(), 0);
 }

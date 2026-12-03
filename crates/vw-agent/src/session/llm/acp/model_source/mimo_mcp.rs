@@ -155,6 +155,99 @@ impl Projection {
         Ok(())
     }
 
+    fn approval_callback(&self, auggie: bool) -> anyhow::Result<acp_client::ManagedMcpApproval> {
+        let approvals = self.approvals.clone().ok_or_else(|| anyhow::anyhow!("Missing managed MCP approval store"))?;
+        let catalog = self.tools.clone();
+        let launch = self.launch.clone();
+        let access = self.access.clone();
+        let current = self.current.clone();
+        let approve: acp_client::ManagedMcpApproval = Arc::new(move |name, call_id, input, valid| {
+            review_current(&launch, current.as_ref())
+                && access.expires().is_none_or(|expires| Instant::now() < expires)
+                && input.is_object() && catalog.iter().any(|tool| tool == name)
+                && (!auggie || valid())
+                && {
+                    let launch = launch.clone();
+                    let access = access.clone();
+                    let current = current.clone();
+                    approvals.issue(name, call_id, input, Box::new(move || {
+                        review_current(&launch, current.as_ref())
+                            && (!auggie || access.expires().is_none_or(|expires| Instant::now() < expires))
+                            && valid()
+                    }))
+                }
+        });
+        Ok(approve)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn bind_private_mimo(
+        &self,
+        profile: &mut super::AcpLaunchProfile,
+    ) -> anyhow::Result<acp_host_io::isolated_stdio::MimoToolChannel> {
+        use acp_host_io::isolated_stdio::{MimoToolCall, MimoToolChannel, MimoToolDispatch};
+        use tower::ServiceExt;
+
+        let current = self.current.clone().ok_or_else(|| anyhow::anyhow!("Missing Windows MiMo tool review"))?;
+        anyhow::ensure!(
+            Arc::ptr_eq(&self.launch, &profile.binding)
+                && self.launch.identity().session.ends_with(":mimo-code")
+                && self.linux_owners.is_empty()
+                && self.approvals.as_ref().is_some_and(|store| store.require_call_id)
+                && !self.tools.is_empty() && current(),
+            "Windows MiMo requires a current, request-owned tool projection"
+        );
+
+        let approve = self.approval_callback(false)?;
+        let catalog: Arc<BTreeSet<String>> = Arc::new(self.tools.iter().cloned().collect());
+        let allowed = catalog.clone();
+        let router = self.router.clone();
+        let launch = self.launch.clone();
+        let access = self.access.clone();
+        let review = current.clone();
+        let dispatch: MimoToolDispatch = Arc::new(move |call: MimoToolCall| {
+            let allowed = allowed.clone();
+            let router = router.clone();
+            let launch = launch.clone();
+            let access = access.clone();
+            let review = review.clone();
+            Box::pin(async move {
+                let name = format!("mcp__{}__{}", call.service, call.tool);
+                if !allowed.contains(&name) || !review_current(&launch, Some(&review)) {
+                    return Err(());
+                }
+                // Only the host constructs this in-process request. The client
+                // supplies no URL, authorization header, or worker declaration.
+                let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                    "name":call.tool,"arguments":call.arguments,"_meta":{"shijuCallId":call.call_id}
+                }});
+                let request = axum::http::Request::builder().method("POST")
+                    .uri(format!("{VTCODE_PREFIX}/{}", call.service))
+                    .header(AUTHORIZATION, format!("Bearer {}", access.bearer_token()))
+                    .body(axum::body::Body::from(body.to_string())).map_err(|_| ())?;
+                tokio::select! {
+                    biased;
+                    () = launch.cancelled().cancelled() => Err(()),
+                    () = wait_for_review_revocation(Some(&review)) => {
+                        launch.revoke();
+                        Err(())
+                    }
+                    result = async {
+                        let response = router.oneshot(request).await.map_err(|_| ())?;
+                        if !response.status().is_success() { return Err(()); }
+                        let bytes = to_bytes(response.into_body(), BODY_LIMIT).await.map_err(|_| ())?;
+                        let message: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
+                        if !review_current(&launch, Some(&review)) { return Err(()); }
+                        message.get("result").cloned().ok_or(())
+                    } => result,
+                }
+            })
+        });
+        profile.managed_mcp = Some((Vec::new(), approve));
+        profile.managed_mcp_current = Some(current);
+        Ok(MimoToolChannel { catalog, dispatch })
+    }
+
     pub(super) fn approval_config(&self, endpoint: &str) -> anyhow::Result<(
         Vec<AcpMcpServer>, acp_client::ManagedMcpApproval,
     )> {
@@ -181,27 +274,7 @@ impl Projection {
                 "Managed MCP requires the exact private loopback origin"
             );
         }
-        let approvals = self.approvals.clone().ok_or_else(|| anyhow::anyhow!("Missing managed MCP approval store"))?;
-        let catalog = self.tools.clone();
-        let launch = self.launch.clone();
-        let access = self.access.clone();
-        let current = self.current.clone();
-        let approve: acp_client::ManagedMcpApproval = Arc::new(move |name, call_id, input, valid| {
-            review_current(&launch, current.as_ref())
-                && access.expires().is_none_or(|expires| Instant::now() < expires)
-                && input.is_object() && catalog.iter().any(|tool| tool == name)
-                && (!auggie || valid())
-                && {
-                    let launch = launch.clone();
-                    let access = access.clone();
-                    let current = current.clone();
-                    approvals.issue(name, call_id, input, Box::new(move || {
-                        review_current(&launch, current.as_ref())
-                            && (!auggie || access.expires().is_none_or(|expires| Instant::now() < expires))
-                            && valid()
-                    }))
-                }
-        });
+        let approve = self.approval_callback(auggie)?;
         let servers = self.servers.iter().map(|name| {
             let mut server = McpServerHttp::new(name.as_str(), format!("{endpoint}{VTCODE_PREFIX}/{name}"))
                 .headers(vec![HttpHeader::new("Authorization", format!("Bearer {}", self.token()))]);

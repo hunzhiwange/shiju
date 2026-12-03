@@ -19,7 +19,7 @@ mod mimo_session_pipe;
 #[path = "omp_session_pipe.rs"]
 mod omp_session_pipe;
 pub use omp_session_pipe::run_omp_session_with_started;
-pub use mimo_session_pipe::run_mimo_session_with_started;
+pub use mimo_session_pipe::{MimoToolCall, MimoToolChannel, MimoToolDispatch, run_mimo_session_with_started};
 pub use session_pipe::{run_stakpak_session, run_stakpak_session_with_started};
 
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);

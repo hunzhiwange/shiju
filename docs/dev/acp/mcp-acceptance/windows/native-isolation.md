@@ -13,3 +13,9 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-host-io --lib window
 测试已编写，覆盖协议读文件、跨工作区拒绝、其他会话进程隔离、直连拒绝与授权回环服务计数、取消和宿主异常退出。两种架构的通过用例数、实际服务端计数及系统清理证据待回归。本轮未运行 Cargo、单元测试、打包或实机验收，适配器支持状态未据此升级。
 
 实现依据见 [AppContainer 启动](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)、[进程启动属性](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute) 与 [管道访问控制](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights)。
+
+## MiMo 私有工具转发
+
+MiMo 的请求启动接缝可以携带宿主已经审定的工具投影。独立于 ACP 标准流的同一请求管道接收固定 `_shiju/mimo/tool` 帧，字段为 `service`、`tool`、原始 `callId` 和对象 `arguments`。ACP 审批只接受当前 prompt 的投影内工具和一次性选项。宿主沿用网关工具执行器，消费服务、工具、原调用 ID 和参数完全相同的批准。路由和凭证留在宿主进程内。取消、调用结束、Job 退出或选集撤权会废弃该请求绑定。
+
+当前 MiMo 投影的实际 worker 来自 Darwin Seatbelt。已有 Linux 受审 worker 也有独立的原生执行和选集约束。Windows 尚无已登记授权并能由该投影安全调用的消费者。当前 Windows 候选仍只消费私有模型 RPC，普通请求选中工具时继续失败。启用前需要绑定受审宿主消费者，固定支持该工具协议的两架构候选入口，并在真实请求中验证批准、拒绝、重放、撤权和 Job 回收。新增单测已编写，Cargo、单测、打包及 Windows 原生验证留待后续。

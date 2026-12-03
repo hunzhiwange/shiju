@@ -1,0 +1,25 @@
+[
+  {
+    "phase": "session_model",
+    "types": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": []
+  },
+  {
+    "phase": "continuation",
+    "types": [
+      "chat.step_start",
+      "chat.session_updated",
+      "chat.cancelled_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "cancelled"
+    ]
+  }
+]

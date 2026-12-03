@@ -1,0 +1,44 @@
+[
+  {
+    "ordinal": 1,
+    "authenticated": true,
+    "probe": "MountedProbe",
+    "rejected_turn": false
+  },
+  {
+    "ordinal": 2,
+    "authenticated": true,
+    "probe": "MountedProbe",
+    "rejected_turn": false
+  },
+  {
+    "ordinal": 3,
+    "authenticated": true,
+    "probe": "MountedProbe",
+    "rejected_turn": false
+  },
+  {
+    "ordinal": 4,
+    "authenticated": true,
+    "probe": "MountedProbe",
+    "rejected_turn": false
+  },
+  {
+    "ordinal": 5,
+    "authenticated": true,
+    "probe": "MountedProbe",
+    "rejected_turn": false
+  },
+  {
+    "ordinal": 6,
+    "authenticated": true,
+    "probe": "MountedProbe",
+    "rejected_turn": false
+  },
+  {
+    "ordinal": 7,
+    "authenticated": true,
+    "probe": "MountedProbe",
+    "rejected_turn": false
+  }
+]

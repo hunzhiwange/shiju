@@ -1,0 +1,185 @@
+{
+  "agent": "auggie",
+  "architecture": "aarch64",
+  "glibc": "2.35",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "5946bcf660b11f37843b284edad2ee405e4ece8b9d9e414a59ca42e230ef7fa2"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "cf8940dbdc5f5e6260bb852ff8344798c6a7b2e5297cc71181c3c65fd3877d2b"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "5c6efe342824c15fb66ec28331e3f0627f33fee8169a9c9e2822493e91fc5076"
+    }
+  },
+  "environment_kind": "native_host",
+  "source": {
+    "harness_sha256": "6d61b0ca96281c45c8a5fb5042a040113fa4ce0746b4dce6526991f0368d0c87",
+    "driver_sha256": "726bcc4c9516ccd1ec3bd83287149ddff0f3ebc785e970711dd033fbea885bd5"
+  },
+  "phases": {
+    "installation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 147,
+      "gateway_requests": 9,
+      "effects": 4,
+      "rejections": 0
+    },
+    "launch": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 5,
+      "gateway_requests": 1,
+      "effects": 2,
+      "rejections": 0
+    },
+    "cli_local": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "session_model": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 1610,
+      "gateway_requests": 8,
+      "effects": 2,
+      "rejections": 0
+    },
+    "continuation": {
+      "status": "failed",
+      "reason": "assertion_failed",
+      "assertions": 1708,
+      "gateway_requests": 2,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cancellation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "recovery": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "mounts": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "approval": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cleanup": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    }
+  },
+  "gateway_cleanup": "passed",
+  "passed": false,
+  "candidate": {
+    "installation": "gateway_discovery",
+    "architecture": "aarch64",
+    "entry_sha256": "029111f163bb320dfd2c8442e3c66bbee4919dd4b218e32f6fc5d6159fbd08be",
+    "executable_sha256": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+    "runtime_files": {
+      "node": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+      "auggie": "029111f163bb320dfd2c8442e3c66bbee4919dd4b218e32f6fc5d6159fbd08be",
+      "package/session-model.mjs": "c465b6fec8b3e0a2b3c59d6920defadc8207a8008d1ea27cfcc2e659a8c3db74",
+      "package/linux-launch.mjs": "69c6b1cbf452723d03b3143c2533e2a67e0125bc79506f6b225f32bf1fc51bad",
+      "package/linux-mcp.mjs": "acd76dc1c2970cac76ee09540ca6ec2b5cdb10609d6ec0e4f7304705f6dff336",
+      "package/LICENSE.md": "d14e5a4378863850862ff8ada00b727a35d2fb65fc986851d42bd788da365be4",
+      "package/augment.mjs": "e0ec168f4e6f9ddc161d138bbd15358d51ebc307e86dd90901d4a18126f19f13",
+      "package/package.json": "a7397d92994236a3e6c4cb7f1f98b05b8066c4a3d4500766ee44c74ff01f4f65",
+      "package/node": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+      "package/linux-http.mjs": "41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7",
+      "package/README.md": "a089f711304115448be02ec69c7de83feb9e2c4975dc5446b79838912077ac3f",
+      "package/native/exec-lock.node": "d6e254884f64831b150e0412fa1f1ab6dbc31709041c09d292b3a2751fb5c6cf",
+      "package/node_modules/node-pty/LICENSE": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f",
+      "package/node_modules/node-pty/package.json": "62094e207c3367188045aa6237cb4f547c4c029b01049839db0b3e8d69760b29",
+      "package/node_modules/node-pty/lib/windowsPtyAgent.js": "f877cdfbd7dd0b1410e4a2ca8b9d91184701297664d7c9d7ca28503cc390cd51",
+      "package/node_modules/node-pty/lib/eventEmitter2.js": "f1c14613aa90c10def4ca7238329270871997eb26f919f7074dc25533e3e75dd",
+      "package/node_modules/node-pty/lib/conpty_console_list_agent.js": "6fc8e611a9f547e03c24ffd25a18ea82010fbadbf3921e6324c69bc0356d900d",
+      "package/node_modules/node-pty/lib/utils.js": "807bc62c8b702377d591136862309718ba48fb2b9eca54f4b25fbe43838c8fc6",
+      "package/node_modules/node-pty/lib/windowsTerminal.js": "b05d53d49cf9f422c2836029676ac2829f59cc14f5bbbbfaafa08382ff044267",
+      "package/node_modules/node-pty/lib/interfaces.js": "56e4173f09aad26173f9d4c79800fda0b808c34424f987ef8d671cc931119a0a",
+      "package/node_modules/node-pty/lib/terminal.js": "771f5388103c3eb7bc698b589f41c08f06044d96de609eec45c9a79e4ee4fc00",
+      "package/node_modules/node-pty/lib/windowsConoutConnection.js": "c08cd77777d8e704d4f0eb089f21370a90f40a2e99d169a30c97d35affeb0f6a",
+      "package/node_modules/node-pty/lib/index.js": "17e79806518ab350cd7d729dcc94154c5d770ea03e38e53684c5a8618065f99c",
+      "package/node_modules/node-pty/lib/unixTerminal.js": "63b605fb25c4e6d237493cd1799b01a8d880d89c78850108aae1853d04b4cdf0",
+      "package/node_modules/node-pty/lib/types.js": "408bf8287717b6322cc380ea66caf1b5e366dcf697707ae2f3cc454e08f3b151",
+      "package/node_modules/node-pty/lib/shared/conout.js": "1573129ede3b54a32a4dc3be122566eae0b1979b4513d31329bbd115a4a0e85f",
+      "package/node_modules/node-pty/lib/worker/conoutSocketWorker.js": "241ff80c89ab6aaf01a7f98b9ae5d865cd3f76850b1eb5ba8a0aa30fbbe5ab2d",
+      "package/node_modules/node-pty/prebuilds/linux-arm64/pty.node": "5a3b8930d62535edabec2eac79fe8eca70a178d93fbb76b1ae875dd60ee8f825",
+      "licenses/node.txt": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
+      "libraries/ld-linux-aarch64.so.1": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4",
+      "libraries/libc.so.6": "00da885fa75663f9c2463eac537c041b71716674cab7d7e8d5ab9b9d1f93b636",
+      "libraries/libpthread.so.0": "63c2e3d0d288006a9be6781c22e1e810a41b26a29963513dec7cdec10ee16cc8",
+      "libraries/libdl.so.2": "fba60fbdc46eca334921024bf26defe0c01c2b0704e12d58e2b908c9dff87e40",
+      "libraries/libgcc_s.so.1": "d4bbb45d5d80f4b15d4bf50bfc8ded0a26a44c638859df97be40a6339adb3485",
+      "libraries/libm.so.6": "a3f650e70ff4a897ba4b2c1e18ce4bed425561eb4f03c1ef7f3ddc9131d7e879",
+      "libraries/libutil.so.1": "cd6c8aab48964ce414baf5bdf2efbde7c82b5cb96e5a5499002c43bdfc5e4d14",
+      "libraries/libstdc++.so.6": "03efc8de2eb1f016fa59a937b8858c48ad893558737ef61fe16bbb622283c759"
+    },
+    "gateway_process": true,
+    "sandbox": {
+      "namespaces": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "seccomp_filters_minimum": 2,
+      "loader_sha256": "3213b75b3e2a415ab89f3b73644d6c12cdecc6f04269c09281137b9aaaa0cbc4",
+      "node_sha256": "8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f",
+      "guard_sha256": "d6e254884f64831b150e0412fa1f1ab6dbc31709041c09d292b3a2751fb5c6cf"
+    },
+    "loopback_models": {
+      "session_model": 1
+    }
+  },
+  "assertions": 3470,
+  "exit_scope": "offline",
+  "exit_code": 1,
+  "error": {
+    "stage": "continuation",
+    "category": "assertion_failed",
+    "status": "failed"
+  },
+  "full": {
+    "status": "failed",
+    "passed": false,
+    "authorization_gaps": []
+  },
+  "offline": {
+    "status": "failed",
+    "passed": false
+  }
+}

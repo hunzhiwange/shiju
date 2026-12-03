@@ -1,0 +1,43 @@
+[New LWP 132393]
+[New LWP 132394]
+[New LWP 132395]
+[New LWP 132396]
+[New LWP 132400]
+[New LWP 132403]
+[New LWP 132583]
+[New LWP 133162]
+[New LWP 133190]
+[New LWP 133191]
+[New LWP 133192]
+[New LWP 133273]
+[New LWP 133274]
+[New LWP 133277]
+[New LWP 133279]
+[New LWP 133298]
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/aarch64-linux-gnu/libthread_db.so.1".
+syscall () at ../sysdeps/unix/sysv/linux/aarch64/syscall.S:38
+38	../sysdeps/unix/sysv/linux/aarch64/syscall.S: No such file or directory.
+warning: Missing auto-load script at offset 0 in section .debug_gdb_scripts
+of file /home/xiangmin.guest/acp-acceptance/evidence/9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5/aarch64/bin/shiju.
+Use `info auto-load python-scripts [REGEXP]' to list them.
+MATCHED_PROTOCOL_OR_VERIFICATION_THREAD_NO_ARGUMENTS
+#0  vsha256h2q_u32 () at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/../../stdarch/crates/core_arch/src/arm_shared/neon/generated.rs:54919
+#1  compress () at src/sha256/aarch64_sha2.rs:54
+#2  0x0000aaaad514babc in update_blocks () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sha2-0.11.0/src/block_api.rs:41
+#3  update_blocks<sha2::block_api::Sha256VarCore, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/block_api/ct_variable.rs:77
+#4  {closure#0} () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/buffer_macros/fixed.rs:205
+#5  digest_blocks<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, block_buffer::Eager, sha2::{impl#5}::update::{closure_env#0}> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.12.1/src/lib.rs:205
+#6  update () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/buffer_macros/fixed.rs:204
+#7  0x0000aaaad5146c80 in update<sha2::Sha256, &[u8]> () at /home/xiangmin.guest/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/digest.rs:77
+#8  verify_tree () at crates/libs/acp-agent-registry/src/managed_runtime/linux_profiles/auggie.rs:152
+#9  0x0000aaaad5146a84 in verify_tree () at crates/libs/acp-agent-registry/src/managed_runtime/linux_profiles/auggie.rs:122
+#10 0x0000aaaad5147e00 in payload () at crates/libs/acp-agent-registry/src/managed_runtime/linux_profiles/auggie.rs:99
+#11 0x0000aaaad5146e8c in discover_host () at crates/libs/acp-agent-registry/src/managed_runtime/linux_profiles/auggie.rs:168
+#12 0x0000aaaad515519c in installed () at crates/libs/acp-agent-registry/src/managed_runtime/linux_session_runtime.rs:310
+#13 0x0000aaaad514e428 in installed () at crates/libs/acp-agent-registry/src/managed_runtime/linux_session_runtime.rs:267
+#14 0x0000aaaad5152d84 in installed_host_command () at crates/libs/acp-agent-registry/src/managed_runtime/linux_session_runtime.rs:447
+#15 0x0000aaaad514f808 in discover_host () at crates/libs/acp-agent-registry/src/managed_runtime/linux_session_runtime.rs:457
+#16 0x0000aaaad5118cb8 in reviewed_non_windows_command () at crates/libs/acp-agent-registry/src/managed_runtime.rs:597
+#17 reviewed_agent_command () at crates/libs/acp-agent-registry/src/managed_runtime.rs:589
+[Inferior 1 (process 132392) detached]

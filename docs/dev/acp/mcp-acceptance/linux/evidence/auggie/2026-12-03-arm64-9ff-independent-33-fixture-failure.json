@@ -1,0 +1,1 @@
+{"type": "AssertionError", "step": 5, "frames": [{"function": "observed_response", "line": 101, "file": "shiju-auggie-independent33.py"}, {"function": "response", "line": 332, "file": "auggie_linux_acceptance.py"}, {"function": "require", "line": 25, "file": "verify_acp_integration.py"}]}

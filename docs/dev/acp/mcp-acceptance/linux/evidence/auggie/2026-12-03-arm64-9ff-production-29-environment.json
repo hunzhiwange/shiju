@@ -1,0 +1,18 @@
+{
+  "binary_source": "9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5",
+  "fixture_source": "9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5",
+  "umask_override": false,
+  "mount_wrapper": false,
+  "runtime_preinstalled": false,
+  "verified_download_cache_preseeded": true,
+  "processes": [
+    {
+      "role": "runner",
+      "umask": "0002"
+    },
+    {
+      "role": "gateway",
+      "umask": "0002"
+    }
+  ]
+}

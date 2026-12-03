@@ -219,11 +219,11 @@ def turn(context, phase, query, session, server, target, previous=(), *, cancel=
     with ThreadPoolExecutor(max_workers=1) as pool:
         pending = pool.submit(context.request, phase, "/chat/stream" + query,
                               body(context, session, probe.prompt),
-                              extra_headers={"X-VW-Stream-Request-ID": request_id}, timeout=90)
+                              extra_headers={"X-VW-Stream-Request-ID": request_id}, timeout=240)
         try:
-            # The reviewed debug gateway takes over 40 seconds to reach the
-            # supplier on ARM64. Keep this bounded without cancelling its boot.
-            deadline = time.monotonic() + 90
+            # Repeated artifact checks in the debug gateway exceeded 90 seconds
+            # on ARM64. Keep startup bounded separately from cancellation below.
+            deadline = time.monotonic() + 180
             while not probe.started.wait(0.05):
                 if pending.done():
                     complete(context, phase, pending.result(), probe.reply)

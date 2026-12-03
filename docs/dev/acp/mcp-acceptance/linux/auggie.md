@@ -2,6 +2,10 @@
 
 状态：待回归。2026-12-03 已完成双架构静态制品装配与正式安装/会话接线，实施阶段未运行 Cargo、单元测试、Node/Auggie 或 Linux 实机验收；本轮已进入专属脚本回归，结果如下。静态来源、摘要和源码审阅不代表运行通过；原生供应商登录及授权模型单列，不作为离线 session_model 链路前置。
 
+最新 ARM64 产物为 `9ffed48cc9f5a81a3a9551c30ab07e60f4e57ce5`，三件套版本、摘要匹配，默认 umask 0002、正式 Bubblewrap 发现，无临时包装。旧 90 秒期限实际过短：无参数 GDB 栈停在受审树 SHA-256 校验，扩大启动等待的第三十一轮首轮/续轮实际为 94.840/105.256 秒，取消通过；第三十二轮重复普通续轮和取消通过，三个历史目录均 0700。取消后续轮已有 prompt 请求及响应，却没有新模型请求，仍失败。专属夹具改为启动等待 180 秒、传输 240 秒，取消停止 15 秒、模型释放后响应 30 秒保持独立；定向 Python 28 例通过。
+
+第三十三轮独立 MCP 诊断实际 7 个认证模型请求，原生和选中技能读取、read_probe 获批原 ID 结果通过；计数工具未在后续目录出现，独立批准/拒绝计数与撤权仍未通过。诊断不替代完整验收，详情见 [阶段计时](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-timings.json)、[无参数 SHA 栈](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-31-stage-stack.txt)、[取消续轮事件](evidence/auggie/2026-12-03-arm64-9ff-diagnostic-32-stream-events.json) 和 [MCP 失败位置](evidence/auggie/2026-12-03-arm64-9ff-independent-33-fixture-failure.json)。
+
 | 路径 | x86_64 / aarch64 GNU 实现 | 待运行证据 |
 | --- | --- | --- |
 | 正式安装和双入口发现 | 固定归档、签名 Ubuntu 库闭包、37 成员清单；私有原子安装、重发现和完整树校验 | 安装重试、native initialize |

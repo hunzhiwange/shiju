@@ -1,0 +1,25 @@
+[
+  {
+    "phase": "session_model",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 94.84
+  },
+  {
+    "phase": "continuation",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 105.256
+  },
+  {
+    "phase": "cancellation",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 61.19
+  },
+  {
+    "phase": "cancellation",
+    "started": true,
+    "elapsed_seconds": 15.289
+  }
+]

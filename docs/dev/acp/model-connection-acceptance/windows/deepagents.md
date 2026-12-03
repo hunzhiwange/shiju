@@ -5,7 +5,7 @@
 | `x86_64-pc-windows-msvc` | `6c8d54f635feff4df76c2ca80f45332eb2ff57d25226edce36592e51a177ee33` | `pending` | 待回归 |
 | `aarch64-pc-windows-msvc` | `00be129a09e8872cd52d3bb8bba12412c5733d2224123a482a2dca4a6fbf2586` | `pending` | 待回归 |
 
-两架构候选均通过固定的架构对应 `node.exe` 启动 `deepagents-acp@0.1.42` 的 `node_modules/deepagents-acp/dist/cli.js`，以 stdio 运行 ACP，锁定 `deepagents@1.16.5`。上游适配器 npm 归档的合同 SHA-256 为 `df98cb054af600568086fc91726501480443b3248e73f09cc1a754745a28617e`。前序任务 39 已记录候选和补丁。Windows 安装器仍需支持固定 Node 与完整 npm 树，并在私有 DACL、重解析点检查和进程隔离下验明入口。正式启动的二次身份检查还需分别校验固定入口参数、宿主批准的动态模型及工作区参数。 [Windows 制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/deepagents.json) · [前序任务 39 记录](../../windows/deepagents.md)
+两架构候选均通过固定的架构对应 `node.exe` 启动 `deepagents-acp@0.1.42` 的 `node_modules/deepagents-acp/dist/cli.js`，以 stdio 运行 ACP，锁定 `deepagents@1.16.5`。上游适配器 npm 归档的合同 SHA-256 为 `df98cb054af600568086fc91726501480443b3248e73f09cc1a754745a28617e`。前序任务 39 已记录候选和补丁。共享安装器已支持固定 ZIP 内随包 Node 与固定 JS 身份，但不执行 npm。当前候选尚未形成双架构完整受审 ZIP、逐文件摘要与原生辅助件证据，仍须在私有 DACL、重解析点检查和进程隔离下验明入口。正式启动的二次身份检查还需分别校验固定入口参数、宿主批准的动态模型及工作区参数。 [Windows 制品合同](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/deepagents.json) · [前序任务 39 记录](../../windows/deepagents.md)
 
 共享提交 `5fe52fb082` 将旧 `stream_inner` 的统一拒绝改为按受审驱动和真实协议准入。现有 DeepAgents 驱动锁定 `openai:<id>` 与工作区，只向子进程提供私有回环中继令牌。受管补丁显式关闭 Responses API，实际客户端合同为流式 `POST /v1/chat/completions`。Windows 按受审制品判断模型来源能力，正式分派先验证启动资格，再选择路由和写入中继配置。 [绑定准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [正式分派](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [DeepAgents 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/deepagents.rs) · [受管补丁](../../../../../patches/acp-model-source/deepagents/apply.py)
 
@@ -17,11 +17,13 @@
 
 任务 6 的登录回执仅影响 ChatGPT 分支。平台和登录门槛就绪后，当前绑定合同仍只接受原生协议匹配，预期在选模协议检查拒绝 Chat → Responses。两种架构的实际拒绝阶段仍待原生复验。 [本机登录门槛](../../../../../crates/vw-agent/src/provider/connections/chatgpt.rs) · [原生协议校验](../../../../../crates/libs/llm-runtime/src/prompt.rs)
 
+共享提交 `16d86e170a` 已将固定 ZIP 内的 Node PE、绝对脚本与固定 argv 绑定，并过滤加载器环境。此路径无 npm 安装步骤，不能直接消费当前 Node ZIP 加 npm tgz 候选。前序任务 39/53 仍需交付双架构完整受审固定 ZIP 及逐文件身份，并接入 DeepAgents 驱动追加的宿主批准模型/工作区参数；完整 argv 校验不能用放宽参数代替。正向会话和 `cli_local` 启动继续受这些实施输入与原生隔离接线阻塞。已有两项单测与双拒绝夹具覆盖当前边界，本轮不重复添加。 [固定 ZIP 接线](../../windows/packaging.md#固定-zip-的-nodejs-入口)
+
 ## 统一回归
 
-预登记的 `acp_bound_windows_deepagents` 读取双架构夹具。当前缺受审可启动制品，夹具省略 `runtime`，只声明两个启动前结束的场景。共有解析器目前先返回 `missing reviewed runtime metadata`。任务 136 需接入无制品的连接及选模拒绝场景，同时为所有会触发启动的用例保留受审制品要求。两项独立 Windows 单测已接入，覆盖 Chat 协议分派与两种模型来源的能力和启动门槛。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/deepagents.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+预登记的 `acp_bound_windows_deepagents` 读取双架构夹具。当前缺受审可启动制品，夹具省略 `runtime`，只声明两个启动前结束的场景。`20f8c0ed88` 已通过 `validate_prelaunch_rejections` 接入无制品的连接及选模拒绝场景；仅连接/选模阶段的拒绝可省略制品，所有会触发启动的用例仍要求受审制品。子进程在无 `runtime` 时跳过制品复制和发现，继续执行正式网关断言。旧解析器阻塞已消除，这两个拒绝分支待统一回归。两项独立 Windows 单测已接入，覆盖 Chat 协议分派与两种模型来源的能力和启动门槛。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/deepagents.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-在两种架构各自运行以下命令。第二条预期命中 2 项单测，共有解析器接线后第三条预期精确命中 1 项集成测试，其中包含两个独立拒绝场景。
+在两种架构各自运行以下命令。第二条预期命中 2 项单测，第三条预期精确命中 1 项集成测试，其中包含两个独立拒绝场景。
 
 ```powershell
 rustc -vV

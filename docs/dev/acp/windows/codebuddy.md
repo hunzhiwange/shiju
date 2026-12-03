@@ -29,3 +29,9 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib window
 ```
 
 本轮只复查共享入口并补写原版探针和单元测试。Cargo、单元测试、打包、原生网关与供应商账号验收均未运行。运行用例数、终态和进程回收观测均待统一回归。
+
+## 快速接续：固定补丁输出字节
+
+复查当前共享安装器仍只接受 ZIP/PE 的独立 EXE，Node/npm 生产入口缺口未解除。本轮独立修复补丁器在 Windows 下使用默认编码及换行转换的问题：manifest 和 package.json 显式按 UTF-8 解码，三个 bundle 的补丁结果以 UTF-8 字节写入，避免 LF 被改为 CRLF。原版校验及所有 bundle 的预检顺序保留，双架构候选同步固定新版补丁器摘要。该修复不改变 Shell 补丁或开启 Windows 能力。
+
+新增 `scripts/tests/test_codebuddy_patch.py`，覆盖中文与 LF 精确输出、禁止默认文本 IO、后续 bundle 的摘要/上下文失败时不修改先前 bundle，以及包身份不匹配拒绝。回归命令：`py -3 -m unittest discover -s scripts/tests -p test_codebuddy_patch.py`。本轮依快速执行约定未运行测试、Cargo、打包或实机验收；执行数为 0，任务仍受上述生产入口及 ARM64 能力证据阻塞。

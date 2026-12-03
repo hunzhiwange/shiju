@@ -14,6 +14,14 @@
 
 复查共享提交 `f1695da496`、`cdbd137ec0`，ZIP 与单文件 PE 仍无法表示此 Node/npm 入口，GLM 兼容分支也不适用。提交 `439b38672b` 补齐本地固定归档的原版版本与握手探针、网关拒绝细节及单元测试。生产入口、传递依赖锁定和 ARM64 等效能力仍缺，维持阻塞。未运行验证。
 
+## 本轮接续（快速执行）
+
+- 复查当前共享 `windows.rs`：`Target` 仍仅有 Pending、AuthenticatedHost、GlmCompat、Reviewed；Reviewed 的 `ArchiveFormat` 只有 Zip/Pe，且要求 `.exe` 入口。CodeBuddy 的固定 `node.exe <JS launcher> --acp` 无可用的非 GLM 生产分支；不将 npm 候选伪装为独立 PE，也不修改任务 53 归属的共享分派器。
+- 已修复本 key 补丁器的 Windows 默认编码与 CRLF 输出问题：包元数据和 manifest 固定 UTF-8 解码，补丁输出采用 UTF-8 字节写入，保持全部 bundle 的校验先于写入。同步双架构候选的 apply.py 摘要；补写独立测试，覆盖中文/LF、后续 bundle 校验失败时无部分写入及包身份拒绝。
+- 仍缺：共享受审 Node/npm 安装与精确启动验证、完整传递依赖锁定、Windows Shell 原生补丁输入及 ARM64 等效搜索/受限执行证据。可行替代 ZIP/PE 与 GLM 分支已按当前源码复查，不能表达此入口。原版私有诊断仅能提供握手对照，不能替代生产安装与权限证明。
+- 所需后续输入：任务 53 提供支持固定 Node、JS launcher、私有依赖树及精确 argv 的生产合约分支；供应商或受审来源补齐 ARM64 等效能力制品/证据。之后在本 key 文件接入并用两架构原生环境回归。
+- 按 `$do-task-plans-speed`，本轮未运行 Cargo、单元测试、打包或实机；新增测试有效执行数为 0。统一回归追加 `py -3 -m unittest discover -s scripts/tests -p test_codebuddy_patch.py`，原回归命令保持。真实实施阻塞未解除，保留本卡 `已阻塞`。
+
 ## 文件
 
 - 更新任务 7 的独占合约 `crates/libs/acp-agent-registry/src/managed_runtime/windows/codebuddy.json`。

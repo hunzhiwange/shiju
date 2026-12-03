@@ -67,6 +67,20 @@ def apply(git, source, patch, *, pinned_zero_context=False):
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
 
 
+def apply_initialization(git, source):
+    contract = json.loads((ASSETS / "windows-initialization.json").read_text(encoding="utf-8"))
+    if contract["after"] != "windows-session-pipe.patch":
+        raise ValueError("Stakpak private initialization requires the fixed session pipe")
+    patch = ASSETS / "windows-initialization.patch"
+    verify(patch, contract["patch_sha256"])
+    for name, expected in contract["input_files"].items():
+        verify(source / name, expected)
+    apply(git, source, patch, pinned_zero_context=True)
+    for name, expected in contract["output_files"].items():
+        verify(source / name, expected)
+    return contract
+
+
 def prepare(archive, output):
     contract = json.loads((ASSETS / "windows-source.json").read_text(encoding="utf-8"))
     session_pipe = json.loads((ASSETS / "windows-session-pipe.json").read_text(encoding="utf-8"))
@@ -101,9 +115,10 @@ def prepare(archive, output):
         apply(git, source, patch, pinned_zero_context=True)
         for name, expected in session_pipe["output_files"].items():
             verify(source / name, expected)
+        initialization = apply_initialization(git, source)
         # No dependency resolution, Cargo, binary build, installation or support
         # advertising occurs here. A caller may build the pinned source later.
-        receipt = {**contract, "session_pipe": session_pipe, "prepared": True,
+        receipt = {**contract, "session_pipe": session_pipe, "initialization": initialization, "prepared": True,
                    "built": False, "native_acceptance": False}
         output.parent.mkdir(parents=True, exist_ok=True)
         # copytree rejects a raced/preexisting destination and never merges trees.

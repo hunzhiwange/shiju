@@ -46,3 +46,15 @@ fn windows_stakpak_binding_requires_a_tool_capable_selected_model() {
         "Invalid Windows Stakpak model-only launch"
     );
 }
+
+#[test]
+fn windows_stakpak_binding_bootstrap_exposes_only_the_current_host_model_and_observes_revocation() {
+    let fixture = profile("session:stakpak");
+    assert_eq!(
+        describe_model(&fixture.binding).unwrap(),
+        serde_json::json!({"model":"exact-model","protocol":"chat","tools":false,"mcp":false,"skills":false})
+    );
+    fixture.binding.revoke();
+    assert!(describe_model(&fixture.binding).is_err());
+    assert!(describe_model(&profile("session:other").binding).is_err());
+}

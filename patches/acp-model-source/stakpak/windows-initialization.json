@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "version": "0.3.88",
+  "after": "windows-session-pipe.patch",
+  "status": "not_deployed",
+  "patch_sha256": "c847a8a521b9b46d8e2be023ad77962feddf3be3d5a8d69559f14bef6c72a84b",
+  "input_files": {
+    "cli/src/main.rs": "d697d937b82603bde4fb6c55d1dcc00f69c50572ff55c63d907e3b95ac1ea60d",
+    "cli/src/commands/acp/mod.rs": "d82fd8665ae5a7cb2e72e26efc0f4ef3d642dfefeb3d204d791111746b7c3c10",
+    "cli/src/commands/acp/server.rs": "47b69b4be2e7dcab0dfa9c81a783b71e8dc8dcf335797a14ddbdac33bd01ac35",
+    "libs/api/src/windows_model.rs": "b9b090d48a0661b407fff8609cdfd99b33cfb432abd897f51af003ec50a55c08",
+    "libs/api/src/windows_model_tests.rs": "7c561a87b71788ac8c179cf5cd0030d0109ffd1ea7455b15dbc558a67c04d70a"
+  },
+  "output_files": {
+    "cli/src/main.rs": "a34fd79a15b9cbc5c8121a78ab058037bc34848e74211e603c0354a2b13fe149",
+    "cli/src/commands/acp/mod.rs": "8f20ef0701600ff64328cee0916f167b1fde58653c0aa75b5accddb190870b64",
+    "cli/src/commands/acp/server.rs": "97831bc5b5c96be89d2c7c0c893f317624f80dbd056785d42b5c2bce7ebabe93",
+    "libs/api/src/windows_model.rs": "0c80737895f8f9a7c9c253c5e4ca4e751318bd755dc91fdb5b31dc7095dd36ea",
+    "libs/api/src/windows_model_tests.rs": "d51d7a1c76d9a13f28352645dd28015934f36c3dea4938dcb2b7fad5f40a1786",
+    "cli/src/commands/acp/windows_private.rs": "3a1af27a583fb438ae30c9bdd55aa27327794efedcb7c5d074f7f110ca6f9527",
+    "cli/src/commands/acp/windows_private_tests.rs": "3153e551d3acc677fb0fdfad67b326f227a648ba436534cf8a367c4ca63ba6fb",
+    "cli/src/bin/stakpak-windows-chat.rs": "2fd3362f8a162f4c4ddf2c1db75712c2d3683833547c8a372a6c71610cefe55c"
+  },
+  "capabilities": {
+    "model": "host_selection_only",
+    "text_prompt": true,
+    "tools": false,
+    "mcp": false,
+    "skills": false,
+    "restore": false
+  },
+  "remaining": [
+    "native MSVC builds and per-target PE/ZIP identities",
+    "native acceptance and reviewed production artifact registration",
+    "separate tools/MCP/skills implementation and acceptance"
+  ],
+  "binary": "stakpak-windows-chat",
+  "entry": "stakpak-windows-chat.exe",
+  "build_features": [],
+  "no_default_features": true
+}

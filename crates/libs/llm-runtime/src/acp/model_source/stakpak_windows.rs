@@ -61,7 +61,13 @@ async fn run(
             output,
             |payload| {
                 let relay = relay.clone();
-                async move { relay.lock().await.request(payload).await.map_err(|_| ()) }
+                let binding = binding.clone();
+                async move {
+                    if payload == serde_json::json!({"op":"describe"}) {
+                        return describe_model(&binding);
+                    }
+                    relay.lock().await.request(payload).await.map_err(|_| ())
+                }
             },
             revoked,
             move |pid| {
@@ -76,6 +82,18 @@ async fn run(
     // Completion and startup failure both retire this prompt's binding.
     binding.revoke();
     result
+}
+
+fn describe_model(binding: &model_transport::RelayBinding) -> Result<serde_json::Value, ()> {
+    if !binding.identity().session.ends_with(":stakpak")
+        || !binding.accepts(binding.bearer_token(), binding.identity())
+        || binding.identity().model.is_empty()
+    {
+        return Err(());
+    }
+    Ok(
+        serde_json::json!({"model":binding.identity().model,"protocol":"chat","tools":false,"mcp":false,"skills":false}),
+    )
 }
 
 fn validate(profile: &AcpLaunchProfile) -> anyhow::Result<()> {

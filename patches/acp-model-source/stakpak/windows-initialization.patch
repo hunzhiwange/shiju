@@ -1,0 +1,584 @@
+--- a/cli/src/main.rs
++++ b/cli/src/main.rs
+@@ -264,0 +265,17 @@
++    #[cfg(windows)]
++    {
++        let args: Vec<_> = std::env::args_os().collect();
++        match commands::acp::windows_private::private_mode(
++            std::env::var_os("SHIJU_ACP_SESSION_PIPE").is_some(), &args,
++        ) {
++            Ok(true) => {
++                if commands::acp::windows_private::run().await.is_err() {
++                    eprintln!("Private Stakpak session failed");
++                    std::process::exit(1);
++                }
++                return;
++            }
++            Err(_) => { eprintln!("Invalid private Stakpak invocation"); std::process::exit(1); }
++            Ok(false) => {}
++        }
++    }
+--- a/cli/src/commands/acp/mod.rs
++++ b/cli/src/commands/acp/mod.rs
+@@ -5,0 +6,3 @@
++
++#[cfg(windows)]
++pub mod windows_private;
+--- a/cli/src/commands/acp/server.rs
++++ b/cli/src/commands/acp/server.rs
+@@ -1473,2 +1472,0 @@
+-                #[cfg(windows)]
+-                stakpak_api::windows_model::install_session_pipe()?;
+--- a/libs/api/src/windows_model.rs
++++ b/libs/api/src/windows_model.rs
+@@ -109,0 +110,14 @@
++
++/// Only the inherited pipe supplies the request's model; no config/cache/env fallback.
++pub async fn selection() -> Result<String, String> {
++    let value = ask(json!({"op":"describe"})).await?;
++    let object = value.as_object().filter(|object| object.len() == 5).ok_or("Invalid host model selection")?;
++    if object.get("protocol") != Some(&json!("chat"))
++        || ["tools", "mcp", "skills"].iter().any(|key| object.get(*key) != Some(&Value::Bool(false)))
++    { return Err("Invalid host model selection".into()); }
++    let model = object.get("model").and_then(Value::as_str)
++        .filter(|model| !model.is_empty() && model.len() <= 4096 && !model.chars().any(char::is_control))
++        .ok_or("Invalid host model selection")?;
++    Ok(model.to_owned())
++}
++
+--- a/libs/api/src/windows_model_tests.rs
++++ b/libs/api/src/windows_model_tests.rs
+@@ -16,0 +17 @@
++                "describe" => json!({"model":"selected","protocol":"chat","tools":false,"mcp":false,"skills":false}),
+@@ -38,0 +40 @@
++    assert_eq!(selection().await.unwrap(), "selected");
+--- /dev/null
++++ b/cli/src/commands/acp/windows_private.rs
+@@ -0,0 +1,292 @@
++//! Model-only ACP for the inherited offline LPAC pipe. No AppConfig or AgentClient.
++use agent_client_protocol::{self as acp, Client as _};
++use futures_util::{Stream, StreamExt};
++use stakpak_shared::models::integrations::openai::{
++    ChatCompletionStreamResponse, ChatMessage, FinishReason, MessageContent, Role,
++};
++use std::{
++    cell::{Cell, RefCell},
++    ffi::OsString,
++    future::Future,
++    pin::Pin,
++    rc::Rc,
++};
++use tokio::sync::{mpsc, oneshot, watch};
++use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
++
++type Output = Pin<
++    Box<
++        dyn Stream<Item = Result<ChatCompletionStreamResponse, stakpak_api::models::ApiStreamError>>
++            + Send,
++    >,
++>;
++type Generate =
++    Rc<dyn Fn(Vec<ChatMessage>) -> Pin<Box<dyn Future<Output = Result<Output, String>>>>>;
++type Update = (acp::SessionNotification, oneshot::Sender<bool>);
++const TEXT_LIMIT: usize = 4 * 1024 * 1024;
++
++pub fn private_mode(marker: bool, args: &[OsString]) -> Result<bool, String> {
++    if !marker {
++        return Ok(false);
++    }
++    if args.len() != 2 || args[1] != "acp" {
++        return Err("Private Windows Stakpak requires exactly acp".into());
++    }
++    Ok(true)
++}
++
++struct PrivateAgent {
++    model: String,
++    initialized: Cell<bool>,
++    session: RefCell<Option<acp::SessionId>>,
++    used: Cell<bool>,
++    generate: Generate,
++    updates: mpsc::Sender<Update>,
++    cancelled: watch::Sender<bool>,
++}
++
++impl PrivateAgent {
++    fn new(model: String, generate: Generate, updates: mpsc::Sender<Update>) -> Self {
++        Self {
++            model,
++            initialized: Cell::new(false),
++            session: RefCell::new(None),
++            used: Cell::new(false),
++            generate,
++            updates,
++            cancelled: watch::channel(false).0,
++        }
++    }
++
++    fn owns(&self, session: &acp::SessionId) -> bool {
++        self.session.borrow().as_ref() == Some(session)
++    }
++
++    async fn complete(
++        &self,
++        session: acp::SessionId,
++        messages: Vec<ChatMessage>,
++    ) -> acp::Result<acp::PromptResponse> {
++        let mut cancelled = self.cancelled.subscribe();
++        if *cancelled.borrow() {
++            return Ok(acp::PromptResponse::new(acp::StopReason::Cancelled));
++        }
++        let generation = async {
++            let mut stream = (self.generate)(messages).await.map_err(|_| rejected())?;
++            let mut size = 0usize;
++            let mut finish = None;
++            while let Some(chunk) = stream.next().await {
++                let chunk = chunk.map_err(|_| rejected())?;
++                for choice in chunk.choices {
++                    if choice.index != 0
++                        || choice
++                            .delta
++                            .tool_calls
++                            .as_ref()
++                            .is_some_and(|calls| !calls.is_empty())
++                        || matches!(
++                            choice.finish_reason,
++                            Some(FinishReason::ToolCalls | FinishReason::ContentFilter)
++                        )
++                    {
++                        return Err(rejected());
++                    }
++                    if let Some(content) = choice.delta.content {
++                        size = size.checked_add(content.len()).ok_or_else(rejected)?;
++                        if size > TEXT_LIMIT || finish.is_some() {
++                            return Err(rejected());
++                        }
++                        if !content.is_empty() {
++                            let (ack, sent) = oneshot::channel();
++                            self.updates
++                                .send((
++                                    acp::SessionNotification::new(
++                                        session.clone(),
++                                        acp::SessionUpdate::AgentMessageChunk(
++                                            acp::ContentChunk::new(acp::ContentBlock::Text(
++                                                acp::TextContent::new(content),
++                                            )),
++                                        ),
++                                    ),
++                                    ack,
++                                ))
++                                .await
++                                .map_err(|_| rejected())?;
++                            if !matches!(sent.await, Ok(true)) {
++                                return Err(rejected());
++                            }
++                        }
++                    }
++                    if let Some(reason) = choice.finish_reason {
++                        if finish.is_some() {
++                            return Err(rejected());
++                        }
++                        finish = Some(match reason {
++                            FinishReason::Stop => acp::StopReason::EndTurn,
++                            FinishReason::Length => acp::StopReason::MaxTokens,
++                            _ => return Err(rejected()),
++                        });
++                    }
++                }
++            }
++            finish.map(acp::PromptResponse::new).ok_or_else(rejected)
++        };
++        tokio::select! {
++            biased;
++            _ = cancelled.changed() => Ok(acp::PromptResponse::new(acp::StopReason::Cancelled)),
++            result = tokio::time::timeout(std::time::Duration::from_secs(120), generation) => result.map_err(|_| rejected())?,
++        }
++    }
++}
++
++fn rejected() -> acp::Error {
++    acp::Error::invalid_params().data("Private Stakpak model-only operation rejected")
++}
++
++#[async_trait::async_trait(?Send)]
++impl acp::Agent for PrivateAgent {
++    async fn initialize(
++        &self,
++        args: acp::InitializeRequest,
++    ) -> acp::Result<acp::InitializeResponse> {
++        if args.protocol_version != acp::ProtocolVersion::V1 || self.initialized.replace(true) {
++            return Err(rejected());
++        }
++        Ok(acp::InitializeResponse::new(acp::ProtocolVersion::V1)
++            .agent_info(acp::Implementation::new(
++                "stakpak",
++                env!("CARGO_PKG_VERSION"),
++            ))
++            .agent_capabilities(acp::AgentCapabilities::new())
++            .auth_methods(Vec::new()))
++    }
++    async fn authenticate(
++        &self,
++        _: acp::AuthenticateRequest,
++    ) -> acp::Result<acp::AuthenticateResponse> {
++        Err(rejected())
++    }
++    async fn new_session(
++        &self,
++        args: acp::NewSessionRequest,
++    ) -> acp::Result<acp::NewSessionResponse> {
++        let workspace = std::env::current_dir().map_err(|_| rejected())?;
++        if !self.initialized.get()
++            || self.session.borrow().is_some()
++            || !args.mcp_servers.is_empty()
++            || args.meta.as_ref().is_some_and(|meta| !meta.is_empty())
++            || args.cwd.canonicalize().ok().as_ref() != Some(&workspace)
++        {
++            return Err(rejected());
++        }
++        let id = acp::SessionId::new(uuid::Uuid::new_v4().to_string());
++        *self.session.borrow_mut() = Some(id.clone());
++        Ok(
++            acp::NewSessionResponse::new(id).models(acp::SessionModelState::new(
++                self.model.clone(),
++                vec![acp::ModelInfo::new(self.model.clone(), self.model.clone())],
++            )),
++        )
++    }
++    async fn prompt(&self, args: acp::PromptRequest) -> acp::Result<acp::PromptResponse> {
++        if !self.owns(&args.session_id)
++            || args.meta.as_ref().is_some_and(|meta| !meta.is_empty())
++            || args.prompt.is_empty()
++            || self.used.get()
++        {
++            return Err(rejected());
++        }
++        let mut text = String::new();
++        for content in args.prompt {
++            let acp::ContentBlock::Text(content) = content else {
++                return Err(rejected());
++            };
++            if content.meta.as_ref().is_some_and(|meta| !meta.is_empty()) {
++                return Err(rejected());
++            }
++            if text.len().saturating_add(content.text.len()) > TEXT_LIMIT {
++                return Err(rejected());
++            }
++            text.push_str(&content.text);
++        }
++        self.used.set(true);
++        self.complete(
++            args.session_id,
++            vec![ChatMessage {
++                role: Role::User,
++                content: Some(MessageContent::String(text)),
++                ..Default::default()
++            }],
++        )
++        .await
++    }
++    async fn cancel(&self, args: acp::CancelNotification) -> acp::Result<()> {
++        if !self.owns(&args.session_id) {
++            return Err(rejected());
++        }
++        self.cancelled.send_replace(true);
++        Ok(())
++    }
++    async fn set_session_model(
++        &self,
++        args: acp::SetSessionModelRequest,
++    ) -> acp::Result<acp::SetSessionModelResponse> {
++        if !self.owns(&args.session_id) || args.model_id.0.as_ref() != self.model.as_str()
++            || args.meta.as_ref().is_some_and(|meta| !meta.is_empty()) {
++            return Err(rejected());
++        }
++        Ok(acp::SetSessionModelResponse::new())
++    }
++    async fn ext_method(&self, _: acp::ExtRequest) -> acp::Result<acp::ExtResponse> {
++        Err(rejected())
++    }
++    async fn ext_notification(&self, _: acp::ExtNotification) -> acp::Result<()> {
++        Err(rejected())
++    }
++}
++
++pub async fn run() -> Result<(), String> {
++    stakpak_api::windows_model::install_session_pipe()?;
++    let model = stakpak_api::windows_model::selection().await?;
++    let generate: Generate = Rc::new({
++        let selected = stakpak_api::Model::custom(model.clone(), "shiju-session");
++        move |messages| {
++            let selected = selected.clone();
++            Box::pin(async move {
++                stakpak_api::windows_model::stream(selected, messages, None)
++                    .await
++                    .map(|(stream, _)| stream)
++            })
++        }
++    });
++    tokio::task::LocalSet::new()
++        .run_until(async move {
++            let (updates, mut receive) = mpsc::channel::<Update>(8);
++            let agent = PrivateAgent::new(model, generate, updates);
++            let (connection, io) = acp::AgentSideConnection::new(
++                agent,
++                tokio::io::stdout().compat_write(),
++                tokio::io::stdin().compat(),
++                |future| {
++                    tokio::task::spawn_local(future);
++                },
++            );
++            let forward = async {
++                while let Some((update, ack)) = receive.recv().await {
++                    let result = connection.session_notification(update).await;
++                    let _ = ack.send(result.is_ok());
++                    result.map_err(|_| "Private Stakpak notification failed".to_string())?;
++                }
++                std::future::pending::<Result<(), String>>().await
++            };
++            tokio::select! {
++                result = io => result.map_err(|_| "Private Stakpak ACP stream closed".to_string()),
++                result = forward => result,
++            }
++        })
++        .await
++}
++
++#[cfg(test)]
++#[path = "windows_private_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/cli/src/commands/acp/windows_private_tests.rs
+@@ -0,0 +1,207 @@
++use super::*;
++use acp::Agent as _;
++use serde_json::json;
++
++fn chunk(text: &str, finish: serde_json::Value) -> ChatCompletionStreamResponse {
++    serde_json::from_value(json!({"id":"fixture","object":"chat.completion.chunk","created":0,
++        "model":"host-fixed","choices":[{"index":0,"delta":{"content":text},"finish_reason":finish}]})).unwrap()
++}
++
++fn fixture(chunks: Vec<ChatCompletionStreamResponse>) -> (PrivateAgent, mpsc::Receiver<Update>) {
++    let (tx, rx) = mpsc::channel(8);
++    let generate: Generate = Rc::new(move |messages| {
++        assert_eq!(messages.len(), 1);
++        assert_eq!(messages[0].role, Role::User);
++        assert!(messages[0].tool_calls.is_none());
++        let chunks = chunks.clone();
++        Box::pin(async move {
++            Ok(Box::pin(futures_util::stream::iter(chunks.into_iter().map(Ok))) as Output)
++        })
++    });
++    (PrivateAgent::new("host-fixed".into(), generate, tx), rx)
++}
++
++async fn open(agent: &PrivateAgent) -> acp::SessionId {
++    agent
++        .initialize(acp::InitializeRequest::new(acp::ProtocolVersion::V1))
++        .await
++        .unwrap();
++    agent
++        .new_session(acp::NewSessionRequest::new(
++            std::env::current_dir().unwrap(),
++        ))
++        .await
++        .unwrap()
++        .session_id
++}
++
++fn prompt(id: acp::SessionId) -> acp::PromptRequest {
++    acp::PromptRequest::new(
++        id,
++        vec![acp::ContentBlock::Text(acp::TextContent::new("hello"))],
++    )
++}
++
++#[test]
++fn windows_private_invocation_does_not_change_normal_mode_and_rejects_private_overrides() {
++    let normal = vec![
++        OsString::from("stakpak"),
++        OsString::from("--config=vendor.toml"),
++    ];
++    assert!(!private_mode(false, &normal).unwrap());
++    assert!(private_mode(true, &normal).is_err());
++    assert!(
++        private_mode(
++            true,
++            &["stakpak".into(), "acp".into(), "--model=other".into()]
++        )
++        .is_err()
++    );
++    assert!(private_mode(true, &["stakpak".into(), "acp".into()]).unwrap());
++}
++
++#[tokio::test]
++async fn windows_private_initialization_advertises_only_the_host_model_without_auth_or_tools() {
++    let (agent, _updates) = fixture(Vec::new());
++    let init = agent
++        .initialize(acp::InitializeRequest::new(acp::ProtocolVersion::V1))
++        .await
++        .unwrap();
++    assert!(init.auth_methods.is_empty());
++    let caps = serde_json::to_value(init.agent_capabilities).unwrap();
++    assert_ne!(caps["loadSession"], true);
++    assert_ne!(caps["mcpCapabilities"]["http"], true);
++    assert_ne!(caps["mcpCapabilities"]["sse"], true);
++    let session = agent
++        .new_session(acp::NewSessionRequest::new(
++            std::env::current_dir().unwrap(),
++        ))
++        .await
++        .unwrap();
++    let state = session.models.unwrap();
++    assert_eq!(state.current_model_id.to_string(), "host-fixed");
++    assert_eq!(state.available_models.len(), 1);
++    assert!(
++        agent
++            .set_session_model(acp::SetSessionModelRequest::new(
++                session.session_id.clone(),
++                "host-fixed"
++            ))
++            .await
++            .is_ok()
++    );
++    assert!(
++        agent
++            .set_session_model(acp::SetSessionModelRequest::new(
++                session.session_id,
++                "other"
++            ))
++            .await
++            .is_err()
++    );
++    assert!(
++        agent
++            .authenticate(acp::AuthenticateRequest::new("vendor"))
++            .await
++            .is_err()
++    );
++}
++
++#[tokio::test]
++async fn windows_private_session_rejects_mcp_skills_and_foreign_cwd_before_creating_state() {
++    let (agent, _updates) = fixture(Vec::new());
++    agent
++        .initialize(acp::InitializeRequest::new(acp::ProtocolVersion::V1))
++        .await
++        .unwrap();
++    for extra in [
++        json!({"mcpServers":[{"type":"http","name":"external","url":"http://127.0.0.1:7","headers":[]}]}),
++        json!({"_meta":{"dev.shiju/skills":{"skills":["external"]}}}),
++        json!({"cwd":"nonexistent-stakpak-workspace"}),
++    ] {
++        let mut request = json!({"cwd":std::env::current_dir().unwrap(),"mcpServers":[]});
++        request
++            .as_object_mut()
++            .unwrap()
++            .extend(extra.as_object().unwrap().clone());
++        assert!(
++            agent
++                .new_session(serde_json::from_value(request).unwrap())
++                .await
++                .is_err()
++        );
++        assert!(agent.session.borrow().is_none());
++    }
++}
++
++#[tokio::test]
++async fn windows_private_prompt_streams_text_with_original_session_and_requires_terminal_stop() {
++    let (agent, mut updates) = fixture(vec![chunk("reply", json!("stop"))]);
++    let id = open(&agent).await;
++    let (result, notification) = tokio::join!(agent.prompt(prompt(id.clone())), async {
++        let (update, ack) = updates.recv().await.unwrap();
++        ack.send(true).unwrap();
++        update
++    });
++    assert_eq!(result.unwrap().stop_reason, acp::StopReason::EndTurn);
++    assert_eq!(notification.session_id, id);
++    assert!(agent.prompt(prompt(id)).await.is_err());
++    let (incomplete, _) = fixture(Vec::new());
++    let id = open(&incomplete).await;
++    assert!(incomplete.prompt(prompt(id)).await.is_err());
++}
++
++#[tokio::test]
++async fn windows_private_model_tool_calls_are_rejected_without_a_tool_event_or_execution() {
++    let mut response = chunk("", serde_json::Value::Null);
++    response.choices[0].delta.tool_calls = Some(
++        serde_json::from_value(json!([
++            {"index":0,"id":"tool-1","type":"function","function":{"name":"view","arguments":"{}"}}
++        ]))
++        .unwrap(),
++    );
++    let (agent, mut updates) = fixture(vec![response]);
++    let id = open(&agent).await;
++    assert!(agent.prompt(prompt(id)).await.is_err());
++    assert!(matches!(
++        updates.try_recv(),
++        Err(mpsc::error::TryRecvError::Empty)
++    ));
++}
++
++#[tokio::test]
++async fn windows_private_cancellation_drops_pending_generation_and_refuses_cross_session_cancel() {
++    struct Guard(Rc<Cell<bool>>);
++    impl Drop for Guard {
++        fn drop(&mut self) {
++            self.0.set(true);
++        }
++    }
++    let dropped = Rc::new(Cell::new(false));
++    let observed = dropped.clone();
++    let (tx, _rx) = mpsc::channel(8);
++    let generate: Generate = Rc::new(move |_| {
++        let guard = Guard(dropped.clone());
++        Box::pin(async move {
++            let _guard = guard;
++            std::future::pending::<Result<Output, String>>().await
++        })
++    });
++    let agent = PrivateAgent::new("host-fixed".into(), generate, tx);
++    let id = open(&agent).await;
++    assert!(
++        agent
++            .cancel(acp::CancelNotification::new("foreign"))
++            .await
++            .is_err()
++    );
++    let (result, _) = tokio::join!(agent.prompt(prompt(id.clone())), async {
++        tokio::task::yield_now().await;
++        agent
++            .cancel(acp::CancelNotification::new(id))
++            .await
++            .unwrap();
++    });
++    assert_eq!(result.unwrap().stop_reason, acp::StopReason::Cancelled);
++    assert!(observed.get());
++}
+--- /dev/null
++++ b/cli/src/bin/stakpak-windows-chat.rs
+@@ -0,0 +1,22 @@
++//! Standalone private ACP entry; no stock CLI configuration or vendor startup.
++#[cfg(windows)]
++#[path = "../commands/acp/windows_private.rs"]
++mod windows_private;
++
++#[cfg(windows)]
++#[tokio::main]
++async fn main() {
++    let args: Vec<_> = std::env::args_os().collect();
++    if windows_private::private_mode(true, &args) != Ok(true)
++        || windows_private::run().await.is_err()
++    {
++        eprintln!("Private Stakpak session failed");
++        std::process::exit(1);
++    }
++}
++
++#[cfg(not(windows))]
++fn main() {
++    eprintln!("Private Stakpak requires native Windows");
++    std::process::exit(1);
++}

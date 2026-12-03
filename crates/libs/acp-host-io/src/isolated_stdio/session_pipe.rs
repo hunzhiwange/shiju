@@ -29,7 +29,7 @@ impl ModelRequest {
         match self {
             Self::Open { request } => {
                 if request.keys().any(|key| matches!(
-                    key.to_ascii_lowercase().as_str(), "url" | "base_url" | "baseurl" | "endpoint" | "workspace" | "path"
+                    key.to_ascii_lowercase().as_str(), "url" | "base_url" | "baseurl" | "endpoint" | "workspace" | "path" | "tools" | "tool_choice" | "parallel_tool_calls"
                 )) {
                     return Err(io::Error::other("model target is fixed by the host"));
                 }
@@ -177,6 +177,13 @@ where
                         }
                         *active = Some((id, session.to_owned()));
                     }
+                    Some("session/set_model") => {
+                        if prompt.lock().unwrap().is_some() {
+                            return Err(io::Error::other("model selection is fixed during the prompt"));
+                        }
+                        // The native private agent only acknowledges its host-selected
+                        // model for the same session. It rejects all actual changes.
+                    }
                     Some("initialize") => {
                         request.get_mut("params").and_then(Value::as_object_mut)
                             .ok_or_else(|| io::Error::other("invalid ACP initialize"))?
@@ -218,7 +225,7 @@ where
             Ok(())
         };
         let model_pipe = serve_stakpak_session_pipe(pipe, |payload| {
-            let permitted = prompt.lock().unwrap().is_some();
+            let permitted = payload == json!({"op":"describe"}) || prompt.lock().unwrap().is_some();
             let request = permitted.then(|| model(payload));
             async move {
                 match request {
@@ -256,3 +263,7 @@ fn restrict_session_setup(request: &mut Value, workspace: &str) -> io::Result<()
 #[cfg(test)]
 #[path = "session_pipe_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "stakpak_bootstrap_tests.rs"]
+mod bootstrap_tests;

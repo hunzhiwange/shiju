@@ -4,6 +4,14 @@
 
 复核共享接线后，`f1695da496` 已提供 stdio 夹具并清除 Windows 回读中的 Darwin 验证信息，`cdbd137ec0` 已支持固定单文件 PE。当前工作区仍缺可交给安装器的完整 Hermes 运行时 ZIP、逐文件锁和本 key 的私有目录接线。单文件 PE 路径只接收一个可执行文件，无法涵盖 Hermes 的 Python、wheel 和补丁布局。
 
+## 2026-12-03 静态续查
+
+虽然网关能力和私有目录构造均已拒绝 Windows Hermes，`drivers/hermes.rs::configure` 本身仍沿用 Unix 配置路径，直接调用可写入含中继凭据的 `config.yaml` 并追加 `--session-model-binding`。现已为 Windows 分离配置入口，在读取模型元数据、解析端点或写入任何启动配置前明确拒绝，错误为 `Hermes session_model requires a reviewed Windows runtime and private state isolation`。
+
+独立用例 `windows_hermes_rejects_bound_launch_before_publishing_relay_credentials` 使用现有 GLM DACL 分配器隔离检验驱动门禁，覆盖合法回环和非法远端端点、环境与参数不变、无配置文件、无新增目录项及释放后的目录回收；同时保留 Hermes 自身目录构造拒绝断言。该用例尚未执行，不构成原生隔离或回收通过证据。
+
+本轮未取得新的运行时或终端制品。当前 PATH Python、在线无锁解析、单文件解释器 PE 或 x64 仿真均不能替代两架构受审独立 ZIP；现有固定输入只覆盖部分直接依赖。仍需完整传递依赖与逐文件摘要锁、ARM64 原生终端 wheel 及其固定构建来源，再接入和验证 Windows 历史 DACL、HOME/缓存与进程隔离。两架构合约继续为 `pending`。
+
 ## 固定输入
 
 - Hermes 0.19.0 的 MIT wheel 实读 SHA-256 为 `bd0bac012aee38a60894781f4597dc29ee7bedb3448540249921f10d3bef327f`，与 Darwin 基线相同。入口为 `hermes_cli.main:main`，参数 `acp`。保留 `[acp,cli,mcp]`，其中 `acp` 固定 SDK 0.9.0，`mcp` 固定 SDK 1.26.0。Windows 标记下，Hermes 本体需要 `pywinpty>=2.0.0,<3`，MCP SDK 需要 `pywin32>=310`。合约记录输入文件名、大小、版本和摘要。 [Hermes wheel](https://pypi.org/project/hermes-agent/0.19.0/) · [ACP SDK](https://pypi.org/project/agent-client-protocol/0.9.0/) · [MCP SDK](https://pypi.org/project/mcp/1.26.0/) · [Windows 合约](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/hermes.json)

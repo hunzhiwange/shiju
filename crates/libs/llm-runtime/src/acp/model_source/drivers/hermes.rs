@@ -1,6 +1,7 @@
 use super::AcpLaunchProfile;
 
 // Built-in auxiliary consumers in the pinned hermes-agent 0.19.0 release.
+#[cfg(not(windows))]
 const AUXILIARY_TASKS: &[&str] = &[
     "vision",
     "web_extract",
@@ -22,6 +23,16 @@ const AUXILIARY_TASKS: &[&str] = &[
     "moa_aggregator",
 ];
 
+#[cfg(windows)]
+pub fn configure(_profile: &mut AcpLaunchProfile, _endpoint: &str) -> anyhow::Result<()> {
+    // A private launch directory alone cannot protect the vendor's persistent
+    // history or provide its reviewed runtime and process isolation boundary.
+    anyhow::bail!(
+        "Hermes session_model requires a reviewed Windows runtime and private state isolation"
+    )
+}
+
+#[cfg(not(windows))]
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         profile.config().args == ["acp"],

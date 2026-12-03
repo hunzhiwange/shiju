@@ -5,17 +5,20 @@ use vw_api_acp_model::acp_model_source::{
 };
 
 #[test]
-fn acp_linux_auggie_managed_model_remains_gated() {
+fn acp_linux_auggie_managed_model_requires_the_complete_reviewed_installation() {
     let capabilities = super::super::capabilities("auggie");
     assert!(capabilities.contains(&Capability::Supported { source: Source::CliLocal }));
-    assert!(capabilities.contains(&Capability::Unsupported {
-        source: Source::SessionModel,
-        reason: Reason::UnsupportedCli,
-    }));
-    assert_eq!(acp_agent_registry::reviewed_agent_command("auggie").unwrap(), None);
+    let reviewed = acp_agent_registry::reviewed_agent_command("auggie").unwrap();
+    let expected = if reviewed.is_some() {
+        Capability::Supported { source: Source::SessionModel }
+    } else {
+        Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli }
+    };
+    assert!(capabilities.contains(&expected));
+    // A same-name PATH command never substitutes for either installed/derived entry.
     let error = model_source::verify_session_model_launch("auggie", "auggie", &["--acp".into()])
         .unwrap_err();
-    assert_eq!(error.to_string(), "auggie: no verified Linux session_model launch");
+    assert!(error.to_string().contains("reviewed") || error.to_string().contains("installed"));
 }
 
 #[test]
@@ -34,11 +37,15 @@ fn acp_linux_auggie_client_protocol_stays_chat_for_responses_upstream() {
 
 #[test]
 fn acp_linux_auggie_selected_resources_require_verified_launch() {
+    let installed = acp_agent_registry::reviewed_agent_command("auggie").unwrap().is_some();
     assert!(skill_mounts::validate("auggie", false).is_ok());
-    assert!(skill_mounts::validate("auggie", true).is_err());
+    assert_eq!(skill_mounts::validate("auggie", true).is_ok(), installed);
     for source in [Source::CliLocal, Source::SessionModel] {
         assert!(request::validate_linux_session_mcp("auggie", source, false).is_ok());
-        assert!(request::validate_linux_session_mcp("auggie", source, true).is_err());
+        assert_eq!(
+            request::validate_linux_session_mcp("auggie", source, true).is_ok(),
+            installed && source == Source::SessionModel
+        );
     }
 }
 

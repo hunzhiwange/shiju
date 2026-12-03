@@ -45,6 +45,9 @@ pub trait Host: Send + Sync + 'static {
     fn tenant() -> vw_api_transport::TenantScope;
     fn tool_context() -> Option<Self::TurnContext>;
     fn desktop_context(context: &Self::TurnContext) -> Option<DesktopContext>;
+    /// Current authenticated workspace for the Linux Auggie supervisor. A CLI
+    /// turn still needs a host-owned session/workspace; request cwd is no grant.
+    fn scoped_workspace_context(_context: &Self::TurnContext) -> Option<DesktopContext> { None }
     /// Non-desktop native access comes from the authenticated gateway turn,
     /// never from JSON options. None is the default for hosts without this grant.
     fn gateway_native_context(_context: &Self::TurnContext) -> Option<DesktopContext> { None }

@@ -19,6 +19,11 @@ impl Host for RuntimeHost {
     fn desktop_context(context: &Self::TurnContext) -> Option<DesktopContext> {
         (context.channel() == Some("desktop")).then(|| desktop_context(context))
     }
+    fn scoped_workspace_context(context: &Self::TurnContext) -> Option<DesktopContext> {
+        (!context.session().is_empty() && context.workspace_root().is_some()
+            && context.tenant_scope() == Self::tenant())
+            .then(|| desktop_context(context))
+    }
     fn gateway_native_context(context: &Self::TurnContext) -> Option<DesktopContext> {
         (context.channel() != Some("desktop") && !context.session().is_empty()
             && context.workspace_root().is_some() && context.tenant_scope() == Self::tenant())
@@ -171,3 +176,7 @@ mod request_tests;
 #[cfg(test)]
 #[path = "mimo_gateway_access_tests.rs"]
 mod mimo_gateway_access_tests;
+
+#[cfg(test)]
+#[path = "auggie_workspace_tests.rs"]
+mod auggie_workspace_tests;

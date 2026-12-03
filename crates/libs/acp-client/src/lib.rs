@@ -15,6 +15,8 @@ use acp_lifecycle::{AgentLifecycleExit, AgentLifecycleSnapshot};
 use acp_storage::session_persistence;
 
 mod client;
+#[cfg(target_os = "linux")]
+pub mod auggie_linux_io;
 /// Canonical approval key for the two components in Droid's native MCP metadata.
 pub fn droid_mcp_identity(server: &str, tool: &str) -> String {
     format!("mcp__droid__{}_{server}{tool}", server.len())

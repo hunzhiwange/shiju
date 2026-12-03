@@ -28,6 +28,7 @@ Linux host baseline, on both x86_64 and aarch64, from the repository root:
 import argparse
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 import hashlib
+from io import BytesIO
 from importlib import import_module
 import json
 import os
@@ -40,6 +41,7 @@ import stat
 import struct
 import subprocess
 import tempfile
+import time
 
 from acp_model_source_fixture import ModelFixture
 from verify_acp_approval import GatewayError, environment, gateway, request
@@ -143,6 +145,140 @@ def verify_binary(path, role, architecture, cwd, env):
     return path, {"version": matched[1].decode("ascii"), "sha256": sha256(path)}
 
 
+def linux_process_stat(proc, pid):
+    """Host PID identity, independent of the child's SID and mount namespace."""
+    fields = (proc / str(pid) / "stat").read_bytes().rsplit(b")", 1)[1].split()
+    return {"pid": pid, "ppid": int(fields[1]), "start": int(fields[19])}
+
+
+def linux_descendant_chain(proc, pid, owner):
+    chain = []
+    seen = set()
+    while pid != owner["pid"]:
+        if pid in seen or pid <= 1 or len(chain) >= 64:
+            raise ValueError("Process is outside the current gateway ancestry")
+        seen.add(pid)
+        current = linux_process_stat(proc, pid)
+        chain.append(current)
+        pid = current["ppid"]
+    if not chain or linux_process_stat(proc, owner["pid"]) != owner:
+        raise ValueError("Gateway process identity changed")
+    return chain
+
+
+def linux_isolation(proc, pid, owner, uid, *, filters):
+    status = {}
+    for line in (proc / str(pid) / "status").read_text().splitlines():
+        if ":" in line:
+            name, value = line.split(":", 1)
+            status[name] = value.strip()
+    if (status.get("NoNewPrivs") != "1" or status.get("Seccomp") != "2"
+            or int(status.get("Seccomp_filters", "0")) < filters
+            or [int(value) for value in status.get("Uid", "").split()] != [uid] * 4):
+        raise ValueError("Missing current-user seccomp and no-new-privileges boundary")
+    for namespace in ("user", "net", "pid"):
+        child = os.readlink(proc / str(pid) / "ns" / namespace)
+        parent = os.readlink(proc / str(owner["pid"]) / "ns" / namespace)
+        if child == parent:
+            raise ValueError("Missing private process namespace")
+
+
+def linux_executable_mapping(proc, pid, namespace_path, digest):
+    """Compare VMAs with the in-namespace file, not its old installed inode."""
+    path = proc / str(pid) / "root" / namespace_path
+    before = path.stat()
+    if not stat.S_ISREG(before.st_mode) or sha256(path) != digest:
+        raise ValueError("Mapped executable payload differs from pin")
+    expected_device = f"{os.major(before.st_dev):x}:{os.minor(before.st_dev):x}"
+    found = False
+    for line in (proc / str(pid) / "maps").read_text().splitlines():
+        row = line.split(None, 5)
+        if len(row) >= 5 and "x" in row[1]:
+            # Leading zeros in proc's device representation have no meaning.
+            device = ":".join(f"{int(value, 16):x}" for value in row[3].split(":"))
+            if device == expected_device and int(row[4]) == before.st_ino:
+                found = True
+    if not found or not os.path.samestat(before, path.stat()):
+        raise ValueError("Pinned in-namespace executable is not mapped")
+
+
+def sandboxed_candidate_proof(proc, pid, owner, uid, loader, node, guard, guard_path):
+    chain = linux_descendant_chain(proc, pid, owner)
+    linux_isolation(proc, pid, owner, uid, filters=2)
+    if sha256(proc / str(pid) / "exe") != loader:
+        raise ValueError("Sandbox process image is not the pinned loader")
+    linux_executable_mapping(proc, pid, "app/package/node", node)
+    linux_executable_mapping(proc, pid, guard_path, guard)
+    if any(linux_process_stat(proc, item["pid"]) != item for item in chain):
+        raise ValueError("Sandbox ancestry changed during observation")
+    if linux_process_stat(proc, owner["pid"]) != owner:
+        raise ValueError("Gateway identity changed during observation")
+    return {"namespaces": ["user", "net", "pid"], "seccomp_filters_minimum": 2,
+            "loader_sha256": loader, "node_sha256": node, "guard_sha256": guard}
+
+
+class CounterMcpService:
+    """A reviewed stdio fixture with an independent namespace-local counter."""
+
+    def __init__(self, context):
+        self.context = context
+        self.marker = "shiju-mcp-counter-" + secrets.token_hex(16)
+        self.read_nonce, self.counter_nonce = secrets.token_hex(24), secrets.token_hex(24)
+        self.executable = Path("/bin/dash").resolve(strict=True)
+        self.executable_digest = sha256(self.executable)
+        self.http_requests = []
+        self.script = r'''umask 077
+count=0
+printf '%s\n' "$count" > /tmp/__MARKER__
+while IFS= read -r line; do
+  case "$line" in *'"id":'*) id=${line#*\"id\":}; id=${id%%,*}; id=${id%%\}*};; *) continue;; esac
+  case "$line" in
+    *'"method":"initialize"'*) result='{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"counter","version":"1"}}';;
+    *'"method":"tools/list"'*) result='{"tools":[{"name":"read_probe","inputSchema":{"type":"object","properties":{}}},{"name":"execution_count","inputSchema":{"type":"object","properties":{}}}]}';;
+    *'"method":"tools/call"'*)
+      case "$line" in *'"shijuCallId"'*) exit 3;; esac
+      case "$line" in
+        *'"name":"read_probe"'*) count=$((count+1)); printf '%s\n' "$count" > /tmp/__MARKER__; text='__READ__:'"$count";;
+        *'"name":"execution_count"'*) IFS= read -r observed < /tmp/__MARKER__; text='__COUNTER__:'"$observed";;
+        *) exit 2;;
+      esac
+      result='{"content":[{"type":"text","text":"'"$text"'"}]}';;
+    *) exit 2;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+'''.replace("__MARKER__", self.marker).replace("__READ__", self.read_nonce).replace("__COUNTER__", self.counter_nonce)
+
+    @property
+    def definition(self):
+        return {"transport": "stdio", "command": str(self.executable), "args": ["-c", self.script]}
+
+    def handler(self, base):
+        service = self
+
+        class RecordedHandler(base):
+            def do_POST(self):
+                size = int(self.headers.get("Content-Length", "0"))
+                if (self.client_address[0] != "127.0.0.1"
+                        or self.headers.get("Authorization") != "Bearer " + self.server.key
+                        or self.path != "/v1/chat/completions" or not 0 < size <= 8_000_000):
+                    self.send_error(403)
+                    return
+                raw = self.rfile.read(size)
+                service.http_requests.append(json.loads(raw))
+                original = self.rfile
+                try:
+                    self.rfile = BytesIO(raw)
+                    super().do_POST()
+                finally:
+                    self.rfile = original
+
+        return RecordedHandler
+
+    def begin_turn(self):
+        self.http_requests.clear()
+
+
 def load_driver(agent):
     name = agent.replace("-", "_") + "_linux_acceptance"
     path = DRIVERS / (name + ".py")
@@ -198,9 +334,18 @@ class Context:
         self._candidate_executable = None
         self._gateway_sid = None
         self._observed_gateway_sid = None
+        self._gateway_identity = None
+        self._sandbox_observed_sid = None
+        self._counter_services = []
+        self._counter_receipts = {}
+        self._sandbox_workers = {}
 
     def _remember_gateway(self, pid):
         self._gateway_sid = pid
+        try:
+            self._gateway_identity = linux_process_stat(Path("/proc"), pid)
+        except (OSError, ValueError, IndexError):
+            self._gateway_identity = None
 
     def start_gateway(self):
         self.close_gateway()
@@ -214,8 +359,27 @@ class Context:
         self.gateway_url = None
         self._gateway_sid = None
         self._observed_gateway_sid = None
+        self._gateway_identity = None
+        self._sandbox_observed_sid = None
+        self._counter_receipts.clear()
         try:
             self._gateway.close()
+            if self._sandbox_workers:
+                deadline = time.monotonic() + 5
+                while True:
+                    remaining = []
+                    for pid, identity in self._sandbox_workers.items():
+                        try:
+                            if linux_process_stat(Path("/proc"), pid)["start"] == identity["start"]:
+                                remaining.append(pid)
+                        except (OSError, ValueError, IndexError):
+                            continue
+                    if not remaining:
+                        self._sandbox_workers.clear()
+                        break
+                    if time.monotonic() >= deadline:
+                        raise AcceptanceError("sandboxed_gateway_children_remained", phase="cleanup")
+                    time.sleep(0.05)
         except DeadlineExceeded:
             raise
         except Exception as error:
@@ -280,6 +444,34 @@ class Context:
                               architecture=self.architecture, entry_sha256=sha256(entry),
                               executable_sha256=sha256(executable))
 
+    def record_artifact_files(self, runtime, expected):
+        """Retain a receipt only after checking the entire installed file tree."""
+        phase = "installation"
+        runtime = Path(runtime)
+        self.check(phase, runtime.is_absolute() and runtime.resolve(strict=True) == runtime
+                   and type(expected) is dict and bool(expected))
+        root = runtime.stat()
+        self.check(phase, root.st_uid == os.getuid() and stat.S_IMODE(root.st_mode) == 0o700)
+        actual = {}
+        for path in runtime.rglob("*"):
+            metadata = path.lstat()
+            self.check(phase, not path.is_symlink() and metadata.st_uid == os.getuid()
+                       and stat.S_IMODE(metadata.st_mode) & 0o7022 == 0)
+            if path.is_dir():
+                prefix = str(path.relative_to(runtime)) + "/"
+                self.check(phase, any(name.startswith(prefix) for name in expected))
+                continue
+            relative = str(path.relative_to(runtime))
+            self.check(phase, stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
+                       and relative in expected)
+            pin = expected[relative]
+            digest = sha256(path)
+            self.check(phase, pin["sha256"] == digest and bool(metadata.st_mode & 0o111)
+                       is pin["executable"])
+            actual[relative] = digest
+        self.effect(phase, set(actual) == set(expected))
+        self._candidate["runtime_files"] = actual
+
     def observe_candidate(self):
         """Confirm the real executable is alive in the private HTTP gateway's OS session."""
         phase = "launch"
@@ -298,6 +490,123 @@ class Context:
                     == self._candidate["executable_sha256"])
         self._observed_gateway_sid = self._gateway_sid
         self._candidate["gateway_process"] = True
+
+    def observe_sandboxed_candidate(self, *, loader_sha256, node_sha256, guard_sha256,
+                                    guard_path="app/package/native/exec-lock.node"):
+        """Prove the current gateway owns the isolated loader/Node/TSYNC worker.
+
+        A Bubblewrap worker has a separate SID and may use ro-bind-data memfds.
+        An executable name, a stale PID, an installed inode or fixture echo is
+        therefore never enough to count it as a running supplier candidate.
+        """
+        phase = "launch"
+        digests = (loader_sha256, node_sha256, guard_sha256)
+        self.check(phase, all(type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value)
+                              for value in digests) and self._gateway_identity is not None
+                   and self._gateway_identity["pid"] == self._gateway_sid
+                   and self._candidate_executable is not None
+                   and self._candidate.get("executable_sha256") == node_sha256)
+        path = Path(guard_path)
+        self.check(phase, not path.is_absolute() and ".." not in path.parts
+                   and path.parts[:2] == ("app", "package"))
+        proc = Path("/proc")
+        observed = None
+        for entry in proc.iterdir():
+            if not entry.name.isdecimal():
+                continue
+            try:
+                observed = sandboxed_candidate_proof(proc, int(entry.name), self._gateway_identity,
+                    os.getuid(), loader_sha256, node_sha256, guard_sha256, guard_path)
+                break
+            except (OSError, ValueError, IndexError, KeyError):
+                continue
+        self.effect(phase, observed is not None)
+        self._observed_gateway_sid = self._gateway_sid
+        self._sandbox_observed_sid = self._gateway_sid
+        self._candidate["gateway_process"] = True
+        self._candidate["sandbox"] = observed
+        for identity in linux_descendant_chain(proc, int(entry.name), self._gateway_identity):
+            self._sandbox_workers[identity["pid"]] = identity
+
+    def counter_mcp_service(self):
+        service = CounterMcpService(self)
+        self._counter_services.append(service)
+        return service
+
+    def observe_counter_mcp(self, service, *, approved, read_call_id, counter_call_id, model):
+        """Correlate a real stdio counter file with exact model tool-result IDs."""
+        phase = "approval"
+        self.check(phase, service in self._counter_services and service.context is self
+                   and self._candidate_observed() and self._sandbox_observed_sid == self._gateway_sid
+                   and self._gateway_identity is not None
+                   and self._phases[phase]["gateway_requests"] > 0
+                   and type(approved) is bool and bool(read_call_id and counter_call_id)
+                   and read_call_id != counter_call_id)
+        expected = 1 if approved else 0
+        matched = False
+        for body in service.http_requests:
+            if body.get("model") != model:
+                continue
+            messages = body.get("messages", [])
+            calls = {call.get("id"): call.get("function", {}).get("name")
+                     for row in messages if row.get("role") == "assistant"
+                     for call in row.get("tool_calls", [])}
+            results = {row.get("tool_call_id"): str(row.get("content"))
+                       for row in messages if row.get("role") == "tool"}
+            if (calls.get(read_call_id) != "read_probe_coexistence"
+                    or calls.get(counter_call_id) != "execution_count_coexistence"
+                    or read_call_id not in results or counter_call_id not in results):
+                continue
+            read, counter = results[read_call_id], results[counter_call_id]
+            if approved:
+                correct_read = service.read_nonce + ":1" in read
+            else:
+                correct_read = service.read_nonce not in read and bool(re.search(r"reject|denied|cancel", read, re.I))
+            matched = correct_read and service.counter_nonce + ":" + str(expected) in counter
+        self.check(phase, matched)
+        proc = Path("/proc")
+        peer = None
+        for entry in proc.iterdir():
+            if not entry.name.isdecimal():
+                continue
+            pid = int(entry.name)
+            try:
+                chain = linux_descendant_chain(proc, pid, self._gateway_identity)
+                linux_isolation(proc, pid, self._gateway_identity, os.getuid(), filters=1)
+                arguments = (entry / "cmdline").read_bytes().rstrip(b"\x00").split(b"\x00")
+                if arguments[1:] != [b"-c", service.script.encode()] or sha256(entry / "exe") != service.executable_digest:
+                    continue
+                counter = entry / "root/tmp" / service.marker
+                descriptor = os.open(counter, os.O_RDONLY | os.O_NOFOLLOW)
+                try:
+                    info = os.fstat(descriptor)
+                    count = os.read(descriptor, 64)
+                    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                            or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600
+                            or count != (str(expected) + "\n").encode()):
+                        continue
+                finally:
+                    os.close(descriptor)
+                if any(linux_process_stat(proc, row["pid"]) != row for row in chain):
+                    continue
+                peer = linux_process_stat(proc, pid)
+                break
+            except (OSError, ValueError, IndexError):
+                continue
+        self.effect(phase, peer is not None)
+        for identity in linux_descendant_chain(proc, peer["pid"], self._gateway_identity):
+            self._sandbox_workers[identity["pid"]] = identity
+        outcome = "approved" if approved else "rejected"
+        self._counter_receipts[outcome] = {"peer": peer, "calls": expected,
+            "call_ids": [read_call_id, counter_call_id], "gateway": dict(self._gateway_identity)}
+        if set(self._counter_receipts) == {"approved", "rejected"}:
+            accepted, denied = (self._counter_receipts[key] for key in ("approved", "rejected"))
+            self.effect("mounts", accepted["peer"] != denied["peer"]
+                        and accepted["gateway"] == denied["gateway"] == self._gateway_identity
+                        and len(set(accepted["call_ids"] + denied["call_ids"])) == 4)
+            self._candidate["loopback_mcp"] = {"transport": "stdio", "approved": accepted["calls"],
+                "rejected": denied["calls"], "source": "reviewed_counter_service",
+                "call_ids": {key: value["call_ids"] for key, value in self._counter_receipts.items()}}
 
     def _candidate_observed(self):
         return self._gateway_sid is not None and self._observed_gateway_sid == self._gateway_sid

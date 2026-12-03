@@ -91,7 +91,10 @@ pub async fn do_stream_request_acp<H: Host>(
     };
 
     let tool_context = H::tool_context();
-    let desktop_context = tool_context.as_ref().and_then(H::desktop_context);
+    let desktop_context = tool_context.as_ref().and_then(H::desktop_context).or_else(|| {
+        (super::model_source::LINUX_GNU && acp_agent_name == "auggie" && source == AcpModelSource::SessionModel)
+            .then(|| tool_context.as_ref().and_then(H::scoped_workspace_context)).flatten()
+    });
     let desktop_context = if cfg!(windows) && acp_agent_name == "mimo-code" {
         desktop_context.or_else(|| tool_context.as_ref().and_then(H::gateway_native_context))
     } else { desktop_context };
@@ -161,6 +164,11 @@ pub async fn do_stream_request_acp<H: Host>(
         .ok_or_else(|| to_api_error("ACP source generation exhausted"))?;
     let identity = super::lifecycle::session_identity(&H::tenant(), session_id, &cwd_text);
     let mut normalized_acp_cfg = normalize_acp_agent_config(&acp_agent_name, &acp_cfg);
+    #[cfg(target_os = "linux")]
+    if acp_agent_name == "auggie" && source == AcpModelSource::SessionModel {
+        normalized_acp_cfg = super::model_source::drivers::auggie::managed_entry(&normalized_acp_cfg)
+            .map_err(to_api_error)?;
+    }
     let workbench_turn = H::workbench_anchor(session_id, &cwd).map_err(to_api_error)?;
     let workbench_installation = workbench_turn
         .as_ref()
@@ -243,11 +251,9 @@ pub async fn do_stream_request_acp<H: Host>(
     if !employee && let Some((root, full_grant)) = desktop_access {
         super::session::bind_desktop_access(&mut parsed_options, root, full_grant);
         restricted_auggie = acp_agent_name == "auggie"
-            && !parsed_options.full_access
-            && parsed_options.permission_mode == Some(acp_types::PermissionMode::ApproveReads)
-            && merged_options.get("disable_tools").and_then(Value::as_bool) != Some(true)
-            && cfg!(all(target_os = "macos", target_arch = "aarch64"))
-            && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel;
+            && super::skill_mounts::auggie::restricted_launch(source,
+                parsed_options.permission_mode, parsed_options.full_access,
+                merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true));
         restricted_droid = acp_agent_name == "droid"
             && parsed_options.permission_mode == Some(acp_types::PermissionMode::ApproveReads)
             && merged_options.get("disable_tools").and_then(Value::as_bool) != Some(true)
@@ -287,6 +293,11 @@ pub async fn do_stream_request_acp<H: Host>(
             )
             .map_err(to_api_error)?;
         }
+    }
+    if super::model_source::LINUX_GNU && acp_agent_name == "auggie"
+        && source == AcpModelSource::SessionModel && !restricted_auggie
+    {
+        return Err(acp_option_error("Auggie Linux requires a current workspace binding and restricted read approval"));
     }
     let linux_mounts = super::skill_mounts::linux_mounts(&acp_agent_name);
     if acp_agent_name == "auggie" {

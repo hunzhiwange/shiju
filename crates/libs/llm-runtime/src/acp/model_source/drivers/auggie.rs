@@ -12,6 +12,41 @@ mod linux_tests;
 #[path = "auggie_windows_tests.rs"]
 mod windows_tests;
 
+#[cfg(target_os = "linux")]
+pub(in crate::acp) fn managed_entry(
+    config: &agent_config::schema::AcpAgentConfig,
+) -> anyhow::Result<agent_config::schema::AcpAgentConfig> {
+    let (command, args) = acp_agent_registry::reviewed_agent_command("auggie")
+        .map_err(anyhow::Error::msg)?
+        .ok_or_else(|| anyhow::anyhow!("Auggie Linux is not installed"))?;
+    let installed = std::path::Path::new(&command);
+    let supplied = std::path::Path::new(&config.command);
+    anyhow::ensure!(
+        supplied.is_absolute()
+            && config.args == args
+            && config
+                .env
+                .iter()
+                .all(|(key, value)| key == "AUGMENT_DISABLE_AUTO_UPDATE" && value == "1")
+            && (supplied.canonicalize()? == installed
+                || supplied.canonicalize()? == installed.with_file_name("auggie")),
+        "Auggie session_model requires the exact reviewed installation without user overrides"
+    );
+    if supplied.canonicalize()? == installed {
+        acp_agent_registry::verify_reviewed_linux_host_entry("auggie", &command, &args)
+            .map_err(anyhow::Error::msg)?;
+    } else {
+        acp_agent_registry::verify_fixed_linux_cli_launch("auggie", &config.command, &config.args)
+            .map_err(anyhow::Error::msg)?;
+    }
+    let mut config = config.clone();
+    config.command = command;
+    config.args = args;
+    // The fixed Node launcher sets this builtin itself inside the namespace.
+    config.env.clear();
+    Ok(config)
+}
+
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let url = reqwest::Url::parse(endpoint)?;
     anyhow::ensure!(
@@ -74,6 +109,35 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.write_config("session.json", &session)?;
     #[cfg(target_os = "linux")]
     configure_linux_mcp(profile, &[])?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(in crate::acp) fn configure_linux(
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+    _directory: &str,
+) -> anyhow::Result<()> {
+    configure(profile, endpoint)?;
+    profile.bind_reviewed_linux_runtime("auggie")?;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let stage = profile.directory().join("linux");
+    // Derivation copies only reviewed executable inputs. Mutable session views
+    // are fresh and never adopted from the persistent installation.
+    for name in ["config", "state", "state/history"] {
+        std::fs::DirBuilder::new().mode(0o700).create(stage.join(name))?;
+    }
+    for path in [stage.join("package"), stage.join("libraries")] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let checkpoint = history_directory(profile)?;
+    profile.write_config(
+        "auggie-history.json",
+        &serde_json::to_vec(&json!({
+            "root": checkpoint,
+            "reference": profile.config().env[super::super::profile::REFERENCE_ENV],
+        }))?,
+    )?;
     Ok(())
 }
 
@@ -149,9 +213,11 @@ pub(in crate::acp) fn linux_mcp_projection(
 }
 
 pub(in crate::acp) fn history_directory(profile: &AcpLaunchProfile) -> anyhow::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    return profile.private_state_directory("acp-auggie-state");
     #[cfg(not(any(unix, windows)))]
     anyhow::bail!("Auggie history ACL verification unavailable");
-    #[cfg(any(unix, windows))]
+    #[cfg(all(any(unix, windows), not(target_os = "linux")))]
     {
         let parent = profile
             .directory()
@@ -163,7 +229,7 @@ pub(in crate::acp) fn history_directory(profile: &AcpLaunchProfile) -> anyhow::R
     }
 }
 
-#[cfg(any(unix, windows))]
+#[cfg(all(any(unix, windows), not(target_os = "linux")))]
 fn prepare_history_directory(
     parent: &std::path::Path,
     reference: Option<&str>,

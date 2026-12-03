@@ -17,15 +17,15 @@ python3 scripts/acp_model_source_auggie_tests.py /absolute/path/to/reviewed/augm
 
 Linux 候选 `apply-linux.py` 只接受固定 v2 的入口/桥摘要及唯一补丁锚点，添加 linux-launch.mjs、linux-http.mjs、linux-mcp.mjs。模型桥与 MCP transport 均使用私有 Unix socket，不回退 TCP/DNS；MCP 只接受只读 model.json 中的当前宿主 HTTP 投影及独立 bearer，保留原调用 ID 到 `_meta.shijuCallId`。原生和 Darwin MCP 分支保留原实现。
 
-通用启动器以已审 Node ELF 调用 `/app/package/linux-launch.mjs --acp`，模型/会话文件位于 `/run/shiju/config`，工作区 `/tmp/work`，技能 `/run/shiju/skills`，历史 `/tmp/home/history`，模型与 MCP 共用 `/run/shiju/relay.sock`。launcher 从当前宿主 tools/list 读取批准目录，按共享 `<tool>_<service>`/64 ASCII 字符规则生成唯一别名，仅为这些别名添加 ask-user 规则；不会将 bearer 放入参数。缺目录、撤权、冲突、其他源或格式错误均拒绝。
+通用启动器以已审 Ubuntu loader 和私有库加载 Node，再调用 `/app/package/linux-launch.mjs --acp`，模型/会话文件位于 `/run/shiju/config`，工作区 `/tmp/work`，技能 `/run/shiju/skills`，历史 `/tmp/home/history`，模型与 MCP 共用 `/run/shiju/relay.sock`。launcher 从当前宿主 tools/list 读取批准目录，按共享 `<tool>_<service>`/64 ASCII 字符规则生成唯一别名，仅为这些别名添加 ask-user 规则；不会将 bearer 放入参数。缺目录、撤权、冲突、其他源或格式错误均拒绝。
 
-`linux-runtime.json` 固定 Node 24.22.3、Auggie 0.37.1 与上游 node-pty 1.2.0-beta.14 的双架构归档和入口/预编译摘要。`prepare-linux.py` 可从三个固定归档原子装配私有候选，校验唯一常规成员和 ELF 架构，不运行 Node/npm/vendor 安装脚本。示例（本轮未运行）：
+`linux-runtime.json` 固定 Node 24.22.3、Auggie 0.37.1 与上游 node-pty 1.2.0-beta.14 的双架构归档和入口/预编译摘要。`prepare-linux.py` 可从三个固定归档原子装配私有候选，校验唯一常规成员和 ELF 架构，不运行 Node/npm/vendor 安装脚本。示例：
 
 ```sh
 python3 patches/acp-model-source/auggie/prepare-linux.py --arch x64 --auggie-archive auggie-0.37.1.tgz --node-archive node-v24.22.3-linux-x64.tar.xz --pty-archive node-pty-1.2.0-beta.14.tgz --output candidate-auggie-linux-x64
 ```
 
-候选没有正式安装授权：仍缺系统动态库闭包、安装/会话暂存合同及双架构运行证据。共享严格审批与 Linux 直接挂载已经接通，不能继续将其描述为未实现，也不能把共享接口或静态摘要当作已支持声明。[当前缺口与统一回归命令](../../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。本轮未运行任何测试或供应商进程。
+正式 Linux 合同已固定 Ubuntu 签名索引、递归 ABI 库闭包、N-API 全线程执行锁与双架构全部 37 个成员；安装与 Derived 会话工厂逐文件复核并绑定当前授权工作区。离线双架构装配已完成，真实 Linux 运行仍待统一回归。不能把静态摘要当作运行已通过。[当前缺口与统一回归命令](../../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。本轮未运行任何测试或供应商进程。
 
 ## 历史审查记录
 

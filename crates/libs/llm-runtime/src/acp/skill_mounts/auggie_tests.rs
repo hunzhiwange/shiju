@@ -7,6 +7,8 @@ fn acp_skill_coexistence_auggie_keeps_empty_selection_empty() {
     assert_eq!(
         super::super::validate("auggie", true).is_ok(),
         cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            || (cfg!(target_os = "linux")
+                && acp_agent_registry::reviewed_agent_command("auggie").unwrap().is_some())
     );
 }
 
@@ -48,6 +50,29 @@ fn acp_linux_auggie_empty_skill_snapshot_stays_empty_and_cannot_be_reused() {
     assert!(prepare_linux_skills(None::<&MountedSkills>, stage.path()).unwrap().is_empty());
     assert!(fs::read_dir(stage.path().join("skills")).unwrap().next().is_none());
     assert!(prepare_linux_skills(None::<&MountedSkills>, stage.path()).is_err());
+}
+
+#[test]
+fn acp_linux_auggie_restricted_mode_never_expands_a_read_grant() {
+    use acp_types::PermissionMode;
+    use vw_api_acp_model::acp_model_source::AcpModelSource as Source;
+    for source in [Source::CliLocal, Source::SessionModel] {
+        for mode in [None, Some(PermissionMode::DenyAll), Some(PermissionMode::ApproveReads)] {
+            assert!(!restricted_launch(source, mode, true, false));
+            assert!(!restricted_launch(source, mode, false, true));
+            let expected = source == Source::SessionModel
+                && mode == Some(PermissionMode::ApproveReads)
+                && cfg!(any(
+                    all(target_os = "macos", target_arch = "aarch64"),
+                    all(
+                        target_os = "linux",
+                        target_env = "gnu",
+                        any(target_arch = "x86_64", target_arch = "aarch64")
+                    )
+                ));
+            assert_eq!(restricted_launch(source, mode, false, false), expected);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]

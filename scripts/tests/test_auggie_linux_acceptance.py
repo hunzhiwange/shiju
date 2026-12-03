@@ -11,15 +11,99 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acp_skill_coexistence import auggie, auggie_linux_acceptance as acceptance
-from verify_acp_approval import GatewayError
 
 module_spec = importlib.util.spec_from_file_location("auggie_linux_patch", auggie.PATCH_DIR / "apply-linux.py")
 linux_patch = importlib.util.module_from_spec(module_spec)
 module_spec.loader.exec_module(linux_patch)
+
+
+class GatewayAcceptanceTests(unittest.TestCase):
+    def test_gateway_chat_requests_restricted_session_model_reads(self):
+        context = Mock()
+        context.workspace = Path("/private/workspace")
+        request = acceptance.body(context, "session", "fixture prompt")
+        self.assertEqual(request["acp_model_source"], "session_model")
+        self.assertEqual(request["options"], {"cwd": "/private/workspace", "full_access": False,
+                                               "acp_permission_mode": "approve-reads"})
+        self.assertEqual(request["model"], acceptance.MODEL_ID)
+
+    def test_installation_runs_twice_then_binds_the_pinned_native_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            context = Mock()
+            context.architecture = "x86_64"
+            context.env = {"VIBEWINDOW_CONFIG_DIR": directory}
+            runtime = Path(directory) / "acp-runtime/auggie-0.37.1-linux-x64-unix-v1"
+            target = {"files": {"node": {"sha256": "a" * 64, "executable": True}},
+                      "node": {"entry_sha256": "a" * 64}}
+
+            def response(phase, route, body=None, **options):
+                if route == acceptance.INSTALL_ROUTE:
+                    return json.dumps({"supported": True})
+                if route.startswith(acceptance.INSTALL_ROUTE + "?"):
+                    self.assertEqual(options["method"], "POST")
+                    self.assertEqual(options["timeout"], 600)
+                    return json.dumps({"success": True})
+                if route.endswith("/defaults"):
+                    return json.dumps({"auggie": {"command": str(runtime / "auggie"), "args": ["--acp"]}})
+                return json.dumps({"auggie": True})
+
+            context.request.side_effect = response
+            with patch.object(acceptance, "sha256", return_value="a" * 64), \
+                    patch.object(acceptance, "verify_elf") as elf:
+                found, pin = acceptance.install_runtime(context, {"targets": {"x64": target}})
+            self.assertEqual((found, pin), (runtime, target))
+            self.assertEqual(sum(call.args[1] == acceptance.INSTALL_ROUTE + "?report=true"
+                                 for call in context.request.call_args_list), 2)
+            context.discover_candidate.assert_called_once_with(runtime / "auggie", runtime / "node", arguments=("--acp",))
+            context.record_artifact_files.assert_called_once_with(runtime, target["files"])
+            elf.assert_called_once_with(runtime / "node", "x86_64")
+
+    def test_chat_probe_requires_native_tool_stream_and_prior_history(self):
+        probe = acceptance.ChatProbe(("previous reply",))
+        probe.release.set()
+        body = {"model": auggie.MODEL, "stream": True, "tools": [{"function": {"name": "view"}}],
+                "messages": [{"role": "user", "content": probe.prompt},
+                             {"role": "assistant", "content": "previous reply"}]}
+        self.assertEqual(probe.response(body), ({"content": probe.reply}, "stop"))
+        for value in [dict(body, stream=False), dict(body, tools=[]),
+                      dict(body, messages=body["messages"][:1])]:
+            with self.subTest(value=value), self.assertRaises(AssertionError):
+                probe.response(value)
+
+    def test_mounted_probe_uses_namespace_paths_and_rejects_wrong_result_id(self):
+        fixtures = {kind: {"name": kind + "-fixture", "path": Path("/host/private") / kind,
+                           "body": kind + "-body-secret", "attachment": kind + "-attachment-secret"}
+                    for kind in ("native", "selected", "unselected")}
+        probe = acceptance.MountedProbe(fixtures, Mock(), False)
+        catalogue = '\n'.join(json.dumps({"name": kind + "-fixture", "location": path}) for kind, path in [
+            ("native", "/tmp/work/.augment/skills/native-fixture/SKILL.md"),
+            ("selected", "/run/shiju/skills/selected-fixture/SKILL.md")])
+        body = {"model": auggie.MODEL, "stream": True, "tools": [{"function": {"name": "view"}}],
+                "messages": [{"role": "user", "content": probe.prompt},
+                             {"role": "system", "content": catalogue}]}
+        result, finish = probe.response(body)
+        self.assertEqual(finish, "tool_calls")
+        arguments = json.loads(result["tool_calls"][0]["function"]["arguments"])
+        self.assertEqual(arguments["path"], "/tmp/work/.augment/skills/native-fixture/SKILL.md")
+        self.assertNotIn("/host/private", json.dumps(result))
+        body["messages"].append({"role": "tool", "tool_call_id": "other", "content": "native-body-secret"})
+        with self.assertRaisesRegex(AssertionError, "original tool result ID"):
+            probe.response(body)
+
+    def test_a_finished_fixture_without_gateway_done_cannot_count_as_completion(self):
+        context = Mock()
+        acceptance.complete(context, "continuation", 'data: {"type":"chat.delta","delta":"reply"}\n', "reply")
+        context.effect.assert_called_once_with("continuation", False)
+        context.reset_mock()
+        stream = ('data: {"type":"chat.delta","delta":"reply"}\n'
+                  'data: {"type":"chat.done"}\n'
+                  'data: {"type":"chat.error","error":"failed"}\n')
+        acceptance.complete(context, "continuation", stream, "reply")
+        context.effect.assert_called_once_with("continuation", False)
 
 
 class StagingTests(unittest.TestCase):
@@ -134,17 +218,30 @@ class StagingTests(unittest.TestCase):
                 acceptance.stage_native(payload, package, contract)
             self.assertFalse(package.exists())
 
-    def test_gateway_records_the_exact_install_refusal(self):
-        from unittest.mock import Mock
+    def test_gateway_install_failure_does_not_discover_or_record_a_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            context = Mock()
+            context.architecture = "x86_64"
+            context.env = {"VIBEWINDOW_CONFIG_DIR": directory}
+            context.request.side_effect = [json.dumps({"supported": True}), json.dumps({"success": False})]
+            target = {"files": {"node": {"sha256": "a" * 64, "executable": True}}}
+            runtime, returned = acceptance.install_runtime(context, {"targets": {"x64": target}})
+            self.assertIsNone(runtime)
+            self.assertEqual(returned, target)
+            context.discover_candidate.assert_not_called()
+            context.record_artifact_files.assert_not_called()
 
-        context = Mock()
-        context.request.side_effect = [
-            json.dumps({"supported": False, "commands": []}),
-            GatewayError(400, acceptance.INSTALL_ROUTE, "该 ACP 暂无一键安装命令，请使用官方安装器"),
-        ]
-        acceptance.check_install_gate(context)
-        context.check.assert_called_once_with("installation", True)
-        context.rejection.assert_called_once_with("installation", True)
+    def test_gateway_requires_formal_install_support_before_posting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            context = Mock()
+            context.architecture = "x86_64"
+            context.env = {"VIBEWINDOW_CONFIG_DIR": directory}
+            context.request.return_value = json.dumps({"supported": False})
+            context.check.side_effect = lambda phase, condition: self.assertIs(condition, True)
+            with self.assertRaises(AssertionError):
+                acceptance.install_runtime(context, {"targets": {"x64": {"files": {"node": {}}}}})
+            self.assertEqual(context.request.call_count, 1)
+            context.discover_candidate.assert_not_called()
 
 
 class NodeRuntimeTests(unittest.TestCase):

@@ -14,7 +14,7 @@ pub(crate) type AgentChild = Child;
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) struct AgentChild {
     process: Option<Child>,
-    auggie_stage: Option<std::fs::File>,
+    auggie_stage: Option<Box<dyn crate::auggie_linux_io::ProcessLease>>,
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -23,12 +23,22 @@ impl AgentChild {
         Self { process: Some(process), auggie_stage: None }
     }
 
-    pub(super) fn with_auggie(process: Child, stage: std::fs::File) -> Self {
-        Self { process: Some(process), auggie_stage: Some(stage) }
+    pub(super) fn with_auggie<T: crate::auggie_linux_io::ProcessLease + 'static>(
+        process: Child,
+        mut stage: T,
+    ) -> Self {
+        stage.started();
+        Self { process: Some(process), auggie_stage: Some(Box::new(stage)) }
     }
 
     pub(super) fn release_auggie_stage(&mut self) {
-        self.auggie_stage = None;
+        // Callers reach this after wait(), but retain the lease if a future
+        // call site supplies only a signal or timeout instead of an exit receipt.
+        let reaped =
+            self.process.as_mut().is_some_and(|process| matches!(process.try_wait(), Ok(Some(_))));
+        if reaped && let Some(mut stage) = self.auggie_stage.take() {
+            stage.reaped();
+        }
     }
 }
 
@@ -51,9 +61,13 @@ impl std::ops::DerefMut for AgentChild {
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 impl Drop for AgentChild {
     fn drop(&mut self) {
-        if let Some(stage) = self.auggie_stage.take()
+        if let Some(mut stage) = self.auggie_stage.take()
             && let Some(mut process) = self.process.take()
         {
+            if matches!(process.try_wait(), Ok(Some(_))) {
+                stage.reaped();
+                return;
+            }
             if let Some(pid) = process.id() {
                 // The Bubblewrap supervisor owns this session and PID namespace.
                 unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
@@ -61,13 +75,21 @@ impl Drop for AgentChild {
             }
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn(async move {
-                    let _ = process.wait().await;
+                    if process.wait().await.is_ok() {
+                        stage.reaped();
+                    }
                     drop(stage);
                 });
             }
+            // Without a runtime, kill_on_drop still requests termination, but
+            // no exit is confirmed here. History keeps DIRTY and refuses resume.
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "auggie_process_lease_tests.rs"]
+mod auggie_process_lease_tests;
 
 #[cfg(windows)]
 pub(crate) struct AgentChild {

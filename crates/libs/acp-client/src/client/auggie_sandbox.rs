@@ -85,9 +85,14 @@ impl AuggieSandbox {
     }
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 mod linux {
     use super::AuggieSandbox;
+    use crate::auggie_linux_io::{HistoryLease, ProcessLease};
     use crate::error::AcpError;
     use acp_host_io::isolated_stdio::{RestrictedStdioPaths, prepare_restricted_stdio};
     use std::fs::{self, File, OpenOptions};
@@ -98,10 +103,25 @@ mod linux {
 
     const LAUNCHER: &str = "/app/package/linux-launch.mjs";
 
+    pub(in crate::client) struct AuggieRunLease {
+        _stage: File,
+        history: HistoryLease,
+    }
+    impl ProcessLease for AuggieRunLease {
+        fn started(&mut self) {
+            self.history.started();
+        }
+        fn reaped(&mut self) {
+            self.history.reaped();
+        }
+    }
+
     impl AuggieSandbox {
         pub(super) fn required_relay_socket(&self) -> Result<&Path, AcpError> {
             if !self.relay_socket.is_absolute() {
-                return Err(AcpError::Initialize("Restricted Auggie requires its private Unix relay socket".into()));
+                return Err(AcpError::Initialize(
+                    "Restricted Auggie requires its private Unix relay socket".into(),
+                ));
             }
             Ok(&self.relay_socket)
         }
@@ -109,20 +129,27 @@ mod linux {
         /// The session owner stages the approved workspace and skills, private
         /// state and config, and the registry-reviewed Node/package/library tree
         /// under `launch/linux`. The installation contract must attest all
-        /// executable inputs together. Linux discovery currently denies this.
+        /// executable inputs together; discovery and derivation revalidate that contract.
         pub(in crate::client) fn linux_command(
             &self,
             executable: &str,
-        ) -> Result<(tokio::process::Command, File), AcpError> {
+            reference: &str,
+        ) -> Result<(tokio::process::Command, AuggieRunLease), AcpError> {
             let relay = self.required_relay_socket()?;
             acp_agent_registry::verify_auggie_restricted_executable(executable)
                 .map_err(AcpError::Initialize)?;
-            acp_agent_registry::verify_fixed_linux_cli_launch("auggie", executable, &["--acp".into()])
-                .map_err(AcpError::Initialize)?;
+            acp_agent_registry::verify_fixed_linux_cli_launch(
+                "auggie",
+                executable,
+                &["--acp".into()],
+            )
+            .map_err(AcpError::Initialize)?;
             let stage = self.launch.join("linux");
             let node = stage.join("node");
             if Path::new(executable) != node {
-                return Err(AcpError::Initialize("Restricted Auggie requires its reviewed staged Node".into()));
+                return Err(AcpError::Initialize(
+                    "Restricted Auggie requires its reviewed staged Node".into(),
+                ));
             }
 
             let stage_lease = claim_stage(&stage).map_err(AcpError::Spawn)?;
@@ -140,34 +167,94 @@ mod linux {
                     || (self.skill_roots.is_empty()
                         && fs::read_dir(&skills).map_err(AcpError::Spawn)?.next().is_none()))
             {
-                return Err(AcpError::Initialize("Invalid Auggie staged state or skill selection".into()));
+                return Err(AcpError::Initialize(
+                    "Invalid Auggie staged state or skill selection".into(),
+                ));
             }
             verify_staged_config(&config).map_err(AcpError::Spawn)?;
-            for name in ["augment.mjs", "session-model.mjs", "linux-http.mjs", "linux-launch.mjs"] {
+            for name in [
+                "augment.mjs",
+                "session-model.mjs",
+                "linux-http.mjs",
+                "linux-launch.mjs",
+                "linux-mcp.mjs",
+                "native/exec-lock.node",
+                "node",
+            ] {
                 if !package.join(name).symlink_metadata().is_ok_and(|metadata| metadata.is_file()) {
-                    return Err(AcpError::Initialize("Missing reviewed Auggie Linux package file".into()));
+                    return Err(AcpError::Initialize(
+                        "Missing reviewed Auggie Linux package file".into(),
+                    ));
                 }
             }
             for (name, expected) in [
                 (
                     "linux-launch.mjs",
-                    include_bytes!("../../../../../patches/acp-model-source/auggie/linux-launch.mjs").as_slice(),
+                    include_bytes!(
+                        "../../../../../patches/acp-model-source/auggie/linux-launch.mjs"
+                    )
+                    .as_slice(),
                 ),
                 (
                     "linux-http.mjs",
-                    include_bytes!("../../../../../patches/acp-model-source/auggie/linux-http.mjs").as_slice(),
+                    include_bytes!("../../../../../patches/acp-model-source/auggie/linux-http.mjs")
+                        .as_slice(),
+                ),
+                (
+                    "linux-mcp.mjs",
+                    include_bytes!("../../../../../patches/acp-model-source/auggie/linux-mcp.mjs")
+                        .as_slice(),
                 ),
             ] {
-                let file = OpenOptions::new().read(true)
+                let file = OpenOptions::new()
+                    .read(true)
                     .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                    .open(package.join(name)).map_err(AcpError::Spawn)?;
+                    .open(package.join(name))
+                    .map_err(AcpError::Spawn)?;
                 use std::io::Read as _;
                 let mut bytes = Vec::new();
-                file.take(expected.len() as u64 + 1).read_to_end(&mut bytes).map_err(AcpError::Spawn)?;
+                file.take(expected.len() as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(AcpError::Spawn)?;
                 if bytes.as_slice() != expected {
-                    return Err(AcpError::Initialize("Auggie Linux launcher or relay differs from the reviewed source".into()));
+                    return Err(AcpError::Initialize(
+                        "Auggie Linux launcher or relay differs from the reviewed source".into(),
+                    ));
                 }
             }
+            let marker = self.launch.join("auggie-history.json");
+            let input = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(marker)
+                .map_err(AcpError::Spawn)?;
+            let metadata = input.metadata().map_err(AcpError::Spawn)?;
+            if !metadata.is_file()
+                || metadata.uid() != unsafe { libc::geteuid() }
+                || metadata.nlink() != 1
+                || metadata.mode() & 0o7777 != 0o600
+                || metadata.len() > 8192
+            {
+                return Err(AcpError::Initialize("Invalid Auggie private history binding".into()));
+            }
+            let marker: serde_json::Value = serde_json::from_reader(input)
+                .map_err(|_| AcpError::Initialize("Invalid Auggie history binding".into()))?;
+            let root = marker["root"]
+                .as_str()
+                .map(std::path::PathBuf::from)
+                .ok_or_else(|| AcpError::Initialize("Missing Auggie history root".into()))?;
+            if marker["reference"].as_str() != Some(reference)
+                || reference.strip_prefix("vw-session-model:")
+                    != root.file_name().and_then(|name| name.to_str())
+                || root.parent().and_then(Path::file_name).and_then(|name| name.to_str())
+                    != Some("acp-auggie-state")
+            {
+                return Err(AcpError::Initialize(
+                    "Auggie history belongs to another session binding".into(),
+                ));
+            }
+            let checkpoint =
+                HistoryLease::restore(root, history.clone()).map_err(AcpError::Spawn)?;
             let paths = RestrictedStdioPaths {
                 state: Some(&state),
                 skills: Some(&skills),
@@ -180,16 +267,35 @@ mod linux {
                 threads_only: true,
                 ..RestrictedStdioPaths::new(&workspace)
             };
-            let mut command = prepare_restricted_stdio(&node, &[LAUNCHER.into(), "--acp".into()], paths)
-                .map_err(AcpError::Spawn)?;
+            let loader = if cfg!(target_arch = "x86_64") {
+                "ld-linux-x86-64.so.2"
+            } else {
+                "ld-linux-aarch64.so.1"
+            };
+            let mut command = prepare_restricted_stdio(
+                &libraries.join(loader),
+                &[
+                    "--inhibit-cache".into(),
+                    "--library-path".into(),
+                    "/app/libraries".into(),
+                    "/app/package/node".into(),
+                    LAUNCHER.into(),
+                    "--acp".into(),
+                ],
+                paths,
+            )
+            .map_err(AcpError::Spawn)?;
             command.stderr(std::process::Stdio::null());
-            Ok((command, stage_lease))
+            Ok((command, AuggieRunLease { _stage: stage_lease, history: checkpoint }))
         }
     }
 
     pub(super) fn claim_stage(path: &Path) -> io::Result<File> {
         if path.canonicalize()? != path {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Auggie requires a canonical stage path"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Auggie requires a canonical stage path",
+            ));
         }
         let directory = OpenOptions::new()
             .read(true)
@@ -197,7 +303,10 @@ mod linux {
             .open(path)?;
         let metadata = directory.metadata()?;
         if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o7777 != 0o700 {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Auggie stage must be private"));
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Auggie stage must be private",
+            ));
         }
         if unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(io::Error::last_os_error());
@@ -217,18 +326,28 @@ mod linux {
                 || metadata.mode() & 0o7777 != 0o600
                 || metadata.nlink() != 1
             {
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Invalid private Auggie config"));
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Invalid private Auggie config",
+                ));
             }
             count += 1;
         }
         if count != 2 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Missing private Auggie config"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Missing private Auggie config",
+            ));
         }
         Ok(())
     }
-
 }
 
-#[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "auggie_linux_tests.rs"]
 mod linux_tests;

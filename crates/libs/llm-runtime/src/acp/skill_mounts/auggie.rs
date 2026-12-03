@@ -5,6 +5,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(in crate::acp) fn restricted_launch(
+    source: vw_api_acp_model::acp_model_source::AcpModelSource,
+    permission: Option<acp_types::PermissionMode>,
+    full_access: bool,
+    tools_disabled: bool,
+) -> bool {
+    !full_access
+        && !tools_disabled
+        && permission == Some(acp_types::PermissionMode::ApproveReads)
+        && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
+        && cfg!(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )
+        ))
+}
+
 pub(in crate::acp) fn sandbox(
     profile: &mut AcpLaunchProfile,
     cwd: &Path,
@@ -70,6 +90,18 @@ pub(in crate::acp) fn sandbox(
             entry == launch.join("linux/node"),
             "Auggie Linux requires the reviewed session-staged Node"
         );
+        acp_client::auggie_linux_io::snapshot_workspace(
+            &workspace,
+            &launch.join("linux/workspace"),
+        )?;
+        let selected_root = view.map(|view| view.root().canonicalize()).transpose()?;
+        profile.write_config(
+            "auggie-workspace.json",
+            &serde_json::to_vec(&serde_json::json!({
+                "workspace": workspace,
+                "skills": selected_root,
+            }))?,
+        )?;
         let config = launch.join("linux/config");
         anyhow::ensure!(
             config.canonicalize()? == config && config.is_dir(),
@@ -101,6 +133,31 @@ pub(in crate::acp) fn sandbox(
         #[cfg(target_os = "linux")]
         relay_socket,
     })
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn publish_linux(
+    profile: &mut AcpLaunchProfile,
+    cwd: &Path,
+    root: &Path,
+) -> Result<(), super::Error> {
+    let check = || -> anyhow::Result<()> {
+        acp_agent_registry::verify_fixed_linux_cli_launch(
+            "auggie",
+            &profile.config().command,
+            &profile.config().args,
+        )
+        .map_err(anyhow::Error::msg)?;
+        let binding: serde_json::Value =
+            serde_json::from_slice(&fs::read(profile.directory().join("auggie-workspace.json"))?)?;
+        anyhow::ensure!(
+            binding["workspace"] == cwd.canonicalize()?.to_string_lossy().as_ref()
+                && binding["skills"] == root.canonicalize()?.to_string_lossy().as_ref(),
+            "Auggie skill snapshot belongs to a different request workspace"
+        );
+        Ok(())
+    };
+    check().map_err(|error| super::super::acp_option_error(error.to_string()))
 }
 
 #[cfg(target_os = "linux")]

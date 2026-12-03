@@ -4,21 +4,17 @@
 
 批次：【批次 2】　依赖：批次 1
 
-状态：已阻塞
+状态：待回归
 
-2026-12-03 续接共享提交：任务 3 `0586d21e5a` 已接 Auggie 严格投影、逻辑原点和私有 Unix 中继；任务 4 `2a52c649e` 已直接挂载该 socket，并提供 threads-only 启动和清理。旧的“缺 Linux 宿主边界/缺严格审批消费者”不再是当前阻塞。
+2026-12-03 扩围实施完成：不再将仓库内安装与派生缺口记为外部阻塞。已固定 Auggie 0.37.1、Node 24.22.3、原包 node-pty 与双架构执行锁；获取 Ubuntu 22.04 签名快照索引、公钥及官方包，核对签名→索引→包→文件，并构建递归 SONAME/ABI/版本符号闭包。双架构各 37 个实际发布成员均入摘要清单，覆盖 linux-mcp.mjs 与所有脚本/库。离线候选已成功装配，不执行发行包脚本或供应商代码。
 
-任务 8 已补写供应商侧合同：configure 从当前 profile.managed_mcp 写只读 HTTP 声明与独立 bearer，Linux 保持 --acp 固定参数，不追加宿主认证/路径环境；launcher 通过宿主 tools/list 无副作用地发现当前批准目录，按共享别名规则生成 ask-user 权限。原生 MCP config/HTTP transport 在受限 Linux 改用只读声明和同一 Unix socket，原 call ID 交给严格台账，不继承用户/项目 MCP，不回退 TCP/DNS。技能通过 SkillLease.snapshot 发布无 symlink 快照，空选集保持空，home/history 与共享暂存路径对齐。已补写独立 Rust、Python、Node 测试，未运行。
+正式安装槽位改为 Profile::Derived，完整树校验、私有原子安装和 native/host 双入口发现已接通；使用任务 2 的 stage_reviewed_linux_runtime / bind_reviewed_linux_runtime 来源合同和双入口核验（724392f50e），会话工厂不另复制执行树。Auggie 专属工厂绑定当前认证会话/租户授权工作区，只读 descriptor 快照、技能租约快照、私有配置/历史和确认回收后的历史 checkpoint。拒绝自定义命令、环境覆盖、越界/链接/变化源与未确认恢复。
 
-制品查证有静态结果：复核已有 Auggie 固定归档；下载并校验官方 Node 24.22.3 双架构归档、精确 node-pty@1.2.0-beta.14 归档，记录两种预编译 PTY/Node 的 SHA-256、ELF machine、DT_NEEDED 和版本字符串。上游 PTY 制品确实存在，不能再写“缺双架构 PTY 发行物”。源码存在延迟 require 和 daemon pty_unsupported 处理，但没有据此宣称 ACP 无 PTY 全路径已经验证。详见 patches/acp-model-source/auggie/linux-runtime.json。新增 prepare-linux.py 离线装配器和边界测试；未运行装配器或供应商代码。
+共享启动/审批已接：0586d21e5a、2a52c649e 提供当前审查 HTTP 声明和私有 Unix socket；原 call ID 严格审批，目录由当前宿主 tools/list 获取。固定 Ubuntu loader 使用私有库搜索路径，第一阶段 threads-only，固定 N-API 扩展在读配置及导入供应商前同步 TSYNC 禁止 exec（d510ee01c）。不开放网络或继承用户/项目 MCP。
 
-当前实质代码缺口：正式安装槽位仍为 Unavailable；尚无系统动态库递归和来源/摘要合同，也没有将候选、库与当前授权 workspace/state 快照组装为 launch/linux 并绑定受审 node 的正式工厂。新增 linux-mcp.mjs 还需与现有 launcher/HTTP 模块一起纳入共享启动/安装摘要合同。这些缺口不能只靠未来测试弥补，故维持已阻塞并保留安全门控。
+新增真实供应商+回环验收入口：正式安装重试、37 成员核对、native initialize、网关 session_model 流式多轮、取消/继续、重启恢复、技能、MCP 批准一次/拒绝零次、连接撤权与清理。公共观察核对当前网关后代、独立命名空间、双层 seccomp、loader/node/guard 摘要和真实 MCP 独立计数，不用 capability 或静态摘要代替通过。
 
-安装接口复核：现有 Stage/publish_linux_runtime 与 Reviewed.install/discover 可复用，但正式安装必须完整受审并成功重发现，没有候选暂存注册路由。独立 prepare-linux.py 已覆盖包/成员/架构校验、原子暂存和 Node/package/node_modules/node-pty 布局，不运行装配器取证。未增加空实现或误标 Reviewed。
-
-明确前置项：Ubuntu 22.04 官方 libc6、libstdc++6、libgcc-s1 是库来源候选，尚缺逐架构签名索引、包/SONAME 文件摘要和递归兼容闭包（linux-runtime.json 已标未审）。持久安装 discover 返回全局入口，而共享 AuggieSandbox 要求 profile.directory()/linux/node；profile.config 私有且没有经核验的命令换绑接口。需任务 2 定义会话派生入口的 verify_launch 来源证明，任务 3/会话工厂核验后构建命令和当前授权 workspace/state 快照；不能放松注册表或仅复制 Node 绕过。该共享契约明确后可继续实现任务 8 的独占正式安装。
-
-外部证据：需要 x86_64 GNU 与 aarch64 GNU 目标的实际 loader/libstdc++/libutil 等库闭包、正式安装/发现与供应商会话、模型多轮/审批/撤权/取消/恢复/清理证据。登录和付费模型另需供应商授权。本轮按 speed 只做实现、源码/归档静态查证与局部格式化，未运行 Cargo、单元测试、Node/Auggie 进程或实机探针。后续命令见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。
+本轮只执行静态下载、签名/ELF 分析、原生锁静态交叉生成、离线装配和局部格式化；未运行 Cargo、单元测试、Node/Auggie 或实机探针。首次离线提取的 zstd helper 缺失已用有界数据解码修复后完成。双架构 Ubuntu 环境已就绪，余项为统一回归与真实回执；供应商账号/授权模型单列，不作为离线链路前置。最小启动命令及证据要求见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。保持生产完整性与沙箱门控，不把待回归写成运行已通过。
 
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 

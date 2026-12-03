@@ -162,7 +162,9 @@ impl AcpClient {
             }
             // The prepared command sets up its own session and pipes. Do not
             // apply the generic argv, environment or setsid hook to it.
-            let (mut command, lease) = sandbox.linux_command(self.config.command.trim())?;
+            let reference = self.config.env.get("VW_ACP_LAUNCH_REFERENCE")
+                .ok_or_else(|| AcpError::Initialize("Missing Auggie current launch reference".into()))?;
+            let (mut command, lease) = sandbox.linux_command(self.config.command.trim(), reference)?;
             let child = command.spawn().map_err(AcpError::Spawn)?;
             return Ok(ProcessHandles { child: AgentChild::with_auggie(child, lease), stderr_task: None });
         }

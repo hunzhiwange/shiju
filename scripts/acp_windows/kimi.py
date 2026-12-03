@@ -129,11 +129,33 @@ def verify_installation(context, verifier, target):
     return entry
 
 
+def stock_environment(context, verifier, home):
+    # Use the supplier's explicit override so the engine cannot select a
+    # different git.exe/bash.exe through the gateway or workspace PATH.
+    value = context.env.get("KIMI_SHELL_PATH") or os.getenv("KIMI_SHELL_PATH")
+    verifier.check(bool(value), "kimi_git_bash_identity_unavailable")
+    bash = Path(value)
+    verifier.check(
+        bash.is_absolute() and bash.is_file()
+        and bash.name.lower() == "bash.exe"
+        and not any(verifier.linked(path) for path in (bash, *bash.parents)),
+        "kimi_git_bash_not_regular_absolute_exe",
+    )
+    verifier.check(verifier.pe_architecture(bash) == context.architecture,
+                   "kimi_git_bash_wrong_architecture")
+    # This is an observed image identity, not a supplier signature or a claim
+    # that native subprocess permissions have been verified.
+    context._report["kimi_git_bash"] = {
+        "architecture": context.architecture, "sha256": verifier.sha256(bash),
+    }
+    return {**STOCK_ENV, "KIMI_CODE_HOME": str(home), "KIMI_SHELL_PATH": str(bash)}
+
+
 def check_stock_entry(context, verifier, entry, target):
     check = verifier.check
     home = context.root / "kimi-stock-home"
     home.mkdir()
-    env = {**STOCK_ENV, "KIMI_CODE_HOME": str(home)}
+    env = stock_environment(context, verifier, home)
     log = context.root / "kimi-stock-version.log"
     stock = context._report["kimi_stock"] = {"version_process": {}}
     with verifier.native_process([str(entry), "--version"], context.workspace,

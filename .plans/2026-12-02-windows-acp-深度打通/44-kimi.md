@@ -52,3 +52,11 @@
 - 首个生产断点仍为合约 `cli_local=false/session_model=false`；受管启动下一断点为 `profile.rs::new_for_agent` 的 GLM 白名单。本次可行替代已落实独占 DACL/配置路径；原版安装诊断保留，未将 Linux 专用补丁当成 Windows 隔离。
 - 任务 53 所需共享实现：绑定同一固定 EXE 的原版启动和 `acp --login`，同步禁用自更新；受管私有启动入口与技能门禁接线；证明 relay token/启动引用不进入 MCP、终端、降级子进程的 Windows 隔离。缺该隔离实现及 x64/ARM64 原生环境回执，仍为 `已阻塞`，保留本卡。
 - 统一回归命令：`py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_kimi_`，之后按原探针执行双架构网关深度验收；不重复 Cargo check。完整交接写入持久回执。
+
+## 任务 53 提交 `9b8214f5a` 后接续
+
+- GLM 白名单断点已消除：共享私有启动目录、状态根句柄及外部环境门禁已经接入 Kimi。本次在本 key 驱动写状态之前补固定 Windows EXE 安装身份校验，并添加 3 项 Rust 用例；未改共享文件或来源合约。
+- 原版探针补 Git Bash 身份边界：通过既有 `KIMI_SHELL_PATH` 要求显式绝对 `bash.exe`，拒绝重定向与异构 PE，记录映像摘要；版本和诊断使用相同的路径、私有 Home 和强制禁用自更新环境。新增 3 项 Python 用例并扩展正例。本轮未执行 Cargo、单元测试、打包或实机验收。
+- 首个产品断点仍为 `cli_local=false/session_model=false`。首个未实现宿主能力为终端认证执行：当前 `auth.rs` 仅处理凭据认证；供应商首类声明在现有参数后追加 `--login`，旧声明则以 `process.argv[1]` 和 `['login']` 构造入口，不能当成固定 PE 登录身份的证据。已查验固定源码并在持久回执给出位置及共享执行器的精确约束，未运行登录。
+- 已尝试可行替代：共享启动边界复用已落地，驱动入口加固及原版诊断的固定 Bash 已落实；没有跨任务实现通用终端认证，也没有用 Linux 补丁替代 Windows 子进程隔离。仍需任务 53 的固定 EXE 登录执行、生产 Git Bash 身份/权限接线、原生子进程令牌/启动引用隔离，以及双架构原生证据。保留 `已阻塞` 和两种模型/技能门禁。
+- 后续统一回归沿用上述定向 Rust/Python/Windows 命令；运行原版探针前需在授权 Windows 主机将 `KIMI_SHELL_PATH` 设为对应架构官方 Git Bash 的绝对路径。缺少时准确失败 `kimi_git_bash_identity_unavailable`，具备该输入后仍保留深度模型启动未就绪终态。

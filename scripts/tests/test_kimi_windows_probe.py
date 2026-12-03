@@ -8,7 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -101,8 +101,12 @@ class KimiWindowsProbeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             entry = root / "kimi.exe"
+            bash = root / "bash.exe"
+            bash.write_bytes(pe_fixture(0xaa64))
             context = Mock(
-                root=root, workspace=root, architecture="arm64", env={"PATH": "test"}, _report={},
+                root=root, workspace=root, architecture="arm64",
+                env={"PATH": "test", "KIMI_SHELL_PATH": str(bash),
+                     "KIMI_CODE_NO_AUTO_UPDATE": "0", "KIMI_CODE_HOME": "foreign"}, _report={},
             )
             context.request.return_value = json.dumps("authentication_required")
             child = Mock()
@@ -121,13 +125,51 @@ class KimiWindowsProbeTests(unittest.TestCase):
             probe_verifier.native_architecture.return_value = "arm64"
             kimi.check_stock_entry(context, probe_verifier, entry, {"args": ["acp"]})
 
-            env = {**kimi.STOCK_ENV, "KIMI_CODE_HOME": str(root / "kimi-stock-home")}
+            env = {**kimi.STOCK_ENV, "KIMI_CODE_HOME": str(root / "kimi-stock-home"),
+                   "KIMI_SHELL_PATH": str(bash)}
             self.assertTrue(Path(env["KIMI_CODE_HOME"]).is_dir())
             launched.assert_called_once_with([str(entry), "--version"], root, {**context.env, **env})
             context.request.assert_called_once_with(kimi.DIAGNOSTIC, {
                 "command": str(entry), "args": ["acp"], "env": env,
             })
             self.assertEqual(context._report["kimi_stock"]["initialize"], "authentication_required")
+            self.assertEqual(context._report["kimi_git_bash"], {
+                "architecture": "arm64", "sha256": verifier.sha256(bash),
+            })
+
+    def test_stock_environment_rejects_relative_or_cross_arch_git_bash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            bash = root / "bash.exe"
+            bash.write_bytes(pe_fixture(0x8664))
+            for candidate, failure in (
+                ("bash.exe", "kimi_git_bash_not_regular_absolute_exe"),
+                (str(bash), "kimi_git_bash_wrong_architecture"),
+            ):
+                context = Mock(architecture="arm64", env={"KIMI_SHELL_PATH": candidate}, _report={})
+                with self.assertRaisesRegex(verifier.Failure, f"^{failure}$"):
+                    kimi.stock_environment(context, verifier, root)
+                self.assertNotIn("kimi_git_bash", context._report)
+
+    def test_stock_environment_rejects_redirected_git_bash_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            bash = root / "bash.exe"
+            bash.write_bytes(pe_fixture(0x8664))
+            context = Mock(architecture="x64", env={"KIMI_SHELL_PATH": str(bash)}, _report={})
+            probe_verifier = Mock(wraps=verifier)
+            probe_verifier.linked.side_effect = lambda path: path == root
+            with self.assertRaisesRegex(verifier.Failure, "^kimi_git_bash_not_regular_absolute_exe$"):
+                kimi.stock_environment(context, probe_verifier, root)
+            probe_verifier.pe_architecture.assert_not_called()
+            self.assertEqual(context._report, {})
+
+    def test_stock_environment_requires_explicit_git_bash_instead_of_path_fallback(self):
+        context = Mock(env={"PATH": "workspace"}, _report={})
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(verifier.Failure, "^kimi_git_bash_identity_unavailable$"):
+                kimi.stock_environment(context, verifier, Path("unused-home"))
+        self.assertEqual(context._report, {})
 
     def test_checks_both_source_selection_routes(self):
         context = Mock(query="?directory=workspace")

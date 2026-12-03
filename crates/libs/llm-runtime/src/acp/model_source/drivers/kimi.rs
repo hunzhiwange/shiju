@@ -47,6 +47,13 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         }),
         "conflicting Kimi model environment"
     );
+    #[cfg(windows)]
+    acp_agent_registry::verify_windows_acp_installation(
+        "kimi",
+        &profile.config().command,
+        &profile.config().args,
+    )
+    .map_err(anyhow::Error::msg)?;
     let url = reqwest::Url::parse(endpoint)
         .map_err(|_| anyhow::anyhow!("invalid Kimi relay endpoint"))?;
     anyhow::ensure!(

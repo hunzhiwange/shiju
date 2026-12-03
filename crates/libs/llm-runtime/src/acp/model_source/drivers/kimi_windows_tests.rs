@@ -1,5 +1,8 @@
 use super::{append_skill_root, private_directory, write_settings};
+use super::AcpLaunchProfile;
+use agent_config::schema::AcpAgentConfig;
 use config_runtime_paths::windows_private_dir::{PrivateTempDir, verify_credential_file};
+use model_transport::RelayIdentity;
 use std::{fs, path::PathBuf};
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource as Source, AcpModelSourceCapability as Capability,
@@ -132,4 +135,94 @@ fn windows_kimi_rejects_junction_home_without_changing_target_config() {
     assert_eq!(fs::read_to_string(target.join("config.toml")).unwrap(), SETTINGS);
     assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
     fs::remove_dir(link).unwrap();
+}
+
+fn launch_profile(config: AcpAgentConfig) -> AcpLaunchProfile {
+    AcpLaunchProfile::new_for_agent(
+        "kimi",
+        &config,
+        RelayIdentity {
+            tenant: Default::default(),
+            project: "kimi-windows-project".into(),
+            session: "kimi-windows-session".into(),
+            provider: "fixture".into(),
+            model: "selected-model".into(),
+            generation: 0,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn windows_kimi_configure_rejects_path_lookup_and_foreign_exe_before_creating_state() {
+    let root = private_root();
+    // None of these are the installed, digest-checked Kimi entry. In particular,
+    // the driver must not defer identity validation until after writing TOML.
+    for command in [
+        "kimi".to_owned(),
+        "kimi.exe".to_owned(),
+        root.path().join("foreign.exe").to_string_lossy().into_owned(),
+    ] {
+        let mut profile = launch_profile(AcpAgentConfig {
+            command,
+            args: vec!["acp".into()],
+            ..Default::default()
+        });
+        profile.model_api = Some(model_types::ApiInfo {
+            id: "fixture".into(),
+            url: "https://example.invalid/v1".into(),
+            adapter: "openai-compatible".into(),
+            protocols: None,
+        });
+        assert!(super::configure(&mut profile, "http://127.0.0.1:12345").is_err());
+        assert!(!profile.directory().join("acp-kimi-state").exists());
+        assert!(!profile.config().env.contains_key("KIMI_CODE_HOME"));
+        assert!(!profile.config().env.contains_key("VW_KIMI_RELAY_TOKEN"));
+    }
+}
+
+#[test]
+fn windows_kimi_login_or_update_arguments_cannot_enter_managed_configuration() {
+    for args in [
+        vec!["acp".into(), "--login".into()],
+        vec!["login".into()],
+        vec!["update".into(), "--yes".into()],
+    ] {
+        let mut profile = launch_profile(AcpAgentConfig {
+            command: "kimi.exe".into(),
+            args,
+            ..Default::default()
+        });
+        let error = super::configure(&mut profile, "http://127.0.0.1:12345").unwrap_err();
+        assert_eq!(error.to_string(), "Kimi requires the native ACP entry without overrides");
+        assert!(!profile.directory().join("acp-kimi-state").exists());
+    }
+}
+
+#[test]
+fn windows_kimi_gateway_profile_rejects_shell_or_update_overrides() {
+    for key in ["KIMI_SHELL_PATH", "kimi_code_no_auto_update", "PATH", "BASH_ENV"] {
+        let config = AcpAgentConfig {
+            command: "kimi.exe".into(),
+            args: vec!["acp".into()],
+            env: std::collections::HashMap::from([(key.into(), "untrusted".into())]),
+            ..Default::default()
+        };
+        let result = AcpLaunchProfile::new_for_agent(
+            "kimi",
+            &config,
+            RelayIdentity {
+                tenant: Default::default(),
+                project: "project".into(),
+                session: "session".into(),
+                provider: "fixture".into(),
+                model: "model".into(),
+                generation: 0,
+            },
+        );
+        assert_eq!(
+            result.err().unwrap().to_string(),
+            "Windows Kimi requires a gateway-owned launch environment"
+        );
+    }
 }

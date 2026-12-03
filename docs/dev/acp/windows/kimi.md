@@ -16,7 +16,7 @@ Zstandard 对照摘要为 x64 `f4bb3d749fd7f1efbdeaf53972322ddd69c1ff1f3afb6a335
 ## 任务 53 共享接线
 
 1. **安装已接线，原版模型启动待接线。** 共享 `cdbd137ec0` 支持 `archive_format: pe`。Kimi 合约固定 EXE URL、长度和摘要，复用私有暂存、PE 架构、完整目录和原子发布校验。最终入口是安装目录中的 `kimi.exe acp`。完整目录校验拒绝供应商的 `.staging` 更新目录。网关内置子进程仍由 `AcpClient::spawn_child_at` 根据所选模型来源进行验证。开放原版 `cli_local` 前，需在受审启动和 `acp --login` 子进程入口绑定同一绝对 EXE，固定 `KIMI_CODE_NO_AUTO_UPDATE`，确认非交互网关下 Git Bash 的路径、架构和现行权限策略。取消/重试、重启发现及 MSI 派生网关仍需回归。 [Windows 路由](../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [启动校验](../../../../crates/libs/acp-client/src/client/process.rs) · [更新开关](https://github.com/MoonshotAI/kimi-code/blob/41c341434ae24e45bfe0f2232ec11b80531ac717/apps/kimi-code/src/cli/update/preflight.ts)
-2. **受管配置、挂载与子进程隔离。** `AcpLaunchProfile::new_for_agent` 的 Windows DACL 分支只接入 GLM，技能入口只认 Darwin ARM64 摘要，共享技能校验也在 Windows 提前拒绝。Kimi 私有目录及 TOML 读写已补 Windows DACL 路径（见下文），尚未获原生验证。保留整数、模型选定和权限同步约束，隔离绑定和会话的历史目录。技能根仅在已核验的 Windows 入口和会话私有配置上生效。Linux 候选补丁显式限定 Linux，其子进程环境剥离与终端前移不能作为 Windows 证据。Windows 在打开受管模型前需证明 relay token 和启动引用不会进入 MCP、终端或本地降级子进程，缺宿主能力时明确拒绝。 [启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [Kimi 技能入口](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/kimi.rs) · [Linux 补丁](../../../../patches/acp-model-source/kimi/linux-managed-process.patch)
+2. **受管配置、挂载与子进程隔离。** 任务 53 的 `9b8214f5a` 已让 `AcpLaunchProfile::new_for_agent` 的 Windows DACL 分支接入 Kimi，并持有状态根句柄、拒绝外部环境覆写；技能入口仍只认 Darwin ARM64 摘要，共享技能校验也在 Windows 提前拒绝。Kimi 私有目录及 TOML 读写已补 Windows DACL 路径（见下文），尚未获原生验证。保留整数、模型选定和权限同步约束，隔离绑定和会话的历史目录。技能根仅在已核验的 Windows 入口和会话私有配置上生效。Linux 候选补丁显式限定 Linux，其子进程环境剥离与终端前移不能作为 Windows 证据。Windows 在打开受管模型前需证明 relay token 和启动引用不会进入 MCP、终端或本地降级子进程，缺宿主能力时明确拒绝。 [启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [Kimi 技能入口](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/kimi.rs) · [Linux 补丁](../../../../patches/acp-model-source/kimi/linux-managed-process.patch)
 3. **协议与权限复验。** 当前 `kimi_access.rs` 按供应商公告的模式处理授权，并在模式切换改变模型或思考配置时拒绝提示。使用两种原生标准用户环境验证 `initialize`、新建、流式提示、取消/恢复、原会话 ID、网关重启和 Job 清理。回环模型检查私有 TOML 读回、整数及实际请求模型 ID，分别检查认证失败与无静默回退。补齐官方只读工具和 stdio MCP 的同调用 ID 续轮、撤除和拒绝后零执行，按协商验证 HTTP/SSE 和技能优先级，另以获授权账号验证真实模型。 [权限同步](../../../../crates/libs/acp-client/src/client/kimi_access.rs) · [固定版协议文档](https://github.com/MoonshotAI/kimi-code/blob/41c341434ae24e45bfe0f2232ec11b80531ac717/docs/en/reference/kimi-acp.md)
 
 ## 快速模式交付
@@ -36,10 +36,20 @@ Kimi 驱动的 `private_directory` 在 Windows 复用 `create_or_verify`，不�
 
 新增 [独立 Windows 测试](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/kimi_windows_tests.rs) 共 7 项，覆盖中文目录及历史复用、继承目录拒绝、私有配置替换与技能冲突、硬链接拒绝、目录冒充配置、模型来源持续关闭、junction 拒绝及目标不变。测试只直接调用私有状态和配置边界，不绕过产品启动门禁。
 
-实施仍阻塞：生产启动先被 Windows 合约的两个来源关闭拦截，继续受 `new_for_agent` 的 GLM 白名单约束。已尝试可行替代是先复用共享 DACL 边界补本 key 的独占代码；原版 PE 安装与诊断继续保留，Linux 补丁不移植为 Windows 支持声明。任务 53 仍需提供绑定固定 EXE 的启动/登录入口、受管启动白名单接线及不泄漏 relay token/启动引用的 Windows 子进程隔离，随后才能审查技能入口和开放能力。当前没有这条隔离实现及双架构 Windows 原生回执，不能以配置读写补齐代替完整接入。
+当时的实施断点包括 `new_for_agent` 的 GLM 白名单；任务 53 的 `9b8214f5a` 已解除该白名单限制。生产启动仍先被 Windows 合约的两个来源关闭拦截。原版 PE 安装与诊断继续保留，Linux 补丁不移植为 Windows 支持声明。任务 53 仍需提供固定 EXE 的登录执行入口及不泄漏 relay token/启动引用的 Windows 子进程隔离，随后才能审查技能入口和开放能力。当前没有这条隔离实现及双架构 Windows 原生回执，不能以配置读写补齐代替完整接入。
 
 本轮依快速执行要求未运行 Cargo、单元测试、打包或实机验收；以上 7 项仅已编写，实际执行 0 项。统一回归需在两个 Windows 原生架构运行：
 
 ```powershell
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_kimi_
 ```
+
+## 任务 53 后复核：固定入口、登录与 Git Bash
+
+实际受管调用链为 `prepare_profile` → Windows 制品/来源检查 → `new_for_agent("kimi")` → `bind_state_root` → `kimi::configure`，进程启动另经 `spawn_child_at` 的来源校验并使用返回的绝对 EXE。本次在 Kimi 驱动写状态前补 `verify_windows_acp_installation`：即使直接调用驱动，也必须使用已安装、摘要/PE/架构/参数均符合合约的固定入口。安装身份校验不开放任何来源。新增 3 项 Rust 用例覆盖 PATH 名称/外部 EXE 拒绝、登录/更新参数不能进入受管配置、任务 53 的 Shell/更新/环境覆写门禁。
+
+固定源码中，首类终端认证在现有 `<EXE> acp` 参数后追加 `--login`；旧 `_meta.terminal-auth` 则使用供应商提供的 `command` 和 `['login']`。前者的环境只由 ACP CLI 转发 `KIMI_CODE_HOME`，后者命令来自 `process.argv[1]`，不能据此认定独立 Bun PE 下仍为已核验 EXE。宿主当前 `auth.rs` 只选择凭据并发送 `authenticate`，没有终端认证执行路径，因此不能声称原生登录身份已接通。后续共享执行器必须忽略远端任意 command、复用固定 EXE、核对登录参数、状态目录及禁用更新环境，并仅在用户明确触发登录时运行。 [固定 ACP 入口](https://github.com/MoonshotAI/kimi-code/blob/41c341434ae24e45bfe0f2232ec11b80531ac717/apps/kimi-code/src/cli/sub/acp.ts) · [终端认证声明](https://github.com/MoonshotAI/kimi-code/blob/41c341434ae24e45bfe0f2232ec11b80531ac717/packages/acp-server/src/auth-methods.ts) · [当前宿主认证](../../../../crates/libs/acp-client/src/client/auth.rs)
+
+供应商通过 `KIMI_SHELL_PATH` 优先选择 Bash，否则会扫描 PATH 上的 `git.exe`，甚至运行 `git --exec-path`。原版探针现要求操作者预先把官方 Git Bash 的绝对路径放在这个既有变量中；它在启动前拒绝路径重定向、非 `bash.exe` 或异构 PE，记录所选映像摘要，再把同一路径、自有 Home、`KIMI_CODE_NO_AUTO_UPDATE=1` 和禁用遥测同时用于版本进程与 ACP 诊断。新增 3 项 Python 用例覆盖相对/异构路径、祖先重定向、缺失时禁止 PATH 回退，并扩展既有正例核对继承的更新/Home 值被覆盖。这只是诊断映像身份边界，未核验 Git 发行签名、Bash 实际子进程架构或生产工具权限，也未代用户登录。 [供应商 Shell 选择](https://github.com/MoonshotAI/kimi-code/blob/41c341434ae24e45bfe0f2232ec11b80531ac717/packages/agent-core-v2/src/_base/execEnv/environmentProbe.ts)
+
+更新后的探针在缺少显式 Bash 时以 `kimi_git_bash_identity_unavailable` 结束；补齐后仍保留 `kimi_windows_model_launch_unavailable` 深度验收终态。首个产品断点仍为来源关闭，首个待实现宿主能力为固定终端登录执行及原生子进程令牌隔离；不再以 GLM 白名单为阻塞理由。新增用例均未执行，Cargo、测试、打包及实机验收继续留待统一回归。

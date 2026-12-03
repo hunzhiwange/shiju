@@ -41,7 +41,12 @@ fn acp_linux_auggie_config_permits_only_two_private_regular_files() {
     assert!(verify_staged_config(config).is_err());
 }
 
-fn client(workspace: &Path, relay_socket: PathBuf, args: Vec<String>) -> AcpClient {
+fn client(
+    launch: &std::sync::Arc<tempfile::TempDir>,
+    relay_socket: PathBuf,
+    args: Vec<String>,
+) -> AcpClient {
+    let workspace = launch.path();
     AcpClient::new(
         "auggie",
         AcpAgentConfig {
@@ -59,25 +64,26 @@ fn client(workspace: &Path, relay_socket: PathBuf, args: Vec<String>) -> AcpClie
         history: workspace.join("linux/state/history"),
         skill_roots: Vec::new(),
         relay_socket,
+        launch_directory: std::sync::Arc::downgrade(launch),
     }))
 }
 
 #[test]
 fn acp_linux_auggie_launch_rejects_unreviewed_runtime_and_custom_arguments() {
-    let root = tempfile::tempdir().unwrap();
+    let root = std::sync::Arc::new(tempfile::tempdir().unwrap());
     let socket = root.path().join("relay.sock");
-    let extended = client(root.path(), socket.clone(), vec!["--acp".into(), "--allow-all".into()]);
+    let extended = client(&root, socket.clone(), vec!["--acp".into(), "--allow-all".into()]);
     assert!(matches!(extended.launch_args(), Err(AcpError::Initialize(_))));
-    let candidate = client(root.path(), socket, vec!["--acp".into()]);
+    let candidate = client(&root, socket, vec!["--acp".into()]);
     assert!(matches!(candidate.spawn_child(), Err(AcpError::Initialize(_))));
     assert_eq!(candidate.protocol_workspace(root.path()), Path::new("/tmp/work"));
 }
 
 #[test]
 fn acp_linux_auggie_requires_an_explicit_unix_socket() {
-    let root = tempfile::tempdir().unwrap();
+    let root = std::sync::Arc::new(tempfile::tempdir().unwrap());
     for invalid in [PathBuf::new(), PathBuf::from("relay.sock")] {
-        let candidate = client(root.path(), invalid, vec!["--acp".into()]);
+        let candidate = client(&root, invalid, vec!["--acp".into()]);
         assert!(matches!(
             candidate.spawn_child(),
             Err(AcpError::Initialize(reason)) if reason.contains("private Unix relay socket")
@@ -87,14 +93,27 @@ fn acp_linux_auggie_requires_an_explicit_unix_socket() {
 
 #[test]
 fn acp_linux_auggie_borrows_the_owners_unix_listener() {
-    let root = tempfile::tempdir().unwrap();
+    let root = std::sync::Arc::new(tempfile::tempdir().unwrap());
     let socket = root.path().join("relay.sock");
     let listener = UnixListener::bind(&socket).unwrap();
-    let candidate = client(root.path(), socket.clone(), vec!["--acp".into()]);
+    let candidate = client(&root, socket.clone(), vec!["--acp".into()]);
     let sandbox = candidate.auggie_sandbox.as_ref().unwrap();
     assert_eq!(sandbox.required_relay_socket().unwrap(), socket);
     drop(candidate);
     let _connection = UnixStream::connect(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
     assert!(listener.accept().is_ok());
+}
+
+#[test]
+fn acp_linux_auggie_sandbox_refuses_to_spawn_after_its_launch_owner_is_gone() {
+    let launch = std::sync::Arc::new(tempfile::tempdir().unwrap());
+    let socket = launch.path().join("relay.sock");
+    let candidate = client(&launch, socket, vec!["--acp".into()]);
+    drop(launch);
+    let sandbox = candidate.auggie_sandbox.as_ref().unwrap();
+    assert!(matches!(
+        sandbox.linux_command("/unused", "fixture-reference"),
+        Err(AcpError::Initialize(reason)) if reason.contains("directory owner is gone")
+    ));
 }

@@ -193,3 +193,25 @@ fn acp_platform_private_profile_rejects_symlinked_history_namespace() {
     assert!(profile.claude_state_directory().is_err());
     assert_eq!(std::fs::read_dir(profile.directory()).unwrap().count(), 0);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_launch_profile_directory_lease_outlives_revoked_binding() {
+    let identity = identity("checkpoint");
+    let profile = AcpLaunchProfile::new(&Default::default(), identity.clone()).unwrap();
+    let binding = profile.binding.clone();
+    let token = binding.bearer_token();
+    let history = profile.write_config("history.json", b"checkpoint input").unwrap();
+    let retained = profile.retain_directory();
+    let directory = retained.path().to_owned();
+    let pending = Arc::downgrade(&retained);
+    assert!(binding.accepts(token, &identity));
+
+    // A process may still need to reopen history after the request is dropped.
+    drop(profile);
+    assert!(!binding.accepts(token, &identity));
+    assert_eq!(std::fs::read(&history).unwrap(), b"checkpoint input");
+    drop(retained);
+    assert!(pending.upgrade().is_none());
+    assert!(!directory.exists());
+}

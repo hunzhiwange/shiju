@@ -72,7 +72,9 @@ pub struct AcpLaunchProfile {
     config: AcpAgentConfig,
     #[cfg(target_os = "linux")]
     linux_runtime: Option<acp_agent_registry::LinuxRuntimeLease>,
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    directory: Arc<tempfile::TempDir>,
+    #[cfg(not(any(windows, target_os = "linux")))]
     directory: tempfile::TempDir,
     #[cfg(windows)]
     directory: super::windows_private_dir::PrivateTempDir,
@@ -225,6 +227,9 @@ impl AcpLaunchProfile {
                 config,
                 #[cfg(target_os = "linux")]
                 linux_runtime: None,
+                #[cfg(target_os = "linux")]
+                directory: Arc::new(directory),
+                #[cfg(not(target_os = "linux"))]
                 directory,
                 binding,
                 server: None,
@@ -294,6 +299,13 @@ impl AcpLaunchProfile {
     #[allow(dead_code)] // Shared boundary used by the subsequent CLI drivers.
     pub fn directory(&self) -> &Path {
         self.directory.path()
+    }
+
+    /// Keep only the on-disk launch directory alive while the process is reaped.
+    /// Relay, MCP and execution authorization remain owned by this profile.
+    #[cfg(target_os = "linux")]
+    pub(in crate::acp) fn retain_directory(&self) -> Arc<tempfile::TempDir> {
+        Arc::clone(&self.directory)
     }
 
     /// Replace the installed entry with an attested runtime in this request's

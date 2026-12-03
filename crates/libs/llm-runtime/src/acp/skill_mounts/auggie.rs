@@ -132,6 +132,8 @@ pub(in crate::acp) fn sandbox(
         relay_port: port,
         #[cfg(target_os = "linux")]
         relay_socket,
+        #[cfg(target_os = "linux")]
+        launch_directory: std::sync::Arc::downgrade(&profile.retain_directory()),
     })
 }
 

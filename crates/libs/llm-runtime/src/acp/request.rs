@@ -1502,9 +1502,17 @@ pub async fn do_stream_request_acp<H: Host>(
             }
         };
         tokio::pin!(batch_revoked);
+        let revoke_auggie_relay = || {
+            if cfg!(target_os = "linux") && restricted_auggie
+                && let Some(profile) = launch_profile.as_ref()
+            {
+                profile.binding.revoke();
+            }
+        };
         let mut employee_stop_sent = false;
         loop {
             if should_abort(abort) {
+                revoke_auggie_relay();
                 drop(approval);
                 *cached_client.output_tx.lock() = None;
                 let _ = cached_client.client.cancel(record.acp_session_id.clone()).await;
@@ -1534,6 +1542,7 @@ pub async fn do_stream_request_acp<H: Host>(
                     changed = abort_rx.changed() => {
                         match changed {
                             Ok(_) if *abort_rx.borrow() => {
+                                revoke_auggie_relay();
                                 drop(approval);
                                 *cached_client.output_tx.lock() = None;
                                 let _ = cached_client.client.cancel(record.acp_session_id.clone()).await;

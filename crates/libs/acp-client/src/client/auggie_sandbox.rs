@@ -13,6 +13,8 @@ pub struct AuggieSandbox {
     pub relay_port: u16,
     #[cfg(target_os = "linux")]
     pub relay_socket: PathBuf,
+    #[cfg(target_os = "linux")]
+    pub launch_directory: std::sync::Weak<tempfile::TempDir>,
 }
 
 impl AuggieSandbox {
@@ -106,6 +108,7 @@ mod linux {
     pub(in crate::client) struct AuggieRunLease {
         _stage: File,
         history: HistoryLease,
+        _directory: std::sync::Arc<tempfile::TempDir>,
     }
     impl ProcessLease for AuggieRunLease {
         fn started(&mut self) {
@@ -136,6 +139,14 @@ mod linux {
             reference: &str,
         ) -> Result<(tokio::process::Command, AuggieRunLease), AcpError> {
             let relay = self.required_relay_socket()?;
+            let directory = self.launch_directory.upgrade().ok_or_else(|| {
+                AcpError::Initialize("Auggie launch directory owner is gone".into())
+            })?;
+            if directory.path().canonicalize().ok().as_deref() != Some(self.launch.as_path()) {
+                return Err(AcpError::Initialize(
+                    "Auggie launch directory does not match its owner".into(),
+                ));
+            }
             acp_agent_registry::verify_auggie_restricted_executable(executable)
                 .map_err(AcpError::Initialize)?;
             acp_agent_registry::verify_fixed_linux_cli_launch(
@@ -286,7 +297,10 @@ mod linux {
             )
             .map_err(AcpError::Spawn)?;
             command.stderr(std::process::Stdio::null());
-            Ok((command, AuggieRunLease { _stage: stage_lease, history: checkpoint }))
+            Ok((
+                command,
+                AuggieRunLease { _stage: stage_lease, history: checkpoint, _directory: directory },
+            ))
         }
     }
 

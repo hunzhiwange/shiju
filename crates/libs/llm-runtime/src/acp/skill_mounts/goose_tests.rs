@@ -1,6 +1,6 @@
 #[test]
 fn acp_skill_mount_goose_accepts_reviewed_directory_contract() {
-    assert!(super::super::validate("goose", true).is_ok());
+    assert_eq!(super::super::validate("goose", true).is_ok(), !cfg!(windows));
     assert!(super::super::validate("goose", false).is_ok());
 }
 
@@ -39,6 +39,7 @@ fn acp_skill_mount_goose_unreviewed_executable_is_rejected_before_environment_ch
     assert!(!config.env.contains_key(super::ROOT_ENV));
 }
 
+#[cfg(not(windows))]
 #[test]
 fn acp_skill_coexistence_goose_selects_only_the_reviewed_view() {
     use sha2::{Digest, Sha256};

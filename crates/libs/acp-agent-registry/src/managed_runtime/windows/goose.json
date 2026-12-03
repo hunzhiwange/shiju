@@ -21,7 +21,11 @@
       "version": "1.57.0",
       "target": "aarch64-pc-windows-msvc",
       "source_url": "https://codeload.github.com/aaif-goose/goose/tar.gz/refs/tags/v1.57.0",
-      "source_sha256": "36fcab524e25ca563830757bf2da8a68716ea2a5d7ca2f055dec4647b78548d9"
+      "source_sha256": "36fcab524e25ca563830757bf2da8a68716ea2a5d7ca2f055dec4647b78548d9",
+      "revision": "30bba95105e59bc3e7df624cf6b4d433690cfe12",
+      "build_recipe": "patches/acp-model-source/goose/build_windows.py",
+      "source_contract": "patches/acp-model-source/goose/windows-source.json",
+      "patch_sha256": "55fa07a347c6846b54c4b2d38601e96a6c930bc7e00f4def6cc1a719879363a8"
     }
   }
 }

@@ -1,0 +1,1358 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4317,6 +4317,7 @@
+  "webbrowser",
+  "which 8.0.6",
+  "winapi",
++ "windows-sys 0.61.2",
+  "wiremock",
+ ]
+
+--- a/crates/goose/Cargo.toml
++++ b/crates/goose/Cargo.toml
+@@ -247,6 +247,11 @@
+ boa_engine = { version = "0.22", default-features = false, optional = true, features = ["fuzz"] }
+
+ [target.'cfg(target_os = "windows")'.dependencies]
++windows-sys = { version = "=0.61.2", features = [
++    "Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation",
++    "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO",
++    "Win32_System_SystemServices", "Win32_System_Threading",
++] }
+ winapi = { workspace = true, features = ["accctrl", "aclapi", "fileapi", "handleapi", "jobapi2", "minwinbase", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror"] }
+ keyring = { workspace = true, features = ["windows-native"], optional = true }
+ ntapi = { version = "0.4.3", default-features = false, features = ["user"] }
+--- a/crates/goose/src/acp/mod.rs
++++ b/crates/goose/src/acp/mod.rs
+@@ -9,6 +9,11 @@
+ pub(crate) mod tool_call_notifier;
+ #[cfg(feature = "acp-http")]
+ pub mod transport;
++
++// The reviewed launcher clears the lock in ordinary CLI ACP mode.
++pub(crate) fn managed_host() -> bool {
++    cfg!(windows) && std::env::var("SHIJU_GOOSE_MANAGED").as_deref() == Ok("1")
++}
+
+ pub use common::{map_permission_response, PermissionDecision};
+ pub use goose_sdk_types::{custom_notifications, custom_requests};
+--- a/crates/goose/src/acp/server/load_session.rs
++++ b/crates/goose/src/acp/server/load_session.rs
+@@ -383,6 +383,16 @@
+         debug!(?args, "load session request");
+
+         let session_id_str = args.session_id.0.to_string();
++        let _activation = if managed_host() {
++            let guard = self.managed_activation.lock().await;
++            if self.active_runs.agent_run(&session_id_str).is_some() {
++                return Err(agent_client_protocol::Error::invalid_params()
++                    .data("Cancel the active Goose turn before loading its session"));
++            }
++            Some(guard)
++        } else {
++            None
++        };
+
+         let mut session = self
+             .session_manager
+@@ -396,9 +406,17 @@
+         let cwd = effective_session_cwd(self.session_cwd.as_deref(), &args.cwd);
+         validate_absolute_cwd(&cwd)?;
+
++        if managed_host() && !managed_restore_allowed(session.conversation.as_ref()) {
++            return Err(agent_client_protocol::Error::invalid_params()
++                .data("Cannot restore an interrupted Goose approval"));
++        }
++
+         session = self
+             .prepare_session_for_activation(session, cwd, args.mcp_servers, true)
+             .await?;
++        if managed_host() {
++            self.sessions.lock().await.remove(&session_id_str);
++        }
+         self.render_stored_recipe_template(&mut session).await?;
+
+         let replayed_from = replay_conversation_to_client(
+@@ -780,3 +798,14 @@
+         assert_eq!(pending_tool_confirmations(&no_kickoff).len(), 1);
+     }
+ }
++
++fn managed_restore_allowed(conversation: Option<&Conversation>) -> bool {
++    conversation.is_none_or(|conversation| {
++        pending_tool_confirmations(conversation).is_empty()
++            && !has_unapplied_tool_confirmation_response(conversation)
++    })
++}
++
++#[cfg(all(test, windows))]
++#[path = "windows_restore_tests.rs"]
++mod windows_restore_tests;
+--- a/crates/goose/src/acp/server/new_session.rs
++++ b/crates/goose/src/acp/server/new_session.rs
+@@ -49,8 +49,17 @@
+         validate_absolute_cwd(&args.cwd)?;
+         let config = Config::global();
+         let session_type = session_type_from_meta(args.meta.as_ref())?;
+-        let current_mode: GooseMode = config.get_goose_mode().unwrap_or_default();
++        let configured_mode = config.get_goose_mode().unwrap_or_default();
++        let current_mode = if super::managed_host() && configured_mode != GooseMode::Chat {
++            GooseMode::Approve
++        } else {
++            configured_mode
++        };
+         let recipe = self.resolve_recipe_from_meta(args.meta.as_ref()).await?;
++        if super::managed_host() && (recipe.is_some() || meta_goose_extensions(args.meta.as_ref())?.is_some()) {
++            return Err(agent_client_protocol::Error::invalid_params()
++                .data("Managed Goose requires the standard ACP extension inventory"));
++        }
+         let meta = new_session_meta_fields(args.meta.as_ref(), recipe.as_ref())?;
+         let session_name = recipe_title(recipe.as_ref())
+             .map(str::to_string)
+--- /dev/null
++++ b/crates/goose/src/acp/server/windows_restore_tests.rs
+@@ -0,0 +1,28 @@
++use super::*;
++
++fn approval(id: &str) -> Message {
++    Message::assistant().with_action_required(id, "tool".to_string(), Default::default(), None)
++}
++
++#[test]
++fn windows_goose_interrupted_approval_cannot_be_replayed_as_a_fresh_grant() {
++    let pending = Conversation::new_unvalidated([
++        Message::user().with_text("current turn"),
++        approval("pending"),
++    ]);
++    assert!(!managed_restore_allowed(Some(&pending)));
++    let orphan = Conversation::new_unvalidated([approval("orphan")]);
++    assert!(!managed_restore_allowed(Some(&orphan)));
++}
++
++#[test]
++fn windows_goose_completed_history_and_absent_history_can_be_restored() {
++    assert!(managed_restore_allowed(None));
++    let completed = Conversation::new_unvalidated([
++        Message::user().with_text("old turn"),
++        approval("old"),
++        Message::user().with_text("new turn"),
++        Message::assistant().with_text("complete"),
++    ]);
++    assert!(managed_restore_allowed(Some(&completed)));
++}
+--- a/crates/goose/src/acp/server.rs
++++ b/crates/goose/src/acp/server.rs
+@@ -7,7 +7,7 @@
+     session_response_meta, should_refresh_inventory_for_session_init,
+ };
+ use crate::acp::tool_call_notifier::ToolCallNotifier;
+-use crate::acp::{PermissionDecision, ACP_CURRENT_MODEL};
++use crate::acp::{managed_host, PermissionDecision, ACP_CURRENT_MODEL};
+ use crate::agents::extension::{Envs, PLATFORM_EXTENSIONS};
+ use crate::agents::mcp_client::GooseMcpHostInfo;
+ use crate::agents::state_machine::{
+@@ -311,6 +311,7 @@
+     sessions: Arc<Mutex<HashMap<String, GooseAcpSession>>>,
+     active_runs: Arc<ActiveRunRegistry>,
+     live_voice: Arc<LiveVoiceService>,
++    managed_activation: Mutex<()>,
+     closed_session_ids: Arc<Mutex<HashSet<String>>>,
+     agent_manager: Arc<AgentManager>,
+     provider_factory: AcpProviderFactory,
+@@ -577,14 +578,18 @@
+             push_or_replace_extension(&mut extensions, extension.clone());
+         }
+     } else {
+-        for extension in get_enabled_extensions_with_config(config) {
+-            push_or_replace_extension(&mut extensions, extension);
+-        }
+-        for extension in crate::plugins::mcp_servers::enabled_plugin_mcp_servers(Some(project_root))
+-        {
+-            push_or_replace_extension(&mut extensions, extension);
+-        }
+-        add_mcp_servers(&mut extensions, mcp_servers)?;
++        if managed_host() {
++            return managed_session_extensions(extensions, mcp_servers);
++        } else {
++            for extension in get_enabled_extensions_with_config(config) {
++                push_or_replace_extension(&mut extensions, extension);
++            }
++            for extension in crate::plugins::mcp_servers::enabled_plugin_mcp_servers(Some(project_root))
++            {
++                push_or_replace_extension(&mut extensions, extension);
++            }
++            add_mcp_servers(&mut extensions, mcp_servers)?;
++        }
+     }
+
+     Ok(extensions)
+@@ -936,6 +941,7 @@
+             sessions: Arc::new(Mutex::new(HashMap::new())),
+             active_runs: options.active_runs,
+             live_voice: options.live_voice,
++            managed_activation: Mutex::new(()),
+             closed_session_ids: Arc::new(Mutex::new(HashSet::new())),
+             agent_manager,
+             provider_factory: options.provider_factory,
+@@ -1061,7 +1067,11 @@
+         let mut session_needs_update = false;
+
+         if cwd != session.working_dir {
+-            builder = builder.working_dir(cwd);
++            if managed_host() {
++                return Err(agent_client_protocol::Error::invalid_params()
++                    .data("Managed Goose requires the original session working directory"));
++            }
++            builder = builder.working_dir(cwd.clone());
+             session_needs_update = true;
+         }
+
+@@ -1074,7 +1084,20 @@
+             session_needs_update = true;
+         }
+
+-        if !mcp_servers.is_empty() {
++        if managed_host() {
++            if session.recipe.is_some() {
++                return Err(agent_client_protocol::Error::invalid_params()
++                    .data("Managed Goose cannot restore recipe-defined extensions"));
++            }
++            let extensions = initial_session_extensions(
++                config, &self.builtin_selection, &cwd, mcp_servers, None, None,
++            )?;
++            builder = builder.extension_data(enabled_extensions_data(&session, extensions)?);
++            if session.goose_mode != GooseMode::Chat {
++                builder = builder.goose_mode(GooseMode::Approve);
++            }
++            session_needs_update = true;
++        } else if !mcp_servers.is_empty() {
+             let extensions = mcp_server_configs(mcp_servers)?;
+             self.session_manager
+                 .update_enabled_extensions(&session.id, |selected| {
+@@ -1480,12 +1503,17 @@
+                 .to_string();
+             PermissionOption::new(id.clone(), id, kind)
+         }
+-        let options = vec![
+-            option(PermissionOptionKind::AllowAlways),
+-            option(PermissionOptionKind::AllowOnce),
+-            option(PermissionOptionKind::RejectOnce),
+-            option(PermissionOptionKind::RejectAlways),
+-        ];
++        let managed = managed_host();
++        let options = if managed {
++            vec![option(PermissionOptionKind::AllowOnce), option(PermissionOptionKind::RejectOnce)]
++        } else {
++            vec![
++                option(PermissionOptionKind::AllowAlways),
++                option(PermissionOptionKind::AllowOnce),
++                option(PermissionOptionKind::RejectOnce),
++                option(PermissionOptionKind::RejectAlways),
++            ]
++        };
+
+         let permission_request =
+             RequestPermissionRequest::new(session_id, tool_call_update, options);
+@@ -1499,6 +1527,15 @@
+                         error!(error = ?e, "permission request failed");
+                         Permission::Cancel
+                     }
++                };
++
++                if managed && !target.cancel_token.as_ref().is_some_and(|token| !token.is_cancelled()) {
++                    return Ok(());
++                }
++                let permission = if managed && !matches!(permission, Permission::AllowOnce | Permission::DenyOnce) {
++                    Permission::Cancel
++                } else {
++                    permission
+                 };
+
+                 if let Err(error) = target
+@@ -1767,6 +1804,11 @@
+             if let Some(session) = sessions.get(session_id) {
+                 return Ok(session.agent.clone());
+             }
++        }
++
++        if managed_host() {
++            return Err(agent_client_protocol::Error::resource_not_found(Some(session_id.to_string()))
++                .data("Managed Goose requires session/load before activating a stored session"));
+         }
+
+         let cx = self.client_cx.get().ok_or_else(|| {
+@@ -2191,6 +2233,7 @@
+         let run_id = format!("run_{}", Uuid::new_v4());
+         let cancel_token = CancellationToken::new();
+
++        let activation = if managed_host() { Some(self.managed_activation.lock().await) } else { None };
+         // Resolve the agent before claiming the run so the registry can record
+         // which agent owns it; registration stays atomic, so the cross-connection
+         // guard still admits only one run per session.
+@@ -2202,6 +2245,8 @@
+             agent.clone(),
+         )
+         .await?;
++
++        drop(activation);
+
+         // Frees the run if this future is dropped mid-prompt (e.g. the roaming
+         // connection carrying it is revoked or lost); a normal completion's
+@@ -2438,6 +2483,10 @@
+                 .data(format!("Invalid mode: {}", mode_id))
+         })?;
+
++        if managed_host() && !matches!(mode, GooseMode::Approve | GooseMode::Chat) {
++            return Err(agent_client_protocol::Error::invalid_params()
++                .data("Managed Goose requires approve or chat mode"));
++        }
+         let agent = self.get_session_agent(session_id).await?;
+         agent
+             .update_goose_mode(mode, session_id)
+@@ -3835,3 +3884,21 @@
+         client.await.unwrap().unwrap();
+     }
+ }
++
++fn managed_session_extensions(
++    mut builtins: Vec<ExtensionConfig>,
++    mcp_servers: Vec<McpServer>,
++) -> Result<Vec<ExtensionConfig>, agent_client_protocol::Error> {
++    for extension in mcp_server_configs(mcp_servers)? {
++        if builtins.iter().any(|existing| existing.name() == extension.name()) {
++            return Err(agent_client_protocol::Error::invalid_params()
++                .data("MCP extension name conflicts with an active extension"));
++        }
++        builtins.push(extension);
++    }
++    Ok(builtins)
++}
++
++#[cfg(all(test, windows))]
++#[path = "windows_managed_tests.rs"]
++mod windows_managed_tests;
+--- /dev/null
++++ b/crates/goose/src/acp/windows_managed_tests.rs
+@@ -0,0 +1,30 @@
++use super::*;
++use agent_client_protocol::schema::v1::McpServerHttp;
++
++fn mcp(name: &str) -> McpServer {
++    McpServer::Http(McpServerHttp::new(name, "http://127.0.0.1/mcp"))
++}
++
++#[test]
++fn windows_goose_empty_reselection_removes_old_mcp_and_keeps_builtins() {
++    let builtins = || vec![builtin_to_extension_config("developer")];
++    let mounted = managed_session_extensions(builtins(), vec![mcp("fixture")]).unwrap();
++    assert_eq!(mounted.len(), 2);
++    let removed = managed_session_extensions(builtins(), vec![]).unwrap();
++    assert_eq!(removed.len(), 1);
++    assert_eq!(removed[0].name(), "developer");
++    assert!(removed.iter().all(|entry| entry.name() != "fixture"));
++}
++
++#[test]
++fn windows_goose_selected_mcp_cannot_replace_a_builtin_or_duplicate_another_mcp() {
++    assert!(managed_session_extensions(
++        vec![builtin_to_extension_config("developer")],
++        vec![mcp("developer")]
++    )
++    .is_err());
++    assert!(managed_session_extensions(vec![], vec![mcp("fixture"), mcp("fixture")]).is_err());
++    let selected = managed_session_extensions(vec![], vec![mcp("new-selection")]).unwrap();
++    assert_eq!(selected.len(), 1);
++    assert_eq!(selected[0].name(), "new-selection");
++}
+--- a/crates/goose/src/agents/state_machine/ops_toolcalling.rs
++++ b/crates/goose/src/agents/state_machine/ops_toolcalling.rs
+@@ -9,7 +9,7 @@
+
+ use crate::agents::extension_manager::{CallRequest, ExtensionLease, ExtensionManager};
+ use crate::agents::state_machine::ops_llm::{ADVERTISED_TOOLS_NOTE, LLM_OPERATION_NAME};
+-use crate::agents::state_machine::ops_tool_approval::request_executable;
++use crate::agents::state_machine::ops_tool_approval::{request_executable, ApprovalState};
+ use crate::agents::state_machine::{
+     applied, messages_since_kickoff, not_applicable, yielded_with, ConversationEffect, Emitter,
+     GooseEffect, Operation, OperationResult, SlashCommand,
+@@ -437,6 +437,13 @@
+             )
+             .await;
+
++            if crate::acp::managed_host() && cancellation_token.is_cancelled() {
++                return Err(ErrorData::new(
++                    rmcp::model::ErrorCode::INTERNAL_ERROR,
++                    EXPIRED_APPROVAL_RESPONSE,
++                    None,
++                ));
++            }
+             let result = lease
+                 .call(
+                     tool_call.clone(),
+@@ -915,6 +922,38 @@
+     ) -> Result<OperationResult<GooseEffect>> {
+         let messages = messages_since_kickoff(conversation)?;
+         let mut pending = pending_advertised_tool_requests(messages);
++        if crate::acp::managed_host() {
++            let approvals = ApprovalState::from_messages(messages);
++            let mut seen = HashSet::new();
++            for (request, disposition) in &mut pending {
++                if *disposition != ToolDisposition::Execute {
++                    continue;
++                }
++                let call = request.tool_call.as_ref().expect("executable tool call");
++                let mut confirmations = messages.iter().flat_map(|message| &message.content)
++                    .filter_map(|content| match content {
++                        MessageContent::ActionRequired(action) => match &action.data {
++                            ActionRequiredData::ToolConfirmation { id, tool_name, arguments, .. }
++                                if id == &request.id => Some((tool_name, arguments)),
++                            _ => None,
++                        },
++                        _ => None,
++                    });
++                let exact = confirmations.next().is_some_and(|(name, args)| {
++                    name.as_str() == call.name.as_ref()
++                        && call.arguments.as_ref().map_or(args.is_empty(), |input| input == args)
++                }) && confirmations.next().is_none();
++                if !seen.insert(request.id.clone())
++                        || !exact
++                        || !matches!(
++                            approvals.confirmation_response(&request.id),
++                            Some(crate::permission::Permission::AllowOnce)
++                        )
++                {
++                    *disposition = ToolDisposition::Decline;
++                }
++            }
++        }
+         if pending.is_empty() {
+             return not_applicable();
+         }
+--- a/crates/goose/src/config/paths.rs
++++ b/crates/goose/src/config/paths.rs
+@@ -1,11 +1,28 @@
+ use etcetera::{choose_app_strategy, AppStrategy, AppStrategyArgs};
+ use std::ffi::OsString;
+ use std::path::PathBuf;
++
++#[cfg(windows)]
++#[path = "windows_managed_history.rs"]
++mod windows_managed_history;
+
+ pub struct Paths;
+
+ impl Paths {
+     fn get_dir(dir_type: DirType) -> PathBuf {
++        if matches!(dir_type, DirType::Data | DirType::State)
++            && crate::acp::managed_host()
++        {
++            if let Some(base) =
++                Self::validated_path_root(std::env::var_os("SHIJU_GOOSE_HISTORY_ROOT"))
++            {
++                return base.join(match dir_type {
++                    DirType::Data => "data",
++                    DirType::State => "state",
++                    _ => unreachable!(),
++                });
++            }
++        }
+         if let Some(base) = Self::path_root() {
+             match dir_type {
+                 DirType::Config => base.join("config"),
+@@ -35,6 +52,23 @@
+                 DirType::AgentsHome => strategy.home_dir().join(".agents"),
+             }
+         }
++    }
++
++    /// Keep native transcripts across request-owned config/key revocation.
++    pub fn prepare_managed_history() -> anyhow::Result<()> {
++        std::env::remove_var("SHIJU_GOOSE_HISTORY_ROOT");
++        let reference = std::env::var("VW_ACP_LAUNCH_REFERENCE")
++            .map_err(|_| anyhow::anyhow!("managed Goose launch reference is missing"))?;
++        let digest = reference.strip_prefix("vw-session-model:")
++            .ok_or_else(|| anyhow::anyhow!("invalid managed Goose reference"))?;
++        #[cfg(windows)]
++        {
++            let history = windows_managed_history::prepare(digest)?;
++            std::env::set_var("SHIJU_GOOSE_HISTORY_ROOT", history);
++            Ok(())
++        }
++        #[cfg(not(windows))]
++        anyhow::bail!("managed Goose Windows history requires Windows")
+     }
+
+     pub(crate) fn path_root() -> Option<PathBuf> {
+--- /dev/null
++++ b/crates/goose/src/config/windows-managed-history-LICENSE
+@@ -0,0 +1,26 @@
++MIT License
++
++Copyright (c) 2025 XiangMin Liu
++Copyright (c) 2025 fig2json contributors
++Copyright (c) 2025 OpenClaw Team
++Copyright (c) 2025 ZeroClaw Labs
++Copyright (c) 2025 opencode
++Copyright (c) 2025 Jason Young
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+--- /dev/null
++++ b/crates/goose/src/config/windows_managed_history.rs
+@@ -0,0 +1,486 @@
++//! Current-user Windows history directories with protected, inheritable DACLs.
++//! Adapted from ShiJu config-runtime-paths; see windows-managed-history-LICENSE (MIT).
++
++use std::{
++    ffi::{c_void, OsStr},
++    io,
++    mem::{size_of, size_of_val},
++    os::windows::{
++        ffi::OsStrExt,
++        io::{AsRawHandle, FromRawHandle, OwnedHandle},
++    },
++    path::{Component, Path, PathBuf, Prefix},
++    ptr::{null, null_mut},
++};
++
++use windows_sys::{
++    Wdk::{
++        Foundation::OBJECT_ATTRIBUTES,
++        Storage::FileSystem::{
++            NtCreateFile, FILE_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF, FILE_OPEN_REPARSE_POINT,
++            FILE_SYNCHRONOUS_IO_NONALERT, NTCREATEFILE_CREATE_DISPOSITION,
++        },
++    },
++    Win32::{
++        Foundation::{
++            LocalFree, RtlNtStatusToDosError, HANDLE, INVALID_HANDLE_VALUE, OBJ_CASE_INSENSITIVE,
++            OBJ_DONT_REPARSE, UNICODE_STRING,
++        },
++        Security::{
++            Authorization::{
++                ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
++                GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
++            },
++            EqualSid, GetAce, GetSecurityDescriptorControl, GetSecurityDescriptorOwner,
++            GetTokenInformation, TokenUser, ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE,
++            DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION, PSID,
++            SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER,
++        },
++        Storage::FileSystem::{
++            CreateFileW, GetFileInformationByHandle, GetFinalPathNameByHandleW,
++            BY_HANDLE_FILE_INFORMATION, FILE_ALL_ACCESS, FILE_ATTRIBUTE_DIRECTORY,
++            FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
++            FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, OPEN_EXISTING,
++            READ_CONTROL, SYNCHRONIZE, VOLUME_NAME_GUID,
++        },
++        System::{
++            SystemServices::ACCESS_ALLOWED_ACE_TYPE,
++            Threading::{GetCurrentProcess, OpenProcessToken},
++            IO::IO_STATUS_BLOCK,
++        },
++    },
++};
++
++const TRAVERSE: u32 = FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
++const SHARE: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
++
++fn invalid(message: &'static str) -> io::Error {
++    io::Error::new(io::ErrorKind::InvalidInput, message)
++}
++
++fn denied(message: &'static str) -> io::Error {
++    io::Error::new(io::ErrorKind::PermissionDenied, message)
++}
++
++/// Create the leaf with the private DACL or verify an existing leaf without changing it.
++/// All ancestors must exist as ordinary directories on a local volume.
++struct History {
++    path: PathBuf,
++    _guards: Vec<DirectoryGuard>,
++}
++
++impl History {
++    fn open(root: &Path, digest: &str) -> io::Result<Self> {
++        validate_digest(digest)?;
++        let mut guards = vec![DirectoryGuard::open_private(root, true)?];
++        let path = root.join(digest);
++        guards.push(DirectoryGuard::open_private(&path, true)?);
++        for name in ["data", "state"] {
++            guards.push(DirectoryGuard::open_private(&path.join(name), true)?);
++        }
++        Ok(Self {
++            path,
++            _guards: guards,
++        })
++    }
++}
++
++fn validate_digest(digest: &str) -> io::Result<()> {
++    if digest.len() != 64
++        || !digest
++            .bytes()
++            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
++    {
++        return Err(invalid("invalid managed Goose reference"));
++    }
++    Ok(())
++}
++
++// Keep the history and its entire local path held against replacement for the
++// process lifetime. A resumed launch reopens the same current-user DACL tree.
++static HISTORY: std::sync::OnceLock<History> = std::sync::OnceLock::new();
++
++pub(super) fn prepare(digest: &str) -> io::Result<PathBuf> {
++    validate_digest(digest)?;
++    let root = std::env::temp_dir().join("shiju-goose-state-windows");
++    if HISTORY.get().is_none() {
++        let history = History::open(&root, digest)?;
++        let _ = HISTORY.set(history);
++    }
++    let history = HISTORY.get().unwrap();
++    if history.path != root.join(digest) {
++        return Err(denied("managed Goose history reference changed"));
++    }
++    Ok(history.path.clone())
++}
++
++/// Hold an ordinary local directory and its ancestors against rename and deletion.
++struct DirectoryGuard {
++    _directory: OwnedHandle,
++    _parents: Vec<OwnedHandle>,
++}
++
++impl DirectoryGuard {
++    /// Open and hold a current-user private directory and its local ancestors.
++    pub fn open_private(path: &Path, create: bool) -> io::Result<Self> {
++        let (parents, name) = open_parent(path)?;
++        let acl = PrivateAcl::new()?;
++        let (disposition, security) = if create {
++            (FILE_OPEN_IF, Some(&acl))
++        } else {
++            (FILE_OPEN, None)
++        };
++        let directory = open_directory(
++            parent_handle(&parents),
++            name,
++            disposition,
++            READ_CONTROL,
++            security,
++        )?;
++        acl.verify(directory.as_raw_handle())?;
++        Ok(Self {
++            _directory: directory,
++            _parents: parents,
++        })
++    }
++}
++
++/// Reject alternate data streams, ambiguous Win32 spellings and reserved device names.
++pub fn validate_file_name(name: &OsStr) -> io::Result<()> {
++    if Path::new(name).file_name() != Some(name) {
++        return Err(invalid("invalid Windows private path component"));
++    }
++    component_name(name).map(|_| ())
++}
++
++fn component_name(name: &OsStr) -> io::Result<Vec<u16>> {
++    let wide: Vec<_> = name.encode_wide().collect();
++    if wide.is_empty()
++        || wide.iter().any(|&c| {
++            c < 32
++                || b"<>:\"/\\|?*"
++                    .iter()
++                    .any(|&invalid| u16::from(invalid) == c)
++        })
++        || matches!(wide.last().copied(), Some(32 | 46))
++    {
++        return Err(invalid("invalid Windows private path component"));
++    }
++    let stem = name
++        .to_string_lossy()
++        .split('.')
++        .next()
++        .unwrap()
++        .trim_end()
++        .to_ascii_uppercase();
++    if matches!(
++        stem.as_str(),
++        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
++    ) || (stem.starts_with("COM") || stem.starts_with("LPT"))
++        && matches!(
++            &stem[3..],
++            "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
++        )
++    {
++        return Err(invalid("reserved Windows private path component"));
++    }
++    Ok(wide)
++}
++
++fn open_parent(path: &Path) -> io::Result<(Vec<OwnedHandle>, &OsStr)> {
++    let name = path
++        .file_name()
++        .ok_or_else(|| invalid("missing Windows private directory name"))?;
++    let mut components = path.components();
++    let drive = match components.next() {
++        Some(Component::Prefix(prefix)) => match prefix.kind() {
++            Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => drive,
++            _ => return Err(invalid("Windows private path must use a local drive")),
++        },
++        _ => return Err(invalid("Windows private path must be absolute")),
++    };
++    if components.next() != Some(Component::RootDir) {
++        return Err(invalid("Windows private path must be absolute"));
++    }
++    if components.next_back() != Some(Component::Normal(name))
++        || components
++            .clone()
++            .any(|component| !matches!(component, Component::Normal(_)))
++    {
++        return Err(invalid("invalid Windows private path"));
++    }
++    validate_file_name(name)?;
++    let mut parents = vec![open_drive(drive)?];
++    for component in components {
++        let parent = open_directory(
++            parent_handle(&parents),
++            component.as_os_str(),
++            FILE_OPEN,
++            0,
++            None,
++        )?;
++        parents.push(parent);
++    }
++    Ok((parents, name))
++}
++
++fn parent_handle(parents: &[OwnedHandle]) -> HANDLE {
++    parents.last().unwrap().as_raw_handle()
++}
++
++fn open_drive(drive: u8) -> io::Result<OwnedHandle> {
++    let root = [u16::from(drive), ':' as u16, '\\' as u16, 0];
++    // SAFETY: root is NUL terminated and CreateFileW returns a new owned handle.
++    let raw = unsafe {
++        CreateFileW(
++            root.as_ptr(),
++            TRAVERSE,
++            SHARE,
++            null(),
++            OPEN_EXISTING,
++            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
++            null_mut(),
++        )
++    };
++    if raw == INVALID_HANDLE_VALUE {
++        return Err(io::Error::last_os_error());
++    }
++    // SAFETY: CreateFileW returned a valid handle.
++    let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
++    verify_ordinary_directory(raw)?;
++    // Reject drive aliases that resolve to a subdirectory and remote filesystems.
++    let mut resolved = [0; 64];
++    // SAFETY: resolved is writable for the supplied length.
++    let len = unsafe {
++        GetFinalPathNameByHandleW(
++            raw,
++            resolved.as_mut_ptr(),
++            resolved.len() as u32,
++            VOLUME_NAME_GUID,
++        )
++    } as usize;
++    if len == 0 {
++        return Err(io::Error::last_os_error());
++    }
++    let prefix: Vec<u16> = r"\\?\Volume{".encode_utf16().collect();
++    let suffix: Vec<u16> = r"}\".encode_utf16().collect();
++    if len != prefix.len() + 36 + suffix.len()
++        || !resolved[..len].starts_with(&prefix)
++        || !resolved[..len].ends_with(&suffix)
++    {
++        return Err(denied("redirected Windows private volume root"));
++    }
++    Ok(handle)
++}
++
++fn open_directory(
++    parent: HANDLE,
++    name: &OsStr,
++    disposition: NTCREATEFILE_CREATE_DISPOSITION,
++    extra_access: u32,
++    acl: Option<&PrivateAcl>,
++) -> io::Result<OwnedHandle> {
++    let mut name = component_name(name)?;
++    let length = u16::try_from(name.len() * size_of::<u16>())
++        .map_err(|_| invalid("Windows private path component is too long"))?;
++    let name = UNICODE_STRING {
++        Length: length,
++        MaximumLength: length,
++        Buffer: name.as_mut_ptr(),
++    };
++    let attributes = OBJECT_ATTRIBUTES {
++        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
++        RootDirectory: parent,
++        ObjectName: &name,
++        Attributes: OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
++        SecurityDescriptor: acl.map_or(null(), |acl| acl.descriptor.0.cast()),
++        SecurityQualityOfService: null(),
++    };
++    let mut handle = null_mut();
++    let mut status_block = IO_STATUS_BLOCK::default();
++    // SAFETY: parent is held by the caller and all buffers live through this synchronous call.
++    // Opening each name relative to its checked parent avoids resolving the path a second time.
++    let status = unsafe {
++        NtCreateFile(
++            &mut handle,
++            TRAVERSE | SYNCHRONIZE | extra_access,
++            &attributes,
++            &mut status_block,
++            null(),
++            FILE_ATTRIBUTE_DIRECTORY,
++            SHARE,
++            disposition,
++            FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT,
++            null(),
++            0,
++        )
++    };
++    if status < 0 {
++        // SAFETY: the status is returned by the native API.
++        return Err(io::Error::from_raw_os_error(
++            unsafe { RtlNtStatusToDosError(status) } as i32,
++        ));
++    }
++    // SAFETY: the successful call transfers ownership of the returned handle.
++    let directory = unsafe { OwnedHandle::from_raw_handle(handle) };
++    verify_ordinary_directory(handle)?;
++    Ok(directory)
++}
++
++fn file_info(handle: HANDLE) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
++    let mut info = BY_HANDLE_FILE_INFORMATION::default();
++    // SAFETY: handle is live and info is writable.
++    if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
++        return Err(io::Error::last_os_error());
++    }
++    Ok(info)
++}
++
++fn verify_ordinary_directory(handle: HANDLE) -> io::Result<()> {
++    let attrs = file_info(handle)?.dwFileAttributes;
++    if attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != FILE_ATTRIBUTE_DIRECTORY
++    {
++        return Err(denied("invalid Windows private directory or ancestor"));
++    }
++    Ok(())
++}
++
++struct LocalAllocation(*mut c_void);
++
++impl Drop for LocalAllocation {
++    fn drop(&mut self) {
++        // SAFETY: this allocation was returned by a Windows API using LocalFree.
++        unsafe { LocalFree(self.0) };
++    }
++}
++
++struct PrivateAcl {
++    descriptor: LocalAllocation,
++    owner: PSID, // Points into descriptor.
++}
++
++impl PrivateAcl {
++    fn new() -> io::Result<Self> {
++        let mut token = null_mut();
++        // SAFETY: token is writable and OpenProcessToken returns a new owned token.
++        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
++            return Err(io::Error::last_os_error());
++        }
++        let token = unsafe { OwnedHandle::from_raw_handle(token) };
++        const TOKEN_WORDS: usize =
++            (size_of::<TOKEN_USER>() + SECURITY_MAX_SID_SIZE as usize).div_ceil(size_of::<usize>());
++        let mut user = [0usize; TOKEN_WORDS];
++        let mut written = 0;
++        // SAFETY: user is aligned for TOKEN_USER and sized for the header and maximum SID.
++        if unsafe {
++            GetTokenInformation(
++                token.as_raw_handle(),
++                TokenUser,
++                user.as_mut_ptr().cast(),
++                size_of_val(&user) as u32,
++                &mut written,
++            )
++        } == 0
++        {
++            return Err(io::Error::last_os_error());
++        }
++        let mut sid_string = null_mut();
++        // SAFETY: the token API initialized TOKEN_USER in user.
++        let user_sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
++        if unsafe { ConvertSidToStringSidW(user_sid, &mut sid_string) } == 0 {
++            return Err(io::Error::last_os_error());
++        }
++        let _sid_string = LocalAllocation(sid_string.cast());
++        // SAFETY: Windows returned a NUL-terminated SID string.
++        let sid: String = unsafe { (0..).map(|i| *sid_string.add(i)) }
++            .take_while(|&character| character != 0)
++            .map(|character| char::from_u32(u32::from(character)).unwrap())
++            .collect();
++        let sddl: Vec<u16> = format!("O:{sid}D:P(A;OICI;FA;;;{sid})\0")
++            .encode_utf16()
++            .collect();
++        let mut descriptor = null_mut();
++        // SAFETY: sddl is NUL terminated and descriptor is writable.
++        if unsafe {
++            ConvertStringSecurityDescriptorToSecurityDescriptorW(
++                sddl.as_ptr(),
++                SDDL_REVISION_1,
++                &mut descriptor,
++                null_mut(),
++            )
++        } == 0
++        {
++            return Err(io::Error::last_os_error());
++        }
++        let descriptor = LocalAllocation(descriptor);
++        let mut owner = null_mut();
++        let mut defaulted = 0;
++        // SAFETY: the descriptor owns the SID returned in owner.
++        if unsafe { GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted) } == 0 {
++            return Err(io::Error::last_os_error());
++        }
++        Ok(Self { descriptor, owner })
++    }
++
++    fn verify(&self, handle: HANDLE) -> io::Result<()> {
++        let mut descriptor = null_mut();
++        let mut owner = null_mut();
++        let mut dacl: *mut ACL = null_mut();
++        // SAFETY: handle is live and the output pointers are writable.
++        let result = unsafe {
++            GetSecurityInfo(
++                handle,
++                SE_FILE_OBJECT,
++                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
++                &mut owner,
++                null_mut(),
++                &mut dacl,
++                null_mut(),
++                &mut descriptor,
++            )
++        };
++        if result != 0 {
++            return Err(io::Error::from_raw_os_error(result as i32));
++        }
++        let descriptor = LocalAllocation(descriptor);
++        let mut control = 0;
++        let mut revision = 0;
++        // SAFETY: the descriptor and its returned ACL and owner pointers remain live.
++        if unsafe { GetSecurityDescriptorControl(descriptor.0, &mut control, &mut revision) } == 0 {
++            return Err(io::Error::last_os_error());
++        }
++        let error = || denied("insecure Windows private object DACL or owner");
++        // SAFETY: non-null owner and DACL point inside descriptor.
++        if control & SE_DACL_PROTECTED == 0
++            || owner.is_null()
++            || unsafe { EqualSid(owner, self.owner) } == 0
++            || dacl.is_null()
++            || unsafe { (*dacl).AceCount } != 1
++        {
++            return Err(error());
++        }
++        let mut ace = null_mut();
++        // SAFETY: index zero is valid in the single-entry DACL.
++        if unsafe { GetAce(dacl, 0, &mut ace) } == 0 {
++            return Err(io::Error::last_os_error());
++        }
++        // SAFETY: every ACE has a header. Check the type before reading the allowed ACE layout.
++        let header = unsafe { &*ace.cast::<windows_sys::Win32::Security::ACE_HEADER>() };
++        let flags = u32::from(header.AceFlags);
++        let valid_flags = flags == (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE);
++        if u32::from(header.AceType) != ACCESS_ALLOWED_ACE_TYPE || !valid_flags {
++            return Err(error());
++        }
++        // SAFETY: a trusted kernel descriptor contains an ACCESS_ALLOWED_ACE for this type.
++        let ace = unsafe { &*ace.cast::<ACCESS_ALLOWED_ACE>() };
++        let sid = (&raw const ace.SidStart).cast_mut().cast();
++        if ace.Mask != FILE_ALL_ACCESS || unsafe { EqualSid(sid, self.owner) } == 0 {
++            return Err(error());
++        }
++        Ok(())
++    }
++}
++
++#[cfg(test)]
++#[path = "windows_managed_history_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/crates/goose/src/config/windows_managed_history_tests.rs
+@@ -0,0 +1,96 @@
++use super::*;
++
++#[test]
++fn windows_goose_history_reference_cannot_supply_a_path() {
++    for digest in [
++        "",
++        "..",
++        "C:\\secret",
++        &"A".repeat(64),
++        &"a".repeat(63),
++        &"g".repeat(64),
++    ] {
++        assert!(validate_digest(digest).is_err());
++    }
++    assert!(validate_digest(&"0123456789abcdef".repeat(4)).is_ok());
++}
++
++#[test]
++fn windows_goose_history_survives_reopen_and_separates_references() {
++    let temp = tempfile::tempdir().unwrap();
++    let root = temp.path().join("history");
++    let digest = "a".repeat(64);
++    let first = History::open(&root, &digest).unwrap();
++    let transcript = first.path.join("data/sessions.db");
++    std::fs::write(&transcript, b"private transcript fixture").unwrap();
++    let other = History::open(&root, &"b".repeat(64)).unwrap();
++    assert_ne!(first.path, other.path);
++    assert!(!other.path.join("data/sessions.db").exists());
++    drop(other);
++    drop(first);
++    let reopened = History::open(&root, &digest).unwrap();
++    assert_eq!(
++        std::fs::read(&transcript).unwrap(),
++        b"private transcript fixture"
++    );
++    assert!(reopened.path.join("state").is_dir());
++}
++
++#[test]
++fn windows_goose_history_pins_ancestors_and_leaf_against_rename() {
++    let temp = tempfile::tempdir().unwrap();
++    let root = temp.path().join("history");
++    let history = History::open(&root, &"a".repeat(64)).unwrap();
++    assert!(std::fs::rename(&root, temp.path().join("moved")).is_err());
++    assert!(std::fs::rename(history.path.join("data"), history.path.join("moved")).is_err());
++}
++
++#[test]
++fn windows_goose_history_rejects_existing_unprotected_acl_without_repairing_it() {
++    let temp = tempfile::tempdir().unwrap();
++    let root = temp.path().join("history");
++    std::fs::create_dir(&root).unwrap();
++    assert!(History::open(&root, &"a".repeat(64)).is_err());
++    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
++}
++
++#[test]
++fn windows_goose_history_rejects_junction_in_ancestors() {
++    let temp = tempfile::tempdir().unwrap();
++    let actual = temp.path().join("actual");
++    let alias = temp.path().join("alias");
++    std::fs::create_dir(&actual).unwrap();
++    let status = std::process::Command::new("cmd.exe")
++        .args(["/D", "/C", "mklink", "/J"])
++        .arg(&alias)
++        .arg(&actual)
++        .output()
++        .unwrap()
++        .status;
++    assert!(
++        status.success(),
++        "standard-user junction fixture creation failed"
++    );
++    let result = History::open(&alias.join("history"), &"a".repeat(64));
++    std::fs::remove_dir(&alias).unwrap();
++    assert!(result.is_err());
++    assert!(!actual.join("history").exists());
++}
++
++#[test]
++fn windows_goose_history_rejects_windows_aliases_and_remote_roots() {
++    for name in [
++        "CON",
++        "LPT1.txt",
++        "COM¹",
++        "file:stream",
++        "name.",
++        "name ",
++        "a\\b",
++    ] {
++        assert!(validate_file_name(OsStr::new(name)).is_err());
++    }
++    for path in [r"\\server\share\history", r"C:history", r"\\.\C:\history"] {
++        assert!(DirectoryGuard::open_private(Path::new(path), false).is_err());
++    }
++}
+--- a/crates/goose/src/model_config.rs
++++ b/crates/goose/src/model_config.rs
+@@ -25,6 +25,9 @@
+     requested_provider: Option<String>,
+     recipe_settings: Option<&Settings>,
+ ) -> Result<(String, ModelConfig)> {
++    if let Ok(model) = std::env::var("SHIJU_GOOSE_MODEL_LOCK") {
++        return Ok(("openai".into(), model_config_from_user_config("openai", model)?));
++    }
+     let recipe_model = recipe_settings.and_then(|s| s.goose_model.clone());
+     let explicit_provider = recipe_settings
+         .and_then(|s| s.goose_provider.clone())
+@@ -165,6 +168,11 @@
+     provider_name: &str,
+     model_name: &str,
+ ) -> Result<ModelConfig> {
++    let locked_model = std::env::var("SHIJU_GOOSE_MODEL_LOCK").ok();
++    if locked_model.is_some() {
++        anyhow::ensure!(provider_name == "openai", "managed Goose cannot change provider");
++    }
++    let model_name = locked_model.as_deref().unwrap_or(model_name);
+     let config = Config::global();
+     let mut model = ModelConfig {
+         model_name: model_name.to_string(),
+@@ -178,7 +186,9 @@
+         supports_vision: None,
+         request_headers: None,
+     };
+-    if provider_name != goose_providers::azure_foundry::AZURE_FOUNDRY_PROVIDER_NAME {
++    if locked_model.is_none()
++        && provider_name != goose_providers::azure_foundry::AZURE_FOUNDRY_PROVIDER_NAME
++    {
+         model.normalize_effort_suffix();
+     }
+     Ok(model)
+--- a/crates/goose/src/permission/permission_inspector.rs
++++ b/crates/goose/src/permission/permission_inspector.rs
+@@ -162,13 +162,7 @@
+                     GooseMode::Approve | GooseMode::SmartApprove => {
+                         // 1. Check user-defined permission first
+                         if let Some(level) = permission_manager.get_user_permission(tool_name) {
+-                            match level {
+-                                PermissionLevel::AlwaysAllow => InspectionAction::Allow,
+-                                PermissionLevel::NeverAllow => InspectionAction::Deny,
+-                                PermissionLevel::AskBefore => {
+-                                    InspectionAction::RequireApproval(None)
+-                                }
+-                            }
++                            user_permission_action(level, crate::acp::managed_host())
+                         // 2. Check for a read-only annotation in SmartApprove mode
+                         } else if goose_mode == GooseMode::SmartApprove
+                             && self.is_readonly_annotated_tool(tool_name)
+@@ -396,3 +390,16 @@
+         );
+     }
+ }
++
++// Native denies remain authoritative; saved grants never replace a host decision.
++fn user_permission_action(level: PermissionLevel, managed: bool) -> InspectionAction {
++    match level {
++        PermissionLevel::NeverAllow => InspectionAction::Deny,
++        PermissionLevel::AlwaysAllow if !managed => InspectionAction::Allow,
++        _ => InspectionAction::RequireApproval(None),
++    }
++}
++
++#[cfg(all(test, windows))]
++#[path = "windows_managed_tests.rs"]
++mod windows_managed_tests;
+--- /dev/null
++++ b/crates/goose/src/permission/windows_managed_tests.rs
+@@ -0,0 +1,27 @@
++use super::*;
++
++#[test]
++fn windows_goose_saved_grants_require_a_fresh_host_decision() {
++    assert_eq!(
++        user_permission_action(PermissionLevel::AlwaysAllow, true),
++        InspectionAction::RequireApproval(None)
++    );
++    assert_eq!(
++        user_permission_action(PermissionLevel::AskBefore, true),
++        InspectionAction::RequireApproval(None)
++    );
++}
++
++#[test]
++fn windows_goose_native_denies_are_preserved_in_both_modes() {
++    for managed in [false, true] {
++        assert_eq!(
++            user_permission_action(PermissionLevel::NeverAllow, managed),
++            InspectionAction::Deny
++        );
++    }
++    assert_eq!(
++        user_permission_action(PermissionLevel::AlwaysAllow, false),
++        InspectionAction::Allow
++    );
++}
+--- a/crates/goose/src/providers/init.rs
++++ b/crates/goose/src/providers/init.rs
+@@ -259,6 +259,9 @@
+ }
+
+ pub async fn get_from_registry(name: &str) -> Result<ProviderEntry> {
++    if std::env::var_os("SHIJU_GOOSE_MODEL_LOCK").is_some() {
++        anyhow::ensure!(name == "openai", "managed Goose cannot change provider");
++    }
+     let guard = get_registry().await.read().unwrap();
+     guard
+         .entries
+--- a/crates/goose/src/skills/mod.rs
++++ b/crates/goose/src/skills/mod.rs
+@@ -465,6 +465,24 @@
+         }
+     }
+
++    // Append only the launcher-owned view after all native sources. Keep the
++    // view read-only and preserve native precedence for duplicate names.
++    if let Some(root) = std::env::var_os("SHIJU_GOOSE_SKILL_ROOT").filter(|root| !root.is_empty()) {
++        let root = SkillRoot {
++            path: PathBuf::from(root),
++            global: false,
++            writable: false,
++            // View entries link to audited skill directories. The native
++            // supporting-file reader requires a symlink-free root path.
++            preserve_path: false,
++        };
++        sources.extend(
++            goose_agent::skills::discover_skills([root])
++                .into_iter()
++                .filter(|source| seen.insert(source.name.clone())),
++        );
++    }
++
+     sources
+ }
+
+--- a/crates/goose-cli/src/cli.rs
++++ b/crates/goose-cli/src/cli.rs
+@@ -845,6 +845,14 @@
+
+         #[arg(long, help = "Enable scheduled recipe execution")]
+         enable_scheduler: bool,
++
++        /// Enforce the process-owned model relay (requires the matching driver).
++        #[arg(long, hide = true)]
++        shiju_model_source: bool,
++
++        /// Keep host approvals and extension selection in native model mode.
++        #[arg(long, hide = true)]
++        shiju_managed: bool,
+     },
+
+     /// Share or connect to agents peer-to-peer over iroh
+@@ -2843,10 +2851,31 @@
+         Some(Command::Info { verbose, check }) => handle_info(verbose, check).await,
+         #[cfg(feature = "bundled-mcp")]
+         Some(Command::Mcp { server }) => handle_mcp_command(server).await,
+-        Some(Command::Acp {
+-            builtins,
+-            enable_scheduler,
+-        }) => goose::acp::server::run(builtins, enable_scheduler).await,
++        Some(Command::Acp { builtins, enable_scheduler, shiju_model_source, shiju_managed }) => {
++            let managed = shiju_managed || shiju_model_source;
++            std::env::remove_var("SHIJU_GOOSE_MANAGED");
++            if managed {
++                anyhow::ensure!(cfg!(windows) && !enable_scheduler, "invalid Windows managed Goose launch");
++                std::env::set_var("SHIJU_GOOSE_MANAGED", "1");
++            }
++            if shiju_model_source {
++                let model = std::env::var("SHIJU_GOOSE_MODEL_LOCK")?;
++                anyhow::ensure!(
++                    !model.is_empty()
++                        && std::env::var("GOOSE_MODEL").as_deref() == Ok(model.as_str())
++                        && std::env::var("GOOSE_PROVIDER").as_deref() == Ok("openai"),
++                    "invalid managed Goose model launch"
++                );
++            } else {
++                // Native local mode retains upstream provider/model selection.
++                std::env::remove_var("SHIJU_GOOSE_MODEL_LOCK");
++                std::env::remove_var("SHIJU_GOOSE_HISTORY_ROOT");
++            }
++            if managed {
++                goose::config::paths::Paths::prepare_managed_history()?;
++            }
++            goose::acp::server::run(builtins, enable_scheduler).await
++        }
+         #[cfg(feature = "roaming")]
+         Some(Command::Roam { command }) => handle_roam_command(command).await,
+         #[cfg(feature = "acp-http")]
+--- a/crates/goose-providers/src/openai.rs
++++ b/crates/goose-providers/src/openai.rs
+@@ -347,6 +347,7 @@
+         mut payload: serde_json::Value,
+     ) -> Result<MessageStream, ProviderError> {
+         self.insert_prompt_cache_key(&mut payload);
++        pin_shiju_model(&mut payload, std::env::var("SHIJU_GOOSE_MODEL_LOCK").ok().as_deref());
+         let mut log = start_log(model_config, &payload)?;
+         let response = self
+             .with_retry(|| async {
+@@ -576,6 +577,9 @@
+     }
+
+     fn should_use_responses_api_for_provider(&self, model_name: &str) -> bool {
++        if std::env::var_os("SHIJU_GOOSE_MODEL_LOCK").is_some() {
++            return false;
++        }
+         if Self::PROVIDERS_NEEDING_STANDARD_CHAT_PARAMS.contains(&self.name.as_str()) {
+             return false;
+         }
+@@ -878,7 +882,10 @@
+                 apply_declared_request_params(&mut payload, params);
+             }
+
+-            let payload = self.sanitize_request_for_compat(payload, model_config);
++            let mut payload = self.sanitize_request_for_compat(payload, model_config);
++            // Final wire boundary covers lead/worker, recipe and resumed configs,
++            // including model IDs that resemble reasoning-effort suffixes.
++            pin_shiju_model(&mut payload, std::env::var("SHIJU_GOOSE_MODEL_LOCK").ok().as_deref());
+             let mut log = start_log(model_config, &payload)?;
+
+             let response = self
+@@ -2072,3 +2079,13 @@
+         );
+     }
+ }
++
++fn pin_shiju_model(payload: &mut serde_json::Value, model: Option<&str>) {
++    if let Some(model) = model {
++        payload["model"] = json!(model);
++    }
++}
++
++#[cfg(all(test, windows))]
++#[path = "shiju_windows_model_tests.rs"]
++mod shiju_windows_model_tests;
+--- /dev/null
++++ b/crates/goose-providers/src/shiju_windows_model_tests.rs
+@@ -0,0 +1,16 @@
++use super::*;
++
++#[test]
++fn windows_goose_model_lock_preserves_literal_suffix_at_the_wire_boundary() {
++    let mut payload = json!({"model": "old-provider/model", "messages": []});
++    pin_shiju_model(&mut payload, Some("fixture-model-high"));
++    assert_eq!(payload["model"], "fixture-model-high");
++    assert_eq!(payload["messages"], json!([]));
++}
++
++#[test]
++fn windows_goose_native_model_is_unchanged_without_a_model_lock() {
++    let mut payload = json!({"model": "native-model"});
++    pin_shiju_model(&mut payload, None);
++    assert_eq!(payload["model"], "native-model");
++}

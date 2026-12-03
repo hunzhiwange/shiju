@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "version": "1.57.0",
+  "revision": "30bba95105e59bc3e7df624cf6b4d433690cfe12",
+  "source_url": "https://codeload.github.com/aaif-goose/goose/tar.gz/refs/tags/v1.57.0",
+  "source_sha256": "36fcab524e25ca563830757bf2da8a68716ea2a5d7ca2f055dec4647b78548d9",
+  "source_root": "goose-1.57.0",
+  "rust_toolchain": "1.99.0",
+  "patch_sha256": "55fa07a347c6846b54c4b2d38601e96a6c930bc7e00f4def6cc1a719879363a8",
+  "upstream_lock_sha256": "00aa358d5ecbbe10092c2c3d821cfc7687c21bbfe5b0a57d999f37b45a797868",
+  "lock_sha256": "c29d25c78b6fac2acaeee7cdc15f496fa745ce4f812a8eb57fefd18881032e2c",
+  "license_sha256": "44459b86c2e96fdbfd8a6b5c33d30d4b04b5293fcb2ec96fe4dcc4e0f90b8962",
+  "targets": {
+    "x64": "x86_64-pc-windows-msvc",
+    "arm64": "aarch64-pc-windows-msvc"
+  },
+  "patched_files": {
+    "Cargo.lock": "c29d25c78b6fac2acaeee7cdc15f496fa745ce4f812a8eb57fefd18881032e2c",
+    "crates/goose/Cargo.toml": "27fe79055b89d1f44bd97421eef56dc4686479390277a79ca700c5ef670ee09f",
+    "crates/goose/src/acp/mod.rs": "4ba1e941eebe05cb791f2c297069ca77554e619b4eef89e29147ebc6915c8c10",
+    "crates/goose/src/acp/server/load_session.rs": "a8a2818410c298d75b9947fb86da9e7a7c6399345581a2c0aeaf8c51ea7a1fe3",
+    "crates/goose/src/acp/server/new_session.rs": "fee48fbef303c1f8595dadca40af0ecf965f3ec68eb5fca54413b23b8ac3c519",
+    "crates/goose/src/acp/server/windows_restore_tests.rs": "6f4361d4859f87b487fd634e006eaa4ea6b328e93aa1ce6fa64e55df860808bc",
+    "crates/goose/src/acp/server.rs": "3a95ebd047ac0ad6297e8630bc77d6a985cd1745e82e1a8baaf2a69f56e0ab63",
+    "crates/goose/src/acp/windows_managed_tests.rs": "37c8a1cdef45db652b67fc77f024b1aff9009d93993cf226343e77f3ea8fdfec",
+    "crates/goose/src/agents/state_machine/ops_toolcalling.rs": "8c279a5308fb2b417cf481b52775514c230eeaf3cac5fdf7d4cf0fd2797edea6",
+    "crates/goose/src/config/paths.rs": "e971425b04cce5ee73d8148e0dc1a9b2ba2744749356940daf0ee74f0e047b6f",
+    "crates/goose/src/config/windows-managed-history-LICENSE": "742de2118fa2432ecb3da9a1c3c2a7ad68790b9c925d3d6a57c4394207bbcc33",
+    "crates/goose/src/config/windows_managed_history.rs": "6a735a0a21ac1a1f4ef1fc772c13768ad3dc1f9de4ae6073325dd081271fe1f4",
+    "crates/goose/src/config/windows_managed_history_tests.rs": "53b70b956447bc38290c7b7ebd5c4051d64b289df617b5dab926ca78b761ce85",
+    "crates/goose/src/model_config.rs": "02c6bc3ffcdec76de51b867f3a3bab7da632eb31c5b2aa46f463063375128e32",
+    "crates/goose/src/permission/permission_inspector.rs": "bb1d9e3c1d8d2bf4aaf5f1bb0da40d90c286d28d93a2779fd315bb12cdf1d42f",
+    "crates/goose/src/permission/windows_managed_tests.rs": "87b0b7c7452dd70d6b634aa7810b7d4c73f89e4ecd5519e955c22e206c9eb10b",
+    "crates/goose/src/providers/init.rs": "aeff2eeae207fb713d179ce4d1e28a929631488aafaaf0ac4a687e619db71e54",
+    "crates/goose/src/skills/mod.rs": "91c455ab7b583f303cc373091ab3a16cf1a166bd861a374f4d3623d04c343671",
+    "crates/goose-cli/src/cli.rs": "dfdbb771f2191aecfa579b397bbeae32ff9fb6c246cd3bd308c492e4177a3d19",
+    "crates/goose-providers/src/openai.rs": "c0db610defb7b6965bc8e9c4796f900f87b54696e10663cbc15057bbfe85e525",
+    "crates/goose-providers/src/shiju_windows_model_tests.rs": "d7f01dba5c0432f66f01a6dd9b1caec9774979d42487f85797cae457ebbee69d"
+  },
+  "features": [
+    "rustls-tls",
+    "bundled-mcp"
+  ],
+  "candidate_only": true,
+  "cli_local": false,
+  "session_model": false
+}

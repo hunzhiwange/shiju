@@ -73,7 +73,6 @@ impl AcpClient {
         Self {
             stakpak_windows: Arc::default(),
             mimo_windows: Arc::default(),
-            omp_windows: Arc::default(),
             auggie_sandbox: None,
             hermes_sandbox: None,
             droid_sandbox: None,

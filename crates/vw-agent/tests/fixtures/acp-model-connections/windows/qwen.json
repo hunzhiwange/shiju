@@ -3,19 +3,210 @@
   "key": "qwen",
   "hosts": {
     "x86_64-pc-windows-msvc": {
-      "runtime": null,
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/qwen-0.26.7-x86_64-model-source-220d2f485696/qwen-code/node/node.exe",
+        "version": "0.26.7",
+        "sha256": "dccc52de28d8df2ee22d2062424f8c563070d95d8ad70c54c4bf01d590dec14f"
+      },
       "scenario": {
         "kind": "bound",
         "cases": [
           {
             "connection": "api_key",
             "model": "qwen3-coder-plus",
+            "model_output_limit": 4096,
             "client_protocol": "chat",
             "upstream_protocol": "chat",
             "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/qwen3-coder-plus",
+              "turns": [
+                {
+                  "prompt": "Use glob to locate models.json in the current workspace.",
+                  "reply": "QWEN_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-glob",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                  {
+                                    "index": 0,
+                                    "id": "call_qwen_bound_glob",
+                                    "type": "function",
+                                    "function": {
+                                      "name": "glob",
+                                      "arguments": "{\"pattern\":\"models.json\"}"
+                                    }
+                                  }
+                                ]
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-qwen-glob",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "tool_calls"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_qwen_bound_glob",
+                        "name": "glob",
+                        "contains": "Found 1 file(s) matching \"models.json\""
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "QWEN_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-qwen-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue using the preceding glob result.",
+                  "reply": "QWEN_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_qwen_bound_glob",
+                        "name": "glob",
+                        "contains": "Found 1 file(s) matching \"models.json\""
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "QWEN_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-qwen-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "QWEN_BOUND_PENDING"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "fixture-qwen-responses-only",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
               "outcome": "reject",
               "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
             }
           },
           {
@@ -33,19 +224,210 @@
       }
     },
     "aarch64-pc-windows-msvc": {
-      "runtime": null,
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/qwen-0.26.7-aarch64-model-source-220d2f485696/node-v22.23.4-win-arm64/node.exe",
+        "version": "0.26.7",
+        "sha256": "64d9f6e69b4703870e8cd30a3477127df8b683ea04feb03660e439396549042a"
+      },
       "scenario": {
         "kind": "bound",
         "cases": [
           {
             "connection": "api_key",
             "model": "qwen3-coder-plus",
+            "model_output_limit": 4096,
             "client_protocol": "chat",
             "upstream_protocol": "chat",
             "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/qwen3-coder-plus",
+              "turns": [
+                {
+                  "prompt": "Use glob to locate models.json in the current workspace.",
+                  "reply": "QWEN_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-glob",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                  {
+                                    "index": 0,
+                                    "id": "call_qwen_bound_glob",
+                                    "type": "function",
+                                    "function": {
+                                      "name": "glob",
+                                      "arguments": "{\"pattern\":\"models.json\"}"
+                                    }
+                                  }
+                                ]
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-qwen-glob",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "tool_calls"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    },
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_qwen_bound_glob",
+                        "name": "glob",
+                        "contains": "Found 1 file(s) matching \"models.json\""
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "QWEN_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-qwen-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue using the preceding glob result.",
+                  "reply": "QWEN_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "chat_tool_result": {
+                        "call_id": "call_qwen_bound_glob",
+                        "name": "glob",
+                        "contains": "Found 1 file(s) matching \"models.json\""
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "QWEN_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-qwen-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ]
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-qwen-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "qwen3-coder-plus",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "QWEN_BOUND_PENDING"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "connection": "api_key",
+            "model": "fixture-qwen-responses-only",
+            "client_protocol": "chat",
+            "upstream_protocol": "responses",
+            "expected": {
               "outcome": "reject",
               "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
             }
           },
           {

@@ -4,6 +4,7 @@ import argparse
 import difflib
 import hashlib
 import io
+import importlib.util
 import json
 from pathlib import Path
 import stat
@@ -17,9 +18,11 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prepare(archive_path, output):
+def prepare(archive_path, output, architecture="x86_64", archives=None):
     manifest = json.loads(CONTRACT.read_text(encoding="utf-8"))
-    target = manifest["x86_64"]
+    if architecture not in ("x86_64", "aarch64"):
+        raise ValueError("Unsupported Qwen Windows architecture")
+    target = manifest[architecture]
     recipe_path = Path(__file__).with_name("patch.json")
     recipe_bytes = recipe_path.read_bytes()
     recipe = json.loads(recipe_bytes)
@@ -32,19 +35,24 @@ def prepare(archive_path, output):
     ):
         raise ValueError("Qwen ZIP differs from the fixed upstream source")
     inputs = target["files"] | target.get("original", {})
+    components = target.get("archive_components", [])
+    if components and archives is None:
+        raise ValueError("Qwen ARM64 preparation requires the fixed archive directory")
+    component_paths = {path for component in components for path in component["members"].values()}
+    primary_inputs = {path: value for path, value in inputs.items() if path not in component_paths}
     output.mkdir(mode=0o700)
     runtime = output / "runtime"
     runtime.mkdir(mode=0o700)
     with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
         members = {}
         for member in archive.infolist():
-            if member.filename not in inputs:
+            if member.filename not in primary_inputs:
                 continue
             if (member.filename in members or member.is_dir()
                     or stat.S_IFMT(member.external_attr >> 16) not in (0, stat.S_IFREG)):
                 raise ValueError("Qwen ZIP has a duplicate or nonregular input")
             members[member.filename] = member
-        if members.keys() != inputs.keys():
+        if members.keys() != primary_inputs.keys():
             raise ValueError("Qwen ZIP is missing the reviewed dependency closure")
         for name, member in members.items():
             if (not name or any(part in ("", ".", "..") for part in name.split("/"))
@@ -56,6 +64,14 @@ def prepare(archive_path, output):
             path = runtime / name
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             path.write_bytes(data)
+    if components:
+        helper = ROOT / "crates/libs/acp-agent-registry/src/managed_runtime/windows_archive_components.py"
+        spec = importlib.util.spec_from_file_location("qwen_windows_archive_components", helper)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for component in components:
+            module.extract_component(archives / component["archive_url"].rsplit("/", 1)[-1],
+                                     runtime, component, inputs)
     patch = []
     original = {}
     for row in recipe["files"]:
@@ -88,7 +104,7 @@ def prepare(archive_path, output):
     for name, digest in sorted(target["files"].items()):
         fingerprint.update(name.encode("utf-8") + b"\0" + bytes.fromhex(digest))
     receipt = {
-        "architecture": "x86_64", "version": target["version"],
+        "architecture": architecture, "version": target["version"],
         "archive_url": target["archive_url"], "archive_sha256": target["archive_sha256"],
         "patch_sha256": target["patch_sha256"], "files": len(target["files"]),
         "permission_fingerprint": fingerprint.hexdigest(),
@@ -102,5 +118,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--architecture", choices=("x86_64", "aarch64"), default="x86_64")
+    parser.add_argument("--archives", type=Path,
+                        help="directory containing the fixed additional upstream archives")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.archive.resolve(strict=True), args.output.absolute()), indent=2))
+    print(json.dumps(prepare(args.archive.resolve(strict=True), args.output.absolute(),
+                             args.architecture, args.archives), indent=2))

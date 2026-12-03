@@ -10,10 +10,9 @@ use vw_api_acp_model::acp_model_source::{
 
 #[test]
 fn qwen_windows_source_protocol_stays_chat() {
-    for (adapter, endpoint) in [
-        ("openai-compatible", "chat/completions"),
-        ("openai-responses", "responses"),
-    ] {
+    for (adapter, endpoint) in
+        [("openai-compatible", "chat/completions"), ("openai-responses", "responses")]
+    {
         let api = ApiInfo {
             id: "qwen-windows-fixture".into(),
             adapter: adapter.into(),
@@ -25,21 +24,55 @@ fn qwen_windows_source_protocol_stays_chat() {
 }
 
 #[test]
-fn qwen_windows_installation_does_not_enable_either_model_source() {
+fn qwen_windows_sources_follow_native_reviewed_installation() {
     let available = capabilities("qwen");
-    for (source, session_model) in [(Source::SessionModel, true), (Source::CliLocal, false)] {
-        assert!(
-            available.contains(&Capability::Unsupported { source, reason: Reason::UnsupportedCli })
-        );
-        let args = ["cli-entry.js".into(), "--acp".into(), "--experimental-skills".into()];
-        assert_eq!(
-            acp_agent_registry::verify_windows_acp_launch("qwen", "node.exe", &args, session_model)
-                .unwrap_err(),
-            if cfg!(target_arch = "x86_64") {
-                "Windows ACP has no reviewed launch for the selected model source"
-            } else {
-                "当前 Windows 架构暂无受审 ACP 托管制品"
-            }
-        );
+    let installed = acp_agent_registry::reviewed_agent_command("qwen").unwrap().is_some();
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../../acp-agent-registry/src/managed_runtime/windows/qwen.json"
+    ))
+    .unwrap();
+    let target = &manifest[if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" }];
+    for (source, field) in
+        [(Source::CliLocal, "cli_local"), (Source::SessionModel, "session_model")]
+    {
+        let expected = if installed && target[field].as_bool().unwrap() {
+            Capability::Supported { source }
+        } else {
+            Capability::Unsupported { source, reason: Reason::UnsupportedCli }
+        };
+        assert!(available.contains(&expected));
     }
+    let installed = acp_agent_registry::reviewed_agent_command("qwen").unwrap();
+    for source in [Source::CliLocal, Source::SessionModel] {
+        let expected = if installed.is_some() {
+            Capability::Supported { source }
+        } else {
+            Capability::Unsupported { source, reason: Reason::UnsupportedCli }
+        };
+        assert!(available.contains(&expected));
+    }
+}
+
+#[test]
+#[ignore = "requires the private reviewed Windows installation"]
+fn qwen_windows_installed_managed_chat_source_is_available() {
+    let (command, args) = acp_agent_registry::reviewed_agent_command("qwen").unwrap().unwrap();
+    acp_agent_registry::verify_windows_acp_installation("qwen", &command, &args).unwrap();
+    assert!(capabilities("qwen").contains(&Capability::Supported { source: Source::SessionModel }));
+}
+
+#[test]
+#[ignore = "requires the current architecture's private reviewed installation"]
+fn qwen_windows_installed_native_source_requires_the_complete_node_script_identity() {
+    let (command, args) = acp_agent_registry::reviewed_agent_command("qwen").unwrap().unwrap();
+    acp_agent_registry::verify_windows_acp_launch("qwen", &command, &args, false).unwrap();
+    assert!(acp_access_policy::access_policy::qwen::verified_entry(&command, &args));
+    assert!(capabilities("qwen").contains(&Capability::Supported { source: Source::CliLocal }));
+    let mut substituted = args.clone();
+    substituted[0] = "cli-entry.js".into();
+    assert!(
+        acp_agent_registry::verify_windows_acp_launch("qwen", &command, &substituted, false)
+            .is_err()
+    );
+    assert!(!acp_access_policy::access_policy::qwen::verified_entry(&command, &substituted));
 }

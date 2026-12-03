@@ -1,4 +1,4 @@
-use super::isolated_stdio::spawn_isolated_stdio;
+use super::isolated_stdio::{spawn_isolated_stdio, spawn_isolated_stdio_with_scratch};
 use crate::filesystem::{FileSystemHandlers, FileSystemHandlersOptions};
 use acp_types::types::PermissionMode;
 use agent_client_protocol::ReadTextFileRequest;
@@ -19,6 +19,7 @@ use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_DUP_HANDLE, Wai
 const DEADLINE: Duration = Duration::from_secs(15);
 const READ_FIXTURE: &str = "isolated_stdio_tests::read_fixture";
 const PARK_FIXTURE: &str = "isolated_stdio_tests::park_fixture";
+const SCRATCH_FIXTURE: &str = "isolated_stdio_tests::scratch_fixture";
 const EXIT_HOST: &str = "isolated_stdio_tests::exit_host_fixture";
 const MARKER: &str = "workspace marker";
 const MODEL_REQUEST: &[u8] = b"GET /fixture HTTP/1.0\r\n\r\n";
@@ -87,6 +88,62 @@ fn park_fixture() {
     loop {
         std::thread::park();
     }
+}
+
+#[test]
+#[ignore = "launched as the Windows LPAC scratch fixture"]
+fn scratch_fixture() {
+    let workspace = std::env::current_dir().unwrap();
+    assert_eq!(workspace.file_name().unwrap(), "Workspace");
+    assert!(std::env::var_os("PATH").is_none());
+    fs::write("marker", b"scratch data").unwrap();
+    println!("workspace:{}", workspace.display());
+    io::stdout().flush().unwrap();
+    let sibling = PathBuf::from(line(&mut io::stdin().lock()));
+    assert_eq!(fs::read(sibling.join("marker")).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read("marker").unwrap(), b"scratch data");
+    println!("scratch-isolated");
+}
+
+#[tokio::test]
+async fn windows_acp_isolated_scratch_is_request_local_and_reclaimed() {
+    let executable = std::env::current_exe().unwrap();
+    let mut first = spawn_isolated_stdio_with_scratch(&executable, &exact(SCRATCH_FIXTURE)).unwrap();
+    let mut second = spawn_isolated_stdio_with_scratch(&executable, &exact(SCRATCH_FIXTURE)).unwrap();
+    let mut first_stdout = BufReader::new(first.take_stdout().unwrap());
+    let mut second_stdout = BufReader::new(second.take_stdout().unwrap());
+    let first_path = wait_for_line(&mut first_stdout, "workspace:").await;
+    let second_path = wait_for_line(&mut second_stdout, "workspace:").await;
+    let first_path = PathBuf::from(first_path.strip_prefix("workspace:").unwrap());
+    let second_path = PathBuf::from(second_path.strip_prefix("workspace:").unwrap());
+    assert_ne!(first_path, second_path);
+    let mut first_stdin = first.take_stdin().unwrap();
+    let mut second_stdin = second.take_stdin().unwrap();
+    first_stdin.write_all(format!("{}\n", second_path.display()).as_bytes()).await.unwrap();
+    second_stdin.write_all(format!("{}\n", first_path.display()).as_bytes()).await.unwrap();
+    tokio::join!(
+        wait_for_line(&mut first_stdout, "scratch-isolated"),
+        wait_for_line(&mut second_stdout, "scratch-isolated"),
+    );
+    drop((first_stdin, second_stdin));
+    assert!(timeout(DEADLINE, first.wait()).await.unwrap().unwrap().success());
+    assert!(timeout(DEADLINE, second.wait()).await.unwrap().unwrap().success());
+    assert!(!first_path.exists());
+    assert!(!second_path.exists());
+}
+
+#[tokio::test]
+async fn windows_acp_isolated_scratch_cancel_closes_protocol_and_removes_workspace() {
+    let mut child = spawn_isolated_stdio_with_scratch(
+        &std::env::current_exe().unwrap(), &exact(SCRATCH_FIXTURE),
+    ).unwrap();
+    let _stdin = child.take_stdin().unwrap();
+    let mut stdout = BufReader::new(child.take_stdout().unwrap());
+    let path = wait_for_line(&mut stdout, "workspace:").await;
+    let path = PathBuf::from(path.strip_prefix("workspace:").unwrap());
+    timeout(DEADLINE, child.cancel()).await.unwrap().unwrap();
+    expect_pipe_close(stdout).await;
+    assert!(!path.exists());
 }
 
 #[test]

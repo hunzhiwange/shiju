@@ -29,9 +29,24 @@ pub struct IsolatedStdio {
 /// Run in a Tokio runtime with I/O and time enabled. The caller authorizes all
 /// protocol requests, including any brokered file reads or model access.
 pub fn spawn_isolated_stdio(executable: &Path, args: &[OsString]) -> io::Result<IsolatedStdio> {
+    spawn(executable, args, false)
+}
+
+/// Start a reviewed binary with a request-local scratch cwd and private stdio.
+pub fn spawn_isolated_stdio_with_scratch(
+    executable: &Path,
+    args: &[OsString],
+) -> io::Result<IsolatedStdio> {
+    spawn(executable, args, true)
+}
+
+fn spawn(executable: &Path, args: &[OsString], scratch: bool) -> io::Result<IsolatedStdio> {
     let job = WindowsJob::new()?;
-    let Launch { process, stdin, stdout, stderr, profile } =
-        process_sandbox::windows::spawn(job.handle(), executable, args)?;
+    let Launch { process, stdin, stdout, stderr, profile } = if scratch {
+        process_sandbox::windows::spawn_with_scratch(job.handle(), executable, args)?
+    } else {
+        process_sandbox::windows::spawn(job.handle(), executable, args)?
+    };
     // Build the owner before registering I/O so any registration failure also
     // closes the job before attempting profile cleanup.
     let mut child = IsolatedStdio {

@@ -622,6 +622,18 @@ fn router_can_be_constructed_for_unit_state() {
     let _router = router::<()>();
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn acp_diagnostic_isolated_corust_uses_the_existing_request_limit() {
+    let id = "x".repeat(129);
+    let result = acp_diagnostic_request(
+        Path(id.clone()),
+        Json(AcpDiagnosticRequest::Builtin { builtin: "corust-agent".into() }),
+    ).await;
+    assert!(result.is_err());
+    assert!(!acp_probes().lock().unwrap().contains_key(&id));
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn acp_diagnostic_ignores_stale_results_gateway_probes_draft() {

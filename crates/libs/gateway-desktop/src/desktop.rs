@@ -965,6 +965,10 @@ async fn acp_diagnostic_request(
     Json(request): Json<AcpDiagnosticRequest>,
 ) -> Result<Json<String>, ApiError> {
     let config = match request {
+        #[cfg(windows)]
+        AcpDiagnosticRequest::Builtin { builtin } if builtin == "corust-agent" => {
+            return run_acp_diagnostic(id.0, AcpDiagnosticLaunch::IsolatedCorust).await;
+        }
         AcpDiagnosticRequest::Builtin { builtin }
             if builtin == acp_agent_registry::EMPLOYEE_ACP_BACKEND =>
         {
@@ -991,7 +995,23 @@ async fn acp_diagnostic_post(
     Path(id): Path<String>,
     Json(config): Json<acp_types::AcpAgentConfig>,
 ) -> Result<Json<String>, ApiError> {
-    if id.len() > 128 || config.command.trim().is_empty() {
+    if config.command.trim().is_empty() {
+        return Err(ApiError::bad_request("invalid ACP diagnostic request"));
+    }
+    run_acp_diagnostic(id, AcpDiagnosticLaunch::Command(config)).await
+}
+
+enum AcpDiagnosticLaunch {
+    Command(acp_types::AcpAgentConfig),
+    #[cfg(windows)]
+    IsolatedCorust,
+}
+
+async fn run_acp_diagnostic(
+    id: String,
+    launch: AcpDiagnosticLaunch,
+) -> Result<Json<String>, ApiError> {
+    if id.len() > 128 {
         return Err(ApiError::bad_request("invalid ACP diagnostic request"));
     }
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -1003,8 +1023,13 @@ async fn acp_diagnostic_post(
         probes.insert(id.clone(), cancellation.clone());
     }
     let _guard = AcpProbeGuard(id.clone());
-    let result =
-        acp_client::AcpClient::new("diagnostic", config).diagnose_connection(cancellation).await;
+    let result = match launch {
+        AcpDiagnosticLaunch::Command(config) =>
+            acp_client::AcpClient::new("diagnostic", config).diagnose_connection(cancellation).await,
+        #[cfg(windows)]
+        AcpDiagnosticLaunch::IsolatedCorust =>
+            acp_client::AcpClient::diagnose_isolated_windows_corust(cancellation).await,
+    };
     let status = match result {
         acp_client::ConnectionDiagnostic::StartupFailed => "startup_failed",
         acp_client::ConnectionDiagnostic::HandshakeFailed => "handshake_failed",

@@ -13,7 +13,8 @@ use windows_sys::Win32::Foundation::{
     INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
+    SDDL_REVISION_1, SE_FILE_OBJECT,
 };
 use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
@@ -22,13 +23,17 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, GetAppContainerFolderPath,
 };
 use windows_sys::Win32::Security::{
-    AccessCheck, DuplicateToken, EqualSid, FreeSid, GENERIC_MAPPING, GetTokenInformation,
+    AccessCheck, DACL_SECURITY_INFORMATION, DuplicateToken, EqualSid, FreeSid, GENERIC_MAPPING, GROUP_SECURITY_INFORMATION, GetTokenInformation,
+    OWNER_SECURITY_INFORMATION,
     PRIVILEGE_SET, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SecurityImpersonation,
     TOKEN_APPCONTAINER_INFORMATION, TOKEN_DUPLICATE, TOKEN_GROUPS, TOKEN_INFORMATION_CLASS,
-    TOKEN_QUERY, TokenAppContainerSid, TokenCapabilities, TokenLogonSid,
+    TOKEN_QUERY, TOKEN_USER, TokenAppContainerSid, TokenCapabilities, TokenLogonSid, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
+    BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_DIRECTORY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_FIRST_PIPE_INSTANCE,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_OVERLAPPED, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, GetFileInformationByHandle, OPEN_EXISTING, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
     PIPE_ACCESS_INBOUND, PIPE_ACCESS_OUTBOUND, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
@@ -67,6 +72,25 @@ pub struct Launch {
 /// resources explicitly accessible to LPACs and the private profile remain accessible.
 /// The caller owns the supplied non-inheritable, kill-on-close job.
 pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> io::Result<Launch> {
+    spawn_impl(job, executable, args, false)
+}
+
+/// Launch with a fresh scratch cwd inside the request's AppContainer profile.
+/// No caller-owned workspace, environment or additional handles are accepted.
+pub fn spawn_with_scratch(
+    job: BorrowedHandle<'_>,
+    executable: &Path,
+    args: &[OsString],
+) -> io::Result<Launch> {
+    spawn_impl(job, executable, args, true)
+}
+
+fn spawn_impl(
+    job: BorrowedHandle<'_>,
+    executable: &Path,
+    args: &[OsString],
+    scratch: bool,
+) -> io::Result<Launch> {
     let local_drive = matches!(
         executable.components().next(),
         Some(Component::Prefix(prefix))
@@ -92,12 +116,14 @@ pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> i
     command.push(0);
 
     let nonce = nonce()?;
-    let profile = AppContainerProfile::new(&nonce)?;
+    let mut profile = AppContainerProfile::new(&nonce)?;
     let folder = profile.folder()?;
     let system = system_directory(GetSystemDirectoryW)?;
     let windows = system_directory(GetSystemWindowsDirectoryW)?;
     let helper_image = wide(system.join("cmd.exe").as_os_str())?;
-    let cwd = wide(system.as_os_str())?;
+    let system_cwd = wide(system.as_os_str())?;
+    let scratch_cwd = if scratch { Some(profile.create_scratch(&folder)?) } else { None };
+    let cwd = scratch_cwd.as_deref().unwrap_or(&system_cwd);
     let mut environment = Vec::new();
     let temp = folder.join("Temp");
     for (name, value) in [
@@ -122,7 +148,7 @@ pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> i
     let mut helper_attributes = Attributes::new(1)?;
     helper_attributes.set(PROC_THREAD_ATTRIBUTE_JOB_LIST, &job_handles)?;
     let (helper, _) =
-        create(&helper_image, null_mut(), &environment, &cwd, &helper_attributes, None)?;
+        create(&helper_image, null_mut(), &environment, &system_cwd, &helper_attributes, None)?;
     let helper = HandleHolder(helper);
     let helper_handle = helper.0.as_raw_handle();
     let mut inherited = [null_mut(); 3];
@@ -150,7 +176,7 @@ pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> i
     attributes.set(PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &lpac)?;
     attributes.set(PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &child_policy)?;
     let (process, thread) =
-        create(&image, command.as_mut_ptr(), &environment, &cwd, &attributes, Some(inherited))?;
+        create(&image, command.as_mut_ptr(), &environment, cwd, &attributes, Some(inherited))?;
 
     // The selected parent supplies the job membership. Check it and the actual
     // token before resuming any code, even on systems with different OS policy.
@@ -165,7 +191,7 @@ pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> i
                 "isolated process is outside its job",
             ));
         }
-        verify_lpac(process.as_raw_handle(), profile.sid)?;
+        verify_lpac(process.as_raw_handle(), profile.sid, profile.scratch.as_ref().map(|scratch| &scratch.directory))?;
         check(unsafe { TerminateProcess(helper_handle, 0) })?;
         if unsafe { WaitForSingleObject(helper_handle, 5_000) } != WAIT_OBJECT_0 {
             return Err(io::Error::other("Windows isolated handle holder did not exit"));
@@ -177,7 +203,10 @@ pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> i
     })();
     if let Err(error) = ready {
         // Also cover an unexpected job membership failure while still suspended.
-        unsafe { TerminateProcess(process.as_raw_handle(), 1) };
+        unsafe {
+            TerminateProcess(process.as_raw_handle(), 1);
+            WaitForSingleObject(process.as_raw_handle(), 5_000);
+        }
         return Err(error);
     }
     Ok(Launch { process, stdin, stdout, stderr, profile })
@@ -194,6 +223,12 @@ impl Drop for HandleHolder {
 pub struct AppContainerProfile {
     name: Vec<u16>,
     sid: PSID,
+    scratch: Option<ScratchDirectory>,
+}
+
+struct ScratchDirectory {
+    directory: OwnedHandle,
+    _ancestors: Vec<OwnedHandle>,
 }
 
 // The SID is immutable, private to this uniquely owned profile, and freed only on drop.
@@ -216,10 +251,11 @@ impl AppContainerProfile {
         if result < 0 {
             return Err(hresult(result));
         }
-        Ok(Self { name, sid })
+        Ok(Self { name, sid, scratch: None })
     }
 
     pub fn close(mut self) -> io::Result<()> {
+        self.scratch.take();
         let result = unsafe { DeleteAppContainerProfile(self.name.as_ptr()) };
         if result < 0 {
             return Err(hresult(result));
@@ -239,10 +275,69 @@ impl AppContainerProfile {
         unsafe { CoTaskMemFree(folder.cast()) };
         Ok(path)
     }
+
+    fn create_scratch(&mut self, folder: &Path) -> io::Result<Vec<u16>> {
+        if !folder.is_absolute()
+            || !matches!(folder.components().next(),
+                Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+            || folder.components().any(|component| component == Component::ParentDir)
+        {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid AppContainer directory"));
+        }
+        let ancestors: Vec<_> = folder.ancestors().collect();
+        let mut guards = Vec::with_capacity(ancestors.len());
+        for ancestor in ancestors.into_iter().rev() {
+            guards.push(open_ordinary_directory(&wide(ancestor.as_os_str())?, FILE_READ_ATTRIBUTES)?);
+        }
+        let token = process_token(unsafe { GetCurrentProcess() }, TOKEN_QUERY)?;
+        let mut user = [0usize; 32];
+        query_token(&token, TokenUser, &mut user)?;
+        let user = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+        let user = sid_string(user)?;
+        let user = String::from_utf16_lossy(unsafe { null_terminated(user.0.cast()) });
+        let package = sid_string(self.sid)?;
+        let package = String::from_utf16_lossy(unsafe { null_terminated(package.0.cast()) });
+        // The package gets modify rights only in this empty directory.
+        let descriptor = security_descriptor(&format!(
+            "D:P(A;OICI;FA;;;{user})(A;OICI;0x1301bf;;;{package})(A;;RC;;;OW)"
+        ))?;
+        let security = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: 0,
+        };
+        let path = wide(folder.join("Workspace").as_os_str())?;
+        check(unsafe { CreateDirectoryW(path.as_ptr(), &security) })?;
+        let directory = open_ordinary_directory(&path, READ_CONTROL | FILE_READ_ATTRIBUTES)?;
+        self.scratch = Some(ScratchDirectory { directory, _ancestors: guards });
+        Ok(path)
+    }
+}
+
+fn open_ordinary_directory(path: &[u16], access: u32) -> io::Result<OwnedHandle> {
+    let handle = unsafe {
+        CreateFileW(
+            path.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, null(), OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    check(unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &mut info) })?;
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+        != FILE_ATTRIBUTE_DIRECTORY
+    {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid AppContainer scratch directory"));
+    }
+    Ok(handle)
 }
 
 impl Drop for AppContainerProfile {
     fn drop(&mut self) {
+        self.scratch.take();
         unsafe {
             if !self.name.is_empty() {
                 DeleteAppContainerProfile(self.name.as_ptr());
@@ -332,7 +427,7 @@ fn create(
     })
 }
 
-fn verify_lpac(process: HANDLE, expected_sid: PSID) -> io::Result<()> {
+fn verify_lpac(process: HANDLE, expected_sid: PSID, scratch: Option<&OwnedHandle>) -> io::Result<()> {
     let token = process_token(process, TOKEN_QUERY | TOKEN_DUPLICATE)?;
     let mut information = [0usize; 32];
     query_token(&token, TokenAppContainerSid, &mut information)?;
@@ -373,11 +468,35 @@ fn verify_lpac(process: HANDLE, expected_sid: PSID) -> io::Result<()> {
             "Windows did not apply the LPAC access policy",
         ));
     }
+    if let Some(scratch) = scratch {
+        let mut descriptor = LocalMemory(null_mut());
+        let result = unsafe {
+            GetSecurityInfo(
+                scratch.as_raw_handle(), SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                null_mut(), null_mut(), null_mut(), null_mut(), &mut descriptor.0,
+            )
+        };
+        if result != 0 {
+            return Err(io::Error::from_raw_os_error(result as i32));
+        }
+        // FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_TRAVERSE.
+        if !token_has_access(&impersonation, &descriptor, 0x23)?
+            || token_has_access(&impersonation, &descriptor, WRITE_DAC)?
+            || token_has_access(&impersonation, &descriptor, WRITE_OWNER)?
+        {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "unexpected LPAC scratch permissions"));
+        }
+    }
     Ok(())
 }
 
 fn token_can_read(token: &OwnedHandle, sddl: &str) -> io::Result<bool> {
     let descriptor = security_descriptor(sddl)?;
+    token_has_access(token, &descriptor, 1)
+}
+
+fn token_has_access(token: &OwnedHandle, descriptor: &LocalMemory, access: u32) -> io::Result<bool> {
     let mapping =
         GENERIC_MAPPING { GenericRead: 1, GenericWrite: 2, GenericExecute: 4, GenericAll: 7 };
     let mut privileges = PRIVILEGE_SET::default();
@@ -388,7 +507,7 @@ fn token_can_read(token: &OwnedHandle, sddl: &str) -> io::Result<bool> {
         AccessCheck(
             descriptor.0,
             token.as_raw_handle(),
-            1,
+            access,
             &mapping,
             &mut privileges,
             &mut size,
@@ -396,7 +515,7 @@ fn token_can_read(token: &OwnedHandle, sddl: &str) -> io::Result<bool> {
             &mut allowed,
         )
     })?;
-    Ok(allowed != 0 && granted == 1)
+    Ok(allowed != 0 && granted & access == access)
 }
 
 fn process_token(process: HANDLE, access: u32) -> io::Result<OwnedHandle> {

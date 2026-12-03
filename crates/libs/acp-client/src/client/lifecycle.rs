@@ -113,6 +113,12 @@ pub enum ConnectionDiagnostic {
 
 struct DiagnosticClient;
 
+enum DiagnosticTarget {
+    Command(AcpAgentConfig),
+    #[cfg(windows)]
+    IsolatedCorust,
+}
+
 #[async_trait::async_trait(?Send)]
 impl acp::Client for DiagnosticClient {
     async fn request_permission(
@@ -133,7 +139,21 @@ impl AcpClient {
         &self,
         cancellation: tokio_util::sync::CancellationToken,
     ) -> ConnectionDiagnostic {
-        let config = self.config.clone();
+        Self::run_diagnostic(DiagnosticTarget::Command(self.config.clone()), cancellation).await
+    }
+
+    /// Probe only the built-in, verified Corust installation through private LPAC stdio.
+    #[cfg(windows)]
+    pub async fn diagnose_isolated_windows_corust(
+        cancellation: tokio_util::sync::CancellationToken,
+    ) -> ConnectionDiagnostic {
+        Self::run_diagnostic(DiagnosticTarget::IsolatedCorust, cancellation).await
+    }
+
+    async fn run_diagnostic(
+        target: DiagnosticTarget,
+        cancellation: tokio_util::sync::CancellationToken,
+    ) -> ConnectionDiagnostic {
         let (tx, rx) = oneshot::channel();
         let spawned = thread::Builder::new().name("acp-diagnostic".into()).spawn(move || {
             let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
@@ -141,12 +161,21 @@ impl AcpClient {
                 return;
             };
             runtime.block_on(tokio::task::LocalSet::new().run_until(async move {
-                let client = AcpClient::new("connection-diagnostic", config);
                 let mut tx = tx;
                 if cancellation.is_cancelled() || tx.is_closed() {
                     let _ = tx.send(ConnectionDiagnostic::Cancelled);
                     return;
                 }
+                let config = match target {
+                    DiagnosticTarget::Command(config) => config,
+                    #[cfg(windows)]
+                    DiagnosticTarget::IsolatedCorust => {
+                        let result = probe_isolated_corust(&cancellation, &mut tx).await;
+                        let _ = tx.send(result);
+                        return;
+                    }
+                };
+                let client = AcpClient::new("connection-diagnostic", config);
                 let Ok(ProcessHandles { mut child, stderr_task }) = client.spawn_child_with_stderr(true) else {
                     let _ = tx.send(ConnectionDiagnostic::StartupFailed);
                     return;
@@ -154,24 +183,12 @@ impl AcpClient {
                 // Diagnostic spawning directs stderr to the null device.
                 debug_assert!(stderr_task.is_none());
                 let targets = process_cleanup_targets(child.id());
-                let outgoing = child.stdin.take().expect("piped stdin").compat_write();
-                let incoming = child.stdout.take().expect("piped stdout").compat();
-                let (conn, io) = acp::ClientSideConnection::new(DiagnosticClient, outgoing, incoming, |future| { tokio::task::spawn_local(future); });
-                let io_task = tokio::task::spawn_local(async move { let _ = io.await; });
-                let result = tokio::select! {
-                    biased;
-                    _ = cancellation.cancelled() => ConnectionDiagnostic::Cancelled,
-                    _ = tx.closed() => ConnectionDiagnostic::Cancelled,
-                    response = timeout(Duration::from_secs(10), conn.initialize(acp::InitializeRequest::new(acp::ProtocolVersion::V1))) => match response {
-                        Err(_) => ConnectionDiagnostic::TimedOut,
-                        Ok(Err(_)) => ConnectionDiagnostic::HandshakeFailed,
-                        Ok(Ok(response)) if !response.auth_methods.is_empty() => ConnectionDiagnostic::AuthenticationRequired,
-                        Ok(Ok(_)) => ConnectionDiagnostic::Connected,
-                    }
-                };
-                drop(conn);
-                io_task.abort();
-                let _ = io_task.await;
+                let result = initialize_probe(
+                    child.stdin.take().expect("piped stdin"),
+                    child.stdout.take().expect("piped stdout"),
+                    &cancellation,
+                    &mut tx,
+                ).await;
                 let _ = client.finalize_child_with_cleanup_targets(child, None, targets).await;
                 let _ = tx.send(result);
             }));
@@ -181,4 +198,71 @@ impl AcpClient {
         }
         rx.await.unwrap_or(ConnectionDiagnostic::StartupFailed)
     }
+}
+
+async fn initialize_probe(
+    outgoing: impl tokio::io::AsyncWrite + Unpin + 'static,
+    incoming: impl tokio::io::AsyncRead + Unpin + 'static,
+    cancellation: &tokio_util::sync::CancellationToken,
+    result_tx: &mut oneshot::Sender<ConnectionDiagnostic>,
+) -> ConnectionDiagnostic {
+    let (conn, io) = acp::ClientSideConnection::new(
+        DiagnosticClient, outgoing.compat_write(), incoming.compat(),
+        |future| { tokio::task::spawn_local(future); },
+    );
+    let io_task = tokio::task::spawn_local(async move { let _ = io.await; });
+    let result = tokio::select! {
+        biased;
+        _ = cancellation.cancelled() => ConnectionDiagnostic::Cancelled,
+        _ = result_tx.closed() => ConnectionDiagnostic::Cancelled,
+        response = timeout(Duration::from_secs(10), conn.initialize(acp::InitializeRequest::new(acp::ProtocolVersion::V1))) => match response {
+            Err(_) => ConnectionDiagnostic::TimedOut,
+            Ok(Err(_)) => ConnectionDiagnostic::HandshakeFailed,
+            Ok(Ok(response)) if !response.auth_methods.is_empty() => ConnectionDiagnostic::AuthenticationRequired,
+            Ok(Ok(_)) => ConnectionDiagnostic::Connected,
+        }
+    };
+    drop(conn);
+    io_task.abort();
+    let _ = io_task.await;
+    result
+}
+
+#[cfg(windows)]
+async fn probe_isolated_corust(
+    cancellation: &tokio_util::sync::CancellationToken,
+    result_tx: &mut oneshot::Sender<ConnectionDiagnostic>,
+) -> ConnectionDiagnostic {
+    const AGENT: &str = "corust-agent";
+    let Ok(Some((command, args))) = acp_agent_registry::reviewed_agent_command(AGENT) else {
+        return ConnectionDiagnostic::StartupFailed;
+    };
+    if !args.is_empty() {
+        return ConnectionDiagnostic::StartupFailed;
+    }
+    if cancellation.is_cancelled() || result_tx.is_closed() {
+        return ConnectionDiagnostic::Cancelled;
+    }
+    let Ok(mut child) = acp_host_io::isolated_stdio::spawn_isolated_stdio_with_scratch(
+        Path::new(&command), &[],
+    ) else {
+        return ConnectionDiagnostic::StartupFailed;
+    };
+    let (Some(stdin), Some(stdout), Some(mut stderr)) =
+        (child.take_stdin(), child.take_stdout(), child.take_stderr())
+    else {
+        let _ = child.cancel().await;
+        return ConnectionDiagnostic::StartupFailed;
+    };
+    let drain = tokio::task::spawn_local(async move {
+        let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
+    });
+    let result = initialize_probe(stdin, stdout, cancellation, result_tx).await;
+    let cleanup = child.cancel().await;
+    drain.abort();
+    let _ = drain.await;
+    if cleanup.is_err() {
+        return ConnectionDiagnostic::StartupFailed;
+    }
+    result
 }

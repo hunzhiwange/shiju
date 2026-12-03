@@ -106,3 +106,11 @@ Kimi 的两种模型来源及技能门禁继续按逐 key 合约判定。启用�
 ```powershell
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_acp_private_kimi_
 ```
+
+## 请求级 LPAC 诊断
+
+Windows 的网关内置 `corust-agent` 诊断已接到生产 ACP `initialize`。请求只接受内置 key。网关选择当前架构中已安装且摘要匹配的固定入口，按诊断并发限制启动，退出、取消、超时和握手失败均由私有标准流与 Job 回收。诊断不发起登录、会话或提示，也不向子进程发布文件、终端、MCP 或模型回调。
+
+子进程在新 AppContainer 的空白工作目录启动。工作目录只向当前用户与本次包 SID 授予访问，包 SID 的写权限仅覆盖该目录。宿主持有目录与普通祖先的句柄，检查实际进程 Token 和工作目录访问权，再恢复进程。子进程只继承既有私有标准句柄，零网络能力与子进程限制继续生效。正常关闭先确认 Job 退出，再移除 AppContainer；宿主被强制结束时仍需复核磁盘残留。 [AppContainer 配置路径](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) · [配置清理 API](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-deleteappcontainerprofile)
+
+两架构的原生夹具待验证并发临时目录隔离、双向通信、取消和回收。Corust 的生产诊断待在有固定制品的 x64 主机验证，ARM64 当前仍缺受审制品。OMP、Stakpak、Junie 的真实项目映射、模型或 MCP 宿主代理及适配器权限仍需独立接线和取证。本轮未运行 Cargo、测试、打包或实机验收。

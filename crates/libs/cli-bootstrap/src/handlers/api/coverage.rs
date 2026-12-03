@@ -40,10 +40,20 @@ pub(super) fn classify_route(route: &GatewayRouteEntry) -> Option<RouteCoverage>
             Some("session-bound MCP App tool calls have no CLI command")
         }
         ("POST", "/v1/agent/{key}/copy") => Some("agent profile copy has no CLI command"),
+        ("POST", "/v1/agent-scheduler/projects/{project_id}/tasks/{task_id}/copy") => {
+            Some("task board copy has no CLI command")
+        }
         (
             "GET",
-            "/v1/session/{session_id}/subagents" | "/v1/session/{session_id}/subagents/{child_id}/messages",
-        ) => Some("desktop subagent roster and transcript have no CLI command"),
+            "/v1/session/{session_id}/subagents"
+            | "/v1/session/{session_id}/subagents/{child_id}"
+            | "/v1/session/{session_id}/subagents/{child_id}/messages",
+        )
+        | (
+            "POST",
+            "/v1/session/{session_id}/subagents/{child_id}/followup"
+            | "/v1/session/{session_id}/subagents/{child_id}/interrupt",
+        ) => Some("native desktop subagent controls have no CLI command"),
         ("POST", "/v1/cron/preview" | "/api/cron/preview") => {
             Some("cron schedule preview has no CLI command")
         }

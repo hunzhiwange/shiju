@@ -279,6 +279,7 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
             "/v1/agent-scheduler/projects/{project_id}/properties",
             "update scheduler task property directory",
         ),
+        client_route("GET", "/v1/agent-scheduler/tasks", "work tasks across projects"),
         client_route("GET", "/v1/agent-scheduler/projects/{project_id}/tasks", "scheduler tasks"),
         client_route(
             "POST",
@@ -299,6 +300,11 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
             "PATCH",
             "/v1/agent-scheduler/projects/{project_id}/tasks/{task_id}/metadata",
             "update task metadata",
+        ),
+        client_route(
+            "POST",
+            "/v1/agent-scheduler/projects/{project_id}/tasks/{task_id}/copy",
+            "copy scheduler task and subtasks",
         ),
         client_route(
             "POST",
@@ -379,10 +385,21 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("DELETE", "/v1/session/{session_id}", "delete session"),
         client_route("GET", "/v1/session/{session_id}/children", "session children"),
         client_route("GET", "/v1/session/{session_id}/subagents", "native subagent roster"),
+        client_route("GET", "/v1/session/{session_id}/subagents/{child_id}", "native subagent summary"),
         client_route(
             "GET",
             "/v1/session/{session_id}/subagents/{child_id}/messages",
             "native subagent messages",
+        ),
+        client_route(
+            "POST",
+            "/v1/session/{session_id}/subagents/{child_id}/followup",
+            "send native subagent follow-up",
+        ),
+        client_route(
+            "POST",
+            "/v1/session/{session_id}/subagents/{child_id}/interrupt",
+            "interrupt native subagent turn",
         ),
         client_route("GET", "/v1/session/{session_id}/todo", "session todo"),
         client_route("PUT", "/v1/session/{session_id}/todo", "update session todo"),

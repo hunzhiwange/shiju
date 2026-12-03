@@ -18,7 +18,7 @@ where
         controls::Message::ColorChanged, controls::Message::FormatChanged,
         || controls::Message::Eyedropper,
     ).map(move |message| match message {
-        controls::Message::None => Message::None,
+        controls::Message::None | controls::Message::ColorCommitted(_) => Message::None,
         controls::Message::ColorChanged(color) => on_change(color),
         controls::Message::FormatChanged(format) => on_format_change(format),
         controls::Message::Eyedropper => on_eyedropper(),
@@ -38,7 +38,7 @@ where
         controls::Message::ColorChanged, controls::Message::FormatChanged,
         || controls::Message::Eyedropper,
     ).map(move |message| match message {
-        controls::Message::None => Message::None,
+        controls::Message::None | controls::Message::ColorCommitted(_) => Message::None,
         controls::Message::ColorChanged(color) => on_change(color),
         controls::Message::FormatChanged(format) => on_format_change(format),
         controls::Message::Eyedropper => on_eyedropper(),

@@ -112,35 +112,48 @@ pub fn render_opaque_color_picker<'a>(
     color: Color,
     on_change: impl Fn(Color) -> Message + Clone + 'static,
 ) -> Element<'a, Message> {
-    let (saturation, hue) = color_tracks(Color { a: 1.0, ..color }, on_change);
+    let (saturation, hue) = color_tracks(Color { a: 1.0, ..color }, on_change, false);
+    column![saturation, hue].spacing(10).into()
+}
+
+/// Preview the hue and commit the selection upon release on the saturation/value plane.
+pub fn render_opaque_color_picker_with_commit<'a>(color: Color) -> Element<'a, Message> {
+    let (saturation, hue) =
+        color_tracks(Color { a: 1.0, ..color }, Message::ColorChanged, true);
     column![saturation, hue].spacing(10).into()
 }
 
 fn color_tracks<'a>(
     color: Color,
     on_change: impl Fn(Color) -> Message + Clone + 'static,
+    commit_saturation_value: bool,
 ) -> (Element<'a, Message>, Element<'a, Message>) {
     let hsv = Hsv::from_color(color);
     let a = color.a;
+    let saturation: Element<'a, Message> = if commit_saturation_value {
+        canvas(pickers::SaturationValueCommitPicker { hsv })
+            .width(Length::Fill)
+            .height(150)
+            .into()
+    } else {
+        canvas(pickers::SaturationValuePicker {
+            hsv,
+            on_change: Box::new({
+                let on_change = on_change.clone();
+                move |hsv| on_change(Color { a, ..hsv.to_color() })
+            }),
+        })
+        .width(Length::Fill)
+        .height(150)
+        .into()
+    };
 
     let sv_picker = stack![
         Image::new(images::sv_image_handle(hsv.h))
             .content_fit(ContentFit::Fill)
             .width(Length::Fill)
             .height(150),
-        canvas(pickers::SaturationValuePicker {
-            hsv,
-            on_change: Box::new({
-                let on_change = on_change.clone();
-                move |new_hsv| {
-                    let new_color = new_hsv.to_color();
-                    let final_color = Color { a, ..new_color };
-                    on_change(final_color)
-                }
-            }),
-        })
-        .width(Length::Fill)
-        .height(150)
+        saturation,
     ]
     .width(Length::Fill)
     .height(150);
@@ -188,7 +201,7 @@ where
     F2: Fn(ColorFormat) -> Message + 'static,
 {
     let a = color.a;
-    let (sv_picker, hue_picker) = color_tracks(color, on_change.clone());
+    let (sv_picker, hue_picker) = color_tracks(color, on_change.clone(), false);
 
     let alpha_percent = conversion::format_percent(a * 100.0);
     let alpha_bar = container(stack![

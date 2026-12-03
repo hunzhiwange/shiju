@@ -20,7 +20,9 @@ pub use conversion::{
 };
 pub use hsv::Hsv;
 pub use pickers::{AlphaPicker, HuePicker, SaturationValuePicker};
-pub use render_full::{render_color_picker, render_opaque_color_picker};
+pub use render_full::{
+    render_color_picker, render_opaque_color_picker, render_opaque_color_picker_with_commit,
+};
 pub use render_mini::render_mini_color_picker;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -63,6 +65,7 @@ fn prop_text_input_style(theme: &Theme, status: text_input::Status) -> text_inpu
 pub enum Message {
     None,
     ColorChanged(iced::Color),
+    ColorCommitted(iced::Color),
     FormatChanged(ColorFormat),
     Eyedropper,
 }

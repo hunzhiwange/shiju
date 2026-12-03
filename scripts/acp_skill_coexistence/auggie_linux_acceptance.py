@@ -284,6 +284,7 @@ class MountedProbe(ChatProbe):
         require(body.get("model") == auggie.MODEL and body.get("stream") is True, "Auggie mount model changed")
         self.requests += 1
         tools = {row["function"]["name"]: row["function"] for row in body.get("tools", [])}
+        next_step = self.step
         if self.pending is not None:
             rows = [row for row in body["messages"] if row["role"] == "tool"
                     and row.get("tool_call_id") == self.pending["id"]]
@@ -300,7 +301,7 @@ class MountedProbe(ChatProbe):
             else:
                 require(self.service.counter_nonce + (":0" if self.rejected else ":1") in text,
                         "Auggie did not return the independent MCP execution counter")
-            self.step += 1
+            next_step += 1
         else:
             serialized = json.dumps(body)
             entries = [json.loads(line) for row in body["messages"] if row["role"] == "system"
@@ -316,12 +317,13 @@ class MountedProbe(ChatProbe):
                         "Auggie activated a skill before reading it")
             require(self.fixtures["unselected"]["name"] not in serialized,
                     "Auggie exposed an unselected global skill")
-        if self.step == len(self.steps):
+        if next_step == len(self.steps):
+            self.step = next_step
             self.pending = None
             self.started.set()
             require(self.release.wait(30), "Auggie mount proof was not observed")
             return {"content": self.reply}, "stop"
-        step = self.steps[self.step]
+        step = self.steps[next_step]
         if step.startswith("native") or step.startswith("selected"):
             kind = step.removesuffix("_read")
             root = (Path("/tmp/work") / auggie.NATIVE_DIR if kind == "native" else Path("/run/shiju/skills"))
@@ -330,6 +332,7 @@ class MountedProbe(ChatProbe):
         else:
             name, arguments = step + "_coexistence", {}
         require(name in tools, "Auggie did not advertise the selected native/managed tool")
+        self.step = next_step
         call = "call_" + secrets.token_hex(12)
         self.pending = {"id": call, "name": name, "arguments": arguments, "step": step}
         self.ids[step] = call

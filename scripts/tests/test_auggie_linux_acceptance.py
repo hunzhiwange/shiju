@@ -151,6 +151,31 @@ class GatewayAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "original tool result ID"):
             probe.response(body)
 
+    def test_missing_mcp_catalogue_cannot_advance_or_fabricate_a_completed_read(self):
+        fixtures = {"selected": {"attachment": "selected-attachment"}}
+        service = Mock(read_nonce="read-nonce", counter_nonce="counter-nonce")
+        probe = acceptance.MountedProbe(fixtures, service, False)
+        probe.step = 3
+        pending = {"id": "original-read", "step": "selected_read"}
+        probe.pending = pending
+        body = {"model": auggie.MODEL, "stream": True,
+                "tools": [{"function": {"name": "view"}}],
+                "messages": [{"role": "user", "content": probe.prompt},
+                             {"role": "tool", "tool_call_id": "original-read",
+                              "content": "selected-attachment"}]}
+        for _ in range(3):
+            with self.assertRaisesRegex(AssertionError, "did not advertise"):
+                probe.response(body)
+            self.assertEqual(probe.step, 3)
+            self.assertIs(probe.pending, pending)
+            self.assertEqual(probe.ids, {})
+        body["tools"].append({"function": {"name": "read_probe_coexistence"}})
+        result, finish = probe.response(body)
+        self.assertEqual(finish, "tool_calls")
+        self.assertEqual(probe.step, 4)
+        self.assertEqual(result["tool_calls"][0]["function"]["name"], "read_probe_coexistence")
+        self.assertEqual(set(probe.ids), {"read_probe"})
+
     def test_a_finished_fixture_without_gateway_done_cannot_count_as_completion(self):
         context = Mock()
         acceptance.complete(context, "continuation", 'data: {"type":"chat.delta","delta":"reply"}\n', "reply")

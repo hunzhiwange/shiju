@@ -1,0 +1,37 @@
+[
+  {
+    "phase": "session_model",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 32.325
+  },
+  {
+    "phase": "continuation",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 29.962
+  },
+  {
+    "phase": "cancellation",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 26.82
+  },
+  {
+    "phase": "cancellation",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 29.664
+  },
+  {
+    "phase": "recovery",
+    "started": true,
+    "returned": true,
+    "elapsed_seconds": 30.568
+  },
+  {
+    "phase": "mounts",
+    "started": true,
+    "elapsed_seconds": 38.852
+  }
+]

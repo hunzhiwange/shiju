@@ -1,0 +1,58 @@
+[
+  {
+    "step": 0,
+    "rejected": false,
+    "read_present": false,
+    "counter_present": false,
+    "search_tools": [],
+    "tool_count": 1
+  },
+  {
+    "step": 0,
+    "rejected": false,
+    "read_present": false,
+    "counter_present": false,
+    "search_tools": [],
+    "tool_count": 1
+  },
+  {
+    "step": 1,
+    "rejected": false,
+    "read_present": false,
+    "counter_present": false,
+    "search_tools": [],
+    "tool_count": 1
+  },
+  {
+    "step": 2,
+    "rejected": false,
+    "read_present": false,
+    "counter_present": false,
+    "search_tools": [],
+    "tool_count": 1
+  },
+  {
+    "step": 3,
+    "rejected": false,
+    "read_present": false,
+    "counter_present": false,
+    "search_tools": [],
+    "tool_count": 1
+  },
+  {
+    "step": 4,
+    "rejected": false,
+    "read_present": false,
+    "counter_present": false,
+    "search_tools": [],
+    "tool_count": 1
+  },
+  {
+    "step": 5,
+    "rejected": false,
+    "read_present": false,
+    "counter_present": false,
+    "search_tools": [],
+    "tool_count": 1
+  }
+]

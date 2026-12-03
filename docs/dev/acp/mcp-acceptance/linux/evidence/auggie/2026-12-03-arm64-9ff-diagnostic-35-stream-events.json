@@ -1,0 +1,82 @@
+[
+  {
+    "phase": "session_model",
+    "types": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": []
+  },
+  {
+    "phase": "continuation",
+    "types": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": []
+  },
+  {
+    "phase": "cancellation",
+    "types": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.session_updated",
+      "chat.cancelled_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "cancelled"
+    ]
+  },
+  {
+    "phase": "cancellation",
+    "types": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": []
+  },
+  {
+    "phase": "recovery",
+    "types": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": []
+  },
+  {
+    "phase": "mounts",
+    "types": [
+      "chat.step_start",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.tool",
+      "chat.session_updated",
+      "chat.cancelled_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "cancelled"
+    ]
+  }
+]

@@ -6,6 +6,7 @@
 use serde_json::Value;
 use acp_types::{AcpSessionOptions, AuthPolicy, NonInteractivePermissionPolicy, PermissionMode};
 use acp_agent_registry::{DEFAULT_AGENT_NAME, resolve_agent_spec_with_overrides};
+use acp_access_policy::session_mode_preference::is_reasoning_config_id;
 use acp_cli_model::resolve_compatible_config_id;
 
 use agent_config as config;
@@ -298,7 +299,7 @@ pub fn parse_acp_options<S>(
         };
         let config_id =
             resolve_compatible_config_id(acp_agent_name, &acp_cfg.command, "reasoning_effort");
-        if !session_config_options.iter().any(|(existing, _)| existing == &config_id) {
+        if !session_config_options.iter().any(|(id, _)| is_reasoning_config_id(id)) {
             session_config_options.push((config_id, value.to_string()));
         }
     }
@@ -309,7 +310,7 @@ pub fn parse_acp_options<S>(
         };
         let config_id =
             resolve_compatible_config_id(acp_agent_name, &acp_cfg.command, implicit_key);
-        if session_config_options.iter().any(|(existing, _)| existing == &config_id) {
+        if session_config_options.iter().any(|(id, _)| is_reasoning_config_id(id)) {
             continue;
         }
         // 隐式键只在显式 session config 未提供同一兼容键时补入，避免覆盖用户更精确

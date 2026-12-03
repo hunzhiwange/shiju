@@ -33,6 +33,7 @@ struct TestAgentState {
     claude_controls: bool,
     qwen_controls: bool,
     gemini_controls: bool,
+    reasoning_control: Option<(&'static str, &'static [&'static str])>,
     fail_set_config: bool,
     fail_set_model: bool,
     wrong_config: bool,
@@ -66,6 +67,20 @@ impl TestAgent {
     fn calls(&self) -> Vec<RecordedCall> {
         std::mem::take(&mut self.state.lock().calls)
     }
+}
+
+fn reasoning_options(id: &str, current: &str, levels: &[&str]) -> Vec<acp::SessionConfigOption> {
+    let mut option = acp::SessionConfigOption::select(
+        id,
+        "Thought Level",
+        current.to_owned(),
+        levels
+            .iter()
+            .map(|&level| acp::SessionConfigSelectOption::new(level, level))
+            .collect::<Vec<_>>(),
+    );
+    option.category = Some(acp::SessionConfigOptionCategory::ThoughtLevel);
+    vec![option]
 }
 
 #[async_trait(?Send)]
@@ -107,18 +122,21 @@ impl acp::Agent for TestAgent {
         &self,
         args: acp::LoadSessionRequest,
     ) -> acp::Result<acp::LoadSessionResponse> {
-        self.state.lock().calls.push(RecordedCall::LoadSession {
+        let mut state = self.state.lock();
+        state.calls.push(RecordedCall::LoadSession {
             session_id: args.session_id.0.to_string(),
             cwd: args.cwd,
         });
         let response = acp::LoadSessionResponse::new();
-        Ok(if self.state.lock().codex_controls {
+        Ok(if let Some((id, levels)) = state.reasoning_control {
+            response.config_options(reasoning_options(id, "low", levels))
+        } else if state.codex_controls {
             response.config_options(codex_tests::options("agent"))
-        } else if self.state.lock().qwen_controls {
+        } else if state.qwen_controls {
             response.config_options(qwen_tests::options("default"))
-        } else if self.state.lock().claude_controls {
+        } else if state.claude_controls {
             response.config_options(claude_tests::options("default"))
-        } else if self.state.lock().gemini_controls {
+        } else if state.gemini_controls {
             response.modes(gemini_tests::modes("default"))
         } else {
             response
@@ -141,7 +159,9 @@ impl acp::Agent for TestAgent {
             "default",
             vec![acp::SessionMode::new("plan", "Plan")],
         ));
-        Ok(if state.codex_controls {
+        Ok(if let Some((id, levels)) = state.reasoning_control {
+            response.config_options(reasoning_options(id, "low", levels))
+        } else if state.codex_controls {
             response.config_options(codex_tests::options("agent"))
         } else if state.qwen_controls {
             response.config_options(qwen_tests::options("default"))
@@ -183,6 +203,15 @@ impl acp::Agent for TestAgent {
         });
         if state.fail_set_config {
             return Err(acp::Error::invalid_params());
+        }
+        if let Some((id, levels)) = state.reasoning_control {
+            let value = args.value.as_value_id().unwrap().0.as_ref();
+            if args.config_id.0.as_ref() != id || !levels.contains(&value) {
+                return Err(acp::Error::invalid_params());
+            }
+            return Ok(acp::SetSessionConfigOptionResponse::new(reasoning_options(
+                id, value, levels,
+            )));
         }
         if state.qwen_controls {
             return Ok(acp::SetSessionConfigOptionResponse::new(qwen_tests::options(
@@ -438,7 +467,7 @@ async fn actor_set_config_option_falls_back_to_load_when_resume_fails() {
                 &mut fixture.runtime,
                 "config-session".to_string(),
                 cwd.clone(),
-                "effort".to_string(),
+                "verbosity".to_string(),
                 "high".to_string(),
             )
             .await
@@ -457,11 +486,128 @@ async fn actor_set_config_option_falls_back_to_load_when_resume_fails() {
                 RecordedCall::LoadSession { session_id: "config-session".to_string(), cwd },
                 RecordedCall::SetConfig {
                     session_id: "config-session".to_string(),
-                    option_name: "effort".to_string(),
+                    option_name: "verbosity".to_string(),
                     value_id: "high".to_string(),
                 },
             ]
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn opencode_sends_native_effort_after_restoring_the_session() {
+    let agent = TestAgent::with_fail_resume();
+    let levels: &'static [&'static str] = &["low", "medium", "high"];
+    agent.state.lock().reasoning_control = Some(("effort", levels));
+    with_fixture(agent.clone(), async |fixture| {
+        fixture.client.agent_name = "opencode".into();
+        let cwd = PathBuf::from("/tmp/vw-acp-session-control");
+        let session_id = "config-session".to_owned();
+
+        let response = fixture
+            .client
+            .actor_set_session_config_option(
+                &mut fixture.runtime,
+                session_id.clone(),
+                cwd.clone(),
+                "reasoning_effort".into(),
+                "medium".into(),
+            )
+            .await
+            .expect("OpenCode should confirm its advertised medium effort");
+
+        assert_eq!(response.config_options, reasoning_options("effort", "medium", levels));
+        assert!(fixture.client.ensure_session_controls_ready(&session_id).is_ok());
+        assert_eq!(
+            agent.calls(),
+            vec![
+                RecordedCall::ResumeSession { session_id: session_id.clone(), cwd: cwd.clone() },
+                RecordedCall::LoadSession { session_id: session_id.clone(), cwd },
+                RecordedCall::SetConfig {
+                    session_id,
+                    option_name: "effort".into(),
+                    value_id: "medium".into(),
+                },
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn reasoning_alias_uses_advertised_vendor_id_and_rejects_unsupported_value() {
+    let agent = TestAgent::default();
+    let levels = &["low", "high"];
+    agent.state.lock().reasoning_control = Some(("thinking_budget", levels));
+    with_fixture(agent.clone(), async |fixture| {
+        let cwd = PathBuf::from("/tmp/vw-acp-session-control");
+        let session_id = "config-session".to_owned();
+
+        fixture
+            .client
+            .actor_resume_session(&mut fixture.runtime, session_id.clone(), cwd.clone())
+            .await
+            .expect("session should resume with its advertised thinking control");
+        let conn = &fixture.runtime.as_ref().unwrap().conn;
+        for id in ["thought_level", "thinking_budget"] {
+            let error = fixture
+                .client
+                .confirmed_config_control(conn, &session_id, id, "medium")
+                .await
+                .expect_err("agent does not advertise medium for this model");
+            assert!(matches!(error, AcpError::SetSessionConfigOption(_)));
+            let message = error.to_string();
+            assert!(message.contains("medium") && message.contains("low") && message.contains("high"));
+        }
+        assert!(fixture.client.ensure_session_controls_ready(&session_id).is_ok());
+        assert_eq!(
+            agent.calls(),
+            vec![RecordedCall::ResumeSession { session_id: session_id.clone(), cwd }]
+        );
+
+        let response = fixture
+            .client
+            .confirmed_config_control(conn, &session_id, " thought_level ", "high")
+            .await
+            .expect("valid alias should target the advertised vendor control");
+
+        assert_eq!(response.config_options, reasoning_options("thinking_budget", "high", levels));
+        assert_eq!(
+            agent.calls(),
+            vec![RecordedCall::SetConfig {
+                session_id,
+                option_name: "thinking_budget".into(),
+                value_id: "high".into(),
+            }]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn codex_unadvertised_reasoning_leaves_session_ready_for_prompt() {
+    let agent = TestAgent::default();
+    agent.state.lock().codex_controls = true;
+    with_fixture(agent.clone(), async |fixture| {
+        fixture.client.agent_name = "codex".into();
+        let cwd = PathBuf::from("/tmp/vw-acp-session-control");
+        let session_id = "config-session".to_owned();
+
+        let result = fixture
+            .client
+            .actor_set_session_config_option(
+                &mut fixture.runtime,
+                session_id.clone(),
+                cwd.clone(),
+                "reasoning_effort".into(),
+                "high".into(),
+            )
+            .await;
+
+        assert!(matches!(result, Err(AcpError::UnadvertisedReasoningOption(_))));
+        assert!(fixture.client.ensure_session_controls_ready(&session_id).is_ok());
+        assert_eq!(agent.calls(), [RecordedCall::ResumeSession { session_id, cwd }]);
     })
     .await;
 }
@@ -476,7 +622,7 @@ async fn actor_set_config_option_wraps_agent_error_with_context() {
                 &mut fixture.runtime,
                 "config-session".to_string(),
                 PathBuf::from("/tmp/vw-acp-session-control"),
-                "effort".to_string(),
+                "verbosity".to_string(),
                 "high".to_string(),
             )
             .await
@@ -485,7 +631,7 @@ async fn actor_set_config_option_wraps_agent_error_with_context() {
 
         assert!(matches!(err, AcpError::SetSessionConfigOption(_)));
         assert!(message.contains("session/set_config_option"));
-        assert!(message.contains(r#"for "effort"="high""#));
+        assert!(message.contains(r#"for "verbosity"="high""#));
     })
     .await;
 }

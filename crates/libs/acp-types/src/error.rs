@@ -25,6 +25,8 @@ pub enum AcpError {
     #[error("{0}")]
     SetSessionConfigOption(String),
     #[error("{0}")]
+    UnadvertisedReasoningOption(String),
+    #[error("{0}")]
     SetSessionModel(String),
     #[error("acp prompt failed: {0}")]
     Prompt(String),

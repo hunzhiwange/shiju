@@ -313,7 +313,8 @@ async fn session_reasoning_effort_validates_and_replays_after_model() {
     record.pid = Some(1_999_999_999);
     record.vwacp.as_mut().expect("vwacp state").desired_config_options = Some(
         [
-            ("reasoning_effort".to_string(), "high".to_string()),
+            ("reasoning_effort".to_string(), "low".to_string()),
+            ("effort".to_string(), "high".to_string()),
             ("temperature".to_string(), "0.2".to_string()),
         ]
         .into_iter()
@@ -467,7 +468,17 @@ for raw_line in sys.stdin:
         }
     elif method == "session/new":
         session_counter += 1
-        result = {"sessionId": f"session-{session_counter}"}
+        result = {
+            "sessionId": f"session-{session_counter}",
+            "configOptions": [{
+                "id": "effort",
+                "name": "Effort",
+                "category": "thought_level",
+                "type": "select",
+                "currentValue": "high",
+                "options": [{"value": "high", "name": "High"}],
+            }],
+        }
     elif method in ("session/load", "session/resume"):
         result = {
             "modes": {

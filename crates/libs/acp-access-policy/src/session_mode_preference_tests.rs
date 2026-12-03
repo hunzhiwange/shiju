@@ -177,6 +177,90 @@ fn config_resolution_prefers_categories_and_reports_available_values() {
     );
 }
 
+fn effort_option(id: &str, category: SessionConfigOptionCategory) -> SessionConfigOption {
+    SessionConfigOption::select(
+        id,
+        "Effort",
+        "high",
+        vec![SessionConfigSelectOption::new("high", "High")],
+    )
+    .category(category)
+}
+
+#[test]
+fn reasoning_resolution_prefers_exact_id_then_standard_category() {
+    let standard = effort_option("vendor_thinking", SessionConfigOptionCategory::ThoughtLevel);
+    let legacy = effort_option("effort", SessionConfigOptionCategory::Other("effort".into()));
+    assert!(is_reasoning_config(&standard));
+    assert!(is_reasoning_config(&legacy));
+    assert_eq!(
+        resolve_config_value(Some(std::slice::from_ref(&legacy)), "reasoning_effort", "high"),
+        Ok("effort".into())
+    );
+    let options = [standard, legacy];
+    assert_eq!(
+        resolve_config_value(Some(&options), "reasoning_effort", "high"),
+        Ok("vendor_thinking".into())
+    );
+    assert_eq!(resolve_config_value(Some(&options), "effort", "high"), Ok("effort".into()));
+}
+
+#[test]
+fn reasoning_resolution_rejects_conflicting_and_mislabeled_controls() {
+    let options = [
+        effort_option("effort", SessionConfigOptionCategory::Model),
+        effort_option("model", SessionConfigOptionCategory::ThoughtLevel),
+        effort_option("sandbox", SessionConfigOptionCategory::ThoughtLevel),
+        effort_option("permission", SessionConfigOptionCategory::ThoughtLevel),
+    ];
+    assert!(options.iter().all(|option| !is_reasoning_config(option)));
+    assert_eq!(
+        resolve_config_value(Some(&options), "reasoning_effort", "high"),
+        Err("Agent did not advertise config option reasoning_effort; available options: effort, model, sandbox, permission".into())
+    );
+    assert_eq!(
+        resolve_config_value(Some(&options), "effort", "high"),
+        Err("Config option effort is not a reasoning effort selector".into())
+    );
+    assert_eq!(resolve_config_value(Some(&options), "model", "high"), Ok("model".into()));
+}
+
+#[test]
+fn reasoning_resolution_rejects_ambiguous_aliases() {
+    let options = [
+        effort_option("effort", SessionConfigOptionCategory::ThoughtLevel),
+        effort_option("vendor_thinking", SessionConfigOptionCategory::ThoughtLevel),
+    ];
+    assert_eq!(
+        resolve_config_value(Some(&options), "reasoning_effort", "high"),
+        Err("Ambiguous reasoning effort selector for reasoning_effort: effort, vendor_thinking"
+            .into())
+    );
+    assert_eq!(resolve_config_value(Some(&options), "effort", "high"), Ok("effort".into()));
+}
+
+#[test]
+fn reasoning_alias_dedup_preserves_the_advertised_selection() {
+    let option = effort_option("vendor_thinking", SessionConfigOptionCategory::ThoughtLevel);
+    let mut config = BTreeMap::from([
+        ("vendor_thinking".into(), "high".into()),
+        ("reasoning_effort".into(), "low".into()),
+        ("thought_level".into(), "medium".into()),
+        ("mode".into(), "plan".into()),
+    ]);
+    let mut unknown_config = config.clone();
+
+    assert!(dedup_reasoning_aliases(&mut config, &[option]));
+    assert_eq!(
+        config,
+        BTreeMap::from([("vendor_thinking".into(), "high".into()), ("mode".into(), "plan".into())])
+    );
+    assert!(dedup_reasoning_aliases(&mut unknown_config, &[]));
+    assert_eq!(unknown_config.get("reasoning_effort").map(String::as_str), Some("low"));
+    assert!(!unknown_config.contains_key("thought_level"));
+    assert!(!dedup_reasoning_aliases(&mut BTreeMap::new(), &[]));
+}
+
 #[test]
 fn desired_config_options_roundtrip_without_overwriting_current_capabilities() {
     let mut record = test_record();

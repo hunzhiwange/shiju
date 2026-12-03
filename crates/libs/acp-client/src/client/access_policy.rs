@@ -1,5 +1,9 @@
 //! 协议控制的期望值、确认与 prompt 屏障；不推测供应商权限语义。
 use super::*;
+use crate::session_mode_preference::{
+    is_reasoning_config, is_reasoning_config_id, is_unadvertised_reasoning_config,
+    resolve_config_value, validate_select_value,
+};
 
 #[cfg(not(test))]
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -23,6 +27,50 @@ impl AcpClient {
     }
 
     pub(super) async fn confirmed_config_control(
+        &self,
+        conn: &acp::ClientSideConnection,
+        session_id: &str,
+        option_name: &str,
+        value_id: &str,
+    ) -> Result<acp::SetSessionConfigOptionResponse, AcpError> {
+        let resolved_option = {
+            let state = self.actor_state.lock();
+            let options = state
+                .session_capabilities
+                .as_ref()
+                .filter(|info| info.session_id == session_id)
+                .and_then(|info| info.config_options.as_deref());
+            let option_id = option_name.trim();
+            if is_reasoning_config_id(option_id)
+                || options.is_some_and(|options| {
+                    options.iter().any(|option| {
+                        option.id.0.as_ref() == option_id && is_reasoning_config(option)
+                    })
+                })
+            {
+                Some(resolve_config_value(options, option_id, value_id).map_err(|error| {
+                    if self.agent_name == "codex"
+                        && is_unadvertised_reasoning_config(options, option_id)
+                    {
+                        AcpError::UnadvertisedReasoningOption(error)
+                    } else {
+                        AcpError::SetSessionConfigOption(error)
+                    }
+                })?)
+            } else {
+                None
+            }
+        };
+        self.confirmed_config_control_exact(
+            conn,
+            session_id,
+            resolved_option.as_deref().unwrap_or(option_name),
+            value_id,
+        )
+        .await
+    }
+
+    async fn confirmed_config_control_exact(
         &self,
         conn: &acp::ClientSideConnection,
         session_id: &str,
@@ -103,13 +151,8 @@ impl AcpClient {
                 .iter()
                 .find(|option| option.category == Some(acp::SessionConfigOptionCategory::Mode))
         {
-            crate::session_mode_preference::resolve_config_value(
-                Some(options),
-                &option.id.to_string(),
-                mode_id,
-            )
-            .map_err(AcpError::SetSessionConfigOption)?;
-            self.confirmed_config_control(conn, session_id, &option.id.to_string(), mode_id)
+            validate_select_value(option, mode_id).map_err(AcpError::SetSessionConfigOption)?;
+            self.confirmed_config_control_exact(conn, session_id, option.id.0.as_ref(), mode_id)
                 .await?;
             self.actor_state.lock().pending_controls.remove(&key);
             return Ok(());

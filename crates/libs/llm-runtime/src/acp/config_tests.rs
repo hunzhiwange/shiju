@@ -377,7 +377,7 @@ fn parse_acp_options_normalizes_compatible_config_ids_and_deduplicates_implicit_
 }
 
 #[test]
-fn parse_acp_options_adds_implicit_reasoning_keys_when_explicit_config_is_absent() {
+fn parse_acp_options_prefers_shared_reasoning_effort_over_legacy_thought_level() {
     let parsed = parse_acp_options(
         &json!({
             "reasoning_effort": "medium",
@@ -390,11 +390,23 @@ fn parse_acp_options_adds_implicit_reasoning_keys_when_explicit_config_is_absent
 
     assert_eq!(
         parsed.session_config_options,
-        vec![
-            ("reasoning_effort".to_string(), "medium".to_string()),
-            ("thought_level".to_string(), "high".to_string()),
-        ]
+        vec![("reasoning_effort".to_string(), "medium".to_string())]
     );
+}
+
+#[test]
+fn parse_acp_options_prefers_explicit_effort_for_any_agent() {
+    let parsed = parse_acp_options(
+        &json!({
+            "acp_session_config": { "effort": "high" },
+            "reasoning_effort": "medium",
+            "thought_level": "low"
+        }),
+        "claude",
+        &acp_config("claude-agent-acp", &[]),
+    )
+    .expect("explicit config should parse");
+    assert_eq!(parsed.session_config_options, vec![("effort".into(), "high".into())]);
 }
 
 #[test]
@@ -420,6 +432,29 @@ fn parse_acp_options_converts_shared_reasoning_effort_at_acp_boundary() {
     )
     .expect_err("unsupported reasoning effort must fail");
     assert!(error.to_string().contains("reasoning_effort must be a supported string"));
+}
+
+#[test]
+fn parse_acp_options_preserves_opencode_effort_until_the_session_advertises_options() {
+    let cfg = acp_config("opencode", &["acp"]);
+    for (input, expected_id, expected_effort) in [
+        (json!({ "reasoning_effort": "medium" }), "reasoning_effort", "medium"),
+        (json!({ "thought_level": "medium" }), "thought_level", "medium"),
+        (
+            json!({
+                "acp_session_config": { "effort": "high" },
+                "reasoning_effort": "medium"
+            }),
+            "effort",
+            "high",
+        ),
+    ] {
+        let parsed = parse_acp_options(&input, "opencode", &cfg).expect("OpenCode effort");
+        assert_eq!(
+            parsed.session_config_options,
+            vec![(expected_id.to_string(), expected_effort.to_string())]
+        );
+    }
 }
 
 #[test]

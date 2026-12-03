@@ -6,8 +6,11 @@
 use std::sync::Arc;
 use serde_json::Value;
 use tokio::sync::mpsc;
+use acp_access_policy::session_mode_preference::{
+    dedup_reasoning_aliases, is_reasoning_config, is_reasoning_config_id,
+};
 use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_CREDENTIAL_ENV, normalize_agent_name};
-use acp_types::{AcpJsonRpcMessage, PromptRequest, SessionStrategy};
+use acp_types::{AcpError, AcpJsonRpcMessage, PromptRequest, SessionStrategy};
 use acp_lifecycle::apply_lifecycle_snapshot_to_record;
 use acp_storage::write_session_record;
 
@@ -1278,15 +1281,18 @@ pub async fn do_stream_request_acp<H: Host>(
                 }
             let mut config_options: std::collections::BTreeMap<_, _> =
                 parsed_options.session_config_options.iter().cloned().collect();
-            if super::controls::has_saved_config_category(
-                &record,
-                agent_client_protocol::SessionConfigOptionCategory::ThoughtLevel,
-            ) {
-                config_options.retain(|id, _| {
-                    !matches!(id.as_str(), "reasoning_effort" | "thought_level" | "effort")
-                });
-            }
             let info = cached_client.client.session_capabilities(&acp_session_id);
+            let advertised = info
+                .as_ref()
+                .and_then(|info| info.config_options.as_deref())
+                .or_else(|| record.vwacp.as_ref().and_then(|state| state.config_options.as_deref()))
+                .unwrap_or_default();
+            let is_reasoning = |id: &str| {
+                is_reasoning_config_id(id)
+                    || advertised
+                        .iter()
+                        .any(|option| option.id.0.as_ref() == id && is_reasoning_config(option))
+            };
             // Typed reasoning options can map to a vendor config ID. Do not let a
             // desktop request write that ID if the adapter advertises it as a permission control.
             if parsed_options.desktop_workspace.is_some()
@@ -1313,7 +1319,14 @@ pub async fn do_stream_request_acp<H: Host>(
             if locked_selection.is_some() || recovered.is_some() {
                 config_options.retain(|id, _| id != "model" && native_config(id).is_none());
             }
-            config_options.extend(acp_access_policy::session_mode_preference::get_desired_config_options(record.vwacp.as_ref()));
+            let mut saved_config =
+                acp_access_policy::session_mode_preference::get_desired_config_options(record.vwacp.as_ref());
+            if dedup_reasoning_aliases(&mut saved_config, advertised) {
+                config_options.retain(|id, _| !is_reasoning(id));
+            } else {
+                dedup_reasoning_aliases(&mut config_options, advertised);
+            }
+            config_options.extend(saved_config);
             if let Some(state) = previous_native.as_ref() {
                 for option in state
                     .config_options

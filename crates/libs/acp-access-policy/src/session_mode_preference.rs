@@ -145,6 +145,95 @@ pub fn resolve_model_config_value(
     option.map(|option| validate_select_value(option, value)).transpose()
 }
 
+pub fn is_reasoning_config_id(id: &str) -> bool {
+    matches!(id, "reasoning_effort" | "thought_level" | "effort")
+}
+
+pub fn is_reasoning_config(option: &SessionConfigOption) -> bool {
+    let id = option.id.0.as_ref();
+    if matches!(
+        id,
+        "mode"
+            | "model"
+            | "permission"
+            | "permissions"
+            | "approval"
+            | "edit_approval_policy"
+            | "brave_mode"
+            | "sandbox"
+    ) || !matches!(&option.kind, SessionConfigKind::Select(_))
+    {
+        return false;
+    }
+    match option.category.as_ref() {
+        Some(SessionConfigOptionCategory::ThoughtLevel) => true,
+        // Claude Code ACP 0.31.0 uses the vendor category `effort`.
+        Some(SessionConfigOptionCategory::Other(category)) => {
+            category == "effort" && is_reasoning_config_id(id)
+        }
+        None => is_reasoning_config_id(id),
+        _ => false,
+    }
+}
+
+pub fn dedup_reasoning_aliases(
+    config: &mut BTreeMap<String, String>,
+    advertised: &[SessionConfigOption],
+) -> bool {
+    let selected = advertised
+        .iter()
+        .filter(|option| is_reasoning_config(option))
+        .map(|option| option.id.0.as_ref())
+        .find(|id| config.contains_key(*id))
+        .or_else(|| {
+            ["reasoning_effort", "thought_level", "effort"]
+                .into_iter()
+                .find(|id| config.contains_key(*id))
+        });
+    let Some(selected) = selected else { return false };
+    config.retain(|id, _| id == selected || !is_reasoning_config_id(id));
+    true
+}
+
+fn resolve_reasoning_config<'a>(
+    options: &'a [SessionConfigOption],
+    requested_id: &str,
+) -> Result<Option<&'a SessionConfigOption>, String> {
+    if let Some(exact) = options.iter().find(|option| option.id.0.as_ref() == requested_id) {
+        return if is_reasoning_config(exact) {
+            Ok(Some(exact))
+        } else {
+            Err(format!("Config option {requested_id} is not a reasoning effort selector"))
+        };
+    }
+
+    let mut reasoning = options.iter().filter(|option| is_reasoning_config(option));
+    let mut standard = reasoning
+        .clone()
+        .filter(|option| option.category == Some(SessionConfigOptionCategory::ThoughtLevel));
+    let (first, alternate) = match standard.next() {
+        Some(option) => (Some(option), standard.next()),
+        None => (reasoning.next(), reasoning.next()),
+    };
+    if let (Some(first), Some(alternate)) = (first, alternate) {
+        return Err(format!(
+            "Ambiguous reasoning effort selector for {requested_id}: {}, {}",
+            first.id, alternate.id
+        ));
+    }
+    Ok(first)
+}
+
+pub fn is_unadvertised_reasoning_config(
+    options: Option<&[SessionConfigOption]>,
+    requested_id: &str,
+) -> bool {
+    is_reasoning_config_id(requested_id)
+        && options.is_some_and(|options| {
+            matches!(resolve_reasoning_config(options, requested_id), Ok(None))
+        })
+}
+
 pub fn resolve_config_value(
     options: Option<&[SessionConfigOption]>,
     requested_id: &str,
@@ -154,16 +243,8 @@ pub fn resolve_config_value(
         format!("Agent did not advertise session config options; cannot set {requested_id}")
     })?;
     let requested_id = requested_id.trim();
-    let is_thought_level = matches!(requested_id, "reasoning_effort" | "thought_level" | "effort");
-    let option = if is_thought_level {
-        options
-            .iter()
-            .find(|option| option.category == Some(SessionConfigOptionCategory::ThoughtLevel))
-            .or_else(|| {
-                options.iter().find(|option| {
-                    matches!(option.id.0.as_ref(), "reasoning_effort" | "thought_level" | "effort")
-                })
-            })
+    let option = if is_reasoning_config_id(requested_id) {
+        resolve_reasoning_config(options, requested_id)?
     } else {
         options.iter().find(|option| option.id.0.as_ref() == requested_id)
     }
@@ -177,7 +258,7 @@ pub fn resolve_config_value(
     validate_select_value(option, value)
 }
 
-fn validate_select_value(option: &SessionConfigOption, value: &str) -> Result<String, String> {
+pub fn validate_select_value(option: &SessionConfigOption, value: &str) -> Result<String, String> {
     let SessionConfigKind::Select(select) = &option.kind else {
         return Err(format!("Config option {} does not accept named values", option.id));
     };

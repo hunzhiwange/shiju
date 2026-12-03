@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use agent_client_protocol::{McpServer, SetSessionConfigOptionResponse};
+use agent_client_protocol::{McpServer, SessionConfigKind, SetSessionConfigOptionResponse};
 use parking_lot::Mutex;
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -24,8 +24,9 @@ use acp_queue::queue_ipc::{
 };
 use acp_queue::queue_owner_turn_controller::{QueueControlFuture, QueueOwnerActiveSessionController};
 use acp_access_policy::session_mode_preference::{
-    resolve_config_value, resolve_model_config_value, set_current_model_id,
-    set_desired_config_option, set_desired_mode_id, set_desired_model_id, sync_config_options,
+    is_reasoning_config, is_reasoning_config_id, resolve_config_value, resolve_model_config_value,
+    set_current_model_id, set_desired_config_option, set_desired_mode_id, set_desired_model_id,
+    sync_config_options,
 };
 use acp_storage::session_persistence::{
     absolute_path, iso_now, resolve_session_record, write_session_record,
@@ -429,16 +430,77 @@ pub async fn run_session_set_model_direct(
     })
 }
 
+fn requested_config_id(
+    record: &SessionRecord,
+    config_id: &str,
+    value: &str,
+) -> Result<String, AcpError> {
+    let config_id = config_id.trim();
+    let advertised = record.vwacp.as_ref().and_then(|state| state.config_options.as_deref());
+    if is_reasoning_config_id(config_id)
+        || advertised.into_iter().flatten().any(|option| {
+            option.id.0.as_ref() == config_id && is_reasoning_config(option)
+        })
+    {
+        // The selected model determines the choices, so use the live session's options.
+        return Ok(config_id.to_owned());
+    }
+    resolve_config_value(advertised, config_id, value).map_err(AcpError::SetSessionConfigOption)
+}
+
+fn save_config_selection(
+    record: &mut SessionRecord,
+    config_id: &str,
+    value: &str,
+    response: &SetSessionConfigOptionResponse,
+) -> Result<(), AcpError> {
+    let config_id = config_id.trim();
+    if config_id == "mode" {
+        set_desired_mode_id(record, Some(value));
+    } else {
+        let resolved_id = if is_reasoning_config_id(config_id) {
+            resolve_config_value(Some(&response.config_options), config_id, value)
+                .map_err(AcpError::SetSessionConfigOption)?
+        } else {
+            config_id.to_owned()
+        };
+        let confirmed_reasoning = response.config_options.iter().any(|option| {
+            option.id.0.as_ref() == resolved_id
+                && is_reasoning_config(option)
+                && matches!(&option.kind, SessionConfigKind::Select(select)
+                    if select.current_value.0.as_ref() == value)
+        });
+        if !confirmed_reasoning && is_reasoning_config_id(config_id) {
+            return Err(AcpError::SetSessionConfigOption(
+                "ACP response did not confirm the selected reasoning option".into(),
+            ));
+        }
+        if confirmed_reasoning {
+            if let Some(state) = record.vwacp.as_mut()
+                && let Some(desired) = state.desired_config_options.as_mut()
+            {
+                desired.retain(|id, _| {
+                    !is_reasoning_config_id(id)
+                        || state
+                            .config_options
+                            .iter()
+                            .flatten()
+                            .chain(&response.config_options)
+                            .any(|option| option.id.0.as_ref() == id && !is_reasoning_config(option))
+                });
+            }
+        }
+        set_desired_config_option(record, &resolved_id, value);
+    }
+    sync_config_options(record, Some(response.config_options.clone()));
+    Ok(())
+}
+
 pub async fn set_session_config_option(
     options: SessionSetConfigOptionOptions,
 ) -> Result<SessionSetConfigOptionResult, PromptRunnerError> {
     let mut record = resolve_session_record(&options.session_id).await?;
-    let resolved_config_id = resolve_config_value(
-        record.vwacp.as_ref().and_then(|state| state.config_options.as_deref()),
-        &options.config_id,
-        &options.value,
-    )
-    .map_err(AcpError::SetSessionConfigOption)?;
+    let resolved_config_id = requested_config_id(&record, &options.config_id, &options.value)?;
     let owner_response = try_set_config_option_on_running_owner(
         &options.session_id,
         &resolved_config_id,
@@ -449,12 +511,9 @@ pub async fn set_session_config_option(
     .await?;
 
     if let Some(response) = owner_response {
-        if options.config_id == "mode" {
-            set_desired_mode_id(&mut record, Some(&options.value));
-        } else {
-            set_desired_config_option(&mut record, &options.config_id, &options.value);
-        }
-        sync_config_options(&mut record, Some(response.config_options.clone()));
+        // An idle owner may have already updated the record through the direct path.
+        record = resolve_session_record(&record.vwacp_record_id).await?;
+        save_config_selection(&mut record, &options.config_id, &options.value, &response)?;
         write_session_record(&record).await?;
 
         return Ok(SessionSetConfigOptionResult {
@@ -503,12 +562,7 @@ pub async fn run_session_set_config_option_direct(
             let config_id = config_id.clone();
             let value = value.clone();
             Box::pin(async move {
-                let resolved_config_id = resolve_config_value(
-                    record.vwacp.as_ref().and_then(|state| state.config_options.as_deref()),
-                    &config_id,
-                    &value,
-                )
-                .map_err(AcpError::SetSessionConfigOption)?;
+                let resolved_config_id = requested_config_id(record, &config_id, &value)?;
                 let response = with_timeout(
                     client.set_session_config_option(
                         session_id,
@@ -519,12 +573,7 @@ pub async fn run_session_set_config_option_direct(
                     timeout_ms,
                 )
                 .await??;
-                if config_id == "mode" {
-                    set_desired_mode_id(record, Some(&value));
-                } else {
-                    set_desired_config_option(record, &config_id, &value);
-                }
-                sync_config_options(record, Some(response.config_options.clone()));
+                save_config_selection(record, &config_id, &value, &response)?;
                 Ok(response)
             })
         },

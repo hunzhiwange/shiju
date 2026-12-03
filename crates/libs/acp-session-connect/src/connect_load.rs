@@ -22,9 +22,9 @@ use acp_metrics::perf_metrics::increment_perf_counter;
 use acp_lease::queue_lease_store::is_process_alive;
 use acp_queue::queue_owner_turn_controller::QueueOwnerActiveSessionController;
 use acp_access_policy::session_mode_preference::{
-    get_desired_config_options, get_desired_mode_id, get_desired_model_id, resolve_config_value,
-    resolve_model_config_value, set_current_model_id, sync_advertised_model_state,
-    sync_config_options,
+    dedup_reasoning_aliases, get_desired_config_options, get_desired_mode_id, get_desired_model_id,
+    is_reasoning_config, is_reasoning_config_id, resolve_config_value, resolve_model_config_value,
+    set_current_model_id, sync_advertised_model_state, sync_config_options,
 };
 use acp_lifecycle::{
     AgentLifecycleSnapshot, apply_lifecycle_snapshot_to_record, reconcile_agent_session_id,
@@ -76,6 +76,9 @@ pub trait ConnectAndLoadClient: Send + Sync {
         config_id: &str,
         value: &str,
     ) -> Result<SetSessionConfigOptionResponse, AcpError>;
+    fn current_config_options(&self, _session_id: &str) -> Option<Vec<SessionConfigOption>> {
+        None
+    }
     fn has_reusable_session(&self, session_id: &str) -> bool;
     fn supports_load_session(&self) -> bool;
     fn get_agent_lifecycle_snapshot(&self) -> AgentLifecycleSnapshot;
@@ -139,6 +142,10 @@ impl ConnectAndLoadClient for acp_client::AcpClient {
         value: &str,
     ) -> Result<SetSessionConfigOptionResponse, AcpError> {
         acp_client::AcpClient::set_session_config_option(self, session_id, cwd, config_id, value).await
+    }
+
+    fn current_config_options(&self, session_id: &str) -> Option<Vec<SessionConfigOption>> {
+        self.session_capabilities(session_id).and_then(|info| info.config_options)
     }
 
     fn has_reusable_session(&self, _session_id: &str) -> bool {
@@ -213,7 +220,7 @@ where
     let original_agent_session_id = record.agent_session_id.clone();
     let desired_mode_id = get_desired_mode_id(record.vwacp.as_ref());
     let desired_model_id = get_desired_model_id(record.vwacp.as_ref());
-    let desired_config_options = get_desired_config_options(record.vwacp.as_ref());
+    let mut desired_config_options = get_desired_config_options(record.vwacp.as_ref());
     let stored_process_alive = is_process_alive(record.pid);
     let should_reconnect = record.pid.is_some() && !stored_process_alive;
     let cwd = std::path::PathBuf::from(&record.cwd);
@@ -368,12 +375,24 @@ where
     }
 
     if created_fresh_session {
-        let is_reasoning = |id: &str| matches!(id, "reasoning_effort" | "thought_level" | "effort");
-        for (config_id, value) in desired_config_options
-            .iter()
-            .filter(|(config_id, _)| is_reasoning(config_id))
-            .chain(desired_config_options.iter().filter(|(config_id, _)| !is_reasoning(config_id)))
-        {
+        session_config_options = client.current_config_options(&session_id).or(session_config_options);
+        let advertised = session_config_options.as_deref().unwrap_or_default();
+        dedup_reasoning_aliases(&mut desired_config_options, advertised);
+        let mut desired = desired_config_options.iter().collect::<Vec<_>>();
+        desired.sort_by_key(|(id, _)| {
+            let id = id.as_str();
+            let option = advertised.iter().find(|option| option.id.0.as_ref() == id);
+            if id == "model" || option.is_some_and(|option| {
+                option.category == Some(agent_client_protocol::SessionConfigOptionCategory::Model)
+            }) {
+                0
+            } else if is_reasoning_config_id(id) || option.is_some_and(is_reasoning_config) {
+                1
+            } else {
+                2
+            }
+        });
+        for (config_id, value) in desired {
             let resolved_id =
                 resolve_config_value(session_config_options.as_deref(), config_id, value)
                     .map_err(AcpError::SetSessionConfigOption)?;

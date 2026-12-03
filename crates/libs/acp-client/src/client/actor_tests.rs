@@ -673,6 +673,11 @@ modes = {
     "currentModeId": "plan",
     "availableModes": [{"id": "plan", "name": "Plan"}],
 }
+effort = {
+    "id": "effort", "name": "Effort", "category": "thought_level", "type": "select",
+    "currentValue": "low",
+    "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}],
+}
 
 def write_call(message):
     with open(calls_log, "a", encoding="utf-8") as handle:
@@ -702,15 +707,12 @@ for raw_line in sys.stdin:
         session_counter += 1
         result = {"sessionId": f"session-{session_counter}", "modes": modes}
     elif method in ("session/load", "session/resume"):
-        result = {"modes": modes}
+        result = {"modes": modes, "configOptions": [effort]}
     elif method in ("session/set_mode", "session/set_model"):
         result = {}
     elif method == "session/set_config_option":
-        result = {"configOptions": [{
-            "id": "effort", "name": "Effort", "type": "select",
-            "currentValue": message["params"]["value"],
-            "options": [{"value": "high", "name": "High"}],
-        }]}
+        effort["currentValue"] = message["params"]["value"]
+        result = {"configOptions": [effort]}
     elif method == "session/prompt":
         result = {"stopReason": "end_turn"}
     else:

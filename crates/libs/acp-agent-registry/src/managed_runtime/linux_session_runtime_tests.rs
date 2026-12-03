@@ -172,6 +172,61 @@ fn acp_linux_install_contract_spawn_verifier_rechecks_both_trees_and_current_lea
 
 #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
+fn acp_linux_install_contract_derives_only_the_checked_host_entry() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static DISCOVERIES: AtomicUsize = AtomicUsize::new(0);
+    const COUNTED_REVIEW: Reviewed = Reviewed {
+        discover_host: Some(|root| {
+            DISCOVERIES.fetch_add(1, Ordering::Relaxed);
+            (REVIEWED.discover_host.unwrap())(root)
+        }),
+        ..REVIEWED
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+    let mut contract = contract();
+    contract.native = Some(LinuxRuntimeEntry { entry: "wrapper".into(), args: contract.args.clone() });
+    let wrapper = root.join(REVISION).join("wrapper");
+    fs::write(&wrapper, b"reviewed wrapper").unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    contract.files.insert(
+        "wrapper".into(),
+        LinuxRuntimeFile { sha256: hex::encode(Sha256::digest(b"reviewed wrapper")), executable: true },
+    );
+    let selected = Selection { reviewed: &COUNTED_REVIEW, contract, source: None };
+    let host = root.join(REVISION).join("node");
+    let args = &selected.contract.args;
+    let derive = |command: &Path, args: &[String]| {
+        stage_selected_installation(
+            "auggie", &root, &launch, &selected, Some((command.to_str().unwrap(), args)),
+        )
+    };
+
+    assert!(derive(&wrapper, args).is_err());
+    assert!(derive(&host, &[]).is_err());
+    assert!(!launch.join("linux").exists());
+
+    let script = root.join(REVISION).join("package/launcher.js");
+    let reviewed = fs::read(&script).unwrap();
+    fs::write(&script, b"truncated").unwrap();
+    assert!(derive(&host, args).is_err());
+    assert!(!launch.join("linux").exists());
+    fs::write(script, reviewed).unwrap();
+
+    let before = DISCOVERIES.load(Ordering::Relaxed);
+    let lease = derive(&host, args).unwrap();
+    assert_eq!(DISCOVERIES.load(Ordering::Relaxed), before + 1);
+    assert_eq!(lease.command(), launch.join("linux/node").as_path());
+    assert_eq!(lease.args(), args.as_slice());
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
 fn acp_linux_install_contract_valid_stage_is_leased_and_rechecks_argv_and_content() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();

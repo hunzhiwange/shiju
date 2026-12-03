@@ -519,9 +519,45 @@ pub fn stage_reviewed_linux_runtime(
     agent: &str,
     launch: &Path,
 ) -> Result<LinuxRuntimeLease, String> {
+    stage_current_installation(agent, launch, None)
+}
+
+/// Derive a private runtime only if the freshly verified installation matches
+/// the profile's exact persistent host command and arguments.
+pub fn stage_reviewed_linux_runtime_for_entry(
+    agent: &str,
+    launch: &Path,
+    command: &str,
+    args: &[String],
+) -> Result<LinuxRuntimeLease, String> {
+    stage_current_installation(agent, launch, Some((command, args)))
+}
+
+fn stage_current_installation(
+    agent: &str,
+    launch: &Path,
+    expected: Option<(&str, &[String])>,
+) -> Result<LinuxRuntimeLease, String> {
     let selected = selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+    stage_selected_installation(agent, &root(agent)?, launch, &selected, expected)
+}
+
+fn stage_selected_installation(
+    agent: &str,
+    root: &Path,
+    launch: &Path,
+    selected: &Selection,
+    expected: Option<(&str, &[String])>,
+) -> Result<LinuxRuntimeLease, String> {
     let source =
-        selected.installed(&root(agent)?)?.ok_or("Reviewed Linux runtime is not installed")?;
+        selected.installed(root)?.ok_or("Reviewed Linux runtime is not installed")?;
+    if let Some((command, args)) = expected {
+        let entry = source.directory.join(&selected.contract.entry);
+        let entry = entry.to_str().ok_or("Invalid reviewed Linux entry path")?;
+        if command != entry || args != selected.contract.args {
+            return Err("Linux profile differs from the reviewed installation".into());
+        }
+    }
     stage(agent, launch, &selected.contract, source)
 }
 

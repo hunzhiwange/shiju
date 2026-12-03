@@ -313,15 +313,13 @@ impl AcpLaunchProfile {
     #[cfg(target_os = "linux")]
     pub fn bind_reviewed_linux_runtime(&mut self, agent: &str) -> anyhow::Result<()> {
         anyhow::ensure!(self.linux_runtime.is_none(), "Linux runtime already bound");
-        let (installed, args) = acp_agent_registry::reviewed_agent_command(agent)
-            .map_err(anyhow::Error::msg)?
-            .ok_or_else(|| anyhow::anyhow!("Missing reviewed Linux installation"))?;
-        anyhow::ensure!(
-            self.config.command == installed && self.config.args == args,
-            "Linux profile differs from the reviewed installation"
-        );
-        let runtime = acp_agent_registry::stage_reviewed_linux_runtime(agent, self.directory())
-            .map_err(anyhow::Error::msg)?;
+        let runtime = acp_agent_registry::agent_registry::stage_reviewed_linux_runtime_for_entry(
+            agent,
+            self.directory(),
+            &self.config.command,
+            &self.config.args,
+        )
+        .map_err(anyhow::Error::msg)?;
         let command = runtime.command().to_str()
             .ok_or_else(|| anyhow::anyhow!("Linux runtime command path is not Unicode"))?;
         acp_agent_registry::verify_reviewed_linux_host_entry(agent, command, runtime.args())

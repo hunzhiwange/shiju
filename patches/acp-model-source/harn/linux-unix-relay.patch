@@ -21,7 +21,7 @@
 +mod shiju_unix;
 --- /dev/null
 +++ b/crates/harn-vm/src/llm/shiju_unix.rs
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,33 @@
 +//! Fixed, request-owned relay; invalid managed bindings never fall back to TCP.
 +use std::ffi::{OsStr, OsString};
 +
@@ -44,7 +44,10 @@
 +}
 +
 +fn build(socket: std::path::PathBuf, builder: reqwest::ClientBuilder) -> Result<reqwest::Client, &'static str> {
-+    builder.unix_socket(socket).no_proxy()
++    // The Unix relay speaks HTTP and has no system certificate store.
++    // An empty explicit TLS root set keeps any TLS handshake fail-closed.
++    builder.tls_certs_only(std::iter::empty())
++        .unix_socket(socket).no_proxy()
 +        .redirect(reqwest::redirect::Policy::none()).build()
 +        .map_err(|_| "Managed Harn Unix client unavailable")
 +}

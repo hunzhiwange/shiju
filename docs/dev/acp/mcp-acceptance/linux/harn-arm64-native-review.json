@@ -1,0 +1,143 @@
+{
+  "scope": "One fixed-source ARM64 v6 build before the Unix HTTP trust-store fix. No production review or reproducibility claim.",
+  "build_exit_code": 0,
+  "build_started": "2026-12-03T12:36:40Z",
+  "build_finished": "2026-12-03T12:49:24Z",
+  "engine_version": "harn 0.10.201",
+  "target": "aarch64-unknown-linux-gnu",
+  "glibc": "glibc 2.35",
+  "rustc": [
+    "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "binary: rustc",
+    "commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67",
+    "commit-date: 2026-10-13",
+    "host: aarch64-unknown-linux-gnu",
+    "release: 1.99.1",
+    "LLVM version: 23.1.1"
+  ],
+  "receipt": {
+    "version": "0.10.201",
+    "source_revision": "4914194ae9f56b0046210ca90ef6f927988e727e",
+    "source_sha256": "26aca7b48967035e57924268ba86fce9b0adc8b687d006346deb755d662f7d2f",
+    "patch_sha256": "30752aa0fadd36675e1b088cbca5eb8a20de3e98cc0cc1f5a0c5b7d1e10d420a",
+    "launcher_patch_sha256": "976bb1a827d06654d1e7139a39a5bda3870b68ca13098ad0c9ecb9d03271d3af",
+    "unix_relay_patch_sha256": "7e04db724f020860c8938b053a2b6e0e18f966d32241423b27d6006da5a4f9c2",
+    "cargo_lock_sha256": "847fdd1d35c684aa8d7e29cc7165cffe3fc61f578e3aa25710a7a965159a170e",
+    "rust_toolchain": "1.99.1",
+    "target": "aarch64-unknown-linux-gnu",
+    "engine_sha256": "554fe45bc77ac41d19d394741349a1e80b01a7327997bb597bc004fcaee557b7"
+  },
+  "files": {
+    "LICENSE-APACHE": {
+      "sha256": "9d76cc919a35adc1886de5cba35ca298a9c08f22dd601db9ff2e79cf10b9390b",
+      "bytes": 10759,
+      "mode": "0o600",
+      "links": 1
+    },
+    "LICENSE-MIT": {
+      "sha256": "5dd385784746f992ae1662b9a89d7506e93d99a2c411a5e56de78063de1c51b8",
+      "bytes": 1072,
+      "mode": "0o600",
+      "links": 1
+    },
+    "agent.harn": {
+      "sha256": "6e312194b007bf517450839268573adfc902bc43f3d0ca9e7506e2d819d3e9a8",
+      "bytes": 2020,
+      "mode": "0o600",
+      "links": 1
+    },
+    "build-receipt.json": {
+      "sha256": "5f113d9bf4ee35ba1f1cecfdc73a027a3a5825d8804c1808a9a3be9579d2c531",
+      "bytes": 685,
+      "mode": "0o600",
+      "links": 1
+    },
+    "harn": {
+      "sha256": "c27063ec7feb7fd69811b5cdc99a0a819e265a7f63b8a9baaa14632a109b2258",
+      "bytes": 18782,
+      "mode": "0o700",
+      "links": 1
+    },
+    "harn-native": {
+      "sha256": "554fe45bc77ac41d19d394741349a1e80b01a7327997bb597bc004fcaee557b7",
+      "bytes": 903630488,
+      "mode": "0o700",
+      "links": 1
+    },
+    "shiju_stdio.py": {
+      "sha256": "e6870d58c6c59cb1f1d224a66cdaa8455b34057249912b7bce5b9e21f95a074a",
+      "bytes": 15971,
+      "mode": "0o600",
+      "links": 1
+    }
+  },
+  "elf": {
+    "class": "ELF64",
+    "machine": "AArch64",
+    "type": "DYN",
+    "encoding": "little endian",
+    "interpreter": "/lib/ld-linux-aarch64.so.1",
+    "needed": [
+      "libgcc_s.so.1",
+      "libm.so.6",
+      "libc.so.6",
+      "ld-linux-aarch64.so.1"
+    ],
+    "runpath": null,
+    "rpath": null,
+    "stack_executable": false,
+    "gnu_relro": true,
+    "glibc_versions": [
+      "GLIBC_2.17",
+      "GLIBC_2.18",
+      "GLIBC_2.25",
+      "GLIBC_2.27",
+      "GLIBC_2.28",
+      "GLIBC_2.29",
+      "GLIBC_2.30",
+      "GLIBC_2.32",
+      "GLIBC_2.33",
+      "GLIBC_2.34"
+    ]
+  },
+  "readelf_sha256": {
+    "elf-header.txt": "9db92855fe85271aa9c58588e6c3f14aea4d1d335d151d88b5099c01a83ca7cd",
+    "elf-program.txt": "8100d846d2b4bc02d9a9b772872d5e2188e002017d3fe2f96494d6938767026c",
+    "elf-dynamic.txt": "6fde1d7a58f41265e5e8107c7da5a1a1a797c3e3c2cc03fa69f15038a34f2fc9",
+    "elf-versions.txt": "b545eaec2e95536ab5b68d95a755fa809c3080f01f3615679275b959f3e9f153",
+    "elf-closure.txt": "19f8d4a8f934330cde370f6addc83de3cf40c10680eac928dc86a208d2c7b55d"
+  },
+  "worker": {
+    "test": "harn_v6_native_readonly_worker",
+    "test_binary_sha256": "c2989164f9de811c1f526809f05cb4c979570e11342da80c8fe599e01f762ad5",
+    "compile_exit_code": 0,
+    "attempt_exit_codes": [
+      101,
+      101,
+      101,
+      101
+    ],
+    "passed": 0,
+    "initialized": true,
+    "session_created": true,
+    "unsupported_mcp_and_restore_rejected": true,
+    "pid_namespace": true,
+    "no_new_privs": 1,
+    "seccomp_mode": 2,
+    "seccomp_filters": 2,
+    "authenticated_chat_requests": 0,
+    "failure_boundary": "reqwest client builder panics before the first Unix connect; the native Tokio runtime then waits for its stdin reader",
+    "trace_panic_summary": "Invalid managed Harn relay binding: Managed Harn Unix client unavailable",
+    "cleanup_verified": true,
+    "slot_1_released_utc": "2026-12-03T12:50:25Z",
+    "log_sha256": "e8a78a8e002e81e36662612c4d4eebcf24e76282278d2edd2e47a6adc418119e",
+    "native_stderr_trace_sha256": "4c8be3e797da76c4a6e9ff92a830e3954393496ae12a16ac2510d8d94fc2f038"
+  },
+  "repair_preparation": {
+    "unix_relay_patch_sha256": "4bae5e54437d452256aba642aeff6c11816e02822986a0b3060a283a17129e37",
+    "prepare_receipt_sha256": "cf9e1a6c2564325d27d00cca4d4e78b5375e02008c1dee25f5a7fffb2f2bb89b",
+    "compiled": false,
+    "python_tests_passed": 6,
+    "rust_syntax_files_checked": 1
+  }
+}

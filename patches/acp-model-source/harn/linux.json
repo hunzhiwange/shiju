@@ -20,7 +20,7 @@
       "upstream_tar_xz_sha256": "7e19093c9cf9bcdd11944276d62492e46deced5c3ac70aba447a31fda712e61e"
     }
   },
-  "unix_relay_patch_sha256": "7e04db724f020860c8938b053a2b6e0e18f966d32241423b27d6006da5a4f9c2",
+  "unix_relay_patch_sha256": "4bae5e54437d452256aba642aeff6c11816e02822986a0b3060a283a17129e37",
   "cargo_lock_sha256": "847fdd1d35c684aa8d7e29cc7165cffe3fc61f578e3aa25710a7a965159a170e",
   "reviewed_engine_sha256": {},
   "reviewed_install_targets": [],

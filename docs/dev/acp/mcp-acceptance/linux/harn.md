@@ -89,3 +89,20 @@ python3 scripts/verify_acp_linux_backend.py --agent harn --offline-only \
 - `reviewed_engine_sha256`、`reviewed_install_targets` 和 `reviewed_model_targets` 均为空。安装门控与独立摘要、模型隔离审查共同生效。候选自身的构建收据不能启用生产安装或选模。
 - 正式会话代码已连到请求绑定的 Unix relay、只读工作区与 ACP actor。还缺每架构真实 Worker 原生回执，包括实际沙箱进程、双 seccomp、拒绝脱离 Unix 转发、该会话批准读取的原调用 ID、两轮流式、取消、撤权及回收。旧 launcher 直连探针只作协议对照。先在原生隔离路径取证，再审核安装与模型门控。
 - 宿主桥拒绝写入、直接原生权限 RPC、非空 MCP、恢复和分叉，亦压低 initialize 广告。批准写入需补当前权限核验、原 ID 审批及写回，MCP 需受审的逐会话隔离和撤权，恢复需受审的私有状态持久化与重新授权。以上维持关闭。冷安装、失败重试、正式网关正向绑定及真实账号本轮均无回执。
+
+## 2026-12-03 ARM64 原生构建与 Worker 首错
+
+- 在 ARM64 Jammy 物理槽 1，以固定归档、锁文件、Rust 1.99.1 和 `--locked -j 1` 编译 v6。Cargo 用时 12m40s，构建退出 0。实际运行 `harn-native --version` 得到 Harn 0.10.201。引擎是 AArch64 ELF64 PIE，SHA-256 为 `554fe45bc77ac41d19d394741349a1e80b01a7327997bb597bc004fcaee557b7`。核对动态库闭包、加载器、GLIBC 版本、无 RPATH/RUNPATH、GNU RELRO、不可执行栈、文件权限及硬链接数。候选目录及完整 build/readelf 日志保存在 ARM64 客户机 `~/acp-acceptance/harn-task25.QhI1wV`。该摘要对应修复前补丁。 [原生回执](harn-arm64-native-review.json)
+- 独立 Rust 验收目标 `harn_linux_worker` 编译退出 0。确认两组构建进程退出、物理槽锁消失后，于北京时间 20:50:25 回报槽 1 已释放。随后直接运行验收二进制，经生产使用的 `Worker`、Bubblewrap 和私有 Unix relay，模型端仅用本地合成 Chat，宿主回调仅批准指定的合成文件读取。正式网关、供应商账户、AMD64 Cargo 与 QEMU 均未运行。
+- 实测 ACP initialize、受限能力声明、新会话和固定模型选择均到达。非空 MCP 与恢复请求被拒绝。内核确认原生子进程处于独立 PID 命名空间，`NoNewPrivs=1`、`Seccomp=2`、`Seccomp_filters=2`。正式探针及三次定位运行均各命中 1 项、退出 101。首个模型调度落盘，实际 Chat 请求为 0。连接跟踪在第一条 Unix connect 前停住，stderr 捕获 reqwest 客户端初始化 panic，符号栈显示运行时随后阻塞在 stdin 读取线程的收尾。核对全部本任务验收进程组退出。只读结果、续轮、取消和撤权效果未到达。
+- reqwest 0.13.5 默认在建客户端时初始化平台证书验证器，当前隔离路径没有挂载系统证书库。补丁改为给固定 Unix HTTP 客户端配置空的显式 TLS 根集合，继续拒绝 TLS 信任、代理、重定向及其他 origin，无需挂载证书或改 sandbox。修复后的补丁摘要 `4bae5e54437d452256aba642aeff6c11816e02822986a0b3060a283a17129e37`。ARM64 用修复后配方重新 `--prepare-only` 退出 0，收据 SHA-256 `cf9e1a6c2564325d27d00cca4d4e78b5375e02008c1dee25f5a7fffb2f2bb89b`，实际生成的改动模块通过只读语法解析。Python 定向 6 项通过。新配方尚未编译，旧引擎不能作为修复后制品使用。
+
+下次分配 ARM64 槽位后，用本页固定归档命令构建新候选并重录 ELF 与收据。独立 Worker 二进制可复用，测试时使用新 ELF 及独立计量的摘要。
+
+```sh
+python3 scripts/cargo_slot.py cargo test --locked -j 1 -p acp-host-io --test harn_linux_worker --no-run
+SHIJU_HARN_TEST_ELF="${HARN_V6_ENGINE:?}" SHIJU_HARN_TEST_SHA256="${HARN_V6_ENGINE_SHA256:?}" \
+  "${HARN_WORKER_TEST_BIN:?}" --ignored --exact harn_v6_native_readonly_worker --nocapture
+```
+
+独立引擎、安装和模型隔离审查表仍为空。待修复后 ARM64 正向实测、独立摘要审查、正式网关以及 AMD64 同架构回归。批准写入、MCP 和恢复保持原门控。

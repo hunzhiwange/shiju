@@ -140,7 +140,7 @@ def install_windows_native(arch):
         from windows_components import install
         install(contract, assets, runtime, opener, copy_download, apply_reviewed_patch)
         return
-    archive_path = assets / 'artifact'
+    archive_path = assets / ('artifact.msi' if archive_format == 'msi' else 'artifact')
     url = contract['archive_url']
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
@@ -152,6 +152,11 @@ def install_windows_native(arch):
         raise RuntimeError('Windows ACP archive checksum mismatch')
 
     runtime.mkdir()
+    if archive_format == 'msi':
+        sys.path.insert(0, str(assets))
+        from windows_msi import extract
+        extract(archive_path, runtime, contract, arch)
+        return
     if archive_format == 'pe':
         # Rust accepts exactly one pinned EXE at the root and verifies the tree
         # and target PE machine before moving it into the published directory.

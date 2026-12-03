@@ -54,3 +54,11 @@
 - 首个断点：x64 仍缺受审 MSI 数据提取与入口发布（任务 53 共享归属），之后还缺 Windows V3 实际 Node/引擎与补丁身份；ARM64 仍缺固定原生制品。已评估现有单文件 PE 分支和 Darwin 补丁，两者不能替代所缺输入。
 - 所需外部输入：任务 53 MSI 接线、供应商同版 ARM64 原生制品或受审构建，以及原生 Windows V3 提取观测；双架构实机和已授权账号证据仍缺。
 - 本轮按快速执行约定未运行 Cargo、单元测试、打包或实机。统一回归补 `py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_kiro_skill_`，其余复跑入口见持久回执。
+
+## x64 MSI 接续实施（2026-12-03）
+
+- 用户已明确授权本卡修改共享格式逻辑；实际接通 `archive_format = msi` 与独立嵌入式模块，使用系统 MSI 数据库只读访问、签名信任验证、固定内嵌 CAB 与唯一 PE 成员校验，复用私有暂存、原子发布、发现；不执行 MSI 安装、自定义动作或注册表操作。原 ZIP/PE/TAR/组件配方保持各自路径。
+- x64 合约改为安装 `reviewed`，固定三层大小/摘要、MSI ProductVersion/Template/Media/File 表项，入口参数固定 V3 CLI。安装不会开放账号、`cli_local` 或 `session_model`；ARM64 继续 `pending`。探针更新为生产安装、幂等与篡改拒绝，原版进程诊断仍需显式选择。
+- 编写独立 Python 提取/原生 API/生产分派测试、注册层 Rust 发现测试和 x64/ARM64 onboarding 对照；未运行。统一回归命令见持久回执。
+- 任务仍为 `已阻塞` 并保留本卡：x64 首个未实现断点现在是 Windows V3 实际 Node/Bun、脚本与补丁身份，ARM64 仍缺同版原生制品或受审构建。现有单文件 PE 分支不能代替 MSI，已实现专用只读路径解决安装根因。需要后续原生运行时提取/观测和供应商 ARM64 输入，再推进账号、模型与工具能力。
+- 本轮仅静态读取供应商 MSI 并做源文件轻量检查，未运行 Cargo、单元测试、打包或实机验收，无新增运行通过证据。

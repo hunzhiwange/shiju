@@ -1,20 +1,36 @@
 {
   "key": "kiro",
   "x86_64": {
-    "status": "pending",
-    "blocker": "kiro_windows_msi_runtime_unavailable",
-    "candidate": {
-      "version": "3.0.0",
-      "url": "https://prod.download.cli.kiro.dev/stable/3.0.0/kiro-cli-x86_64-pc-windows-msvc.msi",
-      "size": 385466368,
-      "sha256": "c2196d9c1337123be12b7fb74aa404b4207f337881a0f1e9dc1ad6e4db5c498d",
-      "entry": {
-        "name": "kiro-cli.exe",
-        "size": 520421560,
-        "sha256": "60367fedd9f679f00c6f0d19e7c676b9ec8879514527a0917250fc06c3eff9f2"
-      },
-      "args": ["acp", "--agent-engine", "v3", "--auth-method", "cli"]
-    }
+    "status": "reviewed",
+    "layout": "standalone",
+    "package": "kiro-cli",
+    "version": "3.0.0",
+    "bin": "kiro-cli.exe",
+    "args": [
+      "acp",
+      "--agent-engine",
+      "v3",
+      "--auth-method",
+      "cli"
+    ],
+    "archive_format": "msi",
+    "archive_url": "https://prod.download.cli.kiro.dev/stable/3.0.0/kiro-cli-x86_64-pc-windows-msvc.msi",
+    "archive_size": 385466368,
+    "archive_sha256": "c2196d9c1337123be12b7fb74aa404b4207f337881a0f1e9dc1ad6e4db5c498d",
+    "msi": {
+      "product_version": "3.0.0.0",
+      "template": "x64;1033",
+      "cabinet": "cab1.cab",
+      "cabinet_size": 384918389,
+      "cabinet_sha256": "321bdcdffe10120ab859494b81eaaa48393a7997de47d6a028b8e36dc94b6a25",
+      "member": "KiroCliExe",
+      "file_size": 520421560
+    },
+    "files": {
+      "kiro-cli.exe": "60367fedd9f679f00c6f0d19e7c676b9ec8879514527a0917250fc06c3eff9f2"
+    },
+    "cli_local": false,
+    "session_model": false
   },
   "aarch64": {
     "status": "pending",

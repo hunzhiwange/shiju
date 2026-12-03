@@ -14,7 +14,7 @@ VERSION = "3.0.0"
 STOCK_ARGS = ["acp", "--agent-engine", "v3", "--auth-method", "cli"]
 TARGETS = {"x64": "x86_64", "arm64": "aarch64"}
 BLOCKERS = {
-    "x64": "kiro_windows_msi_runtime_unavailable",
+    "x64": "kiro_windows_v3_runtime_unreviewed",
     "arm64": "kiro_windows_arm64_fixed_artifact_unavailable",
 }
 INSTALLER_ENV = "SHIJU_ACP_WINDOWS_KIRO_MSI"
@@ -49,20 +49,28 @@ def inspect_candidate(context, verifier):
     architecture = context.architecture
     target = contract[TARGETS[architecture]]
     check = verifier.check
-    check(contract["key"] == AGENT and target["status"] == "pending"
-          and target["blocker"] == BLOCKERS[architecture], "kiro_windows_contract_changed")
+    check(contract["key"] == AGENT, "kiro_windows_contract_changed")
     installer, entry = os.environ.get(INSTALLER_ENV), os.environ.get(ENTRY_ENV)
     stock = os.environ.get(STOCK_ENV)
     report = {"architecture": architecture, "fixed_release_available": architecture == "x64",
               "msi_checked": False, "entry_checked": False}
     context._report["kiro_candidate"] = report
     if architecture == "arm64":
+        check(target["status"] == "pending" and target["blocker"] == BLOCKERS[architecture],
+              "kiro_windows_contract_changed")
         check("candidate" not in target, "kiro_arm64_release_contract_changed")
         check(not installer and not entry and stock is None, "kiro_arm64_candidate_not_pinned")
         return
 
     check(stock in (None, "1") and (stock is None or entry), "kiro_stock_input_invalid")
-    candidate = target["candidate"]
+    check(target["status"] == "reviewed" and target["archive_format"] == "msi"
+          and not target["cli_local"] and not target["session_model"],
+          "kiro_windows_contract_changed")
+    candidate = {"version": target["version"], "url": target["archive_url"],
+                 "args": target["args"], "size": target["archive_size"],
+                 "sha256": target["archive_sha256"], "entry": {
+                     "name": target["bin"], "size": target["msi"]["file_size"],
+                     "sha256": target["files"][target["bin"]]}}
     expected_entry = candidate["entry"]
     url = ("https://prod.download.cli.kiro.dev/stable/3.0.0/"
            "kiro-cli-x86_64-pc-windows-msvc.msi")
@@ -139,22 +147,90 @@ def require_rejection(context, check, route, method, reason, category, body=None
         check(False, category)
 
 
+def check_install(context, verifier):
+    check = verifier.check
+    target = json.loads((verifier.ROOT / (
+        "crates/libs/acp-agent-registry/src/managed_runtime/windows/kiro.json"
+    )).read_text(encoding="utf-8"))["x86_64"]
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "kiro_install_unavailable")
+    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+    check(default["command"] == "" and not default.get("args")
+          and json.loads(context.request("/global/config/acp/installed"))[AGENT] is False,
+          "kiro_expected_cold_install")
+    base = (Path(context.env["VIBEWINDOW_CONFIG_DIR"]) if context.env.get("VIBEWINDOW_CONFIG_DIR")
+            else Path(context.env["LOCALAPPDATA"]) / "shiju")
+    runtime = base / "acp-runtime/windows" / f"kiro-{VERSION}-x86_64"
+    check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
+          "kiro_install_not_private_or_cold")
+
+    def install():
+        return json.loads(verifier.http_body(
+            context.url, INSTALL + "?report=true", context.token, method="POST", timeout=600,
+        ))
+
+    result = install()
+    check(result["success"] is True and "发布托管运行时" in result["steps"],
+          "kiro_cold_install_failed")
+    entry = runtime / target["bin"]
+    expected = {"size": target["msi"]["file_size"], "sha256": target["files"][target["bin"]]}
+    check(not verifier.linked(runtime) and entry.resolve().is_relative_to(context.root.resolve()),
+          "kiro_installed_path_not_private")
+    verify_file(verifier, entry, expected, "installed_entry")
+    check(verifier.pe_architecture(entry) == "x64", "kiro_installed_architecture_mismatch")
+    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+    command = Path(default["command"])
+    check(command.is_absolute() and command.resolve() == entry.resolve()
+          and default["args"] == STOCK_ARGS
+          and json.loads(context.request("/global/config/acp/installed"))[AGENT] is True,
+          "kiro_installed_entry_mismatch")
+    result = install()
+    check(result["success"] is True and "发布托管运行时" not in result["steps"],
+          "kiro_install_not_idempotent")
+    with entry.open("r+b") as image:
+        image.seek(-1, 2)
+        original = image.read(1)
+        try:
+            image.seek(-1, 2)
+            image.write(bytes([original[0] ^ 1]))
+            image.flush()
+            check(json.loads(context.request("/global/config/acp/installed"))[AGENT] is False,
+                  "kiro_tampered_entry_discovered")
+            result = install()
+            check(result["success"] is False
+                  and result["message"] == "Windows ACP artifact checksum mismatch",
+                  "kiro_tampered_install_not_rejected")
+        finally:
+            image.seek(-1, 2)
+            image.write(original)
+    verify_file(verifier, entry, expected, "restored_entry")
+    check(json.loads(context.request("/global/config/acp/installed"))[AGENT] is True,
+          "kiro_fixture_not_restored")
+    context._report["kiro_install"] = {
+        "architecture": "x64", "version": VERSION, "entry_sha256": expected["sha256"],
+        "cold_install": True, "idempotent": True, "tamper_rejected": True,
+    }
+
+
 def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
     stock = inspect_candidate(context, verifier)
 
-    instructions = json.loads(context.request(INSTALL))
-    check(instructions["supported"] is False and instructions["commands"] == [],
-          "kiro_unreviewed_install_advertised")
-    check(instructions.get("unavailable_reason") == NO_ARTIFACT,
-          "kiro_install_capability_reason_mismatch")
-    require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT, "kiro_install_not_rejected")
-
-    default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))[AGENT]
-    check(installed is False and default["command"] == "" and not default.get("args"),
-          "kiro_unreviewed_launch_advertised")
+    if context.architecture == "x64":
+        check_install(context, verifier)
+    else:
+        instructions = json.loads(context.request(INSTALL))
+        check(instructions["supported"] is False and instructions["commands"] == [],
+              "kiro_unreviewed_install_advertised")
+        check(instructions.get("unavailable_reason") == NO_ARTIFACT,
+              "kiro_install_capability_reason_mismatch")
+        require_rejection(context, check, INSTALL, "POST", NO_ARTIFACT, "kiro_install_not_rejected")
+        default = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+        installed = json.loads(context.request("/global/config/acp/installed"))[AGENT]
+        check(installed is False and default["command"] == "" and not default.get("args"),
+              "kiro_unreviewed_launch_advertised")
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}
                 for source in SOURCES]

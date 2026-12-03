@@ -88,6 +88,7 @@ enum ArchiveFormat {
     #[default]
     Zip,
     Pe,
+    Msi,
     TarGz,
     Components,
 }
@@ -130,6 +131,7 @@ struct NativeArtifact {
     #[serde(default)]
     archive_format: ArchiveFormat,
     archive_size: Option<u64>,
+    msi: Option<MsiPayload>,
     archive_unpacked_size: Option<u64>,
     archive_root: Option<String>,
     #[serde(default)]
@@ -160,6 +162,19 @@ struct ArchiveComponent {
     archive_size: u64,
     archive_format: String,
     members: std::collections::BTreeMap<String, String>,
+}
+
+/// One signed MSI used exclusively as a read-only database, never installed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MsiPayload {
+    product_version: String,
+    template: String,
+    cabinet: String,
+    cabinet_size: u64,
+    cabinet_sha256: String,
+    member: String,
+    file_size: u64,
 }
 
 /// A fixed npm CLI symlink becomes a regular forwarding script locally. Loading
@@ -338,6 +353,32 @@ impl NativeArtifact {
                 || !patch.is_empty()
                 || !self.original.is_empty())
         {
+            return Err(INVALID_CONTRACT.into());
+        }
+        if matches!(self.archive_format, ArchiveFormat::Msi) {
+            let msi = self.msi.as_ref().ok_or(INVALID_CONTRACT)?;
+            if self.archive_size.is_none_or(|size| size == 0)
+                || contract.bin.contains('/')
+                || contract.files.len() != 1
+                || contract.engine.is_some()
+                || self.script.is_some()
+                || contract.patch_sha256.is_some()
+                || !patch.is_empty()
+                || !self.original.is_empty()
+                || !self.archive_components.is_empty()
+                || self.cli_local || self.session_model
+                || !file_component(&msi.product_version)
+                || !matches!(msi.template.as_str(), "x64;1033" | "Arm64;1033")
+                || !file_component(&msi.cabinet) || !msi.cabinet.ends_with(".cab")
+                || !file_component(&msi.member)
+                || msi.cabinet_size == 0 || msi.file_size == 0
+                || msi.cabinet_size >= self.archive_size.unwrap_or_default()
+                || msi.file_size > u64::from(u32::MAX)
+                || !sha256(&msi.cabinet_sha256)
+            {
+                return Err(INVALID_CONTRACT.into());
+            }
+        } else if self.msi.is_some() {
             return Err(INVALID_CONTRACT.into());
         }
         if let Some(script) = &self.script
@@ -637,6 +678,13 @@ fn verify_native(
         return Err("Windows ACP installation is missing a reviewed directory".into());
     }
     let entry = directory.join(&artifact.contract.bin);
+    if let Some(msi) = &artifact.msi
+        && (entry.metadata().ok().map(|metadata| metadata.len()) != Some(msi.file_size)
+            || !matches!((arch, msi.template.as_str()),
+                ("x86_64", "x64;1033") | ("aarch64", "Arm64;1033")))
+    {
+        return Err("Windows ACP MSI payload size or architecture differs from the reviewed input".into());
+    }
     if matches!(artifact.archive_format, ArchiveFormat::Pe)
         && entry.metadata().ok().map(|metadata| metadata.len()) != artifact.archive_size
     {
@@ -914,6 +962,10 @@ pub(super) async fn install_native(
         std::fs::write(assets.join("windows_components.py"), include_bytes!("windows_components.py"))
             .map_err(|_| "Cannot stage Windows ACP component installer")?;
     }
+    if matches!(artifact.archive_format, ArchiveFormat::Msi) {
+        std::fs::write(assets.join("windows_msi.py"), include_bytes!("windows_msi.py"))
+            .map_err(|_| "Cannot stage Windows ACP MSI reader")?;
+    }
     if !artifact.archive_components.is_empty() {
         std::fs::write(assets.join("windows_archive_components.py"), include_bytes!("windows_archive_components.py"))
             .map_err(|_| "Cannot stage Windows ACP component installer")?;
@@ -967,3 +1019,7 @@ mod archive_components_tests;
 #[cfg(test)]
 #[path = "windows_cortex_code_tests.rs"]
 mod cortex_code_tests;
+
+#[cfg(test)]
+#[path = "windows_kiro_tests.rs"]
+mod kiro_tests;

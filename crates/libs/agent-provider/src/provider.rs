@@ -378,6 +378,47 @@ pub async fn get_provider_for_connection(
     Ok(snapshot.filtered.providers.get(provider_id).cloned())
 }
 
+/// Resolve a model from its current binding, renewing only that connection's expired grant.
+pub async fn get_provider_for_bound_model(
+    provider_id: &str,
+    model_id: &str,
+    connection: &model_types::ModelConnectionRef,
+    api: &ApiInfo,
+) -> Result<Option<Info>, CatalogError> {
+    let snapshot = catalog_state_with_discovery(false, AmbientAccounts::Read).await?;
+    if snapshot.current_connection(provider_id) != Some(connection.id.as_str()) {
+        return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+    }
+    let provider = snapshot.filtered.providers.get(provider_id);
+    let Some(version) = snapshot.connection_versions.get(provider_id).and_then(Option::as_ref)
+    else {
+        return Ok(provider.cloned());
+    };
+    if version.key.binding_revision != connection.revision {
+        return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+    }
+    if provider.is_some_and(|provider| provider.models.contains_key(model_id)) {
+        return Ok(provider.cloned());
+    }
+    if version.key.endpoint_revision.as_ref().is_none_or(|(url, adapter)| {
+        url != &api.url || adapter != &api.adapter
+    })
+    {
+        return get_provider_for_connection(provider_id, &connection.id).await;
+    }
+    let Some(renew) = installed_host().2 else {
+        return Ok(provider.cloned());
+    };
+    renew(provider_config().await?, version.key.clone()).await?;
+    let current = catalog_state_with_discovery(false, AmbientAccounts::Read).await?;
+    if current.connection_versions.get(provider_id).and_then(Option::as_ref)
+        .is_none_or(|current| current.key != version.key)
+    {
+        return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+    }
+    Ok(current.filtered.providers.get(provider_id).cloned())
+}
+
 /// 获取指定模型信息
 ///
 /// 查找并返回指定提供商下的模型信息。如果模型 ID 不存在，
@@ -1052,21 +1093,29 @@ pub struct Host {
         Result<model_catalog::DeploymentCatalogs, config::Error>,
     >,
 }
-static HOST: std::sync::OnceLock<(Host, Option<ReadConnections>)> = std::sync::OnceLock::new();
+type RenewConnectionGrant =
+    fn(config::Config, model_catalog::ConnectionCatalogKey)
+        -> agent_project::BoxFuture<Result<(), config::Error>>;
+type InstalledHost = (Host, Option<ReadConnections>, Option<RenewConnectionGrant>);
+static HOST: std::sync::OnceLock<InstalledHost> = std::sync::OnceLock::new();
 
 pub fn install_host(host: Host) {
-    let _ = HOST.get_or_init(|| (host, None));
+    let _ = HOST.get_or_init(|| (host, None, None));
 }
 
-pub fn install_host_with_connections(host: Host, read_connections: ReadConnections) {
-    let _ = HOST.get_or_init(|| (host, Some(read_connections)));
+pub fn install_host_with_connections(
+    host: Host,
+    read_connections: ReadConnections,
+    renew_connection_grant: RenewConnectionGrant,
+) {
+    let _ = HOST.get_or_init(|| (host, Some(read_connections), Some(renew_connection_grant)));
 }
 
 fn host() -> &'static Host {
     &installed_host().0
 }
 
-fn installed_host() -> &'static (Host, Option<ReadConnections>) {
+fn installed_host() -> &'static InstalledHost {
     HOST.get().expect("provider host must be installed before catalog access")
 }
 

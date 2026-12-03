@@ -39,6 +39,17 @@ mod connections {
     const RETRY_DELAY: Duration = Duration::from_secs(15);
     static CACHE: LazyLock<ConnectionCatalogCache> = LazyLock::new(ConnectionCatalogCache::default);
 
+    #[cfg(test)]
+    pub(super) async fn expire_grant(model: &agent_provider::provider::Model) {
+        let tenant = crate::session::ui_store::current_tenant_scope();
+        let directory = agent_project::instance::directory();
+        let selections = read_selections(&tenant, &directory).await.unwrap();
+        let selection = selections[&model.provider_id].as_ref().unwrap();
+        let mut key = key(tenant, &directory, selection);
+        key.endpoint_revision = Some((model.api.url.clone(), model.api.adapter.clone()));
+        CACHE.age_grant_for_test(&key, GRANT_TTL);
+    }
+
     pub(super) async fn read(
         config: Config,
         mut discover: bool,
@@ -65,6 +76,7 @@ mod connections {
                         Some(selection) => {
                             selected_catalog(
                                 tenant, directory, config, selection, discover, refresh,
+                                None,
                             )
                             .await?
                         }
@@ -198,6 +210,29 @@ mod connections {
             .map_err(|_| unavailable())
     }
 
+    pub(super) async fn renew(config: Config, expected: ConnectionCatalogKey) -> Result<(), Error> {
+        let tenant = crate::session::ui_store::current_tenant_scope();
+        let directory = agent_project::instance::directory();
+        if tenant != expected.scope || directory != expected.directory
+            || expected.method_id != gateway_provider::API_KEY_METHOD_ID
+            || GLM_CODING_PLAN_PROVIDERS.contains(&expected.provider_id.as_str())
+            || expected.provider_id == RETIRED_UMANS_CODING_PLAN
+        {
+            return Ok(());
+        }
+        let selections = read_selections(&tenant, &directory).await?;
+        let Some(Some(selection)) = selections.get(&expected.provider_id) else {
+            return Ok(());
+        };
+        selected_catalog(&tenant, &directory, &config, selection, false, false, Some(&expected))
+            .await?;
+        let current = read_selections(&tenant, &directory).await?;
+        if !same_selection(current.get(&expected.provider_id), &Some(selection.clone())) {
+            CACHE.invalidate(&expected);
+        }
+        Ok(())
+    }
+
     fn key(
         scope: TenantScope,
         directory: &str,
@@ -222,6 +257,7 @@ mod connections {
         selection: &SelectedConnection,
         discover: bool,
         refresh: bool,
+        renew: Option<&ConnectionCatalogKey>,
     ) -> Result<ConnectionCatalog, Error> {
         let mut key = key(tenant.clone(), directory, selection);
         if !is_registered_method(&key.method_id) {
@@ -490,14 +526,29 @@ mod connections {
             // or its model list reusable after a provider configuration change.
             key.endpoint_revision = Some((endpoint.url.clone(), endpoint.adapter.clone()));
             let cached = CACHE.read(&key);
-            if discover
+            use super::super::connections::opencode_go;
+            // Static-plan branches do not revalidate an API key against an upstream catalog.
+            let renewal_allowed = renew == Some(&key)
+                && matches!(&selection.credential, ConnectionCredential::ApiKey { target: Some(_), .. })
+                && key.method_id == gateway_provider::API_KEY_METHOD_ID
+                && key.provider_id != opencode_go::PROVIDER
+                && key.provider_id != kuae_coding::PROVIDER
+                && key.provider_id != tencent_coding::PROVIDER
+                && tencent_token::base(&key.provider_id).is_none()
+                && !alibaba_coding::PROVIDERS.contains(&key.provider_id.as_str());
+            let ticket = if renewal_allowed {
+                CACHE.begin_renewal(key.clone(), GRANT_TTL, RETRY_DELAY)
+            } else if discover
                 && (refresh
                     || cached
                         .as_ref()
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
-                && let Some(ticket) = CACHE.begin(key.clone())
             {
-                use super::super::connections::opencode_go;
+                CACHE.begin(key.clone())
+            } else {
+                None
+            };
+            if let Some(ticket) = ticket {
                 if key.provider_id == opencode_go::PROVIDER {
                     let catalog = provider_model_cache::snapshot().await;
                     let grants = match catalog.providers.get(opencode_go::PROVIDER) {
@@ -902,6 +953,24 @@ pub(crate) async fn read_connections(
         let _ = (config, discover, refresh);
         Ok(ConnectionCatalogs::new())
     }
+}
+
+pub(crate) async fn renew_connection_grant(
+    config: Config,
+    expected: agent_provider::model_catalog::ConnectionCatalogKey,
+) -> Result<(), Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return connections::renew(config, expected).await;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (config, expected);
+        Ok(())
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) async fn expire_grant_for_test(model: &agent_provider::provider::Model) {
+    connections::expire_grant(model).await;
 }
 
 #[cfg(not(target_arch = "wasm32"))]

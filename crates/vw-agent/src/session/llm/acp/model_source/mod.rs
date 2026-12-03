@@ -55,7 +55,7 @@ async fn prepare_with_mounts(
     // Resolve the current catalog on every issue/reissue; persisted launch records
     // cannot supply a Provider snapshot or resurrect removed models.
     let resolved = if let Some(connection) = model.connection() {
-        provider::get_provider_for_connection(&model.provider_id, &connection.id)
+        provider::get_provider_for_bound_model(&model.provider_id, &model.id, connection, &model.api)
             .await?
             .and_then(|mut provider| provider.models.remove(&model.id))
             .ok_or_else(|| anyhow::anyhow!("ACP model connection is unavailable"))?
@@ -64,6 +64,9 @@ async fn prepare_with_mounts(
     };
     llm_runtime::prompt::validate_acp_model_snapshot(model, &resolved)
         .map_err(anyhow::Error::msg)?;
+    if mounts.is_some() && model.capabilities.toolcall && !resolved.capabilities.toolcall {
+        anyhow::bail!("ACP mounted launch requires the currently authorized model's tool capability");
+    }
     let protocol = llm_runtime::prompt::validate_acp_model_connection(&resolved, Some(agent))
         .map_err(anyhow::Error::msg)?;
     let identity = launch_identity(context.project.id.clone(), agent, &resolved, session);

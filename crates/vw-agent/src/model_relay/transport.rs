@@ -179,6 +179,7 @@ pub(crate) struct ConnectionBackend {
     transport: model_transport::provider_transport::ProviderTransport,
     binding: model_transport::ConnectionRelayIdentity,
     expected_api: model_types::ApiInfo,
+    expected_tool_calls: bool,
     protocol: Option<model_protocols::ModelProtocol>,
     chatgpt_local: crate::provider::connections::chatgpt::Local,
     #[cfg(any(test, feature = "model-connection-test-support"))]
@@ -221,6 +222,7 @@ impl ConnectionBackend {
                 revision: connection.revision.clone(),
             },
             expected_api: model.api.clone(),
+            expected_tool_calls: protocol.is_some() && model.capabilities.toolcall,
             protocol,
             chatgpt_local: crate::provider::connections::chatgpt::local(),
             #[cfg(any(test, feature = "model-connection-test-support"))]
@@ -241,9 +243,15 @@ impl ConnectionBackend {
             relay_diagnostics::reject(identity, phase, Rejection::ProjectMismatch, StatusCode::FORBIDDEN);
             return Err(StatusCode::FORBIDDEN);
         }
-        let provider = crate::provider::provider::get_provider_for_connection(
+        let connection = model_types::ModelConnectionRef {
+            id: self.binding.connection_id.clone(),
+            revision: self.binding.revision.clone(),
+        };
+        let provider = crate::provider::provider::get_provider_for_bound_model(
             &identity.provider,
-            &self.binding.connection_id,
+            &identity.model,
+            &connection,
+            &self.expected_api,
         )
         .await
         .map_err(|error| match error {
@@ -267,6 +275,7 @@ impl ConnectionBackend {
                 StatusCode::FORBIDDEN
             })?;
         if model.api != self.expected_api
+            || (self.expected_tool_calls && !model.capabilities.toolcall)
             || !model.connection().is_some_and(|connection| {
                 connection.id == self.binding.connection_id
                     && connection.revision == self.binding.revision

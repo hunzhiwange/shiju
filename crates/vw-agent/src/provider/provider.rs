@@ -17,6 +17,7 @@ pub(crate) fn ensure_host() {
         |config, discover, refresh| {
             Box::pin(super::model_catalog::read_connections(config, discover, refresh))
         },
+        |config, key| Box::pin(super::model_catalog::renew_connection_grant(config, key)),
     );
 }
 pub async fn list() -> Result<std::collections::HashMap<String, Info>, CatalogError> {

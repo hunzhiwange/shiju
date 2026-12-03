@@ -62,6 +62,7 @@ pub struct ConnectionCatalogSnapshot {
     pub models: Option<Arc<AuthorizedModels>>,
     checked_at: Option<Instant>,
     public_models: Option<Arc<provider_model_cache::Provider>>,
+    previously_authorized: bool,
 }
 
 impl ConnectionCatalogSnapshot {
@@ -74,8 +75,13 @@ impl ConnectionCatalogSnapshot {
     }
 
     pub fn is_fresh(&self, success_ttl: Duration, failure_ttl: Duration) -> bool {
+        self.is_fresh_at(Instant::now(), success_ttl, failure_ttl)
+    }
+
+    fn is_fresh_at(&self, now: Instant, success_ttl: Duration, failure_ttl: Duration) -> bool {
         self.checked_at.is_some_and(|checked_at| {
-            checked_at.elapsed() < if self.models.is_some() { success_ttl } else { failure_ttl }
+            now.saturating_duration_since(checked_at)
+                < if self.models.is_some() { success_ttl } else { failure_ttl }
         })
     }
 }
@@ -93,6 +99,10 @@ pub enum ConnectionCatalog {
 }
 
 pub type ConnectionCatalogs = BTreeMap<String, ConnectionCatalog>;
+
+#[cfg(test)]
+#[path = "model_catalog_renewal_tests.rs"]
+mod renewal_tests;
 pub(crate) type ConnectionCatalogVersions = BTreeMap<String, Option<ConnectionCatalogVersion>>;
 
 #[derive(PartialEq, Eq)]
@@ -143,6 +153,14 @@ impl Drop for ConnectionDiscovery<'_> {
 }
 
 impl ConnectionCatalogCache {
+    #[cfg(feature = "test-support")]
+    pub fn age_grant_for_test(&self, key: &ConnectionCatalogKey, age: Duration) {
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entries.get_mut(key).expect("discovered grant");
+        assert!(entry.models.is_some());
+        entry.checked_at = Some(Instant::now() - age);
+    }
+
     pub fn read(&self, key: &ConnectionCatalogKey) -> Option<ConnectionCatalogSnapshot> {
         self.state.lock().unwrap().entries.get(key).cloned()
     }
@@ -153,13 +171,55 @@ impl ConnectionCatalogCache {
         if state.entries.get(&key).is_some_and(|entry| entry.checked_at.is_none()) {
             return None;
         }
+        Some(self.begin_locked(&mut state, key))
+    }
+
+    /// A bound request may renew a cached grant, but cannot bootstrap a new scope.
+    pub fn begin_renewal(
+        &self,
+        key: ConnectionCatalogKey,
+        success_ttl: Duration,
+        failure_ttl: Duration,
+    ) -> Option<ConnectionDiscovery<'_>> {
+        self.begin_renewal_at(key, Instant::now(), success_ttl, failure_ttl)
+    }
+
+    fn begin_renewal_at(
+        &self,
+        key: ConnectionCatalogKey,
+        now: Instant,
+        success_ttl: Duration,
+        failure_ttl: Duration,
+    ) -> Option<ConnectionDiscovery<'_>> {
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entries.get(&key)?;
+        if !entry.previously_authorized
+            || entry.is_pending()
+            || entry.is_fresh_at(now, success_ttl, failure_ttl)
+        {
+            return None;
+        }
+        Some(self.begin_locked(&mut state, key))
+    }
+
+    fn begin_locked(
+        &self,
+        state: &mut ConnectionCacheState,
+        key: ConnectionCatalogKey,
+    ) -> ConnectionDiscovery<'_> {
+        let previously_authorized =
+            state.entries.get(&key).is_some_and(|entry| entry.previously_authorized);
         state.revision += 1;
         let revision = state.revision;
         state.entries.insert(
             key.clone(),
-            ConnectionCatalogSnapshot { revision, ..ConnectionCatalogSnapshot::default() },
+            ConnectionCatalogSnapshot {
+                revision,
+                previously_authorized,
+                ..ConnectionCatalogSnapshot::default()
+            },
         );
-        Some(ConnectionDiscovery { cache: self, key, revision })
+        ConnectionDiscovery { cache: self, key, revision }
     }
 
     fn finish(
@@ -169,10 +229,12 @@ impl ConnectionCatalogCache {
         public_models: Option<Arc<provider_model_cache::Provider>>,
     ) -> bool {
         let mut state = self.state.lock().unwrap();
-        if state.entries.get(&discovery.key).map(|entry| entry.revision) != Some(discovery.revision)
-        {
+        let Some(entry) = state.entries.get(&discovery.key)
+            .filter(|entry| entry.revision == discovery.revision)
+        else {
             return false;
-        }
+        };
+        let previously_authorized = entry.previously_authorized || models.is_some();
         state.revision += 1;
         let revision = state.revision;
         state.entries.insert(
@@ -182,6 +244,7 @@ impl ConnectionCatalogCache {
                 models: models.map(Arc::new),
                 checked_at: Some(Instant::now()),
                 public_models,
+                previously_authorized,
             },
         );
         true

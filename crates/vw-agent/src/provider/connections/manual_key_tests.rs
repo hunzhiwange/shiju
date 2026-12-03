@@ -188,6 +188,19 @@ pub async fn model_connection_manual_key_remote_gateway_lifecycle() {
                             provider, "fixture-embedding", &connection_id,
                         ).await.is_err());
                     }
+                    #[cfg(test)]
+                    if provider == "fixture-openai" {
+                        let connection = model.connection().unwrap();
+                        crate::provider::model_catalog::expire_grant_for_test(&model).await;
+                        assert!(crate::provider::provider::list_without_account_discovery()
+                            .await.unwrap().get(provider).is_none());
+
+                        let mut stale = connection.clone();
+                        stale.revision.push_str(":stale");
+                        assert!(crate::provider::provider::get_provider_for_bound_model(
+                            provider, &model.id, &stale, &model.api,
+                        ).await.is_err());
+                    }
                     use llm_runtime::{Error, StreamEvent};
                     use message_types::AssistantError;
                     let (tokens, mut received) = tokio::sync::mpsc::unbounded_channel();
@@ -212,6 +225,13 @@ pub async fn model_connection_manual_key_remote_gateway_lifecycle() {
         )
         .await
         .unwrap();
+        #[cfg(test)]
+        if provider == "fixture-openai" {
+            let (actual, method, headers) = capture.try_recv().unwrap();
+            assert_eq!(actual, format!("{base}/models"));
+            assert_eq!(method, Method::GET);
+            assert_auth(&headers, header, expected);
+        }
         for (method, operation) in [(Method::GET, "models"), (Method::POST, operation)] {
             let (actual, sent_method, headers) = capture.try_recv().unwrap();
             assert_eq!(actual, format!("{base}/{operation}"));

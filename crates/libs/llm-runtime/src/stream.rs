@@ -277,8 +277,10 @@ async fn stream_inner<H: Host>(
             if cli_local {
                 Ok(Some(acp_route_provider_info()))
             } else if let Some(connection) = connection {
-                provider::get_provider_for_connection(&input.model.provider_id, &connection.id)
-                    .await
+                provider::get_provider_for_bound_model(
+                    &input.model.provider_id, &input.model.id, connection, &input.model.api,
+                )
+                .await
             } else {
                 provider::get_provider(&input.model.provider_id).await
             }

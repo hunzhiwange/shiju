@@ -255,7 +255,10 @@ def run(context):
                                   body(context, session, probe.prompt),
                                   extra_headers={'X-VW-Stream-Request-ID': request_id})
             try:
-                context.check('cancellation', probe.started.wait(15))
+                # A fresh reviewed runtime rehashes its executable closure before
+                # reaching the upstream. This deadline covers startup, while the
+                # cancellation response below remains separately bounded.
+                context.check('cancellation', probe.started.wait(120))
                 stopped = get(context, 'cancellation', f'/chat/stream/{request_id}/stop' + query,
                               {}, method='POST')
                 context.check('cancellation', stopped['cancelled'] is True)

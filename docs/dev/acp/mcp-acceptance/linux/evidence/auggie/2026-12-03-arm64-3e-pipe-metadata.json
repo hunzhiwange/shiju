@@ -1,0 +1,91 @@
+[
+  {
+    "pid": 97609,
+    "state": null,
+    "executable": "python3.10",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 97613,
+    "state": null,
+    "executable": "python3.10",
+    "NoNewPrivs": "0",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 98119,
+    "state": null,
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "0",
+    "Seccomp_filters": "0"
+  },
+  {
+    "pid": 98120,
+    "state": null,
+    "executable": "bwrap",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "1"
+  },
+  {
+    "pid": 98121,
+    "state": null,
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02000000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02000001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 98121,
+    "state": null,
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "0"
+  },
+  {
+    "pid": 98121,
+    "state": null,
+    "executable": "entry (deleted)",
+    "NoNewPrivs": "1",
+    "Seccomp": "2",
+    "Seccomp_filters": "2",
+    "queues": {
+      "0": {
+        "queued_bytes": 0,
+        "flags": "02004000"
+      },
+      "1": {
+        "queued_bytes": 0,
+        "flags": "02004001"
+      }
+    },
+    "wait_channel": "ep_poll"
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "diagnostic_only": true,
+  "temporary_mount_wrapper": true,
+  "source_sha256": "b1548809c5da8cf565d55a48f84de22394c725a2cf8667db1b5efa06d1c11aa0",
+  "differences": [
+    {
+      "mode": "request_id_zero",
+      "diagnostic_only": true,
+      "initialize_response": true,
+      "new_response": true,
+      "exit": 0,
+      "stderr_nonempty": false
+    },
+    {
+      "mode": "nonblocking_stdio",
+      "diagnostic_only": true,
+      "initialize_response": true,
+      "new_response": true,
+      "exit": 0,
+      "stderr_nonempty": false
+    }
+  ],
+  "model_acceptance": false
+}

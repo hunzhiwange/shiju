@@ -87,6 +87,29 @@ fn harn_control_refuses_host_environment_override_and_mcp_before_native() {
     }
 }
 
+#[test]
+fn harn_control_blocks_native_rpc_bypasses_and_foreign_notifications() {
+    let mut control = owned();
+    for method in
+        ["fs/write_text_file", "fs/read_text_file", "terminal/create", "session/request_permission"]
+    {
+        let request = json!({"id":99,"method":method,"params":{"sessionId":"owned"}});
+        let Route::Native(response) = control.native(request, Path::new("/host/work")) else {
+            panic!("direct native host method escaped the read-only gate")
+        };
+        assert!(response.get("error").is_some());
+    }
+    let notification = |sid| json!({"method":"session/update","params":{"sessionId":sid}});
+    assert!(matches!(
+        control.native(notification("other"), Path::new("/host/work")),
+        Route::Discard
+    ));
+    assert!(matches!(
+        control.native(notification("owned"), Path::new("/host/work")),
+        Route::Host(_)
+    ));
+}
+
 #[tokio::test]
 async fn harn_control_retains_partial_frame_when_read_future_is_cancelled() {
     use tokio::io::{AsyncWriteExt, BufReader};

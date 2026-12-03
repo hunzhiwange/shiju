@@ -18,6 +18,7 @@ pub(super) struct Control {
 pub(super) enum Route {
     Host(Value),
     Native(Value),
+    Discard,
 }
 fn id(frame: &Value) -> String {
     frame["id"].to_string()
@@ -108,7 +109,20 @@ impl Control {
             return Route::Host(frame);
         }
         if method != "builtin_call" {
-            return Route::Host(frame);
+            if method == "session/update"
+                && frame["params"]["sessionId"]
+                    .as_str()
+                    .is_some_and(|sid| self.sessions.contains(sid))
+            {
+                return Route::Host(frame);
+            }
+            // Never let a native extension bypass the read-only builtin gate
+            // by directly requesting host filesystem, terminal or permission RPCs.
+            return if frame.get("id").is_some() {
+                Route::Native(fail(&frame, "Harn candidate refuses this native host method"))
+            } else {
+                Route::Discard
+            };
         }
         let params = &frame["params"];
         let sid = params["sessionId"].as_str().unwrap_or("");
@@ -172,6 +186,7 @@ pub(super) async fn bridge(
         let (frame, to_host) = match route {
             Route::Host(frame) => (frame, true),
             Route::Native(frame) => (frame, false),
+            Route::Discard => continue,
         };
         let mut bytes = serde_json::to_vec(&frame).map_err(io::Error::other)?;
         bytes.push(b'\n');

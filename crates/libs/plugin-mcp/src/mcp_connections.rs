@@ -261,10 +261,10 @@ impl McpSessionConnections {
         let settings = settings(server)?;
         let startup = timeout
             .or(settings.startup_timeout_ms.map(Duration::from_millis))
-            .unwrap_or(Duration::from_secs(30));
+            .unwrap_or(mcp_client::catalog::DEFAULT_STARTUP_TIMEOUT);
         let call = timeout
             .or(settings.tool_timeout_ms.map(Duration::from_millis))
-            .unwrap_or(Duration::from_secs(60));
+            .unwrap_or(Duration::from_secs(300));
         if startup.is_zero() || call.is_zero() {
             bail!("MCP timeouts must be positive");
         }
@@ -357,24 +357,17 @@ impl McpSessionConnections {
             let form_owner = self.form_owner.clone();
             let host = self.host.clone();
             let task = runtime().spawn(async move {
-                let operation = async {
-                    let client = host.open_peer(
-                        startup_server, startup, closed, form_owner,
-                    )
-                    .await?;
-                    if client.peer_info().is_some_and(|info| info.capabilities.tools.is_some()) {
-                        client
-                            .service()
-                            .catalogs
-                            .tools(client.peer())
-                            .await
-                            .context("failed to obtain initial MCP tool catalog")?;
-                    }
-                    Ok::<_, anyhow::Error>(client)
-                };
-                tokio::time::timeout(startup, operation)
-                    .await
-                    .context("MCP startup or initial tool catalog timed out")?
+                let client = tokio::time::timeout(
+                    startup,
+                    host.open_peer(startup_server, startup, closed, form_owner),
+                ).await.with_context(|| format!("MCP initialization timed out after {startup:?}"))??;
+                if client.peer_info().is_some_and(|info| info.capabilities.tools.is_some()) {
+                    tokio::time::timeout(startup, client.service().catalogs.tools(client.peer()))
+                        .await
+                        .with_context(|| format!("MCP initial tools/list timed out after {startup:?}"))?
+                        .context("failed to obtain initial MCP tool catalog")?;
+                }
+                Ok::<_, anyhow::Error>(client)
             });
             let _abort = AbortOnDrop(task.abort_handle());
             let client = tokio::select! {

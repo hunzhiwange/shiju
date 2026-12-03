@@ -74,18 +74,18 @@ pub struct NoopClient {
 
 impl Default for NoopClient {
     fn default() -> Self {
-        Self::with_cancellation(tokio_util::sync::CancellationToken::new())
+        Self::with_cancellation(tokio_util::sync::CancellationToken::new(), crate::catalog::DEFAULT_STARTUP_TIMEOUT)
     }
 }
 impl NoopClient {
-    fn with_cancellation(closed: tokio_util::sync::CancellationToken) -> Self {
+    fn with_cancellation(closed: tokio_util::sync::CancellationToken, startup: Duration) -> Self {
         Self {
             host: None,
             form_owner: None,
             form_server: String::new(),
             closed: closed.clone(),
             raw_responses: Default::default(),
-            catalogs: std::sync::Arc::new(crate::McpCatalogs::new(closed)),
+            catalogs: std::sync::Arc::new(crate::McpCatalogs::with_tool_list_timeout(closed, startup)),
             info: crate::capabilities::client_info(),
         }
     }
@@ -277,7 +277,7 @@ pub async fn open_isolated_stdio_peer(
     timeout: Duration,
     closed: tokio_util::sync::CancellationToken,
 ) -> anyhow::Result<RunningMcpPeer> {
-    let client = NoopClient::with_cancellation(closed);
+    let client = NoopClient::with_cancellation(closed, timeout);
     let transport = wire_stdio::StdioTransport::new(command, client.raw_responses.clone(), true, None)?;
     let peer = with_connect_timeout("isolated stdio", timeout, wire_check::serve(client, transport, true)).await?;
     crate::capabilities::validate_server_protocol(peer.peer_info())?;
@@ -322,7 +322,7 @@ async fn open_server_peer_inner(
     cleanup: Option<wire_http::ConnectionCheckCleanup>,
 ) -> anyhow::Result<RunningMcpPeer> {
     let connection_check = check_http_io.is_some();
-    let mut peer_client = NoopClient::with_cancellation(closed);
+    let mut peer_client = NoopClient::with_cancellation(closed, timeout);
     if form_owner.is_some() {
         peer_client.info.capabilities.elicitation =
             Some(rmcp::model::ElicitationCapability { schema_validation: Some(true) });

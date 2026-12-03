@@ -6,19 +6,33 @@ use rmcp::{
 };
 use std::{collections::HashSet, time::Duration};
 
+pub const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub async fn list_tools(peer: &Peer<RoleClient>) -> Result<Vec<Tool>> {
-    collect("tools/list", |cursor| async move {
+    list_tools_with_timeout(peer, DEFAULT_STARTUP_TIMEOUT).await
+}
+
+pub(crate) async fn list_tools_with_timeout(peer: &Peer<RoleClient>, timeout: Duration) -> Result<Vec<Tool>> {
+    collect_with_timeout("tools/list", timeout, |cursor| async move {
         let page = peer.list_tools(Some(PaginatedRequestParam { cursor })).await?;
         Ok((page.tools, page.next_cursor))
     })
     .await
 }
-pub async fn collect<T, F, Fut>(method: &str, mut fetch: F) -> Result<Vec<T>>
+pub async fn collect<T, F, Fut>(method: &str, fetch: F) -> Result<Vec<T>>
 where
     F: FnMut(Option<String>) -> Fut,
     Fut: std::future::Future<Output = Result<(Vec<T>, Option<String>)>>,
 {
-    tokio::time::timeout(Duration::from_secs(30), async {
+    collect_with_timeout(method, DEFAULT_STARTUP_TIMEOUT, fetch).await
+}
+
+async fn collect_with_timeout<T, F, Fut>(method: &str, timeout: Duration, mut fetch: F) -> Result<Vec<T>>
+where
+    F: FnMut(Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<(Vec<T>, Option<String>)>>,
+{
+    tokio::time::timeout(timeout, async {
         let mut tools = Vec::new();
         let mut cursor = None;
         let mut seen = HashSet::new();

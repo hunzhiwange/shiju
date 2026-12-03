@@ -111,6 +111,18 @@ async fn codex_plugin_compat_t18_serializes_startup_and_survives_bridge_runtime_
 }
 
 #[tokio::test]
+async fn codex_plugin_compat_t18_initialize_and_tools_list_get_separate_deadlines() {
+    let root = tempfile::tempdir().unwrap();
+    let mut server = server(root.path(), "local");
+    let McpServer::Stdio(stdio) = &mut server else { unreachable!() };
+    stdio.args.push("split-startup".into());
+    settings(&mut server, 1500, 3000);
+    let pool = McpSessionConnections::new(super::connection_host());
+    pid(&pool, &server).await.unwrap();
+    pool.shutdown();
+}
+
+#[tokio::test]
 async fn codex_plugin_compat_t18_times_out_initialization_and_catalog_without_orphans() {
     for mode in ["startup-hang", "catalog-hang"] {
         let root = tempfile::tempdir().unwrap();

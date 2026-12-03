@@ -13,6 +13,8 @@ for line in sys.stdin:
     if "id" not in message:
         continue
     method = message.get("method")
+    if mode == "split-startup" and method in ("initialize", "tools/list"):
+        time.sleep(0.9)
     if method == "initialize":
         if mode == "startup-hang":
             time.sleep(30)

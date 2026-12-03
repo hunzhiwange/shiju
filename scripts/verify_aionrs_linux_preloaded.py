@@ -5,6 +5,7 @@ This is not empty-state installation evidence. Private diagnostics are retained
 under a private home directory; no supplier credentials are requested or inherited.
 """
 import argparse
+from functools import partial
 import json
 from pathlib import Path
 import signal
@@ -42,8 +43,12 @@ def main():
                         help='Explicitly request public full text replay while diagnosing older binaries')
     parser.add_argument('--diagnostics-root', type=Path,
                         help='Explicit private root for component diagnosis; reported separately')
+    parser.add_argument('--gateway-ready-timeout', type=float, default=30,
+                        help='Bound only gateway health readiness; protocol/model cancellation deadlines stay independent')
     parser.add_argument('--timeout', type=int, default=240)
     args = parser.parse_args()
+    if not 0 < args.gateway_ready_timeout <= 600:
+        parser.error('--gateway-ready-timeout must be finite and between 0 and 600 seconds')
     private = args.diagnostics_root if args.diagnostics_root is not None else Path.home() / '.shiju-aionrs-preloaded-diagnostics'
     if not private.is_absolute():
         raise ValueError('Diagnostics root must be absolute')
@@ -55,6 +60,7 @@ def main():
     retained = []
     original_directory = tempfile.TemporaryDirectory
     original_context = harness.Context
+    original_gateway = harness.gateway
 
     class Directory(original_directory):
         def __init__(self, *values, **options):
@@ -75,6 +81,7 @@ def main():
 
     tempfile.TemporaryDirectory = Directory
     harness.Context = Context
+    harness.gateway = partial(original_gateway, ready_timeout=args.gateway_ready_timeout)
     args.agent = 'aionrs'
     args.offline_only = True
     args.require_candidate_evidence = False
@@ -90,7 +97,9 @@ def main():
         signal.signal(signal.SIGALRM, previous_alarm)
         tempfile.TemporaryDirectory = original_directory
         harness.Context = original_context
+        harness.gateway = original_gateway
     mark_preloaded_scope(report)
+    report['gateway_ready_timeout_seconds'] = args.gateway_ready_timeout
     report['explicit_reviewed_entry'] = args.explicit_reviewed_entry
     report['diagnostics_root_override'] = args.diagnostics_root is not None
     report['text_replay_diagnostic'] = args.text_replay_diagnostic

@@ -82,3 +82,42 @@ class PreloadedScopeTests(unittest.TestCase):
         mark_preloaded_scope(report)
         self.assertEqual(report['exit_code'], 1)
         self.assertEqual(report['offline']['status'], 'failed')
+
+
+class PreloadedReadinessTests(unittest.TestCase):
+    def test_rejects_unbounded_gateway_wait_before_creating_state(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        import verify_aionrs_linux_preloaded as runner
+        base = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', '/unused/runtime',
+                '--output', '/unused/report']
+        for value in ('0', 'nan', 'inf', '601'):
+            with self.subTest(value=value), patch.object(sys, 'argv', base + ['--gateway-ready-timeout', value]):
+                with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    runner.main()
+
+    def test_gateway_wait_is_bound_to_this_run_and_restored_after_acceptance(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import Mock, patch
+        import verify_aionrs_linux_preloaded as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            args = ['probe', '--gateway-bin', '/unused/gateway', '--acp-bin', '/unused/acp',
+                    '--aionrs-bin', '/unused/aionrs', '--reviewed-runtime', '/unused/runtime',
+                    '--output', str(root / 'report'), '--gateway-ready-timeout', '180']
+            original = Mock()
+            def accept(_):
+                runner.harness.gateway('fake', root, {})
+                return {'exit_code': 0, 'offline': {'passed': True}}
+            with patch.object(sys, 'argv', args), patch.object(runner.Path, 'home', return_value=root):
+                with patch.object(runner.harness, 'gateway', original):
+                    with patch.object(runner.harness, 'accept', side_effect=accept), patch.object(runner.harness, 'write_report') as write:
+                        with patch.object(runner.signal, 'signal'), patch.object(runner.signal, 'setitimer'), redirect_stdout(StringIO()):
+                            self.assertEqual(runner.main(), 0)
+                    self.assertIs(runner.harness.gateway, original)
+            self.assertEqual(original.call_args.kwargs['ready_timeout'], 180)
+            self.assertEqual(write.call_args.args[1]['gateway_ready_timeout_seconds'], 180)
+            self.assertTrue(write.call_args.args[1]['offline']['passed'])

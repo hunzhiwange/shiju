@@ -126,3 +126,26 @@ fn acp_linux_aionrs_recipe_authorizes_building_without_publishing_unreviewed_out
         assert_eq!(recipe.reviewed_files.is_some(), m.reviewed_files.contains_key(target));
     }
 }
+
+#[test]
+fn acp_linux_aionrs_packaged_bridge_measurement_is_current_and_rejects_links() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let executable = root.join("shiju");
+    let bridge = root.join("aionrs-acp");
+    fs::write(&bridge, b"first reviewed companion").unwrap();
+    fs::set_permissions(&bridge, fs::Permissions::from_mode(0o700)).unwrap();
+    let (path, first) = packaged_bridge_for(&executable).unwrap();
+    assert_eq!(path, bridge);
+    assert_eq!(first, hex::encode(Sha256::digest(b"first reviewed companion")));
+    fs::write(&bridge, b"replacement companion").unwrap();
+    let (_, second) = packaged_bridge_for(&executable).unwrap();
+    assert_eq!(second, hex::encode(Sha256::digest(b"replacement companion")));
+    assert_ne!(first, second);
+    fs::set_permissions(&bridge, fs::Permissions::from_mode(0o720)).unwrap();
+    assert!(packaged_bridge_for(&executable).is_err());
+    fs::set_permissions(&bridge, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::rename(&bridge, root.join("other")).unwrap();
+    std::os::unix::fs::symlink(root.join("other"), &bridge).unwrap();
+    assert!(packaged_bridge_for(&executable).is_err());
+}

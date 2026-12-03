@@ -189,7 +189,7 @@ fn recipe_for(m: &Manifest, target: &str) -> Result<Option<LinuxSourceRecipe>, S
         return Ok(None);
     }
     let reviewed_files = if m.reviewed_files.contains_key(target) {
-        reviewed_outputs(m, target, &hash_file(&packaged_bridge()?, true)?)?
+        reviewed_outputs(m, target, &packaged_bridge()?.1)?
     } else {
         None
     };
@@ -241,13 +241,17 @@ fn hash_file(path: &Path, executable: bool) -> Result<String, String> {
     Ok(hex::encode(result.finalize()))
 }
 
-fn packaged_bridge() -> Result<PathBuf, String> {
-    let path = std::env::current_exe()
-        .map_err(|_| "Missing ShiJu executable")?
-        .with_file_name("aionrs-acp");
+fn packaged_bridge() -> Result<(PathBuf, String), String> {
+    let executable = std::env::current_exe().map_err(|_| "Missing ShiJu executable")?;
+    packaged_bridge_for(&executable)
+}
+
+fn packaged_bridge_for(executable: &Path) -> Result<(PathBuf, String), String> {
+    let path = executable.with_file_name("aionrs-acp");
+    // Validate the companion on every operation and use that same measurement.
     // A symlink must not change the companion trust boundary.
-    hash_file(&path, true)?;
-    Ok(path)
+    let digest = hash_file(&path, true)?;
+    Ok((path, digest))
 }
 
 fn verify_elf(path: &Path, machine: u16) -> Result<(), String> {
@@ -320,7 +324,7 @@ fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
     if !m.reviewed_files.contains_key(&native_target()) {
         return Ok(None);
     }
-    let bridge_digest = hash_file(&packaged_bridge()?, true)?;
+    let (_, bridge_digest) = packaged_bridge()?;
     Ok(verified_entry(root, &m, &native_target(), &bridge_digest)?
         .map(|path| (path.to_string_lossy().into_owned(), vec![])))
 }
@@ -353,7 +357,7 @@ fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), Str
 
 async fn build(root: &Path, log: &mut crate::install::InstallLog) -> Result<(), String> {
     manifest()?;
-    let bridge = packaged_bridge()?;
+    let (bridge, _) = packaged_bridge()?;
     verify_elf(&bridge, manifest()?.targets[&native_target()])?;
     fs::write(root.join("linux.json"), MANIFEST).map_err(|_| "Cannot stage AionRS recipe")?;
     for (name, content) in ASSETS {

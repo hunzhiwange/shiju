@@ -2,9 +2,11 @@
 
 from contextlib import contextmanager
 from io import BytesIO
+import hashlib
 import json
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -84,3 +86,124 @@ class PoolsideWindowsTest(unittest.TestCase):
         with patch.dict(poolside.os.environ, clear=True), patch.object(self.context, "request", request):
             with self.assertRaisesRegex(verifier.Failure, "poolside_unverified_platform_metadata"):
                 poolside.run(self.context)
+
+
+class PoolsideCandidateTest(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.context = Mock(root=root, architecture="x64", _report={})
+        self.payload = b"fixture PE"
+        self.name = "pool-windows-amd64.exe"
+        self.entry = root / self.name
+        self.archive = root / "candidate.tar.gz"
+
+    def candidate(self, members=None):
+        members = members if members is not None else [(self.name, tarfile.REGTYPE)]
+        with tarfile.open(self.archive, "w:gz") as archive:
+            for name, kind in members:
+                member = tarfile.TarInfo(name)
+                member.type = kind
+                member.size = len(self.payload) if kind == tarfile.REGTYPE else 0
+                member.linkname = "outside"
+                archive.addfile(member, BytesIO(self.payload) if member.size else None)
+        data = self.archive.read_bytes()
+        return {"bin": self.name, "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "bin_sha256": hashlib.sha256(self.payload).hexdigest()}
+
+    def test_verified_candidate_records_identity_for_each_architecture(self):
+        for architecture, suffix in (("x64", "amd64"), ("arm64", "arm64")):
+            with self.subTest(architecture=architecture):
+                self.context.architecture = architecture
+                self.name = f"pool-windows-{suffix}.exe"
+                candidate = self.candidate()
+                with patch.object(verifier, "pe_architecture", return_value=architecture):
+                    entry = poolside.check_candidate(self.context, verifier, self.archive, candidate)
+                self.assertEqual(entry.read_bytes(), self.payload)
+                self.assertEqual(self.context._report["poolside_candidate"], {
+                    "version": poolside.VERSION, "architecture": architecture,
+                    "archive_sha256": candidate["sha256"],
+                    "entry_sha256": candidate["bin_sha256"],
+                })
+                entry.unlink()
+
+    def test_rejects_archive_digest_before_decompression(self):
+        candidate = self.candidate()
+        candidate["sha256"] = "0" * 64
+        with patch.object(poolside.tarfile, "open") as opened:
+            with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_mismatch"):
+                poolside.check_candidate(self.context, verifier, self.archive, candidate)
+        opened.assert_not_called()
+        self.assertFalse(self.entry.exists())
+
+    def test_rejects_links_paths_duplicates_and_extra_members_before_writing(self):
+        for members in ([], [(self.name, tarfile.SYMTYPE)], [(self.name, tarfile.LNKTYPE)],
+                        [("../" + self.name, tarfile.REGTYPE)],
+                        [(self.name, tarfile.REGTYPE)] * 2,
+                        [(self.name, tarfile.REGTYPE), ("extra", tarfile.REGTYPE)]):
+            with self.subTest(members=members):
+                candidate = self.candidate(members)
+                with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_layout"):
+                    poolside.check_candidate(self.context, verifier, self.archive, candidate)
+                self.assertFalse(self.entry.exists())
+
+    def test_rejects_oversized_entry_before_writing(self):
+        candidate = self.candidate()
+        with patch.object(poolside, "MAX_ENTRY_SIZE", len(self.payload) - 1):
+            with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_layout"):
+                poolside.check_candidate(self.context, verifier, self.archive, candidate)
+        self.assertFalse(self.entry.exists())
+
+    def test_rejected_executable_is_removed_and_not_reported(self):
+        for reason in ("digest", "architecture"):
+            with self.subTest(reason=reason):
+                candidate = self.candidate()
+                if reason == "digest":
+                    candidate["bin_sha256"] = "0" * 64
+                with patch.object(verifier, "pe_architecture", return_value="arm64"):
+                    with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_.*mismatch"):
+                        poolside.check_candidate(self.context, verifier, self.archive, candidate)
+                self.assertFalse(self.entry.exists())
+                self.assertNotIn("poolside_candidate", self.context._report)
+
+    def test_existing_destination_is_never_overwritten_or_removed(self):
+        candidate = self.candidate()
+        self.entry.write_bytes(b"existing")
+        with self.assertRaises(FileExistsError):
+            poolside.check_candidate(self.context, verifier, self.archive, candidate)
+        self.assertEqual(self.entry.read_bytes(), b"existing")
+
+    def test_malformed_archive_has_a_stable_failure_category(self):
+        self.archive.write_bytes(b"invalid gzip")
+        candidate = {"bin": self.name, "size": self.archive.stat().st_size,
+                     "sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest()}
+        with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_invalid"):
+            poolside.check_candidate(self.context, verifier, self.archive, candidate)
+        self.assertFalse(self.entry.exists())
+
+
+    def test_sparse_entry_is_rejected_before_destination_creation(self):
+        candidate = self.candidate()
+        member = tarfile.TarInfo(self.name)
+        member.size = len(self.payload)
+        member.sparse = [(0, len(self.payload))]
+        with patch.object(poolside.tarfile, "open") as opened:
+            archive = opened.return_value.__enter__.return_value
+            archive.next.return_value = member
+            with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_layout"):
+                poolside.check_candidate(self.context, verifier, self.archive, candidate)
+            archive.extractfile.assert_not_called()
+        self.assertFalse(self.entry.exists())
+
+    def test_short_member_read_removes_partial_destination(self):
+        candidate = self.candidate()
+        member = tarfile.TarInfo(self.name)
+        member.size = len(self.payload)
+        with patch.object(poolside.tarfile, "open") as opened:
+            archive = opened.return_value.__enter__.return_value
+            archive.next.side_effect = [member, None]
+            archive.extractfile.return_value = BytesIO(self.payload[:2])
+            with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_entry_truncated"):
+                poolside.check_candidate(self.context, verifier, self.archive, candidate)
+        self.assertFalse(self.entry.exists())
+        self.assertNotIn("poolside_candidate", self.context._report)

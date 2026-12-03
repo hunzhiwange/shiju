@@ -6,13 +6,14 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sys
 import tarfile
 from urllib.error import HTTPError
 
 AGENT = "poolside"
 VERSION = "1.0.16"
+# Bound decompression before seeking to the next tar header or writing the PE.
+MAX_ENTRY_SIZE = 256 * 1024 * 1024
 INSTALL = f"/desktop/acp-install/{AGENT}"
 STOCK_DIAGNOSTIC = "/desktop/acp-diagnostic/poolside-stock-windows"
 STOCK_ARGS = ("acp", "--sandbox", "required")
@@ -42,16 +43,36 @@ def check_candidate(context, verifier, path, candidate):
     check(len(payload) == candidate["size"] and hashlib.sha256(payload).hexdigest() == candidate["sha256"],
           "poolside_candidate_archive_mismatch")
     entry = context.root / candidate["bin"]
-    with tarfile.open(fileobj=BytesIO(payload), mode="r:gz") as archive:
-        members = archive.getmembers()
-        check(len(members) == 1 and members[0].isfile() and members[0].name == entry.name,
-              "poolside_candidate_archive_layout_mismatch")
-        with archive.extractfile(members[0]) as source, entry.open("xb") as destination:
-            shutil.copyfileobj(source, destination)
-    check(verifier.sha256(entry) == candidate["bin_sha256"],
-          "poolside_candidate_entry_digest_mismatch")
-    check(verifier.pe_architecture(entry) == context.architecture,
-          "poolside_candidate_architecture_mismatch")
+    created = False
+    try:
+        with tarfile.open(fileobj=BytesIO(payload), mode="r:gz") as archive:
+            member = archive.next()
+            check(member is not None and member.isfile() and not member.issparse()
+                  and member.name == entry.name and 0 < member.size <= MAX_ENTRY_SIZE,
+                  "poolside_candidate_archive_layout_mismatch")
+            check(archive.next() is None, "poolside_candidate_archive_layout_mismatch")
+            with archive.extractfile(member) as source, entry.open("xb") as destination:
+                created = True
+                remaining = member.size
+                digest = hashlib.sha256()
+                while remaining:
+                    block = source.read(min(remaining, 1024 * 1024))
+                    check(bool(block), "poolside_candidate_entry_truncated")
+                    remaining -= len(block)
+                    digest.update(block)
+                    destination.write(block)
+            check(digest.hexdigest() == candidate["bin_sha256"],
+                  "poolside_candidate_entry_digest_mismatch")
+        check(verifier.pe_architecture(entry) == context.architecture,
+              "poolside_candidate_architecture_mismatch")
+    except BaseException as error:
+        # Remove only the file created by this attempt, including partial writes.
+        # A pre-existing destination belongs to its caller and must be preserved.
+        if created:
+            entry.unlink()
+        if isinstance(error, (tarfile.TarError, EOFError)):
+            check(False, "poolside_candidate_archive_invalid")
+        raise
     context._report["poolside_candidate"] = {
         "version": VERSION,
         "architecture": context.architecture,

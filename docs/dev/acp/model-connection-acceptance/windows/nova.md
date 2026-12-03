@@ -23,12 +23,19 @@
 
 ## 统一回归
 
-任务 8 已登记入口。双架构夹具只声明连接或选模阶段的拒绝，省略受审制品。共用解析器目前会先报 `missing reviewed runtime metadata`，任务 136 负责接通此类 Windows 拒绝用例，并保持正向及聊天阶段仍要求受审入口。夹具使用正式 Nova key，两个分支各在隔离网关执行。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/nova.json) · [已登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+任务 8 已登记入口。双架构夹具只声明连接或选模阶段的拒绝，省略受审制品。共享提交 `20f8c0ed88` 已通过 `validate_prelaunch_rejections` 接通无制品的连接／选模阶段拒绝；正向及聊天阶段仍要求受审入口。旧 `missing reviewed runtime metadata` 解析阻塞已消除。夹具使用正式 Nova key，两个分支各在隔离网关执行。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/nova.json) · [已登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-在两台原生 Windows 主机分别确认 Rust host。共享接线就绪后，集成入口每架构预期命中 1 项并覆盖两个拒绝分支，驱动单测预期命中 3 项。记录源码版本、宿主、制品或候选的实际版本和摘要、命令、退出码、实际测试数及脱敏的 `acp-bound-result` 和 `acp-bound-runtime`。如果实测推理请求为零，实际协议与认证结果记为不适用。
+在两台原生 Windows 主机分别确认 Rust host。集成入口每架构预期命中 1 项并覆盖两个拒绝分支，驱动单测预期命中 3 项。记录源码版本、宿主、制品或候选的实际版本和摘要、命令、退出码、实际测试数及脱敏的 `acp-bound-result` 和 `acp-bound-runtime`。如果实测推理请求为零，实际协议与认证结果记为不适用。
 
 ```powershell
 rustc -vV
 py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_nova_
 py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_nova -- --ignored --exact --nocapture
 ```
+
+## 2026-12-03 接续核对
+
+- 当前共享解析器已允许本卡两架构省略运行时；子进程会逐项运行真实网关连接及选模拒绝，并输出 `artifact=unavailable`。因此拒绝分支已实施、待统一回归，不再依赖任务 23 的制品交付。现有双架构夹具与三个 `windows_nova_` 单测已覆盖来源门禁、Messages 协议和拒绝前不写配置／凭据；本轮未重复添加用例。
+- 任务 6 已写 Windows 私有 DACL、账户存储和本机标识实现，但 `chatgpt::available_locally` 只在 Windows 单元测试夹具中开放，生产仍返回 Unix 平台门槛。集成入口使用正式生产路径，保留 ChatGPT 建连接阶段拒绝的预期；本机授权验证并开放后再调整该分支，不能直接将其改为成功。
+- 双架构合约仍为 `pending`。生产安装仍在 `check_install_target` 拒绝；ZIP／单文件 PE 安装未提供 Nova 所需的固定 Node 加完整 npm 依赖组合。GLM Node 分支限定 GLM，Nova Linux 会话投影也不能作为 Windows 的等价入口。供应商 Messages 正向链仍缺两架构受审 Node／依赖及摘要、任务 53 的组合安装接线，以及供应商允许 Windows 会话扩展的依据或受支持方案；取得这些输入后再补会话私有中继、子代理、工具 ID 回放、取消及撤权实施。
+- 结论：拒绝分支待回归，Messages 正向实施仍已阻塞；ChatGPT 本机授权另待任务 6 双架构原生回执并开放生产门槛。本轮仅静态读取和文档差异检查，未运行 Cargo、单元测试、回环或实机验收，实际测试数 0；历史包查询及许可记录未重新联网核验。

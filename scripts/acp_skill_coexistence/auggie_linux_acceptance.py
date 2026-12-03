@@ -107,8 +107,7 @@ def install_runtime(context, manifest):
     context.check("installation", get(context, "installation", INSTALL_ROUTE)["supported"] is True)
     for _ in range(2):
         report = get(context, "installation", INSTALL_ROUTE + "?report=true", method="POST", timeout=600)
-        if not report.get("success"):
-            return None, target
+        context.check("installation", report.get("success") is True)
         defaults = get(context, "installation", "/global/config/acp/defaults")["auggie"]
         context.effect("installation", defaults["command"] == str(runtime / "auggie")
                        and defaults["args"] == ["--acp"])
@@ -166,7 +165,7 @@ def body(context, session, prompt):
 
 
 def select_session(context, phase, query):
-    session = get(context, phase, "/session" + query, {"title": "Auggie restricted Linux acceptance"})
+    session = get(context, phase, "/session" + query, {})
     selected = get(context, phase, f"/session/{session['id']}/acp-model-source" + query,
                    {"agent": "auggie", "selection": {"source": "session_model", "model": MODEL_ID}}, method="PUT")
     context.check(phase, selected["selected_model"]["source"] == "session_model"
@@ -350,9 +349,6 @@ def run(context):
     context.env["SHIJU_AGENT_APPS_ACCESS_FILE"] = str(policy)
     context.start_gateway()
     runtime, target = install_runtime(context, manifest)
-    if runtime is None:
-        results["installation"] = blocked("artifact_unavailable")
-        return results
     results["installation"] = {"status": "passed"}
     with platform_process([str(runtime / "auggie"), "--acp"], context.workspace, context.env,
                           context.root / "auggie-native.log") as native:

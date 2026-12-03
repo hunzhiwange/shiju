@@ -22,6 +22,10 @@
 
 2026-12-03 ARM64 生产构建反馈：任务 1 报 acp-client 的历史 checkpoint 使用 tempfile，但此前仅声明 dev-dependencies（E0433）。已按 Linux 模块编译范围补 cfg(target_os = "linux") 普通依赖，并保留跨平台测试依赖。同包其他 tempfile 调用均为测试；Cargo.lock 已含 acp-client → tempfile 及 3.27.0 解析，无需改动共享锁文件。本任务未编译，任务 1 在现有槽位继续增量重编 acp-client 和下游网关/ACP 二进制即可，不另起 Cargo check。
 
+2026-12-03 ARM64 实机首轮（源码 7311106d7a550dee416703efdad01f5a4abad296，三件二进制 SHA-256 均匹配）：原始 umask 0002 下正式装配器 exit 0，但运行时根目录由共享 Stage 默认建为 0775，发布后来源核验报 Insecure Linux runtime directory ancestry。已在 Auggie 专属入口递归以 0700 创建自己新建的受管根，复用严格 ancestry 核验；已有不安全目录/重定向均拒绝且不 chmod。离线装配器也显式以 0700 创建候选根。新增独立 Rust 根目录拒绝测试，未运行 Cargo；Python 40 例复跑通过（含预留会话用例），umask 0002 下 ARM64 离线装配根确认为 0700。
+
+旧二进制在明确记录的 umask 0077 下仅作诊断：正式安装/发现完成两次，37 成员复核、native initialize 有实际回执（installation 145 assertions / 9 HTTP / 4 effects，launch 1 effect），随后 session_model 在选模阶段 HTTP 400，尚无模型回环或 MCP 执行/批准/拒绝计数。原始失败及诊断保留在 evidence/auggie。正式安装须任务 1 包含根目录修复后重编 acp-agent-registry 与下游网关/ACP，再用原始 umask 0002 回归；HTTP 400 已经独立请求追踪确认为“changing a session model requires a new session”：验收脚本带 title 创建了已提交会话，现改用无标题预留会话，保持正式 API 的选模边界；无需为该脚本修复改网关。当前继续诊断后续阶段，不将私有 umask 结果算修复后通过。
+
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `auggie`，历史受审版本 `0.37.1`，对照 `docs/dev/acp/mcp-acceptance/auggie.md`。

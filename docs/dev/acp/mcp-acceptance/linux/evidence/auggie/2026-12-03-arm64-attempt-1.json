@@ -1,0 +1,116 @@
+{
+  "agent": "auggie",
+  "architecture": "aarch64",
+  "glibc": "2.35",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "a9edadf2579667be8df089a01ad8a306d1e8ea760fde549de9a76d3beb8fd808"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "31316caa396ebb49f54152086cbc8a2f81c1e1d43027832228d23a837a0282fd"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "64cf62caa89680cd42ae96d0c1e4d22ffef0efb6ab54572b32fba1db31f0cbe3"
+    }
+  },
+  "environment_kind": "native_host",
+  "source": {
+    "harness_sha256": "83b02d0438f8a143d254910ea6799d5b2c0148f8982f374ed4fd67a3442177af",
+    "driver_sha256": "9b2eccb485489e6f9810c66b4320e0fbb60a6163d827898e2fcf18cba7d831c6"
+  },
+  "phases": {
+    "installation": {
+      "status": "blocked",
+      "assertions": 2,
+      "gateway_requests": 2,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "artifact_unavailable"
+    },
+    "launch": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    },
+    "cli_local": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "credential_unavailable"
+    },
+    "session_model": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    },
+    "continuation": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    },
+    "cancellation": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    },
+    "recovery": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    },
+    "mounts": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    },
+    "approval": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    },
+    "cleanup": {
+      "status": "blocked",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0,
+      "reason": "capability_unverified"
+    }
+  },
+  "gateway_cleanup": "passed",
+  "passed": false,
+  "candidate": {},
+  "assertions": 2,
+  "exit_code": 1,
+  "error": {
+    "stage": "report",
+    "category": "incomplete_acceptance",
+    "status": "blocked"
+  }
+}

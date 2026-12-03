@@ -181,8 +181,21 @@ fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), Str
     }
     Ok(())
 }
+fn prepare_install_root(root: &Path) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)
+        .map_err(|_| "Cannot create private Auggie runtime root")?;
+    // Never repair or adopt a redirected/shared root. The source attestation
+    // applies the same owner and ancestry checks before any download occurs.
+    crate::managed_runtime::linux_session_runtime::directory_id(root, true).map(|_| ())
+}
+
 async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     let root = root(AGENT)?;
+    prepare_install_root(&root)?;
     if payload(&root)?.is_some() {
         return Ok(());
     }

@@ -1,0 +1,10 @@
+{
+  "success": false,
+  "message": "Insecure Linux runtime directory ancestry",
+  "steps": [
+    "检查网关平台与安装方式",
+    "安装固定版 Auggie Linux 运行时",
+    "python3 -I /tmp/auggie-install-diagnostic-v_88nto4/config/acp-runtime/.install-auggie-36955-1796266256579637653/assets/prepare-linux.py --arch arm64 --output /tmp/auggie-install-diagnostic-v_88nto4/config/acp-runtime/.install-auggie-36955-1796266256579637653/auggie-0.37.1-linux-arm64-unix-v1 --cache /tmp/auggie-install-diagnostic-v_88nto4/config/acp-runtime/.auggie-download-cache",
+    "exit status: 0"
+  ]
+}

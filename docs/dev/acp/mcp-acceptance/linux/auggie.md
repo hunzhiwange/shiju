@@ -22,6 +22,14 @@ Python 3.9.6 定向运行 `test_auggie_linux_runtime.py`、`test_auggie_node_gua
 
 下一步等待任务 1 提供包含本次模块/清单修复的同源码网关二进制，执行正式安装、供应商进程、模型多轮、MCP 审批/撤权、取消/恢复及清理。供应商付费授权仍单列，任务卡在这些回归全部通过后再删除。
 
+## ARM64 正式网关首轮
+
+三件二进制来自 `7311106d7a550dee416703efdad01f5a4abad296`，SHA-256 逐一匹配构建回执；独立源码快照的 harness/driver/runtime 清单摘要也匹配。首轮在原始 `umask 0002` 下装配成功，但共享 Stage 默认创建的运行时根为 0775，严格来源核验拒绝。见 [首轮回执](evidence/auggie/2026-12-03-arm64-attempt-1.json) 和 [安装诊断](evidence/auggie/2026-12-03-arm64-install-diagnostic.json)。这是本任务安装代码缺陷，旧驱动归类为 artifact_unavailable 不代表缺供应商制品；已将后续安装失败改为真实失败断言。
+
+Auggie 安装入口现显式创建新受管根为 0700，立即复用 ancestry/owner 核验，不修复已有不安全或重定向路径；离线候选根也显式创建为 0700。独立 Rust 拒绝用例已补写，未运行 Cargo。Python 40 例复跑通过，ARM64 离线装配在 umask 0002 下得到 0700 根。
+
+[旧二进制的私有 umask 诊断](evidence/auggie/2026-12-03-arm64-attempt-2-umask0077.json) 得到正式安装两次、37 成员摘要及 native initialize 的实际观察：安装 145 次断言/9 次 HTTP/4 个 effect，native initialize 1 个 effect。随后 session_model 选模 HTTP 400；模型请求与 MCP 计数均尚未发生，取消/恢复也未到达。异常中断前的部分观察不能视为整阶段 passed。独立请求追踪确认 400 为“changing a session model requires a new session”：带 title 创建会话会立即提交，现改用无标题预留会话并补独立测试，不放宽网关选模限制。继续后续诊断，同时等待包含安装根修复的同源码二进制，在原始 umask 下复验正式安装。
+
 ## 来源和完整性
 
 [linux-runtime.json](../../../../../patches/acp-model-source/auggie/linux-runtime.json) 固定 Node 24.22.3、Auggie 0.37.1、node-pty 1.2.0-beta.14，以及双架构的全部 37 个发布成员，覆盖 Node、patched bundle、session-model、linux-http、linux-mcp、launcher、原生执行锁、PTY JavaScript/ELF、许可证及八个系统库/loader。每个文件含 SHA-256 与 executable 位，不接受额外文件、链接或可写成员。

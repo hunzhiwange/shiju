@@ -91,6 +91,7 @@ def prepare(auggie_archive, node_archive, pty_archive, arch, output, *, cache=No
     output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(prefix=".auggie-linux-", dir=output.parent) as temporary:
         stage = Path(temporary) / "runtime"
+        stage.mkdir(mode=0o700)
         package = stage / "package"
         with tarfile.open(fileobj=BytesIO(source), mode="r:*") as archive:
             copy_member(archive, "package/augment.mjs", package / "augment.mjs",

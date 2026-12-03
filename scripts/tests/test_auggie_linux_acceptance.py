@@ -31,6 +31,18 @@ class GatewayAcceptanceTests(unittest.TestCase):
                                                "acp_permission_mode": "approve-reads"})
         self.assertEqual(request["model"], acceptance.MODEL_ID)
 
+    def test_model_selection_reserves_an_unnamed_session_before_the_first_turn(self):
+        context = Mock()
+        context.request.side_effect = [json.dumps({"id": "reserved"}), json.dumps({
+            "selected_model": {"source": "session_model", "model": acceptance.MODEL_ID}})]
+        session = acceptance.select_session(context, "session_model", "?directory=/workspace")
+        self.assertEqual(session["id"], "reserved")
+        self.assertEqual(context.request.call_args_list[0].args,
+                         ("session_model", "/session?directory=/workspace", {}))
+        self.assertEqual(context.request.call_args_list[1].args[1],
+                         "/session/reserved/acp-model-source?directory=/workspace")
+        self.assertEqual(context.request.call_args_list[1].kwargs["method"], "PUT")
+
     def test_installation_runs_twice_then_binds_the_pinned_native_payload(self):
         with tempfile.TemporaryDirectory() as directory:
             context = Mock()
@@ -225,9 +237,9 @@ class StagingTests(unittest.TestCase):
             context.env = {"VIBEWINDOW_CONFIG_DIR": directory}
             context.request.side_effect = [json.dumps({"supported": True}), json.dumps({"success": False})]
             target = {"files": {"node": {"sha256": "a" * 64, "executable": True}}}
-            runtime, returned = acceptance.install_runtime(context, {"targets": {"x64": target}})
-            self.assertIsNone(runtime)
-            self.assertEqual(returned, target)
+            context.check.side_effect = lambda phase, condition: self.assertIs(condition, True)
+            with self.assertRaises(AssertionError):
+                acceptance.install_runtime(context, {"targets": {"x64": target}})
             context.discover_candidate.assert_not_called()
             context.record_artifact_files.assert_not_called()
 

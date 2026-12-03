@@ -92,3 +92,22 @@ fn acp_linux_auggie_pinned_contract_covers_every_executable_boundary() {
         contract.files[Path::new("package/node")].sha256
     );
 }
+
+#[test]
+fn acp_linux_auggie_install_root_is_private_and_never_repairs_shared_or_redirected_roots() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("new/auggie");
+    prepare_install_root(&root).unwrap();
+    assert_eq!(root.metadata().unwrap().mode() & 0o7777, 0o700);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o775)).unwrap();
+    assert!(prepare_install_root(&root).is_err());
+    assert_eq!(root.metadata().unwrap().mode() & 0o7777, 0o775);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let redirected = directory.path().join("redirected");
+    symlink(&root, &redirected).unwrap();
+    assert!(prepare_install_root(&redirected).is_err());
+    let shared = directory.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o775)).unwrap();
+    assert!(prepare_install_root(&shared.join("auggie")).is_err());
+}

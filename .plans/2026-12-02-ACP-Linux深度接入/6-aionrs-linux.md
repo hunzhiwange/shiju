@@ -14,6 +14,8 @@
 
 按 $do-task-plans-speed 未执行 Cargo、单元测试或实机探针。仅做固定来源摘要、补丁无 fuzz 应用、源码树摘要及语法/差异轻量检查；两架构的真实行为、物理执行计数和供应商账号模型证据均未取得。依调度最新要求保留此任务并标待回归。完整原生双次构建 → 审查录入 → 重建正式入口 → 定向测试/正式网关顺序见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/aionrs.md)。
 
+2026-12-03 统一回归首轮：调度授权定向 Python 验证，`test_aionrs_linux_*.py` 实际 12 例全通过（0.017s）；未启动 Cargo、供应商重编或实机验收。图补丁辅助模块改入 CLI 子目录，避免额外 bin 自动发现。继续待双架构原生回归。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

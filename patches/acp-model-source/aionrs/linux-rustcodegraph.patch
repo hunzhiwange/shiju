@@ -5,7 +5,7 @@
  mod rustcodegraph_cli;
 
 +#[cfg(target_os = "linux")]
-+#[path = "shiju_exec.rs"]
++#[path = "rustcodegraph/shiju_exec.rs"]
 +mod shiju_exec;
 +
  fn main() {
@@ -31,7 +31,7 @@
      rustcodegraph_cli::main();
  }
 --- /dev/null
-+++ b/src/bin/shiju_exec.rs
++++ b/src/bin/rustcodegraph/shiju_exec.rs
 @@ -0,0 +1,14 @@
 +//! Stage two of ShiJu's reviewed Linux restricted-stdio policy.
 +//! Semantics mirror process-sandbox::bubblewrap::lock_restricted_stdio_exec.
@@ -48,7 +48,7 @@
 +    { Err(io::Error::new(io::ErrorKind::Unsupported, "Unreviewed Linux ABI")) }
 +}
 --- /dev/null
-+++ b/src/bin/shiju_exec_native.rs
++++ b/src/bin/rustcodegraph/shiju_exec_native.rs
 @@ -0,0 +1,61 @@
 +    use super::io;
 +    use std::ffi::{c_int, c_long, c_ulong};
@@ -111,7 +111,7 @@
 +    #[cfg(test)]
 +    #[path = "shiju_exec_tests.rs"]
 +    mod tests;--- /dev/null
-+++ b/src/bin/shiju_exec_tests.rs
++++ b/src/bin/rustcodegraph/shiju_exec_tests.rs
 @@ -0,0 +1,27 @@
 +use super::{ABI, SYSCALLS, instructions};
 +

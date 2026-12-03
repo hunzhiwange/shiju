@@ -5,11 +5,11 @@
   "source_sha256": "02677d6e37950f07cc9ed6d2bbd3d04bad957461ca6be1530642c3b0c0d23dce",
   "lock_sha256": "42dd9850d5c0dffec04a8a1a0bed60bc54c0bb4cdb151748be2ad92d3a65cffc",
   "patched_lock_sha256": "42dd9850d5c0dffec04a8a1a0bed60bc54c0bb4cdb151748be2ad92d3a65cffc",
-  "patch_sha256": "0d71681bda6206421fd4c7133a56953a5e490efaf11e5c81d7e90630d373a19d",
+  "patch_sha256": "46830d6f06de00dcf169abed95c36eab9809dd6bb374b1788ae33cd2496b16a8",
   "entry": "rustcodegraph",
   "targets": [
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu"
   ],
-  "prepared_tree_sha256": "e18e7a2cc7a4a7db98d23ca4ce7c1c0b6b22e014f5a66df1fe03ae0afa0aaa5f"
+  "prepared_tree_sha256": "98a5928b116c035239e8beb2d987a5732f5a91d1ab20da845119f03cc9495ab8"
 }

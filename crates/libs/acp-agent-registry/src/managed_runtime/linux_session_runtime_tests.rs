@@ -67,10 +67,60 @@ fn acp_linux_install_contract_unregistered_private_path_cannot_pass_normal_revie
 
     for agent in ["aionrs", "auggie"] {
         assert!(is_linux_session_runtime_entry(agent, Path::new(forged)));
+        assert!(verify_active_linux_session_runtime(agent, Path::new(forged), &[]).is_err());
         assert!(crate::verify_fixed_linux_cli_launch(agent, forged, &[]).is_err());
         assert!(crate::verify_reviewed_agent_executable(agent, forged).is_err());
         assert!(crate::verify_linux_acp_installation(agent, forged, &[]).is_err());
     }
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_spawn_verifier_rechecks_both_trees_and_current_lease() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let launch = root.join("launch");
+    private(&launch);
+    write_install(&root);
+    let contract = contract();
+    let current = || -> Result<(LinuxRuntimeContract, Installation), String> {
+        let source = installed(&root, &REVIEWED, &contract)?.ok_or("Missing fixture install")?;
+        Ok((contract.clone(), source))
+    };
+    let (_, source) = current().unwrap();
+    let lease = stage("auggie", &launch, &contract, source).unwrap();
+    let command = lease.command().to_owned();
+    let args = lease.args().to_vec();
+    let verify = || verify_registered("auggie", &command, Some(&args), current);
+
+    assert!(verify().is_ok());
+    let wrong_args = ["--other".into()];
+    assert!(verify_registered("auggie", &command, Some(&wrong_args), current).is_err());
+    assert!(verify_active_linux_session_runtime("auggie", &root.join(REVISION).join("node"), &args)
+        .is_err());
+
+    let persistent_script = root.join(REVISION).join("package/launcher.js");
+    let staged_script = launch.join("linux/package/launcher.js");
+    let reviewed_script = fs::read(&persistent_script).unwrap();
+    for script in [&persistent_script, &staged_script] {
+        fs::write(script, b"tampered script").unwrap();
+        assert!(verify().unwrap_err().contains("checksum mismatch"));
+        fs::write(script, &reviewed_script).unwrap();
+    }
+    fs::remove_file(&staged_script).unwrap();
+    symlink(&persistent_script, &staged_script).unwrap();
+    assert!(verify().unwrap_err().contains("redirected"));
+    fs::remove_file(&staged_script).unwrap();
+    fs::write(&staged_script, &reviewed_script).unwrap();
+    fs::set_permissions(&staged_script, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(verify().is_ok());
+
+    let revoked = verify_registered("auggie", &command, Some(&args), || {
+        drop(lease);
+        current()
+    });
+    assert_eq!(revoked.unwrap_err(), "Linux session runtime lease changed during verification");
+    assert!(verify_active_linux_session_runtime("auggie", &command, &args).is_err());
 }
 
 #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]

@@ -58,7 +58,7 @@ pub(super) struct Installation {
     recipe_identity: Option<[u8; 32]>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct Binding {
     agent: String,
     source: Installation,
@@ -586,6 +586,20 @@ pub fn is_linux_session_runtime_entry(agent: &str, command: &Path) -> bool {
         && (reserved_path(command) || canonical.as_deref().is_some_and(reserved_path))
 }
 
+/// Check the exact command and arguments of a live, request-owned Linux launch.
+/// Both trees are checked again at this boundary. Persistent entries cannot pass.
+pub fn verify_active_linux_session_runtime(
+    agent: &str,
+    command: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    if verify_active(agent, command, Some(args))? {
+        Ok(())
+    } else {
+        Err("Linux session runtime was not derived by this request host".into())
+    }
+}
+
 pub(super) fn verify_active(
     agent: &str,
     command: &Path,
@@ -594,18 +608,36 @@ pub(super) fn verify_active(
     if !is_linux_session_runtime_entry(agent, command) {
         return Ok(false);
     }
+    verify_registered(agent, command, args, || {
+        let selected = selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
+        let source = selected
+            .installed(&root(agent)?)?
+            .ok_or("Reviewed Linux runtime is no longer installed")?;
+        Ok((selected.contract, source))
+    })?;
+    Ok(true)
+}
+
+fn verify_registered(
+    agent: &str,
+    command: &Path,
+    args: Option<&[String]>,
+    current_installation: impl FnOnce() -> Result<(LinuxRuntimeContract, Installation), String>,
+) -> Result<(), String> {
     let binding = ACTIVE
         .lock()
         .map_err(|_| "Cannot inspect Linux launch runtime")?
         .get(command)
         .cloned()
         .ok_or("Linux session runtime was not derived by this request host")?;
-    let selected = selected(agent)?.ok_or("No reviewed Linux session runtime for this target")?;
-    let source = selected
-        .installed(&root(agent)?)?
-        .ok_or("Reviewed Linux runtime is no longer installed")?;
-    verify_binding(agent, command, args, &binding, &selected.contract, &source)?;
-    Ok(true)
+    let (contract, source) = current_installation()?;
+    verify_binding(agent, command, args, &binding, &contract, &source)?;
+    // The owner can revoke the lease while the files are being read.
+    let bindings = ACTIVE.lock().map_err(|_| "Cannot inspect Linux launch runtime")?;
+    if bindings.get(command) != Some(&binding) {
+        return Err("Linux session runtime lease changed during verification".into());
+    }
+    Ok(())
 }
 
 fn verify_binding(

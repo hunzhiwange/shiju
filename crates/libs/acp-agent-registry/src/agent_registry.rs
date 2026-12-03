@@ -12,6 +12,9 @@ use shell_command::{resolve_executable, shell_profile_env_var};
 
 use acp_types::types::AcpAgentConfig;
 
+#[cfg(target_os = "linux")]
+pub use crate::managed_runtime::verify_active_linux_session_runtime;
+
 /// 默认代理名称。
 ///
 /// 当调用方没有显式选择 ACP 代理时，使用该名称在注册表中解析命令。

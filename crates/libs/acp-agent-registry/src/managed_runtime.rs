@@ -100,7 +100,8 @@ mod linux_session_runtime;
 #[cfg(target_os = "linux")]
 pub use linux_session_runtime::{
     LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, LinuxRuntimeLease,
-    is_linux_session_runtime_entry, stage_reviewed_linux_runtime, verify_reviewed_linux_host_entry,
+    is_linux_session_runtime_entry, stage_reviewed_linux_runtime, verify_active_linux_session_runtime,
+    verify_reviewed_linux_host_entry,
 };
 
 #[cfg(target_os = "linux")]

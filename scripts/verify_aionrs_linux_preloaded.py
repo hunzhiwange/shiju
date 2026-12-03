@@ -33,9 +33,16 @@ def selected_timing(phase, path, body, method, elapsed):
     row = request_boundary(phase, path, body, method, elapsed)
     if (row['method'] == 'PATCH' and row['path'] == '/global/config'
             or row['method'] == 'PUT' and row['path'].endswith('/acp-model-source')
-            or row['path'].startswith('/chat/stream')):
+            or row['path'].startswith('/chat/stream')
+            or row['path'].startswith('/desktop/acp-install/aionrs')
+            or row['path'].startswith('/global/config/acp')):
         return row
     return None
+
+
+def trace_boundary(event, timing):
+    if timing is not None:
+        print(json.dumps({'aionrs_gateway_boundary': {'event': event, **timing}}), flush=True)
 
 
 def mark_preloaded_scope(report):
@@ -107,15 +114,19 @@ def main():
 
         def request(self, phase, path, body=None, method=None, **options):
             started = time.monotonic()
+            trace_boundary('started', selected_timing(phase, path, body, method, 0))
             try:
                 result = super().request(phase, path, body, method, **options)
                 timing = selected_timing(phase, path, body, method, time.monotonic() - started)
                 if timing is not None:
                     self._candidate.setdefault('gateway_transport_timings', []).append(timing)
+                    trace_boundary('completed', timing)
                 return result
             except Exception as error:
-                self._candidate.setdefault('first_gateway_error', gateway_failure(
-                    phase, path, body, method, time.monotonic() - started, error))
+                failure = gateway_failure(phase, path, body, method, time.monotonic() - started, error)
+                self._candidate.setdefault('first_gateway_error', failure)
+                if selected_timing(phase, path, body, method, 0) is not None:
+                    trace_boundary('failed', failure)
                 raise
 
     tempfile.TemporaryDirectory = Directory

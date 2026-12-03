@@ -186,3 +186,22 @@ class PreloadedReadinessTests(unittest.TestCase):
         self.assertNotIn('sensitive', json.dumps(row))
         self.assertIsNotNone(selected_timing('cancellation', '/chat/stream/generated/stop', {}, 'POST', .1))
         self.assertIsNone(selected_timing('approval', '/permission', None, None, .1))
+
+
+class BoundaryTraceTests(unittest.TestCase):
+    def test_live_installation_boundary_excludes_query_and_request_payload(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from verify_aionrs_linux_preloaded import selected_timing, trace_boundary
+        stream = StringIO()
+        timing = selected_timing('installation', '/desktop/acp-install/aionrs?private=query',
+                                 {'key': 'private-payload'}, 'POST', 2.5)
+        with redirect_stdout(stream):
+            trace_boundary('started', timing)
+            trace_boundary('completed', timing)
+            trace_boundary('completed', None)
+        rows = [json.loads(line)['aionrs_gateway_boundary'] for line in stream.getvalue().splitlines()]
+        self.assertEqual([row['event'] for row in rows], ['started', 'completed'])
+        self.assertEqual(rows[0]['path'], '/desktop/acp-install/aionrs')
+        self.assertNotIn('private', stream.getvalue())
+        self.assertEqual(rows[1]['elapsed_seconds'], 2.5)

@@ -1,0 +1,123 @@
+--- a/cli/src/commands/acp/server.rs
++++ b/cli/src/commands/acp/server.rs
+@@ -1473,2 +1472,0 @@
+-                // Candidate-only Windows stdio model transport. The host fixes
+-                // the binding; no endpoint or credentials are accepted here.
+@@ -1476,28 +1474 @@
+-                {
+-                    let mut requests = windows_model_requests;
+-                    let connection = conn_arc.clone();
+-                    tokio::task::spawn_local(async move {
+-                        while let Some(request) = requests.recv().await {
+-                            let is_open = request.params.get("op").and_then(serde_json::Value::as_str) == Some("open");
+-                            let params = match serde_json::value::to_raw_value(&request.params) {
+-                                Ok(value) => Arc::from(value),
+-                                Err(_) => { let _ = request.reply.send(Err("Invalid model request".into())); continue; }
+-                            };
+-                            let result = connection.ext_method(acp::ExtRequest::new("shiju/stakpak/model", params)).await
+-                                .map_err(|_| "Host model request rejected".to_string())
+-                                .and_then(|response| serde_json::from_str::<serde_json::Value>(response.0.get())
+-                                    .map_err(|_| "Invalid host model response".to_string()));
+-                            // A consumer cancelled while opening: close the
+-                            // granted stream rather than leave an idle response.
+-                            let opened = if is_open { result.as_ref().ok().and_then(|v| v.get("stream")).and_then(serde_json::Value::as_u64) } else { None };
+-                            if request.reply.send(result).is_err() {
+-                                if let Some(stream) = opened {
+-                                    if let Ok(params) = serde_json::value::to_raw_value(&serde_json::json!({"op":"close","stream":stream})) {
+-                                        let _ = connection.ext_method(acp::ExtRequest::new("shiju/stakpak/model", Arc::from(params))).await;
+-                                    }
+-                                }
+-                            }
+-                        }
+-                    });
+-                }
+-
++                stakpak_api::windows_model::install_session_pipe()?;
+--- a/libs/api/src/windows_model.rs
++++ b/libs/api/src/windows_model.rs
+@@ -21,0 +22,85 @@
++}
++
++/// Use the one duplex handle inherited at LPAC creation. No name lookup,
++/// network transport, or ACP stdio compatibility fallback is permitted.
++pub fn install_session_pipe() -> Result<(), String> {
++    use std::io::{BufReader, ErrorKind};
++    use std::os::windows::io::{FromRawHandle, RawHandle};
++
++    #[link(name = "kernel32")]
++    unsafe extern "system" {
++        fn GetFileType(handle: RawHandle) -> u32;
++    }
++
++    let raw = std::env::var("SHIJU_ACP_SESSION_PIPE")
++        .ok().and_then(|value| value.parse::<usize>().ok())
++        .filter(|value| *value != 0 && *value != usize::MAX)
++        .ok_or("Missing inherited Windows model pipe")? as RawHandle;
++    // FILE_TYPE_PIPE. The host supplies the opened, inheritable pipe endpoint.
++    if unsafe { GetFileType(raw) } != 3 {
++        return Err("Invalid inherited Windows model pipe".into());
++    }
++    let pipe = unsafe { std::fs::File::from_raw_handle(raw) };
++    let mut requests = install()?;
++    std::thread::Builder::new().name("stakpak-model-pipe".into()).spawn(move || {
++        let mut io = BufReader::new(pipe);
++        let mut sequence = 0u64;
++        while let Some(request) = requests.blocking_recv() {
++            let opening = request.params["op"] == "open";
++            match exchange(&mut io, &mut sequence, request.params) {
++                Ok(result) => {
++                    let stream = if opening {
++                        result.as_ref().ok().and_then(|value| value["stream"].as_u64())
++                    } else { None };
++                    if request.reply.send(result).is_err()
++                        && let Some(stream) = stream
++                        && exchange(&mut io, &mut sequence, json!({"op":"close","stream":stream})).is_err()
++                    {
++                        return;
++                    }
++                }
++                Err(error) => {
++                    let message = if error.kind() == ErrorKind::BrokenPipe {
++                        "Windows model pipe closed"
++                    } else {
++                        "Windows model pipe protocol failed"
++                    };
++                    let _ = request.reply.send(Err(message.into()));
++                    return;
++                }
++            }
++        }
++    }).map_err(|_| "Could not start the Windows model pipe".to_owned())?;
++    Ok(())
++}
++
++fn exchange(
++    io: &mut std::io::BufReader<std::fs::File>,
++    sequence: &mut u64,
++    params: Value,
++) -> std::io::Result<Result<Value, String>> {
++    use std::io::{BufRead, Read, Write};
++
++    *sequence = sequence.checked_add(1).ok_or_else(|| std::io::Error::other("model sequence overflow"))?;
++    let mut request = serde_json::to_vec(&json!({
++        "jsonrpc":"2.0", "id":*sequence, "method":"_shiju/stakpak/model", "params":params
++    }))?;
++    request.push(b'\n');
++    if request.len() > LIMIT {
++        return Err(std::io::Error::other("model request exceeds limit"));
++    }
++    io.get_mut().write_all(&request)?;
++    io.get_mut().flush()?;
++    let mut response = Vec::new();
++    io.take(LIMIT as u64).read_until(b'\n', &mut response)?;
++    if response.last() != Some(&b'\n') {
++        return Err(std::io::Error::other("missing or oversized model response"));
++    }
++    let response: Value = serde_json::from_slice(&response)?;
++    if response["jsonrpc"] != "2.0" || response["id"].as_u64() != Some(*sequence) {
++        return Err(std::io::Error::other("model response identity mismatch"));
++    }
++    Ok(match response.get("result") {
++        Some(result) if response.get("error").is_none() => Ok(result.clone()),
++        _ => Err("Host model request rejected".into()),
++    })

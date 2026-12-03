@@ -34,7 +34,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_FIRST_PIPE_INSTANCE,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_OVERLAPPED, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
     FILE_SHARE_WRITE, GetFileInformationByHandle, OPEN_EXISTING, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
-    PIPE_ACCESS_INBOUND, PIPE_ACCESS_OUTBOUND, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+    PIPE_ACCESS_DUPLEX, PIPE_ACCESS_INBOUND, PIPE_ACCESS_OUTBOUND, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::JobObjects::IsProcessInJob;
@@ -64,6 +64,8 @@ pub struct Launch {
     pub stdin: OwnedHandle,
     pub stdout: OwnedHandle,
     pub stderr: OwnedHandle,
+    pub session_pipe: Option<OwnedHandle>,
+    pub workspace: Option<PathBuf>,
     pub profile: AppContainerProfile,
 }
 
@@ -72,7 +74,7 @@ pub struct Launch {
 /// resources explicitly accessible to LPACs and the private profile remain accessible.
 /// The caller owns the supplied non-inheritable, kill-on-close job.
 pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> io::Result<Launch> {
-    spawn_impl(job, executable, args, false)
+    spawn_impl(job, executable, args, false, false)
 }
 
 /// Launch with a fresh scratch cwd inside the request's AppContainer profile.
@@ -82,7 +84,17 @@ pub fn spawn_with_scratch(
     executable: &Path,
     args: &[OsString],
 ) -> io::Result<Launch> {
-    spawn_impl(job, executable, args, true)
+    spawn_impl(job, executable, args, true, false)
+}
+
+/// Give a reviewed LPAC worker one private duplex pipe in addition to stdio.
+/// The decimal inherited handle is delivered in SHIJU_ACP_SESSION_PIPE.
+pub fn spawn_with_session_pipe(
+    job: BorrowedHandle<'_>,
+    executable: &Path,
+    args: &[OsString],
+) -> io::Result<Launch> {
+    spawn_impl(job, executable, args, true, true)
 }
 
 fn spawn_impl(
@@ -90,6 +102,7 @@ fn spawn_impl(
     executable: &Path,
     args: &[OsString],
     scratch: bool,
+    session_pipe: bool,
 ) -> io::Result<Launch> {
     let local_drive = matches!(
         executable.components().next(),
@@ -125,6 +138,7 @@ fn spawn_impl(
     let scratch_cwd = if scratch { Some(profile.create_scratch(&folder)?) } else { None };
     let cwd = scratch_cwd.as_deref().unwrap_or(&system_cwd);
     let mut environment = Vec::new();
+    let mut session_env_offset = 0;
     let temp = folder.join("Temp");
     for (name, value) in [
         ("LOCALAPPDATA=", folder.as_path()),
@@ -134,13 +148,24 @@ fn spawn_impl(
     ] {
         environment.extend(name.encode_utf16());
         environment.extend(wide(value.as_os_str())?);
+        if name == "LOCALAPPDATA=" {
+            session_env_offset = environment.len();
+        }
     }
     environment.push(0);
 
     let descriptor = logon_pipe_descriptor()?;
-    let (stdin, child_in) = pipe(&nonce, "in", true, &descriptor)?;
-    let (stdout, child_out) = pipe(&nonce, "out", false, &descriptor)?;
-    let (stderr, child_err) = pipe(&nonce, "err", false, &descriptor)?;
+    let (stdin, child_in) = pipe(&nonce, "in", PIPE_ACCESS_OUTBOUND, GENERIC_READ, &descriptor)?;
+    let (stdout, child_out) = pipe(&nonce, "out", PIPE_ACCESS_INBOUND, GENERIC_WRITE, &descriptor)?;
+    let (stderr, child_err) = pipe(&nonce, "err", PIPE_ACCESS_INBOUND, GENERIC_WRITE, &descriptor)?;
+    let (session_pipe, child_session) = if session_pipe {
+        let (host, child) = pipe(
+            &nonce, "session", PIPE_ACCESS_DUPLEX, GENERIC_READ | GENERIC_WRITE, &descriptor,
+        )?;
+        (Some(host), Some(child))
+    } else {
+        (None, None)
+    };
 
     // Keep inheritable copies out of the multi-threaded host's handle table. This
     // process stays suspended and joins the kill-on-close job at creation.
@@ -151,8 +176,8 @@ fn spawn_impl(
         create(&helper_image, null_mut(), &environment, &system_cwd, &helper_attributes, None)?;
     let helper = HandleHolder(helper);
     let helper_handle = helper.0.as_raw_handle();
-    let mut inherited = [null_mut(); 3];
-    for (target, source) in inherited.iter_mut().zip([child_in, child_out, child_err]) {
+    let mut inherited = [null_mut(); 4];
+    for (target, source) in inherited.iter_mut().zip([child_in, child_out, child_err].into_iter().chain(child_session)) {
         check(unsafe {
             DuplicateHandle(
                 GetCurrentProcess(),
@@ -165,18 +190,27 @@ fn spawn_impl(
             )
         })?;
     }
+    let stdio = [inherited[0], inherited[1], inherited[2]];
+    if session_pipe.is_some() {
+        let entry = format!("SHIJU_ACP_SESSION_PIPE={}\0", inherited[3] as usize);
+        environment.splice(session_env_offset..session_env_offset, entry.encode_utf16());
+    }
 
     let capabilities = SECURITY_CAPABILITIES { AppContainerSid: profile.sid, ..Default::default() };
     let lpac = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     let child_policy = PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
     let mut attributes = Attributes::new(5)?;
     attributes.set(PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &helper_handle)?;
-    attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &inherited)?;
+    if session_pipe.is_some() {
+        attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &inherited)?;
+    } else {
+        attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &stdio)?;
+    }
     attributes.set(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities)?;
     attributes.set(PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &lpac)?;
     attributes.set(PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &child_policy)?;
     let (process, thread) =
-        create(&image, command.as_mut_ptr(), &environment, cwd, &attributes, Some(inherited))?;
+        create(&image, command.as_mut_ptr(), &environment, cwd, &attributes, Some(stdio))?;
 
     // The selected parent supplies the job membership. Check it and the actual
     // token before resuming any code, even on systems with different OS policy.
@@ -209,7 +243,10 @@ fn spawn_impl(
         }
         return Err(error);
     }
-    Ok(Launch { process, stdin, stdout, stderr, profile })
+    let workspace = scratch_cwd.as_ref().map(|path| {
+        PathBuf::from(OsString::from_wide(&path[..path.len() - 1]))
+    });
+    Ok(Launch { process, stdin, stdout, stderr, session_pipe, workspace, profile })
 }
 
 struct HandleHolder(OwnedHandle);
@@ -588,7 +625,8 @@ fn security_descriptor(sddl: &str) -> io::Result<LocalMemory> {
 fn pipe(
     nonce: &str,
     suffix: &str,
-    host_writes: bool,
+    mode: u32,
+    client_access: u32,
     descriptor: &LocalMemory,
 ) -> io::Result<(OwnedHandle, OwnedHandle)> {
     let name = wide(OsStr::new(&format!(r"\\.\pipe\ShiJu.ACP.{nonce}.{suffix}")))?;
@@ -596,11 +634,6 @@ fn pipe(
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
         bInheritHandle: 0,
-    };
-    let (mode, client_access) = if host_writes {
-        (PIPE_ACCESS_OUTBOUND, GENERIC_READ)
-    } else {
-        (PIPE_ACCESS_INBOUND, GENERIC_WRITE)
     };
     let server = pipe_handle(unsafe {
         CreateNamedPipeW(

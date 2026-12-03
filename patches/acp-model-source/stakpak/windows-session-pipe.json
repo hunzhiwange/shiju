@@ -1,0 +1,13 @@
+{
+  "status": "not_deployed",
+  "after": "windows-model.patch",
+  "patch_sha256": "b58835ef4265bbb6647bf3f49d9694cceacbd87b1fa2f30e3954294df325b37a",
+  "input_files": {
+    "cli/src/commands/acp/server.rs": "ec04cec51abc20d2849ee38437cceb1755e8940c39ceddfff3985c1e4376bfa3",
+    "libs/api/src/windows_model.rs": "6157413c7cbdf9a67b9930e153868499138454315943fde6ba9cf2a428ab92a6"
+  },
+  "output_files": {
+    "cli/src/commands/acp/server.rs": "47b69b4be2e7dcab0dfa9c81a783b71e8dc8dcf335797a14ddbdac33bd01ac35",
+    "libs/api/src/windows_model.rs": "b9b090d48a0661b407fff8609cdfd99b33cfb432abd897f51af003ec50a55c08"
+  }
+}

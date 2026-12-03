@@ -56,18 +56,23 @@ def extract(archive, destination, root):
                     shutil.copyfileobj(source, target)
 
 
-def apply(git, source, patch):
+def apply(git, source, patch, *, pinned_zero_context=False):
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_CEILING_DIRECTORIES=str(source.parent))
+    context = ("--unidiff-zero",) if pinned_zero_context else ()
     for options in (("--check",), ()):
-        subprocess.run([git, "apply", *options, "--", str(patch)], cwd=source,
+        subprocess.run([git, "apply", *options, *context, "--", str(patch)], cwd=source,
                        env=env, stdin=subprocess.DEVNULL, check=True, timeout=30)
 
 
 def prepare(archive, output):
     contract = json.loads((ASSETS / "windows-source.json").read_text(encoding="utf-8"))
+    session_pipe = json.loads((ASSETS / "windows-session-pipe.json").read_text(encoding="utf-8"))
+    patch = ASSETS / "windows-session-pipe.patch"
+    if session_pipe["after"] not in contract["patches"]:
+        raise ValueError("Stakpak model pipe requires the fixed source overlay")
     archive = archive.resolve(strict=True)
     output = output.absolute()
     if output.exists() or output.is_symlink():
@@ -75,6 +80,7 @@ def prepare(archive, output):
     verify(archive, contract["source_sha256"])
     for name, expected in contract["patches"].items():
         verify(ASSETS / name, expected)
+    verify(patch, session_pipe["patch_sha256"])
     git = shutil.which("git")
     if not git:
         raise ValueError("Stakpak source preparation requires Git")
@@ -90,9 +96,15 @@ def prepare(archive, output):
             apply(git, source, ASSETS / name)
         for name, expected in contract["patched_files"].items():
             verify(source / name, expected)
+        for name, expected in session_pipe["input_files"].items():
+            verify(source / name, expected)
+        apply(git, source, patch, pinned_zero_context=True)
+        for name, expected in session_pipe["output_files"].items():
+            verify(source / name, expected)
         # No dependency resolution, Cargo, binary build, installation or support
         # advertising occurs here. A caller may build the pinned source later.
-        receipt = {**contract, "prepared": True, "built": False, "native_acceptance": False}
+        receipt = {**contract, "session_pipe": session_pipe, "prepared": True,
+                   "built": False, "native_acceptance": False}
         output.parent.mkdir(parents=True, exist_ok=True)
         # copytree rejects a raced/preexisting destination and never merges trees.
         shutil.copytree(source, output)

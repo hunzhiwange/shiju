@@ -114,3 +114,11 @@ Windows 的网关内置 `corust-agent` 诊断已接到生产 ACP `initialize`。
 子进程在新 AppContainer 的空白工作目录启动。工作目录只向当前用户与本次包 SID 授予访问，包 SID 的写权限仅覆盖该目录。宿主持有目录与普通祖先的句柄，检查实际进程 Token 和工作目录访问权，再恢复进程。子进程只继承既有私有标准句柄，零网络能力与子进程限制继续生效。正常关闭先确认 Job 退出，再移除 AppContainer；宿主被强制结束时仍需复核磁盘残留。 [AppContainer 配置路径](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) · [配置清理 API](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-deleteappcontainerprofile)
 
 两架构的原生夹具待验证并发临时目录隔离、双向通信、取消和回收。Corust 的生产诊断待在有固定制品的 x64 主机验证，ARM64 当前仍缺受审制品。OMP、Stakpak、Junie 的真实项目映射、模型或 MCP 宿主代理及适配器权限仍需独立接线和取证。本轮未运行 Cargo、测试、打包或实机验收。
+
+## Stakpak 会话模型管道
+
+受限 Stakpak 启动器在 ACP 标准流之外只继承一个按请求创建的双向管道，子进程通过 `SHIJU_ACP_SESSION_PIPE` 取得打开的句柄。宿主只在收到已绑定的 ACP 提示后转发固定 Chat 请求，沿用现有模型代理的会话引用、供应商授权和流式回收。取消、请求撤权、提示终态和管道退出都会结束本次管道租约和 Job。子进程不读取模型令牌或目标 URL。
+
+ACP 会话只使用 LPAC 自己的空白工作目录。网关移除宿主文件和终端能力，拒绝非空 MCP、子进程回调、跨会话取消及独立管道上的未知操作。该闭环当前只处理模型，真实工作区映射、供应商登录、工具与技能需各自接线和取证。
+
+私有源候选制备入口在 `windows-model.patch` 后核验并应用 `windows-session-pipe.patch`，回执包含独立管道补丁的输入和输出摘要。该补丁以独立管道替换候选的 ACP 模型扩展传输，缺失句柄时启动失败。仍需把该补丁制成固定、受审的原生制品，将请求入口接到普通 ACP 会话调度，再用授权 Windows x64 和 ARM64 运行验证。本轮未开启普通网关 Stakpak 模型来源，未运行 Cargo、单测、打包或原生验收。参见[管道补丁身份](../../../../patches/acp-model-source/stakpak/windows-session-pipe.json)与 [Stakpak 回执](stakpak.md)。

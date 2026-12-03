@@ -26,6 +26,17 @@ class StakpakWindowsSourceTests(unittest.TestCase):
         for name, expected in contract["patches"].items():
             self.assertEqual(hashlib.sha256((ASSETS / name).read_bytes()).hexdigest(), expected)
 
+    def test_separate_model_pipe_pins_its_base_and_output(self):
+        base = json.loads((ASSETS / "windows-source.json").read_text())
+        overlay = json.loads((ASSETS / "windows-session-pipe.json").read_text())
+        self.assertIn(overlay["after"], base["patches"])
+        self.assertEqual(
+            overlay["input_files"],
+            {name: base["patched_files"][name] for name in overlay["output_files"]},
+        )
+        patch = (ASSETS / "windows-session-pipe.patch").read_bytes()
+        self.assertEqual(hashlib.sha256(patch).hexdigest(), overlay["patch_sha256"])
+
     def test_extract_rejects_windows_aliases_links_and_duplicate_names_before_writing(self):
         for bad in ("source/../escape", "source/CON.txt", "source/a:stream", "source/a.",
                     "source/dir\\escape", "source/link"):

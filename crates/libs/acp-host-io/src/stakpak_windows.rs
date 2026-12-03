@@ -1,12 +1,19 @@
-//! Private Stakpak ACP extension dispatch over the existing offline LPAC stdio.
+//! Stakpak's Windows session runner and the legacy framing comparison fixture.
+#[cfg(test)]
 use serde_json::{Value, json};
+#[cfg(test)]
 use std::{future::Future, io, sync::Arc};
+#[cfg(test)]
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+#[cfg(test)]
 use tokio::sync::mpsc;
 
+#[cfg(test)]
 const METHOD: &str = "_shiju/stakpak/model";
+#[cfg(test)]
 const LIMIT: usize = 4 * 1024 * 1024;
 
+#[cfg(test)]
 async fn frame(
     reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
     line: &mut Vec<u8>,
@@ -37,6 +44,7 @@ async fn frame(
 /// `model` must own the bound StakpakStdioRelay; map its status to a fixed error.
 /// The caller owns the LPAC process and must cancel it when this future returns.
 /// Cancelling the future drops in-flight model work, including response guards.
+#[cfg(test)]
 pub async fn dispatch<HI, HO, CI, CO, F, R>(
     host_input: HI,
     mut host_output: HO,
@@ -147,42 +155,8 @@ where
     outcome
 }
 
-/// Starts only the supplied reviewed candidate, with scratch cwd, no caller
-/// environment/workspace/network grants and the existing kill-on-close Job.
 #[cfg(windows)]
-pub async fn run<F, R, HI, HO>(
-    executable: &std::path::Path,
-    host_input: HI,
-    host_output: HO,
-    model: F,
-) -> io::Result<()>
-where
-    HI: AsyncRead + Unpin,
-    HO: AsyncWrite + Unpin,
-    F: Fn(Value) -> R + Send + Sync,
-    R: Future<Output = Result<Value, ()>> + Send,
-{
-    let mut child =
-        crate::isolated_stdio::spawn_isolated_stdio_with_scratch(executable, &["acp".into()])?;
-    let input = child.take_stdin().ok_or_else(|| io::Error::other("missing ACP stdin"))?;
-    let output = child.take_stdout().ok_or_else(|| io::Error::other("missing ACP stdout"))?;
-    let error = child.take_stderr().ok_or_else(|| io::Error::other("missing ACP stderr"))?;
-    // Drain and discard native stderr; it may contain sensitive model content.
-    let drain = async {
-        tokio::io::copy(&mut BufReader::new(error), &mut tokio::io::sink()).await?;
-        std::future::pending::<io::Result<()>>().await
-    };
-    let result = {
-        let dispatch = dispatch(host_input, host_output, input, output, model);
-        tokio::pin!(drain, dispatch);
-        tokio::select! {
-            result = &mut dispatch => result,
-            result = &mut drain => result,
-        }
-    };
-    let cleanup = child.cancel().await;
-    result.and(cleanup)
-}
+pub use crate::isolated_stdio::run_stakpak_session as run;
 
 #[cfg(test)]
 #[path = "stakpak_windows_tests.rs"]

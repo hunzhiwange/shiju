@@ -1,4 +1,6 @@
-use super::isolated_stdio::{spawn_isolated_stdio, spawn_isolated_stdio_with_scratch};
+use super::isolated_stdio::{
+    spawn_isolated_stdio, spawn_isolated_stdio_with_scratch, spawn_isolated_stdio_with_session_pipe,
+};
 use crate::filesystem::{FileSystemHandlers, FileSystemHandlersOptions};
 use acp_types::types::PermissionMode;
 use agent_client_protocol::ReadTextFileRequest;
@@ -20,6 +22,7 @@ const DEADLINE: Duration = Duration::from_secs(15);
 const READ_FIXTURE: &str = "isolated_stdio_tests::read_fixture";
 const PARK_FIXTURE: &str = "isolated_stdio_tests::park_fixture";
 const SCRATCH_FIXTURE: &str = "isolated_stdio_tests::scratch_fixture";
+const SESSION_PIPE_FIXTURE: &str = "isolated_stdio_tests::session_pipe_fixture";
 const EXIT_HOST: &str = "isolated_stdio_tests::exit_host_fixture";
 const MARKER: &str = "workspace marker";
 const MODEL_REQUEST: &[u8] = b"GET /fixture HTTP/1.0\r\n\r\n";
@@ -103,6 +106,36 @@ fn scratch_fixture() {
     assert_eq!(fs::read(sibling.join("marker")).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     assert_eq!(fs::read("marker").unwrap(), b"scratch data");
     println!("scratch-isolated");
+}
+
+#[test]
+#[ignore = "launched as the Windows LPAC duplex fixture"]
+fn session_pipe_fixture() {
+    let handle: usize = std::env::var("SHIJU_ACP_SESSION_PIPE").unwrap().parse().unwrap();
+    let mut pipe = io::BufReader::new(unsafe { fs::File::from_raw_handle(handle as _) });
+    println!("acp-ready");
+    io::stdout().flush().unwrap();
+    pipe.get_mut().write_all(b"model-request\n").unwrap();
+    assert_eq!(line(&mut pipe), "model-reply");
+    assert_eq!(line(&mut io::stdin().lock()), "acp-request");
+    println!("acp-done");
+}
+
+#[tokio::test]
+async fn windows_acp_isolated_session_pipe_keeps_model_traffic_off_stdio() {
+    let mut child = spawn_isolated_stdio_with_session_pipe(
+        &std::env::current_exe().unwrap(), &exact(SESSION_PIPE_FIXTURE),
+    ).unwrap();
+    let mut stdin = child.take_stdin().unwrap();
+    let mut stdout = BufReader::new(child.take_stdout().unwrap());
+    let mut pipe = BufReader::new(child.take_session_pipe().unwrap());
+    wait_for_line(&mut stdout, "acp-ready").await;
+    wait_for_line(&mut pipe, "model-request").await;
+    pipe.get_mut().write_all(b"model-reply\n").await.unwrap();
+    stdin.write_all(b"acp-request\n").await.unwrap();
+    wait_for_line(&mut stdout, "acp-done").await;
+    drop((stdin, pipe));
+    assert!(timeout(DEADLINE, child.wait()).await.unwrap().unwrap().success());
 }
 
 #[tokio::test]

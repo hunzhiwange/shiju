@@ -94,6 +94,41 @@ pub(super) fn verify_session_model_config(
     verify_session_model_config_for_connection(agent, config, false)
 }
 
+/// Stakpak's Windows bridge forwards one ACP prompt through the existing
+/// authorized Chat handler. The pipe carries neither the relay token nor a URL.
+#[cfg(windows)]
+pub async fn run_windows_stakpak_model_session(
+    config: &agent_config::schema::AcpAgentConfig,
+    binding: std::sync::Arc<model_transport::RelayBinding>,
+    backend: std::sync::Arc<dyn model_relay_http::RelayBackend>,
+    host: std::sync::Arc<dyn model_relay_http::RelayHost>,
+    acp_io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+) -> anyhow::Result<()> {
+    let executable = acp_agent_registry::verify_windows_acp_launch(
+        "stakpak", &config.command, &config.args, true,
+    ).map_err(anyhow::Error::msg)?;
+    anyhow::ensure!(config.args == ["acp"], "invalid Windows Stakpak bridge arguments");
+    let reference = profile::launch_reference(binding.identity())?;
+    anyhow::ensure!(
+        config.env.get(profile::REFERENCE_ENV) == Some(&reference),
+        "Windows Stakpak bridge is not bound to this model request"
+    );
+    let relay = std::sync::Arc::new(tokio::sync::Mutex::new(
+        model_relay_http::StakpakStdioRelay::new(binding.clone(), backend, host)?,
+    ));
+    let (input, output) = tokio::io::split(acp_io);
+    let result = acp_host_io::stakpak_windows::run(
+        &executable, input, output,
+        |payload| {
+            let relay = relay.clone();
+            async move { relay.lock().await.request(payload).await.map_err(|_| ()) }
+        },
+        binding.cancelled().cancelled(),
+    ).await;
+    relay.lock().await.cancel();
+    result.map_err(Into::into)
+}
+
 fn verify_session_model_config_for_connection(
     agent: &str,
     config: &agent_config::schema::AcpAgentConfig,

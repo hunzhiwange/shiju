@@ -1,0 +1,13 @@
+{
+  "diagnostic_only": true,
+  "formal_gateway": false,
+  "launcher_sha256": "814acfc04497119d3f041ab08c05b614aa5ac6f8730afeaff9d7411517820948",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "reused_libc_sha256": "109a7b49e2a529b48d5347f53c929a7d0c94b5da9c166b7d36ab53de28fe6877",
+  "source_sha256": {
+    "launcher.rs": "18669523af2635b23c83f55547a37d9919d25a142604dcdc4dc3be1be7881565",
+    "isolated_stdio.rs": "ff4f8cedd8bd85b5eb3e05098f4ef1b304cb05ec447149d7ab8a27659211236f",
+    "reviewed_bwrap.rs": "ef06629cdfba08d788831fc473962924ac4cc3df41bd14c795560758f4aba9a8"
+  },
+  "manifest_sha256": "84ed183970fba96726ef7c1f55c8f9548371df082a45b84f6a99072085c7413d"
+}

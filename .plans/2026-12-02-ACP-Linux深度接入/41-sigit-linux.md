@@ -34,3 +34,11 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connectio
 ## 2026-12-03 ARM64 构建
 
 使用同一物理 slot 1 串行完成受管候选 release 构建与薄探针构建。引擎 869 秒、退出 0，8 个文件的 ELF、依赖、摘要及权限回读通过。已释放槽锁并确认编译进程为零，交还任务 46。两次候选实机均在 ACP 握手前退出。已修复薄探针的标准流接线，并保存失败回执。下一轮仅需编译修正后的薄探针，复用现成的候选 ELF。正式只读聊天、AMD64 与 v6 Skill/MCP 保持待验。详见 [ARM64 构建证据](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-03-arm64-v7-构建与首轮候选实测)。
+
+## 2026-12-03 ARM64 标准流复验
+
+修正后的薄探针在物理 slot 1 增量编译 1.13 秒，复制后锁与编译进程均已释放。复用八文件 v7 候选，两次均在 ACP 初始化结果之前因默认 reqwest 客户端加载不到沙箱系统 CA 而退出 101，计数夹具记录上游零 GET、零 POST，无残留候选进程，relay 已清理。固定客户端路径的源码定位及证据见 [ARM64 复验](../../docs/dev/acp/mcp-acceptance/linux/sigit.md#2026-12-03-标准流修正后的-arm64-复验)。修复需另排供应商编译，保留当前生产及 v6 门控。
+
+## 2026-12-03 受管 Unix HTTP 修正
+
+参照 Harn 已实测的空专用信任库，将 siGit 受管模式的聊天及压缩路径与默认 CA 客户端解耦。开发机和 ARM64 均从固定归档制备通过，Python 8 项通过。补丁和源码树新摘要与既有原生失败回执见 [siGit ARM64 构建证据](../../docs/dev/acp/mcp-acceptance/linux/sigit-arm64-v7-build.json)。待分配槽位重编供应商，旧候选不得替代修正后回执。

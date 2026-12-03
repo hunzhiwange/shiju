@@ -78,3 +78,17 @@ python3 -B scripts/verify_sigit_linux_readonly_candidate.py \
 ```
 
 v6 Skill/MCP 本轮未构建、未实测。生产待补同架构受审制品、会话级投影、Skill 读路径、审批及撤权回收证据，继续维持原门控。
+
+## 2026-12-03 标准流修正后的 ARM64 复验
+
+用 `96fd0a3200` 在 ARM64 物理 slot 1 增量编译薄探针，耗时 1.13 秒，退出 0。复制产物后独立确认槽锁释放，Cargo、rustc、链接进程为零。后续只运行已复制的探针和原先八文件候选，未重编供应商或启动 AMD64。
+
+修正标准流后，两次隔离启动均进入 siGit 1.7.10 的 ACP 服务启动代码，均在返回 `initialize` 结果前退出 101。首个错误为 `reqwest Client::new(): No CA certificates were loaded from the system`。第二次诊断独立计数，合成上游收到零 GET、零 POST，未进入 `session/new`、提示及拒绝用例。未发现残留候选进程，薄探针已执行 relay shutdown 并通过 socket 消失检查。诊断日志留在客体 `$HOME/acp-acceptance/sigit-task41.c0v2TW/arm64-native-v2-diagnostic.Gk0dLI`。[复验摘要](sigit-arm64-v7-build.json)
+
+固定源码中的 `OpenAiBackend::new` 仍先构造需要系统根证书的默认客户端，只有模型请求和压缩阶段才尝试选用私有 Unix relay。当前该 Unix 客户端构造器也默认初始化同一证书验证器。后续供应商补丁应在受管构造阶段走可报告错误的专用 Unix 客户端，明确使用空的专用信任库，保留固定模型、令牌、HTTP origin 和禁止重定向的检查。让非受管分支继续使用默认客户端。此方案尚未编译实测。当前未给沙箱增加 CA 挂载、网络权限或生产审批，v6 Skill/MCP 门控保持关闭。
+
+## 2026-12-03 v7 修正受管 Unix HTTP 初始客户端
+
+受管模式创建推理后端时跳过默认系统证书客户端。流式聊天和历史压缩走同一客户端选择逻辑，私有 Unix HTTP 路径使用 Harn 已实测的 `tls_certs_only(std::iter::empty())`，并维持原先的固定 origin、模型、令牌、禁用代理和禁止重定向检查。原生 CLI 仍以原方式创建默认客户端和校验证书。沙箱权限、CA 挂载、上游账号及生产审批均无变更。
+
+固定补丁 SHA-256 为 `824995db836a1851c4ce9ed6f2b5065992f77037383aefa5c28fd7125c9824a0`。本机与 ARM64 客体分别从固定源归档重新应用补丁，源码树一致为 `5952d70bd3321dfcb6ca7fbcb613b6d42a23ac455020ec124a7135802c24ea9e`。Python 制备测试 8 项通过，补丁后的 Rust 文件完成语法解析。ARM64 下次从 `$HOME/acp-acceptance/sigit-task41.c0v2TW/unix-client-prepared.dnoYWN/prepared` 构建到同一私有父目录下的新候选输出，可复用已编译的 v2 薄探针。修正后尚未执行 Cargo、候选运行、AMD64 或正式网关验收，旧八文件候选及其失败回执独立保留。

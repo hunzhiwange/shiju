@@ -23,10 +23,10 @@
     },
     {
       "file": "linux-readonly.patch",
-      "sha256": "909b94880c6493ba178f25ad49199c3496adad9ef82a4f663efcd03b874b42a1"
+      "sha256": "824995db836a1851c4ce9ed6f2b5065992f77037383aefa5c28fd7125c9824a0"
     }
   ],
-  "prepared_tree_sha256": "a5c1145f067fc6b9ad5c38381f323b94ad30d473dc0d4a2fda450a2735051c21",
+  "prepared_tree_sha256": "5952d70bd3321dfcb6ca7fbcb613b6d42a23ac455020ec124a7135802c24ea9e",
   "targets": {
     "x86_64-unknown-linux-gnu": 62,
     "aarch64-unknown-linux-gnu": 183

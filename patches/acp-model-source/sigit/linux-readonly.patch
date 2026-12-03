@@ -20,37 +20,51 @@
 +async fn run_main() -> anyhow::Result<()> {
 --- a/crates/cli/src/backend.rs
 +++ b/crates/cli/src/backend.rs
-@@ -1150,0 +1151,4 @@
+@@ -1001 +1001 @@
+-    http: reqwest::Client,
++    http: Option<reqwest::Client>,
+@@ -1030,0 +1031,4 @@
 +        #[cfg(target_os = "linux")]
-+        let http = crate::shiju_linux::client(&self.base_url, &self.model, &self.api_key)?.unwrap_or_else(|| self.http.clone());
++        let http = (!crate::shiju_linux::active()).then(reqwest::Client::new);
 +        #[cfg(not(target_os = "linux"))]
-+        let http = self.http.clone();
-@@ -1151,0 +1156,2 @@
++        let http = Some(reqwest::Client::new());
+@@ -1038 +1042 @@
+-            http: reqwest::Client::new(),
++            http,
+@@ -1041,0 +1046,8 @@
++    }
++
++    fn http_client(&self) -> Result<reqwest::Client, BackendError> {
++        #[cfg(target_os = "linux")]
++        if let Some(client) = crate::shiju_linux::client(&self.base_url, &self.model, &self.api_key)? {
++            return Ok(client);
++        }
++        self.http.clone().ok_or_else(|| "siGit HTTP client unavailable".into())
+@@ -1150,0 +1163 @@
++        let http = self.http_client()?;
+@@ -1151,0 +1165,2 @@
 +        #[cfg(target_os = "linux")]
 +        let allow_tool_calls = allow_tool_calls && !crate::shiju_linux::active();
-@@ -1188,2 +1194 @@
+@@ -1188,2 +1203 @@
 -        let mut response = self
 -            .http
 +        let mut response = http
-@@ -1210,2 +1215 @@
+@@ -1210,2 +1224 @@
 -            response = self
 -                .http
 +            response = http
-@@ -1245,0 +1250,4 @@
-+        #[cfg(target_os = "linux")]
-+        let http = crate::shiju_linux::client(&self.base_url, &self.model, &self.api_key)?.unwrap_or_else(|| self.http.clone());
-+        #[cfg(not(target_os = "linux"))]
-+        let http = self.http.clone();
-@@ -1259,2 +1267 @@
+@@ -1245,0 +1259 @@
++        let http = self.http_client()?;
+@@ -1259,2 +1273 @@
 -        let response = self
 -            .http
 +        let response = http
 --- /dev/null
 +++ b/crates/cli/src/shiju_linux.rs
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,135 @@
 +//! Fixed read-only Linux entry. This module never authorizes an installation.
 +use std::sync::OnceLock;
-+use std::io::{Read, Error, ErrorKind};
++use std::io::{Read, ErrorKind};
 +use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 +
 +static ACTIVE: OnceLock<Config> = OnceLock::new();
@@ -107,7 +121,9 @@
 +    if base != "http://127.0.0.1:1/v1" || model != config.model || token != config.token {
 +        return Err("Managed siGit relay origin mismatch".into());
 +    }
++    // Only the fixed Unix HTTP relay uses an explicit empty TLS trust store.
 +    reqwest::Client::builder()
++        .tls_certs_only(std::iter::empty())
 +        .unix_socket(std::path::PathBuf::from("/run/shiju/relay.sock"))
 +        .no_proxy().redirect(reqwest::redirect::Policy::none()).build()
 +        .map(Some).map_err(|_| "Managed siGit Unix client unavailable".into())

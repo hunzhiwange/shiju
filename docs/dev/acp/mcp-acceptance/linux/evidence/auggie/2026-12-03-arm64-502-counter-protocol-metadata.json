@@ -1,0 +1,20 @@
+[
+  {
+    "private_user_namespace": false,
+    "phases": [
+      "compact_initialize",
+      "other_line",
+      "compact_tools_list",
+      "compact_tools_list",
+      "compact_tools_list"
+    ]
+  },
+  {
+    "private_user_namespace": true,
+    "phases": [
+      "compact_initialize",
+      "other_line",
+      "compact_tools_list"
+    ]
+  }
+]

@@ -84,3 +84,11 @@
 2026-12-03 502f 正式三件套摘要/版本核对通过，普通正式发现，无临时挂载。第二十三轮确实完成 initialize/new/prompt 三组收发；首个真实回环响应 chat.done，模型效果 2 项（回环到达与返回）及沙箱身份观察均有实际回执。续轮失败于 Auggie history/stage directory must be private and owned，后续取消/恢复/MCP 未到达；gateway_cleanup=passed，整轮不算通过。
 
 已定位 Auggie 宿主 HistoryLease::checkpoint 的 tempfile Builder 未声明目录模式，发布 checkpoint 后下一 restore 严格要求 0700。新增 permissions(0700) 在创建时保证私有；不 chmod 既有目录，不放宽验证。此处在宿主执行，不能依赖 dc4e8ab5e/dfb5485a9 的子进程 umask。新增独立子进程 umask=0000 的真实 checkpoint/恢复用例，断言子测试过滤实际命中 1 例并核对 0700，同时补已有多轮 checkpoint 模式断言；未运行 Rust/Cargo，交下一共同增量。第二十四轮补默认模式元数据，第二十五轮按授权仅给旧网关进程 umask 0077 继续后续诊断，均另记，不当默认正式通过。
+
+2026-12-03 默认第二十四轮已取得模式实证：history root/staged history=0700，宿主 checkpoint=0775。f0e911040 的创建权限修复确属宿主路径。第二十五轮仅对旧 502 网关进程设 umask 0077，首轮、续轮及取消响应均有实际流结束/取消效果；取消后的继续请求拒绝 DIRTY，gateway_cleanup=passed。任务 2 已确认 profile 先删除暂存目录，2307ba5147 通过弱/强目录租约覆盖生命周期；本任务核对后未重复修改该批文件。
+
+独立 MCP 第二十七/二十八轮明确是诊断，未声称取消/恢复或完整验收通过。原公共计数器脚本在直接 initialize/tools/list 探针中均返回匹配 ID 的有效结果，执行计数 0；早先转义怀疑不成立，未改公共脚本。第二十八轮只向受审计数器添加固定方法标签，实际受限实例收到 initialize、初始化通知及 tools/list，未记录正文或凭据。真实产品拒绝为 Invalid Linux Auggie staging or launch scope，发生在供应商 initialize 前；严格审批与批准/拒绝工具计数尚未到达。
+
+定位为通用工厂把已批准 HTTP 投影再次传入 ACP mcpServers，而 Auggie Linux 启动器只接受只读 model.json 中的投影并拒绝通用列表。已在 session.rs 的工厂使用 Auggie 专属 protocol_mcp_servers 选择器：仅拥有 Auggie Linux Sandbox 时 SDK 声明为空，源投影不变，严格审批回调继续单独接入；其他适配器/未拥有会话维持原声明。新增两项独立声明边界测试，未运行 Cargo。需下一共同增量包含 f0e911040、2307ba5147 及此工厂修复，恢复默认 umask 正式复验取消恢复与完整 MCP。
+
+工厂修复补充：在 request.rs 工厂调用前仅对 Auggie Linux 执行当前 profile 预检，缺失/撤权/失效审查直接拒绝；验证 SDK 输入声明等于已审 model.json，暂存配置须为所属用户的 0600 单链接普通文件（NOFOLLOW、NONBLOCK、有界读取）且与发布文件逐字节相等，再复核当前审查。随后 session.rs 选择器才省略通用 MCP 声明，严格审批回调与源声明保持原状。新增三项独立 Rust 方法，包含八类拒绝场景；未运行 Cargo。request.rs 当前差异仅本任务六行预检，任务 6 的并行实现已在其提交中。公共 CounterMcpService 未修改，原始脚本直接握手两响应匹配、执行计数 0 的证据已单独归档。

@@ -5,6 +5,54 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(target_os = "linux")]
+pub(in crate::acp) fn validate_protocol_owner(
+    profile: Option<&AcpLaunchProfile>,
+    servers: &[agent_client_protocol::McpServer],
+) -> anyhow::Result<()> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let profile = profile.ok_or_else(|| anyhow::anyhow!("Missing current Auggie launch profile"))?;
+    anyhow::ensure!(!profile.binding.cancelled().is_cancelled(), "Auggie launch was revoked");
+    super::super::model_source::drivers::auggie::validate_linux_mcp(profile)?;
+    let published = fs::read(profile.directory().join("model.json"))?;
+    let model: serde_json::Value = serde_json::from_slice(&published)?;
+    anyhow::ensure!(
+        model["mcpServers"] == serde_json::to_value(servers)?,
+        "Auggie protocol declarations differ from the reviewed projection"
+    );
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(profile.directory().join("linux/config/model.json"))?;
+    let metadata = file.metadata()?;
+    anyhow::ensure!(
+        metadata.is_file() && metadata.uid() == unsafe { libc::geteuid() }
+            && metadata.nlink() == 1 && metadata.mode() & 0o7777 == 0o600
+            && metadata.len() <= 1024 * 1024,
+        "Invalid Auggie private MCP configuration"
+    );
+    let mut staged = Vec::new();
+    file.take(1024 * 1024 + 1).read_to_end(&mut staged)?;
+    anyhow::ensure!(staged == published, "Auggie staged MCP configuration changed");
+    profile.validate_managed_mcp()?;
+    Ok(())
+}
+
+pub(in crate::acp) fn protocol_mcp_servers(
+    sandbox: Option<&acp_client::AuggieSandbox>,
+    servers: &[agent_client_protocol::McpServer],
+) -> Vec<agent_client_protocol::McpServer> {
+    // Linux's fixed launcher reads the validated projection from model.json.
+    // Its ACP peer must never also receive generic project/user declarations.
+    // The managed request validates its current profile before this factory call.
+    if cfg!(target_os = "linux") && sandbox.is_some() {
+        Vec::new()
+    } else {
+        servers.to_vec()
+    }
+}
+
 pub(in crate::acp) fn restricted_launch(
     source: vw_api_acp_model::acp_model_source::AcpModelSource,
     permission: Option<acp_types::PermissionMode>,

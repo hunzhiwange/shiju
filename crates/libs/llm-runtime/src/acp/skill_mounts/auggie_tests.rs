@@ -1,6 +1,110 @@
 use super::*;
 use crate::acp::{host::SkillLease, skill_mounts::MountedSkills};
 
+fn protocol_servers() -> Vec<agent_client_protocol::McpServer> {
+    serde_json::from_value(serde_json::json!([
+        {"type": "http", "name": "reviewed", "url": "http://127.0.0.1:1/shiju-vtcode-mcp/reviewed",
+         "headers": [{"name": "Authorization", "value": "Bearer local-test-projection"}]},
+        {"type": "stdio", "name": "project", "command": "/unreviewed/project-command", "args": [], "env": []}
+    ])).unwrap()
+}
+
+#[test]
+fn acp_linux_auggie_unowned_protocol_keeps_its_declarations() {
+    let servers = protocol_servers();
+    assert_eq!(
+        serde_json::to_value(protocol_mcp_servers(None, &servers)).unwrap(),
+        serde_json::to_value(&servers).unwrap()
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn protocol_profile() -> (AcpLaunchProfile, Vec<agent_client_protocol::McpServer>) {
+    use std::os::unix::fs::PermissionsExt;
+    let identity = model_transport::RelayIdentity {
+        tenant: Default::default(),
+        project: "project".into(),
+        session: "auggie-protocol".into(),
+        provider: "fixture".into(),
+        model: "fixture".into(),
+        generation: 0,
+    };
+    let mut profile = AcpLaunchProfile::new(&Default::default(), identity).unwrap();
+    let servers = protocol_servers()[..1].to_vec();
+    let approve: acp_client::ManagedMcpApproval = std::sync::Arc::new(|_, _, _, _| false);
+    profile.managed_mcp = Some((servers.clone(), approve));
+    profile.managed_mcp_current = Some(std::sync::Arc::new(|| true));
+    let bytes =
+        serde_json::to_vec(&serde_json::json!({"mcpServers":servers,"mcpTools":[]})).unwrap();
+    profile.write_config("model.json", &bytes).unwrap();
+    let config = profile.directory().join("linux/config");
+    fs::create_dir_all(&config).unwrap();
+    let staged = config.join("model.json");
+    fs::write(&staged, bytes).unwrap();
+    fs::set_permissions(staged, fs::Permissions::from_mode(0o600)).unwrap();
+    (profile, servers)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_auggie_owned_protocol_leaves_mcp_only_in_the_private_projection() {
+    let (profile, servers) = protocol_profile();
+    validate_protocol_owner(Some(&profile), &servers).unwrap();
+    let directory = profile.retain_directory();
+    let launch = profile.directory().to_owned();
+    let sandbox = acp_client::AuggieSandbox {
+        workspace: launch.join("workspace"),
+        home: launch.join("linux/state"),
+        history: launch.join("linux/state/history"),
+        skill_roots: Vec::new(),
+        relay_socket: launch.join("relay.sock"),
+        launch: launch.clone(),
+        launch_directory: std::sync::Arc::downgrade(&directory),
+    };
+    let original = serde_json::to_value(&servers).unwrap();
+    assert!(protocol_mcp_servers(Some(&sandbox), &servers).is_empty());
+    assert_eq!(serde_json::to_value(&servers).unwrap(), original);
+    assert!(sandbox.launch_directory.upgrade().is_some());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn acp_linux_auggie_protocol_rejects_missing_revoked_unreviewed_or_changed_owner() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    assert!(validate_protocol_owner(None, &[]).is_err());
+    for failure in [
+        "revoked",
+        "unreviewed",
+        "stale",
+        "tampered",
+        "symlink",
+        "hardlink",
+        "mode",
+        "declarations",
+    ] {
+        let (mut profile, mut servers) = protocol_profile();
+        let staged = profile.directory().join("linux/config/model.json");
+        match failure {
+            "revoked" => profile.binding.revoke(),
+            "unreviewed" => profile.managed_mcp_current = None,
+            "stale" => profile.managed_mcp_current = Some(std::sync::Arc::new(|| false)),
+            "tampered" => fs::write(&staged, b"changed").unwrap(),
+            "symlink" => {
+                fs::remove_file(&staged).unwrap();
+                symlink(profile.directory().join("model.json"), &staged).unwrap();
+            }
+            "hardlink" => {
+                fs::remove_file(&staged).unwrap();
+                fs::hard_link(profile.directory().join("model.json"), &staged).unwrap();
+            }
+            "mode" => fs::set_permissions(staged, fs::Permissions::from_mode(0o644)).unwrap(),
+            "declarations" => servers.push(protocol_servers().pop().unwrap()),
+            _ => unreachable!(),
+        }
+        assert!(validate_protocol_owner(Some(&profile), &servers).is_err(), "accepted {failure}");
+    }
+}
+
 #[test]
 fn acp_skill_coexistence_auggie_keeps_empty_selection_empty() {
     assert_eq!(selection(None::<&MountedSkills>).unwrap(), (String::new(), Vec::new()));

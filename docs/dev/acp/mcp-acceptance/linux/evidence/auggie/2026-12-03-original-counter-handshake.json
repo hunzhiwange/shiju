@@ -1,0 +1,36 @@
+[
+  {
+    "variant": "original",
+    "responses": [
+      {
+        "valid_json": true,
+        "matching_id": true,
+        "has_result": true
+      },
+      {
+        "valid_json": true,
+        "matching_id": true,
+        "has_result": true
+      }
+    ],
+    "execution_count": 0,
+    "tools_called": 0
+  },
+  {
+    "variant": "corrected-copy",
+    "responses": [
+      {
+        "valid_json": true,
+        "matching_id": true,
+        "has_result": true
+      },
+      {
+        "valid_json": true,
+        "matching_id": true,
+        "has_result": true
+      }
+    ],
+    "execution_count": 0,
+    "tools_called": 0
+  }
+]

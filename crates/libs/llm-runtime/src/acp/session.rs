@@ -236,7 +236,10 @@ fn build_cached_acp_client_with_approval<H: Host>(
             .map(|view| Arc::new(view.clone()) as Arc<dyn acp_client::SkillMountLease>),
     )
     .with_desktop_workspace(parsed_options.desktop_workspace.clone())
-    .with_mcp_servers(parsed_options.mcp_servers.clone())
+    .with_mcp_servers(super::skill_mounts::auggie::protocol_mcp_servers(
+        auggie_sandbox.as_ref(),
+        &parsed_options.mcp_servers,
+    ))
     .with_auggie_sandbox(auggie_sandbox)
     .with_hermes_sandbox(hermes_sandbox)
     .with_droid_sandbox(droid_sandbox)

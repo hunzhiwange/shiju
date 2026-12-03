@@ -1084,6 +1084,12 @@ pub async fn do_stream_request_acp<H: Host>(
             &parsed_options,
         )
         .await?;
+        #[cfg(target_os = "linux")]
+        if auggie_sandbox.is_some() {
+            super::skill_mounts::auggie::validate_protocol_owner(
+                launch_profile.as_ref(), &parsed_options.mcp_servers,
+            ).map_err(to_api_error)?;
+        }
         let cached_client_entry =
             get_cached_acp_client_with_approval::<H>(
                 &acp_agent_name, &normalized_acp_cfg, &cwd, &parsed_options, auggie_sandbox.clone(), hermes_sandbox.clone(), droid_sandbox.clone(), kilocode_sandbox.clone(), opencode_sandbox.clone(), openclaw_sandbox.clone(),

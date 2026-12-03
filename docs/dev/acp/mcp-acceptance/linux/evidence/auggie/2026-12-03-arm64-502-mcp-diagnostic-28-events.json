@@ -1,0 +1,15 @@
+[
+  {
+    "phase": "mounts",
+    "types": [
+      "chat.step_start",
+      "chat.model_recovery",
+      "chat.session_updated",
+      "chat.failed_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "{\"name\":\"Unknown\",\"message\":\"acp: acp initialize failed: Invalid Linux Auggie staging or launch scope\"}"
+    ]
+  }
+]

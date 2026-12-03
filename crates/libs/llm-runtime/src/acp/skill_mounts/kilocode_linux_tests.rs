@@ -1,42 +1,31 @@
 use crate::acp::{model_source, skill_mounts};
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource as Source, AcpModelSourceCapability as Capability,
-    AcpModelSourceRejectionReason as Reason,
 };
 
 #[test]
-fn acp_linux_kilocode_keeps_private_model_and_selected_skill_gated() {
-    assert_eq!(
-        model_source::drivers::capabilities("kilocode"),
-        vec![
-            Capability::Unsupported {
-                source: Source::SessionModel,
-                reason: Reason::UnsupportedCli,
-            },
-            Capability::Supported { source: Source::CliLocal },
-        ]
-    );
-    assert!(model_source::validate_linux_session_model_target("kilocode").is_err());
+fn acp_linux_kilocode_registers_model_only_on_supported_gnu_targets() {
+    let registered = cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")));
+    assert_eq!(model_source::drivers::linux_driver("kilocode").is_some(), registered);
+    assert_eq!(model_source::validate_linux_session_model_target("kilocode").is_ok(), registered);
+    // A registered driver still requires an installed fixed artifact and trusted bwrap.
+    let caps = model_source::drivers::capabilities("kilocode");
+    assert!(caps.contains(&Capability::Supported { source: Source::CliLocal }));
     assert!(skill_mounts::validate("kilocode", true).is_err());
     assert!(skill_mounts::validate("kilocode", false).is_ok());
 }
 
 #[test]
-fn acp_linux_kilocode_rejects_managed_launch_before_executable_lookup() {
-    assert!(model_source::drivers::linux_driver("kilocode").is_none());
+fn acp_linux_kilocode_never_falls_back_to_an_unreviewed_executable() {
     let root = tempfile::tempdir().unwrap();
     let installed = root.path().join(
-        "config/acp-runtime/kilocode-7.8.18-model-source-linux-v3/reviewed/kilocode",
+        "config/acp-runtime/kilocode-7.8.18-model-source-linux-v4/reviewed/kilocode",
     );
     for command in [installed.to_str().unwrap(), "kilocode", "kilo"] {
         for args in [vec!["acp".into()], vec!["acp".into(), "--pure".into()]] {
-            let error = model_source::verify_session_model_launch("kilocode", command, &args)
-                .unwrap_err();
-            assert_eq!(error.to_string(), "kilocode: no verified Linux session_model launch");
+            assert!(model_source::verify_session_model_launch("kilocode", command, &args).is_err());
         }
     }
-    // A managed-looking installation path must not fall through to the shared
-    // Darwin launcher or create private launch material on an unsupported host.
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
 }
 

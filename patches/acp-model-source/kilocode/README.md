@@ -40,17 +40,31 @@ and [`acp/service.ts`](https://raw.githubusercontent.com/Kilo-Org/kilocode/v7.8.
 source, and patched ELF for x86-64 baseline and AArch64. `apply_linux.py`
 takes the manifest target (`x64` or `arm64`), the extracted `bin/kilo`,
 and a separate reviewed destination inside the private installation. It
-uses the release's existing ELF segment padding for the same four scanner
-edits, checks the complete output digest, and publishes the executable
+uses the release's existing ELF segment padding for exact entry edits,
+checks the complete output digest, and publishes the executable
 atomically. Both targets use the native `acp --pure` entry.
 
-In revision 3, restricted ACP registration accepts only the anonymous
-Streamable HTTP paths issued by the host bridge. The Linux launcher must
-set `SHIJU_KILO_BRIDGE_PORT` from the bridge's bound port in the child
-environment. The client rejects every supplied mount if the port is unset
-or any entry falls outside that contract.
+Revision 4 supplies a GNU model-only entry. The native `acp --pure` path
+remains upstream. The host alone appends `--shiju-linux-bound` inside its
+Bubblewrap supervisor. This loads the read-only host-reviewed `bootstrap.mjs`
+from the private config mount before supplier lazy modules. The bootstrap's
+SHA-256 is pinned in `linux.json`; the host stages its compiled-in bytes and
+the client compares those bytes again before preparing the sandbox.
 
-The patched ELF is an installation input. Restricted Linux use still
-requires a launcher that enforces the workspace, execution, and loopback
-boundaries and isolates the downstream MCP peers. The checked-in Seatbelt
-launcher provides those boundaries on Darwin arm64.
+The bootstrap verifies inherited no_new_privs/seccomp and synchronizes an
+additional execve/execveat denial filter across all threads through system
+libc using Bun's built-in FFI. It fails closed before reading private config
+if this is unavailable. The release's existing `Server.Default().app.fetch`
+serves ACP's internal SDK in process, without an internal TCP listener.
+Model POSTs use Bun fetch over the mounted private Unix socket; redirects and
+other fetch routes are rejected. Native tool permissions are denied. The
+child sees an empty read-only workspace and private state, configuration and
+PID-namespace procfs. It receives no host workspace or supplier credentials.
+Skill/MCP projection remains unavailable in this slice. Revision 3's
+candidate scanner extensions are not part of revision 4.
+
+Both GNU artifacts were assembled and checksum-verified without executing
+them. Cargo, unit tests and native behavior are deferred to unified regression.
+See [implementation and regression record](../../../docs/dev/acp/model-connection-acceptance/linux/kilocode.md)
+for prepared paths, hashes and exact commands. The Darwin launcher and its
+contract are unchanged.

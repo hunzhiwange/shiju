@@ -48,6 +48,8 @@ pub mod vtcode;
 mod linux_aionrs;
 #[path = "linux/auggie.rs"]
 mod linux_auggie;
+#[path = "linux/kilocode.rs"]
+mod linux_kilocode;
 #[path = "linux/autohand.rs"]
 mod linux_autohand;
 
@@ -69,6 +71,7 @@ pub(in crate::acp) fn linux_driver(agent: &str) -> Option<LinuxDriver> {
         "aionrs" => linux_aionrs::driver(),
         "auggie" => linux_auggie::driver(),
         "autohand" => linux_autohand::driver(),
+        "kilocode" => linux_kilocode::driver(),
         _ => None,
     }
 }

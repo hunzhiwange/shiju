@@ -29,6 +29,7 @@ pub(super) fn configure(
 #[path = "kilocode_tests.rs"]
 mod tests;
 
+#[cfg(not(target_os = "linux"))]
 pub(in crate::acp) fn sandbox(
     profile: &super::super::model_source::profile::AcpLaunchProfile,
     config: &mut AcpAgentConfig,
@@ -134,3 +135,28 @@ pub(in crate::acp) fn validate_mcp(
 #[cfg(all(test, target_os = "linux"))]
 #[path = "kilocode_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(target_os = "linux")]
+pub(in crate::acp) fn sandbox(
+    profile: &super::super::model_source::profile::AcpLaunchProfile,
+    _config: &mut AcpAgentConfig,
+    cwd: &std::path::Path,
+    view: Option<&impl super::super::host::SkillLease>,
+) -> anyhow::Result<acp_client::KilocodeSandbox> {
+    anyhow::ensure!(view.is_none(), "KiloCode Linux selected skills are unavailable");
+    #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        let state = std::path::Path::new(&profile.config().env["XDG_DATA_HOME"])
+            .parent().ok_or_else(|| anyhow::anyhow!("Missing KiloCode state"))?.canonicalize()?;
+        let address = profile.relay_address()
+            .ok_or_else(|| anyhow::anyhow!("Missing KiloCode owned model relay"))?;
+        let std::net::SocketAddr::V4(address) = address else {
+            anyhow::bail!("KiloCode requires an IPv4 loopback relay");
+        };
+        Ok(acp_client::KilocodeSandbox::linux(
+            profile.directory().canonicalize()?, cwd.canonicalize()?, state, address,
+        )?)
+    }
+    #[cfg(not(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+    anyhow::bail!("Unsupported KiloCode Linux target")
+}

@@ -119,6 +119,9 @@ pub struct RestrictedStdioPaths<'a> {
     /// ELF using the target's system loader or no interpreter. Its reviewed
     /// startup code must call [`lock_restricted_stdio_exec`] to deny re-exec.
     pub threads_only: bool,
+    /// Mount procfs for the new PID namespace (never the host procfs). Needed
+    /// by standalone Bun to locate its own read-only embedded executable.
+    pub private_proc: bool,
 }
 
 impl<'a> RestrictedStdioPaths<'a> {
@@ -134,6 +137,7 @@ impl<'a> RestrictedStdioPaths<'a> {
             model_socket: None,
             mcp_socket: None,
             threads_only: false,
+            private_proc: false,
         }
     }
 }
@@ -159,6 +163,7 @@ struct RestrictedMounts {
     mounts: Vec<RestrictedMount>,
     has_relay: bool,
     threads_only: bool,
+    private_proc: bool,
 }
 
 impl RestrictedMounts {
@@ -236,7 +241,7 @@ impl RestrictedMounts {
                 mounts.push(RestrictedMount { source, destination: destination.into(), writable: false });
             }
         }
-        Ok(Self { mounts, has_relay, threads_only: paths.threads_only })
+        Ok(Self { mounts, has_relay, threads_only: paths.threads_only, private_proc: paths.private_proc })
     }
 }
 
@@ -369,6 +374,7 @@ fn stdio_command(
         ]);
     }
     if let Some(paths) = &restricted {
+        if paths.private_proc { command.args(["--proc", "/proc"]); }
         command.args([
             "--setenv", "LD_LIBRARY_PATH", "/runtime:/app/libraries",
             "--setenv", "TMPDIR", "/tmp/scratch",

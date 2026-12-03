@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 pub struct KilocodeSandbox {
     pub directory: PathBuf,
     pub workspace: PathBuf,
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    pub(super) state: PathBuf,
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    pub(super) relay: std::sync::Arc<acp_host_io::isolated_stdio::PrivateStdioRelay>,
 }
 
 impl KilocodeSandbox {
@@ -59,3 +63,7 @@ impl KilocodeSandbox {
         Ok(command)
     }
 }
+
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "kilocode_linux.rs"]
+mod linux;

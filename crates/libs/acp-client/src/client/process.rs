@@ -132,6 +132,14 @@ impl AcpClient {
             return Err(AcpError::EmptyCommand);
         }
 
+        #[cfg(target_os = "linux")]
+        if self.agent_name == "kilocode"
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+            && self.kilocode_sandbox.is_none()
+        {
+            return Err(AcpError::Initialize("KiloCode Linux model binding requires its restricted supervisor".into()));
+        }
+
         if let Some(sandbox) = &self.vtcode_linux_sandbox {
             return self.spawn_vtcode_linux(sandbox);
         }
@@ -169,6 +177,22 @@ impl AcpClient {
                     "Derived Linux ACP runtime requires its isolated launcher".into(),
                 ));
             }
+        }
+
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        if let Some(sandbox) = &self.kilocode_sandbox {
+            if self.agent_name != "kilocode"
+                || !self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+                || !self.mcp_servers.is_empty()
+                || self.skill_mounts.is_some()
+                || directory.is_some_and(|cwd| cwd.canonicalize().ok().as_ref() != Some(&sandbox.workspace))
+            {
+                return Err(AcpError::Initialize("Invalid KiloCode Linux model-only launch".into()));
+            }
+            // Never apply generic env/argv/setsid to the restricted supervisor.
+            let (mut command, lease) = sandbox.linux_command(self.config.command.trim(), &self.config.args)?;
+            let child = command.spawn().map_err(AcpError::Spawn)?;
+            return Ok(ProcessHandles { child: AgentChild::with_auggie(child, lease), stderr_task: None });
         }
 
         #[cfg(not(windows))]
@@ -780,7 +804,7 @@ impl AcpClient {
 
     pub(super) fn protocol_workspace<'a>(&self, workspace: &'a Path) -> &'a Path {
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        if self.vtcode_linux_sandbox.is_some() || self.auggie_sandbox.is_some() {
+        if self.vtcode_linux_sandbox.is_some() || self.auggie_sandbox.is_some() || self.kilocode_sandbox.is_some() {
             return Path::new(acp_host_io::isolated_stdio::ISOLATED_UNIX_RELAY_WORKSPACE);
         }
         workspace

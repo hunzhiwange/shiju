@@ -4,15 +4,13 @@
 
 批次：【批次 3】 依赖：任务 1、7、8、9
 
-状态：已阻塞
+状态：待回归
 
-原因：两种 GNU 架构的固定制品已有正式安装发现，绑定模型仍缺受审 Linux 启动隔离和网关接线。任务 136 或前序 Linux 隔离任务需先补齐该入口，才能实施绑定 Chat 正向场景并独立验证 ChatGPT 协议拒绝。
+本轮用户扩围授权覆盖该 key 所需 Linux 共有驱动与直接前置，按此授权接线；不修改 Windows。
 
-2026-12-03 接续：核对当前正式驱动、前序任务 29 交付与共享隔离变更，安装/发现不再构成阻塞。共享 `RestrictedStdioPaths` / `prepare_restricted_stdio` 已有 Unix socket 隔离入口；但当前 KiloCode v3 制品仍使用模型回环 HTTP 与指定端口 HTTP MCP，专用启动器仍限定 Darwin arm64，不能直接接入该网络隔离入口。仍缺匹配传输的双架构受审制品、私有配置/工作区隔离与生产 ACP 启动/取消/回收接线，由前序隔离任务或任务 136 提供；无可直接复用的等价正式入口。
+2026-12-03 扩围实施：已自行下载并校验固定双架构 npm 制品，组装 Linux v4 ELF；补齐受审发现、Linux driver 注册、私有会话配置、始终使用的 Bubblewrap 监督器、进程内 ACP handler、Unix 模型转发、启动期 TSYNC exec 锁与请求/进程租约。原先“缺 Linux 绑定入口”不再作为实施阻塞。Chat 两轮文本、取消/撤权正向夹具及 ChatGPT 协议拒绝均已写入双架构场景，补写配置/权限/传输单测。Skill/MCP 与宿主工具继续关闭，工具 ID/结果回放属于后续受审切片，尚未实施和验收。
 
-本轮补写 `acp_linux_kilocode_rejects_managed_launch_before_executable_lookup`，覆盖受管路径形状、原生命令名及 ACP 参数组合在正式启动校验中拒绝，不依赖本机安装。双架构选模拒绝夹具和 Chat wire 测试已有，无需重复。可独立推进到统一回归的分支为平台选模拒绝、启动门控及 `cli_local` Chat 对照；绑定 Chat 正向和平台门控之后的 ChatGPT 协议拒绝仍待上述输入，保留已阻塞。本轮未运行 Cargo、测试或实机验收，实际测试数 0。依据与补验命令见静态记录。
-
-已提交 `d0379104d`，包括双架构选模拒绝夹具、Chat 协议单测和脱敏静态记录。已静态核对制品清单、发现链和拒绝预期。Cargo、单元测试、红绿灯及实机均未执行，实际测试数为 0。现有选模拒绝和 `cli_local` 对照可按 [静态记录](../../docs/dev/acp/model-connection-acceptance/linux/kilocode.md) 独立回归。
+制备根为 `/tmp/shiju-kilocode-linux-bound/final-x64` 与 `final-arm64`，来源/摘要见同目录 `provenance.json` 和 [实施记录](../../docs/dev/acp/model-connection-acceptance/linux/kilocode.md)。正式安装器分别组装退出 0；原目录重复组装曾按规则拒绝，改用独立目录后成功。仅做摘要、语法和局部格式检查；Cargo、单元测试和原生验收均未执行，实际测试数 0。Bun FFI 与同步 seccomp 的原生行为、会话恢复和端到端正向回执待统一回归，无旁路回退。
 
 目的：修复已授权客户端连接的误拒绝，并验收本适配器真实协议。
 

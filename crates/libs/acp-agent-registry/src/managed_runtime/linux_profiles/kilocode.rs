@@ -1,4 +1,4 @@
-//! Pinned Kilocode GNU/Linux installation for native CLI use.
+//! Pinned KiloCode GNU/Linux entry with a host-owned model-only launch.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, Stage};
 use serde::Deserialize;
@@ -22,7 +22,7 @@ const ARGS: &[&str] = &["acp", "--pure"];
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
     supports_target,
     discover,
-    discover_host: None,
+    discover_host: Some(discover),
     install: |log| Box::pin(install(log)),
     verify_launch,
 });

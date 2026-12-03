@@ -5,23 +5,152 @@
     "x86_64-unknown-linux-gnu": {
       "runtime": {
         "discovery": "installed",
-        "entry": "config/acp-runtime/kilocode-7.8.18-model-source-linux-v3/reviewed/kilocode",
+        "entry": "config/acp-runtime/kilocode-7.8.18-model-source-linux-v4/reviewed/kilocode",
         "version": "7.8.18",
-        "sha256": "3c37b0e6a23c9ae24d8d78a6a7b25f62fce2a4c9a688e0391b8cdf69a451ad67"
+        "sha256": "7e50abdaab8036d7c4d1e7c481a2f436a00f73e5e062b1fbcd1f984ffb81b484"
       },
       "scenario": {
         "kind": "bound",
         "cases": [
           {
             "connection": "api_key",
-            "model": "fixture-kilocode-chat",
+            "model": "fixture-kilocode-model",
             "client_protocol": "chat",
             "upstream_protocol": "chat",
             "expected": {
-              "outcome": "reject",
-              "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
-            }
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-kilocode-model",
+              "turns": [
+                {
+                  "prompt": "Reply to this isolated chat without using tools.",
+                  "reply": "KILOCODE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-kilocode-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "KILOCODE_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-kilocode-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 20,
+                            "completion_tokens": 8,
+                            "total_tokens": 28
+                          }
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session and remember the preceding reply.",
+                  "reply": "KILOCODE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-kilocode-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "KILOCODE_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-kilocode-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 20,
+                            "completion_tokens": 8,
+                            "total_tokens": 28
+                          }
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this request open for cancellation.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-kilocode-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "KILOCODE_BOUND_PENDING"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            },
+            "model_output_limit": 8192,
+            "model_temperature": true
           },
           {
             "connection": "chat_gpt",
@@ -31,7 +160,7 @@
             "expected": {
               "outcome": "reject",
               "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
             }
           }
         ]
@@ -40,23 +169,152 @@
     "aarch64-unknown-linux-gnu": {
       "runtime": {
         "discovery": "installed",
-        "entry": "config/acp-runtime/kilocode-7.8.18-model-source-linux-v3/reviewed/kilocode",
+        "entry": "config/acp-runtime/kilocode-7.8.18-model-source-linux-v4/reviewed/kilocode",
         "version": "7.8.18",
-        "sha256": "b511073bf0706e06ed93c50e02d9cd13bf0c46743f13e47d79a20bee70800da3"
+        "sha256": "11951de171521c47ebe4d40e37b5d64eb863cefbc76252c1ac02e9724ab51e37"
       },
       "scenario": {
         "kind": "bound",
         "cases": [
           {
             "connection": "api_key",
-            "model": "fixture-kilocode-chat",
+            "model": "fixture-kilocode-model",
             "client_protocol": "chat",
             "upstream_protocol": "chat",
             "expected": {
-              "outcome": "reject",
-              "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
-            }
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/fixture-kilocode-model",
+              "turns": [
+                {
+                  "prompt": "Reply to this isolated chat without using tools.",
+                  "reply": "KILOCODE_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-kilocode-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "KILOCODE_BOUND_FIRST"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-kilocode-first",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 20,
+                            "completion_tokens": 8,
+                            "total_tokens": 28
+                          }
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue this session and remember the preceding reply.",
+                  "reply": "KILOCODE_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-kilocode-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "KILOCODE_BOUND_SECOND"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        },
+                        {
+                          "id": "chatcmpl-kilocode-second",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {},
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 20,
+                            "completion_tokens": 8,
+                            "total_tokens": 28
+                          }
+                        },
+                        "[DONE]"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Keep this request open for cancellation.",
+                  "reply": "",
+                  "requests": [
+                    {
+                      "fields": {
+                        "/stream": true
+                      },
+                      "frames": [
+                        {
+                          "id": "chatcmpl-kilocode-cancel",
+                          "object": "chat.completion.chunk",
+                          "created": 1,
+                          "model": "fixture-kilocode-model",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "delta": {
+                                "role": "assistant",
+                                "content": "KILOCODE_BOUND_PENDING"
+                              },
+                              "finish_reason": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "cancel": true
+                }
+              ]
+            },
+            "model_output_limit": 8192,
+            "model_temperature": true
           },
           {
             "connection": "chat_gpt",
@@ -66,7 +324,7 @@
             "expected": {
               "outcome": "reject",
               "phase": "selection",
-              "error": "当前网关平台不支持该 ACP 模型来源，请检查 ACP 安装或更换智能体"
+              "error": "此 ACP 不支持所选连接的模型协议，请更换模型或连接"
             }
           }
         ]

@@ -12,7 +12,7 @@ fn acp_linux_kilocode_maps_only_pinned_architectures() {
     }
     assert!(target(&manifest, "riscv64").is_none());
     let Profile::Reviewed(profile) = PROFILE else { panic!("expected a fixed installer") };
-    assert!(profile.discover_host.is_none());
+    assert!(profile.discover_host.is_some());
 }
 
 #[test]

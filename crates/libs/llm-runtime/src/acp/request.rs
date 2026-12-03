@@ -228,7 +228,9 @@ pub async fn do_stream_request_acp<H: Host>(
     let mut restricted_auggie = false;
     let mut restricted_hermes = false;
     let mut restricted_droid = false;
-    let mut restricted_kilocode = false;
+    let mut restricted_kilocode = acp_agent_name == "kilocode"
+        && super::model_source::LINUX_GNU
+        && source == AcpModelSource::SessionModel;
     let mut restricted_pi = false;
     let mut restricted_opencode = false;
     let mut restricted_openclaw = false;
@@ -266,7 +268,7 @@ pub async fn do_stream_request_acp<H: Host>(
             &acp_agent_name, source, parsed_options.permission_mode,
             merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true),
         );
-        restricted_kilocode = acp_agent_name == "kilocode"
+        restricted_kilocode = restricted_kilocode || acp_agent_name == "kilocode"
             && !parsed_options.full_access
             && parsed_options.permission_mode == Some(acp_types::PermissionMode::ApproveReads)
             && merged_options.get("disable_tools").and_then(Value::as_bool) != Some(true)

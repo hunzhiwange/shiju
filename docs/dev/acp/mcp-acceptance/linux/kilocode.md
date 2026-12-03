@@ -2,6 +2,8 @@
 
 2026-12-02。安装与验收代码已落地，双架构运行证据待统一回归。
 
+2026-12-03：模型连接任务 85 已制备 v4 双架构固定制品并接入模型专用 Linux 监督器，详见 [实施记录](../../model-connection-acceptance/linux/kilocode.md)。v4 的 Chat 正向链路待回归；Skill/MCP 保持关闭。下文的 v3 摘要及选中 Skill/MCP 探针是前序候选合同，不能作为 v4 成功证据或当前安装预期。
+
 ## 固定制品
 
 GNU Linux 的一键安装使用 Python 3、系统 curl 与固定 npm 制品。安装器在私有暂存目录核验 npm SRI、原始 ELF 和嵌入入口摘要，按现有补丁重建并核验最终 ELF，然后原子发布。默认入口为 `acp-runtime/kilocode-7.8.18-model-source-linux-v3/reviewed/kilocode`，参数为 `acp --pure`。网关发现和启动校验同一固定制品，已有官方启动配置可按原规则重新发现。保留显式自定义命令语义。固定安装校验失败时拒绝发现与启动，安装端保留损坏现场，移除损坏的版本目录后可重新安装。

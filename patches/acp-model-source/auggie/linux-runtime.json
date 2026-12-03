@@ -141,5 +141,28 @@
         }
       }
     }
+  },
+  "system_libraries": {
+    "status": "not_reviewed_do_not_install",
+    "baseline": "Ubuntu 22.04 GNU",
+    "source_candidates": [
+      {
+        "package": "libc6",
+        "url": "https://packages.ubuntu.com/jammy/libc6"
+      },
+      {
+        "package": "libstdc++6",
+        "url": "https://packages.ubuntu.com/jammy-updates/libstdc%2B%2B6"
+      },
+      {
+        "package": "libgcc-s1",
+        "url": "https://packages.ubuntu.com/jammy/libgcc-s1"
+      }
+    ],
+    "required_evidence": [
+      "per-architecture signed repository/package provenance and exact package hashes",
+      "regular-file SONAME layout and hashes, recursive DT_NEEDED and symbol-version compatibility",
+      "compatibility with the actual loader/libc already exposed by the shared sandbox"
+    ]
   }
 }

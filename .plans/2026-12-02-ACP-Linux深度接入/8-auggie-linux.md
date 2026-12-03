@@ -14,6 +14,10 @@
 
 当前实质代码缺口：正式安装槽位仍为 Unavailable；尚无系统动态库递归和来源/摘要合同，也没有将候选、库与当前授权 workspace/state 快照组装为 launch/linux 并绑定受审 node 的正式工厂。新增 linux-mcp.mjs 还需与现有 launcher/HTTP 模块一起纳入共享启动/安装摘要合同。这些缺口不能只靠未来测试弥补，故维持已阻塞并保留安全门控。
 
+安装接口复核：现有 Stage/publish_linux_runtime 与 Reviewed.install/discover 可复用，但正式安装必须完整受审并成功重发现，没有候选暂存注册路由。独立 prepare-linux.py 已覆盖包/成员/架构校验、原子暂存和 Node/package/node_modules/node-pty 布局，不运行装配器取证。未增加空实现或误标 Reviewed。
+
+明确前置项：Ubuntu 22.04 官方 libc6、libstdc++6、libgcc-s1 是库来源候选，尚缺逐架构签名索引、包/SONAME 文件摘要和递归兼容闭包（linux-runtime.json 已标未审）。持久安装 discover 返回全局入口，而共享 AuggieSandbox 要求 profile.directory()/linux/node；profile.config 私有且没有经核验的命令换绑接口。需任务 2 定义会话派生入口的 verify_launch 来源证明，任务 3/会话工厂核验后构建命令和当前授权 workspace/state 快照；不能放松注册表或仅复制 Node 绕过。该共享契约明确后可继续实现任务 8 的独占正式安装。
+
 外部证据：需要 x86_64 GNU 与 aarch64 GNU 目标的实际 loader/libstdc++/libutil 等库闭包、正式安装/发现与供应商会话、模型多轮/审批/撤权/取消/恢复/清理证据。登录和付费模型另需供应商授权。本轮按 speed 只做实现、源码/归档静态查证与局部格式化，未运行 Cargo、单元测试、Node/Auggie 进程或实机探针。后续命令见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。
 
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。

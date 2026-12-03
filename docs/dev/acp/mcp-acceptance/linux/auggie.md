@@ -41,6 +41,20 @@ Linux `sandbox` 对接 `launch/linux/state/history`，将两个私有配置文�
 3. 共享进程代码目前显式核验 linux-http.mjs 和 linux-launch.mjs；新增 linux-mcp.mjs 必须纳入同一代码/制品摘要合同，不能只按存在性接受。候选安装合同尚未启用，当前不会执行未核验新模块。
 4. 双架构真实 Linux 证据均缺：安装/发现重试、供应商 initialize、真实模型流式多轮、远程索引隔离、审批一次/拒绝零次、撤权、取消/恢复、根外访问和进程清理。原生登录及付费模型请求另需供应商账号与授权。
 
+## 安装接口复核与后续前置项
+
+已只读复核 `managed_runtime/linux_profiles.rs` 的 Reviewed、`managed_runtime::install`、Stage/publish_linux_runtime 和 AutoHand 的独占安装实现。现有接口可在完整受审输入到位后复用原子暂存/发布及并发安装后的重新发现；无需为归档下载和校验另建共享安装栈。但是 Reviewed/ReviewedLocal 只能提供正式安装：supports_current_target 为真才执行安装，并要求 discover/discover_host 随后返回受审入口；Unavailable 明确拒绝。不存在“可装配但不可运行”的候选注册槽位，因此没有把静态候选挂到正式安装路由，也没有添加永不启用的空安装实现。
+
+本任务独立的 prepare-linux.py 已完成可安全完成的包校验、唯一成员校验、架构校验、原子暂存和 Node/package/node_modules/node-pty 布局生成。candidate.json 只是脱敏制品清单，既不包含系统库证明，也不是运行授权，不应由安装器直接采信。装配器本轮未执行。
+
+继续接正式安装的明确前置项：
+
+- 库来源候选是 Ubuntu 22.04 官方 [libc6](https://packages.ubuntu.com/jammy/libc6)、[libstdc++6](https://packages.ubuntu.com/jammy-updates/libstdc%2B%2B6) 和 [libgcc-s1](https://packages.ubuntu.com/jammy/libgcc-s1)，不是任意宿主目录或其它供应商重打包。尚未固定这些包的签名索引、逐架构归档和实际 SONAME 文件摘要；系统 loader/libc 与补充库必须按同一发行版闭包审查。清单将这些源明确标为 not_reviewed_do_not_install。
+- 安装器需将固定 Node、全部补丁输出、PTY 及已审库作为同一合同发布，并在重发现/启动时复核；本任务的独占 profile 可以实现此合同，但当前受审库输入不齐，不能先令 supports_target 成功。单个 ELF 的 linux_cli Artifact 也不能自动证明整棵 Node 包/库树已受审。
+- 还需确定持久安装入口到每请求暂存入口的共享契约。当前安装发现返回持久命令，AuggieSandbox 则要求命令等于 profile.directory()/linux/node；AcpLaunchProfile 的 config 为私有字段，只有不可变 config()，没有经过来源核验的换绑接口。不能通过放松命令验证或只复制 node 解决。需由任务 2 明确 verify_launch 接受会话派生入口的来源证明，任务 3/会话工厂在核验后构建新的命令和当前授权 workspace/state 快照；之后任务 8 才能补齐独占安装与布局接线。
+
+因此当前不是“只差测试”的待回归状态。共享边界、候选配置与离线装配均有实现，但尚无可信库输入和完整正式会话工厂，继续保留已阻塞。
+
 ## 后续统一回归入口
 
 以下命令本轮均未运行；先补齐正式安装与库闭环，再在两种 GNU 目标分别执行。

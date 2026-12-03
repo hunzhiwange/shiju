@@ -9,7 +9,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddrV4},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Component, Path, PathBuf},
 };
 use tokio::process::Command;
@@ -38,8 +38,7 @@ impl Lease {
         let skills = base.join("skills");
         let config = base.join("config");
         for path in [&work, &skills, &config] {
-            fs::create_dir(path).map_err(failure)?;
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(failure)?;
+            fs::DirBuilder::new().mode(0o700).create(path).map_err(failure)?;
         }
         copy_tree(workspace, &work)?;
         Ok(Self {
@@ -78,7 +77,11 @@ impl Lease {
             let selected = root.join(".aionrs/skills");
             if selected.exists() {
                 let destination = lease.skills.join(".aionrs/skills");
-                fs::create_dir_all(&destination).map_err(failure)?;
+                fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(&destination)
+                    .map_err(failure)?;
                 for entry in fs::read_dir(selected).map_err(failure)? {
                     let entry = entry.map_err(failure)?;
                     let target = fs::read_link(entry.path()).map_err(failure)?;
@@ -90,7 +93,7 @@ impl Lease {
                         return Err(failure("invalid skill projection"));
                     }
                     let output = destination.join(entry.file_name());
-                    fs::create_dir(&output).map_err(failure)?;
+                    fs::DirBuilder::new().mode(0o700).create(&output).map_err(failure)?;
                     let source = open_source_directory(&target)?;
                     copy_directory(source, &output, &mut skill_budget, &mut skill_entries, 0)?;
                 }
@@ -379,8 +382,7 @@ fn copy_directory(
         let metadata = input.metadata().map_err(failure)?;
         let target = destination.join(name);
         if metadata.is_dir() {
-            fs::create_dir(&target).map_err(failure)?;
-            fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).map_err(failure)?;
+            fs::DirBuilder::new().mode(0o700).create(&target).map_err(failure)?;
             copy_directory(input, &target, budget, count, depth + 1)?;
         } else if metadata.is_file() && metadata.nlink() == 1 {
             // Bound reads even when an owner grows the source during copying.

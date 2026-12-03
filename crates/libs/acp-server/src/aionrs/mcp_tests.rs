@@ -142,6 +142,8 @@ fn acp_linux_aionrs_mcp_defers_graph_indexing_to_the_private_worker() {
     ]));
     let mount = super::Mount::new(server, &workspace, root.path()).unwrap();
     assert!(mount.peer.is_none());
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(mount.scratch.path().metadata().unwrap().permissions().mode() & 0o7777, 0o700);
     assert!(!mount.scratch.path().join(".rustcodegraph").exists());
 }
 

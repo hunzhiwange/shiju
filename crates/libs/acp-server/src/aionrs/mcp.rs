@@ -254,7 +254,7 @@ impl Mount {
         if !program.is_file() || program.starts_with(workspace) {
             return Err(invalid_mount());
         }
-        let scratch = tempfile::tempdir_in(state).map_err(failure)?;
+        let scratch = super::process::private_directory_in(Some(state)).map_err(failure)?;
         let codegraph = program.file_name().is_some_and(|name| name == "rustcodegraph");
         if !server.env.is_empty() {
             return Err(invalid_mount());

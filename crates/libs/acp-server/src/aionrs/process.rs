@@ -26,6 +26,38 @@ pub(super) fn private_directory_in(parent: Option<&Path>) -> std::io::Result<tem
     }
 }
 
+fn prepare_home_config(home: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let config = "[tools]\nauto_approve = false\nallow_list = []\n[session]\nenabled = false\n";
+    let write = |path: &Path| -> std::io::Result<()> {
+        let mut options = std::fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(path)?.write_all(config.as_bytes())
+    };
+    write(&home.join(".aionrs.toml"))?;
+    // dirs::config_dir differs on Linux, macOS and Windows. Populate all three.
+    for relative in
+        [".config/aionrs", "Library/Application Support/aionrs", "AppData/Roaming/aionrs"]
+    {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        let directory = home.join(relative);
+        builder.create(&directory)?;
+        write(&directory.join("config.toml"))?;
+    }
+    Ok(())
+}
+
 pub(super) fn reviewed_ready(frame: Frame) -> bool {
     frame.kind == "ready"
         && frame.version.as_deref() == Some("0.2.11")
@@ -71,17 +103,7 @@ impl Process {
             private_directory_in(None)
         }
         .map_err(failure)?;
-        let config = "[tools]\nauto_approve = false\nallow_list = []\n[session]\nenabled = false\n";
-        std::fs::write(home.path().join(".aionrs.toml"), config).map_err(failure)?;
-        // dirs::config_dir differs on Linux, macOS and Windows. Populate all three.
-        for dir in [
-            home.path().join(".config/aionrs"),
-            home.path().join("Library/Application Support/aionrs"),
-            home.path().join("AppData/Roaming/aionrs"),
-        ] {
-            std::fs::create_dir_all(&dir).map_err(failure)?;
-            std::fs::write(dir.join("config.toml"), config).map_err(failure)?;
-        }
+        prepare_home_config(home.path()).map_err(failure)?;
         let sibling = std::env::current_exe().map_err(failure)?.with_file_name("aionrs");
         let skill_root = managed.as_ref().and_then(|_| {
             std::env::var_os("SHIJU_AIONRS_SKILL_ROOT").map(std::path::PathBuf::from)

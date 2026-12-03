@@ -167,7 +167,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -177,13 +177,13 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺含固定 ACP 包、SDK、引擎及同架构 Node 的受审 ZIP。",
+          "first_gap": "官方组件安装与发现已接通。缺 Windows 私有状态、企业策略及固定 Node/引擎启动的模型接线。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent claude --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -193,7 +193,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺含固定 ACP 包、SDK、引擎及同架构 Node 的受审 ZIP。",
+          "first_gap": "官方组件安装与发现已接通。缺 Windows 私有状态、企业策略及固定 Node/引擎启动的模型接线。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent claude --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -205,7 +205,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -215,13 +215,13 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺含完整 npm 运行树和同架构 Node 的受审 ZIP。",
+          "first_gap": "固定组件组合安装与 Node/JS 发现已接通。缺私有模型状态、受控 Shell 和审批接线。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent codebuddy --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -231,7 +231,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "缺受审 ZIP，固定候选仅含 x64 ripgrep，仍缺原生搜索及沙箱对照。",
+          "first_gap": "固定组件组合安装已接通，并固定原生 ripgrep。仍缺私有模型与审批接线，受限执行和搜索替换待原生取证。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent codebuddy --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -243,33 +243,33 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
-            "session": "implementation_missing",
+            "install": "pending_environment",
+            "session": "pending_environment",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
             "cli_local": "implementation_missing",
-            "session_model": "implementation_missing",
+            "session_model": "pending_environment",
             "authenticated_host": "pending_environment",
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺含固定 JS 适配器、同架构 Node 及原生引擎的受审 ZIP。",
+          "first_gap": "固定多归档安装、引擎身份和私有启动租约已接通。模型来源仍关闭，待双架构原生模型回归。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent codex --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
-            "session": "implementation_missing",
+            "install": "pending_environment",
+            "session": "pending_environment",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
             "cli_local": "implementation_missing",
-            "session_model": "implementation_missing",
+            "session_model": "pending_environment",
             "authenticated_host": "pending_environment",
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺含固定 JS 适配器、同架构 Node 及原生引擎的受审 ZIP。",
+          "first_gap": "固定多归档安装、引擎身份和私有启动租约已接通。模型来源仍关闭，待双架构原生模型回归。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent codex --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -319,7 +319,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -329,13 +329,13 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 TAR.GZ 安装已接线，该版供应商归档含 Playwright 链接，缺受审的无链接制品。",
+          "first_gap": "固定 TAR.GZ 安装已接通，Playwright 链接按清单物化为普通转发文件。缺隔离工作区与受控模型/MCP 中继。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent cortex-code --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -345,7 +345,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "该版供应商归档同样含 Playwright 链接，另待供应商确认原生 ARM64 支持范围。",
+          "first_gap": "固定 TAR.GZ 安装与 Playwright 本地物化已接通。缺受控模型/MCP 中继，另待核对供应商 ARM64 支持及签名信任。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent cortex-code --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -433,7 +433,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -443,13 +443,13 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺含固定 ACP 适配器、引擎、完整依赖和同架构 Node 的受审 ZIP。",
+          "first_gap": "双架构固定归档组装安装已接通。缺 LPAC 的只读运行树、私有状态投影及受控模型通道。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent deepagents --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -459,7 +459,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺含固定 ACP 适配器、引擎、完整依赖和同架构 Node 的受审 ZIP。",
+          "first_gap": "双架构固定归档组装安装已接通。缺 LPAC 的只读运行树、私有状态投影及受控模型通道。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent deepagents --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -623,23 +623,23 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
             "cli_local": "implementation_missing",
-            "session_model": "implementation_missing",
+            "session_model": "pending_environment",
             "authenticated_host": "pending_environment",
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "已编写确定性 ZIP 制备入口，缺双架构正式受审 ZIP、制成品摘要和授权的固定 HTTPS 发布入口。",
+          "first_gap": "官方组件安装和 x64 私有模型绑定候选已接通。两种来源仍关闭，需原生绑定回归，工具、技能及本机来源仍有缺口。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent gemini --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -649,7 +649,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "已编写确定性 ZIP 制备入口，缺双架构正式受审 ZIP、制成品摘要和授权的固定 HTTPS 发布入口。",
+          "first_gap": "官方组件安装已接通，ARM64 私有模型绑定仍明确拒绝。两种来源和工具、技能门禁继续关闭。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent gemini --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -709,7 +709,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "x64 原版可安装，Windows 私有状态和模型来源待接。",
+          "first_gap": "原版 ZIP 安装已接通，Windows 安全补丁与制备入口已编写。首缺受审的原生补丁 PE/ZIP，最终启动参数、技能和 MCP 接线待补。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent goose --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -725,7 +725,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定版本缺 Windows ARM64 原生发行或已审构建。",
+          "first_gap": "Windows 安全补丁和 ARM64 制备入口已编写，首缺原生构建、固定 PE/ZIP 与安装身份登记。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent goose --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -738,32 +738,32 @@
           "architecture": "x64",
           "capabilities": {
             "install": "pending_environment",
-            "session": "implementation_missing",
+            "session": "pending_environment",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
-            "cli_local": "implementation_missing",
-            "session_model": "implementation_missing",
+            "cli_local": "pending_environment",
+            "session_model": "pending_environment",
             "authenticated_host": "pending_environment",
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 PE 已接入安装与发现，缺 Windows 私有模型状态与投影。",
+          "first_gap": "固定 PE、私有模型状态、解释器、投影锁和启动边界已接通。两种来源继续关闭，待原生模型与投影取证。公开技能挂载仍由共享门禁拒绝。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent grok --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
             "install": "pending_environment",
-            "session": "implementation_missing",
+            "session": "pending_environment",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
-            "cli_local": "implementation_missing",
-            "session_model": "implementation_missing",
+            "cli_local": "pending_environment",
+            "session_model": "pending_environment",
             "authenticated_host": "pending_environment",
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 PE 已接入安装与发现，缺 Windows 私有模型状态与投影。",
+          "first_gap": "固定 PE、私有模型状态、解释器、投影锁和启动边界已接通。两种来源继续关闭，待原生模型与投影取证。公开技能挂载仍由共享门禁拒绝。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent grok --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -899,7 +899,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 ZIP 已接入安装，缺 Windows 私有登录和模型状态接线。",
+          "first_gap": "固定 ZIP 安装已接通，Full Access 无挂载的官方 Java 候选待原生验证。首缺 Safe 模式的同端口模型/MCP 桥，两种来源仍关闭。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent junie --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -915,7 +915,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 ZIP 已接入安装，缺 Windows 私有登录和模型状态接线。",
+          "first_gap": "固定 ZIP 安装已接通，Full Access 无挂载的官方 Java 候选待原生验证。首缺 Safe 模式的同端口模型/MCP 桥，两种来源仍关闭。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent junie --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -975,7 +975,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 PE 与 Windows 私有配置已接线，模型来源仍关闭。缺固定终端登录执行及 Git Bash、MCP 和终端子进程的令牌隔离。",
+          "first_gap": "固定 EXE 和用户明确触发的私有终端登录已接通，待原生登录回归。首缺受审原版会话对登录态的绑定及模型子进程令牌隔离。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent kimi --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -991,7 +991,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 PE 与 Windows 私有配置已接线，模型来源仍关闭。缺固定终端登录执行及 Git Bash、MCP 和终端子进程的令牌隔离。",
+          "first_gap": "固定 EXE 和用户明确触发的私有终端登录已接通，待原生登录回归。首缺受审原版会话对登录态的绑定及模型子进程令牌隔离。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent kimi --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1003,7 +1003,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -1013,7 +1013,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "缺固定 MSI 与 CAB 到受管安装的接线。",
+          "first_gap": "固定 MSI 的签名核验及只读提取已接通，安装待原生回归。缺 Windows V3 的实际 Node/Bun、脚本和补丁身份。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent kiro --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -1029,7 +1029,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定版本缺 Windows ARM64 原生发行。",
+          "first_gap": "缺同版 Windows ARM64 原生制品或受审源码构建。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent kiro --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1051,7 +1051,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "原版 ZIP 已接入安装，缺私有模型来源与原生技能、受管 MCP 接线。",
+          "first_gap": "原版 ZIP 安装已接通，LPAC 私有模型会话及逐次审批工具消费者已写入。首缺双架构受审补丁 PE，网关仍缺满足约束的 MCP 执行器和技能挂载。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent mimo-code --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -1067,7 +1067,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "原版 ZIP 已接入安装，缺私有模型来源与原生技能、受管 MCP 接线。",
+          "first_gap": "原版 ZIP 安装已接通，LPAC 私有模型会话及逐次审批工具消费者已写入。首缺双架构受审补丁 PE，网关仍缺满足约束的 MCP 执行器和技能挂载。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent mimo-code --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1127,7 +1127,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 PE 已接入安装，受管启动缺 Windows 隔离接线。",
+          "first_gap": "原版 PE 安装与私有模型管道已接通。首缺固定受审的管道版 EXE，文件/MCP/技能及历史代理仍待接。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent omp --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -1143,7 +1143,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 PE 已接入安装，受管启动缺 Windows 隔离接线。",
+          "first_gap": "原版 PE 安装与私有模型管道已接通。首缺固定受审的管道版 EXE，文件/MCP/技能及历史代理仍待接。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent omp --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1203,7 +1203,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 ZIP 和驱动私有状态校验已接线，生产启动仍缺内部 HTTP 的子进程认证注入。",
+          "first_gap": "原版安装和驱动私有配置已接通，内部 HTTP 鉴权补丁已编写。缺补丁版受审 PE 及与回环监听相容的受限执行。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent opencode --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -1219,7 +1219,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 ZIP 和驱动私有状态校验已接线，生产启动仍缺内部 HTTP 的子进程认证注入。",
+          "first_gap": "原版安装和驱动私有配置已接通，内部 HTTP 鉴权补丁已编写。缺补丁版受审 PE 及与回环监听相容的受限执行。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent opencode --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1231,7 +1231,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -1241,13 +1241,13 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺包含同架构 Node、固定适配器、脚本引擎和完整依赖的受审 ZIP。",
+          "first_gap": "固定官方组件安装、Node 和脚本引擎绑定已接通。缺 Windows 受限 profile、工具/MCP、技能和子进程隔离。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent pi --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -1257,7 +1257,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "共享 Node/JS 安装已接线，缺包含同架构 Node、固定适配器、脚本引擎和完整依赖的受审 ZIP。",
+          "first_gap": "固定官方组件安装、Node 和脚本引擎绑定已接通。缺 Windows 受限 profile、工具/MCP、技能和子进程隔离。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent pi --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1269,7 +1269,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -1279,13 +1279,13 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 TAR.GZ 候选已对齐共享安装合约，缺显式 EULA 同意入口，后续仍需 Windows Docker 隔离。",
+          "first_gap": "固定 TAR.GZ 与显式 EULA 同意安装已接通，正向安装待原生回归。首缺受控 Windows Docker、宿主隔离及私有状态。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent poolside --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -1295,7 +1295,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 TAR.GZ 候选已对齐共享安装合约，缺显式 EULA 同意入口，后续仍需 Windows Docker 隔离。",
+          "first_gap": "固定 TAR.GZ 与显式 EULA 同意安装已接通，正向安装待原生回归。首缺受控 Windows Docker、宿主隔离及私有状态。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent poolside --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1346,32 +1346,32 @@
           "architecture": "x64",
           "capabilities": {
             "install": "pending_environment",
-            "session": "implementation_missing",
+            "session": "pending_environment",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
-            "cli_local": "implementation_missing",
-            "session_model": "implementation_missing",
+            "cli_local": "pending_authorization",
+            "session_model": "pending_environment",
             "authenticated_host": "pending_environment",
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定 ZIP 已绑定 x64 Node 和绝对 JS 入口，安装待原生回归。模型来源仍关闭，权限指纹和受管私有启动待接。",
+          "first_gap": "固定 ZIP 已接通，本机来源与受管模型来源均已接线，待原生回归。首缺完整技能/MCP 共存，公共挂载仍关闭。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent qwen --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
           "architecture": "arm64",
           "capabilities": {
-            "install": "implementation_missing",
-            "session": "implementation_missing",
+            "install": "pending_environment",
+            "session": "pending_environment",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
-            "cli_local": "implementation_missing",
-            "session_model": "implementation_missing",
+            "cli_local": "pending_authorization",
+            "session_model": "pending_environment",
             "authenticated_host": "pending_environment",
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "缺包含原生 Node、搜索工具和完整依赖的受审固定 ZIP。",
+          "first_gap": "固定 ARM64 Node ZIP 与追加官方组件安装已接通，本机及受管来源待原生回归。完整技能/MCP 共存仍缺接线。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent qwen --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1469,7 +1469,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "原版 ZIP 已接入安装，缺受控启动及模型来源接线。",
+          "first_gap": "官方原版安装已接通，LPAC 私有模型及普通 ACP 调度已接线。首缺已构建并登记的纯聊天候选 PE/ZIP，完整工具/MCP/技能待接。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent stakpak --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -1485,7 +1485,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定版本缺 Windows ARM64 原生发行。",
+          "first_gap": "纯聊天候选源码和 LPAC 初始化已齐，首缺 ARM64 原生构建、受审摘要及安装绑定，完整工具/MCP/技能待接。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent stakpak --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }
@@ -1535,7 +1535,7 @@
         "x64": {
           "architecture": "x64",
           "capabilities": {
-            "install": "implementation_missing",
+            "install": "pending_environment",
             "session": "implementation_missing",
             "resume": "pending_environment",
             "lifecycle": "pending_environment",
@@ -1545,7 +1545,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定原版候选缺受管安装与发现。",
+          "first_gap": "原版 ZIP 安装与 Windows 私有会话绑定已接通。首缺固定 wheel、覆盖补丁和完整 CPython 依赖组成的正式受管制品。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent vibe --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         },
         "arm64": {
@@ -1561,7 +1561,7 @@
             "mount": "implementation_missing",
             "permissions": "pending_environment"
           },
-          "first_gap": "固定版缺 ARM64 原生发行或已审构建。",
+          "first_gap": "缺供应商原生运行时或带完整依赖的受审本机构建。",
           "rerun": "py -3 scripts/verify_acp_windows.py --agent vibe --gateway \"$env:SHIJU_ACP_WINDOWS_GATEWAY\" --expect deep"
         }
       }

@@ -1,6 +1,6 @@
 # Factory Droid · Windows 模型连接静态记录
 
-源码基线为 `d2f3c1ffd7`。制品信息取自前序任务 40 的 Windows 安装合同。本轮实际运行 0 项。Cargo 检查、编译、单元测试、红绿灯、原生回环和真实账户验收均待安排。两种架构都没有本轮采集的宿主、退出码、推理协议或认证回执。
+2026-12-03 静态复核基线为 `d688d548df` 及共享工作区当前实现。制品信息取自前序任务 40 的 Windows 安装合同。本轮实际运行 0 项。Cargo 检查、编译、单元测试、红绿灯、原生回环和真实账户验收均待安排。两种架构都没有本轮采集的宿主、退出码、推理协议或认证回执。
 
 | 原生 Rust host | 固定入口 | 原版 PE SHA-256 |
 | --- | --- | --- |
@@ -19,11 +19,18 @@
 
 任务 6 的登录证据仅影响 ChatGPT 分支。原生 Chat 的剩余依赖包括复用 Windows 私有配置目录的 DACL 和清理、二次校验驱动生成的 `--settings` 及固定模型参数、确认原版对 Airgap/BYOK 的行为，以及补足与现有 `ApproveReads` 对等的文件、子进程和网络隔离。现有受限 Droid 分支仍限定 Darwin arm64。Job Object 主要用于进程管理与回收，文件与出站访问需要独立核验。 [私有配置目录](../../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [Windows 命令校验](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows.rs) · [现有审批分支](../../../../../crates/libs/llm-runtime/src/acp/request.rs)
 
+## 当前实施边界
+
+- 原生 Chat 分支不依赖任务 6，可独立推进。现有原版双架构制品身份已固定，当前缺口是受审 Windows 启动与隔离接线，并非缺固定下载地址。`AcpLaunchProfile::new_for_agent` 的 Windows 私有目录仍仅允许 `glm-acp-agent`；`verify_windows_acp_launch` 对 Droid 先检查关闭的来源合同，再要求完整 argv 等于固定入口，尚无宿主生成 `--settings`、`--model`、`--spec-model` 的精确复核路径。
+- 现有 `DroidSandbox::command` 与 `request.rs` 的受限 Droid 选择仍限定 Darwin arm64，使用 `/usr/bin/sandbox-exec`；Windows Job Object 不能替代文件、子进程和出站隔离。前序 Windows 任务 40/53 与共享任务 136 需交付等效受审边界、私有配置生命周期，以及原版 Windows Airgap/BYOK 行为证据。若确需修改 PE 的 v2 制品，还需先取得修改分发授权和逐架构摘要/签名；不得把 Darwin/Linux 补丁视为 Windows 授权或替代制品。
+- `cli_local` 可独立核验原生 Factory 配置和账户隔离，不依赖 ChatGPT 登录；其受审 Windows 原生配置及进程边界尚未交付，合同继续关闭。ChatGPT 分支另需任务 6 的双架构本机授权回执；该任务已写实现和单测、状态待回归，生产门槛仍关闭。
+- `1b20de4839` 已接入两项 `windows_droid_` 单测及双架构双拒绝夹具，覆盖当前协议与来源门槛，现有正式入口仍与其一致。本卡不重复编写同义测试，也不修改其他所有者的共有驱动。当前拒绝分支待回归；正向会话仍缺实施所需受审边界，整体保留已阻塞。
+
 ## 统一回归
 
-预登记的 `acp_bound_windows_droid` 读取此卡独立夹具。共有暂存器用普通目录复制构建隔离安装树，无法保留 `config/acp-runtime/windows` 的受保护 DACL。任务 136 需在暂存时用现有私有目录助手创建此根，再用生产发现回读制品。否则发现可能先于两项网关拒绝断言失败。 [绑定夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/droid.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有暂存器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+预登记的 `acp_bound_windows_droid` 读取此卡独立夹具。共享提交 `20f8c0ed88` 已使 `copy_runtime` 在构建 `config/acp-runtime/windows` 时调用 `windows_private_dir::create_or_verify`，并在跨后端回归中用 `DirectoryGuard::open_private` 检查私有 DACL。旧暂存阻塞已消除，原生执行结果仍待统一回归；不能再将其列为未实施依赖。 [绑定夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/droid.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有暂存器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
 
-在两种原生宿主分别运行以下命令。单测命令预期命中 2 项。接通上述暂存后，将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向仅含对应受审制品的暂存源目录。端到端命令预期精确命中 1 项，其中有两个独立场景。先回读实际 `droid --version`、PE SHA-256 和 Authenticode 信任链。
+在两种原生宿主分别运行以下命令。单测命令预期命中 2 项。将 `SHIJU_ACP_BOUND_RUNTIME_ROOT` 指向仅含对应受审制品的暂存源目录。端到端命令预期精确命中 1 项，其中有两个独立场景。先回读实际 `droid --version`、PE SHA-256 和 Authenticode 信任链。
 
 ```powershell
 rustc -vV

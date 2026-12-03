@@ -1959,13 +1959,10 @@ async fn start_chat_producer<H: StreamHost>(
                         if should_persist_app_session_artifacts
                             && !(resume_history_only && query.trim().is_empty())
                         {
-                            let assistant_text = if assistant_text.trim().is_empty() {
-                                error.as_str()
-                            } else {
-                                assistant_text.as_str()
-                            };
-                            let assistant_error =
-                                message::AssistantError::Unknown { message: error.clone() };
+                            let assistant_text = assistant_text.as_str();
+                            let assistant_error = serde_json::from_str(&error).unwrap_or_else(|_| {
+                                message::AssistantError::Unknown { message: error.clone() }
+                            });
                             let empty_usage = ui_models::TokenUsage {
                                 input_tokens: 0,
                                 output_tokens: 0,

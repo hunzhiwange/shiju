@@ -56,6 +56,30 @@ pub struct PreparedRequest {
     pub appended_start_idx: usize,
     pub appended_user_idx: Option<usize>,
 }
+
+// The desktop persists its stopped-recovery notice in Chinese and localizes it at display time.
+// Keep the notice in the transcript, including when continuing sessions saved by older builds.
+fn is_stopped_recovery_notice(message: &ChatMessage) -> bool {
+    if message.role != session_ui_types::ChatRole::System || message.model.is_some() {
+        return false;
+    }
+    let Some((attempts, reason)) = message.content.strip_prefix("已停止，")
+        .and_then(|text| text.split_once("，原因："))
+    else {
+        return false;
+    };
+    if attempts != "未重试" && !(attempts.starts_with("已尝试 ") && attempts.ends_with(" 次）")) {
+        return false;
+    }
+    [
+        "。请检查模型是否启用、配置及鉴权后重新发送",
+        "。重试预算已耗尽；请检查网络与模型服务后重新发送",
+        "。已保留部分输出；请检查结果后重新发送，避免重复工具操作",
+    ]
+    .into_iter()
+    .any(|action| reason.ends_with(action))
+}
+
 pub fn prepare_request<R>(
     runtime: &mut SessionRuntimeState<R>,
     mut item: QueueItem,
@@ -81,7 +105,8 @@ pub fn prepare_request<R>(
         // Failed first responses are still conversation history. Only an explicit
         // versioned history edit may remove them; retrying a draft must append.
     }
-    let request_history = item.request_history_override.clone().unwrap_or_else(|| chat.clone());
+    let mut request_history = item.request_history_override.clone().unwrap_or_else(|| chat.clone());
+    request_history.retain(|message| !is_stopped_recovery_notice(message));
     let request_query = if item.resume_history_only {
         String::new()
     } else {

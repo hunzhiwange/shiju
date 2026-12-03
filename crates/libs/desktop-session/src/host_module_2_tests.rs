@@ -179,6 +179,32 @@ fn send_runtime(runtime: &mut crate::session::agent::SessionRuntimeState<()>, ch
         false,
     );
 }
+
+#[test]
+fn continue_keeps_stopped_notice_in_chat_and_out_of_model_history() {
+    use session_ui_types::{ChatMessage, ChatRole};
+    let notice = "已停止，未重试，原因：HTTP 400。请检查模型是否启用、配置及鉴权后重新发送";
+    let row = |role, text: &str| ChatMessage {
+        role, content: text.into(), model: None, think_timing: Vec::new(), processing_timing: None,
+    };
+    let mut chat = vec![
+        row(ChatRole::System, "project instructions"),
+        row(ChatRole::User, notice),
+        row(ChatRole::Assistant, "partial answer"),
+        row(ChatRole::System, notice),
+    ];
+    let mut ids = vec![None; chat.len()];
+    let prepared = crate::message::chat::lifecycle::prepare_request(
+        &mut crate::session::agent::SessionRuntimeState::<()>::default(),
+        queue_item("继续", ChatSendBehavior::Queue),
+        &mut chat,
+        &mut ids,
+        100,
+    );
+    assert_eq!(prepared.request_history, chat[..3]);
+    assert_eq!(chat[3].content, notice);
+    assert_eq!(prepared.request_query, "继续");
+}
 #[test]
 fn send_current_session_input_disables_workflow_mode_for_plan_run_child_session() {
     let mut runtime = crate::session::agent::SessionRuntimeState::<()>::default();

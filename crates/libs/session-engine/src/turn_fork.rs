@@ -109,6 +109,15 @@ fn project_message(msg: &message::WithParts, include_tools: bool) -> ChatMessage
             message::Part::Text(text)
                 if text.ignored != Some(true) && text.synthetic != Some(true) =>
             {
+                // Older gateways copied the serialized provider failure into an answer part.
+                if let message::Info::Assistant(info) = &msg.info
+                    && info.finish.as_deref() == Some("error")
+                    && let Some(message::AssistantError::Unknown { message }) = &info.error
+                    && message == &text.text
+                    && serde_json::from_str::<message::AssistantError>(message).is_ok()
+                {
+                    continue;
+                }
                 content.push_str(&text.text);
             }
             message::Part::Tool(tool) if include_tools => {

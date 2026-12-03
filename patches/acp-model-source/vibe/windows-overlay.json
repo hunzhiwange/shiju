@@ -1,0 +1,10 @@
+{
+  "version": "3.0.4",
+  "session_binding_patch_sha256": "4468f355cdd0e31ce63e980bc5b5b63ffe734d19c75ae9fd696beeeb7304839d",
+  "approval_patch_sha256": "13a0a0f4ae70b021327b3907b85dc85889740da8cdd4fc77fe721d33fc9b9f46",
+  "windows_patch_sha256": "11bdd980432847e79a798e13b10b15ab25271e101c07fe0aa4d51a4262a925c6",
+  "binding_before": "9990b6dcd125c07e5617470bfb61394a88a124e9a362857bc47fb173b8f15b30",
+  "binding_after": "97187f080fdeed5f4a6ecb338f45fbe3065624c9442342975f98c2ee7f0761ce",
+  "windows_binding_sha256": "7cc2969ff7686773826296add2826ae71578e2c847a502606b8b739ccbac7b78",
+  "windows_io_sha256": "d4b9d1318b9c5961bc7ded159ffb846f45043e56d26311036b4b25fb28294dff"
+}

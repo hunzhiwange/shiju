@@ -26,7 +26,7 @@ NO_ARTIFACT = "当前 Windows 架构暂无受审 ACP 托管制品"
 NO_MODEL_SOURCE = "This CLI has no verified entry point for the selected model source"
 SOURCES = ("cli_local", "session_model")
 BLOCKERS = {
-    "x64": "vibe_windows_managed_runtime_unavailable",
+    "x64": "vibe_windows_patched_runtime_unavailable",
     "arm64": "vibe_windows_arm64_native_artifact_missing",
 }
 PATCHES = {
@@ -82,7 +82,7 @@ def verify_candidate(context, verifier):
     manifest = json.loads((verifier.ROOT / CONTRACT).read_text(encoding="utf-8"))
     x64 = context.architecture == "x64"
     target = manifest["x86_64" if x64 else "aarch64"]
-    check(manifest["key"] == AGENT and target["status"] == "pending",
+    check(manifest["key"] == AGENT and target["status"] == ("reviewed" if x64 else "pending"),
           "vibe_contract_changed")
     if x64:
         candidate = target["candidate"]
@@ -96,6 +96,15 @@ def verify_candidate(context, verifier):
                       and artifact["engine"] in artifact["files"]
                       for artifact in (standalone, wheel)),
               "vibe_candidate_identity_changed")
+        check(target["archive_sha256"] == standalone["sha256"]
+              and target["archive_url"] == standalone["url"]
+              and target["archive_size"] == standalone["size"]
+              and target["bin"] == standalone["entry"]
+              and target["engine"] == standalone["engine"]
+              and len(target["files"]) == 423
+              and all(target["files"].get(name) == value for name, value in standalone["files"].items())
+              and target["cli_local"] is False and target["session_model"] is False,
+              "vibe_stock_contract_identity_changed")
         for key, path in PATCHES.items():
             data = (verifier.ROOT / path).read_bytes().replace(b"\r\n", b"\n")
             check(hashlib.sha256(data).hexdigest() == candidate["patch_references"][key],
@@ -220,19 +229,77 @@ def reject(context, check, route, method, reason, failure, body=None):
         check(False, failure)
 
 
+def install_stock(context, verifier):
+    """Use the production cold-install route, its exact full tree, and rediscovery."""
+    check = verifier.check
+    target = json.loads((verifier.ROOT / CONTRACT).read_text())["x86_64"]
+    instructions = json.loads(context.request(INSTALL))
+    check(instructions["supported"] is True and instructions["commands"] == []
+          and not instructions.get("unavailable_reason"), "vibe_stock_install_unavailable")
+    base = (Path(context.env["VIBEWINDOW_CONFIG_DIR"]) if context.env.get("VIBEWINDOW_CONFIG_DIR")
+            else Path(context.env["LOCALAPPDATA"]) / "shiju")
+    runtime = base / "acp-runtime/windows/vibe-3.0.4-x86_64"
+    check(runtime.resolve().is_relative_to(context.root.resolve()) and not runtime.exists(),
+          "vibe_stock_install_not_private_or_cold")
+
+    def install():
+        return json.loads(verifier.http_body(
+            context.url, INSTALL + "?report=true", context.token, method="POST", timeout=240,
+        ))
+
+    result = install()
+    check(result["success"] is True and "发布托管运行时" in result["steps"], "vibe_stock_cold_install_failed")
+    files = {path.relative_to(runtime).as_posix(): path for path in runtime.rglob("*") if path.is_file()}
+    check(files.keys() == target["files"].keys() and not verifier.linked(runtime),
+          "vibe_stock_install_tree_mismatch")
+    for name, path in files.items():
+        check(not verifier.linked(path) and verifier.sha256(path) == target["files"][name],
+              "vibe_stock_install_file_mismatch")
+    entry = runtime / target["bin"]
+    defaults = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+    installed = json.loads(context.request("/global/config/acp/installed"))[AGENT]
+    check(Path(defaults["command"]).resolve() == entry.resolve() and defaults["args"] == []
+          and installed is True, "vibe_stock_not_rediscovered")
+    result = install()
+    check(result["success"] is True and "发布托管运行时" not in result["steps"], "vibe_stock_install_not_idempotent")
+    # Mutate only this test's private installation, restore even on rejection failure.
+    with entry.open("r+b") as image:
+        image.seek(-1, 2)
+        original = image.read(1)
+        try:
+            image.seek(-1, 2)
+            image.write(bytes([original[0] ^ 1]))
+            image.flush()
+            result = install()
+            check(result["success"] is False and result["message"] == "Windows ACP artifact checksum mismatch",
+                  "vibe_stock_tampered_install_not_rejected")
+        finally:
+            image.seek(-1, 2)
+            image.write(original)
+            image.flush()
+    check(verifier.sha256(entry) == target["files"][target["bin"]], "vibe_stock_fixture_not_restored")
+    context._report["vibe_install"] = {"files": len(files), "cold_install": True,
+                                       "idempotent": True, "tamper_rejected": True}
+    return entry
+
+
 def run(context):
     verifier = sys.modules[type(context).__module__]
     check = verifier.check
-    stock = verify_candidate(context, verifier)
-    install = json.loads(context.request(INSTALL))
-    check(install["supported"] is False and install["commands"] == [],
-          "vibe_unreviewed_install_advertised")
-    check(install.get("unavailable_reason") == NO_ARTIFACT, "vibe_install_reason_mismatch")
-    reject(context, check, INSTALL, "POST", NO_ARTIFACT, "vibe_install_not_rejected")
-    defaults = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
-    installed = json.loads(context.request("/global/config/acp/installed"))
-    check(defaults["command"] == "" and not defaults.get("args") and installed[AGENT] is False,
-          "vibe_unreviewed_launch_advertised")
+    verify_candidate(context, verifier)
+    entry = None
+    if context.architecture == "x64":
+        entry = install_stock(context, verifier)
+    else:
+        install = json.loads(context.request(INSTALL))
+        check(install["supported"] is False and install["commands"] == [],
+              "vibe_unreviewed_install_advertised")
+        check(install.get("unavailable_reason") == NO_ARTIFACT, "vibe_install_reason_mismatch")
+        reject(context, check, INSTALL, "POST", NO_ARTIFACT, "vibe_install_not_rejected")
+        defaults = json.loads(context.request("/global/config/acp/defaults"))[AGENT]
+        installed = json.loads(context.request("/global/config/acp/installed"))
+        check(defaults["command"] == "" and not defaults.get("args") and installed[AGENT] is False,
+              "vibe_unreviewed_launch_advertised")
 
     options = json.loads(context.request(f"/acp-model-source/{AGENT}"))
     expected = [{"source": source, "status": "unsupported", "reason": "unsupported_cli"}
@@ -245,6 +312,6 @@ def run(context):
     for source in SOURCES:
         reject(context, check, route, "PUT", NO_MODEL_SOURCE, f"vibe_{source}_not_rejected",
                {"agent": AGENT, "selection": {"source": source}})
-    if stock is not None:
-        verify_stock_entry(context, verifier, stage_stock_entry(context, verifier, *stock))
+    if entry is not None:
+        verify_stock_entry(context, verifier, entry)
     check(False, BLOCKERS[context.architecture])

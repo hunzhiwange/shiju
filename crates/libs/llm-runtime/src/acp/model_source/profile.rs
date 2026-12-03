@@ -162,12 +162,18 @@ impl AcpLaunchProfile {
             anyhow::ensure!(
                 _agent == "omp" ||
                 _agent == "junie" ||
-                _agent == "grok" || _agent == "gemini" ||
+                _agent == "grok" || _agent == "gemini" || _agent == "vibe" ||
                 matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak" || _agent == "mimo-code",
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
             if _agent == "grok" {
                 super::drivers::validate_grok_windows_launch(config)?;
+            }
+            if _agent == "vibe" {
+                anyhow::ensure!(config.env.is_empty(), "Windows Vibe requires a gateway-owned launch environment");
+                acp_agent_registry::verify_windows_acp_launch(
+                    "vibe", &config.command, &config.args, true,
+                ).map_err(anyhow::Error::msg)?;
             }
             if _agent == "kimi" {
                 anyhow::ensure!(
@@ -320,7 +326,7 @@ impl AcpLaunchProfile {
             self._state_root_guard = Some(config_runtime_paths::windows_private_dir::DirectoryGuard::open(&root)?);
         }
         #[cfg(windows)]
-        if matches!(_agent, "kimi" | "opencode" | "qwen" | "gemini") {
+        if matches!(_agent, "kimi" | "opencode" | "qwen" | "gemini" | "vibe") {
             // Kimi verifies the private namespace and session leaf separately.
             // Pin their existing host-owned parent and its ordinary ancestors
             // while the request-owned profile is alive.

@@ -336,7 +336,8 @@ impl NativeArtifact {
         }
         if contract.engine_version.is_some()
             || contract.engine.as_ref().is_some_and(|engine| {
-                !engine.to_ascii_lowercase().ends_with(".exe")
+                !(engine.to_ascii_lowercase().ends_with(".exe")
+                    || vibe_runtime::is_engine(self, engine))
                     || !contract.files.contains_key(engine)
             })
         {
@@ -423,6 +424,8 @@ impl NativeArtifact {
         }
         let valid_path: fn(&str) -> bool = if is_tar {
             tar_artifact_path
+        } else if vibe_runtime::is_stock(self) {
+            vibe_runtime::stock_path
         } else if self.script.is_some() {
             node_artifact_path
         } else {
@@ -434,7 +437,9 @@ impl NativeArtifact {
                 return Err(INVALID_CONTRACT.into());
             }
         }
-        if (is_tar || self.script.is_some()) && !tar_paths_unambiguous(&contract.files) {
+        if (is_tar || self.script.is_some() || vibe_runtime::is_stock(self))
+            && !tar_paths_unambiguous(&contract.files)
+        {
             return Err(INVALID_CONTRACT.into());
         }
         if is_tar {
@@ -721,7 +726,10 @@ fn verify_native(
         }
     }
     if let Some(engine) = &artifact.contract.engine {
-        verify_pe(&directory.join(engine), arch)?;
+        verify_pe_image(&directory.join(engine), arch, vibe_runtime::is_engine(artifact, engine))?;
+    }
+    if vibe_runtime::is_stock(artifact) {
+        vibe_runtime::verify_images(directory, artifact, arch)?;
     }
     let mut args = Vec::new();
     if let Some(script) = &artifact.script {
@@ -944,6 +952,9 @@ pub(super) async fn install_native(
         .map_err(|_| "Cannot create Windows ACP runtime parent")?;
     config_runtime_paths::windows_private_dir::create_or_verify(&root)
         .map_err(|_| "Cannot prepare private Windows ACP runtime root")?;
+    if agent == "vibe" {
+        return vibe_runtime::install(&root, artifact, json, log).await.map(|()| true);
+    }
     let stage = super::Stage::new(agent, &root)?;
     let assets = stage.0.join("assets");
     std::fs::create_dir(&assets).map_err(|_| "Cannot stage Windows ACP installer")?;
@@ -999,6 +1010,9 @@ pub(super) async fn install_native(
     verify_native(&destination, artifact, ARCH)?;
     Ok(true)
 }
+
+#[path = "windows_vibe.rs"]
+mod vibe_runtime;
 
 #[cfg(test)]
 #[path = "windows_tests.rs"]

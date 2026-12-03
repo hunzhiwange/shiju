@@ -189,7 +189,7 @@ fn acp_macos_vibe_intel_keeps_client_model_binding_gated() {
 
 #[cfg(windows)]
 #[test]
-fn acp_windows_vibe_pending_runtime_blocks_both_model_sources() {
+fn acp_windows_vibe_stock_runtime_blocks_both_managed_model_sources() {
     use vw_api_acp_model::acp_model_source::{
         AcpModelSource as Source, AcpModelSourceCapability as Capability,
         AcpModelSourceRejectionReason as Reason,
@@ -204,7 +204,12 @@ fn acp_windows_vibe_pending_runtime_blocks_both_model_sources() {
         let error =
             acp_agent_registry::verify_windows_acp_launch("vibe", "vibe-acp", &[], session_model)
                 .unwrap_err();
-        assert_eq!(error, "当前 Windows 架构暂无受审 ACP 托管制品");
+        let expected = if cfg!(target_arch = "x86_64") {
+            "Windows ACP has no reviewed launch for the selected model source"
+        } else {
+            "当前 Windows 架构暂无受审 ACP 托管制品"
+        };
+        assert_eq!(error, expected);
     }
 }
 

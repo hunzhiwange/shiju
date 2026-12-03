@@ -60,8 +60,8 @@ def pe(machine):
 
 
 class VibeWindowsProbeTests(unittest.TestCase):
-    def test_both_pending_architectures_report_their_blocker(self):
-        for architecture, blocker in vibe.BLOCKERS.items():
+    def test_pending_arm64_reports_its_native_artifact_blocker(self):
+        for architecture, blocker in (("arm64", vibe.BLOCKERS["arm64"]),):
             with self.subTest(architecture=architecture), patch.dict("os.environ", {}, clear=True):
                 context = make_context(architecture, gateway_replies())
                 with self.assertRaisesRegex(verifier.Failure, f"^{blocker}$"):
@@ -80,7 +80,7 @@ class VibeWindowsProbeTests(unittest.TestCase):
     def test_unreviewed_path_launch_fails_before_model_selection(self):
         replies = gateway_replies()
         replies[2] = json.dumps({vibe.AGENT: {"command": "vibe-acp", "args": []}})
-        context = make_context("x64", replies)
+        context = make_context("arm64", replies)
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(verifier.Failure, "^vibe_unreviewed_launch_advertised$"):
                 vibe.run(context)
@@ -89,7 +89,7 @@ class VibeWindowsProbeTests(unittest.TestCase):
     def test_stale_install_reason_fails_before_post(self):
         replies = gateway_replies()
         replies[0] = json.dumps({"supported": False, "commands": []})
-        context = make_context("x64", replies)
+        context = make_context("arm64", replies)
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(verifier.Failure, "^vibe_install_reason_mismatch$"):
                 vibe.run(context)
@@ -102,6 +102,54 @@ class VibeWindowsProbeTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(verifier.Failure, "^vibe_session_model_not_rejected$"):
                 vibe.run(context)
+
+    def test_x64_installs_stock_but_does_not_advertise_patched_model_capabilities(self):
+        context = make_context("x64", gateway_replies()[4:])
+        entry = Path("/private/vibe-acp.exe")
+        with patch.dict("os.environ", {}, clear=True), patch.object(vibe, "install_stock", return_value=entry) as install:
+            with patch.object(vibe, "verify_stock_entry") as stock:
+                with self.assertRaisesRegex(verifier.Failure, "^vibe_windows_patched_runtime_unavailable$"):
+                    vibe.run(context)
+        install.assert_called_once_with(context, verifier)
+        stock.assert_called_once_with(context, verifier, entry)
+        self.assertEqual(context.request.call_count, 3)
+
+    def test_stock_production_install_rediscovery_idempotence_and_tamper_restoration(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            runtime = root / "config/acp-runtime/windows/vibe-3.0.4-x86_64"
+            entry = runtime / "vibe-acp.exe"
+            payload = pe(0x8664)
+            manifest = root / "contract.json"
+            manifest.write_text(json.dumps({"x86_64": {
+                "bin": "vibe-acp.exe", "files": {"vibe-acp.exe": digest(payload)},
+            }}))
+            context = make_context("x64", [
+                json.dumps({"supported": True, "commands": []}),
+                json.dumps({"vibe": {"command": str(entry), "args": []}}),
+                json.dumps({"vibe": True}),
+            ])
+            context.root = root
+            context.env = {"VIBEWINDOW_CONFIG_DIR": str(root / "config")}
+            context.url, context.token = "http://127.0.0.1:1", "private-fixture"
+            calls = []
+
+            def install(*args, **kwargs):
+                calls.append((args, kwargs))
+                if len(calls) == 1:
+                    runtime.mkdir(parents=True)
+                    entry.write_bytes(payload)
+                    return json.dumps({"success": True, "steps": ["发布托管运行时"]})
+                if len(calls) == 2:
+                    return json.dumps({"success": True, "steps": []})
+                self.assertNotEqual(entry.read_bytes(), payload)
+                return json.dumps({"success": False, "message": "Windows ACP artifact checksum mismatch"})
+
+            with patch.object(vibe, "CONTRACT", str(manifest)), patch.object(verifier, "http_body", side_effect=install):
+                self.assertEqual(vibe.install_stock(context, verifier), entry)
+            self.assertEqual(entry.read_bytes(), payload)
+            self.assertEqual(len(calls), 3)
+            self.assertTrue(context._report["vibe_install"]["tamper_rejected"])
 
     def test_archive_digest_and_native_architecture_are_independent(self):
         with tempfile.TemporaryDirectory() as temporary:

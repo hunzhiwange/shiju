@@ -1,0 +1,35 @@
+--- a/vibe/core/config/session_model_binding.py
++++ b/vibe/core/config/session_model_binding.py
+@@ -6 +5,0 @@
+-import stat
+@@ -8 +6,0 @@
+-import tempfile
+@@ -21 +19 @@
+-    return sys.platform == "linux" and ENV in os.environ
++    return sys.platform == "win32" and ENV in os.environ
+@@ -32,6 +30,2 @@
+-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+-    with os.fdopen(fd, "rb") as file:
+-        info = os.fstat(file.fileno())
+-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+-            raise ValueError("insecure private session model binding")
+-        data = tomllib.load(file)
++    from vibe.core.config._shiju_windows_binding import read_model_binding
++    data = read_model_binding(path, home)
+@@ -57,0 +52,2 @@
++    if reference is None:
++        raise ValueError("missing managed Windows Vibe session reference")
+@@ -65,11 +61,2 @@
+-        root = Path(tempfile.gettempdir()) / f"shiju-vibe-state-{os.getuid()}"
+-        scope = root / match.group(1)
+-        history = scope / "sessions"
+-        for directory in (root, scope, history):
+-            try:
+-                directory.mkdir(mode=0o700)
+-            except FileExistsError:
+-                pass
+-            info = directory.lstat()
+-            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+-                raise ValueError("insecure managed Vibe transcript directory")
++        from vibe.core.config._shiju_windows_binding import history_directory
++        history = history_directory(reference)

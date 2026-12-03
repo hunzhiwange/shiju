@@ -23,6 +23,14 @@ pub(super) fn source_protocol(api: &model_types::ApiInfo) -> anyhow::Result<Mode
 /// Requires the reviewed Mistral Vibe 3.0.4 session-binding patch. The explicit
 /// flag makes an unpatched binary reject startup instead of ignoring isolation.
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    acp_agent_registry::verify_windows_acp_launch(
+        "vibe",
+        &profile.config().command,
+        &profile.config().args,
+        true,
+    )
+    .map_err(anyhow::Error::msg)?;
     let api = profile
         .model_api
         .as_ref()
@@ -93,12 +101,18 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         ("VW_VIBE_RELAY_TOKEN".into(), profile.binding.bearer_token().to_owned()),
     ]))?;
     let path = profile.write_config("session-model.toml", &bytes)?;
+    #[cfg(windows)]
+    windows::bind_history(profile)?;
     profile.append_arguments(&[
         "--session-model-config".into(),
         path.to_string_lossy().into_owned(),
     ])?;
     Ok(())
 }
+
+#[cfg(windows)]
+#[path = "vibe_windows.rs"]
+mod windows;
 
 #[cfg(test)]
 #[path = "vibe_tests.rs"]

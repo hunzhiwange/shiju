@@ -78,6 +78,8 @@ pub struct AcpLaunchProfile {
     directory: super::windows_private_dir::PrivateTempDir,
     pub binding: Arc<RelayBinding>,
     server: Option<RelayServer>,
+    #[cfg(windows)]
+    pub stakpak_windows_session: Option<acp_client::StakpakWindowsSession>,
     pub gateway: Option<super::gateway::OwnedGateway>,
     #[allow(dead_code)] // Read by individual CLI drivers as they are verified.
     pub model_alias: String,
@@ -146,7 +148,7 @@ impl AcpLaunchProfile {
         #[cfg(windows)]
         let directory = {
             anyhow::ensure!(
-                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode") || matches!(_agent, "codex" | "deepagents"),
+                matches!(_agent, "glm-acp-agent" | "kimi" | "opencode") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak",
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
             if _agent == "kimi" {
@@ -191,6 +193,8 @@ impl AcpLaunchProfile {
                 directory,
                 binding,
                 server: None,
+                #[cfg(windows)]
+                stakpak_windows_session: None,
                 gateway: None,
                 model_alias,
                 model_output_limit: model_state::DEFAULT_MODEL_OUTPUT_LIMIT,

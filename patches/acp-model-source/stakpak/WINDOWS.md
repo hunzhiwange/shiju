@@ -58,3 +58,12 @@ py -3 scripts/cargo_slot.py cargo test -j 1 --locked --manifest-path C:\candidat
 ```
 
 正式构建和实机验收前继续保持能力关闭。定向过滤预期分别命中 3、4、4、1 项，必须另行确认实际执行数、退出码、原生 host、隔离和回收回执。
+
+
+## 普通会话调度落点
+
+`vw-agent` 的 `prepare_with_mounts` 在 Windows Stakpak 分支直接复用正式 `RelayContext` 构造模型管道绑定，提前返回 profile，不启动 TCP listener。`llm-runtime` 在普通请求拿到 prompt 锁后把该请求的绑定交给 `AcpClient`；actor 接续原有 ACP connection、消息 tap 和会话调度。启动时获取宿主回报的真实 PID，actor 关闭或初始化失败会撤权并 join 隔离运行任务。未绑定传输的受管请求不允许普通 Job 回退。正常完成与启动失败均撤销该 prompt 的模型绑定。
+
+在构建前和 LPAC 创建前仍必须通过 `verify_windows_acp_launch(..., true)`：当前生产合约没有受审 session-model 制品，所以该路径保持拒绝。不能通过调用绑定 API 绕过固定 PE 摘要，也不能把源码制备回执当作可执行文件身份。最小入口不支持 MCP、技能或 full access；完整候选初始化、宿主选模目录、工具投影和双架构受审制品仍是实施前置。已有固定源码制备流程继续复用。
+
+新增 10 个未运行用例覆盖普通 initialize/new/prompt、PID 与异步回收、无效启动身份、启动错误脱敏、drop 撤权、禁止普通 Job 回退以及 profile 门禁。Windows 原生回归预计 actor 过滤 7 项、绑定过滤 3 项；其他宿主 actor 过滤 5 项，不能据此声称 Windows 原生通过。

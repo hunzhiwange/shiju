@@ -82,7 +82,7 @@ fn running_runtime(
 
     ActorRuntime {
         cwd: cwd.into(),
-        child,
+        child: child.into(),
         stderr_task,
         expected_session_id: Arc::new(super::Mutex::new(None)),
         event_rx,

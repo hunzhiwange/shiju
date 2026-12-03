@@ -60,3 +60,10 @@
 新增 `acp_host_io::stakpak_windows::run/dispatch` 和 `StakpakStdioRelay`，复用原 LPAC、私有管道、scratch 与 Job；传输层使用正式中继 handler，绑定模型、凭据和令牌均由宿主持有。新增固定 Apache-2.0 上游源码清单、原生流式模型扩展补丁、无 Cargo 源码制备入口及 12 个测试；实际候选已制备，尚未构建。入口、协议、清单与补验命令见 [Windows 通路说明](../../patches/acp-model-source/stakpak/WINDOWS.md) 及 [持久回执](../../docs/dev/acp/windows/stakpak.md)。
 
 剩余实施收敛为 LPAC 安全初始化、宿主选模目录、工具/MCP/技能投影，以及双架构构建身份与正式安装/启动绑定。原初始化创建 HTTP MCP/代理 listener，不能把新 stdio 传输误当成完整启动器。生产合约与能力保持关闭；总体已阻塞，传输切片独立待回归。未运行 Cargo、单元测试或实机验收，实际测试数 0。
+
+
+### 普通 ACP actor 与模型管道接续
+
+复用 `cc5ec9ec0` 的独立模型管道，已将正式请求的 profile/RelayContext 接到普通 ACP actor；新增请求租约、真实 PID 回报、关闭/失败时的撤权及 join 回收，未绑定时禁止普通 Job 回退。生产制品合约在绑定与 LPAC 创建前重复校验，当前 x64 原包及 ARM64 pending 继续拒绝；无新增网络权限或匿名回环。复用已有 `prepare_windows.py` 的固定源码与双架构目标，不重复制备流程。
+
+新增 7 个 actor/租约用例和 3 个 profile 绑定用例，未执行。本轮只做源码语法/差异检查，不运行 Cargo、单元测试、打包或实机。总体仍为 `已阻塞`：最小传输可供正式调度消费，但固定候选尚缺 LPAC 安全初始化、宿主选模目录与工具/MCP/技能投影，且两架构受审 PE/ZIP 尚未生成及登记。所需下一步是补齐原生初始化和工具投影后，以现有固定 MSVC 源码路径构建、登记产物摘要，再执行统一回归；不能单靠改开合约兑现支持。详细接线、未验证项和回归命令已写入持久回执。

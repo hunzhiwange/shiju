@@ -83,6 +83,8 @@ mod lifecycle;
 mod message_io;
 #[path = "client/nova_io.rs"]
 mod nova_io;
+mod stakpak_windows;
+pub use stakpak_windows::StakpakWindowsSession;
 #[path = "client/process.rs"]
 mod process;
 mod kilocode_sandbox;
@@ -211,6 +213,7 @@ pub struct VtcodeLinuxSandbox {
 /// 回调和后台 actor 状态；克隆句柄会共享同一个 actor 状态和当前提示词控制。
 #[derive(Clone)]
 pub struct AcpClient {
+    stakpak_windows: Arc<Mutex<Option<StakpakWindowsSession>>>,
     auggie_sandbox: Option<AuggieSandbox>,
     hermes_sandbox: Option<HermesSandbox>,
     droid_sandbox: Option<DroidSandbox>,

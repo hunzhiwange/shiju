@@ -71,6 +71,7 @@ impl AcpClient {
     /// 返回的客户端尚未启动代理进程；首次会话或提示词请求会按需启动。
     pub fn new(agent_name: impl Into<String>, config: AcpAgentConfig) -> Self {
         Self {
+            stakpak_windows: Arc::default(),
             auggie_sandbox: None,
             hermes_sandbox: None,
             droid_sandbox: None,

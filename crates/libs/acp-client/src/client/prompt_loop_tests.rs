@@ -155,7 +155,7 @@ fn runtime_for_connection(
 
     ActorRuntime {
         cwd: PathBuf::from("."),
-        child,
+        child: child.into(),
         stderr_task: None,
         expected_session_id: Arc::new(Mutex::new(None)),
         event_rx,

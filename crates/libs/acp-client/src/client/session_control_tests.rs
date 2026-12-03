@@ -308,7 +308,7 @@ async fn runtime_for(
     (
         ActorRuntime {
             cwd: cwd.to_path_buf(),
-            child,
+            child: child.into(),
             stderr_task,
             expected_session_id,
             event_rx,

@@ -63,3 +63,21 @@ py -3 -m unittest discover -s patches/acp-model-source/stakpak -p mcp_windows_te
 新增 12 个测试：宿主 stdio 3 项、中继 4 项、候选原生流 1 项、源码制备 4 项；均未运行。已做 Rust/Python 语法、补丁应用和文本差异检查，未运行 Cargo、测试或实机验收。
 
 仍需实施的是 LPAC 安全的原生初始化、宿主所选模型目录，以及工具/MCP/技能投影。原版在 ACP 初始化时创建本地 HTTP MCP/代理 listener，不能在现有无网络 LPAC 下兑现；不得据此开放网络或恢复供应商配置。随后再构建双架构 PE/ZIP、核对身份并接入正式安装与启动绑定。当前生产合约与能力均保持关闭，完整正向路径仍为已阻塞；本次传输切片及已有拒绝对照各自待统一回归。
+
+
+## 普通 ACP 调度接线（本轮，运行验证未执行）
+
+普通请求现在将请求 profile 中的 `StakpakWindowsSession` 绑定到缓存客户端；ACP actor 使用该传输的有界 duplex 执行既有 `initialize`、会话请求和 prompt，消息 tap、事件客户端、取消与关闭仍在原调度链。actor 持有独立 LPAC 传输租约，宿主启动后回报真实 PID；关闭和初始化失败均先发出撤权，再等待模型/管道与 Job 回收任务完成，不能把取消信号视为退出码。带受管 reference 但未绑定传输的 Windows Stakpak 请求明确拒绝，不回退普通 Job。
+
+应用层沿用正式 `RelayContext`、连接后端与用量宿主，直接构造 `StakpakStdioRelay`，该分支不创建 HTTP listener，不把凭据、URL 或调用者环境交给子进程。profile、客户端绑定及进入 LPAC 前分别检查模型来源制品合约、参数和请求 reference；生产 x64 原包的 `session_model: false`、ARM64 pending 仍使这些入口拒绝。MCP、技能和 full access 在最小传输路径均拒绝。新增启动 PID 回调仅用于持有实际子进程身份，保留原 `run_stakpak_session` API。
+
+新增 7 个 actor/租约用例（其中 2 个仅 Windows）和 3 个 Windows profile 绑定用例；已有 3 处 runtime fixture 适配显式进程/隔离租约枚举。本轮只做 Rust 源码语法与文本差异核对，未运行 Cargo、单元测试、打包或实机验收，有效运行用例数 0。
+
+首个未完成实施仍为固定候选的 LPAC 安全初始化、宿主模型目录及工具/MCP/技能投影；已有 `prepare_windows.py` 的固定源码、两架构 MSVC 目标和两层补丁输入/输出校验继续复用，不重复制备入口。尚无构建出的两架构 PE/ZIP 摘要和正式安装绑定，不能开放合约。普通调度接线已落地，整体卡继续保留 `已阻塞`；下一步先补候选原生初始化与选模，再构建、登记固定制品并统一回归。
+
+追加回归命令（未执行）：
+
+```powershell
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client --lib windows_stakpak_actor_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_stakpak_binding_
+```

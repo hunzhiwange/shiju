@@ -55,7 +55,7 @@ fn windows_stakpak_refuses_to_prepare_a_relay_for_the_unpatched_executable() {
         model: "provider/model".into(),
         generation: 0,
     };
-    let mut profile = AcpLaunchProfile::new(&config, identity).unwrap();
+    let mut profile = AcpLaunchProfile::new_for_agent("stakpak", &config, identity).unwrap();
     let error = configure(&mut profile, "http://127.0.0.1:12345/", r"C:\workspace").unwrap_err();
     assert_eq!(
         error.to_string(),

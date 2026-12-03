@@ -17,10 +17,7 @@ impl AcpClient {
         if runtime.io_task.is_finished() {
             return Some("io_closed");
         }
-        #[cfg(target_os = "linux")]
-        let exited = runtime.child.id().map_or(Ok(true), linux_child_has_exited);
-        #[cfg(not(target_os = "linux"))]
-        let exited = runtime.child.try_wait().map(|status| status.is_some());
+        let exited = runtime.child.exited();
         match exited {
             Ok(true) => Some("agent_exited"),
             Ok(false) => None,
@@ -58,34 +55,54 @@ impl AcpClient {
     }
 
     async fn spawn_actor_runtime(&self, cwd: &Path) -> Result<ActorRuntime, AcpError> {
-        // These engines initialize project state before their first session/new RPC.
-        let ProcessHandles { mut child, stderr_task } =
-            if self.managed_corust()
-                || (cfg!(target_os = "linux") && self.auggie_sandbox.is_some())
-                || matches!(self.agent_name.as_str(), "codebuddy" | "nova" | "poolside")
-                || (matches!(self.agent_name.as_str(), "stakpak" | "cursor")
-                    && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"))
-            {
-                self.spawn_child_at(false, Some(cwd))?
+        type Reader = Pin<Box<dyn AsyncRead + Unpin>>;
+        type Writer = Pin<Box<dyn AsyncWrite + Unpin>>;
+        let session = self.stakpak_windows.lock().clone();
+        let (child, stderr_task, incoming, outgoing): (ActorChild, _, Reader, Writer) =
+            if let Some(session) = session {
+                self.validate_stakpak_windows_session(&session)?;
+                let (lease, stream) = stakpak_windows::SessionLease::start(&session).await?;
+                let (input, output) = tokio::io::split(stream);
+                (ActorChild::Stakpak(lease), None, Box::pin(input), Box::pin(output))
             } else {
-                self.spawn_child()?
+                // A managed Stakpak request must never fall back to a plain Job.
+                if cfg!(windows) && self.agent_name == "stakpak"
+                    && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
+                {
+                    return Err(AcpError::Initialize("Missing Windows Stakpak isolated transport".into()));
+                }
+                let ProcessHandles { mut child, stderr_task } =
+                    if self.managed_corust()
+                        || (cfg!(target_os = "linux") && self.auggie_sandbox.is_some())
+                        || matches!(self.agent_name.as_str(), "codebuddy" | "nova" | "poolside")
+                        || (matches!(self.agent_name.as_str(), "stakpak" | "cursor")
+                            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"))
+                    {
+                        self.spawn_child_at(false, Some(cwd))?
+                    } else {
+                        self.spawn_child()?
+                    };
+                let input = child.stdout.take().ok_or(AcpError::MissingStdout)?;
+                let output = child.stdin.take().ok_or(AcpError::MissingStdin)?;
+                (child.into(), stderr_task, Box::pin(input), Box::pin(output))
             };
+        self.connect_actor_transport(cwd, child, stderr_task, incoming, outgoing).await
+    }
+
+    pub(super) async fn connect_actor_transport(
+        &self, cwd: &Path, child: ActorChild,
+        stderr_task: Option<tokio::task::JoinHandle<String>>,
+        incoming: Pin<Box<dyn AsyncRead + Unpin>>,
+        outgoing: Pin<Box<dyn AsyncWrite + Unpin>>,
+    ) -> Result<ActorRuntime, AcpError> {
         let pid = child.id();
-        let outgoing = TappedWriter::new(
-            child.stdin.take().ok_or(AcpError::MissingStdin)?,
-            self.make_message_tap(AcpMessageDirection::Outbound),
-        )
-        .compat_write();
+        let outgoing = TappedWriter::new(outgoing, self.make_message_tap(AcpMessageDirection::Outbound)).compat_write();
         let expected_session_id = Arc::new(Mutex::new(None::<String>));
         let (event_tx, event_rx) = mpsc::unbounded_channel::<InternalEvent>();
         let incoming = TappedReader::new(
-            nova_io::NovaReader::new(
-                child.stdout.take().ok_or(AcpError::MissingStdout)?,
-                self.agent_name == "nova",
-            ),
+            nova_io::NovaReader::new(incoming, self.agent_name == "nova"),
             self.make_message_tap(AcpMessageDirection::Inbound),
-        )
-        .compat();
+        ).compat();
         let (conn, handle_io) = acp::ClientSideConnection::new(
             self.build_event_client(cwd, expected_session_id.clone(), event_tx),
             outgoing,
@@ -115,11 +132,12 @@ impl AcpClient {
                 })
             }
             Err(err) => {
-                let cleanup_targets = process_cleanup_targets(child.id());
+                let cleanup_targets = process_cleanup_targets(match &child {
+                    ActorChild::Process(child) => child.id(),
+                    ActorChild::Stakpak(_) => None,
+                });
                 self.shutdown_io_task(io_task).await;
-                let finalized = self
-                    .finalize_child_with_cleanup_targets(child, stderr_task, cleanup_targets)
-                    .await;
+                let finalized = self.finalize_actor_child(child, stderr_task, cleanup_targets).await;
                 Err(enrich_acp_error_with_process_context(err, &finalized))
             }
         }
@@ -141,17 +159,30 @@ impl AcpClient {
             io_closed_rx,
             io_task,
         } = runtime;
-        let cleanup_targets = process_cleanup_targets(child.id());
+        let cleanup_targets = process_cleanup_targets(match &child {
+                    ActorChild::Process(child) => child.id(),
+                    ActorChild::Stakpak(_) => None,
+                });
         drop(conn);
         drop(event_rx);
         drop(expected_session_id);
         drop(io_closed_rx);
         self.shutdown_io_task(io_task).await;
         let finalized =
-            self.finalize_child_with_cleanup_targets(child, stderr_task, cleanup_targets).await;
+            self.finalize_actor_child(child, stderr_task, cleanup_targets).await;
         self.record_actor_exit(finalized.summary.clone(), reason, unexpected_during_prompt);
         self.store_reusable_session(None);
         finalized
+    }
+
+    async fn finalize_actor_child(
+        &self, child: ActorChild, stderr_task: Option<tokio::task::JoinHandle<String>>,
+        cleanup_targets: ProcessCleanupTargets,
+    ) -> FinalizedChild {
+        match child {
+            ActorChild::Process(child) => self.finalize_child_with_cleanup_targets(child, stderr_task, cleanup_targets).await,
+            ActorChild::Stakpak(lease) => lease.close().await,
+        }
     }
 
     async fn shutdown_io_task(&self, io_task: tokio::task::JoinHandle<()>) {

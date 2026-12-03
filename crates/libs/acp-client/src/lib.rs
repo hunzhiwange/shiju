@@ -20,7 +20,7 @@ pub fn droid_mcp_identity(server: &str, tool: &str) -> String {
     format!("mcp__droid__{}_{server}{tool}", server.len())
 }
 
-pub use client::{AcpClient, AuggieSandbox, ConnectionDiagnostic, DroidSandbox, HermesSandbox, KilocodeSandbox, OpenClawSandbox, OpenCodeSandbox, SkillMountLease, VtcodeLinuxSandbox};
+pub use client::{StakpakWindowsSession, AcpClient, AuggieSandbox, ConnectionDiagnostic, DroidSandbox, HermesSandbox, KilocodeSandbox, OpenClawSandbox, OpenCodeSandbox, SkillMountLease, VtcodeLinuxSandbox};
 
 /// Consumed before spawning a gateway launch backed by a selected provider connection.
 pub const CONNECTION_RELAY_ENV: &str = "VW_ACP_CONNECTION_RELAY";

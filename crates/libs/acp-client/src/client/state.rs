@@ -98,9 +98,42 @@ pub(super) struct AcpClientActorHandle {
     pub(super) thread: Option<thread::JoinHandle<()>>,
 }
 
+pub(super) enum ActorChild {
+    Process(AgentChild),
+    Stakpak(super::stakpak_windows::SessionLease),
+}
+impl From<AgentChild> for ActorChild {
+    fn from(child: AgentChild) -> Self {
+        Self::Process(child)
+    }
+}
+impl ActorChild {
+    pub(super) fn id(&self) -> Option<u32> {
+        match self {
+            Self::Process(child) => child.id(),
+            Self::Stakpak(lease) => lease.id(),
+        }
+    }
+    pub(super) fn exited(&mut self) -> std::io::Result<bool> {
+        match self {
+            Self::Stakpak(lease) => Ok(lease.id().is_none()),
+            Self::Process(child) => {
+                #[cfg(target_os = "linux")]
+                {
+                    child.id().map_or(Ok(true), linux_child_has_exited)
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    child.try_wait().map(|status| status.is_some())
+                }
+            }
+        }
+    }
+}
+
 pub(super) struct ActorRuntime {
     pub(super) cwd: PathBuf,
-    pub(super) child: AgentChild,
+    pub(super) child: ActorChild,
     pub(super) stderr_task: Option<tokio::task::JoinHandle<String>>,
     pub(super) expected_session_id: Arc<Mutex<Option<String>>>,
     pub(super) event_rx: mpsc::UnboundedReceiver<InternalEvent>,

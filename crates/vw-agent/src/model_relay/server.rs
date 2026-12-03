@@ -69,6 +69,19 @@ impl RelayServer {
         let host = Arc::new(RelayContext { context, backend, ordinary: false });
         model_relay_http::RelayServer::start_auggie_unix(binding, host.clone(), host, routes).map(Self)
     }
+    #[cfg(windows)]
+    pub(crate) fn bind_stakpak_windows(
+        profile: &mut llm_runtime::acp::model_source::profile::AcpLaunchProfile,
+        backend: ModelRelayBackend,
+        context: crate::project::instance::Context,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            context.project.id == profile.binding.identity().project && !context.directory.is_empty(),
+            "relay project mismatch"
+        );
+        let host = Arc::new(RelayContext { context, backend, ordinary: false });
+        llm_runtime::acp::model_source::bind_windows_stakpak_session(profile, host.clone(), host)
+    }
     pub fn address(&self) -> std::net::SocketAddr { self.0.address() }
     pub async fn shutdown(self) -> anyhow::Result<()> { self.0.shutdown().await }
 }

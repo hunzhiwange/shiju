@@ -115,8 +115,8 @@ where
 pub async fn run_stakpak_session<HI, HO, F, R>(
     executable: &Path,
     host_input: HI,
-    mut host_output: HO,
-    mut model: F,
+    host_output: HO,
+    model: F,
     revoked: impl Future<Output = ()>,
 ) -> io::Result<()>
 where
@@ -125,7 +125,25 @@ where
     F: FnMut(Value) -> R,
     R: Future<Output = Result<Value, ()>>,
 {
+    run_stakpak_session_with_started(executable, host_input, host_output, model, revoked, |_| {}).await
+}
+
+pub async fn run_stakpak_session_with_started<HI, HO, F, R>(
+    executable: &Path,
+    host_input: HI,
+    mut host_output: HO,
+    mut model: F,
+    revoked: impl Future<Output = ()>,
+    started: impl FnOnce(u32),
+) -> io::Result<()>
+where
+    HI: AsyncRead + Unpin,
+    HO: AsyncWrite + Unpin,
+    F: FnMut(Value) -> R,
+    R: Future<Output = Result<Value, ()>>,
+{
     let mut child = super::spawn_isolated_stdio_with_session_pipe(executable, &["acp".into()])?;
+    started(child.process_id());
     let result = async {
         let workspace = child.workspace.as_ref().and_then(|path| path.to_str())
             .ok_or_else(|| io::Error::other("session scratch directory is unavailable"))?.to_owned();

@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObj
 
 #[path = "session_pipe.rs"]
 mod session_pipe;
-pub use session_pipe::run_stakpak_session;
+pub use session_pipe::{run_stakpak_session, run_stakpak_session_with_started};
 
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -116,7 +116,6 @@ impl IsolatedStdio {
         self.finish().await
     }
 
-    #[cfg(test)]
     pub(super) fn process_id(&self) -> u32 {
         unsafe { windows_sys::Win32::System::Threading::GetProcessId(self.process.as_raw_handle()) }
     }

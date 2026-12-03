@@ -126,6 +126,15 @@ async fn prepare_with_mounts(
     let backend = managed_model_backend(&resolved, profile.binding.identity(), protocol)
         .await
         .map_err(anyhow::Error::msg)?;
+    #[cfg(windows)]
+    if agent == "stakpak" {
+        anyhow::ensure!(
+            mounts.is_none_or(|(_, servers)| servers.is_empty()) && openclaw_mcp.is_empty(),
+            "Windows Stakpak model-only transport does not expose MCP"
+        );
+        RelayServer::bind_stakpak_windows(&mut profile, backend, context)?;
+        return Ok(profile);
+    }
     #[cfg(target_os = "linux")]
     let server = if agent == "vtcode" {
         // The launch and mount validators above must have accepted the fixed

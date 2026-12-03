@@ -1,6 +1,10 @@
 //! Request-owned ACP CLI launch configuration.
 pub mod profile;
 pub mod gateway;
+#[cfg(windows)]
+mod stakpak_windows;
+#[cfg(windows)]
+pub use stakpak_windows::bind_windows_stakpak_session;
 pub mod drivers;
 #[cfg(windows)]
 mod windows_private_dir;

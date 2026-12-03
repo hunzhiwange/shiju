@@ -52,17 +52,20 @@ fn artifact(value: Value) -> Box<NativeArtifact> {
 #[test]
 fn windows_acp_components_select_gemini_both_architectures_with_complete_tree() {
     for arch in ["x86_64", "aarch64"] {
-        let (Target::Reviewed { artifact }, _) = select("gemini", arch).unwrap() else {
+        let (Target::Reviewed { artifact }, (_, patch)) = select("gemini", arch).unwrap() else {
             panic!("Gemini component installation must be available");
         };
         assert!(matches!(artifact.archive_format, ArchiveFormat::Components));
         assert_eq!(artifact.components.len(), 5);
         assert_eq!(artifact.contract.files.len(), 475);
-        assert_eq!(artifact.script.as_deref(), Some("node_modules/@google/gemini-cli/bundle/gemini.js"));
+        assert_eq!(
+            artifact.script.as_deref(),
+            Some("node_modules/@google/gemini-cli/bundle/gemini.js")
+        );
         assert!(artifact.contract.files.contains_key("LICENSE.node"));
         assert!(!artifact.cli_local && !artifact.session_model);
         assert!(artifact.archive_url.is_empty());
-        assert!(artifact.validate(b"").is_ok());
+        assert!(artifact.validate(patch).is_ok());
     }
 }
 
@@ -103,6 +106,31 @@ fn windows_acp_components_require_complete_disjoint_pinned_inputs() {
 }
 
 #[test]
+fn windows_acp_components_patch_requires_exact_input_output_and_patch_identity() {
+    let patch = b"fixed reviewed patch";
+    let name = "node_modules/@google/gemini-cli/bundle/gemini.js";
+    let mut value = recipe(&image("x86_64", false), &image("x86_64", true));
+    value["original"] = json!({name: value["files"][name].clone()});
+    value["files"][name] = "c".repeat(64).into();
+    value["patch_sha256"] = hex::encode(Sha256::digest(patch)).into();
+    assert!(artifact(value.clone()).validate(patch).is_ok());
+    assert!(artifact(value.clone()).validate(b"different patch").is_err());
+    value["original"][name] = "d".repeat(64).into();
+    assert!(artifact(value).validate(patch).is_err());
+}
+
+#[test]
+fn windows_gemini_managed_suffix_never_changes_interpreter_or_base_arguments() {
+    let base = vec![r"C:\reviewed\bundle\gemini.js".into(), "--experimental-acp".into()];
+    let mut managed = base.clone();
+    managed.push("--shiju-model-source".into());
+    assert_eq!(identity_arguments("gemini", Some(&managed), Some(true)), Some(base.as_slice()));
+    assert_eq!(identity_arguments("gemini", Some(&managed), Some(false)), Some(managed.as_slice()));
+    managed.push("--approval-mode=yolo".into());
+    assert_eq!(identity_arguments("gemini", Some(&managed), Some(true)), Some(managed.as_slice()));
+}
+
+#[test]
 fn windows_acp_components_verify_final_node_script_and_native_helper_on_both_targets() {
     for (arch, foreign) in [("x86_64", "aarch64"), ("aarch64", "x86_64")] {
         let node = image(arch, false);
@@ -117,7 +145,10 @@ fn windows_acp_components_verify_final_node_script_and_native_helper_on_both_tar
         std::fs::create_dir_all(native.parent().unwrap()).unwrap();
         std::fs::write(&native, &addon).unwrap();
         let identity = verify_native(root.path(), &reviewed, arch).unwrap();
-        assert_eq!(identity.1, vec![script.to_str().unwrap().to_owned(), "--experimental-acp".into()]);
+        assert_eq!(
+            identity.1,
+            vec![script.to_str().unwrap().to_owned(), "--experimental-acp".into()]
+        );
         assert!(verify_script_identity(identity.clone(), &identity.0, Some(&identity.1)).is_ok());
         assert!(verify_script_identity(identity.clone(), &identity.0, Some(&[])).is_err());
         assert!(verify_native(root.path(), &reviewed, foreign).is_err());

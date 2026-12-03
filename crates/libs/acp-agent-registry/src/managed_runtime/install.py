@@ -138,7 +138,7 @@ def install_windows_native(arch):
     if archive_format == 'components':
         sys.path.insert(0, str(assets))
         from windows_components import install
-        install(contract, assets, runtime, opener, copy_download)
+        install(contract, assets, runtime, opener, copy_download, apply_reviewed_patch)
         return
     archive_path = assets / 'artifact'
     url = contract['archive_url']

@@ -58,8 +58,13 @@ recipe in `managed_runtime/windows/gemini.json`, directly through the gateway's
 normal installer. It downloads pinned Node, its license and the complete Gemini
 and ConPTY npm archives into private staging, verifies every member and native
 architecture, then publishes atomically. No ZIP hosting, npm execution or
-lifecycle scripts are involved. The installed stock bundle is unpatched;
-model-source and permission gates remain closed pending their own evidence.
+lifecycle scripts are involved. The versioned `0.66.0-windows-model-source-v1` recipe verifies the complete
+official input tree, applies the pinned history patch with exact input and output
+hashes, then verifies the complete managed tree before publication. The prior
+stock version is retained. Both model-source flags remain false pending native
+security and functional evidence. The Windows x64 driver now binds private
+history, snapshots both administrator policy layers and appends only the fixed
+managed suffix; ARM64 binding remains explicitly gated.
 
 Optional Windows ZIP preparation is implemented separately in `prepare_windows.py`.
 It consumes the fixed per-architecture Node and npm inputs in the Windows

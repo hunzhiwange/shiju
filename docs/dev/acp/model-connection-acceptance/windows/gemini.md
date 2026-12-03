@@ -1,42 +1,43 @@
-# Gemini CLI · Windows 模型连接静态记录
+# Gemini CLI · Windows 模型连接
 
-| 原生 Rust host | 固定候选 | 生产合约状态 |
+## 当前交付（2026-12-03）
+
+复用前序提交 `9010064a0a` 的官方组件安装与逐文件校验，不再要求自托管 ZIP。固定输入仍为 Gemini CLI 0.66.0、Node 22.22.3、ConPTY 1.1.0 和 Node 许可证。生产网关 `/desktop/acp-install/gemini` 消费编译内置的组件配方；发现返回绝对 `node.exe`、绝对 JS 入口及固定 `--experimental-acp`。
+
+本次将组件配方升级为 `0.66.0-windows-model-source-v1`，安装器先验证完整官方输入树，再应用固定历史补丁并验证完整最终树。两架构共享同一受审补丁文件，因此均登记六项原始/最终 JS 摘要；不改变 Node、ConPTY、许可证和其他官方成员，不调用 npm、生命周期脚本或外部 patch。版本目录与前序原版分离，原版不会被覆盖。
+
+| Rust host | 受管安装入口（相对独立夹具 HOME） | 模型绑定状态 |
 | --- | --- | --- |
-| `x86_64-pc-windows-msvc` | Gemini CLI 0.66.0、Node 22.22.3 x64、ConPTY 1.1.0 x64 | `pending` |
-| `aarch64-pc-windows-msvc` | Gemini CLI 0.66.0、Node 22.22.3 ARM64、ConPTY 1.1.0 ARM64 | `pending` |
+| `x86_64-pc-windows-msvc` | `config/acp-runtime/windows/gemini-0.66.0-windows-model-source-v1-x86_64/node.exe` | 驱动与正向场景已写齐，待原生回归 |
+| `aarch64-pc-windows-msvc` | `config/acp-runtime/windows/gemini-0.66.0-windows-model-source-v1-aarch64/node.exe` | 保留生产门槛，Windows 绑定明确拒绝 ARM64 |
 
-两种架构均使用候选入口 `node.exe bundle/gemini.js --experimental-acp`。共用 npm 归档 SHA-256 为 `269734d35287fbd8ed2982534258ecf4a95f184b6e06e6732e0d6850c28701d9`，合约另固定各架构的 Node、ConPTY 及历史补丁输入摘要。任务 41 已记录第一个断点为生产安装与发现缺少受审的 Node/npm 启动入口。接线还需验证 Windows DACL、重解析点、Job 进程隔离、私有历史目录和管理员设置合并。 [前序制品与隔离记录](../../windows/gemini.md) · [双架构制品合约](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/gemini.json)
+两种架构的 `cli_local`、`session_model` 均仍为 `false`。安装可用不代表模型能力已发布。取得符合合同的原生回执前不提升生产支持。
 
-共享提交 `5fe52fb082` 把旧 `stream_inner` 的 ACP 绑定连接统一拒绝改为按受管能力、模型工具能力和原生协议准入。`source_protocol` 将 Gemini CLI 固定为 Gemini 协议。路由层的静态正向对照覆盖 Gemini 原生端点、`x-goog-api-key`、文本、流式与工具能力。Gemini → Responses 在当前绑定合同下无可用路由，单测覆盖该拒绝。 [绑定连接准入](../../../../../crates/libs/llm-runtime/src/prompt.rs) · [平台与协议分派](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs) · [Gemini 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/gemini.rs)
+## x64 绑定实现
 
-| 场景 | 两种架构的静态预期 | 上游推理请求预期 |
-| --- | --- | --- |
-| 合成 API key，Gemini → Gemini | 网关建立并选择回环供应商连接后，选模按 `UnsupportedCli` 拒绝。此分支独立于 ChatGPT 登录。 | 0 |
-| ChatGPT GPT-6.1 Sol，Gemini → Responses | 当前 Windows 验收入口预期在创建连接时返回 `unsupported model connection method`。任务 6 的原生授权完成后，仍需按平台门槛和绑定协议合同补验实际拒绝阶段。 | 0 |
-| 独立 `cli_local` | 当前注册表要求受审 Windows 制品。就绪后使用执行主机的独立 Gemini 配置补验，确认隔离与授权。 | 待取证 |
+- 绑定前验证完整已安装 Node/JS 身份，仅接受绝对脚本和 `--experimental-acp`；绑定后只追加一个 `--shiju-model-source`，生产启动验证只剥离这个精确后缀再核对完整基线。额外参数、YOLO 和跳过信任均不在允许范围内。
+- 私有历史位于网关持久 state root 的 `shiju-acp-gemini-history/<launch-reference>`。引用包含租户、用户、项目、会话、供应商、模型及分代；命中相同引用复用，其他引用隔离。复用现有当前用户 DACL、普通祖先/重解析点验证和目录句柄，整个请求期间固定历史目录；请求结束撤销令牌、删除临时配置，保留历史。
+- 核对固定原版源码后，读取 `C:\ProgramData\gemini-cli\system-defaults.json` 和 `settings.json`，按默认层、系统层顺序递归合并。拒绝管理员模型、modelConfigs、认证冲突和非对象安全段；保留工具限制与目录信任等兄弟配置。读取拒绝重解析文件，固定目录身份；将已核对的管理员快照和空默认层写入请求私有目录，避免子进程继承环境路径覆盖或重新读取变更后的默认层。
+- 子进程使用现有连接环境隔离，仅接收会话中继令牌；供应商密钥不下发。模型别名锁定主请求、辅助及压缩请求；原生 Gemini 路由要求文本、流式与工具能力，Responses 继续按合同拒绝。ChatGPT 本机入口仍由任务 6 门槛控制，未扩大登录授权。
 
-## 统一回归
+[Windows 驱动](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/gemini_windows.rs) · [制品合约](../../../../../crates/libs/acp-agent-registry/src/managed_runtime/windows/gemini.json)
 
-双架构夹具由预登记入口 `acp_bound_windows_gemini` 读取。两个拒绝场景均预期在启动前结束，因此夹具未填写受审运行时。当前共有解析器会先返回 `missing reviewed runtime metadata`。任务 136 需接通无制品的连接与选模拒绝场景，所有可能启动适配器的场景仍须验证受审运行时。 [夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/gemini.json) · [预登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [Windows 单测](../../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/gemini_windows_tests.rs)
+## 待统一回归
+
+原有 `acp_bound_windows_gemini` 保留两个启动前拒绝场景，两架构均可独立执行，无制品解析器阻塞早已消除。新独立入口 `acp_bound_windows_gemini_x64_positive` 使用真实网关、正式发现与正式聊天路径，仅替换远端推理；读取 `gemini-positive.json`，覆盖两轮、并行工具调用 ID、文本/图片结果、thoughtSignature、取消及撤权，不包含 ChatGPT。
+
+正向入口没有绕过生产能力门槛：当前直接运行会在选模门槛处红灯，不能称为成功。先在原生 x64 验证已安装绑定用例和制品/权限条件，再由统一回归按实际证据决定是否开放 x64 合约的模型来源并重跑真实网关入口。ARM64 与 ChatGPT 不随 x64 放行。
 
 ```powershell
 rustc -vV
+py -3 -m unittest discover -s scripts/tests -p test_windows_acp_components.py
+py -3 scripts/cargo_slot.py cargo test -j 1 -p acp-agent-registry --lib windows_acp_components_
 py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_gemini_
+py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_gemini_installed_binding_uses_native_protocol_and_exact_managed_suffix -- --ignored
 py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_gemini -- --ignored --exact --nocapture
+py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_gemini_x64_positive -- --ignored --exact --nocapture
 ```
 
-每个架构预期命中两项单测。共有接线完成后，集成入口预期精确命中一项，包含两个独立拒绝场景。待受审安装及私有启动就绪后，从正式聊天入口补验实际 `generateContent`/`streamGenerateContent`、两轮回复、原调用 ID 与结果回放、`thoughtSignature`、媒体与并行工具边界。再验证取消关闭上游流，错误来源和撤权后零新增推理请求。可参考已登记的 macOS Gemini 回环用例设计。 [对照夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/macos/gemini.json)
+库测试的 ignored 入口使用唯一函数名过滤，确保实际命中 1 项。普通 llm-runtime 过滤预期运行 7 项、忽略 1 项；真实网关两个独立入口各预期运行 1 项。执行者记录实际命中数、退出码、源码/运行时摘要、脱敏认证布尔值和原生 host。
 
-两种架构均待记录实际 OS、Rust host、源码版本、运行时版本和摘要、命令与退出码、有效用例数、请求协议及脱敏认证布尔值。实测零推理请求时，协议和认证记为不适用。回环与获授权真实账户各自留存回执。
-
-## 2026-12-03 续办核对
-
-上文两项历史阻塞已消除：共享提交 `16d86e170a` 提供 ZIP 内固定 Node/JS 运行树、npm scope 路径校验及绝对脚本参数身份；`20f8c0ed88` 已接通无制品的启动前拒绝。当前 `parse_card` 调用 `validate_prelaunch_rejections`，仅允许无制品卡片断言 `connection`/`selection` 拒绝。故上文“共有解析器会先返回 missing reviewed runtime metadata”和“任务 136 需接通”不再适用。两个拒绝场景可独立统一回归，无需等待任务 41 或真实 ChatGPT 登录；所有可能启动适配器的场景继续要求受审制品。
-
-当前两架构 Gemini 合约仍为 `pending`。工作区新增的 `candidate.packaging` 是候选描述，并非可消费的 `reviewed` 合约。任务 41 仍需交付双架构受审原版/受管 ZIP、完整运行树和补丁身份，以及 Gemini 专属生产启动适配。现有 `gemini::configure` 仍限定 `gemini` basename，在 Windows 使用 `/etc` 管理员设置路径；`ensure_private_history` 对非 Unix 明确拒绝；`AcpLaunchProfile::new_for_agent` 的 Windows 私有目录仍仅对 GLM 开放。旧“共享层不支持 Node/npm”原因应由这些具体制品与适配缺口取代。共有文件按职责交任务 41/136 收口，本卡不提前开放能力。私有原版 Node/JS 探针只能辅助取证，不能替代正式网关安装、发现与启动。
-
-现有两项 Windows 单测已覆盖 Gemini 原生路由、Responses 转换拒绝及两种模型来源门槛；双架构拒绝夹具已写齐，无需重复测试代码。ChatGPT 的 `available_locally` 在 Windows 生产环境仍关闭，仅单元测试夹具例外。任务 6 已实施待原生授权回归，当前 `connection` 拒绝预期继续成立。
-
-拒绝分支待回归：直接使用上方槽位命令，每架构预期单测 2 项、集成 1 项。真实 Gemini 原生连接、`cli_local` 与会话续轮仍因任务 41 制品和专属接线缺失而已阻塞；取得受审输入后再补实际协议、私有历史与管理员策略对照。
-
-本轮仅静态核对并更新交接证据，复用已有用例。Cargo 检查、编译、测试、红绿灯、Windows 原生回环及真实账户均未执行，实际执行用例数为 0，无运行回执。
+本轮实际仅做实现、测试编写、文本/语法检查与非 Cargo 制品准备：下载并核验固定官方 npm 归档，调用生产精确补丁函数生成六项管理态 JS，逐项与登记输出摘要比对。临时产物在 `/tmp/shiju-gemini-125-managed-input/runtime`，不构成 Windows 安装包或实机验收；未执行供应商代码。Cargo、单元测试、集成测试和 Windows 实机均未运行，有效测试数为 0，无原生成功回执。真正付费模型与浏览器授权继续只在已有授权的私有环境验收。

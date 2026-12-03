@@ -97,6 +97,8 @@ pub struct AcpLaunchProfile {
     grok_windows_files: Vec<std::fs::File>,
     #[cfg(windows)]
     grok_windows_directories: Vec<config_runtime_paths::windows_private_dir::DirectoryGuard>,
+    #[cfg(windows)]
+    pub(crate) gemini_windows_state: Option<super::drivers::gemini::windows::State>,
     pub model_api: Option<model_types::ApiInfo>,
     pub(super) model_has_connection: bool,
     /// A selected native provider/model that must be applied by ACP RPC before prompt.
@@ -152,7 +154,7 @@ impl AcpLaunchProfile {
         #[cfg(windows)]
         let directory = {
             anyhow::ensure!(
-                _agent == "grok" ||
+                _agent == "grok" || _agent == "gemini" ||
                 matches!(_agent, "glm-acp-agent" | "kimi" | "opencode" | "qwen") || matches!(_agent, "codex" | "deepagents") || _agent == "stakpak",
                 "private ACP launch directory ACL verification unavailable for this adapter"
             );
@@ -182,6 +184,9 @@ impl AcpLaunchProfile {
                 // prepare_profile verifies the installation before allocation;
                 // the driver rechecks exact Node/JS identity before settings.
                 anyhow::ensure!(config.env.is_empty(), "Windows Qwen requires a gateway-owned launch environment");
+            }
+            if _agent == "gemini" {
+                anyhow::ensure!(config.env.is_empty(), "Windows Gemini requires a gateway-owned launch environment");
             }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
@@ -223,6 +228,8 @@ impl AcpLaunchProfile {
                 grok_windows_files: Vec::new(),
                 #[cfg(windows)]
                 grok_windows_directories: Vec::new(),
+                #[cfg(windows)]
+                gemini_windows_state: None,
                 model_api: None,
                 model_has_connection: false,
                 session_model_id: None,
@@ -296,7 +303,7 @@ impl AcpLaunchProfile {
             self._state_root_guard = Some(config_runtime_paths::windows_private_dir::DirectoryGuard::open(&root)?);
         }
         #[cfg(windows)]
-        if matches!(_agent, "kimi" | "opencode" | "qwen") {
+        if matches!(_agent, "kimi" | "opencode" | "qwen" | "gemini") {
             // Kimi verifies the private namespace and session leaf separately.
             // Pin their existing host-owned parent and its ordinary ancestors
             // while the request-owned profile is alive.

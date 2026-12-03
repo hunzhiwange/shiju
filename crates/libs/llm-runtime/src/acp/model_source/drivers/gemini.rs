@@ -1,6 +1,11 @@
 use super::AcpLaunchProfile;
 use serde_json::{Value, json};
+#[cfg(not(windows))]
 use std::collections::HashMap;
+
+#[cfg(windows)]
+#[path = "gemini_windows.rs"]
+pub(crate) mod windows;
 
 pub(super) const fn supports_managed_linux_target() -> bool {
     cfg!(all(
@@ -25,6 +30,14 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         "Gemini requires a loopback relay endpoint"
     );
     super::launch_route("gemini", profile)?;
+    #[cfg(windows)]
+    return windows::configure(profile, endpoint);
+    #[cfg(not(windows))]
+    configure_native(profile, endpoint)
+}
+
+#[cfg(not(windows))]
+fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     let config = profile.config();
     let command = std::path::Path::new(config.command.trim()).file_name().and_then(|v| v.to_str());
     anyhow::ensure!(

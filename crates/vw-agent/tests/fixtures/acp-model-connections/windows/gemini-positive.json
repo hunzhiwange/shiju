@@ -1,0 +1,175 @@
+{
+  "platform": "windows",
+  "key": "gemini",
+  "hosts": {
+    "x86_64-pc-windows-msvc": {
+      "runtime": {
+        "discovery": "reviewed",
+        "entry": "config/acp-runtime/windows/gemini-0.66.0-windows-model-source-v1-x86_64/node.exe",
+        "version": "0.66.0-windows-model-source-v1",
+        "sha256": "780f44f2c53c108bae261ada21a525b4bfe733c020ac85e41bfe94479090ac9b"
+      },
+      "scenario": {
+        "kind": "bound",
+        "cases": [
+          {
+            "connection": "api_key",
+            "model": "gemini-2.5-flash",
+            "model_reasoning": true,
+            "client_protocol": "gemini",
+            "upstream_protocol": "gemini",
+            "expected": {
+              "outcome": "reply",
+              "revoked_error": "未找到模型：fixture-acp-provider/gemini-2.5-flash",
+              "turns": [
+                {
+                  "prompt": "Read gemini-bound-probe.txt and gemini-bound-probe.png together.",
+                  "reply": "GEMINI_BOUND_FIRST",
+                  "requests": [
+                    {
+                      "frames": [
+                        {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  {
+                                    "functionCall": {
+                                      "id": "read_file__fixture-gemini-text",
+                                      "name": "read_file",
+                                      "args": {
+                                        "file_path": "gemini-bound-probe.txt"
+                                      }
+                                    },
+                                    "thoughtSignature": "Z2VtaW5pLWJvdW5kLXNpZ25hdHVyZQ=="
+                                  },
+                                  {
+                                    "functionCall": {
+                                      "id": "read_file__fixture-gemini-image",
+                                      "name": "read_file",
+                                      "args": {
+                                        "file_path": "gemini-bound-probe.png"
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              "index": 0,
+                              "finishReason": "STOP"
+                            }
+                          ],
+                          "usageMetadata": {
+                            "promptTokenCount": 15,
+                            "candidatesTokenCount": 8,
+                            "totalTokenCount": 23
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "gemini_tool_exchange": {
+                        "text_call_id": "read_file__fixture-gemini-text",
+                        "image_call_id": "read_file__fixture-gemini-image",
+                        "signature": "Z2VtaW5pLWJvdW5kLXNpZ25hdHVyZQ==",
+                        "text_marker": "GEMINI_BOUND_TEXT_FILE",
+                        "image_data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+                      },
+                      "frames": [
+                        {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  {
+                                    "text": "GEMINI_BOUND_FIRST"
+                                  }
+                                ]
+                              },
+                              "index": 0,
+                              "finishReason": "STOP"
+                            }
+                          ],
+                          "usageMetadata": {
+                            "promptTokenCount": 15,
+                            "candidatesTokenCount": 8,
+                            "totalTokenCount": 23
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Continue using the preceding tool results.",
+                  "reply": "GEMINI_BOUND_SECOND",
+                  "requests": [
+                    {
+                      "gemini_tool_exchange": {
+                        "text_call_id": "read_file__fixture-gemini-text",
+                        "image_call_id": "read_file__fixture-gemini-image",
+                        "signature": "Z2VtaW5pLWJvdW5kLXNpZ25hdHVyZQ==",
+                        "text_marker": "GEMINI_BOUND_TEXT_FILE",
+                        "image_data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+                      },
+                      "frames": [
+                        {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  {
+                                    "text": "GEMINI_BOUND_SECOND"
+                                  }
+                                ]
+                              },
+                              "index": 0,
+                              "finishReason": "STOP"
+                            }
+                          ],
+                          "usageMetadata": {
+                            "promptTokenCount": 15,
+                            "candidatesTokenCount": 8,
+                            "totalTokenCount": 23
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "prompt": "Wait for cancellation.",
+                  "reply": "",
+                  "cancel": true,
+                  "requests": [
+                    {
+                      "frames": [
+                        {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  {
+                                    "text": "GEMINI_BOUND_PENDING"
+                                  }
+                                ]
+                              },
+                              "index": 0
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

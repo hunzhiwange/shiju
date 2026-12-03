@@ -16,11 +16,10 @@ def digest(path):
     return value.hexdigest()
 
 
-def install(contract, assets, runtime, opener, copy_download):
+def install(contract, assets, runtime, opener, copy_download, apply_patch=None):
     # Rust validates paths, disjoint components and their exact output union
     # before launching this installer with -I inside its owner-only DACL stage.
-    if (contract.get("archive_format") != "components" or not contract.get("components")
-            or contract.get("original") or contract.get("patch_sha256")):
+    if contract.get("archive_format") != "components" or not contract.get("components"):
         raise RuntimeError("Invalid Windows ACP component recipe")
     outputs = {}
     for component in contract["components"]:
@@ -29,7 +28,12 @@ def install(contract, assets, runtime, opener, copy_download):
             if path in outputs:
                 raise RuntimeError("Duplicate Windows ACP component output")
             outputs[path] = item["sha256"]
-    if outputs != contract["files"]:
+    original = contract.get("original", {})
+    patch_hash = contract.get("patch_sha256")
+    if bool(original) != bool(patch_hash) or (original and (
+            apply_patch is None or not original.keys() <= contract["files"].keys())):
+        raise RuntimeError("Invalid Windows ACP component patch recipe")
+    if outputs != contract["files"] | original:
         raise RuntimeError("Windows ACP component outputs differ from the reviewed tree")
     runtime.mkdir()
     for index, component in enumerate(contract["components"]):
@@ -79,3 +83,12 @@ def install(contract, assets, runtime, opener, copy_download):
             seen.add(relative)
     if seen != outputs.keys():
         raise RuntimeError("Incomplete Windows ACP component tree")
+    if patch_hash:
+        patch = assets / "reviewed.patch"
+        if digest(patch) != patch_hash:
+            raise RuntimeError("Windows ACP component patch checksum mismatch")
+        apply_patch(runtime, patch, original)
+        actual = {path.relative_to(runtime).as_posix(): digest(path)
+                  for path in runtime.rglob("*") if path.is_file()}
+        if actual != contract["files"]:
+            raise RuntimeError("Windows ACP patched component tree mismatch")

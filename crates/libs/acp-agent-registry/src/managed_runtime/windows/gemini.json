@@ -95,7 +95,7 @@
     },
     "layout": "standalone",
     "package": "@google/gemini-cli",
-    "version": "0.66.0-windows-stock-components-v1",
+    "version": "0.66.0-windows-model-source-v1",
     "bin": "node.exe",
     "script": "node_modules/@google/gemini-cli/bundle/gemini.js",
     "args": [
@@ -2286,7 +2286,7 @@
       "node_modules/@google/gemini-cli/bundle/chunk-DAHVX5MI.js": "ad323dcd44fc5b8564417d166a27258a197160334610c951c98e368e82da1f5f",
       "node_modules/@google/gemini-cli/bundle/chunk-EDTBBW4C.js": "93ff410d29f00822a9c696ccdabcc4e2b8c581bb6818486ccaa5e5d95467b41e",
       "node_modules/@google/gemini-cli/bundle/chunk-G5X4CDQU.js": "f4a5c34e16ea413f27bc9aa04f65bf083aae09b79564db5dd8050d1e69b02129",
-      "node_modules/@google/gemini-cli/bundle/chunk-HJ5KJXNZ.js": "99eabfd29caacdda55f956c99167ba8181a33c3597c5185c5f6f487ced0114a0",
+      "node_modules/@google/gemini-cli/bundle/chunk-HJ5KJXNZ.js": "6f7182e456acef48183bf7f7d9eef806ac8e562f0790c009cd83a4781bf82aa2",
       "node_modules/@google/gemini-cli/bundle/chunk-INUTV23R.js": "d565b96608251f8b4c8d3e940e1ffd60fc5d8f5f9f45912bd641a43044a48b7f",
       "node_modules/@google/gemini-cli/bundle/chunk-IUOL5DQI.js": "c8739b5479e65803ad673f89a6cf98003a6e022da9c23a9ceb780945466eace7",
       "node_modules/@google/gemini-cli/bundle/chunk-IUUIT4SU.js": "878469f1440495db8e40b033dde88ab96c0ee7d9e40c3deb4cee91dde1c8031a",
@@ -2295,12 +2295,12 @@
       "node_modules/@google/gemini-cli/bundle/chunk-L5V3KIDT.js": "37bae242b5256376221426c482a601b7bb24908b2d37975856e2fe0a240cdb68",
       "node_modules/@google/gemini-cli/bundle/chunk-L6PII3GR.js": "6f09ec2e98657a710dfeed9d02de7921bf2e1ff3d8f6b9911129931ff1fb6b31",
       "node_modules/@google/gemini-cli/bundle/chunk-LAMG73EJ.js": "ca8e6e61706bc9e79fc61eee816951c65c54216e378834bad6121fbc47333063",
-      "node_modules/@google/gemini-cli/bundle/chunk-M44FJWED.js": "4e9eba0566cec4de72d6a19515fb85eaeeb06b52f8be38dd129be6f7db7125bb",
+      "node_modules/@google/gemini-cli/bundle/chunk-M44FJWED.js": "4bb62bf0563eff135141dd22d57a068ad78417f4413310df1701fa7b27356748",
       "node_modules/@google/gemini-cli/bundle/chunk-NORTZ2HW.js": "630344d4f76a1d18069a17e92ab7d603807484f308410ae45bb1ef32c546be00",
       "node_modules/@google/gemini-cli/bundle/chunk-OYJ7VIJ6.js": "e7736fbf3b2afc9cff16e6317b5f9858b514935ee047e4a50726dfaa92d94d7e",
       "node_modules/@google/gemini-cli/bundle/chunk-OYYGXFHS.js": "63241c9afb28c4dd8b2de1086214425c2d7b0e6e6ddab582e12338d88883641f",
       "node_modules/@google/gemini-cli/bundle/chunk-R4GW7RWU.js": "2bc4e076a819f812b808056e3702473840576805b82c6931293c07ea006725a1",
-      "node_modules/@google/gemini-cli/bundle/chunk-RZ3ZVTZB.js": "19ff9f53cf4dbe81755abc4f1d8576186ba9bcd9490015f07116db134da07398",
+      "node_modules/@google/gemini-cli/bundle/chunk-RZ3ZVTZB.js": "2b6b9be33f8d9e765db8d6bdcce44724dbc6088d453035bede98fa5c340842fb",
       "node_modules/@google/gemini-cli/bundle/chunk-UWS5GF3J.js": "50e8aa4677bf6a8df1b66949aa8f255bc698478c93daf5d01daac35026591e35",
       "node_modules/@google/gemini-cli/bundle/chunk-VFRDTIEV.js": "901835d5bf427bdfa9b21db1ac2a3a19daa60f0a57314e0ae09707bb0ee33f59",
       "node_modules/@google/gemini-cli/bundle/cleanup-2XQHRDT5.js": "d63a9305656441a1eb5d84ed2fe61f210604b423d105c6396e52c79613101691",
@@ -2456,9 +2456,9 @@
       "node_modules/@google/gemini-cli/bundle/examples/skills/skills/greeter/SKILL.md": "0c973720ceb0262f090de4c48afcfc48c12d1d39da8c0425d6d7f6c3c6e50a54",
       "node_modules/@google/gemini-cli/bundle/examples/themes-example/README.md": "1b90b5307df1af550f85e37b1ef9dea29e26b17ef48b4fba77d4fa2c8c20f8c8",
       "node_modules/@google/gemini-cli/bundle/examples/themes-example/gemini-extension.json": "f4b6749e4b21b69f16b9febf5b079ee1a9a3da2d9f9e36fcfe0b78e88a9edbc0",
-      "node_modules/@google/gemini-cli/bundle/gemini-22EOGL6O.js": "d4bc46e484a70153d229d0ce1d958ebe6d4914cfb4b96acd853fd332dd4d0f01",
-      "node_modules/@google/gemini-cli/bundle/gemini-B5V54E2S.js": "5e0abc1aa8df60a3a48ea03a03bf3477c52c9b6fde5561d99aedab398c7a5a5b",
-      "node_modules/@google/gemini-cli/bundle/gemini-EOCRFAPZ.js": "6fb39e04f8e909efd5848ae9530487f91d9518bfc4d894b0d18c6a8b8c9c920b",
+      "node_modules/@google/gemini-cli/bundle/gemini-22EOGL6O.js": "ccf99b4f40402db19f4f52380c75317db1bb0656529820664dd0af2d7f0e8c34",
+      "node_modules/@google/gemini-cli/bundle/gemini-B5V54E2S.js": "fe06998af7a6d09b88d42311bd5186c9b1609e3ee722c2b43f7390aa19c242be",
+      "node_modules/@google/gemini-cli/bundle/gemini-EOCRFAPZ.js": "f26f50b8eafd82b198d477bfd52ca9ab053ff0788f724ddd17d06656d015ef43",
       "node_modules/@google/gemini-cli/bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6",
       "node_modules/@google/gemini-cli/bundle/getMachineId-bsd-TXG52NKR.js": "3c76433915a83d2a5b81af97acf31e6aa3daed04bc2a05b6f265350062cd6d9f",
       "node_modules/@google/gemini-cli/bundle/getMachineId-darwin-7OE4DDZ6.js": "ca4b59342f8907fb7b5d503460a9092e03ad6bba18582a26366dce9e992be0f8",
@@ -2528,7 +2528,16 @@
       "node_modules/@lydell/node-pty/worker/conoutSocketWorker.js": "c7d3ffa170579a5c318d0fb23bf0b40d54aded2dbf893cc457f7d2238d0493df"
     },
     "cli_local": false,
-    "session_model": false
+    "session_model": false,
+    "patch_sha256": "57877582680d91df28130ea5d294c3d38d036b04115806cf277563e0b30eebe4",
+    "original": {
+      "node_modules/@google/gemini-cli/bundle/chunk-M44FJWED.js": "4e9eba0566cec4de72d6a19515fb85eaeeb06b52f8be38dd129be6f7db7125bb",
+      "node_modules/@google/gemini-cli/bundle/gemini-B5V54E2S.js": "5e0abc1aa8df60a3a48ea03a03bf3477c52c9b6fde5561d99aedab398c7a5a5b",
+      "node_modules/@google/gemini-cli/bundle/chunk-HJ5KJXNZ.js": "99eabfd29caacdda55f956c99167ba8181a33c3597c5185c5f6f487ced0114a0",
+      "node_modules/@google/gemini-cli/bundle/gemini-EOCRFAPZ.js": "6fb39e04f8e909efd5848ae9530487f91d9518bfc4d894b0d18c6a8b8c9c920b",
+      "node_modules/@google/gemini-cli/bundle/gemini-22EOGL6O.js": "d4bc46e484a70153d229d0ce1d958ebe6d4914cfb4b96acd853fd332dd4d0f01",
+      "node_modules/@google/gemini-cli/bundle/chunk-RZ3ZVTZB.js": "19ff9f53cf4dbe81755abc4f1d8576186ba9bcd9490015f07116db134da07398"
+    }
   },
   "aarch64": {
     "status": "reviewed",
@@ -2625,7 +2634,7 @@
     },
     "layout": "standalone",
     "package": "@google/gemini-cli",
-    "version": "0.66.0-windows-stock-components-v1",
+    "version": "0.66.0-windows-model-source-v1",
     "bin": "node.exe",
     "script": "node_modules/@google/gemini-cli/bundle/gemini.js",
     "args": [
@@ -4816,7 +4825,7 @@
       "node_modules/@google/gemini-cli/bundle/chunk-DAHVX5MI.js": "ad323dcd44fc5b8564417d166a27258a197160334610c951c98e368e82da1f5f",
       "node_modules/@google/gemini-cli/bundle/chunk-EDTBBW4C.js": "93ff410d29f00822a9c696ccdabcc4e2b8c581bb6818486ccaa5e5d95467b41e",
       "node_modules/@google/gemini-cli/bundle/chunk-G5X4CDQU.js": "f4a5c34e16ea413f27bc9aa04f65bf083aae09b79564db5dd8050d1e69b02129",
-      "node_modules/@google/gemini-cli/bundle/chunk-HJ5KJXNZ.js": "99eabfd29caacdda55f956c99167ba8181a33c3597c5185c5f6f487ced0114a0",
+      "node_modules/@google/gemini-cli/bundle/chunk-HJ5KJXNZ.js": "6f7182e456acef48183bf7f7d9eef806ac8e562f0790c009cd83a4781bf82aa2",
       "node_modules/@google/gemini-cli/bundle/chunk-INUTV23R.js": "d565b96608251f8b4c8d3e940e1ffd60fc5d8f5f9f45912bd641a43044a48b7f",
       "node_modules/@google/gemini-cli/bundle/chunk-IUOL5DQI.js": "c8739b5479e65803ad673f89a6cf98003a6e022da9c23a9ceb780945466eace7",
       "node_modules/@google/gemini-cli/bundle/chunk-IUUIT4SU.js": "878469f1440495db8e40b033dde88ab96c0ee7d9e40c3deb4cee91dde1c8031a",
@@ -4825,12 +4834,12 @@
       "node_modules/@google/gemini-cli/bundle/chunk-L5V3KIDT.js": "37bae242b5256376221426c482a601b7bb24908b2d37975856e2fe0a240cdb68",
       "node_modules/@google/gemini-cli/bundle/chunk-L6PII3GR.js": "6f09ec2e98657a710dfeed9d02de7921bf2e1ff3d8f6b9911129931ff1fb6b31",
       "node_modules/@google/gemini-cli/bundle/chunk-LAMG73EJ.js": "ca8e6e61706bc9e79fc61eee816951c65c54216e378834bad6121fbc47333063",
-      "node_modules/@google/gemini-cli/bundle/chunk-M44FJWED.js": "4e9eba0566cec4de72d6a19515fb85eaeeb06b52f8be38dd129be6f7db7125bb",
+      "node_modules/@google/gemini-cli/bundle/chunk-M44FJWED.js": "4bb62bf0563eff135141dd22d57a068ad78417f4413310df1701fa7b27356748",
       "node_modules/@google/gemini-cli/bundle/chunk-NORTZ2HW.js": "630344d4f76a1d18069a17e92ab7d603807484f308410ae45bb1ef32c546be00",
       "node_modules/@google/gemini-cli/bundle/chunk-OYJ7VIJ6.js": "e7736fbf3b2afc9cff16e6317b5f9858b514935ee047e4a50726dfaa92d94d7e",
       "node_modules/@google/gemini-cli/bundle/chunk-OYYGXFHS.js": "63241c9afb28c4dd8b2de1086214425c2d7b0e6e6ddab582e12338d88883641f",
       "node_modules/@google/gemini-cli/bundle/chunk-R4GW7RWU.js": "2bc4e076a819f812b808056e3702473840576805b82c6931293c07ea006725a1",
-      "node_modules/@google/gemini-cli/bundle/chunk-RZ3ZVTZB.js": "19ff9f53cf4dbe81755abc4f1d8576186ba9bcd9490015f07116db134da07398",
+      "node_modules/@google/gemini-cli/bundle/chunk-RZ3ZVTZB.js": "2b6b9be33f8d9e765db8d6bdcce44724dbc6088d453035bede98fa5c340842fb",
       "node_modules/@google/gemini-cli/bundle/chunk-UWS5GF3J.js": "50e8aa4677bf6a8df1b66949aa8f255bc698478c93daf5d01daac35026591e35",
       "node_modules/@google/gemini-cli/bundle/chunk-VFRDTIEV.js": "901835d5bf427bdfa9b21db1ac2a3a19daa60f0a57314e0ae09707bb0ee33f59",
       "node_modules/@google/gemini-cli/bundle/cleanup-2XQHRDT5.js": "d63a9305656441a1eb5d84ed2fe61f210604b423d105c6396e52c79613101691",
@@ -4986,9 +4995,9 @@
       "node_modules/@google/gemini-cli/bundle/examples/skills/skills/greeter/SKILL.md": "0c973720ceb0262f090de4c48afcfc48c12d1d39da8c0425d6d7f6c3c6e50a54",
       "node_modules/@google/gemini-cli/bundle/examples/themes-example/README.md": "1b90b5307df1af550f85e37b1ef9dea29e26b17ef48b4fba77d4fa2c8c20f8c8",
       "node_modules/@google/gemini-cli/bundle/examples/themes-example/gemini-extension.json": "f4b6749e4b21b69f16b9febf5b079ee1a9a3da2d9f9e36fcfe0b78e88a9edbc0",
-      "node_modules/@google/gemini-cli/bundle/gemini-22EOGL6O.js": "d4bc46e484a70153d229d0ce1d958ebe6d4914cfb4b96acd853fd332dd4d0f01",
-      "node_modules/@google/gemini-cli/bundle/gemini-B5V54E2S.js": "5e0abc1aa8df60a3a48ea03a03bf3477c52c9b6fde5561d99aedab398c7a5a5b",
-      "node_modules/@google/gemini-cli/bundle/gemini-EOCRFAPZ.js": "6fb39e04f8e909efd5848ae9530487f91d9518bfc4d894b0d18c6a8b8c9c920b",
+      "node_modules/@google/gemini-cli/bundle/gemini-22EOGL6O.js": "ccf99b4f40402db19f4f52380c75317db1bb0656529820664dd0af2d7f0e8c34",
+      "node_modules/@google/gemini-cli/bundle/gemini-B5V54E2S.js": "fe06998af7a6d09b88d42311bd5186c9b1609e3ee722c2b43f7390aa19c242be",
+      "node_modules/@google/gemini-cli/bundle/gemini-EOCRFAPZ.js": "f26f50b8eafd82b198d477bfd52ca9ab053ff0788f724ddd17d06656d015ef43",
       "node_modules/@google/gemini-cli/bundle/gemini.js": "f48ad00f929e699361d442440e89a70ab08342f9042ea22f99f0e9ff4bf60ba6",
       "node_modules/@google/gemini-cli/bundle/getMachineId-bsd-TXG52NKR.js": "3c76433915a83d2a5b81af97acf31e6aa3daed04bc2a05b6f265350062cd6d9f",
       "node_modules/@google/gemini-cli/bundle/getMachineId-darwin-7OE4DDZ6.js": "ca4b59342f8907fb7b5d503460a9092e03ad6bba18582a26366dce9e992be0f8",
@@ -5058,6 +5067,15 @@
       "node_modules/@lydell/node-pty/worker/conoutSocketWorker.js": "c7d3ffa170579a5c318d0fb23bf0b40d54aded2dbf893cc457f7d2238d0493df"
     },
     "cli_local": false,
-    "session_model": false
+    "session_model": false,
+    "patch_sha256": "57877582680d91df28130ea5d294c3d38d036b04115806cf277563e0b30eebe4",
+    "original": {
+      "node_modules/@google/gemini-cli/bundle/chunk-M44FJWED.js": "4e9eba0566cec4de72d6a19515fb85eaeeb06b52f8be38dd129be6f7db7125bb",
+      "node_modules/@google/gemini-cli/bundle/gemini-B5V54E2S.js": "5e0abc1aa8df60a3a48ea03a03bf3477c52c9b6fde5561d99aedab398c7a5a5b",
+      "node_modules/@google/gemini-cli/bundle/chunk-HJ5KJXNZ.js": "99eabfd29caacdda55f956c99167ba8181a33c3597c5185c5f6f487ced0114a0",
+      "node_modules/@google/gemini-cli/bundle/gemini-EOCRFAPZ.js": "6fb39e04f8e909efd5848ae9530487f91d9518bfc4d894b0d18c6a8b8c9c920b",
+      "node_modules/@google/gemini-cli/bundle/gemini-22EOGL6O.js": "d4bc46e484a70153d229d0ce1d958ebe6d4914cfb4b96acd853fd332dd4d0f01",
+      "node_modules/@google/gemini-cli/bundle/chunk-RZ3ZVTZB.js": "19ff9f53cf4dbe81755abc4f1d8576186ba9bcd9490015f07116db134da07398"
+    }
   }
 }

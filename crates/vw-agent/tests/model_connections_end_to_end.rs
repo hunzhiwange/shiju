@@ -127,6 +127,13 @@ async fn model_connection_vertex_adc_gateway_identity_permissions_and_protocols(
 #[path = "support/acp_bound.rs"]
 mod acp_bound;
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[tokio::test]
+#[ignore = "requires native Gemini managed runtime and reviewed model-source acceptance; production gate remains closed"]
+async fn acp_bound_windows_gemini_x64_positive() {
+    acp_bound::run_gemini_windows_positive("acp_bound_windows_gemini_x64_positive").await;
+}
+
 #[tokio::test]
 async fn acp_bound_connection_cross_backend_regression() {
     acp_bound::cross_backend_regression().await;

@@ -449,15 +449,12 @@ impl NativeArtifact {
         Ok(())
     }
 
-    fn validate_components(&self, patch: &[u8]) -> Result<(), String> {
+    fn validate_components(&self, _patch: &[u8]) -> Result<(), String> {
         if self.components.is_empty()
             || self.script.is_none()
             || !self.archive_url.is_empty()
             || !self.archive_sha256.is_empty()
             || self.archive_size.is_some()
-            || !self.original.is_empty()
-            || self.contract.patch_sha256.is_some()
-            || !patch.is_empty()
         {
             return Err(INVALID_CONTRACT.into());
         }
@@ -506,7 +503,9 @@ impl NativeArtifact {
                 }
             }
         }
-        if outputs != self.contract.files || !tar_paths_unambiguous(&outputs) {
+        let mut inputs = self.contract.files.clone();
+        inputs.extend(self.original.clone());
+        if outputs != inputs || !tar_paths_unambiguous(&outputs) {
             return Err(INVALID_CONTRACT.into());
         }
         Ok(())
@@ -651,7 +650,13 @@ fn verify_native(
                     || directory.join(name),
                     |prefix| directory.join(prefix).join(name),
                 );
-                if path.metadata().ok().map(|metadata| metadata.len()) != Some(file.size) {
+                let relative = component.prefix.as_ref().map_or_else(
+                    || name.clone(), |prefix| format!("{prefix}/{name}"),
+                );
+                // Input size is pinned during extraction. Patched JS is instead
+                // pinned by the final tree digest checked above.
+                if !artifact.original.contains_key(&relative)
+                    && path.metadata().ok().map(|metadata| metadata.len()) != Some(file.size) {
                     return Err("Windows ACP component file size differs from the reviewed input".into());
                 }
                 match path
@@ -811,6 +816,17 @@ pub(super) fn sources(agent: &str) -> Result<(bool, bool), String> {
 // suffix. Interpreter switches, reordered suffixes and extra CLI flags remain
 // part of the identity check and cannot redirect the reviewed script.
 fn identity_arguments<'a>(agent: &str, args: Option<&'a [String]>, session_model: Option<bool>) -> Option<&'a [String]> {
+    if agent == "gemini" && session_model == Some(true) {
+        return args.map(|args| {
+            // Only the fixed managed suffix may be appended to Node + script
+            // + ACP. Installation identity still checks the complete base.
+            if args.len() == 3 && args[2] == "--shiju-model-source" {
+                &args[..2]
+            } else {
+                args
+            }
+        });
+    }
     if agent == "codex" && session_model == Some(true) {
         args.map(|args| {
             let len = args.len();

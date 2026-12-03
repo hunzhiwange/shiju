@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -68,25 +69,49 @@ def installer_namespace(assets, runtime, contract):
     source = SOURCE / "install.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
     functions = ast.Module(body=[node for node in tree.body if isinstance(node, ast.FunctionDef)
-                                and node.name in ("copy_download", "digest", "install_windows_native")],
+                                and node.name in ("copy_download", "digest", "apply_reviewed_patch", "install_windows_native")],
                            type_ignores=[])
     namespace = {"assets": assets, "runtime": runtime, "agent": "gemini", "hashlib": hashlib,
-                 "json": json, "os": SimpleNamespace(name="nt"), "sys": sys, "time": time}
+                 "json": json, "os": SimpleNamespace(name="nt"), "sys": sys, "time": time, "re": re}
     exec(compile(functions, str(source), "exec"), namespace)
     return namespace
 
 
 class WindowsAcpComponentsTests(unittest.TestCase):
-    def install(self, contract, payloads):
+    def install(self, contract, payloads, patch_bytes=None):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         assets, runtime = root / "assets", root / "runtime"
         assets.mkdir()
+        if patch_bytes is not None:
+            (assets / "reviewed.patch").write_bytes(patch_bytes)
         namespace = installer_namespace(assets, runtime, contract)
         opener = Mock()
         opener.open.side_effect = lambda url, **_: Response(payloads[url])
         with patch("urllib.request.build_opener", return_value=opener):
             namespace["install_windows_native"]("x86_64")
         return runtime, assets, opener
+
+    def test_exact_component_patch_pins_inputs_outputs_and_patch_identity(self):
+        contract, payloads = recipe()
+        name = "node_modules/@google/gemini-cli/bundle/gemini.js"
+        patch_bytes = (f"--- a/{name}\n+++ b/{name}\n@@ -1 +1 @@\n"
+                       "-// fixed entry\n+// managed entry with history\n").encode()
+        contract["original"] = {name: contract["files"][name]}
+        contract["files"][name] = sha(b"// managed entry with history\n")
+        contract["patch_sha256"] = sha(patch_bytes)
+        runtime, _, _ = self.install(contract, payloads, patch_bytes)
+        self.assertEqual((runtime / name).read_bytes(), b"// managed entry with history\n")
+        for change in ("patch", "output", "input"):
+            bad = copy.deepcopy(contract)
+            data = patch_bytes
+            if change == "patch":
+                data += b"tampered\n"
+            elif change == "output":
+                bad["files"][name] = "0" * 64
+            else:
+                bad["original"][name] = "0" * 64
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                self.install(bad, payloads, data)
 
     def test_normal_production_entry_assembles_exact_tree_without_npm_or_shell(self):
         contract, payloads = recipe()

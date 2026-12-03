@@ -394,7 +394,7 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
 }
 
 fn fixture_layout(stage: &Path, platform: &str, key: &str) -> (PathBuf, PathBuf) {
-    if matches!((platform, key), ("macos", "mimo-code" | "junie")) {
+    if matches!((platform, key), ("macos", "mimo-code" | "junie") | ("windows", "gemini")) {
         // MiMo checks runtime overlap. Junie's launcher grants writes under workspace.
         return (stage.join("home"), stage.join("workspace"));
     }
@@ -403,6 +403,14 @@ fn fixture_layout(stage: &Path, platform: &str, key: &str) -> (PathBuf, PathBuf)
 
 pub async fn run(test: &str, platform: &str, key: &str) {
     let path = fixture_path(platform, key);
+    run_from(test, platform, key, path).await;
+}
+
+pub async fn run_gemini_windows_positive(test: &str) {
+    run_from(test, "windows", "gemini", fixture_path("windows", "gemini-positive")).await;
+}
+
+async fn run_from(test: &str, platform: &str, key: &str, path: PathBuf) {
     let mut bytes =
         fs::read(&path).unwrap_or_else(|error| panic!("card fixture {}: {error}", path.display()));
     let deepagents = (platform, key) == ("macos", "deepagents");
@@ -579,7 +587,7 @@ pub async fn run(test: &str, platform: &str, key: &str) {
             )
             .expect("prepare OpenClaw workspace probe");
         }
-        if (platform, key) == ("macos", "gemini") && native == "aarch64-apple-darwin" {
+        if key == "gemini" && matches!(native.as_str(), "aarch64-apple-darwin" | "x86_64-pc-windows-msvc") {
             gemini_macos::prepare(&workspace).expect("prepare the Gemini workspace probes");
         }
         if deepagents {

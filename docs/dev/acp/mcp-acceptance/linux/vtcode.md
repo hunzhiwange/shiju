@@ -31,4 +31,4 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 
 新增 5 项准备脚本单测和 5 项受管身份单测，覆盖源码/补丁篡改、GNU 架构、完整审查、回执损坏、隔离失败、链接、额外文件和可写制品。脚本仅做 AST 读取，Rust 新文件仅格式读取；单元测试、Cargo、适配器执行与实机验收均未运行，实际测试数 0。
 
-本回合未修改仍有其他所有者在收尾的共享驱动表。唯一待整合入口：在 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的 `linux_driver` match 中添加 `"vtcode" => vtcode::linux_driver(),`。VT Code 专属函数、安装 profile 和私有 TOML 已实现；此条目未入表，当前正式模型来源仍拒绝，不能将本文的实现记录解释为已经发布能力。
+2026-12-03 已完成共享驱动表登记：`drivers/mod.rs` 的 `linux_driver` match 调用 `"vtcode" => vtcode::linux_driver(),`，正式入口现已连接专属受审身份工厂。双架构三项受审摘要仍为空，未安装完整受审制品时工厂返回 None，当前 `session_model` 继续拒绝；原版 `cli_local` 保留。任务 46/56 转为待回归，不表示已通过构建或原生验收。本次未运行 Cargo、单测或实机，未更改权限、发布或线上配置。

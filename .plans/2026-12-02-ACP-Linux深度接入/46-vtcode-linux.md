@@ -2,7 +2,7 @@
 
 先遵守 [公共执行规则](plan.md)。批次 2，依赖批次 1。
 
-状态：已阻塞
+状态：待回归
 
 2026-12-03 用户授权从模型连接任务 56 扩展前序实施。本轮按 do-task-plans-speed 补齐源码准备、受管构建收据生成、安装消费和正式来源驱动接线，未运行 Cargo、单元测试或实机验收。
 
@@ -31,12 +31,12 @@
 
 本轮仅做 AST/格式读取和定向 diff 轻量检查；实际单元测试数 0，无 Cargo/实机退出码。待统一回归后收尾，不修改公共 plan.md/prompt.md。
 
-## 本回合共享入口交接
+## 正式分派登记已接通
 
-共享所有者仍在收尾，按调度指令不修改重叠文件。唯一待整合入口为 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的 `linux_driver(agent)` 分派，在既有 match 中登记：
+2026-12-03 已重新核对共享差异，Windows Grok 的接线已由其所有者提交。本次仅在 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的 `linux_driver(agent)` match 增加：
 
 ```rust
 "vtcode" => vtcode::linux_driver(),
 ```
 
-函数本体已位于 VT Code 自有 `drivers/vtcode.rs`，返回值以当前架构已安装且完整受审的制品为条件。该行未写入本回合提交；入表后才形成完整正式驱动路径。Linux 安装 profile 已在前序共享安装所有者提交后接入 `linux_profiles.rs`，该文件本轮仅含 VT Code 独立 hunk。原有双架构制品/构建/原生隔离摘要仍为空；共享入口整合后仍不得跳过实际回归与审查固定摘要。
+分派调用前序提交 `78f596e703` 的专属函数：GNU 目标仍须经 `reviewed_agent_command("vtcode")` 核对当前架构已安装且完整受审的制品。当前 `linux.json` 双架构三项受审摘要均为空，工厂返回 None，来源能力仍拒绝 `session_model`；原版 `cli_local` 保留。不更改权限、隔离、发布或线上配置。来源拒绝与私有 TOML 单测已在前序提交中编写，本轮只做定向 diff 轻量检查，Cargo、单测与实机均未执行。共享入口阻塞解除，卡片转为待回归；后续按上述命令完成双架构构建和原生取证，审查后才固定摘要及复验正向会话。

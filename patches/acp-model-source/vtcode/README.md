@@ -59,4 +59,4 @@ python3 patches/acp-model-source/vtcode/prepare_linux.py build target/acp-vtcode
 
 来源能力只在完整受审制品已装并复核成功时通过。受管模型启动复用 `spawn_vtcode_linux`、`vtcode_linux_command`、只读虚拟配置和私有 Unix relay，不增加新的沙箱或权限开关。当前 Linux 技能和 MCP 门槛保持不变。原生隔离与模型会话验收仍见 [Linux 记录](../../../docs/dev/acp/mcp-acceptance/linux/vtcode.md)。
 
-本回合未修改仍有其他所有者在收尾的共享驱动表。唯一待整合入口：在 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的 `linux_driver` match 中添加 `"vtcode" => vtcode::linux_driver(),`。VT Code 专属函数、安装 profile 和私有 TOML 已实现；此条目未入表，当前正式模型来源仍拒绝，不能将本文的实现记录解释为已经发布能力。
+2026-12-03 已完成共享驱动表登记：`drivers/mod.rs` 的 `linux_driver` match 调用 `"vtcode" => vtcode::linux_driver(),`，正式入口现已连接专属受审身份工厂。双架构三项受审摘要仍为空，未安装完整受审制品时工厂返回 None，当前 `session_model` 继续拒绝；原版 `cli_local` 保留。任务 46/56 转为待回归，不表示已通过构建或原生验收。本次未运行 Cargo、单测或实机，未更改权限、发布或线上配置。

@@ -1,6 +1,6 @@
 # Goose Windows 模型连接静态记录
 
-2026-12-02 核对生产路径与固定制品清单。红灯、绿灯、Cargo、单元测试及 Windows 原生验收均未执行，实际执行用例为 0。实际 OS、Rust host、进程版本、文件摘要、命令退出码、上游协议与认证结果均待采集。
+2026-12-03 接续核对生产路径、前序交付与固定制品清单。红灯、绿灯、Cargo、单元测试及 Windows 原生验收均未执行，实际执行用例为 0。实际 OS、Rust host、进程版本、文件摘要、命令退出码、上游协议与认证结果均待采集。
 
 | 原生 Rust host | 固定安装合约 | 模型来源门槛 |
 | --- | --- | --- |
@@ -23,7 +23,9 @@
 
 ## 统一回归
 
-已登记的 `acp_bound_windows_goose` 读取整份夹具后才选择本机架构。共有解析器会对 ARM64 的无制品项返回 `missing reviewed runtime metadata`，因此两种架构的本网关用例都依赖任务 136 接通 Windows 无制品的连接及选模拒绝场景。真实启动场景仍需制品。x64 用专用无凭据暂存目录设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，按夹具路径放原版 PE 核对正式发现及摘要。ARM64 的拒绝对照无需暂存 EXE。接通后每个原生架构预计命中 1 项端到端用例，含两种独立的拒绝。驱动过滤预计命中 2 项。 [已登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+已登记的 `acp_bound_windows_goose` 读取整份夹具后才选择本机架构。共有提交 `20f8c0ed88` 已让无制品的 Bound 场景通过 `validate_prelaunch_rejections`，只接受 connection/selection 拒绝，并在子进程回执标记 `artifact=unavailable`；需要启动或聊天的场景仍不能省略制品。ARM64 现有两个拒绝分支符合该合同，旧 `missing reviewed runtime metadata` 阻塞已消除。x64 用专用无凭据暂存目录设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，按夹具路径放原版 PE 核对正式发现及摘要。ARM64 的拒绝对照无需暂存 EXE 或设置该变量。每个原生架构预计命中 1 项端到端用例，含两种独立的拒绝。驱动过滤预计命中 2 项，已覆盖 Chat 协议和双来源关闭，无需重复用例。以上仅为源码核对，均待统一回归。 [已登记入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs)
+
+当前可独立推进的分支为上述双架构拒绝对照，不依赖任务 6 开放登录或安全补丁发布。真实聊天仍阻塞于前序任务 33 的 Windows 安全补丁与双架构固定制品，以及其任务 53 的最终参数、技能和 MCP 隔离接线。恢复输入包括 v1.57.0 受管模型锁、Windows 私有历史校验、MCP 选集替换和旧审批拒绝补丁、构建回执及两个架构的 PE 摘要。现有 Darwin 历史校验在非 Unix 拒绝，Linux 会话门禁只在 Linux 受管模式启用，均无法替代。任务 6 已接入 Windows 私有授权存储并编写用例，仍待双架构原生与浏览器证据；生产登录入口继续关闭，影响范围仅为 ChatGPT 分支。保留任务 117 为已阻塞，拒绝对照单独列为待回归。
 
 ```powershell
 rustc -vV

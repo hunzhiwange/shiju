@@ -41,6 +41,7 @@ impl ActivePromptControl {
 pub(super) struct AcpEventClient {
     pub(super) harn_read_only: bool,
     pub(super) sandboxed_native_io: bool,
+    pub(super) aionrs_host_write: bool,
     pub(super) managed_workspace_io: bool,
     pub(super) claude_permissions: bool,
     pub(super) kimi_permissions: bool,

@@ -29,6 +29,7 @@ fn event_client(
     AcpEventClient {
         harn_read_only: false,
         sandboxed_native_io: false,
+        aionrs_host_write: false,
         managed_workspace_io: false,
         claude_permissions: false,
         kimi_permissions: false,
@@ -69,6 +70,7 @@ fn event_client_with_cwd(
     AcpEventClient {
         harn_read_only: false,
         sandboxed_native_io: false,
+        aionrs_host_write: false,
         managed_workspace_io: false,
         claude_permissions: false,
         kimi_permissions: false,
@@ -1738,3 +1740,7 @@ async fn acp_platform_iflow_v4_mcp_approval_requires_scoped_relay() {
     completed_tx.send(true).unwrap();
     assert!(!grants[0]());
 }
+
+#[cfg(target_os = "linux")]
+#[path = "aionrs_hostfs_tests.rs"]
+mod aionrs_hostfs_tests;

@@ -617,6 +617,7 @@ pub async fn do_stream_request_acp<H: Host>(
     let linux_mcp = linux_mounts.mcp.filter(|_| !parsed_options.mcp_servers.is_empty());
     use super::skill_mounts::LinuxMcpLaunch;
     let auggie_linux_mcp = matches!(linux_mcp, Some(LinuxMcpLaunch::AuggieGateway));
+    let aionrs_linux_mcp = matches!(linux_mcp, Some(LinuxMcpLaunch::AionrsBroker));
     if linux_mcp.is_some()
         && (!interactive_mcp || parsed_options.permission_mode == Some(acp_types::PermissionMode::ApproveAll))
     {
@@ -702,7 +703,7 @@ pub async fn do_stream_request_acp<H: Host>(
                 }
                 std::future::pending::<()>().await;
             };
-            let prepare = if iflow_projection_allowed || (glm_managed && interactive_mcp) || mimo_mcp || vtcode_mcp || hermes_mcp || auggie_mcp || auggie_linux_mcp || droid_mcp || autohand_mcp {
+            let prepare = if iflow_projection_allowed || (glm_managed && interactive_mcp) || mimo_mcp || vtcode_mcp || hermes_mcp || auggie_mcp || auggie_linux_mcp || aionrs_linux_mcp || droid_mcp || autohand_mcp {
                 H::prepare_stdio_mcp_launch(&acp_agent_name, &normalized_acp_cfg, model, &scoped_session, &cwd, &parsed_options.mcp_servers)
             } else if openclaw_mcp.is_empty() {
                 H::prepare_launch(&acp_agent_name, &normalized_acp_cfg, model, &scoped_session)
@@ -716,7 +717,7 @@ pub async fn do_stream_request_acp<H: Host>(
                         prepare_mcp, &mut profile, &cwd, &parsed_options.mcp_servers,
                     ).await?;
                 }
-                if auggie_linux_mcp {
+                if auggie_linux_mcp || aionrs_linux_mcp {
                     anyhow::ensure!(
                         profile.managed_mcp_current.is_some()
                             && profile.managed_mcp.as_ref().is_some_and(|(servers, _)| !servers.is_empty()),

@@ -16,7 +16,7 @@ impl AcpClient {
         let mut capabilities = acp::ClientCapabilities::new()
             .fs(acp::FileSystemCapabilities::new()
                 .read_text_file(native_io && !self.managed_workspace_io())
-                .write_text_file(native_io))
+                .write_text_file(native_io || self.aionrs_host_write()))
             .terminal(native_io && !self.managed_workspace_io());
         if self.agent_name == "nova" {
             capabilities = capabilities

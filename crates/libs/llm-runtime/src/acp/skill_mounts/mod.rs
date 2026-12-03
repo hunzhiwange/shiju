@@ -65,6 +65,8 @@ pub(super) enum LinuxMcpLaunch {
     Adapter(PrepareLinuxMcp),
     /// The driver consumes the gateway's approval configuration before spawning.
     AuggieGateway,
+    /// Native exec-locked graph worker, reviewed and revoked by the host.
+    AionrsBroker,
 }
 
 #[derive(Default)]

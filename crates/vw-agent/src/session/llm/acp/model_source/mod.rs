@@ -1,4 +1,6 @@
 //! Runtime-only CLI model launch boundary; local CLI configuration bypasses this module.
+#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod aionrs_linux_mcp;
 pub(super) mod drivers;
 mod gateway;
 mod mimo_mcp;
@@ -100,7 +102,16 @@ async fn prepare_with_mounts(
         anyhow::ensure!(mounts.is_none_or(|(_, servers)| servers.is_empty())
             && openclaw_mcp.is_empty(), "MiMo Windows private model transport does not expose tools yet");
     }
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let aionrs_native = if agent == "aionrs" {
+        match mounts {
+            Some((cwd, servers)) if !servers.is_empty() => Some(aionrs_linux_mcp::prepare(&profile, cwd, servers).await?),
+            _ => None,
+        }
+    } else { None };
     let (projection, review_is_current) = match mounts {
+        #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        Some(_) if aionrs_native.is_some() => (None, aionrs_native.as_ref().map(|plan| plan.current())),
         Some((_, servers)) => {
             prepare_mcp_projection(agent, servers, &directory, profile.binding.clone()).await?
         }
@@ -168,6 +179,13 @@ async fn prepare_with_mounts(
     ).await?;
     let endpoint = format!("http://{}", server.address());
     profile.attach_server(server);
+    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if let Some(plan) = aionrs_native {
+        plan.bind(&mut profile)?;
+        llm_runtime::acp::model_source::configure_profile(agent, &mut profile, &endpoint, &directory, openclaw_mcp).await?;
+        return Ok(profile);
+    }
+
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "auggie" {
         if let Some(projection) = &projection {

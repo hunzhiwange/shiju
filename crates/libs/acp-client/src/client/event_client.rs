@@ -75,6 +75,7 @@ impl AcpClient {
             }
         });
         let managed_workspace_io = self.managed_workspace_io();
+        let aionrs_host_write = self.aionrs_host_write();
         let mut gemini_mcp_servers = HashSet::new();
         let mut qwen_mcp_servers = HashSet::new();
         let managed_gemini = self.agent_name == "gemini"
@@ -103,6 +104,7 @@ impl AcpClient {
             harn_read_only: self.harn_linux.lock().is_some(),
             managed_workspace_io,
             sandboxed_native_io: self.sandboxed_native_io(),
+            aionrs_host_write,
             claude_permissions: self.agent_name == "claude",
             kimi_permissions: self.agent_name == "kimi",
             codebuddy_permissions: self.agent_name == "codebuddy",
@@ -134,7 +136,7 @@ impl AcpClient {
             gemini_mcp_servers,
             qwen_mcp_servers,
             expected_session_id,
-            desktop_workspace: if managed_workspace_io || self.harn_linux.lock().is_some() {
+            desktop_workspace: if managed_workspace_io || self.harn_linux.lock().is_some() || aionrs_host_write {
                 Some(cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf()))
             } else {
                 self.desktop_workspace.clone()
@@ -144,7 +146,7 @@ impl AcpClient {
             filesystem: FileSystemHandlers::new(FileSystemHandlersOptions {
                 cwd: cwd.to_path_buf(),
                 permission_mode,
-                full_access: self.full_access && !managed_workspace_io,
+                full_access: self.full_access && !managed_workspace_io && !aionrs_host_write,
                 non_interactive_permissions: self.non_interactive_permissions,
                 on_operation: on_operation.clone(),
                 confirm_write: None,
@@ -505,7 +507,7 @@ impl acp::Client for AcpEventClient {
         if self.harn_read_only {
             return Err(acp::Error::method_not_found());
         }
-        if self.sandboxed_native_io {
+        if self.sandboxed_native_io && !self.aionrs_host_write {
             return Err(acp::Error::method_not_found());
         }
         if self.desktop_workspace.is_some() && !self.owns_active_prompt(&args.session_id) {

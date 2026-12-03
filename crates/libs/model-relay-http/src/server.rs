@@ -239,7 +239,16 @@ impl RelayServer {
     }
     pub fn bind_aionrs_mcp(&self, path: std::path::PathBuf, token: String) -> anyhow::Result<()> {
         anyhow::ensure!(self.binding.identity().session.ends_with(":aionrs"), "aionrs relay binding required");
-        self.aionrs_mcp.set(crate::aionrs_mcp::Socket { path, token }).map_err(|_| anyhow::anyhow!("aionrs MCP socket already bound"))
+        self.bind_aionrs_mcp_reviewed(path, token, None)
+    }
+
+    pub fn bind_aionrs_mcp_reviewed(
+        &self, path: std::path::PathBuf, token: String,
+        current: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(self.binding.identity().session.ends_with(":aionrs"), "aionrs relay binding required");
+        self.aionrs_mcp.set(crate::aionrs_mcp::Socket { path, token, current })
+            .map_err(|_| anyhow::anyhow!("aionrs MCP socket already bound"))
     }
 
     #[cfg(unix)]
@@ -332,6 +341,10 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         let (Ok(mount), Some(socket)) = (mount.parse::<usize>(), state.aionrs_mcp.get()) else {
             return StatusCode::NOT_FOUND.into_response();
         };
+        if !socket.accepts() {
+            state.binding.revoke();
+            return StatusCode::FORBIDDEN.into_response();
+        }
         if !socket.path.exists() {
             return StatusCode::NOT_FOUND.into_response();
         }
@@ -340,7 +353,16 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         };
         return tokio::select! {
             () = state.binding.cancelled().cancelled() => StatusCode::UNAUTHORIZED.into_response(),
-            response = crate::aionrs_mcp::handle(socket, mount, request) => response,
+            () = crate::aionrs_mcp::wait_for_revocation(socket.current.clone()) => {
+                state.binding.revoke();
+                StatusCode::FORBIDDEN.into_response()
+            },
+            response = crate::aionrs_mcp::handle(socket, mount, request) => {
+                if socket.accepts() { response } else {
+                    state.binding.revoke();
+                    StatusCode::FORBIDDEN.into_response()
+                }
+            },
         };
     }
     let corust = state.binding.identity().session.ends_with(":corust-agent");

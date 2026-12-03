@@ -393,7 +393,7 @@ impl AcpLaunchProfile {
 
     pub(super) fn bind_aionrs_mcp(&self, socket: PathBuf, token: String) -> anyhow::Result<()> {
         self.server.as_ref().ok_or_else(|| anyhow::anyhow!("missing aionrs model relay"))?
-            .bind_aionrs_mcp(socket, token)
+            .bind_aionrs_mcp_reviewed(socket, token, self.managed_mcp_current.clone())
     }
 
     /// The driver must enumerate every key it controls. Conflicting user values fail closed.

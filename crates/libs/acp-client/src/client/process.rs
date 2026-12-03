@@ -67,6 +67,13 @@ impl AcpClient {
             && self.config.env.get("VW_PI_RESTRICTED").is_some_and(|value| value == "1")
     }
 
+    pub(super) fn aionrs_host_write(&self) -> bool {
+        cfg!(target_os = "linux") && self.managed_aionrs()
+            && self.config.env.get("SHIJU_AIONRS_SANDBOX").is_some_and(|v| v == "linux-restricted-stdio-v1")
+            && self.config.args.is_empty()
+            && crate::verify_reviewed_agent_executable("aionrs", self.config.command.trim()).is_ok()
+    }
+
     pub(super) fn sandboxed_native_io(&self) -> bool {
         self.agent_name == acp_agent_registry::EMPLOYEE_ACP_BACKEND
             || self.droid_sandbox.is_some() || self.managed_restricted_pi() || self.auggie_sandbox.is_some() || self.kilocode_sandbox.is_some() || self.hermes_sandbox.is_some() || self.opencode_sandbox.is_some() || self.openclaw_sandbox.is_some() || self.managed_vtcode() || self.managed_aionrs() || self.managed_cortex()

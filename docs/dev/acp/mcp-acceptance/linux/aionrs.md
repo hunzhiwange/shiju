@@ -266,3 +266,14 @@ engine Cargo日志报告18m12s，整POST墙钟未另测；请求在2700秒服务
 已提交9fbd90dbc复用同次companion测量，935eab7ff仅在Aion availability消费同栈受审registry发现后验证固定配置，避免立即重发现；其他后端与真正launch前完整registry/profile/active lease校验不变。两项独立Rust测试已写，仅格式化修改文件和静态检查，未Cargo/未运行Rust测试。公共installed/selected去重由任务2独占，不并写。
 
 慢QEMU下一轮显式使用`--gateway-ready-timeout 180 --cancellation-startup-timeout 300 --timeout 3600`，仅夹具启动等待与总上限；默认启动等待仍120，总上限默认240不变。300秒依据真实203.917/217.832秒首/续轮与取消流156.972秒留有界余量，不改生产期限。只有真实上游已到达才发stop；stop HTTP响应与流结束共享独立15秒预算，并记录启动和stop各自耗时。798488f06的安全实时API起止日志也保留，不含query、载荷或凭据。新包装器SHA `15d4135d29193ee00f337166d54fc27566db05a6a333e3268b7a2552ed3ea31e`、驱动SHA `4a9660eadcb2475261a537c807786f5bec82824062f7d1d85977d052eaecc03e`；包装器15项/0.034s、驱动10项/0.021s定向Python通过。下一实机轮尚未执行，不能据此声称取消/工具通过。
+
+
+## QEMU 第二轮：选模成功，首模型协议失败
+
+独立新运行源码根完整复制a9树，只叠加15d4135d/4a9660ea夹具；原固定目录与前轮证据未改。同组三件套本轮摘要一致。普通0002、默认长路径与可信历史，无诊断开关，ready180/startup300/总3600。安装7请求完成，两次幂等POST20.337/13.803秒；PATCH1.525、PUT113.673秒成功，首Chat315.485秒后返回SSE chat.error统一协议失败，整体exit1。未运行续轮、取消、恢复、工具或撤权，不借前轮通过填补。见[第二轮证据](aionrs-amd64-protocol-failure.json)。
+
+10秒采样明确捕获host bridge36178及网关祖先34931，未捕获engine/bwrap；不能据此说从未执行，也不能给本轮独立隔离通过。特定错误出自start_prompt异步循环，Process::spawn先检查ready再建会话，因此初始握手已过仅为源码推断，不是独立PID/退出码证明。ChatProbe只在路径/认证/请求体验证后计数，本轮0且fixture.failure为空；认证前HTTP/GET未计，不能冒称原始POST=0或认证通过。旧适配器抹除底层原因，无法区分EOF、帧错误、超时、供应商错误或中继拒绝，不与Auggie非2xx推定共因。vmstat累计oom_kill=0，内核日志不可读，退出信号未观测。
+
+20个关键API起止事件保留；采集前历史不虚构墙钟下界，之后是10秒检测区间。cleanup通过，最终采样空、完整ps精确comm无后端，另按34761/34931/36178和原start_ticks确认/proc不存在。runner与全部观测器已退出，QEMU已释放。
+
+5b5d21363只补固定无载荷协议错误分类和认证前闭集fixture计数；任何动态诊断仍默认抹除，读取180秒、终止与权限不变。记录method/route枚举、认证匹配布尔值、状态码与相对时间，不采headers/query/body。驱动12项Python通过0.024秒，3项独立Rust测试未执行，无Cargo或新QEMU运行。下一驱动SHA951567e734f94847befbcb4f201089161b3d9e37f537a60f75e4054cd53d0583，包装器仍15d4135d。此变更提供下一轮判别依据，不声称已经修复未知根因。

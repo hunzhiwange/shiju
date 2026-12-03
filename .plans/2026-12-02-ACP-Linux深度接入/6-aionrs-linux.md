@@ -95,3 +95,6 @@
 
 
 2026-12-03 QEMU a9默认真实两轮：同组三件套与完整源/41f5脚本SHA通过，0002/长路径/可信回放无诊断；PATCH0.642s、PUT106.644s成功，首Chat203.917s和续轮217.832s真实上游/唯一done/可信历史及engine/bridge SHA、祖先/隔离/双seccomp通过。原phase因后续取消异常未收束，保留原值。取消startup120断言失败，stop根本未发；该流156.972s不冒称精确upstream到达，恢复/工具/撤权未跑。exit1/cleanup通过，91份闭集进程采样最终空、独立完整ps精确筛选无后端，QEMU已交回任务8。证据aionrs-amd64-default-model.json。自有9fbd90dbc companion同次测量复用、935eab7ff availability最小专属hook均已提交，保留实际launch/活动lease完整验证；2 Rust用例未跑。慢QEMU夹具显式startup300/总3600，ARM默认120不变，只有真实上游后stop且HTTP+流结束共15独立计时；包装器15+驱动10 Python通过，无Cargo/未新实机，保留待回归。
+
+
+2026-12-03 QEMU a9第二轮独立全套退出1：新完整源与固定夹具，0002/长路径/可信回放、ready180/startup300/总3600；安装7请求、两POST20.337/13.803s，PATCH1.525/PUT113.673成功，首Chat315.485s统一协议失败，有效上游计数0、fixture无错，认证前原始HTTP未计。仅采到bridge36178及网关34931，engine未采样不等于未执行；ready仅源码推断，本轮不计隔离通过。未后续/取消/工具，不挪前轮结果。cleanup通过，采样/独立ps为空，三个PID及start_ticks原进程均不存在，runner/观测器退出，QEMU已释放。20事件与完整来源见aionrs-amd64-protocol-failure.json。旧错误抹除无法确定根因，不与Auggie非2xx推定共因；vmstat OOM0，内核日志不可读。5b5d21363补无载荷分类与认证前fixture计数，12 Python通过、3 Rust用例未跑，无Cargo/新QEMU；新驱动951567e7，待新正式二进制继续，保留待回归。

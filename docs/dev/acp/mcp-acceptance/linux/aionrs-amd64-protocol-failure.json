@@ -1,0 +1,632 @@
+{
+  "schema": 1,
+  "round": 2,
+  "binary_source_revision": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "scope": "Separate default preloaded round, stopped on first Chat protocol failure; no prior-round success promoted",
+  "process_umask_observed": "0002",
+  "raw_report_sha256": "5efc4c8c3d6c050b49fa6d14ead4f199461000bdf1bb5e139b39bbdbba857b56",
+  "evidence_locator": "qemu:/home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/aionrs-preloaded/attempt2.json",
+  "complete_source_provenance": {
+    "binary_source_revision": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+    "complete_source_root": "/home/ubuntu/.shiju-aionrs-run-sources/a9-fbe0478e5-round2",
+    "copied_from": "/home/ubuntu/acp-acceptance/build/a9c55b9331b884f5bf07e8708936300bd6d40e89/shiju",
+    "copy_method": "cp -a --reflink=auto; independent files, original evidence unchanged",
+    "overlay_commit": "fbe0478e53",
+    "scripts": {
+      "scripts/verify_aionrs_linux_preloaded.py": "15d4135d29193ee00f337166d54fc27566db05a6a333e3268b7a2552ed3ea31e",
+      "scripts/acp_skill_coexistence/aionrs_linux_acceptance.py": "4a9660eadcb2475261a537c807786f5bec82824062f7d1d85977d052eaecc03e",
+      "scripts/verify_acp_approval.py": "fdd256158f1f6ebb1b5ed4c0b3d5dc9e20e870973afb19bc8fa934ec4746e49e",
+      "scripts/verify_acp_linux_backend.py": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
+      "patches/acp-model-source/aionrs/linux.json": "9e84cecf4184f0b382fa9be496b984ccbd76c4bc69c3625f8e22c3ec7f327167",
+      "Cargo.lock": "3c106bf2ca36237abf243160ce3cad2a6eaaaf801be31951f1501375e11f2291"
+    },
+    "expected_previously_verified_binaries": {
+      "shiju": "7e8e7b18bc0f3aa981d1b3171df79d1c38948fec024f52d457d2637c87660fb4",
+      "acp": "8412f250cde0a7deb05282a7ff74f7c134b2574366da3da2f33f3093148fffb2",
+      "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+    },
+    "binary_identity": {
+      "shiju": {
+        "path": "/home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/bin/shiju",
+        "device": 64513,
+        "inode": 1105022,
+        "size": 1005623024,
+        "mode": "0o700",
+        "mtime_ns": 1796301238000000000
+      },
+      "acp": {
+        "path": "/home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/bin/acp",
+        "device": 64513,
+        "inode": 1105021,
+        "size": 67279984,
+        "mode": "0o700",
+        "mtime_ns": 1796301238000000000
+      },
+      "aionrs-acp": {
+        "path": "/home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/bin/aionrs-acp",
+        "device": 64513,
+        "inode": 1105023,
+        "size": 60332920,
+        "mode": "0o700",
+        "mtime_ns": 1796301238000000000
+      }
+    }
+  },
+  "http_boundary_observation": {
+    "scope": "Safe driver log boundary observation; initial history has no inferred lower wall-clock bound; later detection ranges are sampled, not exact request timestamps",
+    "driver_log": "/home/ubuntu/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-a8h3uwqt/driver.log",
+    "poll_seconds": 10,
+    "events": [
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/desktop/acp-install/aionrs",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/desktop/acp-install/aionrs",
+          "elapsed_seconds": 2.282
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/installed",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/installed",
+          "elapsed_seconds": 17.906
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "installation",
+          "method": "POST",
+          "path": "/desktop/acp-install/aionrs",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "installation",
+          "method": "POST",
+          "path": "/desktop/acp-install/aionrs",
+          "elapsed_seconds": 20.337
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/defaults",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/defaults",
+          "elapsed_seconds": 5.743
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "installation",
+          "method": "POST",
+          "path": "/desktop/acp-install/aionrs",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "installation",
+          "method": "POST",
+          "path": "/desktop/acp-install/aionrs",
+          "elapsed_seconds": 13.803
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/defaults",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/defaults",
+          "elapsed_seconds": 5.612
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/installed",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "installation",
+          "method": "GET",
+          "path": "/global/config/acp/installed",
+          "elapsed_seconds": 10.943
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "started",
+          "phase": "session_model",
+          "method": "PATCH",
+          "path": "/global/config",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": null,
+        "observed_by_monotonic_seconds": 18669.282,
+        "boundary": {
+          "event": "completed",
+          "phase": "session_model",
+          "method": "PATCH",
+          "path": "/global/config",
+          "elapsed_seconds": 1.525
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": 18669.282,
+        "observed_by_monotonic_seconds": 18679.321,
+        "boundary": {
+          "event": "started",
+          "phase": "session_model",
+          "method": "PUT",
+          "path": "/session/ses_dc3e14aefffeFpJGnOBVMIh3On/acp-model-source",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": 18779.645,
+        "observed_by_monotonic_seconds": 18789.667,
+        "boundary": {
+          "event": "completed",
+          "phase": "session_model",
+          "method": "PUT",
+          "path": "/session/ses_dc3e14aefffeFpJGnOBVMIh3On/acp-model-source",
+          "elapsed_seconds": 113.673
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": 18779.645,
+        "observed_by_monotonic_seconds": 18789.667,
+        "boundary": {
+          "event": "started",
+          "phase": "session_model",
+          "method": "POST",
+          "path": "/chat/stream",
+          "elapsed_seconds": 0
+        }
+      },
+      {
+        "observed_after_monotonic_seconds": 19091.582,
+        "observed_by_monotonic_seconds": 19101.683,
+        "boundary": {
+          "event": "completed",
+          "phase": "session_model",
+          "method": "POST",
+          "path": "/chat/stream",
+          "elapsed_seconds": 315.485
+        }
+      }
+    ]
+  },
+  "process_observation": {
+    "raw_sha256": "60a4eaf03b9875b76be10132aa16fe5328982a0b864fb76449e097b4f1e74ccf",
+    "interval_seconds": 10,
+    "sample_count": 65,
+    "sampled_processes": [
+      {
+        "pid": 34761,
+        "ppid": 34753,
+        "name": "shiju",
+        "start_ticks": 1848837,
+        "exe": "/home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/bin/shiju",
+        "namespaces": {
+          "user": "user:[4026531837]",
+          "net": "net:[4026531840]",
+          "pid": "pid:[4026531836]"
+        },
+        "security": [
+          "NoNewPrivs:\t0",
+          "Seccomp:\t0",
+          "Seccomp_filters:\t0"
+        ],
+        "first_sample_elapsed_seconds": 50.877,
+        "last_sample_elapsed_seconds": 81.386
+      },
+      {
+        "pid": 34931,
+        "ppid": 34753,
+        "name": "shiju",
+        "start_ticks": 1853060,
+        "exe": "/home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/bin/shiju",
+        "namespaces": {
+          "user": "user:[4026531837]",
+          "net": "net:[4026531840]",
+          "pid": "pid:[4026531836]"
+        },
+        "security": [
+          "NoNewPrivs:\t0",
+          "Seccomp:\t0",
+          "Seccomp_filters:\t0"
+        ],
+        "first_sample_elapsed_seconds": 91.57,
+        "last_sample_elapsed_seconds": 650.208
+      },
+      {
+        "pid": 36178,
+        "ppid": 34931,
+        "name": "aionrs-acp",
+        "start_ticks": 1905416,
+        "exe": "/home/ubuntu/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-a8h3uwqt/tmp/shiju-acp-launch-v7GRAY/linux/aionrs-acp",
+        "namespaces": {
+          "user": "user:[4026531837]",
+          "net": "net:[4026531840]",
+          "pid": "pid:[4026531836]"
+        },
+        "security": [
+          "NoNewPrivs:\t0",
+          "Seccomp:\t0",
+          "Seccomp_filters:\t0"
+        ],
+        "first_sample_elapsed_seconds": 618.663,
+        "last_sample_elapsed_seconds": 650.208
+      }
+    ],
+    "final_sample": {
+      "elapsed_seconds": 660.798,
+      "processes": []
+    },
+    "supplier_engine_or_bwrap_sampled": false,
+    "sampling_limit": "A short-lived process can fall between samples; no independent engine execution/isolation claim for this round."
+  },
+  "protocol_failure_boundary": {
+    "observed": "session/prompt returned the adapter generic protocol failure",
+    "supplier_ready": "inferred from source control flow only: Process::spawn validates ready before inserting a session and start_prompt emits this specific error",
+    "underlying_error_class": "unknown: original adapter discards detailed errors",
+    "accepted_fixture_model_requests": 0,
+    "raw_http_before_route_auth_body_validation": "not_measured",
+    "fixture_validation_failure": false,
+    "correlation_with_auggie_non_2xx": "unproven; no shared cause inferred"
+  },
+  "cleanup_confirmation": {
+    "gateway_cleanup": "passed",
+    "tracked_pids_absent": [
+      34761,
+      34931,
+      36178
+    ],
+    "tracked_start_ticks": [
+      1848837,
+      1853060,
+      1905416
+    ],
+    "all_named_backends_absent_at_release": true,
+    "runner_and_metadata_observers_exited": true,
+    "qemu_released": true
+  },
+  "agent": "aionrs",
+  "architecture": "x86_64",
+  "glibc": "2.35",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "7e8e7b18bc0f3aa981d1b3171df79d1c38948fec024f52d457d2637c87660fb4"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "8412f250cde0a7deb05282a7ff74f7c134b2574366da3da2f33f3093148fffb2"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31"
+    }
+  },
+  "environment_kind": "native_host",
+  "source": {
+    "harness_sha256": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
+    "driver_sha256": "4a9660eadcb2475261a537c807786f5bec82824062f7d1d85977d052eaecc03e"
+  },
+  "phases": {
+    "installation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 7,
+      "gateway_requests": 7,
+      "effects": 2,
+      "rejections": 0
+    },
+    "launch": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cli_local": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 1,
+      "gateway_requests": 1,
+      "effects": 0,
+      "rejections": 1
+    },
+    "session_model": {
+      "status": "failed",
+      "reason": "assertion_failed",
+      "assertions": 2,
+      "gateway_requests": 6,
+      "effects": 0,
+      "rejections": 0
+    },
+    "continuation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cancellation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "recovery": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "mounts": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "approval": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    },
+    "cleanup": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 0,
+      "gateway_requests": 0,
+      "effects": 0,
+      "rejections": 0
+    }
+  },
+  "gateway_cleanup": "passed",
+  "passed": false,
+  "candidate": {
+    "installation": "gateway_discovery",
+    "architecture": "x86_64",
+    "entry_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "executable_sha256": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+    "installation_mode": "preloaded_reviewed_outputs_then_public_discovery_and_idempotent_install",
+    "fresh_empty_install": "not_run",
+    "preloaded_source_bridge_ignored": true,
+    "preloaded_runtime_files": {
+      "aionrs": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+      "rustcodegraph": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+      "rustcodegraph-receipt.json": "77a5a0802422a983e2dd82b01e4900be68193ccc107fdf76be8095aa1d6de8d0",
+      "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+      "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
+      "build-receipt.json": "773dcdc681c8e5c350f8eb7fa06ba098b1c14c53c7e55b9a6199ef849a543b58"
+    },
+    "gateway_transport_timings": [
+      {
+        "phase": "installation",
+        "method": "GET",
+        "path": "/desktop/acp-install/aionrs",
+        "elapsed_seconds": 2.282
+      },
+      {
+        "phase": "installation",
+        "method": "GET",
+        "path": "/global/config/acp/installed",
+        "elapsed_seconds": 17.906
+      },
+      {
+        "phase": "installation",
+        "method": "POST",
+        "path": "/desktop/acp-install/aionrs",
+        "elapsed_seconds": 20.337
+      },
+      {
+        "phase": "installation",
+        "method": "GET",
+        "path": "/global/config/acp/defaults",
+        "elapsed_seconds": 5.743
+      },
+      {
+        "phase": "installation",
+        "method": "POST",
+        "path": "/desktop/acp-install/aionrs",
+        "elapsed_seconds": 13.803
+      },
+      {
+        "phase": "installation",
+        "method": "GET",
+        "path": "/global/config/acp/defaults",
+        "elapsed_seconds": 5.612
+      },
+      {
+        "phase": "installation",
+        "method": "GET",
+        "path": "/global/config/acp/installed",
+        "elapsed_seconds": 10.943
+      },
+      {
+        "phase": "session_model",
+        "method": "PATCH",
+        "path": "/global/config",
+        "elapsed_seconds": 1.525
+      },
+      {
+        "phase": "session_model",
+        "method": "PUT",
+        "path": "/session/ses_dc3e14aefffeFpJGnOBVMIh3On/acp-model-source",
+        "elapsed_seconds": 113.673
+      },
+      {
+        "phase": "session_model",
+        "method": "POST",
+        "path": "/chat/stream",
+        "elapsed_seconds": 315.485
+      }
+    ],
+    "discovered_spec": {
+      "displayName": "aionrs",
+      "command": "/home/ubuntu/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-a8h3uwqt/config/acp-runtime/aionrs-0.2.11-linux-managed-v2/aionrs-acp"
+    },
+    "reviewed_engine_sha256": "884fe4492d6ec18e7bf389e23d6705d450b67d7c7f51ffde91ae3ec3ec3e01e2",
+    "reviewed_graph_sha256": "2c327e772832a3b8456117fa8b1b5c9da715673736eaba301ad5d1c2c0f342de",
+    "configuration_patch": {
+      "method": "PATCH",
+      "path": "/global/config",
+      "elapsed_seconds": 1.527,
+      "success": true
+    },
+    "last_chat_probe": {
+      "phase": "session_model",
+      "upstream_requests": 0,
+      "fixture_failed": false,
+      "fixture_error": null,
+      "events": [
+        "chat.step_start",
+        "chat.model_recovery",
+        "chat.session_updated",
+        "chat.failed_turn_persisted",
+        "chat.error"
+      ],
+      "errors": [
+        "{\"name\":\"Unknown\",\"message\":\"acp: acp prompt failed: Internal error: {\\n  \\\"reason\\\": \\\"aionrs session terminated after a protocol failure\\\"\\n}\"}"
+      ]
+    }
+  },
+  "assertions": 10,
+  "exit_scope": "offline",
+  "exit_code": 1,
+  "error": {
+    "stage": "session_model",
+    "category": "assertion_failed",
+    "status": "failed"
+  },
+  "full": {
+    "status": "blocked",
+    "passed": false,
+    "authorization_gaps": [
+      "supplier_authorization_not_run"
+    ],
+    "installation_gaps": [
+      "fresh_empty_install_not_run"
+    ]
+  },
+  "offline": {
+    "status": "failed",
+    "passed": false
+  },
+  "installation_scope": "preloaded_discovery_and_idempotent_install_only",
+  "fresh_empty_install": "not_run",
+  "supplier_authorization": "not_run",
+  "gateway_ready_timeout_seconds": 180.0,
+  "cancellation_startup_timeout_seconds": 300.0,
+  "overall_timeout_seconds": 3600,
+  "explicit_reviewed_entry": false,
+  "diagnostics_root_override": false,
+  "text_replay_diagnostic": false,
+  "tools_only_diagnostic": false,
+  "configuration_only_diagnostic": false,
+  "private_diagnostics": [
+    "/home/ubuntu/.shiju-aionrs-preloaded-diagnostics/shiju-acp-linux-a8h3uwqt"
+  ],
+  "kernel_observation": {
+    "cumulative_oom_kill": 0,
+    "kernel_log_readable": false,
+    "exit_signal": "not_observed",
+    "note": "Read-only vmstat observation; kernel log and exit code unavailable."
+  }
+}

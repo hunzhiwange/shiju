@@ -32,6 +32,8 @@
 
 2026-12-03 ARM64 制品阶段完成：固定源码 `424ae10677ef206bd21b8e2d991bf55bd290c1c6` 的两份完整候选均退出 0（469.779s / 468.748s），六文件 SHA 与独立回执模板全部一致；实际私有路径残留、ELF 与系统闭包验证通过。引擎 `69f598ad…`，图 `92a8e7da…`，复量后由审查脚本录入 aarch64 静态文件图/模板，配方摘要不变；AMD64 仍无审查图。slot 1 已释放，无新增 Cargo。Python 25 例通过（0.236s）。补齐无打包 companion 的单测条件、退役视图未知结果的中性提示；两项 Rust 变更待共享编译/定向测试。原生制品证据不替代正式网关安装/模型、技能、写回、图审批/撤权或供应商账号授权，故任务保留“待回归”。摘要与覆盖范围见 `docs/dev/acp/mcp-acceptance/linux/aionrs-arm64-source-review.json`。
 
+2026-12-03 正式 ARM64 运行定位：`3e0055ac7` 三件套版本/摘要通过，使用已审 ARM64 engine/graph 和新 companion 重算回执（SHA `82212b2b…`），预置六文件的公开安装 POST 两次成功且字节不变；未跑空态安装/供应商重编。默认发现遇共享 `native=None` 回退，安装展示又误用 native 校验，已由调度协调任务 2。显式公开配置持久入口后，正式工厂成功换绑私有 Derived，但真实 Chat 在 ACP initialize 被通用 Derived 拒绝，上游 0 请求；没有将此失败记为模型通过。补 AionRS 专属受审 host bridge 启动器，仅活跃 Derived lease、当前 reference、私有路径、固定环境/参数可用，供应商/MCP 仍走原 Bubblewrap。新增 3 项独立 Rust 用例（未执行），Python 定向 29 项通过。等待与共享发现修复集中重编；现有失败证据 ARM64 `3e0055ac7…/aarch64/aionrs-preloaded/attempt10.json`。预置验收入口明确区分公开发现、显式公开配置诊断、幂等安装与空态安装，默认发现失败不伪报通过。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

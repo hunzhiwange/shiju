@@ -23,6 +23,19 @@ PROVIDER = 'aionrs-linux-fixture'
 INSTALL = '/desktop/acp-install/aionrs'
 
 
+class LinuxModelHandler(aionrs.Handler):
+    def do_GET(self):
+        if self.path != '/v1/models' or self.headers.get('Authorization') != 'Bearer ' + self.server.key:
+            self.send_error(403)
+            return
+        content = json.dumps({'object': 'list', 'data': [{'id': aionrs.MODEL, 'object': 'model'}]}).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+
 def get(context, phase, route, body=None, *, method=None, **kwargs):
     return json.loads(context.request(phase, route, body, method=method, **kwargs))
 
@@ -86,6 +99,12 @@ def turn(context, phase, query, session, server, previous=(), *, replay=False):
     probe = server.probe = ChatProbe(previous, replay=replay)
     rows = events(context.request(phase, '/chat/stream' + query, body(context, session, probe.prompt)))
     text = ''.join(row['delta'] for row in rows if row['type'] == 'chat.delta')
+    context._candidate['last_chat_probe'] = {
+        'phase': phase, 'upstream_requests': probe.requests,
+        'fixture_failed': probe.failure is not None,
+        'events': [row['type'] for row in rows],
+        'errors': [str(row.get('error', '')).replace(server.key, '[redacted]')[:2000]
+                   for row in rows if row['type'] == 'chat.error']}
     context.effect(phase, probe.failure is None and probe.requests > 0 and probe.reply in text
                    and sum(row['type'] == 'chat.done' for row in rows) == 1
                    and all(row['type'] != 'chat.error' for row in rows))
@@ -100,6 +119,10 @@ def run(context):
     contract = json.loads((ROOT / 'patches/acp-model-source/aionrs/linux.json').read_text())
     policy, token = context.root / 'aionrs-mcp-access.json', secrets.token_urlsafe(32)
     context.env['SHIJU_AGENT_APPS_ACCESS_FILE'] = str(policy)
+    preloaded = getattr(context, 'aionrs_preloaded', None)
+    if preloaded is not None:
+        from .aionrs_linux_preloaded import stage
+        stage(context, preloaded, contract)
     context.start_gateway()
     instructions = get(context, 'installation', INSTALL)
     target = f'{context.architecture}-unknown-linux-gnu'
@@ -113,13 +136,23 @@ def run(context):
         results['session_model']['reason'] = 'source_unverified'
         return results
     context.check('installation', instructions['supported'] is True)
+    if preloaded is not None:
+        # Stop before POST if public discovery rejects staging; do not fall into
+        # source compilation while another architecture owns the heavy slot.
+        context.check('installation', get(context, 'installation', '/global/config/acp/installed').get(AGENT) is True)
     installed = get(context, 'installation', INSTALL + '?report=true', method='POST', timeout=2400)
     if not installed.get('success'):
+        context._candidate['install_failure'] = installed
         results['installation']['reason'] = 'artifact_unavailable'
         return results
     spec = get(context, 'installation', '/global/config/acp/defaults')[AGENT]
-    entry = Path(spec['command']).resolve(strict=True)
+    context._candidate['discovered_spec'] = spec
     runtime = Path(context.env['VIBEWINDOW_CONFIG_DIR']) / 'acp-runtime' / contract['revision']
+    explicit = getattr(context, 'aionrs_explicit_entry', False)
+    if explicit:
+        spec = {'command': str(runtime / 'aionrs-acp'), 'args': []}
+        context.request('installation', '/global/config', {'acp': {AGENT: spec}}, method='PATCH')
+    entry = Path(spec['command']).resolve(strict=True)
     engine = runtime / 'aionrs'
     context.check('installation', entry == (runtime / 'aionrs-acp').resolve(strict=True)
                   and spec.get('args', []) == [] and sha256(entry) == sha256(context.aionrs_bin))
@@ -131,10 +164,28 @@ def run(context):
     before = {name: sha256(runtime / name) for name in contract['outputs']}
     again = get(context, 'installation', INSTALL + '?report=true', method='POST', timeout=2400)
     context.effect('installation', again.get('success') is True and all(sha256(runtime / name) == value for name, value in before.items()))
-    context.discover_candidate(entry, entry)
-    results['installation'] = {'status': 'passed'}
+    if explicit:
+        configured = get(context, 'installation', '/global/config')['acp'][AGENT]
+        context._candidate['configured_spec'] = configured
+        context.effect('installation', configured['command'] == str(entry)
+                       and configured.get('args', []) == [])
+        context._candidate['configured_installed'] = get(
+            context, 'installation', '/global/config/acp/installed').get(AGENT)
+        context._candidate_executable = entry
+        context._candidate.update(executable_sha256=sha256(entry),
+                                  discovery='explicit_public_configuration',
+                                  default_discovery='failed')
+        results['installation'] = {'status': 'blocked', 'reason': 'capability_unverified'}
+    else:
+        evidence = dict(context._candidate)
+        context.discover_candidate(entry, entry)
+        context._candidate.update(evidence)
+        results['installation'] = {'status': 'passed'}
+    capabilities = get(context, 'cli_local', '/acp-model-source/aionrs')['model_source_capabilities']
+    context.rejection('cli_local', any(row['source'] == 'cli_local' and row['status'] == 'unsupported' for row in capabilities))
+    results['cli_local'] = {'status': 'not_supported', 'reason': 'unsupported_by_version'}
     query = '?' + urlencode({'directory': str(context.workspace)})
-    with model_server(aionrs.Handler, secrets.token_hex(24)) as server:
+    with model_server(LinuxModelHandler, secrets.token_hex(24)) as server:
         context.request('session_model', '/global/config', {
             'workspace_dir': str(context.workspace), 'acp': {AGENT: spec},
             'agents': {PROFILE: {'enabled': True, 'runtime': {'kind': 'acp', 'backend': AGENT},
@@ -178,7 +229,7 @@ def run(context):
         restored = get(context, 'recovery', f'/session/{session}/acp-options' + query)
         context.check('recovery', restored['selected_model']['source'] == 'session_model')
         turn(context, 'recovery', query, session, server, (first, second), replay=True)
-        results['recovery'] = {'status': 'passed', 'mechanism': 'gateway_text_replay'}
+        results['recovery'] = {'status': 'passed'}
         from .aionrs_linux_tools_acceptance import run as tools_run
         tools_run(context, query, server, runtime, policy, token)
         results['mounts'] = results['approval'] = {'status': 'passed'}

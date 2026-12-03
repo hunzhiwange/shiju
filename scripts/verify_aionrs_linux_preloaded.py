@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Exercise public managed routes with preloaded reviewed outputs, without Cargo.
+
+This is not empty-state installation evidence. Private diagnostics are retained
+under a private home directory; no supplier credentials are requested or inherited.
+"""
+import argparse
+import json
+from pathlib import Path
+import signal
+import os
+import stat
+import tempfile
+
+import verify_acp_linux_backend as harness
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for role in ('gateway', 'acp', 'aionrs'):
+        parser.add_argument('--' + role + '-bin', type=Path, required=True)
+    parser.add_argument('--reviewed-runtime', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--explicit-reviewed-entry', action='store_true',
+                        help='Diagnose runtime through public configuration when default discovery fails')
+    parser.add_argument('--timeout', type=int, default=240)
+    args = parser.parse_args()
+    private = Path.home() / '.shiju-aionrs-preloaded-diagnostics'
+    private.mkdir(mode=0o700, parents=True, exist_ok=True)
+    metadata = private.lstat()
+    if private.resolve(strict=True) != private or not stat.S_ISDIR(metadata.st_mode) \
+            or metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) != 0o700:
+        raise ValueError('Private diagnostics must be canonical, owned and mode 0700')
+    retained = []
+    original_directory = tempfile.TemporaryDirectory
+    original_context = harness.Context
+
+    class Directory(original_directory):
+        def __init__(self, *values, **options):
+            options.setdefault('dir', str(private))
+            super().__init__(*values, **options)
+            retained.append(self.name)
+
+        def __exit__(self, *_):
+            self._finalizer.detach()
+
+    class Context(original_context):
+        def __init__(self, *values, **options):
+            super().__init__(*values, **options)
+            self.aionrs_preloaded = args.reviewed_runtime.resolve(strict=True)
+            self.aionrs_explicit_entry = args.explicit_reviewed_entry
+
+    tempfile.TemporaryDirectory = Directory
+    harness.Context = Context
+    args.agent = 'aionrs'
+    args.offline_only = True
+    args.require_candidate_evidence = False
+    args.environment_kind = 'native_host'
+    for role in ('gateway', 'acp', 'aionrs'):
+        setattr(args, role + '_bin', getattr(args, role + '_bin').absolute())
+    previous_alarm = signal.signal(signal.SIGALRM, harness.expire)
+    signal.setitimer(signal.ITIMER_REAL, args.timeout)
+    try:
+        report = harness.accept(args)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_alarm)
+        tempfile.TemporaryDirectory = original_directory
+        harness.Context = original_context
+    report['installation_scope'] = 'preloaded_discovery_and_idempotent_install_only'
+    report['fresh_empty_install'] = 'not_run'
+    report['explicit_reviewed_entry'] = args.explicit_reviewed_entry
+    report['private_diagnostics'] = retained
+    harness.write_report(args.output, report)
+    print(json.dumps({'exit_code': report['exit_code'], 'error': report.get('error'), 'diagnostics': retained}))
+    return report['exit_code']
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -81,3 +81,18 @@ py -3 -m unittest discover -s patches/acp-model-source/stakpak -p mcp_windows_te
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p acp-client --lib windows_stakpak_actor_
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_stakpak_binding_
 ```
+
+## 纯聊天候选的制备与安装字段收口
+
+共享初始化补丁已接通现有 `selection` 与私有 LPAC 管道，直接进入无配置/无 MCP listener 的单轮文本 ACP。已复用该唯一入口，不另建启动器。源码制备回执包含固定初始化身份；新增 `package_windows_chat.py` 校验当前源码覆盖链和原生 PE 架构，导出确定 ZIP、许可证、摘要和 pending standalone 安装字段。正式 profile 固定绑定模型 ID，防止旧会话选模偏离当前宿主身份。
+
+候选源码已制备到 `/tmp/shiju-stakpak-windows-source/initialized-current`，没有编译或执行原生程序。生产安装与支持均未开启；双架构 PE/ZIP、构建来源及原生回执待统一回归。这条单轮纯聊天切片不提供跨租约历史、MCP、技能、写回或工具执行。新增 4 个契约/打包测试均未运行，实际测试数 0。命令与字段见 `patches/acp-model-source/stakpak/WINDOWS.md` 的私有初始化与离线包契约接续章节。
+
+
+## LPAC 最小真实模型会话候选（未构建）
+
+本轮新增固定原生初始化补丁和完整制备接线；`stakpak-windows-chat` 与受管 Windows 主入口复用同一私有 ACP 实现，早于配置、凭据及自动服务读取/启动。继承管道新增无参数 `describe`，宿主只返回当前已绑定模型和明确关闭的工具/MCP/技能标志，并检查撤权；模型只能幂等确认，不能由客户端改选。cwd 限 scratch，新会话单轮文本流沿用实际 ACP 通知、终态和取消；工具调用、MCP、技能、恢复均明确拒绝。普通入口无受管标记时及其他平台流程保持原样。
+
+已从固定许可源码实际执行制备，逐层验证源码、许可证、锁、工具链、补丁输入/输出及最终 8 文件摘要；这不是编译或运行验收。新增 11 个未运行用例（原生 6、宿主/绑定 2、Python 制备 3），另增强原有 API 流用例的模型描述基线。未运行 Cargo、单元测试、打包或实机，有效运行用例数 0。
+
+最小模型会话的源码实施已齐，剩余交付门槛是两架构原生构建、PE/ZIP 身份登记及实测；正式 x64/ARM64 能力均继续关闭。完整工具/MCP/技能接入仍待后续独立实施。制备、入口、补丁身份和回归命令见 [Windows 通路说明](../../../../patches/acp-model-source/stakpak/WINDOWS.md)。

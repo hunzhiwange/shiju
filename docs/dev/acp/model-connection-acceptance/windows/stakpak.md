@@ -48,3 +48,9 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 已实现现有 LPAC 上的 Stakpak 私有 stdio 模型扩展、复用正式中继 handler 的宿主绑定模型流，以及固定许可源码/补丁/无 Cargo 制备入口；已产出候选源码，新增 12 个测试均未执行。详见 [通路说明与组合入口](../../../../../patches/acp-model-source/stakpak/WINDOWS.md)。模型通路与此前 Python 适配器桥职责不同，不再要求重新实现 Windows 隔离或模型授权。
 
 剩余实施为 LPAC 安全初始化、宿主选模目录及工具/MCP/技能投影，再交付双架构构建身份和正式安装/启动绑定；原生初始化仍创建本地 HTTP listener，不能在无网络 LPAC 下直接运行。现有生产拒绝仍适用，正向路径仍已阻塞，传输切片可独立统一回归。未放开生产能力、未构建、未运行测试或实机验收。
+
+## 纯聊天候选的制备与安装字段收口
+
+共享初始化补丁已接通现有 `selection` 与私有 LPAC 管道，直接进入无配置/无 MCP listener 的单轮文本 ACP。已复用该唯一入口，不另建启动器。源码制备回执包含固定初始化身份；新增 `package_windows_chat.py` 校验当前源码覆盖链和原生 PE 架构，导出确定 ZIP、许可证、摘要和 pending standalone 安装字段。正式 profile 固定绑定模型 ID，防止旧会话选模偏离当前宿主身份。
+
+候选源码已制备到 `/tmp/shiju-stakpak-windows-source/initialized-current`，没有编译或执行原生程序。生产安装与支持均未开启；双架构 PE/ZIP、构建来源及原生回执待统一回归。这条单轮纯聊天切片不提供跨租约历史、MCP、技能、写回或工具执行。新增 4 个契约/打包测试均未运行，实际测试数 0。命令与字段见 `patches/acp-model-source/stakpak/WINDOWS.md` 的私有初始化与离线包契约接续章节。

@@ -59,3 +59,9 @@
 已交付宿主 LPAC stdio 调度、复用正式中继 handler 的绑定模型流通路、固定许可源码及原生模型扩展补丁；离线制备已产出完整候选源码与摘要回执。具体生产库入口、无 Cargo 制备命令、组合代码及 12 个新测试见 [Windows 通路说明](../../patches/acp-model-source/stakpak/WINDOWS.md)。没有开启来源、扩大网络权限或下发凭据。
 
 不再把“缺受控模型传输实现”笼统列为阻塞。当前完整正向路径还缺 LPAC 安全的原生初始化、宿主选模目录与工具/MCP/技能投影，以及双架构构建制品身份和正式安装/启动绑定；ChatGPT 另保留任务 6 门槛。总体已阻塞，这条传输切片及现有拒绝分支独立待回归。本轮仅源码制备、语法与差异检查，未运行 Cargo、测试或实机验收，实际测试数 0。
+
+## 最小纯聊天初始化接续
+
+已复用共享任务的 `windows-initialization.patch`，不再把 LPAC 安全初始化或宿主选模目录列为该单轮纯聊天切片的未实施项。现有 actor / LPAC 会话管道 / 正式 StakpakStdioRelay 已有调用者，profile 固定当前绑定模型 ID。新增无 Cargo 的原生 PE 候选打包入口，输出固定 ZIP、许可与来源、摘要及 pending standalone 安装字段；当前源码已制备到 `/tmp/shiju-stakpak-windows-source/initialized-current`。
+
+该切片为待回归：剩余为双架构原生构建、PE/ZIP 身份评审、实际 Chat 和隔离回执；生产合约及来源保持关闭。完整原计划涉及的工具/MCP/技能、跨租约历史及 ChatGPT 门槛仍单独受限，不以单轮聊天代替其验收。新增 4 个契约/打包用例均未执行；未运行 Cargo、测试或实机验收，实际测试数 0。详细命令见 `patches/acp-model-source/stakpak/WINDOWS.md`。

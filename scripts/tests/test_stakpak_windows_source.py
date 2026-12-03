@@ -93,5 +93,20 @@ class StakpakWindowsSourceTests(unittest.TestCase):
             self.assertEqual((output / "keep").read_text(), "keep")
 
 
+
+class StakpakWindowsChatSourceTests(unittest.TestCase):
+    def test_chat_initialization_pins_the_pipe_and_never_advertises_unimplemented_support(self):
+        pipe = json.loads((ASSETS / "windows-session-pipe.json").read_text())
+        chat = json.loads((ASSETS / "windows-initialization.json").read_text())
+        self.assertEqual(chat["after"], "windows-session-pipe.patch")
+        for name in ("libs/api/src/windows_model.rs", "cli/src/commands/acp/server.rs"):
+            self.assertEqual(chat["input_files"][name], pipe["output_files"][name])
+        self.assertEqual(chat["patch_sha256"], hashlib.sha256((ASSETS / "windows-initialization.patch").read_bytes()).hexdigest())
+        self.assertEqual(chat["status"], "not_deployed")
+        for capability in ("tools", "mcp", "skills", "restore"):
+            self.assertFalse(chat["capabilities"][capability])
+        self.assertEqual(chat["capabilities"]["model"], "host_selection_only")
+
+
 if __name__ == "__main__":
     unittest.main()

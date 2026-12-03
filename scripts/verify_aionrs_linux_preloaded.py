@@ -23,6 +23,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--explicit-reviewed-entry', action='store_true',
                         help='Diagnose runtime through public configuration when default discovery fails')
+    parser.add_argument('--tools-only-diagnostic', action='store_true',
+                        help='Run tool diagnostics separately; model lifecycle phases remain unverified')
     parser.add_argument('--text-replay-diagnostic', action='store_true',
                         help='Explicitly request public full text replay while diagnosing older binaries')
     parser.add_argument('--diagnostics-root', type=Path,
@@ -56,6 +58,7 @@ def main():
             self.aionrs_preloaded = args.reviewed_runtime.resolve(strict=True)
             self.aionrs_explicit_entry = args.explicit_reviewed_entry
             self.aionrs_text_replay_diagnostic = args.text_replay_diagnostic
+            self.aionrs_tools_only_diagnostic = args.tools_only_diagnostic
 
     tempfile.TemporaryDirectory = Directory
     harness.Context = Context
@@ -79,6 +82,7 @@ def main():
     report['explicit_reviewed_entry'] = args.explicit_reviewed_entry
     report['diagnostics_root_override'] = args.diagnostics_root is not None
     report['text_replay_diagnostic'] = args.text_replay_diagnostic
+    report['tools_only_diagnostic'] = args.tools_only_diagnostic
     report['private_diagnostics'] = retained
     harness.write_report(args.output, report)
     print(json.dumps({'exit_code': report['exit_code'], 'error': report.get('error'), 'diagnostics': retained}))

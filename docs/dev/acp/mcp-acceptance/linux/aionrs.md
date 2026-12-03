@@ -97,3 +97,13 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 正式会话已通过无标题保留、持久选模，并由工厂换绑私有 Derived 入口。可信 bridge 实际启动，但宿主 actor 在发送 initialize 前死锁，供应商引擎与上游请求均未发生。关闭 frame arguments 的 GDB 栈定位 `Mutex<Option<HarnLinuxSession>>::lock → build_event_client(event_client.rs:139)`：同一结构体构造语句先在 `harn_read_only` 字段持临时 guard，再在 `desktop_workspace` 字段重锁。共享任务 4 唯一修复该文件，任务 6 未并写。相同 bridge 二进制独立无凭据 initialize 立即响应，排除协议解析器故障。
 
 核对实际网关 PID 的 exe inode 后发送 SIGINT，本次 runner、网关与 bridge 均已退出，公共 harness 记录 gateway_cleanup=passed；这只是本轮未进入模型/工具时的清理，不冒充实际引擎/图清理通过。原始回执和无参数栈保留在 ARM64 验证环境，摘要及脱敏归因见 [预置初始化证据](aionrs-arm64-preloaded-initialization.json)。等待集中重编后从默认发现重跑；模型、续轮、取消、Host FS、图/技能、权限撤权及实工具清理仍待验证，真实供应商授权单列。
+
+## ARM64 真实回环与工具分阶段诊断
+
+`dc4e8ab5e56c317f981c5db836948db161b72804` 三件套摘要/版本通过，默认模式再次通过受审持久发现、幂等安装和 ACP initialize；自有 MCP state/m 的完整路径超过 Unix 地址上限，session/new 失败。socket 修复 `e103aaf8b` 使用现有逐段无跟随私有目录 FD 校验，以 `/proc/self/fd/<fd>/m` 完成 bind/connect，校验真实 socket 身份/0600/UID并保留撤权；清理只删除已绑定 inode。新增五项 Linux socket/链接/替换/撤权测试待共享 Rust 回归。
+
+旧 dc 三件套使用明确短私有目录、默认 umask，首轮真实引擎通过 authenticated Chat 回环。观察移到上游请求处理期间，证明真实 engine/bridge 摘要、当前网关祖先、私有 user/net/pid、NoNewPrivs 和至少双 seccomp，而不是请求结束后比较安装 inode。原生 load 不支持仍如实声明。显式公开 Full 回放选项配合公开 UI 持久历史读回的诊断通过第二轮、取消后续轮及网关重启后的文本回放；这不替代新默认的可信历史链路。`585db1cec` 已让网关在本轮追加前读取当前租户的真实会话历史，检查原 session/project/directory，复用带锁历史投影；客户端仅提供最新 user。已执行工具只作文本、批准不继承，历史异常显式失败。六项独立 scope/replay/cancel 测试待 Rust 验证。见 [回环诊断](aionrs-arm64-loopback-diagnostic.json)。
+
+工具单跑诊断 `attempt14-tools` 的 mounts/approval/cleanup 均 passed，gateway_cleanup=passed。原生和选中技能的正文/引用均真实读取；Edit/Write 经一次性审批写回，随后用不同 Read 范围绕过供应商 unchanged-cache stub，强制验证私有视图的新内容。独立宿主读盘分别匹配 AFTER/WRITTEN；拒绝回合使用另一份内容，未落盘。Graph 查询返回隔离真实源码 nonce，拒绝结果不含源码；审查撤权后上游零请求。批准十项及拒绝两项工具结果均保持原 call ID。此为十二个结果关联，独立 physical function counter 未测，不能据此声称物理函数计数。
+
+两份不同 Graph PID/start-time 均证明固定可执行摘要、可信 bridge 祖先、私有命名空间、双 seccomp、只读 workspace 和可写独占索引，均记录到清理跟踪，网关与已记录后代实际回收。清理计数缺口已补为真实 GET permission=[]；工具单跑总退出 1 是跳过了模型生命周期阶段，整体 offline 未完成，产品清理没有失败。见 [工具与清理诊断](aionrs-arm64-tools-diagnostic.json)。夹具还修正 Linux review 不允许 cwd 和项目技能正式目录 `.shiju-harness/skills`；Python 定向 38 项通过。默认长路径/可信回放、空态安装、AMD64及供应商授权继续单列，未将这些诊断升级为全套通过。

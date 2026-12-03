@@ -56,3 +56,37 @@ def observe(context, engine):
         'seccomp_filters_minimum': 2, 'bridge_sha256': bridge_sha, 'engine_sha256': engine_sha}
     for identity in observed:
         context._sandbox_workers[identity['pid']] = identity
+
+
+def graph_proof(proc, pid, owner, uid, bridge_sha, graph_sha):
+    chain = proof(proc, pid, owner, uid, bridge_sha, graph_sha)
+    mounts = {}
+    for row in (proc / str(pid) / 'mountinfo').read_text().splitlines():
+        fields = row.split()
+        mounts[fields[4]] = fields[5].split(',')
+    if 'ro' not in mounts.get('/tmp/work', []) or 'rw' not in mounts.get('/tmp/work/.rustcodegraph', []):
+        raise ValueError('Graph workspace or private index mount mode changed')
+    return chain
+
+
+def observe_graph(context):
+    proc = Path('/proc')
+    bridge_sha = context._candidate['executable_sha256']
+    graph_sha = context._candidate['reviewed_graph_sha256']
+    observed = None
+    for entry in proc.iterdir():
+        if not entry.name.isdecimal():
+            continue
+        try:
+            chain = graph_proof(proc, int(entry.name), context._gateway_identity, os.getuid(), bridge_sha, graph_sha)
+            observed = chain
+            break
+        except (OSError, ValueError, IndexError, KeyError):
+            continue
+    context.effect('mounts', observed is not None)
+    context._candidate.setdefault('graph_processes', []).append({
+        'worker': observed[0], 'bridge_sha256': bridge_sha, 'graph_sha256': graph_sha,
+        'namespaces': ['user', 'net', 'pid'], 'seccomp_filters_minimum': 2,
+        'workspace_read_only': True, 'private_index_writable': True})
+    for identity in observed:
+        context._sandbox_workers[identity['pid']] = identity

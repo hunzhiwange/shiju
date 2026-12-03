@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "scope": "component diagnosis: short private diagnostics root, default umask, explicit public full text replay options and public persisted UI readback",
+  "production_default_acceptance": false,
+  "empty_state_install": "not_run",
+  "gateway_source": "dc4e8ab5e56c317f981c5db836948db161b72804",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "b8c87f7ca1f60989c76a22fc97811320648d26392be72291914b5ce2ce05370c"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "4811ac105512d1fc6f414aa5fbae9c6d52799888229779d69606f6f96c57755a"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8"
+    }
+  },
+  "probe_source": {
+    "harness_sha256": "6d61b0ca96281c45c8a5fb5042a040113fa4ce0746b4dce6526991f0368d0c87",
+    "driver_sha256": "242ed24799fdc1b604a0d653349b22ce49d2a035f7862cfa9671a090b60f1566"
+  },
+  "runtime_sha256": {
+    "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+    "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+    "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+    "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+    "aionrs-acp": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8",
+    "build-receipt.json": "4d2ab40192035c5c8700582d933dfc9464fa5e5e6d32cbf2acd621484dc70387"
+  },
+  "actual_live_supplier": {
+    "namespaces": [
+      "user",
+      "net",
+      "pid"
+    ],
+    "seccomp_filters_minimum": 2,
+    "bridge_sha256": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8",
+    "engine_sha256": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d"
+  },
+  "model_source": "authenticated loopback fixture",
+  "completed_before_driver_failure": [
+    "official preloaded default discovery",
+    "two idempotent installation POSTs",
+    "selected-model stream with expected reply and one done",
+    "second turn with persisted reply as text",
+    "cancel after real upstream request began",
+    "next turn after cancel",
+    "gateway restart then persisted text replay"
+  ],
+  "phase_counters": {
+    "installation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 7,
+      "gateway_requests": 7,
+      "effects": 2,
+      "rejections": 0
+    },
+    "launch": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 12,
+      "gateway_requests": 4,
+      "effects": 4,
+      "rejections": 0
+    },
+    "session_model": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 5,
+      "gateway_requests": 6,
+      "effects": 2,
+      "rejections": 0
+    },
+    "continuation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 2,
+      "gateway_requests": 6,
+      "effects": 2,
+      "rejections": 0
+    },
+    "cancellation": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 3,
+      "gateway_requests": 2,
+      "effects": 1,
+      "rejections": 0
+    },
+    "recovery": {
+      "status": "blocked",
+      "reason": "not_run",
+      "assertions": 2,
+      "gateway_requests": 2,
+      "effects": 1,
+      "rejections": 0
+    }
+  },
+  "phase_counter_note": "Raw harness marks phases only at final classification; counters are retained after this later failure and are not full-acceptance statuses.",
+  "last_successful_chat": {
+    "phase": "recovery",
+    "upstream_requests": 1,
+    "fixture_failed": false,
+    "fixture_error": null,
+    "events": [
+      "chat.step_start",
+      "chat.delta",
+      "chat.step_finish",
+      "chat.session_updated",
+      "chat.done"
+    ],
+    "errors": []
+  },
+  "next_failure": {
+    "phase": "mounts",
+    "route": "/project-mcp/definitions/coexistence",
+    "status": 400,
+    "reason": "/project-mcp/definitions/coexistence HTTP 400: {\"code\":\"invalid_definition\"}"
+  },
+  "next_failure_fix": "omit cwd for Linux reviewed stdio; use project .shiju-harness/skills instead of unrecognized project .skills",
+  "gateway_cleanup": "passed",
+  "raw_report_sha256": "77e2d610750d3ac505a7602c8bd2f28cdb73fae9bacb83f36e40c7d07435eb0e",
+  "pending": [
+    "new default long socket and gateway-owned history regression",
+    "Host FS approval and denial",
+    "graph and selected/native skills",
+    "review revocation",
+    "physical execution counts",
+    "full tool/process cleanup",
+    "empty-state install",
+    "AMD64",
+    "supplier authorization"
+  ]
+}

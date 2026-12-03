@@ -20,6 +20,7 @@ class ToolsProbe:
         self.prompt = 'AionRS Linux tools ' + secrets.token_hex(12)
         self.reply = 'AIONRS_TOOLS_' + secrets.token_hex(12)
         self.fixtures, self.rejected = fixtures, rejected
+        self.observe, self.observation_error, self.observed_results = None, None, []
         self.failure, self.requests, self.pending, self.index = None, 0, None, 0
         self.steps = ['native', 'native_read', 'selected', 'selected_read', 'read', 'edit', 'edited_read', 'write', 'written_read', 'graph']
         if rejected:
@@ -28,6 +29,12 @@ class ToolsProbe:
     def response(self, payload):
         require(payload.get('model') == aionrs.MODEL and payload.get('stream') is True, 'AionRS tools model changed')
         self.requests += 1
+        if self.observe is not None:
+            observe, self.observe = self.observe, None
+            try:
+                observe()
+            except Exception as error:
+                self.observation_error = error
         tools = {row['function']['name']: row['function'] for row in payload.get('tools', [])}
         if self.pending:
             step, _, _, call = self.pending
@@ -45,6 +52,8 @@ class ToolsProbe:
                 require(self.fixtures[key] in text, 'Native file or isolated graph result missing')
             else:
                 require(not re.search('denied|failed|error', text, re.I), 'Approved native write failed')
+            self.observed_results.append({'step': step, 'original_call_id': call,
+                'outcome': 'rejected' if self.rejected else 'verified_result'})
             self.index += 1
         else:
             envelope = json.dumps(payload)
@@ -65,6 +74,8 @@ class ToolsProbe:
             name, arguments = 'Read', {'file_path': str(root / self.fixtures[kind]['name'] / 'references/value.txt')}
         elif step in ('read', 'edited_read', 'written_read'):
             name, arguments = 'Read', {'file_path': '/tmp/work/' + ('written.txt' if step == 'written_read' else 'edited.txt')}
+            if step in ('edited_read', 'written_read'):
+                arguments.update(offset=0, limit=1)  # Force a fresh range instead of the native unchanged-file cache stub.
         elif step == 'edit':
             name, arguments = 'Edit', {'file_path': '/tmp/work/edited.txt', 'old_string': self.fixtures['before'], 'new_string': self.fixtures['after']}
         elif step == 'write':
@@ -83,6 +94,11 @@ class ToolsProbe:
 
 def turn(context, query, session, server, probe):
     server.probe = probe
+    from .aionrs_linux_observation import observe, observe_graph
+    def observe_live():
+        observe(context, context._candidate_executable.with_name('aionrs'))
+        observe_graph(context)
+    probe.observe = observe_live
     decisions, seen = [], set()
     request = body(context, session, probe.prompt)
     request['options']['acp_permission_mode'] = 'approve-reads'
@@ -106,16 +122,36 @@ def turn(context, query, session, server, probe):
                 decisions.append((step, decision))
                 seen.add(row['id'])
             time.sleep(0.03)
-        rows = events(pending.result())
+        try:
+            rows = events(pending.result())
+        except Exception as error:
+            from verify_acp_approval import GatewayError
+            if isinstance(error, GatewayError):
+                context._candidate['failed_gateway_route'] = {
+                    'phase': 'mounts', 'route': '/chat/stream', 'status': error.status,
+                    'reason': re.sub(r'[0-9a-fA-F]{64}', '[redacted]', str(error))[:1000]}
+            raise
     text = ''.join(row['delta'] for row in rows if row['type'] == 'chat.delta')
+    context._candidate['last_tools_probe'] = {
+        'upstream_requests': probe.requests, 'completed_steps': probe.index,
+        'pending_step': probe.pending[0] if probe.pending else None,
+        'fixture_error': str(probe.failure)[:300] if probe.failure else None,
+        'events': [row['type'] for row in rows],
+        'original_results': probe.observed_results, 'approval_decisions': decisions,
+        'errors': [re.sub(r'[0-9a-fA-F]{64}', '[redacted]', str(row.get('error', '')))[:1000]
+                   for row in rows if row['type'] == 'chat.error']}
+
+    context._candidate.setdefault('tool_turns', []).append(dict(context._candidate['last_tools_probe']))
+    if probe.observation_error is not None:
+        raise probe.observation_error
     context.effect('mounts', probe.failure is None and probe.reply in text and sum(row['type'] == 'chat.done' for row in rows) == 1 and all(row['type'] != 'chat.error' for row in rows))
     context.effect('approval', decisions.count(('graph', 'reject' if probe.rejected else 'once')) == 1 and decisions.count(('write', 'reject' if probe.rejected else 'once')) == 1)
 
 
 def run(context, query, server, runtime, policy, token):
     fixtures = {'native': make_skill(context.workspace / '.aionrs/skills', 'native'),
-                'selected': make_skill(context.workspace / '.skills', 'selected'),
-                'unselected': make_skill(context.workspace / '.skills', 'unselected')}
+                'selected': make_skill(context.workspace / '.shiju-harness/skills', 'selected'),
+                'unselected': make_skill(context.workspace / '.shiju-harness/skills', 'unselected')}
     for key in ('before', 'after', 'written', 'denied_written', 'graph_value'):
         fixtures[key] = key.upper() + '_' + secrets.token_hex(12)
     (context.workspace / 'edited.txt').write_text(fixtures['before'])
@@ -134,7 +170,7 @@ def run(context, query, server, runtime, policy, token):
     review_policy(policy, context.home, token, first['projectID'])
     headers = {'X-Agent-Apps-Token': token}
     record = get(context, 'mounts', CATALOG, {'projectId': first['projectID'], 'id': 'coexistence',
-        'connection': {'transport': 'stdio', 'command': str(graph), 'args': arguments, 'env': {}, 'cwd': str(context.workspace)}}, extra_headers=headers)['record']
+        'connection': {'transport': 'stdio', 'command': str(graph), 'args': arguments, 'env': {}}}, extra_headers=headers)['record']
     from verify_acp_linux_backend import sha256
     get(context, 'mounts', CATALOG + '/coexistence', {'projectId': first['projectID'], 'expectedRevision': record['revision'],
         'linuxStdioSelection': {'action': 'select', 'sha256': sha256(graph), 'allowedTools': ['rustcodegraph_node']}}, method='PUT', extra_headers=headers)
@@ -142,6 +178,10 @@ def run(context, query, server, runtime, policy, token):
         session = first if not rejected else select_session(context, 'approval', query)
         turn(context, query, session['id'], server, ToolsProbe(fixtures, rejected=rejected))
         context.effect('mounts', (context.workspace / 'edited.txt').read_text() == fixtures['after'] and (context.workspace / 'written.txt').read_text() == fixtures['written'])
+        context._candidate.setdefault('host_filesystem_effects', []).append({
+            'rejected_turn': rejected, 'edited_matches_approved_content': True,
+            'written_matches_approved_content': True,
+            'rejected_write_content_absent': fixtures['denied_written'] not in (context.workspace / 'written.txt').read_text()})
     # Revocation applies to existing selections before any next model request.
     get(context, 'approval', CATALOG + '/coexistence', {'projectId': first['projectID'], 'expectedRevision': record['revision'],
         'linuxStdioSelection': {'action': 'disable'}}, method='PUT', extra_headers=headers)

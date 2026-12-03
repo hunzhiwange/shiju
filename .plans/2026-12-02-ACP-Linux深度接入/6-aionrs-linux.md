@@ -40,6 +40,8 @@
 
 2026-12-03 dc4e 默认环境：发现/幂等安装与initialize通过，session/new定位Aion自有MCP完整路径超过108字节；短私有TMPDIR、默认umask组件成功。长socket改用共享67d4无跟随目录FD接口，Broker/connector保持0700父目录、0600 socket、inode/UID/类型与撤权，补长路径/链接/替换/清理5项Rust用例（待跑）。短路径实际首轮模型1请求、预期文本/唯一done通过，在真实上游处理期间证明engine/bridge SHA、当前网关祖先、user/net/pid、NoNewPrivs与双seccomp；结束后观察时机误判已修。第二轮原生resume/load不支持保持如实声明，已沿既有Full纯文本机制补Linux受审SessionModel fresh-session；gateway在本轮append前按当前tenant查持久Info，校验原会话/项目/目录，复用可信history投影，客户端只提供最后当前user，不采其声称的历史。历史读取异常显式失败，无历史按首轮；历史工具为已执行文本、不恢复批准；fork原优先语义保留。新增6项Rust scope/replay/cancel用例待跑，Python34项通过。旧dc短路径+显式Full选项/公开UI历史读回继续诊断，不替代新默认正式证据。
 
+2026-12-03 短路径分阶段收束：attempt8真实回环/第二轮/取消/取消后续轮/网关重启文本回放通过，属于显式Full+公开UI读回诊断，非新默认。attempt14-tools mounts/approval/cleanup均passed、gateway_cleanup=passed；宿主Edit/Write独立磁盘效果、拒绝内容未落盘，Graph真实源码nonce与原生/选中技能正文/引用均经实际工具返回，12原callID结果关联。两份不同Graph进程证明固定SHA、当前祖先、user/net/pid、双seccomp、ro源码/rw独占索引，记录身份并实际清理。物理函数counter未测；工具单跑跳过模型阶段，总退出incomplete属诊断范围而非产品清理失败。夹具修正cwd、技能目录和缓存Read范围；Python38项通过。新默认正式链路待e103aaf8b+585db1cec重编、空态安装/AMD64/授权仍未完成。分阶段JSON见aionrs-arm64-{loopback,tools}-diagnostic.json，保留待回归。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

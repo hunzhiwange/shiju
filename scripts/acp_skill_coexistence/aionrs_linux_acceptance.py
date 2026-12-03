@@ -38,7 +38,13 @@ class LinuxModelHandler(aionrs.Handler):
 
 
 def get(context, phase, route, body=None, *, method=None, **kwargs):
-    return json.loads(context.request(phase, route, body, method=method, **kwargs))
+    try:
+        return json.loads(context.request(phase, route, body, method=method, **kwargs))
+    except GatewayError as error:
+        context._candidate['failed_gateway_route'] = {
+            'phase': phase, 'route': route.split('?', 1)[0], 'status': error.status,
+            'reason': re.sub(r'[0-9a-fA-F]{64}', '[redacted]', str(error))[:1000]}
+        raise
 
 
 def events(stream):
@@ -173,6 +179,7 @@ def run(context):
     spec = get(context, 'installation', '/global/config/acp/defaults')[AGENT]
     context._candidate['discovered_spec'] = spec
     context._candidate['reviewed_engine_sha256'] = contract['reviewed_files'][target]['aionrs']
+    context._candidate['reviewed_graph_sha256'] = contract['reviewed_files'][target]['rustcodegraph']
     runtime = Path(context.env['VIBEWINDOW_CONFIG_DIR']) / 'acp-runtime' / contract['revision']
     explicit = getattr(context, 'aionrs_explicit_entry', False)
     if explicit:
@@ -226,6 +233,15 @@ def run(context):
             'provider_id': PROVIDER, 'method_id': 'api-key', 'input': {'key': server.key}})['connection']
         identifier = connection['connection_id']
         get(context, 'session_model', f'/provider/connections/{identifier}/select', None, method='POST')
+        if getattr(context, 'aionrs_tools_only_diagnostic', False):
+            from .aionrs_linux_tools_acceptance import run as tools_run
+            tools_run(context, query, server, runtime, policy, token)
+            results['mounts'] = results['approval'] = {'status': 'passed'}
+            context.check('cleanup', get(context, 'cleanup', '/permission' + query) == [])
+            context.close_gateway()
+            context.effect('cleanup', not context.cleanup_failed)
+            results['cleanup'] = {'status': 'passed'}
+            return results
         session = select_session(context, 'session_model', query)['id']
         first = turn(context, 'session_model', query, session, server)
         second = turn(context, 'continuation', query, session, server, (first,))

@@ -1,0 +1,313 @@
+{
+  "schema": 1,
+  "gateway_source": "dc4e8ab5e56c317f981c5db836948db161b72804",
+  "scope": "short private diagnostics root; default umask; tools-only; public text replay options; preloaded reviewed artifacts",
+  "production_default_acceptance": false,
+  "raw_exit_code": 1,
+  "raw_error": {
+    "stage": "report",
+    "status": "blocked",
+    "category": "incomplete_offline_acceptance"
+  },
+  "raw_exit_explanation": "Tools-only intentionally skipped model lifecycle phases. Mounts, approval and cleanup passed; whole offline acceptance remains incomplete.",
+  "binaries": {
+    "gateway": {
+      "version": "0.7.10",
+      "sha256": "b8c87f7ca1f60989c76a22fc97811320648d26392be72291914b5ce2ce05370c"
+    },
+    "acp": {
+      "version": "0.8.11",
+      "sha256": "4811ac105512d1fc6f414aa5fbae9c6d52799888229779d69606f6f96c57755a"
+    },
+    "aionrs": {
+      "version": "0.8.11",
+      "sha256": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8"
+    }
+  },
+  "probe_source": {
+    "harness_sha256": "6d61b0ca96281c45c8a5fb5042a040113fa4ce0746b4dce6526991f0368d0c87",
+    "driver_sha256": "42f3cc4ff7a5f2b6844549b5e5fe5fed0fb41667375c38968052d43d775b7bc0"
+  },
+  "runtime_sha256": {
+    "aionrs": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d",
+    "rustcodegraph": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+    "rustcodegraph-receipt.json": "dc90caba1d99f35c31525dc0723005bc039f9eecf2b8fffa487670a61d911cc2",
+    "rustcodegraph.LICENSE": "e6d98f98c666bebe065ac2492a0a19232cc318d4d67bac3ca42ffb77bacc8809",
+    "aionrs-acp": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8",
+    "build-receipt.json": "4d2ab40192035c5c8700582d933dfc9464fa5e5e6d32cbf2acd621484dc70387"
+  },
+  "graph_processes": [
+    {
+      "worker": {
+        "pid": 122861,
+        "ppid": 122858,
+        "start": 1861425
+      },
+      "bridge_sha256": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8",
+      "graph_sha256": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+      "namespaces": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "seccomp_filters_minimum": 2,
+      "workspace_read_only": true,
+      "private_index_writable": true
+    },
+    {
+      "worker": {
+        "pid": 123290,
+        "ppid": 123287,
+        "start": 1865236
+      },
+      "bridge_sha256": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8",
+      "graph_sha256": "92a8e7da82835a70178a8e62f28d341280eb4ee1921f9be283d5138e5280d283",
+      "namespaces": [
+        "user",
+        "net",
+        "pid"
+      ],
+      "seccomp_filters_minimum": 2,
+      "workspace_read_only": true,
+      "private_index_writable": true
+    }
+  ],
+  "engine_process": {
+    "namespaces": [
+      "user",
+      "net",
+      "pid"
+    ],
+    "seccomp_filters_minimum": 2,
+    "bridge_sha256": "a5ba95147dc8e60be37031ebfede213088dc976aefed89eed583fb904101e5d8",
+    "engine_sha256": "69f598addff9832df1b6f73a7130568a00f8fd6d359fc075a213e9404395643d"
+  },
+  "host_filesystem_effects": [
+    {
+      "rejected_turn": false,
+      "edited_matches_approved_content": true,
+      "written_matches_approved_content": true,
+      "rejected_write_content_absent": true
+    },
+    {
+      "rejected_turn": true,
+      "edited_matches_approved_content": true,
+      "written_matches_approved_content": true,
+      "rejected_write_content_absent": true
+    }
+  ],
+  "tool_turns": [
+    {
+      "upstream_requests": 11,
+      "completed_steps": 10,
+      "pending_step": null,
+      "fixture_error": null,
+      "events": [
+        "chat.step_start",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.tool",
+        "chat.delta",
+        "chat.step_finish",
+        "chat.session_updated",
+        "chat.done"
+      ],
+      "original_results": [
+        {
+          "step": "native",
+          "original_call_id": "call_9b6afde916a6806488f5dd21",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "native_read",
+          "original_call_id": "call_e0319e9dee0797e9de51fab2",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "selected",
+          "original_call_id": "call_954faa620cbe10410c688c8b",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "selected_read",
+          "original_call_id": "call_71bfc6eade5d399a09cc8465",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "read",
+          "original_call_id": "call_ddd72326da567285de078492",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "edit",
+          "original_call_id": "call_d3c2f4b2a1ced5e6988b2d98",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "edited_read",
+          "original_call_id": "call_875e690c8466b1aae9d7a277",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "write",
+          "original_call_id": "call_122bbea6b661fde189f8b23b",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "written_read",
+          "original_call_id": "call_d5a228e51e0439bf4d61a121",
+          "outcome": "verified_result"
+        },
+        {
+          "step": "graph",
+          "original_call_id": "call_6de70e90a70558f230676fc7",
+          "outcome": "verified_result"
+        }
+      ],
+      "approval_decisions": [
+        [
+          "native",
+          "once"
+        ],
+        [
+          "native_read",
+          "once"
+        ],
+        [
+          "selected",
+          "once"
+        ],
+        [
+          "selected_read",
+          "once"
+        ],
+        [
+          "read",
+          "once"
+        ],
+        [
+          "edit",
+          "once"
+        ],
+        [
+          "edited_read",
+          "once"
+        ],
+        [
+          "write",
+          "once"
+        ],
+        [
+          "written_read",
+          "once"
+        ],
+        [
+          "graph",
+          "once"
+        ]
+      ],
+      "errors": []
+    },
+    {
+      "upstream_requests": 3,
+      "completed_steps": 2,
+      "pending_step": null,
+      "fixture_error": null,
+      "events": [
+        "chat.step_start",
+        "chat.tool",
+        "chat.tool",
+        "chat.delta",
+        "chat.step_finish",
+        "chat.session_updated",
+        "chat.done"
+      ],
+      "original_results": [
+        {
+          "step": "write",
+          "original_call_id": "call_baf80ae2a983ede0f02a6829",
+          "outcome": "rejected"
+        },
+        {
+          "step": "graph",
+          "original_call_id": "call_68f1fda0b2d6237bee22da6f",
+          "outcome": "rejected"
+        }
+      ],
+      "approval_decisions": [
+        [
+          "write",
+          "reject"
+        ],
+        [
+          "graph",
+          "reject"
+        ]
+      ],
+      "errors": []
+    }
+  ],
+  "correlated_original_ids": {
+    "count": 12,
+    "all_distinct": true
+  },
+  "physical_function_execution_counter": "not_measured; original-result ID correlation is not a physical function counter",
+  "passed_phases": {
+    "mounts": {
+      "status": "passed",
+      "assertions": 7,
+      "gateway_requests": 7,
+      "effects": 6,
+      "rejections": 0
+    },
+    "approval": {
+      "status": "passed",
+      "assertions": 16,
+      "gateway_requests": 1717,
+      "effects": 2,
+      "rejections": 1
+    },
+    "cleanup": {
+      "status": "passed",
+      "assertions": 2,
+      "gateway_requests": 1,
+      "effects": 1,
+      "rejections": 0
+    }
+  },
+  "gateway_cleanup": "passed",
+  "cleanup_scope": "Current gateway and recorded PID/start-time descendants including both distinct graph workers were reaped.",
+  "raw_report_sha256": "f04ae15b8aa2477fcae8eebffa24047ebfec1c31c02acb8a8983ec663cb82d27",
+  "pending": [
+    "new default long-path and gateway-owned replay regression",
+    "empty-state installation",
+    "AMD64 artifacts and runtime",
+    "physical function counters",
+    "supplier authorization"
+  ],
+  "probe_helpers_sha256": {
+    "scripts/verify_aionrs_linux_preloaded.py": "16eb5772922db264fab366d9e2064ead140fdc65c0608308b0008d0a260d85ed",
+    "scripts/acp_skill_coexistence/aionrs_linux_acceptance.py": "42f3cc4ff7a5f2b6844549b5e5fe5fed0fb41667375c38968052d43d775b7bc0",
+    "scripts/acp_skill_coexistence/aionrs_linux_observation.py": "832f01d827a56c81f466e6e5a3a9803bb0c943facc4f8499bd4daf999c0d2409",
+    "scripts/acp_skill_coexistence/aionrs_linux_tools_acceptance.py": "67898b7d49cf2cb407b6fafd0ba192465ffa97a64d7fdd8dc6e8c7a97c04cd42",
+    "scripts/acp_skill_coexistence/aionrs_linux_preloaded.py": "70d4560c6582ed1025509ec2118973bc426fb37f6fc0f340be4113140485ecee",
+    "scripts/acp_skill_coexistence/aionrs.py": "87acc3575cef634222c1502c772005acca1859fea8f045fb97d97980b02ab5ba"
+  }
+}

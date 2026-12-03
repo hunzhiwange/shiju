@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from acp_skill_coexistence.aionrs_linux_observation import proof
+from acp_skill_coexistence.aionrs_linux_observation import proof, graph_proof
 
 
 class ObservationTests(unittest.TestCase):
@@ -77,3 +77,18 @@ class ObservationTests(unittest.TestCase):
         (self.proc / '110/status').write_text('Uid:\t999999\t999999\t999999\t999999\n')
         with self.assertRaisesRegex(ValueError, 'another user'):
             self.check()
+
+
+    def test_graph_requires_readonly_source_and_writable_private_index(self):
+        mounts = self.proc / '120/mountinfo'
+        valid = ('1 0 0:0 / /tmp/work ro - tmpfs tmpfs ro\n'
+                 '2 1 0:0 / /tmp/work/.rustcodegraph rw - tmpfs tmpfs rw\n')
+        mounts.write_text(valid)
+        args = (self.proc, 120, self.owner, os.getuid(),
+                hashlib.sha256(self.bridge).hexdigest(), hashlib.sha256(self.engine).hexdigest())
+        self.assertEqual(graph_proof(*args)[0]['pid'], 120)
+        for invalid in [valid.replace('/tmp/work ro', '/tmp/work rw'),
+                        valid.replace('/tmp/work/.rustcodegraph rw', '/tmp/work/.rustcodegraph ro')]:
+            mounts.write_text(invalid)
+            with self.assertRaisesRegex(ValueError, 'mount mode'):
+                graph_proof(*args)

@@ -43,3 +43,48 @@ class AionrsLinuxSessionSelectionTests(unittest.TestCase):
     def test_rejects_an_unpersisted_model_before_the_first_turn(self):
         with self.assertRaisesRegex(AssertionError, 'did not persist'):
             driver.select_session(Context(wrong_model=True), 'session_model', '?directory=%2Fwork')
+
+
+class AionrsLiveObservationTests(unittest.TestCase):
+    def test_observes_the_supplier_during_the_real_model_request(self):
+        probe = driver.ChatProbe()
+        observed = []
+        probe.observe = lambda: observed.append('live')
+        answer, reason = probe.response({'model': driver.aionrs.MODEL, 'stream': True,
+            'messages': [{'role': 'user', 'content': probe.prompt}]})
+        self.assertEqual(observed, ['live'])
+        self.assertIsNone(probe.observe)
+        self.assertIsNone(probe.observation_error)
+        self.assertEqual(answer['content'], probe.reply)
+        self.assertEqual(reason, 'stop')
+
+    def test_keeps_a_failed_live_observation_for_the_acceptance_caller(self):
+        probe = driver.ChatProbe()
+        def reject():
+            raise ValueError('missing current isolated process')
+        probe.observe = reject
+        probe.response({'model': driver.aionrs.MODEL, 'stream': True,
+            'messages': [{'role': 'user', 'content': probe.prompt}]})
+        self.assertIsInstance(probe.observation_error, ValueError)
+        self.assertEqual(probe.requests, 1)
+
+
+class AionrsFreshReadTests(unittest.TestCase):
+    def test_post_edit_verification_forces_a_new_range_and_rejects_a_cache_stub(self):
+        from acp_skill_coexistence.aionrs_linux_tools_acceptance import ToolsProbe
+        probe = ToolsProbe({'after': 'ACTUAL_NEW_CONTENT', 'written': 'NEW_FILE'})
+        probe.index = probe.steps.index('edit')
+        probe.pending = ('edit', 'Edit', {}, 'approved-edit')
+        payload = {'model': driver.aionrs.MODEL, 'stream': True,
+            'tools': [{'function': {'name': 'Read'}}, {'function': {'name': 'Write'}}],
+            'messages': [{'role': 'tool', 'tool_call_id': 'approved-edit', 'content': 'Workspace file updated'}]}
+        answer, _ = probe.response(payload)
+        arguments = json.loads(answer['tool_calls'][0]['function']['arguments'])
+        self.assertEqual(arguments, {'file_path': '/tmp/work/edited.txt', 'offset': 0, 'limit': 1})
+        call_id = answer['tool_calls'][0]['id']
+        payload['messages'] = [{'role': 'tool', 'tool_call_id': call_id,
+                                'content': 'File unchanged since last read'}]
+        with self.assertRaisesRegex(AssertionError, 'result missing'):
+            probe.response(payload)
+        payload['messages'][0]['content'] = '1\tACTUAL_NEW_CONTENT'
+        probe.response(payload)

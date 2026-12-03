@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from io import BytesIO
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -107,9 +108,11 @@ class PoolsideCandidateTest(unittest.TestCase):
                 member.linkname = "outside"
                 archive.addfile(member, BytesIO(self.payload) if member.size else None)
         data = self.archive.read_bytes()
-        return {"bin": self.name, "size": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(),
-                "bin_sha256": hashlib.sha256(self.payload).hexdigest()}
+        return {"bin": self.name, "archive_size": len(data),
+                "archive_sha256": hashlib.sha256(data).hexdigest(),
+                "archive_unpacked_size": len(gzip.decompress(data)),
+                "bin_size": len(self.payload),
+                "files": {self.name: hashlib.sha256(self.payload).hexdigest()}}
 
     def test_verified_candidate_records_identity_for_each_architecture(self):
         for architecture, suffix in (("x64", "amd64"), ("arm64", "arm64")):
@@ -122,14 +125,14 @@ class PoolsideCandidateTest(unittest.TestCase):
                 self.assertEqual(entry.read_bytes(), self.payload)
                 self.assertEqual(self.context._report["poolside_candidate"], {
                     "version": poolside.VERSION, "architecture": architecture,
-                    "archive_sha256": candidate["sha256"],
-                    "entry_sha256": candidate["bin_sha256"],
+                    "archive_sha256": candidate["archive_sha256"],
+                    "entry_sha256": candidate["files"][candidate["bin"]],
                 })
                 entry.unlink()
 
     def test_rejects_archive_digest_before_decompression(self):
         candidate = self.candidate()
-        candidate["sha256"] = "0" * 64
+        candidate["archive_sha256"] = "0" * 64
         with patch.object(poolside.tarfile, "open") as opened:
             with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_mismatch"):
                 poolside.check_candidate(self.context, verifier, self.archive, candidate)
@@ -147,10 +150,10 @@ class PoolsideCandidateTest(unittest.TestCase):
                     poolside.check_candidate(self.context, verifier, self.archive, candidate)
                 self.assertFalse(self.entry.exists())
 
-    def test_rejects_oversized_entry_before_writing(self):
+    def test_rejects_excessive_unpacked_size_before_writing(self):
         candidate = self.candidate()
-        with patch.object(poolside, "MAX_ENTRY_SIZE", len(self.payload) - 1):
-            with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_layout"):
+        with patch.object(poolside, "MAX_ENTRY_SIZE", candidate["archive_unpacked_size"] - 1):
+            with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_unpacked_size_invalid"):
                 poolside.check_candidate(self.context, verifier, self.archive, candidate)
         self.assertFalse(self.entry.exists())
 
@@ -159,7 +162,7 @@ class PoolsideCandidateTest(unittest.TestCase):
             with self.subTest(reason=reason):
                 candidate = self.candidate()
                 if reason == "digest":
-                    candidate["bin_sha256"] = "0" * 64
+                    candidate["files"][candidate["bin"]] = "0" * 64
                 with patch.object(verifier, "pe_architecture", return_value="arm64"):
                     with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_.*mismatch"):
                         poolside.check_candidate(self.context, verifier, self.archive, candidate)
@@ -175,8 +178,9 @@ class PoolsideCandidateTest(unittest.TestCase):
 
     def test_malformed_archive_has_a_stable_failure_category(self):
         self.archive.write_bytes(b"invalid gzip")
-        candidate = {"bin": self.name, "size": self.archive.stat().st_size,
-                     "sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest()}
+        candidate = {"bin": self.name, "archive_size": self.archive.stat().st_size,
+                     "archive_unpacked_size": 10240,
+                     "archive_sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest()}
         with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_invalid"):
             poolside.check_candidate(self.context, verifier, self.archive, candidate)
         self.assertFalse(self.entry.exists())
@@ -207,3 +211,40 @@ class PoolsideCandidateTest(unittest.TestCase):
                 poolside.check_candidate(self.context, verifier, self.archive, candidate)
         self.assertFalse(self.entry.exists())
         self.assertNotIn("poolside_candidate", self.context._report)
+
+    def test_exact_unpacked_size_is_required_before_tar_processing(self):
+        for delta in (-1, 1):
+            with self.subTest(delta=delta):
+                candidate = self.candidate()
+                candidate["archive_unpacked_size"] += delta
+                with patch.object(poolside.tarfile, "open") as opened:
+                    with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_unpacked_size_mismatch"):
+                        poolside.check_candidate(self.context, verifier, self.archive, candidate)
+                opened.assert_not_called()
+                self.assertFalse(self.entry.exists())
+
+    def test_exact_entry_size_is_required_before_writing(self):
+        candidate = self.candidate()
+        candidate["bin_size"] += 1
+        with self.assertRaisesRegex(verifier.Failure, "poolside_candidate_archive_layout"):
+            poolside.check_candidate(self.context, verifier, self.archive, candidate)
+        self.assertFalse(self.entry.exists())
+
+    def test_pinned_candidates_remain_closed_and_have_complete_tar_manifests(self):
+        contract = json.loads((verifier.ROOT / (
+            "crates/libs/acp-agent-registry/src/managed_runtime/windows/poolside.json"
+        )).read_text())
+        for architecture, entry_size, unpacked_size in (
+            ("x86_64", 50742672, 50749440), ("aarch64", 46838160, 46848000),
+        ):
+            with self.subTest(architecture=architecture):
+                target = contract[architecture]
+                candidate = target["candidate"]
+                self.assertEqual(target["status"], "pending")
+                self.assertEqual(candidate["archive_format"], "tar_gz")
+                self.assertEqual(candidate["archive_unpacked_size"], unpacked_size)
+                self.assertEqual(candidate["bin_size"], entry_size)
+                self.assertEqual(list(candidate["files"]), [candidate["bin"]])
+                self.assertEqual(candidate["args"], ["acp"])
+                self.assertIs(candidate["cli_local"], False)
+                self.assertIs(candidate["session_model"], False)

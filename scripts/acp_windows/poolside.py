@@ -1,5 +1,6 @@
 """Check the pinned Poolside candidate and the Windows gateway launch gates."""
 
+import gzip
 import hashlib
 from io import BytesIO
 import json
@@ -39,16 +40,22 @@ def check_candidate(context, verifier, path, candidate):
     check(path.is_absolute() and path.is_file() and not verifier.linked(path),
           "poolside_candidate_not_regular_file")
     with path.open("rb") as stream:
-        payload = stream.read(candidate["size"] + 1)
-    check(len(payload) == candidate["size"] and hashlib.sha256(payload).hexdigest() == candidate["sha256"],
+        payload = stream.read(candidate["archive_size"] + 1)
+    check(len(payload) == candidate["archive_size"] and hashlib.sha256(payload).hexdigest() == candidate["archive_sha256"],
           "poolside_candidate_archive_mismatch")
     entry = context.root / candidate["bin"]
     created = False
     try:
-        with tarfile.open(fileobj=BytesIO(payload), mode="r:gz") as archive:
+        unpacked_size = candidate["archive_unpacked_size"]
+        check(0 < unpacked_size <= MAX_ENTRY_SIZE, "poolside_candidate_unpacked_size_invalid")
+        with gzip.GzipFile(fileobj=BytesIO(payload)) as source:
+            unpacked = source.read(unpacked_size + 1)
+        check(len(unpacked) == unpacked_size, "poolside_candidate_unpacked_size_mismatch")
+        with tarfile.open(fileobj=BytesIO(unpacked), mode="r:") as archive:
             member = archive.next()
             check(member is not None and member.isfile() and not member.issparse()
-                  and member.name == entry.name and 0 < member.size <= MAX_ENTRY_SIZE,
+                  and member.name == entry.name and 0 < member.size <= MAX_ENTRY_SIZE
+                  and member.size == candidate["bin_size"],
                   "poolside_candidate_archive_layout_mismatch")
             check(archive.next() is None, "poolside_candidate_archive_layout_mismatch")
             with archive.extractfile(member) as source, entry.open("xb") as destination:
@@ -61,7 +68,7 @@ def check_candidate(context, verifier, path, candidate):
                     remaining -= len(block)
                     digest.update(block)
                     destination.write(block)
-            check(digest.hexdigest() == candidate["bin_sha256"],
+            check(digest.hexdigest() == candidate["files"][candidate["bin"]],
                   "poolside_candidate_entry_digest_mismatch")
         check(verifier.pe_architecture(entry) == context.architecture,
               "poolside_candidate_architecture_mismatch")
@@ -70,14 +77,14 @@ def check_candidate(context, verifier, path, candidate):
         # A pre-existing destination belongs to its caller and must be preserved.
         if created:
             entry.unlink()
-        if isinstance(error, (tarfile.TarError, EOFError)):
+        if isinstance(error, (tarfile.TarError, gzip.BadGzipFile, EOFError)):
             check(False, "poolside_candidate_archive_invalid")
         raise
     context._report["poolside_candidate"] = {
         "version": VERSION,
         "architecture": context.architecture,
-        "archive_sha256": candidate["sha256"],
-        "entry_sha256": candidate["bin_sha256"],
+        "archive_sha256": candidate["archive_sha256"],
+        "entry_sha256": candidate["files"][candidate["bin"]],
     }
     return entry
 
@@ -163,4 +170,4 @@ def run(context):
 
     if stock:
         check_stock_entry(context, verifier, entry)
-    check(False, "poolside_managed_tar_gz_install_unavailable")
+    check(False, "poolside_explicit_eula_consent_unavailable")

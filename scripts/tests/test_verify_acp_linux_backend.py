@@ -220,12 +220,77 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(report["gateway_cleanup"], "passed")
         self.assertEqual(report["phases"]["session_model"]["upstream"], "loopback")
         self.assertEqual(report["phases"]["cli_local"]["status"], "not_supported")
+        self.assertEqual(report["offline"], {"status": "passed", "passed": True})
+        self.assertEqual(report["full"], {"status": "passed", "passed": True,
+                                          "authorization_gaps": []})
+
+    def test_offline_loopback_passes_with_separate_credential_gap(self):
+        def no_credentials(context):
+            results = self.populate(context, skip_effect="cli_local")
+            results["cli_local"] = {"status": "blocked", "reason": "credential_unavailable"}
+            return results
+
+        report = self.accept(no_credentials)
+        self.assertEqual(report["offline"], {"status": "passed", "passed": True})
+        self.assertEqual(report["full"], {"status": "blocked", "passed": False,
+                                          "authorization_gaps": ["cli_local"]})
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["exit_scope"], "full")
+        self.assertEqual(report["exit_code"], 1)
+        self.assertEqual(report["error"]["category"], "incomplete_acceptance")
+
+        self.args.offline_only = True
+        offline = self.accept(no_credentials)
+        self.assertFalse(offline["passed"])
+        self.assertEqual(offline["full"], report["full"])
+        self.assertEqual(offline["offline"], report["offline"])
+        self.assertEqual(offline["exit_scope"], "offline")
+        self.assertEqual(offline["exit_code"], 0)
+        self.assertNotIn("error", offline)
+
+    def test_offline_exit_preserves_required_phase_and_evidence_failures(self):
+        self.args.offline_only = True
+        cases = (
+            ("cleanup", {"status": "failed"}, "failed"),
+            ("cli_local", {"status": "blocked", "reason": "capability_unverified"}, "blocked"),
+            ("mounts", {"status": "blocked", "reason": "credential_unavailable"}, "blocked"),
+            ("session_model", {"status": "blocked", "reason": "credential_unavailable"}, "blocked"),
+            ("approval", {"status": "passed"}, "failed"),
+        )
+        for phase, outcome, status in cases:
+            def blocked_or_invalid(context):
+                results = self.populate(context, skip_effect=phase)
+                results["cli_local"] = {"status": "blocked", "reason": "credential_unavailable"}
+                results[phase] = outcome
+                return results
+
+            with self.subTest(phase=phase):
+                report = self.accept(blocked_or_invalid)
+                self.assertEqual(report["offline"], {"status": status, "passed": False})
+                self.assertEqual(report["exit_code"], 1)
+                if phase == "approval":
+                    self.assertEqual(report["error"]["category"], "missing_phase_evidence")
+
+    def test_supplier_model_is_not_offline_evidence(self):
+        self.args.offline_only = True
+
+        def supplier_model(context):
+            results = self.populate(context)
+            results["session_model"]["upstream"] = "supplier"
+            return results
+
+        report = self.accept(supplier_model)
+        self.assertTrue(report["full"]["passed"])
+        self.assertEqual(report["offline"], {"status": "blocked", "passed": False})
+        self.assertEqual(report["exit_code"], 1)
+        self.assertEqual(report["error"]["category"], "incomplete_offline_acceptance")
 
     def test_empty_report_is_rejected_even_after_gateway_start(self):
         report = self.accept(lambda _context: {})
         self.assertEqual(report["error"]["category"], "incomplete_phase_report")
         self.assertEqual(report["exit_code"], 1)
         self.assertEqual(report["assertions"], 0)
+        self.assertFalse(report["offline"]["passed"])
         self.assertEqual(self.gateways, ["started", "closed"])
 
     def test_candidate_mode_requires_formal_discovery(self):
@@ -234,6 +299,7 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(report["exit_code"], 1)
         self.assertEqual(report["error"]["stage"], "installation")
         self.assertEqual(report["error"]["category"], "candidate_evidence_missing")
+        self.assertEqual(report["offline"], {"status": "blocked", "passed": False})
 
     def test_deadline_closes_gateway_and_discards_temporary_state(self):
         def driver(_context):

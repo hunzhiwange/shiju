@@ -17,6 +17,13 @@ For missing evidence use "blocked" and a code from BLOCKED_REASONS. A failed
 phase may use "failed" with no extra fields. No message text, paths, payloads,
 or credentials belong in phase results.
 
+The report records full and offline outcomes. Offline acceptance requires a
+passed loopback model source and observed evidence for all applicable offline
+phases. A model phase blocked solely by unavailable credentials is reported
+under full.authorization_gaps. --offline-only selects the offline exit status
+without changing driver execution. The top-level passed still reflects full
+acceptance; each passing model phase records its actual upstream.
+
 Binary contracts: shiju --version, acp --build-version, and aionrs-acp --version.
 The native acp query must report compiled metadata. Its package --version can
 walk the build path looking for package.json and return 0.0.0-unknown. A binary
@@ -708,18 +715,28 @@ def classify_phases(results, phases):
         row.pop("reason", None)
         row.update(result)
 
-    if not any(phases[phase]["status"] == "passed" for phase in MODEL_PHASES):
-        return False
-    return all(row["status"] in ("passed", "not_supported") for row in phases.values())
+
+def acceptance_status(phases, *, exclude=(), offline=False):
+    included = [row for phase, row in phases.items() if phase not in exclude]
+    if any(row["status"] == "failed" for row in included):
+        return "failed"
+    if any(row["status"] not in ("passed", "not_supported") for row in included):
+        return "blocked"
+    upstreams = {phases[phase]["upstream"] for phase in MODEL_PHASES
+                 if phases[phase]["status"] == "passed"}
+    if not upstreams or (offline and upstreams != {"loopback"}):
+        return "blocked"
+    return "passed"
 
 
 def accept(args):
     phases = {phase: {"status": "blocked", "reason": "not_run", "assertions": 0,
                       "gateway_requests": 0, "effects": 0, "rejections": 0} for phase in PHASES}
+    exit_scope = "offline" if getattr(args, "offline_only", False) else "full"
     report = {"agent": args.agent, "architecture": None, "glibc": None, "binaries": {},
               "environment_kind": getattr(args, "environment_kind", "unspecified"),
               "source": {}, "phases": phases, "gateway_cleanup": "blocked", "passed": False,
-              "candidate": {}, "assertions": 0, "exit_code": 1}
+              "candidate": {}, "assertions": 0, "exit_scope": exit_scope, "exit_code": 1}
     stage = "host"
     try:
         if args.agent not in canonical_keys():
@@ -783,14 +800,9 @@ def accept(args):
                             raise AcceptanceError("gateway_cleanup_failed", phase="cleanup")
                         report["gateway_cleanup"] = "passed"
                     stage = "report"
-                    passed = classify_phases(results, phases)
+                    classify_phases(results, phases)
                     if getattr(args, "require_candidate_evidence", False):
                         check_candidate(phases, report["candidate"])
-                    if not passed:
-                        raise AcceptanceError("incomplete_acceptance", status=(
-                            "failed" if any(row["status"] == "failed" for row in phases.values())
-                            else "blocked"))
-        report.update(passed=True, exit_code=0)
     except DeadlineExceeded:
         report.update(error={"stage": stage, "category": "deadline_exceeded", "status": "failed"},
                       exit_code=124)
@@ -823,6 +835,28 @@ def accept(args):
         report["error"] = {"stage": stage, "category": "assertion_failed", "status": "failed"}
     except Exception:
         report["error"] = {"stage": stage, "category": "unexpected_failure", "status": "failed"}
+    else:
+        authorization_gaps = [
+            phase for phase in MODEL_PHASES if phases[phase]["status"] == "blocked"
+            and phases[phase].get("reason") == "credential_unavailable"
+        ]
+        full = acceptance_status(phases)
+        offline = acceptance_status(phases, exclude=authorization_gaps, offline=True)
+        report["full"] = {"status": full, "passed": full == "passed",
+                          "authorization_gaps": authorization_gaps}
+        report["offline"] = {"status": offline, "passed": offline == "passed"}
+        report["passed"] = report["full"]["passed"]
+        selected = report[exit_scope]
+        if selected["passed"]:
+            report["exit_code"] = 0
+        else:
+            report["error"] = {"stage": "report", "status": selected["status"],
+                               "category": ("incomplete_offline_acceptance" if exit_scope == "offline"
+                                            else "incomplete_acceptance")}
+    if "full" not in report:
+        status = report["error"]["status"]
+        report["full"] = {"status": status, "passed": False, "authorization_gaps": []}
+        report["offline"] = {"status": status, "passed": False}
     report["assertions"] = sum(row["assertions"] for row in phases.values())
     return report
 
@@ -856,6 +890,8 @@ def main():
         parser.add_argument("--" + role + "-bin", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--require-candidate-evidence", action="store_true")
+    parser.add_argument("--offline-only", action="store_true",
+                        help="use the offline outcome for the exit code; always report both outcomes")
     parser.add_argument("--environment-kind", default="unspecified", choices=(
         "unspecified", "native_host", "native_container", "userspace_emulation", "system_emulation",
     ), help="execution environment declared by the operator")

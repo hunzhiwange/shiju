@@ -87,3 +87,37 @@ fn acp_linux_auggie_private_projection_rejects_direct_stdio_and_foreign_http() {
         assert!(super::linux_mcp_projection(&[server], &["read_fixture".into()]).is_err());
     }
 }
+
+#[test]
+fn acp_linux_auggie_overrides_fail_before_installation_discovery() {
+    use agent_config::schema::AcpAgentConfig;
+    use std::collections::HashMap;
+    for (key, value) in [
+        ("AUGMENT_DISABLE_AUTO_UPDATE", "0"),
+        ("NODE_OPTIONS", "--import=/outside.mjs"),
+        ("AUGMENT_API_TOKEN", "fixture-unapproved"),
+        ("VW_ACP_LAUNCH_REFERENCE", "unowned"),
+    ] {
+        let config = AcpAgentConfig {
+            command: "/not-installed/auggie".into(),
+            args: vec!["--acp".into()],
+            env: HashMap::from([(key.into(), value.into())]),
+        };
+        assert!(
+            super::managed_entry(&config)
+                .unwrap_err()
+                .to_string()
+                .contains("without user overrides")
+        );
+    }
+    let fixed = AcpAgentConfig {
+        command: "/not-installed/auggie".into(),
+        args: vec!["--acp".into()],
+        env: HashMap::from([("AUGMENT_DISABLE_AUTO_UPDATE".into(), "1".into())]),
+    };
+    let error = super::managed_entry(&fixed).unwrap_err().to_string();
+    assert!(
+        !error.contains("without user overrides"),
+        "builtin flag passes syntax policy, but not installation verification"
+    );
+}

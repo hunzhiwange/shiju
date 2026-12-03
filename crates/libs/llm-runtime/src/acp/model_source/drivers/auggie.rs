@@ -16,6 +16,15 @@ mod windows_tests;
 pub(in crate::acp) fn managed_entry(
     config: &agent_config::schema::AcpAgentConfig,
 ) -> anyhow::Result<agent_config::schema::AcpAgentConfig> {
+    anyhow::ensure!(
+        std::path::Path::new(&config.command).is_absolute()
+            && config.args == ["--acp"]
+            && config
+                .env
+                .iter()
+                .all(|(key, value)| { key == "AUGMENT_DISABLE_AUTO_UPDATE" && value == "1" }),
+        "Auggie session_model requires fixed arguments without user overrides"
+    );
     let (command, args) = acp_agent_registry::reviewed_agent_command("auggie")
         .map_err(anyhow::Error::msg)?
         .ok_or_else(|| anyhow::anyhow!("Auggie Linux is not installed"))?;
@@ -24,10 +33,6 @@ pub(in crate::acp) fn managed_entry(
     anyhow::ensure!(
         supplied.is_absolute()
             && config.args == args
-            && config
-                .env
-                .iter()
-                .all(|(key, value)| key == "AUGMENT_DISABLE_AUTO_UPDATE" && value == "1")
             && (supplied.canonicalize()? == installed
                 || supplied.canonicalize()? == installed.with_file_name("auggie")),
         "Auggie session_model requires the exact reviewed installation without user overrides"

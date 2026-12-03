@@ -30,6 +30,10 @@ Auggie 安装入口现显式创建新受管根为 0700，立即复用 ancestry/o
 
 [旧二进制的私有 umask 诊断](evidence/auggie/2026-12-03-arm64-attempt-2-umask0077.json) 得到正式安装两次、37 成员摘要及 native initialize 的实际观察：安装 145 次断言/9 次 HTTP/4 个 effect，native initialize 1 个 effect。随后 session_model 选模 HTTP 400；模型请求与 MCP 计数均尚未发生，取消/恢复也未到达。异常中断前的部分观察不能视为整阶段 passed。独立请求追踪确认 400 为“changing a session model requires a new session”：带 title 创建会话会立即提交，现改用无标题预留会话并补独立测试，不放宽网关选模限制。继续后续诊断，同时等待包含安装根修复的同源码二进制，在原始 umask 下复验正式安装。
 
+修正预留会话后，[第四轮诊断](evidence/auggie/2026-12-03-arm64-attempt-4-reserved-diagnostic.json) 在选模返回“所选模型不可用或已禁用”。独立正式 provider API 观察确认：配置含 deepseek-v4.1-flash-1017，已选连接存在，但回环模型目录继承公共夹具 alpha/beta，使目标模型 status=unavailable。Auggie 专属回环 handler 现为经过 bearer 验证的 /v1/models 精确公布实际服务模型，非法路径/凭据拒绝；未改网关模型过滤。新增真实 HTTP 用例后 [Python 41 例通过](evidence/auggie/2026-12-03-python-gateway-fixture.txt)。后续复用公共 runner ed76be5454 的 --offline-only，离线退出与供应商账号授权结果单列。
+
+模型目录修正后，[第五轮诊断](evidence/auggie/2026-12-03-arm64-attempt-5-catalog-diagnostic.json) 到达生产选模预检，[实际错误](evidence/auggie/2026-12-03-arm64-request-5-diagnostic.json) 为 Bound ACP launches require a gateway-owned model environment。预检沿 native 默认入口带 AUGMENT_DISABLE_AUTO_UPDATE=1，而严格入口转换此前仅在发消息入口调用。现于共享 prepare_profile 增加 Auggie Linux 单分支，复用 managed_entry：只接受固定参数与精确 builtin env，核对受审 wrapper/host Node 并清空环境，再执行通用 bound 环境门控；不加通用白名单。追加独立 Rust 覆盖拒绝用例，未执行 Cargo。此修复需纳入 llm-runtime 及下游网关最小重编，预检仍不执行供应商或开放额外内容。
+
 ## 来源和完整性
 
 [linux-runtime.json](../../../../../patches/acp-model-source/auggie/linux-runtime.json) 固定 Node 24.22.3、Auggie 0.37.1、node-pty 1.2.0-beta.14，以及双架构的全部 37 个发布成员，覆盖 Node、patched bundle、session-model、linux-http、linux-mcp、launcher、原生执行锁、PTY JavaScript/ELF、许可证及八个系统库/loader。每个文件含 SHA-256 与 executable 位，不接受额外文件、链接或可写成员。

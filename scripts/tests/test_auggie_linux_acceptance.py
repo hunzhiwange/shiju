@@ -12,6 +12,8 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
+from urllib.request import Request, ProxyHandler, build_opener
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acp_skill_coexistence import auggie, auggie_linux_acceptance as acceptance
@@ -30,6 +32,20 @@ class GatewayAcceptanceTests(unittest.TestCase):
         self.assertEqual(request["options"], {"cwd": "/private/workspace", "full_access": False,
                                                "acp_permission_mode": "approve-reads"})
         self.assertEqual(request["model"], acceptance.MODEL_ID)
+
+    def test_loopback_catalog_advertises_only_the_authenticated_served_model(self):
+        http = build_opener(ProxyHandler({}))
+        with acceptance.model_server(acceptance.LinuxModelHandler, "fixture-catalog-key") as server:
+            url = f"http://127.0.0.1:{server.server_port}"
+            headers = {"Authorization": "Bearer fixture-catalog-key"}
+            with http.open(Request(url + "/v1/models", headers=headers), timeout=5) as response:
+                catalog = json.loads(response.read())
+            self.assertEqual(catalog, {"object": "list", "data": [
+                {"id": auggie.MODEL, "object": "model"}]})
+            for request in [Request(url + "/v1/models"), Request(url + "/other", headers=headers)]:
+                with self.assertRaises(HTTPError) as error:
+                    http.open(request, timeout=5)
+                self.assertEqual(error.exception.code, 403)
 
     def test_model_selection_reserves_an_unnamed_session_before_the_first_turn(self):
         context = Mock()

@@ -127,6 +127,23 @@ def observe(context, target):
         guard_sha256=target["files"]["package/native/exec-lock.node"]["sha256"])
 
 
+class LinuxModelHandler(auggie.Handler):
+    """Advertise the same model the authenticated Chat fixture actually serves."""
+
+    def do_GET(self):
+        if (self.path != "/v1/models"
+                or self.headers.get("Authorization") != "Bearer " + self.server.key):
+            self.send_error(403)
+            return
+        data = json.dumps({"object": "list", "data": [
+            {"id": auggie.MODEL, "object": "model"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
 class ChatProbe:
     def __init__(self, previous=()):
         self.prompt = "Auggie Linux private turn " + secrets.token_hex(16)
@@ -356,7 +373,7 @@ def run(context):
         context.effect("launch", hello.get("protocolVersion") == 1)
     service = context.counter_mcp_service()
     query = "?" + urlencode({"directory": str(context.workspace)})
-    with model_server(service.handler(auggie.Handler), secrets.token_hex(24)) as server:
+    with model_server(service.handler(LinuxModelHandler), secrets.token_hex(24)) as server:
         server.probe = ChatProbe()
         spec = get(context, "session_model", "/global/config/acp/defaults")["auggie"]
         context.request("session_model", "/global/config", {

@@ -1,0 +1,6 @@
+{
+  "phase": "session_model",
+  "route": "/session/ses_dc627dd8cffeUCD9vthbKu3sbR/acp-model-source",
+  "status": 400,
+  "detail": "/session/ses_dc627dd8cffeUCD9vthbKu3sbR/acp-model-source HTTP 400: {\"error\":\"所选模型不可用或已禁用\"}"
+}

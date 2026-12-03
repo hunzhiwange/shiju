@@ -202,6 +202,14 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
         resolved.status == "active" && !crate::prompt::is_acp_model(resolved),
         "ACP launch requires an active non-ACP model"
     );
+    // Selection previews and real turns must resolve the same reviewed Auggie
+    // native wrapper to its host Node before checking the bound environment.
+    #[cfg(target_os = "linux")]
+    let reviewed_auggie = if agent == "auggie" {
+        Some(drivers::auggie::managed_entry(config)?)
+    } else { None };
+    #[cfg(target_os = "linux")]
+    let config = reviewed_auggie.as_ref().unwrap_or(config);
     let bound = resolved.connection().is_some();
     if bound {
         validate_connection_environment(agent, config)?;

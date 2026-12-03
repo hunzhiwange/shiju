@@ -1,0 +1,6 @@
+{
+  "phase": "session_model",
+  "route": "/session/ses_dc621458cffeev800j7Jkjrss0/acp-model-source",
+  "status": 400,
+  "detail": "/session/ses_dc621458cffeev800j7Jkjrss0/acp-model-source HTTP 400: {\"error\":\"Bound ACP launches require a gateway-owned model environment\"}"
+}

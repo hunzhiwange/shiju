@@ -1,0 +1,46 @@
+test_duplicate_link_and_wrong_digest_members_are_not_written (scripts.tests.test_auggie_linux_runtime.CandidateArchiveTests) ... ok
+test_exact_elf_architecture_is_required_before_writing (scripts.tests.test_auggie_linux_runtime.CandidateArchiveTests) ... ok
+test_rejects_modified_and_redirected_archives (scripts.tests.test_auggie_linux_runtime.CandidateArchiveTests) ... ok
+test_compiled_filters_deny_reexec_and_foreign_abis (scripts.tests.test_auggie_node_guard.GuardArtifactTests) ... ok
+test_pins_each_artifact_and_rejects_an_external_dependency (scripts.tests.test_auggie_node_guard.GuardArtifactTests) ... ok
+test_pins_the_source_builder_and_official_headers (scripts.tests.test_auggie_node_guard.GuardArtifactTests) ... ok
+test_a_version_tag_on_another_symbol_does_not_satisfy_the_import (scripts.tests.test_auggie_ubuntu_closure.AbiTests) ... ok
+test_foreign_architecture_is_rejected_before_any_fetch (scripts.tests.test_auggie_ubuntu_closure.AbiTests) ... ok
+test_recursive_dependency_symbol_and_version_closure_is_required (scripts.tests.test_auggie_ubuntu_closure.AbiTests) ... ok
+test_archive_links_resolve_only_within_the_package (scripts.tests.test_auggie_ubuntu_closure.ArtifactTests) ... ok
+test_bad_cache_digest_and_symlink_never_fall_back_to_network (scripts.tests.test_auggie_ubuntu_closure.ArtifactTests) ... ok
+test_debian_reader_rejects_traversal_and_does_not_execute_scripts (scripts.tests.test_auggie_ubuntu_closure.ArtifactTests) ... ok
+test_zstd_bound_is_checked_before_allocating_or_decoding (scripts.tests.test_auggie_ubuntu_closure.ArtifactTests) ... ok
+test_modified_cleartext_or_rsa_signature_is_rejected (scripts.tests.test_auggie_ubuntu_closure.SignatureTests) ... ok
+test_official_fixed_key_authenticates_the_frozen_jammy_release (scripts.tests.test_auggie_ubuntu_closure.SignatureTests) ... ok
+test_other_public_key_packets_cannot_replace_the_fingerprint_anchor (scripts.tests.test_auggie_ubuntu_closure.SignatureTests) ... ok
+test_a_finished_fixture_without_gateway_done_cannot_count_as_completion (scripts.tests.test_auggie_linux_acceptance.GatewayAcceptanceTests) ... ok
+test_chat_probe_requires_native_tool_stream_and_prior_history (scripts.tests.test_auggie_linux_acceptance.GatewayAcceptanceTests) ... ok
+test_gateway_chat_requests_restricted_session_model_reads (scripts.tests.test_auggie_linux_acceptance.GatewayAcceptanceTests) ... ok
+test_installation_runs_twice_then_binds_the_pinned_native_payload (scripts.tests.test_auggie_linux_acceptance.GatewayAcceptanceTests) ... ok
+test_loopback_catalog_advertises_only_the_authenticated_served_model (scripts.tests.test_auggie_linux_acceptance.GatewayAcceptanceTests) ... ok
+test_model_selection_reserves_an_unnamed_session_before_the_first_turn (scripts.tests.test_auggie_linux_acceptance.GatewayAcceptanceTests) ... ok
+test_mounted_probe_uses_namespace_paths_and_rejects_wrong_result_id (scripts.tests.test_auggie_linux_acceptance.GatewayAcceptanceTests) ... ok
+test_missing_or_unusable_runtime_is_an_explicit_gap (scripts.tests.test_auggie_linux_acceptance.NodeRuntimeTests) ... ok
+test_requires_a_successful_stable_node_20_or_newer_version (scripts.tests.test_auggie_linux_acceptance.NodeRuntimeTests) ... ok
+test_ambiguous_anchor_does_not_change_entry (scripts.tests.test_auggie_linux_acceptance.PatchTests) ... ok
+test_missing_native_mcp_transport_or_config_anchor_does_not_publish_patch (scripts.tests.test_auggie_linux_acceptance.PatchTests) ... ok
+test_missing_or_ambiguous_transport_anchor_does_not_publish_patch (scripts.tests.test_auggie_linux_acceptance.PatchTests) ... ok
+test_native_discovery_requires_the_original_entry (scripts.tests.test_auggie_linux_acceptance.PatchTests) ... ok
+test_redirected_transport_destination_does_not_modify_external_file (scripts.tests.test_auggie_linux_acceptance.PatchTests) ... ok
+test_restricted_patch_preserves_surrounding_bytes (scripts.tests.test_auggie_linux_acceptance.PatchTests) ... ok
+test_wrong_bridge_does_not_change_entry (scripts.tests.test_auggie_linux_acceptance.PatchTests) ... ok
+test_gateway_install_failure_does_not_discover_or_record_a_candidate (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_gateway_requires_formal_install_support_before_posting (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_interrupted_staging_leaves_no_package_and_can_retry (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_rejects_a_link_even_with_a_matching_archive_digest (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_rejects_a_modified_archive_before_staging (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_rejects_redirected_file_and_missing_execute_permission (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_rejects_redirected_or_incomplete_cache_without_repair (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_repeated_staging_reuses_only_the_complete_verified_package (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+test_stages_only_the_verified_native_package (scripts.tests.test_auggie_linux_acceptance.StagingTests) ... ok
+
+----------------------------------------------------------------------
+Ran 41 tests in 0.545s
+
+OK

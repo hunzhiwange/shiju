@@ -26,6 +26,10 @@
 
 旧二进制在明确记录的 umask 0077 下仅作诊断：正式安装/发现完成两次，37 成员复核、native initialize 有实际回执（installation 145 assertions / 9 HTTP / 4 effects，launch 1 effect），随后 session_model 在选模阶段 HTTP 400，尚无模型回环或 MCP 执行/批准/拒绝计数。原始失败及诊断保留在 evidence/auggie。正式安装须任务 1 包含根目录修复后重编 acp-agent-registry 与下游网关/ACP，再用原始 umask 0002 回归；HTTP 400 已经独立请求追踪确认为“changing a session model requires a new session”：验收脚本带 title 创建了已提交会话，现改用无标题预留会话，保持正式 API 的选模边界；无需为该脚本修复改网关。当前继续诊断后续阶段，不将私有 umask 结果算修复后通过。
 
+2026-12-03 后续诊断：预留会话后选模 400“模型不可用”，provider API 实测配置模型存在/连接已选，但夹具继承的 /v1/models 仅含 alpha/beta，目标模型被发现层标 unavailable。已在 Auggie 专属 handler 实现仅精确路径、正确 bearer 才返回实际服务模型的目录，补真实 HTTP 拒绝用例；Python 共 41 例通过。后续复用公共 runner ed76be5454 的 --offline-only，授权缺口仍单列。此处为脚本修复，无须因此重编 Rust；私有安装根修复 40223edce 仍需重编并在原始 umask 复验。
+
+2026-12-03 第五轮诊断：目录修正后选模到生产 profile 预检，实际拒绝为 Bound ACP launches require a gateway-owned model environment。默认 builtin AUGMENT_DISABLE_AUTO_UPDATE=1 与 native wrapper 尚未经 Auggie 专属转换；发消息入口已有转换，预检未复用。已在 model_source/mod.rs::prepare_profile 加仅限 Auggie Linux 的单分支，复用严格 managed_entry 先核对固定入口/参数/精确 env，再转换为受审 host Node 并清空 env，不放宽通用门控。新增独立 Rust 环境覆盖拒绝测试，未执行 Cargo；需 llm-runtime 与下游网关增量重编。原始失败和临时私有 umask 的后续诊断均保留，模型/MCP/恢复仍未宣称通过。
+
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `auggie`，历史受审版本 `0.37.1`，对照 `docs/dev/acp/mcp-acceptance/auggie.md`。

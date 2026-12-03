@@ -527,7 +527,7 @@
           "executable": false
         },
         "package/linux-http.mjs": {
-          "sha256": "d3750dbe4142e37033200dbea167309f41f0fedee9504cdf53f08779596e0a70",
+          "sha256": "41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7",
           "executable": false
         },
         "package/linux-launch.mjs": {
@@ -1088,7 +1088,7 @@
           "executable": false
         },
         "package/linux-http.mjs": {
-          "sha256": "d3750dbe4142e37033200dbea167309f41f0fedee9504cdf53f08779596e0a70",
+          "sha256": "41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7",
           "executable": false
         },
         "package/linux-launch.mjs": {

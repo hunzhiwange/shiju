@@ -1,0 +1,38 @@
+Linux aarch64
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="22.04"
+VERSION="22.04.5 LTS (Jammy Jellyfish)"
+v24.22.3
+8f9c2a55879e9705cb285b6cdd649d95df642c6720f052cb30f300d2677da99f  node
+41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7  package/linux-http.mjs
+
+✔ Linux candidate streams over only the configured Unix socket (10.630826ms)
+✔ Linux candidate refuses redirected and non-private socket paths (0.884847ms)
+✔ Linux candidate rejects other routes and unrestricted launches (0.360939ms)
+✔ Linux candidate never follows a redirect (2.919384ms)
+✔ Linux candidate forwards cancellation (0.930974ms)
+✔ Linux candidate cancels an active response stream (2.519134ms)
+✔ Linux candidate closes the relay when its body reader is cancelled (1.158177ms)
+✔ Linux candidate preserves a broken response as a transport error (0.947075ms)
+✔ candidate launcher uses only fixed namespace paths and keeps credentials in files (0.201401ms)
+✔ bootstrap derives aliases only from the bearer-scoped host catalog without calling tools (1.372541ms)
+✔ candidate launcher rejects argument overrides and unreviewed MCP selections (0.113162ms)
+✔ candidate launcher applies ask-user permissions only to the host tool catalog (0.075901ms)
+✔ host projection becomes native HTTP config without importing user settings (0.161254ms)
+✔ projection rejects subprocesses, foreign origins, credentials and alias collisions (0.10484ms)
+✔ MCP transport rejects other services, query paths, methods and bearer tokens (0.139676ms)
+✔ tool history retains associations, text order and reasoning (0.204077ms)
+✔ unknown content and mismatched model fail closed (0.094971ms)
+✔ stream preserves UTF-8 and assembles parallel tool arguments before execution (1.410304ms)
+✔ truncated or failed streams never produce successful completion (0.343334ms)
+✔ unknown tools and invalid JSON cannot execute from an otherwise complete stream (1.72357ms)
+✔ restricted view allows native and selected files and rejects escaped paths (4.88061ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 54.185644

@@ -1,6 +1,6 @@
 # Auggie 0.37.1 Linux 验收
 
-状态：待回归。2026-12-03 已完成双架构静态制品装配与正式安装/会话接线，尚未运行 Cargo、单元测试、Node/Auggie 或 Linux 实机验收。静态来源、摘要和源码审阅不代表运行通过；原生供应商登录及授权模型单列，不作为离线 session_model 链路前置。
+状态：待回归。2026-12-03 已完成双架构静态制品装配与正式安装/会话接线，实施阶段未运行 Cargo、单元测试、Node/Auggie 或 Linux 实机验收；本轮已进入专属脚本回归，结果如下。静态来源、摘要和源码审阅不代表运行通过；原生供应商登录及授权模型单列，不作为离线 session_model 链路前置。
 
 | 路径 | x86_64 / aarch64 GNU 实现 | 待运行证据 |
 | --- | --- | --- |
@@ -9,6 +9,18 @@
 | 技能与 MCP | SkillLease 快照、只读 HTTP 投影、原 call ID 严格审批消费 | 真实批准一次、拒绝零次、撤权 |
 | 进程和历史 | threads-only 第一阶段、N-API 同步 TSYNC 禁 exec；确认回收后提交历史 | 命名空间、双层 seccomp、取消、恢复与清理 |
 | cli_local | 固定 loader/native wrapper，完整安装来源校验 | 无授权时记录 credential_unavailable；授权验收另列 |
+
+## 2026-12-03 专属脚本回归
+
+Python 3.9.6 定向运行 `test_auggie_linux_runtime.py`、`test_auggie_node_guard.py`、`test_auggie_ubuntu_closure.py`、`test_auggie_linux_acceptance.py`，39 例通过，零失败/跳过。公共 runner/平台回执检查及 Rust 构建由任务 1 负责，本任务未重复执行。
+
+两台 Ubuntu 22.04.5 分别用受审 Node 24.22.3 和私有 Ubuntu loader/libraries 执行四个 Node 文件（session-model、linux-http、linux-launch、linux-mcp），使用 `--test --test-isolation=none` 保证测试进程持续使用该受审 loader。x86_64 和 aarch64 均为 21 例通过，零失败、取消或跳过。macOS 首轮只有 10 例执行、9 例 Linux 跳过；该结果没有计作 Linux 通过。
+
+两种架构首轮均复现活动响应取消返回通用 Error：Node IncomingMessage 的中断在 Readable.toWeb 后表现为 ECONNRESET。已在 Unix 响应体显式传递 AbortError 并销毁上游连接，补充 reader.cancel 断连和普通传输错误保持原语义的用例，修复后各 21 例全部通过。新模块 SHA-256 为 `41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7`，已更新双架构安装清单并重新离线装配。
+
+原始日志、环境与来源摘要见 [脚本回执](evidence/auggie/2026-12-03-scripts.json)。候选已暂存在各自虚拟机 `/tmp/shiju-auggie-unit-8c4edabf27-{x64,arm64}-1/candidate-v2`，37 个成员逐一校验；宿主对应 `target/auggie-linux-runtime/{x64,arm64}-regression-v2`。这些是实物制品校验和脚本单元结果，尚不是供应商沙箱/网关回环通过。
+
+下一步等待任务 1 提供包含本次模块/清单修复的同源码网关二进制，执行正式安装、供应商进程、模型多轮、MCP 审批/撤权、取消/恢复及清理。供应商付费授权仍单列，任务卡在这些回归全部通过后再删除。
 
 ## 来源和完整性
 
@@ -36,7 +48,7 @@ Auggie 专属工厂只接受当前安装命令及固定参数。Linux session_mo
 
 公共观察接口从当前网关 PID/starttime 的后代链找到同 UID 的真实供应商；核对独立 user/net/pid namespace、NNP、至少双层 seccomp、固定 loader/node/guard 摘要及执行映射。MCP 使用唯一 nonce、精确受审 dash 命令和独立 0600 计数文件，核对真实子进程与模型原 call ID 的续轮，批准应一次、拒绝应零次。观察不到不能填 passed。独立 SID 工作者也必须确认清理。Linux /proc 可见性、供应商权限提示标题及取消/恢复具体行为都留给实机回归，不作静态通过声明。
 
-## 统一回归命令（本轮未执行）
+## 统一回归入口
 
 已就绪环境：`/tmp/shiju-acp-amd64.U9nv63u8/ssh-amd64` 为完整 x86_64 Ubuntu 22.04；`/tmp/shiju-acp-lima-arm64/ssh-arm64` 为 ARM64 Ubuntu 22.04。环境说明 `/tmp/shiju-acp-amd64.U9nv63u8/acceptance-environments.md`。将提交后的源码传入各自 `$HOME/acp-acceptance/workspace`，分别在虚拟机内执行：
 

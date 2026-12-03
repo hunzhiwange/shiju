@@ -1,0 +1,38 @@
+Linux x86_64
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="22.04"
+VERSION="22.04.5 LTS (Jammy Jellyfish)"
+v24.22.3
+a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01  node
+41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7  package/linux-http.mjs
+
+✔ Linux candidate streams over only the configured Unix socket (187.396979ms)
+✔ Linux candidate refuses redirected and non-private socket paths (20.082537ms)
+✔ Linux candidate rejects other routes and unrestricted launches (12.349472ms)
+✔ Linux candidate never follows a redirect (48.347186ms)
+✔ Linux candidate forwards cancellation (28.364218ms)
+✔ Linux candidate cancels an active response stream (64.658547ms)
+✔ Linux candidate closes the relay when its body reader is cancelled (36.457284ms)
+✔ Linux candidate preserves a broken response as a transport error (42.287025ms)
+✔ candidate launcher uses only fixed namespace paths and keeps credentials in files (3.097ms)
+✔ bootstrap derives aliases only from the bearer-scoped host catalog without calling tools (39.70806ms)
+✔ candidate launcher rejects argument overrides and unreviewed MCP selections (3.871678ms)
+✔ candidate launcher applies ask-user permissions only to the host tool catalog (2.541006ms)
+✔ host projection becomes native HTTP config without importing user settings (16.216821ms)
+✔ projection rejects subprocesses, foreign origins, credentials and alias collisions (3.644644ms)
+✔ MCP transport rejects other services, query paths, methods and bearer tokens (4.615407ms)
+✔ tool history retains associations, text order and reasoning (5.667036ms)
+✔ unknown content and mismatched model fail closed (3.1085ms)
+✔ stream preserves UTF-8 and assembles parallel tool arguments before execution (37.716948ms)
+✔ truncated or failed streams never produce successful completion (8.469884ms)
+✔ unknown tools and invalid JSON cannot execute from an otherwise complete stream (28.943412ms)
+✔ restricted view allows native and selected files and rejects escaped paths (345.705789ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1618.832152

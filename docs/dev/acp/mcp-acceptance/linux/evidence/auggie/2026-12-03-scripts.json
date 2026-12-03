@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-03",
+  "implementation_base": "8c4edabf27",
+  "scope": "Auggie-exclusive Python and Node scripts; no Cargo or shared runner execution",
+  "python": {
+    "version": "3.9.6",
+    "tests": 39,
+    "passed": 39,
+    "failed": 0,
+    "skipped": 0,
+    "log": "2026-12-03-python.txt"
+  },
+  "linux": {
+    "x64": {
+      "node": "24.22.3",
+      "os": "Ubuntu 22.04.5 LTS",
+      "tests": 21,
+      "passed": 21,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "isolation": "Node --test-isolation=none under pinned loader/library path",
+      "log": "2026-12-03-x64-node.txt",
+      "candidate": {
+        "arch": "x64",
+        "verified_files": 37,
+        "candidate": "/tmp/shiju-auggie-unit-8c4edabf27-x64-1/candidate-v2"
+      }
+    },
+    "arm64": {
+      "node": "24.22.3",
+      "os": "Ubuntu 22.04.5 LTS",
+      "tests": 21,
+      "passed": 21,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "isolation": "Node --test-isolation=none under pinned loader/library path",
+      "log": "2026-12-03-arm64-node.txt",
+      "candidate": {
+        "arch": "arm64",
+        "verified_files": 37,
+        "candidate": "/tmp/shiju-auggie-unit-8c4edabf27-arm64-1/candidate-v2"
+      }
+    }
+  },
+  "pending": [
+    "shared runner/platform receipts owned by task 1",
+    "same-source gateway binaries including reviewed module/manifest fix",
+    "real supplier process and gateway loopback regression",
+    "separately authorized supplier paid models"
+  ],
+  "sources": {
+    "patches/acp-model-source/auggie/linux-http.mjs": "41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7",
+    "patches/acp-model-source/auggie/linux-runtime.json": "63c0ee4619fb28a0f1b58b64b29702d9f61502c5bc673927ae0bfe15a0b2078e",
+    "patches/acp-model-source/auggie/session-model.test.mjs": "c14f63794579125bf57c6b9844419830c55823ebe1da6759cbed305d39696410",
+    "patches/acp-model-source/auggie/linux-http.test.mjs": "5a3de0b7cfcce7d15fb5cf09e1d054c724309739e9cbc438adb9e2db6b7c73e5",
+    "patches/acp-model-source/auggie/linux-launch.test.mjs": "0da26d64e4edd702299520541cc7d7c4fa1293606a19f2bd1415514875b329b6",
+    "patches/acp-model-source/auggie/linux-mcp.test.mjs": "fd31a6e8241891ea3b0aef29affd77bc0cbc054593b4e84e33a898dcb3df941b",
+    "scripts/tests/test_auggie_linux_runtime.py": "e0ee0237ef8e920b30f4d811d7c5bd0357202ffa5be174323bdce0c39e645e12",
+    "scripts/tests/test_auggie_node_guard.py": "9474cfb1349d0f0bae56c76d02439359d474ff6d67efb49add7bba547362343c",
+    "scripts/tests/test_auggie_ubuntu_closure.py": "0988d17358c58f1e1e1584261bc1629ffa0bc9d6ea6d2a38507bdb960ebbc244",
+    "scripts/tests/test_auggie_linux_acceptance.py": "209e777d8394c0acc774fbaf4422273f7b5a931774740963a1c132fa1a737fd4"
+  }
+}

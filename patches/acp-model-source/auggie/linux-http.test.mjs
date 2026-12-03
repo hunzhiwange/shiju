@@ -87,7 +87,10 @@ test('Linux candidate forwards cancellation', { skip: process.platform !== 'linu
 });
 
 test('Linux candidate cancels an active response stream', { skip: process.platform !== 'linux' }, async t => {
+  let closed;
+  const disconnected = new Promise(resolve => { closed = resolve; });
   await fixture(t, (_request, response) => {
+    response.once('close', closed);
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     response.write('data: first\n\n');
   });
@@ -97,4 +100,36 @@ test('Linux candidate cancels an active response stream', { skip: process.platfo
   assert.equal((await reader.read()).done, false);
   controller.abort();
   await assert.rejects(reader.read(), { name: 'AbortError' });
+  await disconnected;
 });
+
+test('Linux candidate closes the relay when its body reader is cancelled',
+  { skip: process.platform !== 'linux', timeout: 10000 }, async t => {
+    let closed;
+    const disconnected = new Promise(resolve => { closed = resolve; });
+    await fixture(t, (_request, response) => {
+      response.once('close', closed);
+      response.writeHead(200);
+      response.write('first');
+    });
+    const response = await relayFetch(url, options);
+    const reader = response.body.getReader();
+    assert.equal((await reader.read()).done, false);
+    await reader.cancel();
+    await disconnected;
+  });
+
+test('Linux candidate preserves a broken response as a transport error',
+  { skip: process.platform !== 'linux', timeout: 10000 }, async t => {
+    let disconnect;
+    await fixture(t, (_request, response) => {
+      disconnect = () => response.destroy();
+      response.writeHead(200);
+      response.write('first');
+    });
+    const response = await relayFetch(url, options);
+    const reader = response.body.getReader();
+    assert.equal((await reader.read()).done, false);
+    disconnect();
+    await assert.rejects(reader.read(), error => error.name !== 'AbortError');
+  });

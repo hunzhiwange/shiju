@@ -16,6 +16,10 @@
 
 本轮只执行静态下载、签名/ELF 分析、原生锁静态交叉生成、离线装配和局部格式化；未运行 Cargo、单元测试、Node/Auggie 或实机探针。首次离线提取的 zstd helper 缺失已用有界数据解码修复后完成。双架构 Ubuntu 环境已就绪，余项为统一回归与真实回执；供应商账号/授权模型单列，不作为离线链路前置。最小启动命令及证据要求见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/auggie.md)。保持生产完整性与沙箱门控，不把待回归写成运行已通过。
 
+2026-12-03 统一回归进展：专属 Python 39 例全部通过。macOS Node 首轮 10 例通过/9 例 Linux 跳过，随后在专用 x86_64 与 ARM64 Ubuntu 22.04.5 上使用固定 Node 24.22.3、私有 loader/libraries 执行；两架构初次均暴露活动响应取消错误类型，已修复 Unix HTTP 响应体的 AbortError 和实际断连，并补 reader.cancel 与普通传输错误测试。修复后每架构 21 例全部通过，零跳过。双架构运行时按新模块摘要重新装配，并暂存至虚拟机 candidate-v2；37 成员核对回执见验收记录。
+
+当前等待任务 1 的同源码网关二进制，本任务未运行 Cargo、公共 runner/平台回执检查或真实供应商网关验收。构建必须包含本次模块和 linux-runtime.json 摘要修复。生产门控、独立网络空间与授权限制不变；账号/付费模型仍单列。任务继续待回归，所有回归通过后再删除。
+
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `auggie`，历史受审版本 `0.37.1`，对照 `docs/dev/acp/mcp-acceptance/auggie.md`。

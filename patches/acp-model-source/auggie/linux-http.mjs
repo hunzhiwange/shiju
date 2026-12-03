@@ -21,6 +21,32 @@ export function mcpFetch(url, options = {}) {
   return privateUnixFetch(target, { ...options, method: options.method ?? 'GET' });
 }
 
+// Node's IncomingMessage reports an aborted response as ECONNRESET. Preserve
+// fetch cancellation on the body even after the headers promise has resolved.
+function responseBody(incoming, signal) {
+  const reader = Readable.toWeb(incoming).getReader();
+  let cleanup = () => {};
+  return new ReadableStream({
+    start(controller) {
+      const abort = () => {
+        controller.error(new DOMException('The operation was aborted', 'AbortError'));
+        incoming.destroy();
+      };
+      cleanup = () => signal?.removeEventListener('abort', abort);
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) abort();
+    },
+    async pull(controller) {
+      try {
+        const { value, done } = await reader.read();
+        if (done) { cleanup(); controller.close(); }
+        else controller.enqueue(value);
+      } catch (error) { cleanup(); controller.error(error); }
+    },
+    cancel(reason) { cleanup(); return reader.cancel(reason); },
+  });
+}
+
 function privateUnixFetch(target, options) {
   if (process.platform !== 'linux' || process.env.SHIJU_AUGGIE_RESTRICTED !== '1')
     throw new Error('Auggie Unix relay requires the restricted Linux launch');
@@ -44,7 +70,7 @@ function privateUnixFetch(target, options) {
         if (status >= 300 && status < 400) throw new Error('Auggie Unix relay rejected a redirect');
         const empty = status === 204 || status === 205;
         if (empty) incoming.resume();
-        resolve(new Response(empty ? null : Readable.toWeb(incoming), { status, headers }));
+        resolve(new Response(empty ? null : responseBody(incoming, options.signal), { status, headers }));
       } catch (error) {
         incoming.destroy();
         reject(error);

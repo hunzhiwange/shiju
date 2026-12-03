@@ -4,7 +4,8 @@ use crate::types::AcpAgentConfig;
 use std::collections::HashMap;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::Path;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
 
 #[test]
 fn acp_linux_auggie_stage_can_only_be_held_by_one_process_owner() {
@@ -40,36 +41,60 @@ fn acp_linux_auggie_config_permits_only_two_private_regular_files() {
     assert!(verify_staged_config(config).is_err());
 }
 
+fn client(workspace: &Path, relay_socket: PathBuf, args: Vec<String>) -> AcpClient {
+    AcpClient::new(
+        "auggie",
+        AcpAgentConfig {
+            command: workspace.join("node").to_string_lossy().into(),
+            args,
+            env: HashMap::from([("VW_ACP_LAUNCH_REFERENCE".into(), "fixture-reference".into())]),
+        },
+    )
+    .with_desktop_workspace(Some(workspace.into()))
+    .with_permission_mode(PermissionMode::ApproveReads)
+    .with_auggie_sandbox(Some(AuggieSandbox {
+        workspace: workspace.into(),
+        home: workspace.join("linux/state"),
+        launch: workspace.into(),
+        history: workspace.join("linux/state/history"),
+        skill_roots: Vec::new(),
+        relay_socket,
+    }))
+}
+
 #[test]
 fn acp_linux_auggie_launch_rejects_unreviewed_runtime_and_custom_arguments() {
     let root = tempfile::tempdir().unwrap();
-    let make_client = |args| {
-        let workspace = root.path().to_path_buf();
-        AcpClient::new(
-            "auggie",
-            AcpAgentConfig {
-                command: workspace.join("node").to_string_lossy().into(),
-                args,
-                env: HashMap::from([(
-                    "VW_ACP_LAUNCH_REFERENCE".into(),
-                    "fixture-reference".into(),
-                )]),
-            },
-        )
-        .with_desktop_workspace(Some(workspace.clone()))
-        .with_permission_mode(PermissionMode::ApproveReads)
-        .with_auggie_sandbox(Some(AuggieSandbox {
-            workspace: workspace.clone(),
-            home: workspace.join("linux/state"),
-            launch: workspace.clone(),
-            history: workspace.join("linux/state/history"),
-            skill_roots: Vec::new(),
-            relay_port: 1,
-        }))
-    };
-    let extended = make_client(vec!["--acp".into(), "--allow-all".into()]);
+    let socket = root.path().join("relay.sock");
+    let extended = client(root.path(), socket.clone(), vec!["--acp".into(), "--allow-all".into()]);
     assert!(matches!(extended.launch_args(), Err(AcpError::Initialize(_))));
-    let candidate = make_client(vec!["--acp".into()]);
+    let candidate = client(root.path(), socket, vec!["--acp".into()]);
     assert!(matches!(candidate.spawn_child(), Err(AcpError::Initialize(_))));
     assert_eq!(candidate.protocol_workspace(root.path()), Path::new("/tmp/work"));
+}
+
+#[test]
+fn acp_linux_auggie_requires_an_explicit_unix_socket() {
+    let root = tempfile::tempdir().unwrap();
+    for invalid in [PathBuf::new(), PathBuf::from("relay.sock")] {
+        let candidate = client(root.path(), invalid, vec!["--acp".into()]);
+        assert!(matches!(
+            candidate.spawn_child(),
+            Err(AcpError::Initialize(reason)) if reason.contains("private Unix relay socket")
+        ));
+    }
+}
+
+#[test]
+fn acp_linux_auggie_borrows_the_owners_unix_listener() {
+    let root = tempfile::tempdir().unwrap();
+    let socket = root.path().join("relay.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let candidate = client(root.path(), socket.clone(), vec!["--acp".into()]);
+    let sandbox = candidate.auggie_sandbox.as_ref().unwrap();
+    assert_eq!(sandbox.required_relay_socket().unwrap(), socket);
+    drop(candidate);
+    let _connection = UnixStream::connect(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_ok());
 }

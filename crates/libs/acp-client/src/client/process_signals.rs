@@ -14,23 +14,21 @@ pub(crate) type AgentChild = Child;
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) struct AgentChild {
     process: Option<Child>,
-    auggie: Option<super::auggie_sandbox::AuggieProcessLease>,
+    auggie_stage: Option<std::fs::File>,
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 impl AgentChild {
     pub(super) fn ordinary(process: Child) -> Self {
-        Self { process: Some(process), auggie: None }
+        Self { process: Some(process), auggie_stage: None }
     }
 
-    pub(super) fn with_auggie(process: Child, lease: super::auggie_sandbox::AuggieProcessLease) -> Self {
-        Self { process: Some(process), auggie: Some(lease) }
+    pub(super) fn with_auggie(process: Child, stage: std::fs::File) -> Self {
+        Self { process: Some(process), auggie_stage: Some(stage) }
     }
 
-    pub(super) async fn shutdown_auggie(&mut self) {
-        if let Some(lease) = self.auggie.take() {
-            lease.shutdown().await;
-        }
+    pub(super) fn release_auggie_stage(&mut self) {
+        self.auggie_stage = None;
     }
 }
 
@@ -53,7 +51,7 @@ impl std::ops::DerefMut for AgentChild {
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 impl Drop for AgentChild {
     fn drop(&mut self) {
-        if let Some(lease) = self.auggie.take()
+        if let Some(stage) = self.auggie_stage.take()
             && let Some(mut process) = self.process.take()
         {
             if let Some(pid) = process.id() {
@@ -64,7 +62,7 @@ impl Drop for AgentChild {
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn(async move {
                     let _ = process.wait().await;
-                    lease.shutdown().await;
+                    drop(stage);
                 });
             }
         }

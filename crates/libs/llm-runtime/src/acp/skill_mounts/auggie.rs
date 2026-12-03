@@ -35,8 +35,13 @@ pub(in crate::acp) fn sandbox(
             );
         }
     }
+    #[cfg(not(target_os = "linux"))]
     let port =
         profile.relay_address().ok_or_else(|| anyhow::anyhow!("Missing Auggie relay"))?.port();
+    #[cfg(target_os = "linux")]
+    let relay_socket = profile.relay_unix_socket()
+        .ok_or_else(|| anyhow::anyhow!("Missing Auggie private Unix relay"))?
+        .to_path_buf();
 
     let (root, skill_roots) = selection(view)?;
     fs::create_dir(&home)?;
@@ -51,7 +56,10 @@ pub(in crate::acp) fn sandbox(
         launch,
         history,
         skill_roots,
+        #[cfg(not(target_os = "linux"))]
         relay_port: port,
+        #[cfg(target_os = "linux")]
+        relay_socket,
     })
 }
 

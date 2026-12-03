@@ -1055,7 +1055,7 @@ impl AcpClient {
             cleanup_process_targets(cleanup_targets).await;
         }
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-        child.shutdown_auggie().await;
+        child.release_auggie_stage();
 
         status
     }

@@ -9,10 +9,19 @@ pub struct AuggieSandbox {
     pub launch: PathBuf,
     pub history: PathBuf,
     pub skill_roots: Vec<PathBuf>,
+    #[cfg(not(target_os = "linux"))]
     pub relay_port: u16,
+    #[cfg(target_os = "linux")]
+    pub relay_socket: PathBuf,
 }
 
 impl AuggieSandbox {
+    #[cfg(target_os = "linux")]
+    pub(super) fn command(&self, _executable: &str) -> Result<tokio::process::Command, AcpError> {
+        Err(AcpError::Initialize("Restricted Auggie requires its Linux sandbox supervisor".into()))
+    }
+
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn command(&self, executable: &str) -> Result<tokio::process::Command, AcpError> {
         acp_agent_registry::verify_auggie_restricted_executable(executable)
             .map_err(AcpError::Initialize)?;
@@ -80,28 +89,23 @@ impl AuggieSandbox {
 mod linux {
     use super::AuggieSandbox;
     use crate::error::AcpError;
-    use acp_host_io::isolated_stdio::{PrivateStdioRelay, RestrictedStdioPaths, prepare_restricted_stdio};
+    use acp_host_io::isolated_stdio::{RestrictedStdioPaths, prepare_restricted_stdio};
     use std::fs::{self, File, OpenOptions};
     use std::io;
-    use std::net::{Ipv4Addr, SocketAddrV4};
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     use std::path::Path;
 
     const LAUNCHER: &str = "/app/package/linux-launch.mjs";
 
-    pub(in crate::client) struct AuggieProcessLease {
-        relay: PrivateStdioRelay,
-        _stage: File,
-    }
-
-    impl AuggieProcessLease {
-        pub(in crate::client) async fn shutdown(self) {
-            self.relay.shutdown().await;
-        }
-    }
-
     impl AuggieSandbox {
+        pub(super) fn required_relay_socket(&self) -> Result<&Path, AcpError> {
+            if !self.relay_socket.is_absolute() {
+                return Err(AcpError::Initialize("Restricted Auggie requires its private Unix relay socket".into()));
+            }
+            Ok(&self.relay_socket)
+        }
+
         /// The session owner stages the approved workspace and skills, private
         /// state and config, and the registry-reviewed Node/package/library tree
         /// under `launch/linux`. The installation contract must attest all
@@ -109,7 +113,8 @@ mod linux {
         pub(in crate::client) fn linux_command(
             &self,
             executable: &str,
-        ) -> Result<(tokio::process::Command, AuggieProcessLease), AcpError> {
+        ) -> Result<(tokio::process::Command, File), AcpError> {
+            let relay = self.required_relay_socket()?;
             acp_agent_registry::verify_auggie_restricted_executable(executable)
                 .map_err(AcpError::Initialize)?;
             acp_agent_registry::verify_fixed_linux_cli_launch("auggie", executable, &["--acp".into()])
@@ -163,22 +168,22 @@ mod linux {
                     return Err(AcpError::Initialize("Auggie Linux launcher or relay differs from the reviewed source".into()));
                 }
             }
-            let relay = PrivateStdioRelay::start(SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.relay_port))
-                .map_err(AcpError::Spawn)?;
             let paths = RestrictedStdioPaths {
                 state: Some(&state),
                 skills: Some(&skills),
                 config: Some(&config),
                 package: Some(&package),
                 libraries: Some(&libraries),
-                model_socket: Some(relay.socket_path()),
+                // One mounted socket carries both routes. The request profile
+                // owns and revokes the host listener.
+                model_socket: Some(relay),
                 threads_only: true,
                 ..RestrictedStdioPaths::new(&workspace)
             };
             let mut command = prepare_restricted_stdio(&node, &[LAUNCHER.into(), "--acp".into()], paths)
                 .map_err(AcpError::Spawn)?;
             command.stderr(std::process::Stdio::null());
-            Ok((command, AuggieProcessLease { relay, _stage: stage_lease }))
+            Ok((command, stage_lease))
         }
     }
 
@@ -223,9 +228,6 @@ mod linux {
     }
 
 }
-
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(super) use linux::AuggieProcessLease;
 
 #[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "auggie_linux_tests.rs"]

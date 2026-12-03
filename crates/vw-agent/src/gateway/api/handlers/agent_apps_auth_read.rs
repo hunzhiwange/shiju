@@ -13,10 +13,21 @@ fn basic_auth(request: Request, next: Next, password: Option<&'static str>, user
 }
 
 pub(crate) fn router(password: Option<&'static str>, username: &'static str, policy: Option<PathBuf>) -> Router {
-    gateway_agent_apps::agent_apps_auth_read::router(password, username, policy, basic_auth)
+    let router = gateway_agent_apps::agent_apps_auth_read::router(password, username, policy.clone(), basic_auth);
+    #[cfg(windows)]
+    let router = router.merge(
+        gateway_agent_apps::agent_apps_auth_read::kimi_windows_router(policy)
+            .layer(axum::middleware::from_fn(crate::gateway::user_scope::provider_user))
+            .layer(axum::middleware::from_fn(crate::gateway::middleware::tenant_scope_middleware)),
+    );
+    router
 }
 
 #[cfg(test)]
 pub(super) fn router_with_runtime(password: Option<&'static str>, username: &'static str, policy: Option<PathBuf>, runtime: Arc<Runtime>) -> Router {
     gateway_agent_apps::agent_apps_auth_read::router_with_runtime(password, username, policy, basic_auth, runtime)
 }
+
+#[cfg(all(test, windows))]
+#[path = "agent_apps_auth_kimi_windows_tests.rs"]
+mod kimi_windows_tests;

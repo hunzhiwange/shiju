@@ -22,6 +22,8 @@ mod agent_apps_auth_read;
 mod agent_apps_auth_read_tests;
 #[cfg(not(target_arch = "wasm32"))]
 mod agent_apps_auth_flow;
+#[cfg(not(target_arch = "wasm32"))]
+mod kimi_windows_login;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod agent_apps_auth_flow_tests;
 #[cfg(not(target_arch = "wasm32"))]

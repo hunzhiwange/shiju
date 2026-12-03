@@ -50,6 +50,15 @@ use {
 #[derive(Clone)]
 pub(super) struct PolicyFile(pub(super) Option<PathBuf>);
 
+/// The host must apply its authenticated user middleware before these routes.
+/// Keep this separate from the legacy company-only tenant middleware below.
+#[cfg(windows)]
+pub fn kimi_windows_router(policy: Option<PathBuf>) -> Router {
+    super::agent_apps_auth_start::kimi_windows::routes()
+        .layer(Extension(PolicyFile(policy)))
+        .layer(middleware::from_fn(no_store))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ScopeQuery {

@@ -48,6 +48,9 @@ use {
 #[cfg(target_os = "macos")]
 mod native;
 
+#[cfg(windows)]
+pub(super) mod kimi_windows;
+
 #[derive(Default)]
 pub struct Runtime {
     pub flows: AuthFlows,

@@ -8382,6 +8382,8 @@ dependencies = [
 name = "gateway-agent-apps"
 version = "0.7.10"
 dependencies = [
+ "acp-agent-registry",
+ "acp-host-io",
  "agent-app-services",
  "agent-client-protocol",
  "agent-database",

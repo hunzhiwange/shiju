@@ -55,6 +55,12 @@ tracing = "0.1"
 hex = "0.4"
 tempfile = "3"
 
+[target.'cfg(windows)'.dependencies]
+acp-agent-registry = { path = "../acp-agent-registry" }
+acp-host-io = { path = "../acp-host-io" }
+config-runtime-paths = { path = "../config-runtime-paths" }
+tokio = { version = "1", features = ["process", "io-util"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 config-runtime-paths = { path = "../config-runtime-paths" }

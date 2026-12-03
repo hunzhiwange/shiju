@@ -24,6 +24,8 @@
 
 2026-12-03 图源码缺口修复：ARM64 首轮 AionRS 引擎 release 成功（7m03s，SHA-256 `4059889e2066fae5d26fb9c769a13904510724625a0e006b3edd4378dee39357`），图 build.rs 因 Git 归档缺少 `.grammar-build` 失败。已沿固定 graph Git tree 补七个子模块 commit/归档 SHA，固定 Node 22.21.1（官方 SHASUMS 对照）及 tree-sitter-cli 0.25.10 双 Linux 架构工具摘要；私有工具路径和 HOME 生成，不用 npm、不继承缓存或调用方工具路径。两个全新 macOS 源目录真实生成的完整树均为 `beb31ab4abf92e0384608c5a39a9a25c9d329266ff0641f00b230177576464af`，不代表 Rust/ARM64 构建已通过。独立 Python 合计 20 例通过（0.017s）。ARM64 slot 1 已自动释放且无 Cargo 遗留，等待调度重新排队后重建完整双候选；真实授权仍单列。
 
+2026-12-03 ARM64 续轮修复：新独立引擎再次得到相同 `4059889e…`，图准备因新增 target 参数被旧解压局部变量覆盖而失败；已重命名解压变量，新增外层 prepare → grammar 的目标传递、源码漂移拒绝及图依赖失败前不编引擎用例。完整 prepare（下载、补丁、七语法、固定生成器及完整树）在 macOS 实跑通过，Python 23 例通过（0.022s）。配方先构建图依赖再构建大型引擎，无新增缓存/路径回退。该轮 slot 1 已自动释放、无 Cargo 遗留；修复后仍需两份完整原生候选，不以两次局部 engine 观测抵扣。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

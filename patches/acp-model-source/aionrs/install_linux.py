@@ -121,6 +121,9 @@ def install(output, bridge, contract):
     # installed source builds: private cache, fixed toolchain and no inherited cfg.
     with tempfile.TemporaryDirectory(prefix='shiju-aionrs-build-', dir='/tmp') as temporary:
         temporary = Path(temporary)
+        # Validate and build the graph dependency before the much larger engine.
+        graph = temporary / 'graph'
+        graph_receipt = build_graph(graph, target)
         source, receipt = prepare(temporary / 'prepared', contract)
         reject_ambient_config(source)
         cargo, env, compiler = toolchain(target, temporary / 'build')
@@ -134,8 +137,6 @@ def install(output, bridge, contract):
             shutil.copyfile(original, runtime / name)
             (runtime / name).chmod(0o700)
         linkage = {name: dependencies(runtime / name, runtime, env) for name in ('aionrs', 'aionrs-acp')}
-        graph = temporary / 'graph'
-        graph_receipt = build_graph(graph, target)
         for item in graph.iterdir():
             if item.is_dir():
                 for library in item.iterdir():

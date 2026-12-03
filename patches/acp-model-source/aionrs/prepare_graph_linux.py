@@ -66,14 +66,14 @@ def prepare(output, target):
             size += member.size
             if size > 256 * 1024 * 1024:
                 raise ValueError("Oversized graph source")
-            target = output / path
+            extracted = output / path
             if member.isdir():
-                target.mkdir(mode=0o700, parents=True, exist_ok=True)
+                extracted.mkdir(mode=0o700, parents=True, exist_ok=True)
             else:
-                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                with package.extractfile(member) as reader, target.open("xb") as writer:
+                extracted.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with package.extractfile(member) as reader, extracted.open("xb") as writer:
                     shutil.copyfileobj(reader, writer)
-                target.chmod(0o600)
+                extracted.chmod(0o600)
     if digest(source / "Cargo.lock") != contract["lock_sha256"]:
         raise ValueError("Graph lockfile mismatch")
     patch = HERE / "linux-rustcodegraph.patch"

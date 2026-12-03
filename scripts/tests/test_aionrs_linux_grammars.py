@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import tarfile
 import tempfile
@@ -57,3 +58,47 @@ class AionrsLinuxGrammarTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'checksum'):
                 grammars.stage_tool(root / 'tool.gz', {'executable_sha256': '0' * 64}, root / 'other', True)
             self.assertFalse((root / 'other').exists())
+
+
+class AionrsGraphPrepareTests(unittest.TestCase):
+    def graph_fixture(self, root):
+        spec = importlib.util.spec_from_file_location('aionrs_graph_prepare', ASSETS / 'prepare_graph_linux.py')
+        graph = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(graph)
+        assets = root / 'assets'
+        assets.mkdir()
+        lock, patch_bytes = b'reviewed lock', b'reviewed patch'
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode='w:gz') as archive:
+            member = tarfile.TarInfo('rustcodegraph-review/Cargo.lock')
+            member.size = len(lock)
+            archive.addfile(member, io.BytesIO(lock))
+        payload = stream.getvalue()
+        contract = {'source_revision': 'review', 'source_url': 'https://example.invalid/fixed',
+                    'source_sha256': hashlib.sha256(payload).hexdigest(),
+                    'lock_sha256': hashlib.sha256(lock).hexdigest(),
+                    'patched_lock_sha256': hashlib.sha256(lock).hexdigest(),
+                    'patch_sha256': hashlib.sha256(patch_bytes).hexdigest(),
+                    'patched_tree_sha256': 'a' * 64, 'prepared_tree_sha256': 'b' * 64}
+        (assets / 'linux-rustcodegraph.json').write_text(json.dumps(contract))
+        (assets / 'linux-rustcodegraph.patch').write_bytes(patch_bytes)
+        graph.HERE = assets
+        return graph, payload, contract
+
+    def test_archive_paths_do_not_replace_the_native_grammar_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            graph, payload, contract = self.graph_fixture(root)
+            with patch.object(graph, 'urlopen', return_value=io.BytesIO(payload)), patch.object(graph.subprocess, 'run'), patch.object(graph, 'tree_digest', side_effect=['a' * 64, 'b' * 64]), patch.object(graph, 'prepare_grammars') as prepare:
+                source, receipt = graph.prepare(root / 'prepared', 'aarch64-unknown-linux-gnu')
+            prepare.assert_called_once_with(source, root / 'prepared/grammar-tools', 'aarch64-unknown-linux-gnu', contract)
+            self.assertEqual(receipt['prepared_tree_sha256'], 'b' * 64)
+
+    def test_source_tree_drift_is_rejected_before_running_any_grammar_tool(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            graph, payload, _ = self.graph_fixture(root)
+            with patch.object(graph, 'urlopen', return_value=io.BytesIO(payload)), patch.object(graph.subprocess, 'run'), patch.object(graph, 'tree_digest', return_value='0' * 64), patch.object(graph, 'prepare_grammars') as prepare:
+                with self.assertRaisesRegex(ValueError, 'patched source tree'):
+                    graph.prepare(root / 'prepared', 'aarch64-unknown-linux-gnu')
+            prepare.assert_not_called()

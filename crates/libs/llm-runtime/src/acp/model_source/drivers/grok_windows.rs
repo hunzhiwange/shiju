@@ -86,38 +86,11 @@ pub(super) fn prepare(profile: &mut AcpLaunchProfile) -> anyhow::Result<PathBuf>
     let runtime = root.join("acp-grok-python");
     let namespace = private_directory(&runtime)?;
     let destination = runtime.join(format!("{}-{}", artifact.version, std::env::consts::ARCH));
-    let install_lock = open_credential_file(&runtime.join("install.lock"), true)?;
-    install_lock
-        .try_lock()
-        .map_err(|_| anyhow::anyhow!("Grok Python installation is already in use"))?;
-    if !destination.try_exists()? {
-        let stage = PrivateTempDir::new_in(&runtime, "stage-")?;
-        let manifest = stage.path().join("manifest.json");
+    let (directory, files) = install_python(&runtime, &destination, &artifact, |payload| {
+        let manifest = payload.parent().unwrap().join("manifest.json");
         std::fs::write(&manifest, serde_json::to_vec(&artifact)?)?;
-        prepare_python(stage.path(), &manifest)?;
-        std::fs::remove_file(&manifest)?;
-        let (guard, files) = verify_python(stage.path(), &artifact)?;
-        drop(files);
-        drop(guard);
-        // PrivateTempDir pins its own leaf against rename. Publish individual verified
-        // files into a newly created private leaf under a namespace-wide install lock.
-        if !destination.try_exists()? {
-            let target = private_directory(&destination)?;
-            let copied = (|| -> anyhow::Result<()> {
-                for name in artifact.files.keys() {
-                    std::fs::copy(stage.path().join(name), destination.join(name))?;
-                }
-                verify_python(&destination, &artifact)?;
-                Ok(())
-            })();
-            drop(target);
-            if let Err(error) = copied {
-                // Keep a partial owned installation fail-closed; never repair modified files.
-                return Err(error);
-            }
-        }
-    }
-    let (directory, files) = verify_python(&destination, &artifact)?;
+        prepare_python(payload, &manifest)
+    })?;
     let executable = Path::new(&profile.config().command);
     let entry_directory = DirectoryGuard::open_private(
         executable.parent().ok_or_else(|| anyhow::anyhow!("missing Grok executable parent"))?,
@@ -133,6 +106,79 @@ pub(super) fn prepare(profile: &mut AcpLaunchProfile) -> anyhow::Result<PathBuf>
     .map_err(anyhow::Error::msg)?;
     profile.hold_grok_windows_material(vec![parent, namespace, directory, entry_directory], files);
     Ok(destination.join("python.exe"))
+}
+
+fn install_python(
+    runtime: &Path,
+    destination: &Path,
+    artifact: &PythonArtifact,
+    populate: impl FnOnce(&Path) -> anyhow::Result<()>,
+) -> anyhow::Result<(DirectoryGuard, Vec<File>)> {
+    install_python_with_publish(runtime, destination, artifact, populate, publish_python)
+}
+
+fn install_python_with_publish(
+    runtime: &Path,
+    destination: &Path,
+    artifact: &PythonArtifact,
+    populate: impl FnOnce(&Path) -> anyhow::Result<()>,
+    publish: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> anyhow::Result<(DirectoryGuard, Vec<File>)> {
+    anyhow::ensure!(destination.parent() == Some(runtime), "invalid Grok Python destination");
+    let _namespace = DirectoryGuard::open_private(runtime, false)?;
+    let install_lock = open_credential_file(&runtime.join("install.lock"), true)?;
+    install_lock
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("Grok Python installation is already in use"))?;
+    match destination.symlink_metadata() {
+        // Existing directories, files and dangling reparse points are never repaired.
+        Ok(_) => return verify_python(destination, artifact),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let stage = PrivateTempDir::new_in(runtime, "stage-")?;
+    let payload = stage.path().join("payload");
+    let payload_guard = private_directory(&payload)?;
+    populate(&payload)?;
+    let (verified_directory, files) = verify_python(&payload, artifact)?;
+    // Release only the payload's file and leaf-directory handles. The outer
+    // private stage, namespace, all their ancestors and install lock stay held.
+    drop(files);
+    drop(verified_directory);
+    drop(payload_guard);
+    // The version path first appears as a complete tree. On failure only stage
+    // is ours to remove; a concurrently created destination is left untouched.
+    publish(&payload, destination)?;
+    verify_python(destination, artifact)
+}
+
+fn publish_python(payload: &Path, destination: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(existing: *const u16, destination: *const u16, flags: u32) -> i32;
+    }
+
+    let encode = |path: &Path| -> std::io::Result<Vec<u16>> {
+        let mut value: Vec<_> = path.as_os_str().encode_wide().collect();
+        if value.contains(&0) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid Grok Python path",
+            ));
+        }
+        value.push(0);
+        Ok(value)
+    };
+    let payload = encode(payload)?;
+    let destination = encode(destination)?;
+    // Neither REPLACE_EXISTING nor COPY_ALLOWED: same-volume, no-overwrite rename.
+    // SAFETY: both UTF-16 paths are NUL terminated and remain live for the call.
+    if unsafe { MoveFileExW(payload.as_ptr(), destination.as_ptr(), 0) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn prepare_python(stage: &Path, manifest: &Path) -> anyhow::Result<()> {
@@ -223,3 +269,7 @@ pub(in crate::acp::model_source::drivers) fn verify_python_entry(
     verify_python(&root, &artifact)?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "grok_windows_install_tests.rs"]
+mod install_tests;

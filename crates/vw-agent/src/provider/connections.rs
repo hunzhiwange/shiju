@@ -31,6 +31,8 @@ pub(super) mod alibaba_coding;
 pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
 pub(crate) mod relay;
+#[cfg(target_os = "macos")]
+pub(super) mod managed_codex;
 pub(crate) mod kimi_code;
 pub(super) mod poe_oauth;
 pub(super) mod azure_key;
@@ -122,7 +124,7 @@ use vw_api_transport::{DEFAULT_USER_ID, LOCAL_HOST_ID};
 use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use agent_database::GlobalDatabase;
 
-pub(super) const MANAGED_ACCOUNT_METHOD_ID: &str = "managed-account";
+pub(super) use gateway_provider::MANAGED_ACCOUNT_METHOD_ID;
 
 pub(super) const GLM_CODING_PLAN_PROVIDERS: [&str; 2] = ["zai-coding-plan", "zhipuai-coding-plan"];
 pub(super) const RETIRED_UMANS_CODING_PLAN: &str = "umans-ai-coding-plan";
@@ -300,34 +302,6 @@ pub(super) struct Registry {
     database: GlobalDatabase,
     store: ConnectionStore,
     providers: Vec<String>,
-}
-
-/// Revalidate an already selected account in the same registry used to select it.
-pub(super) fn authorize_catalog_account(
-    tenant: vw_api_transport::TenantScope,
-    directory: String,
-    connection_id: &str,
-) -> Result<(), ApiError> {
-    let paths = agent_paths::paths();
-    let database = GlobalDatabase::for_home(&paths.home).map_err(|_| unavailable())?;
-    let store = ConnectionStore::new(
-        database.clone(),
-        &config_runtime_paths::home_config_dir(&paths.home),
-    )?;
-    let context =
-        ConnectionContext {
-            tenant,
-            directory,
-            headers: Default::default(),
-            database: None,
-            browser_on_gateway_host: false,
-        };
-    let registry = Registry { context, database, store, providers: Vec::new() };
-    let (summary, credential) = registry.resolve_connection(&registry.owner(), connection_id)?;
-    if !summary.selected {
-        return Err(ApiError::not_found("selected model connection not found"));
-    }
-    registry.authorize_connection(&summary, &credential, true)
 }
 
 #[cfg(unix)]
@@ -703,7 +677,7 @@ impl Registry {
         authorization: &Authorization,
         service: AuthService,
         account_id: &str,
-    ) -> Result<(), ApiError> {
+    ) -> Result<AuthAccountStore, ApiError> {
         validate_reference(account_id)?;
         let root = authorization.host.credential_root.as_deref().ok_or_else(unavailable)?;
         let accounts =
@@ -723,7 +697,7 @@ impl Registry {
         if account.credential_state != AuthCredentialState::Ready {
             return Err(ApiError::conflict("managed account requires authorization"));
         }
-        Ok(())
+        Ok(accounts)
     }
 }
 

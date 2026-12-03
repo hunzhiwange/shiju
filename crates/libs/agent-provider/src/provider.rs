@@ -371,9 +371,22 @@ pub async fn get_provider_for_connection(
     provider_id: &str,
     connection_id: &str,
 ) -> Result<Option<Info>, CatalogError> {
-    let snapshot = catalog_state_with_discovery(false, AmbientAccounts::Read).await?;
+    let mut snapshot = catalog_state_with_discovery(false, AmbientAccounts::Read).await?;
     if snapshot.current_connection(provider_id) != Some(connection_id) {
         return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+    }
+    // A long-running turn can outlive its subscription grant. Revalidate with the
+    // account before treating an empty or pending cache entry as an authorization decision.
+    if snapshot
+        .connection_versions
+        .get(provider_id)
+        .and_then(Option::as_ref)
+        .is_some_and(|version| version.needs_account_discovery)
+    {
+        snapshot = catalog_state(false).await?;
+        if snapshot.current_connection(provider_id) != Some(connection_id) {
+            return Err(CatalogError::ConnectionRequired(provider_id.to_owned()));
+        }
     }
     Ok(snapshot.filtered.providers.get(provider_id).cloned())
 }

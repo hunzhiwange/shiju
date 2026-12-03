@@ -19,6 +19,8 @@ mod connections {
         is_registered_method,
     };
     use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
+    #[cfg(target_os = "macos")]
+    use crate::provider::connections::managed_codex;
     use crate::provider::connections::{digitalocean_oauth, kimi_code};
     use crate::provider::connections::opencode_console_key;
     use crate::provider::connections::tencent_token;
@@ -307,6 +309,12 @@ mod connections {
         directory: &str,
         selection: &SelectedConnection,
     ) -> ConnectionCatalogKey {
+        #[cfg(target_os = "macos")]
+        let endpoint_revision = (selection.summary.provider_id == "openai"
+            && selection.summary.method_id == MANAGED_ACCOUNT_METHOD_ID)
+            .then(|| (managed_codex::API_BASE.into(), managed_codex::CLIENT_VERSION.into()));
+        #[cfg(not(target_os = "macos"))]
+        let endpoint_revision = None;
         ConnectionCatalogKey {
             scope,
             host: LOCAL_HOST_ID.into(),
@@ -315,7 +323,7 @@ mod connections {
             connection_id: selection.summary.connection_id.clone(),
             method_id: selection.summary.method_id.clone(),
             binding_revision: selection.revision.clone(),
-            endpoint_revision: None,
+            endpoint_revision,
         }
     }
 
@@ -435,7 +443,10 @@ mod connections {
             && key.method_id == MANAGED_ACCOUNT_METHOD_ID
             && matches!(selection.credential, ConnectionCredential::Managed { .. })
         {
+            #[cfg(target_os = "macos")]
             return managed_codex_catalog(key, discover, refresh).await;
+            #[cfg(not(target_os = "macos"))]
+            return Ok(ConnectionCatalog::Unavailable);
         }
         #[cfg(unix)]
         if key.provider_id == super::super::connections::copilot_device::PROVIDER
@@ -950,8 +961,11 @@ mod connections {
                 },
             )));
         }
-        let snapshot = CACHE
-            .read(&key)
+        let snapshot = if discover {
+            CACHE.read_after_discovery(&key).await
+        } else {
+            CACHE.read(&key)
+        }
             .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
             .unwrap_or_default();
         let metadata = if discover {
@@ -967,43 +981,55 @@ mod connections {
         })
     }
 
+    #[cfg(target_os = "macos")]
     async fn managed_codex_catalog(
         key: ConnectionCatalogKey,
         discover: bool,
         refresh: bool,
     ) -> Result<ConnectionCatalog, Error> {
-        let scope = key.scope.clone();
-        let directory = key.directory.clone();
-        let connection_id = key.connection_id.clone();
-        let authorized = crate::global_database::run_isolated(move || {
-            super::super::connections::authorize_catalog_account(scope, directory, &connection_id)
-        })
-        .await
-        .map_err(|_| unavailable())?;
-        if authorized.is_err() {
+        let account = managed_codex::catalog_account(
+            key.scope.clone(),
+            key.directory.clone(),
+            key.connection_id.clone(),
+            key.binding_revision.clone(),
+        )
+        .await;
+        let Ok(account) = account else {
+            CACHE.invalidate(&key);
             return Ok(ConnectionCatalog::Unavailable);
-        }
+        };
         let profile = SubscriptionProfile::Codex;
         let metadata = if discover {
             provider_model_cache::subscription_snapshot(profile, refresh).await
         } else {
             provider_model_cache::cached_subscription_snapshot(profile).await
         };
-        let snapshot = metadata
-            .providers
-            .get(profile.provider_id())
-            .map(|provider| {
-                ConnectionCatalogSnapshot::static_models(AuthorizedModels {
-                    model_ids: provider.models.keys().cloned().collect(),
-                    overrides: Default::default(),
-                    endpoint: Some(ApiInfo {
-                        id: String::new(),
-                        url: "https://chatgpt.com/backend-api/codex".into(),
-                        adapter: "openai-responses".into(),
-                        protocols: None,
-                    }),
+        if discover
+            && let Some(public_provider) = metadata.providers.get(profile.provider_id())
+                .filter(|provider| !provider.models.is_empty())
+            && (refresh || CACHE.read(&key)
+                .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+            && let Some(ticket) = CACHE.begin(key.clone())
+        {
+            let grants = account.models().await.inspect_err(|status| {
+                tracing::warn!(status = status.as_u16(), "Codex account model discovery failed");
+            }).ok().map(|mut model_ids| {
+                model_ids.retain(|id| public_provider.models.contains_key(id));
+                AuthorizedModels::with_endpoint(model_ids, ApiInfo {
+                    id: String::new(),
+                    url: managed_codex::API_BASE.into(),
+                    adapter: "openai-responses".into(),
+                    protocols: None,
                 })
-            })
+            });
+            ticket.finish(grants);
+        }
+        let snapshot = if discover {
+            CACHE.read_after_discovery(&key).await
+        } else {
+            CACHE.read(&key)
+        }
+            .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
             .unwrap_or_default();
         Ok(ConnectionCatalog::Selected {
             key,

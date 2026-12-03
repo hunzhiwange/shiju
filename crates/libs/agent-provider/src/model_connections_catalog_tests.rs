@@ -213,6 +213,9 @@ async fn model_connections_catalog_late_discovery_never_republishes_the_previous
             let switch = async {
                 entered_a.notified().await;
                 selected_b.store(true, Ordering::SeqCst);
+                // Bound execution must discover missing grants without a settings refresh.
+                let provider = get_provider_for_connection(model_id, "b").await.unwrap().unwrap();
+                assert!(provider.models.contains_key("only-b"));
                 let providers = read_settings().await.unwrap();
                 verify_b(&providers[model_id]);
                 assert!(get_model(model_id, "only-a").await.is_err());
@@ -259,4 +262,28 @@ fn model_connections_catalog_cache_keys_include_user_and_binding_revision() {
     assert!(cache.read(&relinked).unwrap().models.unwrap().model_ids.contains("new"));
     cache.begin(relinked.clone()).unwrap().finish(None);
     assert!(cache.read(&relinked).unwrap().models.is_none());
+}
+
+#[tokio::test]
+async fn model_connections_catalog_concurrent_discovery_observes_completion_or_invalidation() {
+    let cache = ConnectionCatalogCache::default();
+    let key = binding("shared", "codex-browser");
+    let ticket = cache.begin(key.clone()).unwrap();
+    let mut reader = Box::pin(cache.read_after_discovery(&key));
+    assert!(futures_util::poll!(&mut reader).is_pending());
+    ticket.finish(Some(AuthorizedModels::default()));
+    assert!(reader.await.unwrap().models.is_some());
+
+    let cancelled = cache.begin(key.clone()).unwrap();
+    let mut reader = Box::pin(cache.read_after_discovery(&key));
+    assert!(futures_util::poll!(&mut reader).is_pending());
+    drop(cancelled);
+    assert!(reader.await.unwrap().models.is_none());
+
+    let removed = cache.begin(key.clone()).unwrap();
+    let mut reader = Box::pin(cache.read_after_discovery(&key));
+    assert!(futures_util::poll!(&mut reader).is_pending());
+    cache.invalidate(&key);
+    assert!(reader.await.is_none());
+    assert!(!removed.finish(Some(AuthorizedModels::default())));
 }

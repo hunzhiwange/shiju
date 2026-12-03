@@ -5,10 +5,7 @@ use super::{
     on_storage_thread, unsupported,
 };
 #[cfg(target_os = "macos")]
-use super::{
-    AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_METHOD_ID, managed_access_error,
-    unavailable,
-};
+use super::{MANAGED_ACCOUNT_METHOD_ID, managed_codex};
 
 /// Open only the exact selection projected into the model catalog. A switch,
 /// logout, or credential rotation invalidates an already running tool loop.
@@ -198,20 +195,9 @@ pub(crate) async fn credential(
                 if selected.summary.provider_id == "openai"
                     && selected.summary.method_id == MANAGED_ACCOUNT_METHOD_ID =>
             {
-                let authorization = registry.authorize_managed(AuthService::CodexOauth)?;
-                if authorization.principal != principal {
-                    return Err(managed_access_error(StatusCode::FORBIDDEN));
-                }
-                let root = authorization.host.credential_root.as_deref().ok_or_else(unavailable)?;
-                let accounts = AuthAccountStore::new(registry.database.clone(), root)
-                    .map_err(|_| unavailable())?;
-                RelayCredential::Codex {
-                    accounts,
-                    tenant: registry.context.tenant,
-                    host: authorization.host.id,
-                    principal,
-                    account_id,
-                }
+                RelayCredential::Codex(managed_codex::Account::open(
+                    &registry, principal, account_id, false,
+                )?)
             }
             // Native client grants remain owned by the official ACP/local path.
             _ => return Err(unsupported()),
@@ -300,57 +286,7 @@ pub(crate) async fn credential(
         #[cfg(unix)]
         RelayCredential::Copilot(account) => account.relay_credential().await,
         #[cfg(target_os = "macos")]
-        RelayCredential::Codex { accounts, tenant, host, principal, account_id } => {
-            use axum::http::{HeaderMap, HeaderValue, header};
-            use model_transport::quota_gate::{Account, admit};
-            use vw_agent_apps::auth::{
-                codex_refresh::CodexRefresh, credential_file::AccountCredential, flow::AuthAccountScope,
-            };
-
-            let quota =
-                Account(tenant.clone(), principal.clone(), host.clone(), account_id.clone());
-            admit(&quota)?;
-            static ADAPTER: tokio::sync::OnceCell<CodexRefresh> =
-                tokio::sync::OnceCell::const_new();
-            let adapter = ADAPTER
-                .get_or_try_init(|| async { CodexRefresh::new() })
-                .await
-                .map_err(relay_account_status)?;
-            let scope = AuthAccountScope {
-                tenant: &tenant,
-                principal: &principal,
-                host: &host,
-                service: AuthService::CodexOauth,
-            };
-            let token = accounts.codex_access_token(adapter, scope, &account_id).await
-                .map_err(relay_account_status)?;
-            let lease = accounts.managed_official_lease(scope, &account_id)
-                .map_err(relay_account_status)?;
-            let AccountCredential::CodexAuth(material) =
-                lease.read().map_err(|_| relay_account_status(AuthErrorCode::StorageUnavailable))?
-            else {
-                return Err(StatusCode::UNAUTHORIZED);
-            };
-            let account = material.pointer("/tokens/account_id")
-                .and_then(serde_json::Value::as_str)
-                .ok_or(StatusCode::UNAUTHORIZED)?;
-            if token.is_empty() || token.len() > 16384 || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
-                return Err(StatusCode::UNAUTHORIZED);
-            }
-            let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
-                .map_err(|_| StatusCode::UNAUTHORIZED)?;
-            authorization.set_sensitive(true);
-            let mut account = HeaderValue::from_str(account).map_err(|_| StatusCode::UNAUTHORIZED)?;
-            account.set_sensitive(true);
-            let mut headers = HeaderMap::new();
-            headers.insert(header::AUTHORIZATION, authorization);
-            headers.insert("chatgpt-account-id", account);
-            headers.insert("originator", HeaderValue::from_static("codex_cli_rs"));
-            headers.insert("version", HeaderValue::from_static("0.159.0"));
-            let url = reqwest::Url::parse("https://chatgpt.com/backend-api/codex/responses")
-                .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-            BoundCredential::codex(url, headers, quota)
-        }
+        RelayCredential::Codex(account) => account.relay_credential().await,
     }
 }
 
@@ -378,27 +314,5 @@ enum RelayCredential {
     #[cfg(unix)]
     Copilot(super::copilot_device::Account),
     #[cfg(target_os = "macos")]
-    Codex {
-        accounts: AuthAccountStore,
-        tenant: vw_api_transport::TenantScope,
-        host: String,
-        principal: String,
-        account_id: String,
-    },
-}
-
-#[cfg(target_os = "macos")]
-fn relay_account_status(error: AuthErrorCode) -> StatusCode {
-    match error {
-        AuthErrorCode::Unauthenticated | AuthErrorCode::ReauthRequired => StatusCode::UNAUTHORIZED,
-        AuthErrorCode::Forbidden
-        | AuthErrorCode::IdentityMismatch
-        | AuthErrorCode::AuthorizationDenied => StatusCode::FORBIDDEN,
-        AuthErrorCode::NotFound => StatusCode::GONE,
-        AuthErrorCode::Unsupported | AuthErrorCode::ExecutionChannelUnavailable => {
-            StatusCode::NOT_IMPLEMENTED
-        }
-        AuthErrorCode::UpstreamFailure => StatusCode::BAD_GATEWAY,
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    }
+    Codex(managed_codex::Account),
 }

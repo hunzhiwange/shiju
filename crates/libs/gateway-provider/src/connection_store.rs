@@ -14,6 +14,7 @@ use vw_api_transport::id::TenantScope;
 const NAMESPACE: &str = "model_provider.connections";
 const OPENAI_PROVIDER_ID: &str = "openai";
 pub const CHATGPT_METHOD_ID: &str = "chatgpt-token-sharing";
+pub const MANAGED_ACCOUNT_METHOD_ID: &str = "managed-account";
 
 pub struct ConnectionStore {
     settings: GatewaySettingsStore,
@@ -110,9 +111,9 @@ struct ChatGptSelection {
 }
 
 impl Record {
-    fn is_chatgpt(&self) -> bool {
+    fn is_openai_account(&self, method_id: &str) -> bool {
         self.provider_id == OPENAI_PROVIDER_ID
-            && self.method_id == CHATGPT_METHOD_ID
+            && self.method_id == method_id
             && matches!(self.credential, ConnectionCredential::Managed { .. })
     }
 }
@@ -152,7 +153,10 @@ impl Records {
             return;
         };
         if choices.all(|(_, other)| other == id)
-            && self.connections.iter().any(|record| record.id == *id && record.is_chatgpt())
+            && self
+                .connections
+                .iter()
+                .any(|record| record.id == *id && record.is_openai_account(CHATGPT_METHOD_ID))
         {
             self.chatgpt_selection = Some(ChatGptSelection {
                 id: id.clone(),
@@ -214,12 +218,37 @@ impl Records {
 
     fn select(&mut self, directory: &str, position: usize) {
         let record = &self.connections[position];
-        let revision = Uuid::new_v4().to_string();
+        // Keep a running relay valid when the desktop reapplies the same selection.
+        let mut previous = self.selection(directory, &record.provider_id)
+            .filter(|(id, _)| *id == record.id)
+            .map(|(_, revision)| revision.to_owned());
+        let chatgpt = record.is_openai_account(CHATGPT_METHOD_ID);
+        if chatgpt {
+            if self.chatgpt_selection.as_ref().is_none_or(|choice| choice.id != record.id) {
+                previous = None;
+            }
+            // A fresh ChatGPT choice replaces earlier managed-account choices that
+            // could take over again when the desktop restores another directory.
+            for (directory, providers) in &mut self.selections {
+                if let Some(id) = providers.get(OPENAI_PROVIDER_ID)
+                    && self.connections.iter().any(|record| {
+                        record.id == *id && record.is_openai_account(MANAGED_ACCOUNT_METHOD_ID)
+                    })
+                {
+                    previous = None;
+                    providers.remove(OPENAI_PROVIDER_ID);
+                    if let Some(revisions) = self.selection_revisions.get_mut(directory) {
+                        revisions.remove(OPENAI_PROVIDER_ID);
+                    }
+                }
+            }
+        }
+        let revision = previous.unwrap_or_else(|| Uuid::new_v4().to_string());
         self.selections
             .entry(directory.to_owned())
             .or_default()
             .insert(record.provider_id.clone(), record.id.clone());
-        if record.is_chatgpt() {
+        if chatgpt {
             self.chatgpt_selection =
                 Some(ChatGptSelection { id: record.id.clone(), revision: revision.clone() });
         }

@@ -4,6 +4,7 @@ use app_auth_core::flow::{AuthAccountScope, AuthFlowTiming, AuthFlows};
 use axum::{
     body::{Body, to_bytes},
     extract::Request,
+    http::StatusCode,
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
@@ -444,25 +445,43 @@ fn chatgpt_selection_survives_reopen_and_respects_directory_overrides() {
     let first = ConnectionOwner { tenant: &tenant, host: HOST, directory: "/first" };
     let next = ConnectionOwner { directory: "/next", ..first };
     let fresh = ConnectionOwner { directory: "/fresh", ..first };
+    let restored = ConnectionOwner { directory: "/restored", ..first };
     let store = open();
     let chatgpt = store
         .save_managed(&first, "openai", CHATGPT_METHOD_ID, "fixture".into(), ACCOUNT.into())
         .unwrap();
-    assert!(!store.list(&next).unwrap()[0].selected);
+    let key = store.save_api_key(&next, "openai", API_KEY_METHOD_ID, SECRET, true).unwrap();
+    let managed = store
+        .save_managed_connection(
+            &restored,
+            "openai",
+            MANAGED_ACCOUNT_METHOD_ID,
+            "fixture".into(),
+            "managed-fixture".into(),
+            true,
+        )
+        .unwrap();
+    assert!(managed.selected);
     assert!(store.select(&first, &chatgpt.connection_id).unwrap().selected);
     drop(store);
 
     let store = open();
-    assert!(store.list(&next).unwrap()[0].selected);
-    let selections = store.catalog_connections(&next).unwrap();
+    assert!(store.list(&fresh).unwrap()[0].selected);
+    let selections = store.catalog_connections(&fresh).unwrap();
     let inherited = selections["openai"].as_ref().unwrap();
     assert_eq!(inherited.summary.connection_id, chatgpt.connection_id);
     assert!(inherited.summary.selected);
+    // Desktop selection refreshes and pinning an inherited account keep active relays valid.
+    store.select(&first, &chatgpt.connection_id).unwrap();
+    store.select(&fresh, &chatgpt.connection_id).unwrap();
+    assert!(store.catalog_connections(&fresh).unwrap()["openai"] == selections["openai"]);
     assert!(store.catalog_connections(&first).unwrap()["openai"] == selections["openai"]);
+    assert!(store.catalog_connections(&restored).unwrap()["openai"] == selections["openai"]);
+    assert!(store.connection(&restored, &chatgpt.connection_id).unwrap().0.selected);
+    assert!(!store.connection(&restored, &managed.connection_id).unwrap().0.selected);
     let other_host = ConnectionOwner { host: "other-host", ..first };
     assert!(store.catalog_connections(&other_host).unwrap().is_empty());
 
-    let key = store.save_api_key(&next, "openai", API_KEY_METHOD_ID, SECRET, true).unwrap();
     assert_eq!(
         store.catalog_connections(&next).unwrap()["openai"].as_ref().unwrap().summary.connection_id,
         key.connection_id,
@@ -471,6 +490,15 @@ fn chatgpt_selection_survives_reopen_and_respects_directory_overrides() {
     assert!(store.catalog_connections(&next).unwrap()["openai"].is_none());
     assert!(store.list(&fresh).unwrap()[0].selected);
 
+    assert!(store.select(&restored, &managed.connection_id).unwrap().selected);
+    drop(store);
+
+    let store = open();
+    let restored_catalog = store.catalog_connections(&restored).unwrap();
+    assert_eq!(
+        restored_catalog["openai"].as_ref().unwrap().summary.connection_id,
+        managed.connection_id,
+    );
     assert!(store.disconnect(&first, &chatgpt.connection_id).unwrap());
     assert!(store.catalog_connections(&fresh).unwrap()["openai"].is_none());
 }

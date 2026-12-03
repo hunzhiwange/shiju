@@ -23,7 +23,7 @@ pub use connection_routes::{
 };
 pub use connection_store::{
     ApiKeyTarget, AzureCliBinding, CHATGPT_METHOD_ID, ConnectionCredential, ConnectionOwner,
-    ConnectionStore, SelectedConnection, VertexAdcBinding,
+    ConnectionStore, MANAGED_ACCOUNT_METHOD_ID, SelectedConnection, VertexAdcBinding,
 };
 pub use provider::provider::CatalogError as SettingsProviderError;
 

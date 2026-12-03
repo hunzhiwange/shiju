@@ -108,6 +108,7 @@ pub(crate) type ConnectionCatalogVersions = BTreeMap<String, Option<ConnectionCa
 #[derive(PartialEq, Eq)]
 pub(crate) struct ConnectionCatalogVersion {
     pub(crate) key: ConnectionCatalogKey,
+    pub(crate) needs_account_discovery: bool,
     revision: u64,
     models: Option<Arc<AuthorizedModels>>,
     profile: Option<SubscriptionProfile>,
@@ -118,6 +119,7 @@ pub(crate) struct ConnectionCatalogVersion {
 #[derive(Default)]
 pub struct ConnectionCatalogCache {
     state: Mutex<ConnectionCacheState>,
+    completed: tokio::sync::watch::Sender<()>,
 }
 
 #[derive(Default)]
@@ -163,6 +165,21 @@ impl ConnectionCatalogCache {
 
     pub fn read(&self, key: &ConnectionCatalogKey) -> Option<ConnectionCatalogSnapshot> {
         self.state.lock().unwrap().entries.get(key).cloned()
+    }
+
+    /// A concurrent discoverer can await the same account check without using its old grants.
+    pub async fn read_after_discovery(
+        &self,
+        key: &ConnectionCatalogKey,
+    ) -> Option<ConnectionCatalogSnapshot> {
+        let mut completed = self.completed.subscribe();
+        loop {
+            let snapshot = self.read(key);
+            if !snapshot.as_ref().is_some_and(ConnectionCatalogSnapshot::is_pending) {
+                return snapshot;
+            }
+            completed.changed().await.ok()?;
+        }
     }
 
     /// Readers see an empty grant while account validation is in flight.
@@ -247,11 +264,14 @@ impl ConnectionCatalogCache {
                 previously_authorized,
             },
         );
+        self.completed.send_replace(());
         true
     }
 
     pub fn invalidate(&self, key: &ConnectionCatalogKey) {
-        self.state.lock().unwrap().entries.retain(|candidate, _| {
+        let mut state = self.state.lock().unwrap();
+        let previous = state.entries.len();
+        state.entries.retain(|candidate, _| {
             !(candidate.scope == key.scope
                 && candidate.host == key.host
                 && candidate.directory == key.directory
@@ -262,6 +282,9 @@ impl ConnectionCatalogCache {
                 && (key.endpoint_revision.is_none()
                     || candidate.endpoint_revision == key.endpoint_revision))
         });
+        if state.entries.len() != previous {
+            self.completed.send_replace(());
+        }
     }
 }
 
@@ -272,6 +295,9 @@ impl ConnectionCatalog {
         };
         Some(ConnectionCatalogVersion {
             key: key.clone(),
+            needs_account_discovery: profile.is_some()
+                && snapshot.models.is_none()
+                && snapshot.is_pending(),
             revision: snapshot.revision,
             models: snapshot.models.clone(),
             profile: *profile,

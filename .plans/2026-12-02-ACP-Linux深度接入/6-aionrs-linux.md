@@ -18,6 +18,8 @@
 
 2026-12-03 ARM64 统一编译修复：Linux driver 误用仅 macOS 导出的 `verify_bound_model_executable`，改用 Linux 专用 `verify_reviewed_linux_host_entry` 校验完整命令/固定参数及活动 Derived lease，非 Linux 用编译条件排除该调用。补充无参数/无环境覆盖的未受审命令拒绝用例；未并行启动 Cargo，等待原任务 1 继续共享构建。
 
+2026-12-03 ARM64 原生阶段：共享三件套 `7311106d7` 摘要均通过，安装固定 Rust 1.99.1。真实 ELF 的 DT_NEEDED 包含 ARM64 loader，而 ldd 直接路径行无箭头，已修复受审系统 loader 的闭包计量并保留未知解释器拒绝；定向 Python 14 例通过（0.021s）。供应商两次构建由本任务占用共享重型时段串行推进。
+
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `aionrs`，历史受审版本 `0.2.11`，对照 `docs/dev/acp/mcp-acceptance/aionrs.md`。

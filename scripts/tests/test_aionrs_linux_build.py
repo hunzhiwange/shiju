@@ -77,3 +77,22 @@ class AionrsLinuxBuildTests(unittest.TestCase):
             (parent / '.cargo/config.toml').write_text('[build]\nrustc-wrapper="/attacker"')
             with self.assertRaisesRegex(ValueError, 'outside'):
                 common.reject_ambient_config(parent / 'source')
+
+
+class AionrsLinuxDependencyTests(unittest.TestCase):
+    def test_records_aarch64_loader_needed_without_bundling_a_second_interpreter(self):
+        outputs = ['[Requesting program interpreter: /lib/ld-linux-aarch64.so.1]',
+                   '(NEEDED) Shared library: [libc.so.6]\n(NEEDED) Shared library: [ld-linux-aarch64.so.1]',
+                   'libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x123)\n/lib/ld-linux-aarch64.so.1 (0x456)']
+        with tempfile.TemporaryDirectory() as temporary, patch.object(common.subprocess, 'check_output', side_effect=outputs), patch.object(common, 'trusted', side_effect=lambda path, **_: path), patch.object(common, 'digest', return_value='a' * 64), patch.object(common.Path, 'resolve', side_effect=lambda *args, **kwargs: Path('/usr/lib/aarch64-linux-gnu/libc.so.6')):
+            result = common.dependencies(Path('/reviewed/entry'), Path(temporary), {})
+            self.assertEqual(set(result['needed']), set(result['system_libraries']))
+            self.assertEqual(list((Path(temporary) / 'libraries').iterdir()), [])
+
+    def test_rejects_an_unreviewed_direct_loader_line(self):
+        outputs = ['[Requesting program interpreter: /lib/ld-linux-aarch64.so.1]',
+                   '(NEEDED) Shared library: [ld-linux-aarch64.so.1]',
+                   '/attacker/ld-linux-aarch64.so.1 (0x456)']
+        with tempfile.TemporaryDirectory() as temporary, patch.object(common.subprocess, 'check_output', side_effect=outputs):
+            with self.assertRaisesRegex(ValueError, 'direct ELF loader'):
+                common.dependencies(Path('/reviewed/entry'), Path(temporary), {})

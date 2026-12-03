@@ -9,7 +9,7 @@ import stat
 import subprocess
 
 TOOLCHAIN = "1.99.1"
-BASE_LIBRARIES = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "libpthread.so.0", "libdl.so.2", "librt.so.1"}
+BASE_LIBRARIES = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"}
 
 
 def digest(path):
@@ -74,9 +74,16 @@ def dependencies(binary, runtime, env):
     bundle.mkdir(mode=0o700, exist_ok=True)
     for line in output.splitlines():
         match = re.match(r"\s*(\S+)\s+=>\s+(/\S+)\s+\(", line)
-        if not match:
-            continue
-        name, original = match.groups()
+        if match:
+            name, original = match.groups()
+        else:
+            loader = re.match(r"\s*(/\S+)\s+\(", line)
+            if not loader:
+                continue
+            original = loader[1]
+            if original not in permitted or original not in interpreters:
+                raise ValueError("Unreviewed direct ELF loader")
+            name = Path(original).name
         original = Path(original).resolve(strict=True)
         if not any(original.is_relative_to(root) for root in (Path("/usr/lib"), Path("/lib"))):
             raise ValueError("ELF dependency is outside the system library tree")

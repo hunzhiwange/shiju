@@ -15,9 +15,9 @@ Linux 深度接入任务 41 固定候选入口为 `sigit-1.7.10-model-source-v6/
 
 ## 统一回归
 
-预登记的 `acp_bound_linux_sigit` 已对应独立夹具。当前共有解析器会对 Linux siGit 的缺省 runtime 返回 `missing reviewed runtime metadata`。任务 136 需接入无制品场景，并限制为选模拒绝。两个拒绝用例无需安装候选，正式正向场景仍依赖任务 41 的双架构受审制品与隔离。 [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs)
+2026-12-03 静态复核：预登记的 `acp_bound_linux_sigit` 已对应独立夹具。共享提交 `20f8c0ed88` 已补齐无制品场景：共有解析器通过 `validate_prelaunch_rejections` 将缺省 runtime 限定为连接或选模拒绝；隔离子进程只在提供 runtime 时回读制品，缺省时记录 `artifact=unavailable`。因此旧的 `missing reviewed runtime metadata` 阻塞已消除。两个选模拒绝用例均走正式网关并断言 `inference_requests=0`，无需安装候选或设置 `SHIJU_ACP_BOUND_RUNTIME_ROOT`，当前状态为待统一回归，尚未获得通过回执。正式正向场景仍缺任务 41 的双架构受审制品、安装回读与网关原生隔离证明；Linux profile 和驱动分派仍保持关闭。手工入口、私有候选和本地来源不能替代这些输入，正向分支保留阻塞。 [共有解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs)
 
-在两种原生 GNU 主机分别执行 `rustc -vV`。单测过滤预期命中 4 项，共有接线完成后集成过滤预期命中 1 项，包含两个独立的拒绝场景。
+在两种原生 GNU 主机分别执行 `rustc -vV`。单测过滤预期命中 4 项，集成过滤预期命中 1 项，包含两个独立的拒绝场景。
 
 ```sh
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_sigit_

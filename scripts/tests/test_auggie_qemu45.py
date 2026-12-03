@@ -13,11 +13,35 @@ from acp_skill_coexistence.probes import auggie_qemu45 as fixture
 
 
 class Round45Tests(unittest.TestCase):
-    def test_relay_filter_keeps_protocol_and_only_the_existing_warn_target(self):
+    def test_relay_filter_keeps_protocol_and_only_the_fixed_relay_targets(self):
         env = {"RUST_LOG": "vw_acp::protocol_boundary=debug", "untouched": "opaque"}
         fixture.enable_relay_warnings(env)
-        self.assertEqual(env, {"RUST_LOG": "vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn",
+        self.assertEqual(env, {"RUST_LOG": "vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn,acp_model_relay_diagnostic=debug",
                                "untouched": "opaque"})
+
+    def test_4ca_diagnostic_collects_only_actual_closed_labels_and_status(self):
+        text = ('private-prefix \x1b[34macp_model_relay_diagnostic\x1b[0m: ACP model relay rejection '
+                'phase="before_credential" reason="provider_missing" status=403 secret\n'
+                '{"target":"acp_model_relay_diagnostic","message":"ACP model relay rejection",'
+                '"phase":"after_credential","reason":"model_unavailable","status":403,"private":"secret"}\n'
+                'acp_model_relay_diagnostic: ACP model relay rejection phase="request" reason="upstream_target" status=403\n')
+        result = fixture.relay_diagnostic_observations(text)
+        self.assertEqual(result, {"attribution": "observed", "events": [
+            {"phase": "before_credential", "reason": "provider_missing", "status": 403},
+            {"phase": "after_credential", "reason": "model_unavailable", "status": 403},
+            {"phase": "request", "reason": "upstream_target", "status": 403}]})
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("secret", json.dumps(result))
+
+    def test_unknown_diagnostic_labels_do_not_claim_attribution(self):
+        base = 'acp_model_relay_diagnostic: ACP model relay rejection phase="request" reason="credential" status=403'
+        for text in ("", base.replace('phase="request"', 'phase="private"'),
+                     base.replace('reason="credential"', 'reason="private"'),
+                     base.replace("status=403", "status=200"),
+                     base.replace("acp_model_relay_diagnostic", "another_target"),
+                     base.replace("ACP model relay rejection", "other message")):
+            self.assertEqual(fixture.relay_diagnostic_observations(text),
+                             {"attribution": "unknown", "events": []})
 
     def test_only_closed_warning_stage_and_status_are_kept(self):
         text = ('private-prefix OpenAI relay credential resolution failed \x1b[31mstatus\x1b[0m=403 secret\n'
@@ -140,9 +164,28 @@ class Round45Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "source").write_text("modified")
-            args = Mock(source=root, binaries=root)
+            args = Mock(source=root, binaries=root, binary_sha256=["0" * 64] * 3)
             with patch.object(fixture, "SOURCE_SHA256", {"source": "0" * 64}):
                 with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    fixture.verify_inputs(args)
+
+    def test_exact_delivered_binary_digests_are_required_without_a9_fallback(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            digests = []
+            for name in fixture.BINARY_ROLES:
+                data = name.encode()
+                (root / name).write_bytes(data)
+                digests.append(hashlib.sha256(data).hexdigest())
+            args = Mock(source=root, binaries=root, binary_sha256=digests)
+            with patch.object(fixture, "SOURCE_SHA256", {}):
+                fixture.verify_inputs(args)
+                (root / "shiju").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    fixture.verify_inputs(args)
+                args.binary_sha256 = ["unreviewed"] * 3
+                with self.assertRaisesRegex(ValueError, "reviewed delivery"):
                     fixture.verify_inputs(args)
 
 

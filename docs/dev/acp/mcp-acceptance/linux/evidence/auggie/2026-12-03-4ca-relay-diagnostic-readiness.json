@@ -1,0 +1,55 @@
+{
+  "binary_source": "4ca8a49cf8fff916f39753ca6493449bfd571037",
+  "fixture_file": "scripts/acp_skill_coexistence/probes/auggie_qemu45.py",
+  "fixture_sha256": "01d4a3d6fc318722d482c7dc9737f74f9acf424cd4dc0442906d3be0013d3a34",
+  "source_definition_sha256": "ed687d659d41e7ac3dd0f4e377c92541ebadf645c75017c2d67477f491ca6ece",
+  "actual_phase_labels": [
+    "after_credential",
+    "before_credential",
+    "launch",
+    "request"
+  ],
+  "actual_reason_labels": [
+    "bound_transport",
+    "catalog_read",
+    "credential",
+    "ingress_protocol",
+    "model_snapshot",
+    "model_unavailable",
+    "project_mismatch",
+    "provider_missing",
+    "relay_identity",
+    "request_model",
+    "send_rejected",
+    "tenant_mismatch",
+    "upstream_http",
+    "upstream_target"
+  ],
+  "collector_matches_frozen_rust_contract": true,
+  "status_range": [
+    400,
+    599
+  ],
+  "filter": "vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn,acp_model_relay_diagnostic=debug",
+  "payload_fields": [
+    "phase",
+    "reason",
+    "status"
+  ],
+  "missing_or_unknown_label_attribution": "unknown",
+  "binary_digests": "required explicit --binary-sha256 values in shiju/acp/aionrs-acp order, taken from reviewed delivery manifest; no previous binary fallback",
+  "planned_round": 47,
+  "qemu_used": false,
+  "cargo_used": false,
+  "python_tests": 11,
+  "python_passed": true,
+  "python_elapsed_seconds": 0.016,
+  "help_passed": true,
+  "startup_before_first_post_seconds": 600,
+  "post_first_post_tool_observation_seconds": 180,
+  "transport_seconds": 660,
+  "stop_seconds": 15,
+  "released_response_seconds": 30,
+  "full_assertions_retained": true,
+  "binary_manifest_pending": true
+}

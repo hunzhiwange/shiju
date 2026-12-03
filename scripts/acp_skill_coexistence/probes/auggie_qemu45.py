@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Round 45 only: same frozen gateway and reviewed payload, longer QEMU pre-model observation.
+"""Round 47: frozen 4ca source and reviewed delivery digests, QEMU pre-model observation.
 
 The 600 second allowance ends at the first authenticated model POST. Later tool
 observation keeps its 180 second bound. Cancellation still waits 15 seconds,
@@ -12,17 +12,15 @@ import os
 import re
 from pathlib import Path
 
-BINARY_SHA256 = {
-    "shiju": "7e8e7b18bc0f3aa981d1b3171df79d1c38948fec024f52d457d2637c87660fb4",
-    "acp": "8412f250cde0a7deb05282a7ff74f7c134b2574366da3da2f33f3093148fffb2",
-    "aionrs-acp": "b8cb8b35b22767f318aa9ddc9b4358d02147e2ff15ce298ad37674e921858e31",
-}
+BINARY_ROLES = ("shiju", "acp", "aionrs-acp")
+BINARY_SOURCE = "4ca8a49cf8fff916f39753ca6493449bfd571037"
 SOURCE_SHA256 = {
-    'patches/acp-model-source/auggie/linux-runtime.json': '84ed183970fba96726ef7c1f55c8f9548371df082a45b84f6a99072085c7413d',
-    'scripts/acp_skill_coexistence/auggie.py': 'f4bd816c2a0b42fb30aa241a27df1b8a2bd3ad708b115c22c63686b60d12c79f',
+    "patches/acp-model-source/auggie/linux-runtime.json": "84ed183970fba96726ef7c1f55c8f9548371df082a45b84f6a99072085c7413d",
+    "scripts/acp_skill_coexistence/auggie.py": "f4bd816c2a0b42fb30aa241a27df1b8a2bd3ad708b115c22c63686b60d12c79f",
     "scripts/acp_skill_coexistence/auggie_linux_acceptance.py": "58c8cf4e69abe0b51eec8242ec0dcace0dc2766090fefd534a8bcfaac21fd1ba",
     "scripts/verify_acp_linux_backend.py": "a32a6dbe2c69de90fb01ba8a722b0d4d13e94864f771793e731801a7c9912f20",
     "scripts/verify_acp_approval.py": "fdd256158f1f6ebb1b5ed4c0b3d5dc9e20e870973afb19bc8fa934ec4746e49e",
+    "crates/libs/model-transport/src/relay_diagnostics.rs": "ed687d659d41e7ac3dd0f4e377c92541ebadf645c75017c2d67477f491ca6ece"
 }
 
 
@@ -35,7 +33,7 @@ def round45_turn(source):
     }
     for before, after in replacements.items():
         if source.count(before) != 1:
-            raise ValueError("Frozen round 45 turn contract changed")
+            raise ValueError("Frozen QEMU turn contract changed")
         source = source.replace(before, after)
     return source
 
@@ -50,7 +48,8 @@ def bridge_http_status(error):
 
 
 def enable_relay_warnings(env):
-    env["RUST_LOG"] = "vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn"
+    env["RUST_LOG"] = ("vw_acp::protocol_boundary=debug,vw_agent::model_relay::transport=warn,"
+                       "acp_model_relay_diagnostic=debug")
 
 
 def relay_warning_observations(text):
@@ -67,6 +66,27 @@ def relay_warning_observations(text):
                 if marker in line:
                     observations.append({"stage": stage, "status": int(status[1])})
                     break
+        if len(observations) == 128:
+            break
+    return {"attribution": "observed" if observations else "unknown", "events": observations}
+
+
+def relay_diagnostic_observations(text):
+    phases = {"launch", "request", "before_credential", "after_credential"}
+    reasons = {"request_model", "relay_identity", "ingress_protocol", "tenant_mismatch",
+               "project_mismatch", "catalog_read", "provider_missing", "model_unavailable",
+               "model_snapshot", "credential", "bound_transport", "upstream_target",
+               "send_rejected", "upstream_http"}
+    observations = []
+    for raw in text.splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+        if "acp_model_relay_diagnostic" not in line or "ACP model relay rejection" not in line:
+            continue
+        phase = re.search(r'\bphase"?\s*[:=]\s*"?([a-z_]+)', line)
+        reason = re.search(r'\breason"?\s*[:=]\s*"?([a-z_]+)', line)
+        status = re.search(r'\bstatus"?\s*[:=]\s*([45][0-9]{2})\b', line)
+        if phase and reason and status and phase[1] in phases and reason[1] in reasons:
+            observations.append({"phase": phase[1], "reason": reason[1], "status": int(status[1])})
         if len(observations) == 128:
             break
     return {"attribution": "observed" if observations else "unknown", "events": observations}
@@ -99,17 +119,24 @@ def process_snapshot(proc, owner, runner):
 
 
 def verify_inputs(args):
-    for directory, files in ((args.source, SOURCE_SHA256), (args.binaries, BINARY_SHA256)):
+    if (len(args.binary_sha256) != 3
+            or any(not re.fullmatch(r"[0-9a-f]{64}", digest) for digest in args.binary_sha256)):
+        raise ValueError("Three reviewed delivery SHA-256 values are required")
+    for directory, files in ((args.source, SOURCE_SHA256),
+                             (args.binaries, dict(zip(BINARY_ROLES, args.binary_sha256)))):
         for name, expected in files.items():
             actual = hashlib.sha256((directory / name).read_bytes()).hexdigest()
             if actual != expected:
-                raise ValueError("Round 45 frozen input digest mismatch")
+                raise ValueError("Round 47 frozen input digest mismatch")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "binaries", "candidate", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--binary-sha256", nargs=3, required=True,
+                        metavar=("SHIJU_SHA", "ACP_SHA", "AIONRS_SHA"),
+                        help="Exact delivery manifest digests, in shiju/acp/aionrs-acp order")
     args = parser.parse_args()
     verify_inputs(args)
     return run(args)
@@ -125,7 +152,7 @@ def run(args):
     out=args.output.resolve()
     out.mkdir(mode=0o700,exist_ok=True)
     assert out.stat().st_uid==os.getuid() and out.stat().st_mode&0o7777==0o700
-    assert not list(out.glob("production-45*")), "Round 45 output already exists"
+    assert not list(out.glob("production-47*")), "Round 45 output already exists"
     original=runner.environment
     observed=[]
     active_context=[]
@@ -141,6 +168,7 @@ def run(args):
       while root.exists():
        boundaries=[]
        relay_warnings=[]
+       relay_diagnostics=[]
        cpu=[]
        for proc in Path('/proc').iterdir():
         if not proc.name.isdigit():continue
@@ -152,7 +180,7 @@ def run(args):
          cpu.append({'elapsed_seconds':round(float(Path('/proc/uptime').read_text().split()[0])-int(stat[19])/os.sysconf('SC_CLK_TCK'),2),'cpu_seconds':round((int(stat[11])+int(stat[12]))/os.sysconf('SC_CLK_TCK'),2)})
         except (OSError,ValueError):pass
        if cpu:
-        log=out/'production-45-cpu.json';old=json.loads(log.read_text()) if log.exists() else []
+        log=out/'production-47-cpu.json';old=json.loads(log.read_text()) if log.exists() else []
         if not old or cpu[0]['elapsed_seconds']-old[-1]['elapsed_seconds']>=5:old.append(cpu[0]);log.write_text(json.dumps(old,indent=2)+'\n')
        modes=[]
        for pattern,role in [('config/acp-auggie-state/*','history_root'),('config/acp-auggie-state/*/checkpoint','checkpoint'),('tmp/shiju-acp-launch-*/linux/state/history','staged_history')]:
@@ -161,7 +189,7 @@ def run(args):
           st=path.stat();modes.append({'role':role,'mode':oct(st.st_mode&0o7777),'uid':st.st_uid,'dirty':(path/'DIRTY').exists(),'entries':len(list(path.iterdir()))})
          except OSError:pass
        if modes:
-        log=out/'production-45-directory-health.json';old=json.loads(log.read_text()) if log.exists() else []
+        log=out/'production-47-directory-health.json';old=json.loads(log.read_text()) if log.exists() else []
         for row in modes:
          if row not in old:old.append(row)
         log.write_text(json.dumps(old,indent=2)+'\n')
@@ -169,6 +197,7 @@ def run(args):
         try:
          text=p.read_text(errors='replace')
          relay_warnings.extend(relay_warning_observations(text)['events'])
+         relay_diagnostics.extend(relay_diagnostic_observations(text)['events'])
          for line in text.splitlines():
           if 'ACP protocol boundary' not in line:continue
           line=re.sub(r'\x1b\[[0-9;]*m','',line)
@@ -176,8 +205,9 @@ def run(args):
           stage=re.search(r'stage[= ]+"?([a-z_]+)',line)
           if direction and stage:boundaries.append({'direction':direction[1],'stage':stage[1]})
         except OSError:pass
-       if boundaries:(out/'production-45-protocol-edges.json').write_text(json.dumps(boundaries,indent=2)+'\n')
-       (out/'production-45-relay-rejections.json').write_text(json.dumps({'attribution':'observed' if relay_warnings else 'unknown','events':relay_warnings[:128]},indent=2)+'\n')
+       if boundaries:(out/'production-47-protocol-edges.json').write_text(json.dumps(boundaries,indent=2)+'\n')
+       (out/'production-47-relay-rejections.json').write_text(json.dumps({'attribution':'observed' if relay_warnings else 'unknown','events':relay_warnings[:128]},indent=2)+'\n')
+       (out/'production-47-relay-diagnostics.json').write_text(json.dumps({'attribution':'observed' if relay_diagnostics else 'unknown','events':relay_diagnostics[:128]},indent=2)+'\n')
        time.sleep(1)
      threading.Thread(target=watch,daemon=True).start()
      return env
@@ -210,16 +240,16 @@ def run(args):
       with health_gateway(*args,ready_timeout=180,**kwargs) as url:yield url
      except BaseException as error:
       known={literal:literal in str(error) for literal in ['did not become ready','exited during startup','did not shut down on interrupt','leaked owned processes']}
-      (out/'production-45-gateway-boundary-error.json').write_text(json.dumps({'type':type(error).__name__,'known':known})+'\n')
+      (out/'production-47-gateway-boundary-error.json').write_text(json.dumps({'type':type(error).__name__,'known':known})+'\n')
       raise
      finally:
-      (out/'production-45-gateway-exits.json').write_text(json.dumps([{'exit_code':child.poll(),'still_running':child.poll() is None} for child in gateway_children],indent=2)+'\n')
+      (out/'production-47-gateway-exits.json').write_text(json.dumps([{'exit_code':child.poll(),'still_running':child.poll() is None} for child in gateway_children],indent=2)+'\n')
     runner.gateway=captured_gateway
     original_request=runner.Context.request
     original_start=runner.Context.start_gateway
     def start_gateway(self):
      # The frozen driver sets its protocol filter before each model gateway.
-     # Only these two existing, status-only warnings are additionally enabled.
+     # Add only the closed relay diagnostic and existing status-only warn targets.
      enable_relay_warnings(self.env)
      return original_start(self)
     runner.Context.start_gateway=start_gateway
@@ -230,7 +260,7 @@ def run(args):
     def emit_api(row):
      with api_lock:
       api_events.append(row)
-      (out/'production-45-api-events.json').write_text(json.dumps(api_events,indent=2)+'\n')
+      (out/'production-47-api-events.json').write_text(json.dumps(api_events,indent=2)+'\n')
     def request(self,phase,route,*args,**options):
      nonlocal model_revocation_checkpoint
      if options.get('method')=='DELETE' and route.startswith('/provider/connections/'):
@@ -245,12 +275,12 @@ def run(args):
       row={'phase':phase,'kind':kind,'elapsed_seconds':round(time.monotonic()-began,3),'type':type(error).__name__,'http_status':getattr(error,'status',None) if isinstance(getattr(error,'status',None),int) else None,'missing_auggie_key':isinstance(error,KeyError) and error.args==('auggie',),'frames':[{'function':f.name,'file':Path(f.filename).name,'line':f.lineno} for f in traceback.extract_tb(error.__traceback__)]}
       emit_api({'phase':phase,'kind':kind,'state':'failed','elapsed_seconds':row['elapsed_seconds'],'type':row['type']})
       with api_lock:
-       if not (out/'production-45-api-failure.json').exists():(out/'production-45-api-failure.json').write_text(json.dumps(row,indent=2)+'\n')
+       if not (out/'production-47-api-failure.json').exists():(out/'production-47-api-failure.json').write_text(json.dumps(row,indent=2)+'\n')
       raise
      finally:
       if phase=='session_model' and route.startswith('/chat/stream') and '/stop' not in route and model_revocation_checkpoint is not None:
        delta=len(model_traffic)-model_revocation_checkpoint
-       (out/'production-45-model-revocation-traffic.json').write_text(json.dumps({'http_requests_after_revocation':delta})+'\n')
+       (out/'production-47-model-revocation-traffic.json').write_text(json.dumps({'http_requests_after_revocation':delta})+'\n')
        self.check('session_model',delta==0)
      row={'phase':phase,'kind':kind,'state':'returned','elapsed_seconds':round(time.monotonic()-began,3)}
      if kind=='stop':row['cancelled']=json.loads(result).get('cancelled') is True
@@ -259,7 +289,7 @@ def run(args):
       from acp_skill_coexistence.auggie_linux_acceptance import events
       rows=events(result)
       stream_events.append({'phase':phase,'types':[x.get('type') for x in rows],'errors':[classify_error(x.get('error')) for x in rows if x.get('type')=='chat.error'],'model_http_statuses':[bridge_http_status(x.get('error')) for x in rows if x.get('type')=='chat.error']})
-      (out/'production-45-stream-events.json').write_text(json.dumps(stream_events,indent=2)+'\n')
+      (out/'production-47-stream-events.json').write_text(json.dumps(stream_events,indent=2)+'\n')
      return result
     def remember(self,pid):
      original_remember(self,pid)
@@ -289,7 +319,7 @@ def run(args):
          key=json.dumps(row,sort_keys=True)
          if key not in seen:seen.add(key);process_events.append(row)
         except (OSError,ValueError,IndexError):pass
-       (out/'production-45-process-events.json').write_text(json.dumps(process_events,indent=2)+'\n')
+       (out/'production-47-process-events.json').write_text(json.dumps(process_events,indent=2)+'\n')
        time.sleep(1)
      threading.Thread(target=watch,daemon=True).start()
     runner.Context.request=request
@@ -299,7 +329,7 @@ def run(args):
     def extended_driver(agent):
      run,digest=original_load(agent);module=sys.modules[run.__module__]
      text=round45_turn(inspect.getsource(module.turn))
-     (out/'production-45-extended-turn.py').write_text(text)
+     (out/'production-47-extended-turn.py').write_text(text)
      exec(compile(text,'auggie-round45-startup-only','exec'),module.__dict__)
      def reviewed_preseed(context,manifest):
       runtime=Path(context.env['VIBEWINDOW_CONFIG_DIR'])/'acp-runtime/auggie-0.37.1-linux-x64-unix-v1'
@@ -333,8 +363,8 @@ def run(args):
          if getattr(self.server.probe,'round45_first_model_at',None) is None:self.server.probe.round45_first_model_at=time.monotonic()
          owner=getattr(active_context[0],'_round45_owner',None) if active_context else None
          snapshots=process_snapshot(Path('/proc'),owner,runner)
-         (out/'production-45-first-model-process.json').write_text(json.dumps({'elapsed_seconds':round(time.monotonic()-run_began,3),'turn_elapsed_seconds':round(time.monotonic()-getattr(self.server.probe,'round45_started_at',run_began),3),'processes':snapshots},indent=2)+'\n') if not (out/'production-45-first-model-process.json').exists() else None
-        (out/'production-45-model-http-counts.json').write_text(json.dumps(model_traffic,indent=2)+'\n')
+         (out/'production-47-first-model-process.json').write_text(json.dumps({'elapsed_seconds':round(time.monotonic()-run_began,3),'turn_elapsed_seconds':round(time.monotonic()-getattr(self.server.probe,'round45_started_at',run_began),3),'processes':snapshots},indent=2)+'\n') if not (out/'production-47-first-model-process.json').exists() else None
+        (out/'production-47-model-http-counts.json').write_text(json.dumps(model_traffic,indent=2)+'\n')
        def do_POST(self):self.count('POST');return super().do_POST()
        def do_GET(self):self.count('GET');return super().do_GET()
       return ObservedHandler
@@ -346,7 +376,7 @@ def run(args):
        result=original_revoke(context,query,session,server);returned=True;return result
       finally:
        delta=len(model_traffic)-before
-       (out/'production-45-mcp-revocation-traffic.json').write_text(json.dumps({'http_requests_after_revocation':delta,'rejection_assertion_returned':returned})+'\n')
+       (out/'production-47-mcp-revocation-traffic.json').write_text(json.dumps({'http_requests_after_revocation':delta,'rejection_assertion_returned':returned})+'\n')
        if returned:context.check('approval',delta==0)
      module.reject_revoked_mcp=observed_revoke
      original_response=module.ChatProbe.response;model_observations=[]
@@ -359,7 +389,7 @@ def run(args):
        known={'Auggie continuation lost prior reply':'prior_reply_missing','Auggie fixture did not release the live supplier observation':'fixture_release_timeout','Auggie selected model or streaming protocol changed':'wrong_model_or_stream','Auggie loopback request bypassed the supplier\'s native read tool':'native_view_missing'}
        entry['failure']=known.get(str(error),'unclassified_fixture_failure');raise
       finally:
-       model_observations.append(entry);(out/'production-45-model-observations.json').write_text(json.dumps(model_observations,indent=2)+'\n')
+       model_observations.append(entry);(out/'production-47-model-observations.json').write_text(json.dumps(model_observations,indent=2)+'\n')
      module.ChatProbe.response=observed_response
      original_turn=module.turn;timings=[]
      def timed_turn(context,phase,*args,**options):
@@ -370,8 +400,8 @@ def run(args):
        result=original_turn(context,phase,*args,**options);row['returned']=True;return result
       finally:
        row['elapsed_seconds']=round(time.monotonic()-began,3);timings.append(row)
-       if row['cancel_requested']:(out/'production-45-cancellation-outcome.json').write_text(json.dumps(row,indent=2)+'\n')
-       (out/'production-45-stage-timings.json').write_text(json.dumps(timings,indent=2)+'\n')
+       if row['cancel_requested']:(out/'production-47-cancellation-outcome.json').write_text(json.dumps(row,indent=2)+'\n')
+       (out/'production-47-stage-timings.json').write_text(json.dumps(timings,indent=2)+'\n')
      module.turn=timed_turn
      def observed_driver(context):
       active_context.append(context)
@@ -379,17 +409,17 @@ def run(args):
       except BaseException as error:
        import traceback
        row={'type':type(error).__name__,'http_status':getattr(error,'status',None) if isinstance(getattr(error,'status',None),int) else None,'missing_auggie_key':isinstance(error,KeyError) and error.args==('auggie',),'frames':[{'function':f.name,'file':Path(f.filename).name,'line':f.lineno} for f in traceback.extract_tb(error.__traceback__)]}
-       (out/'production-45-driver-failure.json').write_text(json.dumps(row,indent=2)+'\n')
+       (out/'production-47-driver-failure.json').write_text(json.dumps(row,indent=2)+'\n')
        raise
      return observed_driver,digest
     runner.load_driver=extended_driver
-    (out/'production-45-scope.json').write_text(json.dumps({'formal_gateway':True,'full_driver':True,'runtime_preseeded':True,'cold_install_repeated':False,'native_initialize_repeated':False,'cold_install_evidence':'production-41/164831bcf17172c78591e72966876e83efa36f10','observation_instrumentation_only':True,'harness_overlay':'ccd2fd03f164b734d3264d7f961bf528df1793e4','health_wait_seconds':180,'strict_candidate_required':True,'binary_source':'a9c55b9331b884f5bf07e8708936300bd6d40e89','fixture_source':'a9c55b9331b884f5bf07e8708936300bd6d40e89','umask_override':False,'mount_wrapper':False,'model_observation_seconds':600,'stream_transport_seconds':660,'post_first_model_observation_seconds':180,'stop_response_seconds':15,'released_model_response_seconds':30,'round':45,'startup_reason':'QEMU round44 reached selection but no first model POST within 180 seconds; 600 applies only before the first authenticated model POST; later tool observation stays 180 seconds','history_policy_unchanged':True})+'\n')
+    (out/'production-47-scope.json').write_text(json.dumps({'formal_gateway':True,'full_driver':True,'runtime_preseeded':True,'cold_install_repeated':False,'native_initialize_repeated':False,'cold_install_evidence':'production-41/164831bcf17172c78591e72966876e83efa36f10','observation_instrumentation_only':True,'harness_overlay':'ccd2fd03f164b734d3264d7f961bf528df1793e4','health_wait_seconds':180,'strict_candidate_required':True,'delivery_binary_sha256':dict(zip(BINARY_ROLES,args.binary_sha256)),'binary_source':BINARY_SOURCE,'fixture_source':BINARY_SOURCE,'umask_override':False,'mount_wrapper':False,'model_observation_seconds':600,'stream_transport_seconds':660,'post_first_model_observation_seconds':180,'stop_response_seconds':15,'released_model_response_seconds':30,'round':47,'startup_reason':'QEMU round44 reached selection but no first model POST within 180 seconds; 600 applies only before the first authenticated model POST; later tool observation stays 180 seconds','history_policy_unchanged':True})+'\n')
     runner.environment=environment
-    sys.argv=[str(source/'scripts/verify_acp_linux_backend.py'),'--agent','auggie','--offline-only','--require-candidate-evidence','--environment-kind','system_emulation','--timeout','3600','--output',str(out/'production-45.json')]
+    sys.argv=[str(source/'scripts/verify_acp_linux_backend.py'),'--agent','auggie','--offline-only','--require-candidate-evidence','--environment-kind','system_emulation','--timeout','3600','--output',str(out/'production-47.json')]
     for role,name in [('gateway','shiju'),('acp','acp'),('aionrs','aionrs-acp')]:sys.argv+=['--'+role+'-bin',str(args.binaries.resolve()/name)]
     code=runner.main()
     release_snapshot=process_snapshot(Path('/proc'),getattr(active_context[0],'_round45_owner',None),runner) if active_context else []
-    (out/'production-45-final-processes.json').write_text(json.dumps(release_snapshot,indent=2)+'\n')
+    (out/'production-47-final-processes.json').write_text(json.dumps(release_snapshot,indent=2)+'\n')
     return code
 
 

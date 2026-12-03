@@ -26,4 +26,12 @@ pub(super) fn verify_linux_engine(
     Ok(())
 }
 
-pub(super) const PROFILE: super::linux_profiles::Profile = super::linux_profiles::Profile::Unavailable;
+#[cfg(not(target_os = "linux"))]
+pub(super) const PROFILE: super::linux_profiles::Profile =
+    super::linux_profiles::Profile::Unavailable;
+#[cfg(target_os = "linux")]
+pub(super) const PROFILE: super::linux_profiles::Profile = linux::PROFILE;
+
+#[cfg(target_os = "linux")]
+#[path = "harn_linux.rs"]
+mod linux;

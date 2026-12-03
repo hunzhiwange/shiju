@@ -36,7 +36,8 @@ def staged_runtime(env, source=None, runtime=None):
     receipt_bytes = receipt_path.read_bytes()
     receipt = json.loads(receipt_bytes)
     for field in ("version", "source_revision", "source_sha256", "patch_sha256",
-                  "launcher_patch_sha256", "rust_toolchain"):
+                  "launcher_patch_sha256", "unix_relay_patch_sha256", "cargo_lock_sha256",
+                  "rust_toolchain"):
         require(receipt[field] == contract[field], f"unexpected Harn {field}")
     require(receipt["target"] == target, "unexpected Harn receipt target")
     runtime.mkdir(parents=True, mode=0o700)

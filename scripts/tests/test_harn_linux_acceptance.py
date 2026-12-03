@@ -18,7 +18,8 @@ class HarnLinuxAcceptanceTests(unittest.TestCase):
         manifest = harn_linux.ROOT / "patches/acp-model-source/harn/linux.json"
         contract = json.loads(manifest.read_text())
         for arch in ("x86_64", "aarch64"):
-            for field in ("target", "launcher_patch_sha256"):
+            for field in ("target", "launcher_patch_sha256", "unix_relay_patch_sha256",
+                          "cargo_lock_sha256"):
                 with self.subTest(arch=arch, field=field), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     source = root / "source"

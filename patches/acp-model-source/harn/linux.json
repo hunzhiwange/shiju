@@ -8,7 +8,7 @@
     "harn": "c27063ec7feb7fd69811b5cdc99a0a819e265a7f63b8a9baaa14632a109b2258",
     "shiju_stdio.py": "e6870d58c6c59cb1f1d224a66cdaa8455b34057249912b7bce5b9e21f95a074a"
   },
-  "directory": "harn-0.10.201-model-source-v5-linux",
+  "directory": "harn-0.10.201-model-source-v6-linux",
   "source_revision": "4914194ae9f56b0046210ca90ef6f927988e727e",
   "rust_toolchain": "1.99.1",
   "launcher_patch_sha256": "976bb1a827d06654d1e7139a39a5bda3870b68ca13098ad0c9ecb9d03271d3af",
@@ -19,5 +19,9 @@
     "aarch64-unknown-linux-gnu": {
       "upstream_tar_xz_sha256": "7e19093c9cf9bcdd11944276d62492e46deced5c3ac70aba447a31fda712e61e"
     }
-  }
+  },
+  "unix_relay_patch_sha256": "7e04db724f020860c8938b053a2b6e0e18f966d32241423b27d6006da5a4f9c2",
+  "cargo_lock_sha256": "847fdd1d35c684aa8d7e29cc7165cffe3fc61f578e3aa25710a7a965159a170e",
+  "reviewed_engine_sha256": {},
+  "reviewed_install_targets": []
 }

@@ -1,0 +1,21 @@
+# 任务 25 · Harn Linux 前序接续
+
+状态：待回归（仅本次固定源码准备、受限只读 Worker 与门控安装/发现实施）；正式客户端接线及正向能力仍未完成。
+
+用户已允许从模型连接任务 60 扩到本前序。遵守现有公共计划和本轮 do-task-plans-speed：不执行 Cargo、单测或实机验收，不发布、不改线上配置。
+
+## 本次交付
+
+- 固定 `4914194ae9f56b0046210ca90ef6f927988e727e` 源码归档、锁文件与 Unix 转发补丁。`build_linux.py --prepare-only` 可独立准备源码，无 Cargo 或原生程序调用，失败不发布目录。
+- 在已有 ARM64 Linux VM 上实际完成准备，退出 0。路径 `/tmp/shiju-harn-task60-prepared/source-v6`，包含源码与 `prepare-receipt.json`，明确 compiled=false。没有可执行引擎摘要或 Rust host 验收。
+- 原生 HTTP 模型客户端限定私有 Unix socket、固定 origin，无代理/重定向/非法配置回退；原生启动在运行时前读取私有配置并同步锁住 exec。
+- 安装/发现实现已落地，但引擎审查与原生安装审查列表保持空，正式 host discovery 不开放。不得从可编辑收据自授权。
+- 独立只读 Worker API 复用现有 Bubblewrap/threads-only supervisor；宿主控制桥保留读请求 ID，限制会话、路径和取消，明确拒绝写入、恢复及 MCP。新 Worker 尚未接入 AcpClient 正式选模路径。
+- 已写相关 Rust/Python 单测，未执行。新入口与固定摘要见 [详细证据](../../docs/dev/acp/model-connection-acceptance/linux/harn.md)。
+
+## 后续实施与统一回归
+
+1. 对受影响 `acp-agent-registry`、`acp-host-io`、`llm-runtime` 与网关验收目标执行槽位定向回归；Harn 源码的新增测试在固定源码工作目录另行串行执行。Python 准备事务与既有候选探针测试留到同一轮执行。
+2. Cargo 获准后按固定配方生成两种 GNU 原生引擎，记录独立摘要、Rust host、退出码和实际断言数。通过 Worker 验收只读两轮、原工具 ID、取消、撤权与进程回收；完成冷安装和失败重试。
+3. 将只读 Worker 接到正式 AcpClient/受管 profile 生命周期，禁止通用 spawn 绕行；按实际回执由共有所有者接入正式 Linux driver。恢复与批准写入分别实施后再回归；MCP 挂载继续独立审查。
+4. 不以本次源码准备或编写的单测冒充原生回执，不填假引擎摘要，不提前提升生产支持。此卡与任务 60 保留到对应范围完成。

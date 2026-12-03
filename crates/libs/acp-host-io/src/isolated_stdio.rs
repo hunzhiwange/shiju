@@ -220,3 +220,6 @@ impl Drop for IsolatedStdio {
         self.kill_group();
     }
 }
+
+/// Candidate Harn worker under the shared restricted supervisor.
+pub mod harn;

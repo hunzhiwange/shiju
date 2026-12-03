@@ -1,0 +1,234 @@
+--- a/crates/harn-vm/src/llm/mod.rs
++++ b/crates/harn-vm/src/llm/mod.rs
+@@ -306,6 +306,11 @@
+     cache: &OnceLock<Mutex<BTreeMap<String, reqwest::Client>>>,
+     builder: reqwest::ClientBuilder,
+ ) -> reqwest::Client {
++    #[cfg(target_os = "linux")]
++    if let Some(socket) = std::env::var_os("SHIJU_HARN_UNIX_RELAY") {
++        return shiju_unix::client(base_url, Some(socket), builder)
++            .expect("Invalid managed Harn relay binding").expect("Managed Harn relay missing");
++    }
+     let allow_hosts = crate::egress::configured_provider_private_allow_host(base_url)
+         .into_iter()
+         .collect::<Vec<_>>();
+@@ -1182,3 +1187,6 @@
+         assert_eq!(mock::get_llm_mock_calls().len(), 2);
+     }
+ }
++
++#[cfg(target_os = "linux")]
++mod shiju_unix;
+--- /dev/null
++++ b/crates/harn-vm/src/llm/shiju_unix.rs
+@@ -0,0 +1,30 @@
++//! Fixed, request-owned relay; invalid managed bindings never fall back to TCP.
++use std::ffi::{OsStr, OsString};
++
++pub(super) fn client(
++    endpoint: &str,
++    socket: Option<OsString>,
++    builder: reqwest::ClientBuilder,
++) -> Result<Option<reqwest::Client>, &'static str> {
++    let Some(socket) = socket else { return Ok(None) };
++    let url = reqwest::Url::parse(endpoint).map_err(|_| "Invalid managed Harn origin")?;
++    if socket != OsStr::new("/run/shiju/relay.sock")
++        || url.scheme() != "http" || url.host_str() != Some("127.0.0.1")
++        || url.port() != Some(1) || !url.username().is_empty()
++        || url.password().is_some() || url.query().is_some() || url.fragment().is_some()
++        || !matches!(url.path(), "/v1" | "/v1/")
++    {
++        return Err("Invalid managed Harn binding");
++    }
++    build(std::path::PathBuf::from(socket), builder).map(Some)
++}
++
++fn build(socket: std::path::PathBuf, builder: reqwest::ClientBuilder) -> Result<reqwest::Client, &'static str> {
++    builder.unix_socket(socket).no_proxy()
++        .redirect(reqwest::redirect::Policy::none()).build()
++        .map_err(|_| "Managed Harn Unix client unavailable")
++}
++
++#[cfg(test)]
++#[path = "shiju_unix_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/crates/harn-vm/src/llm/shiju_unix_tests.rs
+@@ -0,0 +1,46 @@
++use super::client;
++
++#[test]
++fn managed_harn_requires_fixed_socket_origin_and_path() {
++    for endpoint in ["http://127.0.0.1:1/v1", "http://127.0.0.1:1/v1/"] {
++        assert!(client(endpoint, Some("/run/shiju/relay.sock".into()), reqwest::Client::builder()).unwrap().is_some());
++    }
++    for endpoint in ["https://127.0.0.1:1/v1", "http://localhost:1/v1",
++        "http://127.0.0.1:2/v1", "http://user@127.0.0.1:1/v1",
++        "http://127.0.0.1:1/v1?token=x", "http://127.0.0.1:1/v1#fragment",
++        "http://127.0.0.1:1/other", "invalid"] {
++        assert!(client(endpoint, Some("/run/shiju/relay.sock".into()), reqwest::Client::builder()).is_err());
++    }
++    for socket in ["", "relay.sock", "/tmp/relay.sock"] {
++        assert!(client("http://127.0.0.1:1/v1", Some(socket.into()), reqwest::Client::builder()).is_err());
++    }
++    assert!(client("https://example.invalid/v1", None, reqwest::Client::builder()).unwrap().is_none());
++}
++
++#[tokio::test]
++async fn managed_harn_sends_over_unix_and_preserves_redirect_refusal() {
++    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
++    let root = tempfile::tempdir().unwrap();
++    let socket = root.path().join("relay.sock");
++    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
++    // Use the fixed path validator separately; the client behavior is tested
++    // with a private temporary socket to avoid global /run state in tests.
++    let client = super::build(socket, reqwest::Client::builder()).unwrap();
++    let server = tokio::spawn(async move {
++        let (stream, _) = listener.accept().await.unwrap();
++        let mut stream = BufReader::new(stream);
++        let mut line = String::new();
++        stream.read_line(&mut line).await.unwrap();
++        assert_eq!(line, "POST /v1/chat/completions HTTP/1.1\r\n");
++        loop {
++            line.clear();
++            assert!(stream.read_line(&mut line).await.unwrap() > 0);
++            if line == "\r\n" { break; }
++        }
++        stream.get_mut().write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:2/escape\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
++    });
++    let response = tokio::time::timeout(std::time::Duration::from_secs(3),
++        client.post("http://127.0.0.1:1/v1/chat/completions").send()).await.unwrap().unwrap();
++    assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
++    server.await.unwrap();
++}
+--- a/crates/harn-cli/src/main.rs
++++ b/crates/harn-cli/src/main.rs
+@@ -14,6 +14,14 @@
+ #[global_allocator]
+ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+ 
++#[cfg(target_os = "linux")]
++mod shiju_managed;
++
+ fn main() {
++    #[cfg(target_os = "linux")]
++    if shiju_managed::load().is_err() {
++        eprintln!("Managed Harn startup refused");
++        std::process::exit(1);
++    }
+     harn_cli::multicall::main();
+ }
+--- /dev/null
++++ b/crates/harn-cli/src/shiju_managed.rs
+@@ -0,0 +1,95 @@
++//! Read-only private config supplied by the request's restricted supervisor.
++use std::{io::Read, os::unix::fs::OpenOptionsExt};
++
++#[derive(serde::Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Binding { schema: u8, token: String }
++
++fn parse(bytes: &[u8]) -> Result<Binding, ()> {
++    let binding: Binding = serde_json::from_slice(bytes).map_err(|_| ())?;
++    if binding.schema != 1 || binding.token.len() != 64
++        || !binding.token.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
++        return Err(());
++    }
++    Ok(binding)
++}
++
++pub(super) fn load() -> Result<(), ()> {
++    let mut file = match std::fs::OpenOptions::new().read(true)
++        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
++        .open("/run/shiju/config/harn.json") {
++        Ok(file) => file,
++        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
++        Err(_) => return Err(()),
++    };
++    if !file.metadata().map_err(|_| ())?.is_file() { return Err(()); }
++    let mut bytes = Vec::new();
++    (&mut file).take(4097).read_to_end(&mut bytes).map_err(|_| ())?;
++    if bytes.len() > 4096 { return Err(()); }
++    let binding = parse(&bytes)?;
++    let expected = ["serve", "acp", "--session-environment", "isolated",
++        "/run/shiju/config/agent.harn"];
++    if std::env::args().skip(1).collect::<Vec<_>>() != expected { return Err(()); }
++    lock_exec()?;
++    // SAFETY: called from the binary's synchronous main, before Harn starts threads.
++    unsafe {
++        for (key, value) in [
++            ("SHIJU_HARN_UNIX_RELAY", "/run/shiju/relay.sock"),
++            ("SHIJU_HARN_RELAY_TOKEN", binding.token.as_str()),
++            ("SHIJU_HARN_WORKSPACE", "/tmp/work"),
++            ("HARN_PROVIDERS_CONFIG", "/run/shiju/config/providers.toml"),
++            ("HARN_STATE_DIR", "/tmp/home"),
++            ("HARN_SESSION_STORE_ROOT", "/tmp/home"),
++            ("HOME", "/tmp/home"),
++            ("XDG_CONFIG_HOME", "/tmp/home/config"),
++            ("XDG_DATA_HOME", "/tmp/home/data"),
++            ("XDG_CACHE_HOME", "/tmp/home/cache"),
++            ("HARN_DISABLE_CODE_INDEX_WARM", "1"),
++        ] { std::env::set_var(key, value); }
++    }
++    Ok(())
++}
++
++// Complement the inherited shared threads-only filter with a synchronized
++// exec lock. Never enable managed mode in an ordinary unsandboxed process.
++fn lock_exec() -> Result<(), ()> {
++    for (option, expected) in [(libc::PR_GET_NO_NEW_PRIVS, 1),
++        (libc::PR_GET_SECCOMP, libc::SECCOMP_MODE_FILTER as i32)] {
++        if unsafe { libc::prctl(option, 0u64, 0u64, 0u64, 0u64) } != expected { return Err(()); }
++    }
++    #[cfg(target_arch = "aarch64")]
++    let arch = 0xc00000b7u32;
++    #[cfg(target_arch = "x86_64")]
++    let arch = 0xc000003eu32;
++    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
++    return Err(());
++    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
++    {
++        let mut instructions = Vec::new();
++        let mut emit = |code, jt, jf, k| instructions.push(libc::sock_filter { code, jt, jf, k });
++        emit(0x20, 0, 0, 4);
++        emit(0x15, 1, 0, arch);
++        emit(0x06, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
++        emit(0x20, 0, 0, 0);
++        #[cfg(target_arch = "x86_64")]
++        {
++            emit(0x45, 0, 1, 0x40000000);
++            emit(0x06, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
++        }
++        for syscall in [libc::SYS_execve, libc::SYS_execveat] {
++            emit(0x15, 0, 1, syscall as u32);
++            emit(0x06, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
++        }
++        emit(0x06, 0, 0, libc::SECCOMP_RET_ALLOW);
++        let program = libc::sock_fprog { len: instructions.len() as u16, filter: instructions.as_mut_ptr() };
++        if unsafe { libc::syscall(libc::SYS_seccomp, libc::SECCOMP_SET_MODE_FILTER,
++            libc::SECCOMP_FILTER_FLAG_TSYNC, &program as *const libc::sock_fprog) } != 0 {
++            return Err(());
++        }
++        Ok(())
++    }
++}
++
++#[cfg(test)]
++#[path = "shiju_managed_tests.rs"]
++mod tests;
+--- /dev/null
++++ b/crates/harn-cli/src/shiju_managed_tests.rs
+@@ -0,0 +1,13 @@
++use super::parse;
++
++#[test]
++fn private_harn_binding_rejects_extra_fields_and_invalid_tokens() {
++    let valid = serde_json::json!({"schema":1,"token":"a".repeat(64)});
++    assert!(parse(&serde_json::to_vec(&valid).unwrap()).is_ok());
++    for invalid in [serde_json::json!({"schema":2,"token":"a".repeat(64)}),
++        serde_json::json!({"schema":1,"token":"short"}),
++        serde_json::json!({"schema":1,"token":"A".repeat(64)}),
++        serde_json::json!({"schema":1,"token":"a".repeat(64),"endpoint":"https://example.invalid"})] {
++        assert!(parse(&serde_json::to_vec(&invalid).unwrap()).is_err());
++    }
++}

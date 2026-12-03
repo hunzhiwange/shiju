@@ -50,7 +50,30 @@ def unpack(archive, directory, revision):
                 raise ValueError("Unexpected Harn source entry type")
 
 
-def build(destination):
+def prepare(stage, contract, archive=None):
+    """Materialize fixed build inputs without invoking Cargo or native executables."""
+    for name, field in (("skills.patch", "patch_sha256"),
+                        ("linux-unix-relay.patch", "unix_relay_patch_sha256")):
+        verify(PATCHES / name, contract[field])
+    if archive is None:
+        archive = stage / "source.tar.gz"
+        with urlopen(contract["source_url"], timeout=120) as response, archive.open("xb") as output:
+            shutil.copyfileobj(response, output)
+    verify(archive, contract["source_sha256"])
+    source = stage / ("harn-" + contract["source_revision"])
+    unpack(archive, stage, source.name)
+    for name in ("skills.patch", "linux-unix-relay.patch"):
+        subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", str(PATCHES / name)],
+                       cwd=source, stdin=subprocess.DEVNULL, check=True)
+    verify(source / "Cargo.lock", contract["cargo_lock_sha256"])
+    receipt = {key: contract[key] for key in ("version", "source_revision", "source_sha256",
+               "patch_sha256", "unix_relay_patch_sha256", "cargo_lock_sha256", "rust_toolchain")}
+    receipt.update(prepared_only=True, compiled=False, production_supported=False)
+    (stage / "prepare-receipt.json").write_text(json.dumps(receipt) + "\n")
+    return source
+
+
+def build(destination, prepare_only=False, archive=None):
     contract = json.loads((PATCHES / "linux.json").read_text())
     target = f"{platform.machine()}-unknown-linux-gnu"
     if (platform.system() != "Linux" or os.geteuid() == 0 or target not in contract["targets"]
@@ -66,15 +89,12 @@ def build(destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".harn-build-", dir=destination.parent) as directory:
         stage = Path(directory)
-        archive = stage / "source.tar.gz"
-        with urlopen(contract["source_url"], timeout=120) as response, archive.open("xb") as output:
-            shutil.copyfileobj(response, output)
-        verify(archive, contract["source_sha256"])
+        source = prepare(stage, contract, archive)
+        if prepare_only:
+            # No version probe, Cargo, test, or engine execution on this path.
+            stage.rename(destination)
+            return
         revision = contract["source_revision"]
-        unpack(archive, stage, f"harn-{revision}")
-        source = stage / f"harn-{revision}"
-        subprocess.run(["patch", "--batch", "--forward", "-p1", "-i", str(skills)],
-                       cwd=source, stdin=subprocess.DEVNULL, check=True)
         cargo_target = stage / "cargo-target"
         env = dict(os.environ, CARGO_TARGET_DIR=str(cargo_target),
                    CARGO_BUILD_BUILD_DIR=str(cargo_target), HARN_BUILD_REVISION=revision,
@@ -87,7 +107,8 @@ def build(destination):
         for source_file, name in (
             (PATCHES / "launcher.py", "harn"),
             (PATCHES / "agent.harn", "agent.harn"),
-            (PATCHES.parent / "cortex-code/mcp_bridge.py", "shiju_stdio.py"),
+            (PATCHES / "shiju_stdio.py" if (PATCHES / "shiju_stdio.py").is_file()
+             else PATCHES.parent / "cortex-code/mcp_bridge.py", "shiju_stdio.py"),
             (cargo_target / target / "debug/harn", "harn-native"),
             (source / "LICENSE-APACHE", "LICENSE-APACHE"),
             (source / "LICENSE-MIT", "LICENSE-MIT"),
@@ -100,7 +121,8 @@ def build(destination):
         for name in ("harn", "harn-native"):
             (runtime / name).chmod(0o700)
         receipt = {key: contract[key] for key in ("version", "source_revision", "source_sha256",
-                   "patch_sha256", "launcher_patch_sha256", "rust_toolchain")}
+                   "patch_sha256", "launcher_patch_sha256", "unix_relay_patch_sha256",
+                   "cargo_lock_sha256", "rust_toolchain")}
         receipt.update(target=target, engine_sha256=sha256(runtime / "harn-native"))
         (runtime / "build-receipt.json").write_text(json.dumps(receipt) + "\n")
         runtime.rename(destination)
@@ -109,4 +131,7 @@ def build(destination):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
-    build(parser.parse_args().destination)
+    parser.add_argument("--prepare-only", action="store_true", help="prepare fixed source without Cargo")
+    parser.add_argument("--source-archive", type=Path, help="use a checksum-verified local source archive")
+    options = parser.parse_args()
+    build(options.destination, options.prepare_only, options.source_archive)

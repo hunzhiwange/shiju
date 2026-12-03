@@ -24,3 +24,7 @@ python3 -m unittest discover -s scripts/tests -p test_harn_linux_acceptance.py
 python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_harn_
 python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && python3 scripts/verify_acp_linux_backend.py --agent harn --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/harn.json"'
 ```
+
+## 2026-12-03 前序接续
+
+已补 Linux 构建输入准备、原生 Unix 模型客户端、原生启动 exec 锁，以及保持审查门控的安装/发现实现；ARM64 VM 已实际准备固定源码，未编译或运行引擎。候选只读 Worker 复用共享受限启动与私有 Unix relay，控制转换在宿主进行，写入、恢复及 MCP 明确拒绝。新 Worker 尚未接入正式客户端，也未经验收，所有生产能力门控继续关闭。细节、摘要、实际路径及后续门槛见 [模型连接记录](../../model-connection-acceptance/linux/harn.md#扩展前序实施2026-12-03)。

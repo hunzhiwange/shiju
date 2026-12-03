@@ -1,0 +1,130 @@
+[
+  {
+    "sample": 0,
+    "pid": 33580,
+    "start": 1790114,
+    "state": "S",
+    "cpu_seconds": 29.8,
+    "threads": [
+      {
+        "state": "S",
+        "cpu_seconds": 20.4,
+        "wait_channel": "ep_poll"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.0,
+        "wait_channel": "ep_poll"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.0,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.67,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.43,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.02,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.0,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.02,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.01,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.01,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.0,
+        "wait_channel": "futex_wait_queue_me"
+      }
+    ]
+  },
+  {
+    "sample": 1,
+    "pid": 33580,
+    "start": 1790114,
+    "state": "S",
+    "cpu_seconds": 29.84,
+    "threads": [
+      {
+        "state": "S",
+        "cpu_seconds": 20.44,
+        "wait_channel": "ep_poll"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.0,
+        "wait_channel": "ep_poll"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.0,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.67,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.43,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 2.02,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.0,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.02,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.01,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.01,
+        "wait_channel": "futex_wait_queue_me"
+      },
+      {
+        "state": "S",
+        "cpu_seconds": 0.0,
+        "wait_channel": "futex_wait_queue_me"
+      }
+    ]
+  }
+]

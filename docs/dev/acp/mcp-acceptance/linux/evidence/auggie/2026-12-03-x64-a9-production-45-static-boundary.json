@@ -1,0 +1,29 @@
+{
+  "source_commit": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "runtime_stack_obtained": false,
+  "source_sha256": {
+    "patches/acp-model-source/auggie/session-model.mjs": "7d0afac3f9242e473a40a42f75aebf7bc48fd611aee50f375a04d92afc3fe162",
+    "patches/acp-model-source/auggie/linux-http.mjs": "41247b78956bb7db59e97e7c08ef8c6e3c1999183c05687fac7b0b0e58cc4aa7",
+    "crates/libs/model-relay-http/src/server.rs": "8ef40665e717a983a23cdb2023f7a0ba9ca6139e755578ea94c184a88bc26c3e",
+    "crates/libs/model-http-client/src/lib.rs": "8e342db2d5f3b3da2f4078673337eab0fa35cc8cf52a2bdb4e5fc01aeb42881c",
+    "crates/libs/llm-runtime/src/acp/model_source/profile.rs": "23ed0e524a820a752fa3274faf09c66151217370d759f33dd88eebf3f9265794",
+    "crates/vw-agent/src/model_relay/server.rs": "41342ccf622d697095b9de08831cbef1396b858bc26259e2f3c8a0ffe01d080d",
+    "crates/vw-agent/src/model_relay/transport.rs": "7eda0de7007ecd326c695fba078bc0e2cd32ed8d174b531395de566208f4570c",
+    "crates/libs/model-transport/src/binding.rs": "9385c157164e685081e3bf2535deaa1ef0d8d1dae1fadd0dcc81a88ce3823779"
+  },
+  "producer": "session-model.mjs:124 throws model request failed only for !response.ok after private Unix fetch",
+  "unix_transport": "linux-http.mjs maps incoming Unix HTTP status to Response; no TCP fallback",
+  "known_scope": "non-success private relay HTTP response before observed external model fixture POST",
+  "unknowns": [
+    "exact numeric status",
+    "whether body parsing, current model/credential validation, upstream request, or relay deadline returned it"
+  ],
+  "shared_candidate_paths": [
+    "model-relay-http/server.rs::handle body parse and backend execute",
+    "vw-agent/model_relay/server.rs::RelayContext::execute",
+    "vw-agent/model_relay/transport.rs::ConnectionBackend::execute/current_model/credential"
+  ],
+  "relay_request_timeout_seconds_static": 120,
+  "launch_binding_expiration_static": "request-scoped binding; no wall-clock expiry in AcpLaunchProfile::new",
+  "limitations": "These are static candidates, not live call-stack attribution. No production timeout or authentication change is justified by this evidence."
+}

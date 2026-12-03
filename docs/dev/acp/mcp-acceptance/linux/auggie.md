@@ -172,3 +172,9 @@ python3 -B /tmp/auggie_qemu45.py \
   --candidate /home/ubuntu/acp-acceptance/auggie-followon-2207/candidate \
   --output /home/ubuntu/acp-acceptance/evidence/a9c55b9331b884f5bf07e8708936300bd6d40e89/x86_64-rosetta/auggie-round45
 ```
+
+AMD64 第四十五轮已执行固定49cb639e7入口（实际SHA f8cf492e35f66d5f1ecd24117a5ecc442ab661c9a782cac04bbd875aab0e5de1）、同a9三件套及五源码/清单SHA、默认0002和新私有根同37成员正式发现/完整SHA，无挂载或umask覆盖，不重复冷装。安装defaults14.355秒、installed发现28.210秒；模型配置defaults12.346秒、PATCH0.357秒，连接创建/选择2.947/0.059秒，能力12.791秒、会话创建0.158秒；选模PUT实际124.434秒成功。真实initialize/session/new响应及session/prompt已发均有闭集协议标签。首轮并未触及600秒夹具上限：chat在544.251秒实际返回，turn544.291秒，流为step_start/model_recovery/session_updated/failed_turn_persisted/chat.error，闭集错误bridge_model_request_failed；因缺少实际回复，AcceptanceError位于complete(effect)。推理POST为0、认证目录GET为1，模型和所有后段仍未通过。
+
+临近结束同一供应商PID/start的两次5秒间隔采样显示总CPU29.80→29.84秒，主线程ep_poll，其他线程futex等待，此时不是持续消耗CPU。供应商NNP=1、双层seccomp、协议队列已消费有实证，但无运行栈。gateway_cleanup=passed，两网关退出0；最终祖先关系快照为空，另外按精确a9三件套路径及本轮全部已观察PID复查均不存在，已先行释放QEMU。实际取消用例未到达，错误退出不算stop15通过。原始回执、成功API计时、流/协议闭集、线程/进程、SHA、清理及实际执行bootstrap见evidence/auggie/2026-12-03-x64-a9-production-45*。
+
+固定session-model.mjs:124只在私有Unix fetch返回非2xx后抛出model request failed，故边界缩至中继HTTP失败、外层模型夹具尚无POST；当轮未保存具体数字状态码，不能推断401/403/429/503/504。a9共享中继handle在请求体/模型字段验证/后端execute周围有120秒预算，后端包含当前模型和凭据重验；这些只是静态候选路径。AcpLaunchProfile使用RelayBinding::for_prompt→issue(identity,None)，不能虚归为固定300秒令牌自然过期。未改生产超时、认证或SHA。专属诊断现仅补固定错误标记内100..599数值提取，不存正文；Python实际6例通过，未重跑QEMU/Cargo。原第45轮冻结字节和证据未被新诊断覆盖。状态仍待回归，下一独占窗口先取真实中继状态及最后处理边界，不继续单纯延长期限；供应商账号授权单列。

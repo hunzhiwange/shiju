@@ -1,0 +1,15 @@
+[
+  {
+    "phase": "session_model",
+    "types": [
+      "chat.step_start",
+      "chat.model_recovery",
+      "chat.session_updated",
+      "chat.failed_turn_persisted",
+      "chat.error"
+    ],
+    "errors": [
+      "bridge_model_request_failed"
+    ]
+  }
+]

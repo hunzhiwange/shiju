@@ -9,6 +9,7 @@ This fixture changes no gateway, authentication, artifact or approval policy.
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 
 BINARY_SHA256 = {
@@ -41,6 +42,11 @@ def round45_turn(source):
 
 def closed_executable(name):
     return name if name in {"shiju", "bwrap", "entry (deleted)", "node", "ld-linux-x86-64.so.2"} else "other"
+
+
+def bridge_http_status(error):
+    match = re.search(r"\bAuggie model request failed \(HTTP ([1-5][0-9]{2})\)", str(error))
+    return int(match[1]) if match else None
 
 
 def process_snapshot(proc, owner, runner):
@@ -218,7 +224,7 @@ def run(args):
      if route.startswith('/chat/stream') and '/stop' not in route:
       from acp_skill_coexistence.auggie_linux_acceptance import events
       rows=events(result)
-      stream_events.append({'phase':phase,'types':[x.get('type') for x in rows],'errors':[classify_error(x.get('error')) for x in rows if x.get('type')=='chat.error']})
+      stream_events.append({'phase':phase,'types':[x.get('type') for x in rows],'errors':[classify_error(x.get('error')) for x in rows if x.get('type')=='chat.error'],'model_http_statuses':[bridge_http_status(x.get('error')) for x in rows if x.get('type')=='chat.error']})
       (out/'production-45-stream-events.json').write_text(json.dumps(stream_events,indent=2)+'\n')
      return result
     def remember(self,pid):

@@ -1,0 +1,30 @@
+{
+  "binary_commit": "a9c55b9331b884f5bf07e8708936300bd6d40e89",
+  "executed_fixture_commit": "49cb639e7",
+  "executed_fixture_sha256": "f8cf492e35f66d5f1ecd24117a5ecc442ab661c9a782cac04bbd875aab0e5de1",
+  "umask": "0002",
+  "mount_wrapper": false,
+  "runtime_members": 37,
+  "runtime_preseeded": true,
+  "cold_install_repeated": false,
+  "native_initialize_repeated": false,
+  "cold_install_reference": "2026-12-03-x64-164-production-41.json",
+  "selection_returned_seconds": 124.434,
+  "first_turn_seconds": 544.291,
+  "chat_stream_returned_seconds": 544.251,
+  "hit_600_second_fixture_bound": false,
+  "first_failure": "bridge_model_request_failed_then_missing_successful_reply",
+  "model_http_posts": 0,
+  "authenticated_catalog_gets": 1,
+  "numeric_bridge_http_status_not_preserved": true,
+  "supplier_thread_sampling": "same PID/start, 5 second interval, CPU29.80 to29.84, main ep_poll",
+  "gateway_exit_codes": [
+    0,
+    0
+  ],
+  "gateway_cleanup": "passed",
+  "independent_release_check": "exact binary source argv and all observed PIDs absent",
+  "qemu_released": true,
+  "cargo_executed": false,
+  "authorization_used": false
+}

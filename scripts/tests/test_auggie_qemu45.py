@@ -13,6 +13,14 @@ from acp_skill_coexistence.probes import auggie_qemu45 as fixture
 
 
 class Round45Tests(unittest.TestCase):
+    def test_bridge_failure_keeps_only_a_bounded_http_status(self):
+        for status in (401, 403, 429, 502, 503, 504):
+            self.assertEqual(fixture.bridge_http_status(
+                f"private-prefix: Auggie model request failed (HTTP {status}); private-suffix"), status)
+        for error in ("private-secret", "HTTP 504", "Auggie model request failed (HTTP 999)",
+                      "Auggie model request failed (HTTP token)", None):
+            self.assertIsNone(fixture.bridge_http_status(error))
+
     def test_only_pre_model_and_transport_deadlines_change(self):
         original = inspect.getsource(acceptance.turn)
         changed = fixture.round45_turn(original)

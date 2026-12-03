@@ -29,7 +29,19 @@ pub fn configure(
             && Path::new(&config.command).canonicalize()? == Path::new(&managed).canonicalize()?,
         "aionrs requires the installed bridge and its fixed launch configuration"
     );
+    #[cfg(target_os = "linux")]
+    let managed = {
+        profile.bind_reviewed_linux_runtime("aionrs")?;
+        profile.config().command.clone()
+    };
     let workspace = Path::new(directory).canonicalize()?;
+    #[cfg(target_os = "linux")]
+    {
+        let home = std::fs::canonicalize(
+            std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("Missing AionRS host home"))?,
+        )?;
+        anyhow::ensure!(!home.starts_with(&workspace), "AionRS workspace includes the host home");
+    }
     let write_root = match std::env::var_os("SHIJU_AIONRS_WRITE_ROOT") {
         Some(root) => std::fs::canonicalize(root)?,
         None => workspace.clone(),
@@ -72,7 +84,16 @@ pub fn configure(
     };
     #[cfg(not(target_os = "linux"))]
     let policy = seatbelt_policy(profile, &workspace, &write_root, &state, &root, &engine, port)?;
-    let mcp_socket = root.join("m");
+    #[cfg(target_os = "linux")]
+    let skill_root = {
+        use std::os::unix::fs::DirBuilderExt;
+        let path = root.join("skills");
+        std::fs::DirBuilder::new().mode(0o700).create(&path)?;
+        path
+    };
+    #[cfg(not(target_os = "linux"))]
+    let skill_root = root.clone();
+    let mcp_socket = if cfg!(target_os = "linux") { state.join("m") } else { root.join("m") };
     let mut token = [0; 32];
     getrandom::fill(&mut token).map_err(|_| anyhow::anyhow!("aionrs MCP entropy unavailable"))?;
     let token = hex::encode(token);
@@ -82,13 +103,18 @@ pub fn configure(
         ("SHIJU_AIONRS_MCP".into(), mcp_socket.to_string_lossy().into_owned()),
         ("SHIJU_AIONRS_MCP_TOKEN".into(), token),
         ("SHIJU_AIONRS_STATE".into(), state.to_string_lossy().into_owned()),
-        ("SHIJU_AIONRS_SKILL_ROOT".into(), root.to_string_lossy().into_owned()),
+        ("SHIJU_AIONRS_SKILL_ROOT".into(), skill_root.to_string_lossy().into_owned()),
         ("SHIJU_AIONRS_WORKSPACE".into(), workspace.to_string_lossy().into_owned()),
         ("API_KEY".into(), profile.binding.bearer_token().into()),
         ("BASE_URL".into(), url.join("v1")?.to_string()),
         ("MODEL".into(), model.clone()),
         ("PROVIDER".into(), "openai".into()),
     ]))?;
+    #[cfg(target_os = "linux")]
+    profile.overlay_environment(HashMap::from([(
+        "SHIJU_AIONRS_WRITE_ROOT".into(),
+        write_root.to_string_lossy().into_owned(),
+    )]))?;
     profile.session_model_id = Some(model);
     #[cfg(target_os = "linux")]
     let _ = port;

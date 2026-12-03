@@ -4,13 +4,15 @@
 
 批次：【批次 2】　依赖：批次 1
 
-状态：已阻塞
+状态：待回归
 
-2026-12-03：已实现 Linux 只读候选的生产启动调用方：复用共享受限启动器和私有 Unix 转发，工作区/技能独占快照、只读私有模型配置、固定虚拟路径、原 call ID MCP 续轮以及进程组/转发清理。新增上游 `linux-unix-relay.patch`，候选回执绑定补丁摘要，并编写独立 Rust/Python 用例。公共依赖由任务 4 提交；本任务未改其共享实现。任务 2、3 的生产安装、模型和挂载入口保持拒绝缺证能力。
+2026-12-03：以任务 53 只读 Chat 基线统一接入 `SourceBuiltDerived` 固定源码构建、原生 ELF/库闭包、双次构建独立审查和受信打包 sibling 回执模板，消除桥接器摘要自引用。GNU 双架构审查图为空时继续拒绝发布与发现，候选可自主生成，不再列为用户前置。
 
-仍阻塞：缺宿主写回合同（候选拒绝 Write/Edit）、RustCodeGraph 一致私有索引视图（Linux 拒绝该挂载）、exec 边界审查（已启用共享 threads_only，fork/非线程 clone 受限），以及 Linux GNU 双架构受审制品、网关全链路证据、供应商授权和真实模型验证。不能标记完整深度支持。
+已补原生 Write/Edit → 当前 ACP Host FS 活动会话/授权/no-follow → 成功后快照刷新；Edit 的 Read 前置、并发宿主更改、拒绝、取消结果未知和刷新失败均有明确状态。RustCodeGraph 由固定源码在真实独占源快照生成私有索引，禁网、源只读、索引/scratch 可写，支持当前 host review、原 call ID 一次性审批和撤权。引擎及图入口在读配置前 TSYNC 禁止后续 exec，保留共享第一阶段进程限制。
 
-按 $do-task-plans-speed，未运行 Cargo、单元测试或实机探针。轻量检查已核对固定上游归档摘要，三个补丁无 fuzz 依次应用退出 0；Python AST 和本次 diff 空白检查通过。详见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/aionrs.md)。本轮实现仍有上述缺口，保留任务文件。
+正式模型、挂载生产接线与独立 Rust/Python 测试已编写。真实引擎 + 回环上游驱动覆盖安装幂等、模型/流式续轮、取消、网关重启文本回放、原生/选中技能、写回续读、真实图源读取、批准、拒绝、撤权与清理。原生 session/load、fork、cli_local 不宣称支持，图是不可变会话快照。
+
+按 $do-task-plans-speed 未执行 Cargo、单元测试或实机探针。仅做固定来源摘要、补丁无 fuzz 应用、源码树摘要及语法/差异轻量检查；两架构的真实行为、物理执行计数和供应商账号模型证据均未取得。依调度最新要求保留此任务并标待回归。完整原生双次构建 → 审查录入 → 重建正式入口 → 定向测试/正式网关顺序见 [Linux 验收记录](../../docs/dev/acp/mcp-acceptance/linux/aionrs.md)。
 
 目的：打通 `aionrs` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 

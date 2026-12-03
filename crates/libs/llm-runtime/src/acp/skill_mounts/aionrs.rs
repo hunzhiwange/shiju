@@ -75,3 +75,21 @@ fn publish_links(_directory: &Path, _workspace: &Path, _view: &Path) -> anyhow::
 ))]
 #[path = "aionrs_tests.rs"]
 mod tests;
+
+#[cfg(target_os = "linux")]
+pub(super) fn publish_linux(
+    profile: &mut super::AcpLaunchProfile,
+    cwd: &Path,
+    root: &Path,
+) -> Result<(), Error> {
+    publish_links(&profile.directory().join("skills"), cwd, root).map_err(to_api_error)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn publish_linux(
+    _profile: &mut super::AcpLaunchProfile,
+    _cwd: &Path,
+    _root: &Path,
+) -> Result<(), Error> {
+    Err(super::super::acp_option_error("AionRS Linux skill projection is unavailable"))
+}

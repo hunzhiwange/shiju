@@ -1,0 +1,142 @@
+--- a/src/bin/rustcodegraph.rs
++++ b/src/bin/rustcodegraph.rs
+@@ -6,6 +6,29 @@
+ #[path = "rustcodegraph/mod.rs"]
+ mod rustcodegraph_cli;
+
++#[cfg(target_os = "linux")]
++#[path = "shiju_exec.rs"]
++mod shiju_exec;
++
+ fn main() {
++    #[cfg(target_os = "linux")]
++    {
++        let args = std::env::args().skip(1).collect::<Vec<_>>();
++        if args.first().map(String::as_str) == Some("--shiju-managed") {
++            if shiju_exec::lock().is_err() {
++                eprintln!("Restricted graph startup policy unavailable");
++                std::process::exit(1);
++            }
++            unsafe extern "C" { fn umask(mask: u32) -> u32; }
++            // SAFETY: synchronous entry point, before runtime/worker threads.
++            unsafe { umask(0o077); std::env::set_var("RUSTCODEGRAPH_NO_DAEMON", "1"); }
++            if let Err(error) = rustcodegraph_cli::run_cli(&args[1..]) {
++                eprintln!("{error}");
++                std::process::exit(1);
++            }
++            return;
++        }
++    }
++
+     rustcodegraph_cli::main();
+ }
+--- /dev/null
++++ b/src/bin/shiju_exec.rs
+@@ -0,0 +1,14 @@
++//! Stage two of ShiJu's reviewed Linux restricted-stdio policy.
++//! Semantics mirror process-sandbox::bubblewrap::lock_restricted_stdio_exec.
++use std::io;
++
++#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++#[path = "shiju_exec_native.rs"]
++mod native;
++
++pub(super) fn lock() -> io::Result<()> {
++    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
++    { native::lock() }
++    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
++    { Err(io::Error::new(io::ErrorKind::Unsupported, "Unreviewed Linux ABI")) }
++}
+--- /dev/null
++++ b/src/bin/shiju_exec_native.rs
+@@ -0,0 +1,61 @@
++    use super::io;
++    use std::ffi::{c_int, c_long, c_ulong};
++    #[repr(C)]
++    #[derive(Clone, Copy)]
++    struct Filter { code: u16, jt: u8, jf: u8, k: u32 }
++    #[repr(C)]
++    struct Program { len: u16, filter: *mut Filter }
++    unsafe extern "C" {
++        fn prctl(option: c_int, ...) -> c_int;
++        fn syscall(number: c_long, ...) -> c_long;
++    }
++    #[cfg(target_arch = "x86_64")]
++    const ABI: u32 = 0xc000_003e;
++    #[cfg(target_arch = "aarch64")]
++    const ABI: u32 = 0xc000_00b7;
++    #[cfg(target_arch = "x86_64")]
++    const SYSCALLS: (c_long, u32, u32) = (317, 59, 322);
++    #[cfg(target_arch = "aarch64")]
++    const SYSCALLS: (c_long, u32, u32) = (277, 221, 281);
++
++    fn instructions() -> Vec<Filter> {
++        let mut result = Vec::new();
++        let mut emit = |code, jt, jf, k| result.push(Filter { code, jt, jf, k });
++        // seccomp_data: syscall at offset 0, audit architecture at offset 4.
++        emit(0x20, 0, 0, 4);
++        emit(0x15, 1, 0, ABI);
++        emit(0x06, 0, 0, 0x8000_0000); // KILL_PROCESS on another audit ABI
++        emit(0x20, 0, 0, 0);
++        #[cfg(target_arch = "x86_64")]
++        { emit(0x45, 0, 1, 1 << 30); emit(0x06, 0, 0, 0x8000_0000); }
++        for syscall in [SYSCALLS.1, SYSCALLS.2] {
++            emit(0x15, 0, 1, syscall);
++            emit(0x06, 0, 0, 0x0005_0001); // ERRNO | EPERM
++        }
++        emit(0x06, 0, 0, 0x7fff_0000); // ALLOW under all inherited filters
++        result
++    }
++
++    pub(super) fn lock() -> io::Result<()> {
++        // Do not install a weaker stand-alone policy outside the first-stage sandbox.
++        for (option, expected) in [(39, 1), (21, 2)] { // GET_NO_NEW_PRIVS, GET_SECCOMP/FILTER
++            let status = unsafe { prctl(option, 0 as c_ulong, 0 as c_ulong, 0 as c_ulong, 0 as c_ulong) };
++            if status != expected {
++                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Missing inherited restricted process policy"));
++            }
++        }
++        let mut filters = instructions();
++        let program = Program { len: filters.len() as u16, filter: filters.as_mut_ptr() };
++        // SECCOMP_SET_MODE_FILTER=1, SECCOMP_FILTER_FLAG_TSYNC=1. Positive TIDs
++        // mean synchronization failed and MUST terminate startup too.
++        let result = unsafe { syscall(SYSCALLS.0, 1 as c_ulong, 1 as c_ulong, &program as *const Program) };
++        match result {
++            0 => Ok(()),
++            -1 => Err(io::Error::last_os_error()),
++            _ => Err(io::Error::other("Could not synchronize restricted exec policy")),
++        }
++    }
++
++    #[cfg(test)]
++    #[path = "shiju_exec_tests.rs"]
++    mod tests;--- /dev/null
++++ b/src/bin/shiju_exec_tests.rs
+@@ -0,0 +1,27 @@
++use super::{ABI, SYSCALLS, instructions};
++
++fn evaluate(abi: u32, syscall: u32) -> u32 {
++    let program = instructions();
++    let (mut pc, mut value) = (0usize, 0u32);
++    loop {
++        let ins = program[pc];
++        match ins.code {
++            0x20 => value = if ins.k == 4 { abi } else { syscall },
++            0x15 => pc += if value == ins.k { ins.jt } else { ins.jf } as usize,
++            0x45 => pc += if value & ins.k != 0 { ins.jt } else { ins.jf } as usize,
++            0x06 => return ins.k,
++            _ => panic!("Unexpected policy instruction"),
++        }
++        pc += 1;
++    }
++}
++
++#[test]
++fn acp_linux_aionrs_exec_policy_denies_reexec_and_foreign_abis() {
++    assert_eq!(evaluate(ABI, SYSCALLS.1), 0x0005_0001);
++    assert_eq!(evaluate(ABI, SYSCALLS.2), 0x0005_0001);
++    assert_eq!(evaluate(ABI, 0), 0x7fff_0000);
++    assert_eq!(evaluate(0, 0), 0x8000_0000);
++    #[cfg(target_arch = "x86_64")]
++    assert_eq!(evaluate(ABI, 1 << 30), 0x8000_0000);
++}

@@ -11,6 +11,13 @@ use std::{path::PathBuf, time::Duration};
 pub struct Socket {
     pub path: PathBuf,
     pub token: String,
+    pub current: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+}
+
+impl Socket {
+    pub(super) fn accepts(&self) -> bool {
+        self.current.as_ref().is_none_or(|current| current())
+    }
 }
 
 const LIMIT: usize = 1024 * 1024;
@@ -18,6 +25,9 @@ const LIMIT: usize = 1024 * 1024;
 #[cfg(unix)]
 async fn exchange(channel: &Socket, mut request: Value) -> Result<Value, StatusCode> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    if !channel.accepts() {
+        return Err(StatusCode::FORBIDDEN);
+    }
     request["token"] = json!(channel.token);
     let io = async {
         let mut socket = tokio::net::UnixStream::connect(&channel.path).await?;
@@ -30,10 +40,14 @@ async fn exchange(channel: &Socket, mut request: Value) -> Result<Value, StatusC
         }
         Ok::<Value, std::io::Error>(serde_json::from_slice(&response)?)
     };
-    tokio::time::timeout(Duration::from_secs(20), io)
+    let response = tokio::time::timeout(Duration::from_secs(20), io)
         .await
         .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
-        .map_err(|_| StatusCode::BAD_GATEWAY)
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if !channel.accepts() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(response)
 }
 
 #[cfg(not(unix))]
@@ -85,3 +99,20 @@ pub async fn retain_tools(channel: Option<&Socket>, request: &mut Value) -> Resu
     });
     Ok(())
 }
+
+pub(super) async fn wait_for_revocation(
+    current: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+) {
+    let Some(current) = current else { return std::future::pending().await };
+    loop {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let check = current.clone();
+        if !tokio::task::spawn_blocking(move || check()).await.unwrap_or(false) {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "aionrs_mcp_tests.rs"]
+mod tests;

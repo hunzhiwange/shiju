@@ -15,9 +15,9 @@ mod model_tests;
 pub use agent::VibeWindowAgent;
 pub use agent::serve_with_io;
 pub use backend::{
-    BackendCancelHandle, BackendError, BackendHistoryEntry, BackendMountedSession,
-    BackendPermissionOption, BackendPermissionOptionKind, BackendPermissionRequest, BackendPrompt,
-    BackendRole, BackendSession, SessionBackend,
+    BackendCancelHandle, BackendError, BackendHistoryEntry, BackendHostWrite,
+    BackendMountedSession, BackendPermissionOption, BackendPermissionOptionKind,
+    BackendPermissionRequest, BackendPrompt, BackendRole, BackendSession, SessionBackend,
 };
 pub use content::{PromptContent, prompt_content};
 pub use events::{
@@ -45,3 +45,6 @@ pub use mounts::BackendMountRequest;
 
 #[cfg(test)]
 mod mount_update_tests;
+
+#[cfg(test)]
+mod host_fs_tests;

@@ -289,9 +289,11 @@ where
             .agent_capabilities(
                 AgentCapabilities::new()
                     .load_session(self.backend.supports_session_load())
-                    .mcp_capabilities(McpCapabilities::new()
-                        .http(self.backend.supports_mcp_servers())
-                        .sse(self.backend.supports_mcp_servers())),
+                    .mcp_capabilities(
+                        McpCapabilities::new()
+                            .http(self.backend.supports_mcp_servers())
+                            .sse(self.backend.supports_mcp_servers()),
+                    ),
             ))
     }
 
@@ -411,6 +413,8 @@ where
             self.backend.start_prompt(&session_id, prompt).await.map_err(map_backend_error)?;
         self.state.lock().attach_cancel(&session_id, prompt.cancel.clone());
 
+        let mut writes_open = true;
+        let mut host_write_reply: Option<Pin<Box<dyn Future<Output = ()> + '_>>> = None;
         let mut permissions_open = true;
         let mut permission_reply: Option<Pin<Box<dyn Future<Output = ()> + '_>>> = None;
         loop {
@@ -438,6 +442,31 @@ where
                         }
                     }
                 }
+                write = prompt.host_writes.recv(), if writes_open && host_write_reply.is_none() => {
+                    match write {
+                        Some(write) => {
+                            let session_id = session_id.clone();
+                            host_write_reply = Some(Box::pin(async move {
+                                let mut response = write.response;
+                                let request = self.updates.write_text_file(
+                                    agent_client_protocol::WriteTextFileRequest::new(session_id, write.path, write.content)
+                                );
+                                tokio::select! {
+                                    biased;
+                                    () = response.closed() => {},
+                                    result = request => {
+                                        let result = result.map(|_| ()).map_err(|_| BackendError::Internal("Host filesystem rejected the write".into()));
+                                        let _ = response.send(result);
+                                    }
+                                }
+                            }));
+                        }
+                        None => writes_open = false,
+                    }
+                }
+                () = async { host_write_reply.as_mut().expect("pending host write").await }, if host_write_reply.is_some() => {
+                    host_write_reply = None;
+                }
                 permission = prompt.permissions.recv(), if permissions_open && permission_reply.is_none() => {
                     match permission {
                         Some(request) => permission_reply = Some(Box::pin(self.request_permission(&session_id, request))),
@@ -460,7 +489,9 @@ where
             return Err(Error::method_not_found());
         }
         let request: acp_types::SetSessionMountsRequest = serde_json::from_str(args.params.get())
-            .map_err(|_| protocol_error(Error::invalid_params(), "invalid mount replacement"))?;
+            .map_err(|_| {
+            protocol_error(Error::invalid_params(), "invalid mount replacement")
+        })?;
         let id = request.session_id.to_string();
         {
             let mut state = self.state.lock();
@@ -496,6 +527,14 @@ impl SessionUpdateSink for ConnectionUpdateSink {
             protocol_error(Error::internal_error(), "ACP connection is not ready")
         })?;
         Client::session_notification(connection, notification).await
+    }
+
+    async fn write_text_file(
+        &self,
+        request: agent_client_protocol::WriteTextFileRequest,
+    ) -> Result<agent_client_protocol::WriteTextFileResponse> {
+        let connection = self.connection.get().ok_or_else(Error::internal_error)?;
+        Client::write_text_file(connection, request).await
     }
 
     async fn request_permission(

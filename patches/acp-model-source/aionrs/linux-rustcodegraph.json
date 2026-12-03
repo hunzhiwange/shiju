@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0",
+  "source_revision": "8c12a80fde2959486b97d8139f2abb5010a99935",
+  "source_url": "https://codeload.github.com/hunzhiwange/rustcodegraph/tar.gz/8c12a80fde2959486b97d8139f2abb5010a99935",
+  "source_sha256": "02677d6e37950f07cc9ed6d2bbd3d04bad957461ca6be1530642c3b0c0d23dce",
+  "lock_sha256": "42dd9850d5c0dffec04a8a1a0bed60bc54c0bb4cdb151748be2ad92d3a65cffc",
+  "patched_lock_sha256": "42dd9850d5c0dffec04a8a1a0bed60bc54c0bb4cdb151748be2ad92d3a65cffc",
+  "patch_sha256": "0d71681bda6206421fd4c7133a56953a5e490efaf11e5c81d7e90630d373a19d",
+  "entry": "rustcodegraph",
+  "targets": [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu"
+  ],
+  "prepared_tree_sha256": "e18e7a2cc7a4a7db98d23ca4ce7c1c0b6b22e014f5a66df1fe03ae0afa0aaa5f"
+}

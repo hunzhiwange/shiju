@@ -51,6 +51,7 @@ class AionrsLinuxInstallTest(unittest.TestCase):
             path = Path(directory) / 'engine'
             header = bytearray(64)
             header[:7] = b'\x7fELF\x02\x01\x01'
+            header[16:18] = (2).to_bytes(2, 'little')
             header[18:20] = (62).to_bytes(2, 'little')
             path.write_bytes(header)
             path.chmod(0o700)

@@ -109,6 +109,14 @@ pub trait SessionUpdateSink: 'static {
     /// 发送一条真实 ACP 通知。
     async fn send(&self, notification: SessionNotification) -> agent_client_protocol::Result<()>;
 
+    /// Default-deny: injected/test sinks must explicitly opt into host writes.
+    async fn write_text_file(
+        &self,
+        _request: agent_client_protocol::WriteTextFileRequest,
+    ) -> agent_client_protocol::Result<agent_client_protocol::WriteTextFileResponse> {
+        Err(Error::method_not_found())
+    }
+
     /// 请求客户端对工具调用做出权限选择。
     async fn request_permission(
         &self,

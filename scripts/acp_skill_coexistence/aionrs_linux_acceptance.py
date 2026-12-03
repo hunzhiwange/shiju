@@ -1,4 +1,4 @@
-"""Exercise the installed read-only AionRS Chat binding through the real gateway.
+"""Exercise the installed managed AionRS Chat binding through the real gateway.
 
 Only the provider is a loopback fixture. Installation, discovery, authorization,
 model selection, the ACP bridge and the sandboxed native engine stay real.
@@ -32,10 +32,11 @@ def events(stream):
 
 
 class ChatProbe:
-    def __init__(self, previous=(), hold=False):
+    def __init__(self, previous=(), hold=False, replay=False):
         self.prompt = 'AionRS private Chat probe ' + secrets.token_hex(12)
         self.reply = 'AIONRS_LINUX_' + secrets.token_hex(12)
         self.previous = previous
+        self.replay = replay
         self.hold = hold
         self.started, self.release = Event(), Event()
         self.requests = 0
@@ -48,7 +49,7 @@ class ChatProbe:
         require(any(row['role'] == 'user' and self.prompt in json.dumps(row.get('content'))
                     for row in messages), 'AionRS current prompt missing')
         for previous in self.previous:
-            require(any(row['role'] == 'assistant' and previous in json.dumps(row.get('content'))
+            require(any((self.replay or row['role'] == 'assistant') and previous in json.dumps(row.get('content'))
                         for row in messages), 'AionRS continuation history missing')
         self.requests += 1
         self.started.set()
@@ -69,8 +70,8 @@ def body(context, session, prompt):
             'messages': [{'role': 'user', 'content': prompt}]}
 
 
-def turn(context, phase, query, session, server, previous=()):
-    probe = server.probe = ChatProbe(previous)
+def turn(context, phase, query, session, server, previous=(), *, replay=False):
+    probe = server.probe = ChatProbe(previous, replay=replay)
     rows = events(context.request(phase, '/chat/stream' + query, body(context, session, probe.prompt)))
     text = ''.join(row['delta'] for row in rows if row['type'] == 'chat.delta')
     context.effect(phase, probe.failure is None and probe.requests > 0 and probe.reply in text
@@ -85,10 +86,13 @@ def turn(context, phase, query, session, server, previous=()):
 def run(context):
     results = {phase: {'status': 'blocked', 'reason': 'capability_unverified'} for phase in PHASES}
     contract = json.loads((ROOT / 'patches/acp-model-source/aionrs/linux.json').read_text())
+    policy, token = context.root / 'aionrs-mcp-access.json', secrets.token_urlsafe(32)
+    context.env['SHIJU_AGENT_APPS_ACCESS_FILE'] = str(policy)
+    context.start_gateway()
     instructions = get(context, 'installation', INSTALL)
     target = f'{context.architecture}-unknown-linux-gnu'
-    if target not in contract['reviewed_engine_sha256']:
-        context.rejection('installation', instructions['supported'] is False)
+    if target not in contract['reviewed_files']:
+        context.check('installation', instructions['supported'] is True)
         capabilities = get(context, 'session_model', '/acp-model-source/aionrs')['model_source_capabilities']
         context.rejection('session_model', len(capabilities) == 2
                           and {row['source'] for row in capabilities} == {'cli_local', 'session_model'}
@@ -97,7 +101,7 @@ def run(context):
         results['session_model']['reason'] = 'source_unverified'
         return results
     context.check('installation', instructions['supported'] is True)
-    installed = get(context, 'installation', INSTALL + '?report=true', method='POST', timeout=600)
+    installed = get(context, 'installation', INSTALL + '?report=true', method='POST', timeout=2400)
     if not installed.get('success'):
         results['installation']['reason'] = 'artifact_unavailable'
         return results
@@ -112,6 +116,9 @@ def run(context):
     context.check('installation', receipt['engine_sha256'] == sha256(engine)
                   and receipt['patches'] == contract['patches']
                   and receipt['prepared_tree_sha256'] == contract['prepared_tree_sha256'])
+    before = {name: sha256(runtime / name) for name in contract['outputs']}
+    again = get(context, 'installation', INSTALL + '?report=true', method='POST', timeout=2400)
+    context.effect('installation', again.get('success') is True and all(sha256(runtime / name) == value for name, value in before.items()))
     context.discover_candidate(entry, entry)
     results['installation'] = {'status': 'passed'}
     query = '?' + urlencode({'directory': str(context.workspace)})
@@ -159,6 +166,14 @@ def run(context):
                 probe.release.set()
         turn(context, 'continuation', query, session, server, (first, second))
         results['cancellation'] = {'status': 'passed'}
+        context.start_gateway()
+        restored = get(context, 'recovery', f'/session/{session}/acp-options' + query)
+        context.check('recovery', restored['selected_model']['source'] == 'session_model')
+        turn(context, 'recovery', query, session, server, (first, second), replay=True)
+        results['recovery'] = {'status': 'passed', 'mechanism': 'gateway_text_replay'}
+        from .aionrs_linux_tools_acceptance import run as tools_run
+        tools_run(context, query, server, runtime, policy, token)
+        results['mounts'] = results['approval'] = {'status': 'passed'}
         # A fresh probe must remain untouched after revoking the selected connection.
         probe = server.probe = ChatProbe()
         context.request('session_model', f'/provider/connections/{identifier}', method='DELETE')

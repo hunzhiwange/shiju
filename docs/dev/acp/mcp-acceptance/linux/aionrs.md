@@ -1,35 +1,56 @@
-# aionrs Linux 验收记录
+# AionRS Linux 验收记录
 
-状态为已阻塞。Linux GNU `x86_64` 和 `aarch64` 的只读候选启动调用方已实现，正式双制品、安全边界和网关行为仍缺证据；生产安装、模型和挂载门控保持关闭。
+状态：待统一回归。GNU x86_64 / aarch64 实现和独立测试已编写；尚未运行 Cargo、单元测试、原生构建或网关实机验收。`linux.json` 两架构的独立输出摘要仍为空，因此不会安装发布、发现或启动缺证运行时。供应商登录、付费模型与回环证据分开记录，不是离线正式链路的前置。
 
-| 能力 | x86_64 | aarch64 | 缺口 |
-| --- | --- | --- | --- |
-| 官方安装和网关发现 | 待验 | 待验 | 需固定的桥接与引擎制品、各自 SHA-256、目标 ABI 和安装记录。现有网关一键安装没有 Linux aionrs 合同。 |
-| `cli_local` | 待验 | 待验 | 需原生引擎通过 `ready` 握手，观察正式网关会话发出的模型请求、流式多轮和取消后续轮。 |
-| `session_model`、只读技能、MCP 审批 | 门控 | 门控 | Linux 候选已使用受限 Bubblewrap 与私有 Unix 转发；仍需匹配架构的受审制品、进程/exec 边界审查和各项行为证据。 |
-| 恢复、分叉和清理 | 待验 | 待验 | 桥接声明原生 `session/load` 不可用。需分别验证网关回放、分叉拒绝、取消和退出时的引擎与 MCP 清理。 |
-| 供应商登录或真实模型 | 待验 | 待验 | 需授权账号或模型凭据和原生请求记录。回环模型夹具单列。 |
+| 能力 | 实现合同 | 当前证据 |
+| --- | --- | --- |
+| 安装、发现、会话私有运行时 | `SourceBuiltDerived` 固定源码和补丁，注册表重算完整文件摘要后原子发布；会话换绑私有副本 | 待原生双架构回归 |
+| `session_model` | 真实 AionRS Chat 流式引擎，经当前网关模型连接授权、取消和撤权 | 回环驱动已写，未运行 |
+| `cli_local` | 保留不支持；没有沙箱外原生凭据和网络回退 | 不宣称登录支持 |
+| 原生技能、选中技能 | 真实技能扫描与激活，独占只读技能视图，固定沙箱路径 | 驱动覆盖激活、引用读取和未选中隐藏，未运行 |
+| Write / Edit | 原 call ID、名称和参数一次性审批，经当前 ACP Host FS 校验活动会话、权限、普通路径及 no-follow，成功后更新只读快照 | 独立测试和正式驱动已写，未运行 |
+| RustCodeGraph | 固定 2.0.0 源码，真实独占源文件生成独立 SQLite 索引；禁网、源只读、索引和 HOME scratch 可写 | 正式驱动读随机源标记，批准/拒绝/撤权，未运行 |
+| 恢复、取消、清理 | 网关文本回放；原生 session/load 和 fork 仍不支持；停止进程、broker、转发后删除私有树 | 驱动已写，未运行 |
 
-仓库编译的 `aionrs-acp --version` 报告 ShiJu 包版本。原生引擎 `aionrs` 则使用固定上游版本 `0.2.11`，版本还须经 JSON Stream 的 `ready.version` 确认。固定源为 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`，源码 SHA-256 为 `102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688`。
+AionRS 固定上游 `8e61a90329fa9f67c4fdf7e97fe02c24dba33f75`（0.2.11），归档 SHA-256 `102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688`。RustCodeGraph 固定 `8c12a80fde2959486b97d8139f2abb5010a99935`（2.0.0），归档 SHA-256 `02677d6e37950f07cc9ed6d2bbd3d04bad957461ca6be1530642c3b0c0d23dce`。来源、锁文件、补丁、处理后完整源码树、工具链及实际 ELF 链接闭包进入构建回执。实际引擎版本另由 JSON Stream `ready.version` 校验。
 
-只读技能补丁 `read-only-skills.patch` 属于既有托管合同。Linux 候选探针校验 `target`、`linux_mcp_patch_sha256` 和 `linux_relay_patch_sha256`，同时保留现有源码、只读补丁和两个 ELF 制品的摘要检查。候选回执用于核对测试输入。正式安装仍需按架构固定可信制品和来源。私有配置补丁在运行时线程建立前启用 `SHIJU_AIONRS_MCP_CALL_ID=1` 和只读技能开关。仍须用现有 `aionrs.py` 断言取证只读挂载、同 ID 续轮、批准一次、拒绝零次和撤权。
+构建固定 Rust 1.99.1、本机 GNU target、release / locked / 单 job；从账号数据库定位实际工具链文件，拒绝 root、可被其他用户写入的工具链及源码外 Cargo 配置。每次使用 `/tmp` 私有 HOME、Cargo home 和 target，清除继承的 PATH、wrapper、target 和编译环境；不采用继承缓存或可执行路径。运行时的额外库名称必须先与 `extra_libraries` 精确对应。缺库或未知 ELF 闭包拒绝安装，不能改为加载任意宿主库。
 
-Linux MCP broker 已接线，按工具名称、参数和 `_meta.shijuCallId` 消费一次性批准。单元测试覆盖缺失 ID、错误 ID、错误名称和参数以及重放。macOS 保持现有协议。
+桥接器包含源码合同，固定自身摘要会产生循环。独立审查固定引擎、图工具、图回执、许可证及库；另固定构建回执模板，模板仅将桥接器的两个摘要字段留空。注册表以当前 ShiJu 旁的真实打包 `aionrs-acp` sibling 补齐这两处，再计算完整回执摘要和完整文件图。不接受 PATH、环境路径、符号链接或磁盘自报回执作为审查锚。`review_linux_candidates.py` 重新量取两次独立构建的全部输出和来源，只有一致时才写入仓库审查数据；它不执行、安装或发布候选。独立测试覆盖该摘要闭环和本地回执伪造。
 
-2026-12-03 已接通候选启动边界：`acp-server/src/aionrs/linux.rs` 复用 `prepare_restricted_stdio` 和 `PrivateStdioRelay`。引擎工作区为请求独占的只读副本，选中技能从已经绑定的工作区目录复制到独立只读视图。私有状态可写，模型/MCP 请求通过同一请求的 Unix 转发到原有、仍负责授权与撤权的网关回环监听。无监听或无效绑定均拒绝，不回退到宿主网络。独立 MCP 子进程使用另一份只读工作区与自己的 scratch，不接入模型或 MCP 套接字。取消时先结束并回收引擎，再关闭 broker 和转发；Drop 负责终止所属进程组。
+引擎和图入口在读取配置、接收请求前检查继承的 no-new-privs / seccomp，再以 TSYNC 安装禁止 execve / execveat 的全线程组过滤器；只允许返回 0，检查 x86_64 / x32 / aarch64 审计架构。第一阶段仍由共享启动器拒绝 fork / 非线程 clone，保留 Tokio 线程。无模型监听、缺制品审查或策略安装失败时直接拒绝。
 
-`linux-unix-relay.patch` 为固定上游增加 OpenAI 与 Streamable HTTP 的 Unix 请求客户端，固定沙箱套接字 `/run/shiju/relay.sock` 和逻辑 origin `http://127.0.0.1:1`，禁用代理与重定向。只读 `/run/shiju/config/aionrs-env.json` 仅包含 schema、所选模型和请求中继令牌；补丁在创建 Tokio 线程前读取并校验，不通过 argv 或宿主环境传入真实供应商凭据。该补丁 SHA-256 为 `5742960572da1ce9a8c15f65efb198bcee5c1789a55f8aa088b67c9e66b46100`。候选回执必须绑定此摘要。
+引擎只读私有工作区、技能、配置与运行时，状态可写；通过 `/run/shiju/relay.sock` 接入当前请求的宿主模型回环，不接入宿主网络。真实供应商凭据留在网关；子进程配置文件只有所选模型和当前中继令牌，令牌不进 argv。快照拒绝链接、特殊文件，排除 `.git`、`.env*`、`.ssh`、`.aws`、`.gnupg`、`.aionrs.toml` 和宿主 `.rustcodegraph`，限制 64 MiB / 4096 项 / 64 层。图工作区是另一份不可变会话源快照，写回后不会自动重建 `--no-watch` 图索引，需新建会话读取新图。
 
-剩余实施缺口：尚无宿主写回合同，因此 Linux 候选明确拒绝 `Write`/`Edit`，不宣称可写工具支持。RustCodeGraph 的 macOS 软链接视图不可直接复用，Linux 明确拒绝该挂载，等待一致的私有 SQLite 快照和参数映射。工作区复制拒绝符号链接、硬链接、套接字和非普通文件，排除 `.git`、`.env`、`.aionrs.toml`，限制 64 MiB、4096 项和 64 层；不支持的工作区拒绝。引擎和 MCP 已启用共享 `threads_only` 选项，保留运行时线程并拒绝 fork/非线程 clone；此层仍不能区分首次 exec 和后续 exec，exec 边界尚待审查，不能据候选接线声称与 Seatbelt 完全等效的隔离。任务 2、3 的生产分发仍拒绝缺证能力。
+Edit 必须有本会话成功 Read，宿主文件与快照基线不同则拒绝。明确拒绝保留原视图；取消导致宿主提交结果未知、或提交后快照刷新失败时退役视图，要求重建会话，不能报告为“宿主未修改”。已有 Host FS 原子写、路径校验和 no-follow 合同继续生效。
 
-正式入口驱动读取网关安装指令、检查安装拒绝，解析默认桥接命令并直接验证该桥接的 ACP `initialize`，同时对照网关模型来源门控。桥接握手阶段尚未启动原生引擎。驱动将完整会话及关联阶段记录为阻塞。DEB/RPM 实际分发由任务 47 取证。
+## 原生输出到正式回归的顺序
 
-本轮按快速实施仅编写代码与独立测试，未运行 Cargo、单元测试或实机探针。轻量检查：固定上游源码归档 SHA-256 已核对，三个补丁按顺序以 `patch --batch --fuzz=0 -p1` 应用退出 0；Python AST 语法检查及本次 diff 空白检查通过。这些不是行为验收；两种 Linux 架构的执行次数和通过断言数仍为零。
+以下在两个独立 Linux 内核各执行一次。由调度会话统一执行，本轮没有运行。先用槽位构建打包桥接器，把路径保存到固定私有目录，随后只用源码配方构建供应商与图工具。
 
 ```sh
-python3 scripts/cargo_slot.py cargo test -j 1 -p vw-acp --test onboarding_aionrs acp_linux_aionrs_
-python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_aionrs_
-python3 scripts/cargo_slot.py cargo test -j 1 -p acp-server --lib acp_linux_aionrs_
-python3 -m unittest discover -s scripts/tests -p test_aionrs_linux_candidate.py
-python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && python3 scripts/verify_acp_linux_backend.py --agent aionrs --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/aionrs.json"'
+mkdir -m 700 /tmp/aionrs-native-review
+python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-acp --bin aionrs-acp && install -m 700 "$CARGO_TARGET_DIR/debug/aionrs-acp" /tmp/aionrs-native-review/aionrs-acp'
+mkdir -m 700 /tmp/aionrs-native-review/first /tmp/aionrs-native-review/second
+python3 -I patches/acp-model-source/aionrs/install_linux.py --output /tmp/aionrs-native-review/first --bridge /tmp/aionrs-native-review/aionrs-acp
+python3 -I patches/acp-model-source/aionrs/install_linux.py --output /tmp/aionrs-native-review/second --bridge /tmp/aionrs-native-review/aionrs-acp
+python3 -I patches/acp-model-source/aionrs/review_linux_candidates.py --first /tmp/aionrs-native-review/first/aionrs-0.2.11-linux-managed-v2 --second /tmp/aionrs-native-review/second/aionrs-0.2.11-linux-managed-v2
 ```
+
+审查构建日志与 ELF 闭包后，将两架构产生的 `reviewed_files`、`reviewed_receipts` 合并回同一源码合同；不同架构的输出不能互相替代。若实际额外库与预定布局不同，先审查并更新该架构 `extra_libraries`，重新构建两次；不得以删除校验的方式推进。随后重建正式入口，使编译进程携带审查锚，再依次验证：
+
+```sh
+python3 -m unittest discover -s scripts/tests -p 'test_aionrs_linux_*.py'
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-agent-registry --lib acp_linux_aionrs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-server --lib acp_linux_aionrs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-server --lib host_fs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p acp-client --lib acp_linux_aionrs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p model-relay-http --lib acp_linux_aionrs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_aionrs_
+python3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --lib aionrs_linux_native_mcp_
+python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin shiju --bin acp --bin aionrs-acp && mkdir -p "target/acp-linux-evidence/$(uname -m)" && python3 scripts/verify_acp_linux_backend.py --agent aionrs --gateway-bin "$CARGO_TARGET_DIR/debug/shiju" --acp-bin "$CARGO_TARGET_DIR/debug/acp" --aionrs-bin "$CARGO_TARGET_DIR/debug/aionrs-acp" --output "target/acp-linux-evidence/$(uname -m)/aionrs.json"'
+```
+
+正式驱动使用真实安装/发现、ACP 桥、供应商引擎、技能文件、Host FS 和隔离图进程；只有模型上游为授权回环夹具。覆盖安装幂等、模型选择、流式续轮、取消后续轮、网关重启文本回放、原 call ID 工具结果、一次性批准与拒绝、审查撤权和清理。执行次数、物理工具执行计数和通过断言数须在统一回归补录，当前均不宣称已验证；物理执行计数需结合进程观察补证。DEB/RPM sibling 实际分发仍由任务 47 覆盖。
+
+轻量静态检查：两个归档摘要吻合，五个引擎补丁及图补丁在固定来源上无 fuzz 应用成功，完整源码树摘要已录入。此项不代表代码已编译或行为已通过。

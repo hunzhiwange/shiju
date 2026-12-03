@@ -207,6 +207,17 @@ impl Process {
             buffer: Vec::new(),
             _home: home,
         };
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if process.linux.is_some() {
+            let socket = std::env::var_os("SHIJU_AIONRS_MCP")
+                .ok_or_else(|| failure("missing host filesystem socket"))?;
+            let token = std::env::var("SHIJU_AIONRS_MCP_TOKEN").map_err(failure)?;
+            process.mcp = Some(super::mcp::Broker::start(socket.into(), token, cwd, vec![]).await?);
+        }
         let ready = process.read().await?;
         if !reviewed_ready(ready) {
             return Err(failure("unsupported handshake"));
@@ -264,8 +275,13 @@ impl Process {
         let endpoint = if self.linux.is_some() { "http://127.0.0.1:1" } else { endpoint };
         let broker_token = std::env::var("SHIJU_AIONRS_MCP_TOKEN").map_err(failure)?;
         let count = servers.len();
-        self.mcp =
-            Some(super::mcp::Broker::start(socket.into(), broker_token, &self.workspace, servers)?);
+        if let Some(broker) = self.mcp.take() {
+            broker.shutdown().await;
+        }
+        self.mcp = Some(
+            super::mcp::Broker::start(socket.into(), broker_token, &self.workspace, servers)
+                .await?,
+        );
         for mount in 0..count {
             let name = format!("mount-{mount}");
             self.send(serde_json::json!({

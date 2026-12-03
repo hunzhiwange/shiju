@@ -12,9 +12,16 @@ import platform
 import shutil
 import subprocess
 import tarfile
+import tempfile
+import sys
 from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
+# -I deliberately removes local imports. Load only the co-staged, digest-bound helpers.
+sys.path.insert(0, str(HERE))
+from build_linux_common import toolchain, dependencies, file_map, reject_ambient_config
+from prepare_graph_linux import build as build_graph
+
 
 
 def digest(path):
@@ -68,7 +75,7 @@ def prepare(output, contract):
         patch = HERE / name
         if digest(patch) != expected:
             raise ValueError('AionRS source patch checksum mismatch')
-        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-d', str(source),
+        subprocess.run(['/usr/bin/patch', '--batch', '--forward', '--fuzz=0', '-p1', '-d', str(source),
                         '-i', str(patch)], check=True, stdin=subprocess.DEVNULL)
     receipt = {'version': contract['version'], 'source_sha256': contract['source_sha256'],
                'patches': contract['patches'], 'prepared_tree_sha256': tree_digest(source)}
@@ -83,38 +90,91 @@ def verify_elf(path, machine):
         raise ValueError('Invalid AionRS executable')
     with path.open('rb') as source:
         header = source.read(20)
-    if len(header) != 20 or header[:7] != b'\x7fELF\x02\x01\x01' or int.from_bytes(header[18:20], 'little') != machine:
+    if len(header) != 20 or header[:7] != b'\x7fELF\x02\x01\x01' or int.from_bytes(header[16:18], 'little') not in (2, 3) or int.from_bytes(header[18:20], 'little') != machine:
         raise ValueError('AionRS ELF target mismatch')
+
+
+def recipe_digest(contract):
+    value = {key: item for key, item in contract.items() if key not in ('reviewed_files', 'reviewed_receipts', 'reviewed_engine_sha256')}
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def review_record(receipt, actual, target):
+    reviewed = {name: row['sha256'] for name, row in actual.items()
+                if name not in ('aionrs-acp', 'build-receipt.json')}
+    template = json.loads(json.dumps(receipt))
+    template['sha256'] = None
+    template['files']['aionrs-acp']['sha256'] = None
+    return {'reviewed_files': {target: reviewed}, 'reviewed_receipts': {target: template}}
 
 
 def install(output, bridge, contract):
     target = f'{platform.machine()}-unknown-linux-gnu'
     if platform.system() != 'Linux' or target not in contract['targets']:
         raise ValueError('AionRS installation requires a native GNU/Linux release target')
-    host = subprocess.run(['rustc', '-vV'], check=True, capture_output=True, text=True).stdout
-    if f'host: {target}\n' not in host:
-        raise ValueError('AionRS installation requires the matching native Rust host')
+    for name, expected in contract['helpers'].items():
+        if digest(HERE / name) != expected:
+            raise ValueError('AionRS build helper checksum mismatch')
     machine = contract['targets'][target]
     verify_elf(bridge, machine)
-    source, receipt = prepare(output / 'prepared', contract)
-    build_target = Path(os.environ.get('CARGO_TARGET_DIR') or output / 'cargo-target').absolute()
-    env = dict(os.environ, CARGO_TARGET_DIR=str(build_target), CARGO_BUILD_BUILD_DIR=str(build_target))
-    subprocess.run(['cargo', 'build', '-j', '1', '--locked', '-p', 'aion-cli', '--bin', 'aionrs'],
-                   cwd=source, env=env, check=True, stdin=subprocess.DEVNULL)
-    runtime = output / contract['revision']
-    runtime.mkdir(mode=0o700)
-    for name, original in [('aionrs', build_target / 'debug/aionrs'), ('aionrs-acp', bridge)]:
-        verify_elf(original, machine)
-        shutil.copyfile(original, runtime / name)
-        (runtime / name).chmod(0o700)
-    receipt.update(target=target, sha256=digest(runtime / 'aionrs-acp'),
-                   engine_sha256=digest(runtime / 'aionrs'),
-                   patch_sha256=contract['patches']['read-only-skills.patch'],
-                   linux_mcp_patch_sha256=contract['patches']['linux-mcp-call-id.patch'],
-                   linux_relay_patch_sha256=contract['patches']['linux-unix-relay.patch'])
-    receipt_path = runtime / 'build-receipt.json'
-    receipt_path.write_text(json.dumps(receipt, indent=2) + '\n')
-    receipt_path.chmod(0o600)
+    # Explicit current-user request supersedes the development slot default for
+    # installed source builds: private cache, fixed toolchain and no inherited cfg.
+    with tempfile.TemporaryDirectory(prefix='shiju-aionrs-build-', dir='/tmp') as temporary:
+        temporary = Path(temporary)
+        source, receipt = prepare(temporary / 'prepared', contract)
+        reject_ambient_config(source)
+        cargo, env, compiler = toolchain(target, temporary / 'build')
+        subprocess.run([str(cargo), 'build', '-j', '1', '--locked', '--release',
+                        '--target', target, '-p', 'aion-cli', '--bin', 'aionrs'],
+                       cwd=source, env=env, check=True, stdin=subprocess.DEVNULL)
+        runtime = output / contract['revision']
+        runtime.mkdir(mode=0o700)
+        for name, original in [('aionrs', Path(env['CARGO_TARGET_DIR']) / target / 'release/aionrs'), ('aionrs-acp', bridge)]:
+            verify_elf(original, machine)
+            shutil.copyfile(original, runtime / name)
+            (runtime / name).chmod(0o700)
+        linkage = {name: dependencies(runtime / name, runtime, env) for name in ('aionrs', 'aionrs-acp')}
+        graph = temporary / 'graph'
+        graph_receipt = build_graph(graph, target)
+        for item in graph.iterdir():
+            if item.is_dir():
+                for library in item.iterdir():
+                    destination = runtime / 'libraries' / library.name
+                    destination.parent.mkdir(mode=0o700, exist_ok=True)
+                    if destination.exists() and digest(destination) != digest(library):
+                        raise ValueError('Graph and engine library closures conflict')
+                    if not destination.exists(): shutil.copyfile(library, destination)
+                    destination.chmod(0o600)
+            else:
+                shutil.copyfile(item, runtime / item.name)
+                (runtime / item.name).chmod(0o700 if item.name == 'rustcodegraph' else 0o600)
+        expected_libraries = set(contract['extra_libraries'][target])
+        actual_libraries = {p.name for p in (runtime / 'libraries').iterdir()} if (runtime / 'libraries').exists() else set()
+        if actual_libraries != expected_libraries:
+            raise ValueError('Actual ELF library closure differs from the reviewed output layout')
+        if not actual_libraries and (runtime / 'libraries').exists():
+            (runtime / 'libraries').rmdir()
+        receipt.update(target=target, sha256=digest(runtime / 'aionrs-acp'),
+                       engine_sha256=digest(runtime / 'aionrs'), graph=graph_receipt,
+                       compiler=compiler, linkage=linkage, recipe_sha256=recipe_digest(contract),
+                       patch_sha256=contract['patches']['read-only-skills.patch'],
+                       linux_mcp_patch_sha256=contract['patches']['linux-mcp-call-id.patch'],
+                       linux_relay_patch_sha256=contract['patches']['linux-unix-relay.patch'],
+                       linux_host_fs_patch_sha256=contract['patches']['linux-host-fs.patch'])
+        receipt['files'] = file_map(runtime)
+        receipt_path = runtime / 'build-receipt.json'
+        receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n')
+        receipt_path.chmod(0o600)
+        actual = file_map(runtime)
+        expected = dict(contract['outputs'])
+        expected.update({'libraries/' + name: False for name in expected_libraries})
+        if {name: row['executable'] for name, row in actual.items()} != expected:
+            raise ValueError('AionRS produced unexpected runtime files')
+        # A reviewable sidecar is intentionally outside the published payload.
+        # The packaged bridge contains this manifest. Keep that measurement
+        # dynamic, anchored to the trusted sibling rather than self-hashing data.
+        review = review_record(receipt, actual, target)
+        (output / 'candidate-review.json').write_text(json.dumps(review, indent=2, sort_keys=True) + '\n')
 
 
 def main():

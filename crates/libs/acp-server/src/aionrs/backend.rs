@@ -285,15 +285,47 @@ impl SessionBackend for AionrsBackend {
         let mut process = process
             .try_lock_owned()
             .map_err(|_| BackendError::InvalidRequest("aionrs session is busy".into()))?;
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if process.linux.as_ref().is_some_and(|lease| lease.poisoned.load(Ordering::SeqCst)) {
+            return Err(failure("host committed but snapshot is retired; restart the session"));
+        }
         let msg = format!("turn-{}", self.sequence.fetch_add(1, Ordering::Relaxed));
         process.send(json!({"type":"message","msg_id":msg,"content":text})).await?;
         let (events, receiver) = mpsc::unbounded_channel();
         let (permissions, requests) = mpsc::unbounded_channel();
+        let (host_writes, host_requests) = mpsc::unbounded_channel();
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        if let (Some(lease), Some(broker)) = (&process.linux, &process.mcp) {
+            let write_root = std::env::var_os("SHIJU_AIONRS_WRITE_ROOT")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| process.workspace.clone());
+            if !write_root.starts_with(&process.workspace) {
+                return Err(failure("write scope outside workspace"));
+            }
+            broker.bind_host_fs(super::host_fs::Context {
+                workspace: process.workspace.clone(),
+                write_root,
+                snapshot: lease.workspace.clone(),
+                requests: host_writes.clone(),
+                poisoned: lease.poisoned.clone(),
+                read_files: lease.read_files.clone(),
+            });
+        }
+        drop(host_writes);
         let (sender, mut cancel) = watch::channel(false);
         tokio::spawn(async move {
             let result = async {
                 let mut seen = HashSet::new();
                 let mut approved = HashSet::new();
+                let mut native_reads = HashMap::new();
                 let mut mcp_titles = HashMap::new();
                 let mut pending = HashMap::<String, (String, serde_json::Value, bool)>::new();
                 let (answers, mut responses) = mpsc::unbounded_channel::<(String, bool)>();
@@ -312,17 +344,27 @@ impl SessionBackend for AionrsBackend {
                             let Some((name, arguments, is_mcp)) = pending.remove(&call) else {
                                 return Err(failure("approval identity"));
                             };
-                            if allow && is_mcp {
+                            let mut grant_broker = is_mcp;
+                            #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+                            if process.linux.is_some() && matches!(name.as_str(), "Write" | "Edit") {
+                                grant_broker = true;
+                            }
+                            if allow && grant_broker {
                                 #[cfg(unix)]
                                 process.mcp.as_ref().ok_or_else(|| failure("missing MCP broker"))?
-                                    .approve(name, arguments, &call)?;
+                                    .approve(name.clone(), arguments.clone(), &call)?;
                             }
+                            if allow && name == "Read" { native_reads.insert(call.clone(), arguments.clone()); }
                             if allow { approved.insert(call.clone()); }
                             process.send(if allow { json!({"type":"tool_approve","call_id":call,"scope":"once"}) }
                                 else { json!({"type":"tool_deny","call_id":call,"reason":"Host denied"}) }).await?;
                         }
                         frame = process.read() => {
                             let frame = frame?;
+                            #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+                            if process.mcp.as_ref().is_some_and(|broker| !broker.filesystem_healthy()) {
+                                return Err(failure("retired filesystem snapshot after committed host write"));
+                            }
                             // The upstream output sink emits connection-level tool notices with
                             // an empty turn ID. Discard them before validating data-bearing events.
                             if frame.kind == "info" && frame.msg_id.as_deref() == Some("") {
@@ -351,7 +393,7 @@ impl SessionBackend for AionrsBackend {
                                     }
                                     let title = tool.name;
                                     if mounted { mcp_titles.insert(call.clone(), title.clone()); }
-                                    let raw_input = if title == "Skill" { tool.args.clone() } else { json!({}) };
+                                    let raw_input = if title == "Skill" || mounted { tool.args.clone() } else { json!({}) };
                                     pending.insert(call.clone(), (title.clone(), tool.args, mounted));
                                     let (response, answer) = oneshot::channel();
                                     let request = BackendPermissionRequest { request_id: call.clone(), call_id: call.clone(), title,
@@ -376,6 +418,11 @@ impl SessionBackend for AionrsBackend {
                                     let call = frame.call_id.ok_or_else(|| failure("call"))?;
                                     if !seen.contains(&call) { return Err(failure("unknown call")); }
                                     let status = if frame.status.as_deref() == Some("success") { BackendToolStatus::Completed } else { BackendToolStatus::Failed };
+                                    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+                                    if frame.status.as_deref() == Some("success")
+                                        && let Some(args) = native_reads.remove(&call)
+                                        && let Some(broker) = &process.mcp
+                                    { broker.record_native_read(&args); }
                                     let content = mcp_titles.remove(&call).and(frame.output);
                                     let _ = events.send(BackendEvent::ToolComplete { call_id: call, status, content, raw_output: None });
                                 }
@@ -402,6 +449,7 @@ impl SessionBackend for AionrsBackend {
             receiver,
             Arc::new(Cancel { sender, cancelled: AtomicBool::new(false) }),
         )
-        .with_permissions(requests))
+        .with_permissions(requests)
+        .with_host_writes(host_requests))
     }
 }

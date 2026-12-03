@@ -2,7 +2,7 @@
   "version": "0.2.11",
   "source_url": "https://codeload.github.com/iOfficeAI/aionrs/tar.gz/8e61a90329fa9f67c4fdf7e97fe02c24dba33f75",
   "source_sha256": "102f0682858a4f02b505b0413578a0de508a1837cd7b93e5626643d63dd06688",
-  "revision": "aionrs-0.2.11-linux-readonly-v1",
+  "revision": "aionrs-0.2.11-linux-managed-v2",
   "targets": {
     "x86_64-unknown-linux-gnu": 62,
     "aarch64-unknown-linux-gnu": 183
@@ -11,8 +11,31 @@
     "read-only-skills.patch": "4c56c494fdddbb82eebe47481c79048b5abafa7135db388532bd117af150a0f1",
     "linux-mcp-call-id.patch": "d4a571d9455ec21c61bf35359d5ab56aa43740ad78ae1a2295c7309aab22f6a1",
     "linux-unix-relay.patch": "5742960572da1ce9a8c15f65efb198bcee5c1789a55f8aa088b67c9e66b46100",
-    "linux-readonly-entry.patch": "fe95c842970dadd3ae348f3e0f27feb64b0f2791dfe2294d0669d5ac4f06b1b1"
+    "linux-readonly-entry.patch": "fe95c842970dadd3ae348f3e0f27feb64b0f2791dfe2294d0669d5ac4f06b1b1",
+    "linux-host-fs.patch": "a20be833765ddbc77fd2e9c5f4595550217a2fa97b2a840d4a795330998df425"
   },
-  "prepared_tree_sha256": "1bc92144b114c5bed99271a9249e6f1bed5ff7e47a362d9c4fe67d90184767eb",
-  "reviewed_engine_sha256": {}
+  "prepared_tree_sha256": "698a5f5fbe789bd8b3b54905508a2dbbfcc462faf19c06b0fa14936607083377",
+  "reviewed_engine_sha256": {},
+  "toolchain": "1.99.1",
+  "outputs": {
+    "aionrs": true,
+    "aionrs-acp": true,
+    "rustcodegraph": true,
+    "rustcodegraph.LICENSE": false,
+    "rustcodegraph-receipt.json": false,
+    "build-receipt.json": false
+  },
+  "reviewed_files": {},
+  "extra_libraries": {
+    "x86_64-unknown-linux-gnu": [],
+    "aarch64-unknown-linux-gnu": []
+  },
+  "helpers": {
+    "install_linux.py": "74731b62108725c5df09cc4f23ddb06c1123f9e538dc5af876c754e81f5a9d60",
+    "build_linux_common.py": "646e0fe62bbca76dd77a5bb3ec3ab79fe1c94048d3464208a44349e05bcb1936",
+    "prepare_graph_linux.py": "6e70a9eb0da313ece358a3195114396c567caea5fbdc14204a7d3f801c75d0cd",
+    "linux-rustcodegraph.json": "0b3af63395f7f2bc9bfd8a4d2fc572ece865353980c3603c540e720726be8a3a",
+    "linux-rustcodegraph.patch": "0d71681bda6206421fd4c7133a56953a5e490efaf11e5c81d7e90630d373a19d"
+  },
+  "reviewed_receipts": {}
 }

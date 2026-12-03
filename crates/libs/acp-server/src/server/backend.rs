@@ -105,12 +105,21 @@ pub trait BackendCancelHandle: Send + Sync + 'static {
     fn cancel(&self) -> bool;
 }
 
+/// A request to the currently connected client's policy-controlled filesystem.
+/// The protocol layer binds the real session ID; backends cannot choose it.
+pub struct BackendHostWrite {
+    pub path: PathBuf,
+    pub content: String,
+    pub response: tokio::sync::oneshot::Sender<Result<(), BackendError>>,
+}
+
 /// 已启动的后端提示事件流。
 pub struct BackendPrompt {
     /// 单生产者事件通道。
     pub events: tokio::sync::mpsc::UnboundedReceiver<BackendEvent>,
     /// 后端工具审批请求。
     pub permissions: tokio::sync::mpsc::UnboundedReceiver<BackendPermissionRequest>,
+    pub host_writes: tokio::sync::mpsc::UnboundedReceiver<BackendHostWrite>,
     /// 幂等取消句柄。
     pub cancel: Arc<dyn BackendCancelHandle>,
 }
@@ -123,7 +132,17 @@ impl BackendPrompt {
     ) -> Self {
         let (permissions, closed_permissions) = tokio::sync::mpsc::unbounded_channel();
         drop(permissions);
-        Self { events, permissions: closed_permissions, cancel }
+        let (writes, host_writes) = tokio::sync::mpsc::unbounded_channel();
+        drop(writes);
+        Self { events, permissions: closed_permissions, host_writes, cancel }
+    }
+
+    pub fn with_host_writes(
+        mut self,
+        requests: tokio::sync::mpsc::UnboundedReceiver<BackendHostWrite>,
+    ) -> Self {
+        self.host_writes = requests;
+        self
     }
 
     /// 为提示轮次附加权限请求通道。

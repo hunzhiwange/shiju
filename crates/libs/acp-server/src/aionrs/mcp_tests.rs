@@ -126,7 +126,7 @@ async fn aionrs_mcp_routes_real_graph_results_through_a_read_only_mount() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn acp_linux_aionrs_mcp_rejects_graph_without_a_private_index_view() {
+fn acp_linux_aionrs_mcp_defers_graph_indexing_to_the_private_worker() {
     use agent_client_protocol::{McpServer, McpServerStdio};
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path().join("workspace");
@@ -140,7 +140,9 @@ fn acp_linux_aionrs_mcp_rejects_graph_without_a_private_index_view() {
         workspace.to_str().unwrap().into(),
         "--no-watch".into(),
     ]));
-    assert!(super::Mount::new(server, &workspace, root.path()).is_err());
+    let mount = super::Mount::new(server, &workspace, root.path()).unwrap();
+    assert!(mount.peer.is_none());
+    assert!(!mount.scratch.path().join(".rustcodegraph").exists());
 }
 
 #[cfg(all(
@@ -152,22 +154,30 @@ fn acp_linux_aionrs_mcp_rejects_graph_without_a_private_index_view() {
 async fn acp_linux_aionrs_broker_shutdown_closes_an_idle_listener() {
     let root = tempfile::tempdir().unwrap();
     let socket = root.path().join("broker.sock");
-    let broker =
-        super::Broker::start(socket.clone(), "request-token".into(), root.path(), vec![]).unwrap();
+    let broker = super::Broker::start(socket.clone(), "request-token".into(), root.path(), vec![])
+        .await
+        .unwrap();
     assert!(socket.exists());
     tokio::time::timeout(std::time::Duration::from_secs(1), broker.shutdown()).await.unwrap();
     assert!(!socket.exists());
 }
 
 #[cfg(target_os = "linux")]
-#[test]
-fn acp_linux_aionrs_model_only_broker_refuses_unreviewed_external_workers() {
+#[tokio::test]
+async fn acp_linux_aionrs_model_only_broker_refuses_unreviewed_external_workers() {
     let root = tempfile::tempdir().unwrap();
     let server = agent_client_protocol::McpServer::Stdio(
         agent_client_protocol::McpServerStdio::new("external", "/usr/bin/true"),
     );
-    assert!(super::Broker::start(
-        root.path().join("broker.sock"), "a".repeat(64), root.path(), vec![server],
-    ).is_err());
+    assert!(
+        super::Broker::start(
+            root.path().join("broker.sock"),
+            "a".repeat(64),
+            root.path(),
+            vec![server],
+        )
+        .await
+        .is_err()
+    );
     assert!(!root.path().join("broker.sock").exists());
 }

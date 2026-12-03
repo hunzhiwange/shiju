@@ -35,10 +35,16 @@ pub struct Broker {
     cancel: CancellationToken,
     catalog: Catalog,
     approvals: Approvals,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    host_fs: Arc<Mutex<Option<super::host_fs::Context>>>,
 }
 
 impl Broker {
-    pub fn start(
+    pub async fn start(
         socket: PathBuf,
         token: String,
         workspace: &Path,
@@ -57,14 +63,33 @@ impl Broker {
         }
         // External Linux workers have no reviewed post-exec lock or library closure.
         // Keep this separate from the model-only engine entry.
-        if cfg!(target_os = "linux") && !servers.is_empty() {
-            return Err(invalid_mount());
-        }
         let state = socket.parent().ok_or_else(invalid_mount)?;
-        let mounts = servers
+        let mut mounts = servers
             .into_iter()
             .map(|server| Mount::new(server, workspace, state))
             .collect::<Result<Vec<_>, _>>()?;
+        if cfg!(target_os = "linux") && mounts.iter().any(|mount| !mount.codegraph) {
+            return Err(invalid_mount());
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        for mount in &mut mounts {
+            if mount.codegraph {
+                mount.peer = Some(
+                    Peer::start(
+                        &mount.program,
+                        &mount.args,
+                        &mount.workspace,
+                        mount.scratch.path(),
+                        true,
+                    )
+                    .await?,
+                );
+            }
+        }
         let listener = UnixListener::bind(&socket).map_err(failure)?;
         {
             use std::os::unix::fs::PermissionsExt;
@@ -74,6 +99,12 @@ impl Broker {
         let catalog = Catalog::default();
         let approvals = Approvals::default();
         let cancel = CancellationToken::new();
+        #[cfg(all(
+            target_os = "linux",
+            target_env = "gnu",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ))]
+        let host_fs = Arc::new(Mutex::new(None));
         let task = tokio::spawn(serve(
             listener,
             token,
@@ -81,8 +112,62 @@ impl Broker {
             catalog.clone(),
             approvals.clone(),
             cancel.clone(),
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            host_fs.clone(),
         ));
-        Ok(Self { socket, task, cancel, catalog, approvals })
+        Ok(Self {
+            socket,
+            task,
+            cancel,
+            catalog,
+            approvals,
+            #[cfg(all(
+                target_os = "linux",
+                target_env = "gnu",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            host_fs,
+        })
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub fn bind_host_fs(&self, context: super::host_fs::Context) {
+        *self.host_fs.lock().unwrap() = Some(context);
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub fn filesystem_healthy(&self) -> bool {
+        self.host_fs
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_none_or(|context| !context.poisoned.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub fn record_native_read(&self, args: &Value) {
+        if let Some(relative) =
+            args.get("file_path").and_then(Value::as_str).and_then(super::host_fs::relative_path)
+            && let Some(context) = self.host_fs.lock().unwrap().as_ref()
+        {
+            context.read_files.lock().unwrap().insert(relative);
+        }
     }
 
     pub async fn shutdown(mut self) {
@@ -152,6 +237,7 @@ struct Mount {
     args: Vec<String>,
     workspace: PathBuf,
     peer: Option<Peer>,
+    initialized: bool,
     scratch: tempfile::TempDir,
     codegraph: bool,
     tool_policy: ToolPolicy,
@@ -185,9 +271,6 @@ impl Mount {
         if codegraph {
             // Linux needs a consistent private SQLite snapshot and root remapping;
             // the macOS symlink-based view cannot be mounted by Bubblewrap.
-            if cfg!(target_os = "linux") {
-                return Err(invalid_mount());
-            }
             let [serve, mcp, path, root, no_watch] = args.as_mut_slice() else {
                 return Err(invalid_mount());
             };
@@ -199,8 +282,10 @@ impl Mount {
             {
                 return Err(invalid_mount());
             }
-            prepare_codegraph_workspace(workspace, scratch.path())?;
-            *root = scratch.path().to_str().ok_or_else(invalid_mount)?.into();
+            if !cfg!(target_os = "linux") {
+                prepare_codegraph_workspace(workspace, scratch.path())?;
+                *root = scratch.path().to_str().ok_or_else(invalid_mount)?.into();
+            }
         }
         Ok(Self {
             name: server.name,
@@ -211,6 +296,7 @@ impl Mount {
             codegraph,
             tool_policy,
             peer: None,
+            initialized: false,
             tools: HashMap::new(),
         })
     }
@@ -225,17 +311,23 @@ impl Mount {
         let id = body.get("id").cloned().unwrap_or(Value::Null);
         match method {
             Some("initialize")
-                if self.peer.is_none() && !id.is_null() && body["params"].is_object() =>
+                if !self.initialized && !id.is_null() && body["params"].is_object() =>
             {
                 // The host decides the capabilities advertised to the local process.
                 body["params"]["capabilities"] = json!({});
-                self.peer = Some(Peer::start(
-                    &self.program,
-                    &self.args,
-                    &self.workspace,
-                    self.scratch.path(),
-                    self.codegraph,
-                )?);
+                if self.peer.is_none() {
+                    self.peer = Some(
+                        Peer::start(
+                            &self.program,
+                            &self.args,
+                            &self.workspace,
+                            self.scratch.path(),
+                            self.codegraph,
+                        )
+                        .await?,
+                    );
+                }
+                self.initialized = true;
             }
             Some("notifications/initialized") if id.is_null() => {}
             Some("tools/list") if !id.is_null() => {}
@@ -263,12 +355,17 @@ impl Mount {
                 {
                     let Some(project) = path.as_str() else { return Ok(rpc_error(id)) };
                     if !project.is_empty()
+                        && !(cfg!(target_os = "linux") && project == "/tmp/work")
                         && self.workspace.join(project).canonicalize().ok().as_deref()
                             != Some(self.workspace.as_path())
                     {
                         return Ok(rpc_error(id));
                     }
-                    *path = json!(self.scratch.path());
+                    *path = if cfg!(target_os = "linux") {
+                        json!("/tmp/work")
+                    } else {
+                        json!(self.scratch.path())
+                    };
                 }
             }
             _ => return Ok(rpc_error(id)),
@@ -393,7 +490,7 @@ struct Peer {
 }
 
 impl Peer {
-    fn start(
+    async fn start(
         program: &Path,
         args: &[String],
         workspace: &Path,
@@ -407,7 +504,8 @@ impl Peer {
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))]
         let (mut command, linux) = {
-            let (command, lease) = super::linux::Lease::worker(program, args, workspace, scratch)?;
+            let (command, lease) =
+                super::linux::Lease::worker(program, args, workspace, scratch, codegraph).await?;
             (command, Some(lease))
         };
         #[cfg(not(all(
@@ -518,6 +616,12 @@ async fn serve(
     catalog: Catalog,
     approvals: Approvals,
     cancel: CancellationToken,
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    host_fs: Arc<Mutex<Option<super::host_fs::Context>>>,
 ) {
     loop {
         let accepted = tokio::select! {
@@ -546,9 +650,41 @@ async fn serve(
             let response = if request["catalog"] == true {
                 json!(*catalog.lock().unwrap())
             } else {
-                let mount =
-                    request["mount"].as_u64().and_then(|index| mounts.get_mut(index as usize));
+                let index = request["mount"].as_u64();
                 let body = request["body"].take();
+                #[cfg(all(
+                    target_os = "linux",
+                    target_env = "gnu",
+                    any(target_arch = "x86_64", target_arch = "aarch64")
+                ))]
+                if index == Some(super::host_fs::MOUNT as u64) {
+                    let id = body["id"].clone();
+                    let name = body.pointer("/params/name").and_then(Value::as_str);
+                    let args = body.pointer("/params/arguments");
+                    let call = body.pointer("/params/_meta/shijuCallId").and_then(Value::as_str);
+                    let context = host_fs.lock().unwrap().clone();
+                    let response = if body["method"] == "tools/call"
+                        && !id.is_null()
+                        && matches!(name, Some("Write" | "Edit"))
+                        && call.is_some()
+                        && name
+                            .zip(args)
+                            .is_some_and(|(name, args)| take_approval(&approvals, name, args, call))
+                    {
+                        if let Some(context) = context {
+                            match context.execute(name.unwrap(), args.unwrap()).await {
+                                Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                                Err(_) => rpc_error(id),
+                            }
+                        } else {
+                            rpc_error(id)
+                        }
+                    } else {
+                        rpc_error(id)
+                    };
+                    return write_response(&mut stream, response).await;
+                }
+                let mount = index.and_then(|index| mounts.get_mut(index as usize));
                 match mount {
                     Some(mount) => mount.request(body, &catalog, &approvals).await?,
                     None => rpc_error(body["id"].clone()),

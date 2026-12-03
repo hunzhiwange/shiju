@@ -163,7 +163,7 @@ class AcceptanceTests(unittest.TestCase):
         results["cli_local"] = {"status": "not_supported", "reason": "unsupported_by_version"}
         return results
 
-    def accept(self, driver):
+    def accept(self, driver, *, cleanup_error=None):
         @contextmanager
         def fake_gateway(*_args, **options):
             self.assertTrue(options["reuse_database"])
@@ -173,6 +173,8 @@ class AcceptanceTests(unittest.TestCase):
                 yield "http://127.0.0.1:4567/v1"
             finally:
                 self.gateways.append("closed")
+                if cleanup_error is not None:
+                    raise cleanup_error
 
         def fake_binary(path, *_args):
             return path, {"sha256": "a" * 64, "version": "1.2.3"}
@@ -310,6 +312,59 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(report["error"]["category"], "deadline_exceeded")
         self.assertEqual(self.gateways, ["started", "closed"])
         self.assertFalse(self.context.root.exists())
+
+    def test_installation_http_failure_survives_gateway_cleanup_failure(self):
+        self.args.offline_only = True
+
+        def installation_failure(context):
+            self.requests.side_effect = linux.GatewayError(503, "/install", "private install payload")
+            context.request("installation", "/install")
+
+        report = self.accept(installation_failure, cleanup_error=RuntimeError("private cleanup detail"))
+        self.assertEqual(report["error"], {"stage": "installation", "category": "gateway_request_failed",
+                                           "status": "failed", "http_status": 503})
+        self.assertEqual(report["phases"]["installation"]["reason"], "gateway_request_failed")
+        self.assertEqual(report["gateway_cleanup"], "failed")
+        self.assertEqual(report["gateway_cleanup_error"], {"stage": "cleanup", "status": "failed",
+                                                           "category": "gateway_cleanup_failed"})
+        self.assertEqual(report["phases"]["cleanup"]["reason"], "gateway_cleanup_failed")
+        self.assertFalse(report["full"]["passed"])
+        self.assertFalse(report["offline"]["passed"])
+        self.assertEqual(report["exit_code"], 1)
+        self.assertNotIn("private", json.dumps(report))
+        self.assertEqual(self.gateways, ["started", "closed"])
+
+    def test_cleanup_only_failure_blocks_an_otherwise_passing_report(self):
+        report = self.accept(self.populate, cleanup_error=RuntimeError("cleanup failed"))
+        self.assertEqual(report["phases"]["installation"]["status"], "passed")
+        self.assertEqual(report["phases"]["cleanup"]["status"], "failed")
+        self.assertEqual(report["error"], report["gateway_cleanup_error"])
+        self.assertEqual(report["error"]["category"], "gateway_cleanup_failed")
+        self.assertFalse(report["full"]["passed"])
+        self.assertFalse(report["offline"]["passed"])
+        self.assertEqual(report["exit_code"], 1)
+
+    def test_blocked_installation_and_cleanup_failure_keep_distinct_statuses(self):
+        def driver(_context):
+            raise linux.AcceptanceError("artifact_unavailable", status="blocked", phase="installation")
+
+        report = self.accept(driver, cleanup_error=RuntimeError("cleanup failed"))
+        self.assertEqual(report["error"], {"stage": "installation", "status": "blocked",
+                                           "category": "artifact_unavailable"})
+        self.assertEqual(report["gateway_cleanup_error"]["status"], "failed")
+        self.assertEqual(report["full"]["status"], "failed")
+        self.assertEqual(report["offline"]["status"], "failed")
+        self.assertEqual(report["exit_code"], 1)
+
+    def test_driver_deadline_keeps_exit_124_when_cleanup_also_fails(self):
+        def driver(_context):
+            raise linux.DeadlineExceeded
+
+        report = self.accept(driver, cleanup_error=RuntimeError("cleanup failed"))
+        self.assertEqual(report["error"], {"stage": "driver", "status": "failed",
+                                           "category": "deadline_exceeded"})
+        self.assertEqual(report["gateway_cleanup_error"]["category"], "gateway_cleanup_failed")
+        self.assertEqual(report["exit_code"], 124)
 
     def test_missing_driver_is_blocked_without_running_a_binary(self):
         with tempfile.TemporaryDirectory() as directory:

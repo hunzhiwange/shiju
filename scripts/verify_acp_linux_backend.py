@@ -23,6 +23,8 @@ phases. A model phase blocked solely by unavailable credentials is reported
 under full.authorization_gaps. --offline-only selects the offline exit status
 without changing driver execution. The top-level passed still reflects full
 acceptance; each passing model phase records its actual upstream.
+Gateway teardown failures are recorded in gateway_cleanup_error. An earlier
+driver or report exception keeps its stage and category in error.
 
 Binary contracts: shiju --version, acp --build-version, and aionrs-acp --version.
 The native acp query must report compiled metadata. Its package --version can
@@ -729,6 +731,14 @@ def acceptance_status(phases, *, exclude=(), offline=False):
     return "passed"
 
 
+def record_gateway_cleanup_failure(report, category):
+    report["gateway_cleanup"] = "failed"
+    report["gateway_cleanup_error"] = {"stage": "cleanup", "category": category, "status": "failed"}
+    cleanup = report["phases"]["cleanup"]
+    cleanup.pop("upstream", None)
+    cleanup.update(status="failed", reason=category)
+
+
 def accept(args):
     phases = {phase: {"status": "blocked", "reason": "not_run", "assertions": 0,
                       "gateway_requests": 0, "effects": 0, "rejections": 0} for phase in PHASES}
@@ -790,19 +800,35 @@ def accept(args):
                                       report["candidate"])
                     stage = "gateway"
                     context.start_gateway()
+                    earlier_failure = False
                     try:
                         stage = "driver"
                         results = run(context)
+                        stage = "report"
+                        classify_phases(results, phases)
+                        if getattr(args, "require_candidate_evidence", False):
+                            check_candidate(phases, report["candidate"])
+                    except BaseException:
+                        earlier_failure = True
+                        raise
                     finally:
-                        report["gateway_cleanup"] = "failed"
-                        context.close_gateway()
-                        if context.cleanup_failed:
-                            raise AcceptanceError("gateway_cleanup_failed", phase="cleanup")
-                        report["gateway_cleanup"] = "passed"
-                    stage = "report"
-                    classify_phases(results, phases)
-                    if getattr(args, "require_candidate_evidence", False):
-                        check_candidate(phases, report["candidate"])
+                        try:
+                            context.close_gateway()
+                            if context.cleanup_failed:
+                                raise AcceptanceError("gateway_cleanup_failed", phase="cleanup")
+                        except (AcceptanceError, DeadlineExceeded, KeyboardInterrupt) as error:
+                            if isinstance(error, DeadlineExceeded):
+                                category = "deadline_exceeded"
+                            elif isinstance(error, KeyboardInterrupt):
+                                category = "interrupted"
+                            else:
+                                category = error.category
+                            record_gateway_cleanup_failure(report, category)
+                            if not earlier_failure:
+                                stage = "cleanup"
+                                raise
+                        else:
+                            report["gateway_cleanup"] = "passed"
     except DeadlineExceeded:
         report.update(error={"stage": stage, "category": "deadline_exceeded", "status": "failed"},
                       exit_code=124)
@@ -814,7 +840,7 @@ def accept(args):
             phases[error.phase].pop("upstream", None)
             phases[error.phase].update(status=error.status, reason=error.category)
         if error.category == "gateway_cleanup_failed":
-            report["gateway_cleanup"] = "failed"
+            record_gateway_cleanup_failure(report, error.category)
         report["error"] = {"stage": error.phase or stage, "category": error.category,
                            "status": error.status}
     except GatewayError as error:
@@ -854,7 +880,7 @@ def accept(args):
                                "category": ("incomplete_offline_acceptance" if exit_scope == "offline"
                                             else "incomplete_acceptance")}
     if "full" not in report:
-        status = report["error"]["status"]
+        status = "failed" if report["gateway_cleanup"] == "failed" else report["error"]["status"]
         report["full"] = {"status": status, "passed": False, "authorization_gaps": []}
         report["offline"] = {"status": status, "passed": False}
     report["assertions"] = sum(row["assertions"] for row in phases.values())

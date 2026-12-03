@@ -29,4 +29,14 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections
 
 两种架构均待记录实际 OS、Rust host、源码版本、运行时版本和摘要、命令与退出码、有效用例数、请求协议及脱敏认证布尔值。实测零推理请求时，协议和认证记为不适用。回环与获授权真实账户各自留存回执。
 
-本轮完成静态核对和用例编写。Cargo 检查、编译、测试、红绿灯、Windows 原生回环及真实账户均未执行，实际执行用例数为 0，无运行回执。
+## 2026-12-03 续办核对
+
+上文两项历史阻塞已消除：共享提交 `16d86e170a` 提供 ZIP 内固定 Node/JS 运行树、npm scope 路径校验及绝对脚本参数身份；`20f8c0ed88` 已接通无制品的启动前拒绝。当前 `parse_card` 调用 `validate_prelaunch_rejections`，仅允许无制品卡片断言 `connection`/`selection` 拒绝。故上文“共有解析器会先返回 missing reviewed runtime metadata”和“任务 136 需接通”不再适用。两个拒绝场景可独立统一回归，无需等待任务 41 或真实 ChatGPT 登录；所有可能启动适配器的场景继续要求受审制品。
+
+当前两架构 Gemini 合约仍为 `pending`。工作区新增的 `candidate.packaging` 是候选描述，并非可消费的 `reviewed` 合约。任务 41 仍需交付双架构受审原版/受管 ZIP、完整运行树和补丁身份，以及 Gemini 专属生产启动适配。现有 `gemini::configure` 仍限定 `gemini` basename，在 Windows 使用 `/etc` 管理员设置路径；`ensure_private_history` 对非 Unix 明确拒绝；`AcpLaunchProfile::new_for_agent` 的 Windows 私有目录仍仅对 GLM 开放。旧“共享层不支持 Node/npm”原因应由这些具体制品与适配缺口取代。共有文件按职责交任务 41/136 收口，本卡不提前开放能力。私有原版 Node/JS 探针只能辅助取证，不能替代正式网关安装、发现与启动。
+
+现有两项 Windows 单测已覆盖 Gemini 原生路由、Responses 转换拒绝及两种模型来源门槛；双架构拒绝夹具已写齐，无需重复测试代码。ChatGPT 的 `available_locally` 在 Windows 生产环境仍关闭，仅单元测试夹具例外。任务 6 已实施待原生授权回归，当前 `connection` 拒绝预期继续成立。
+
+拒绝分支待回归：直接使用上方槽位命令，每架构预期单测 2 项、集成 1 项。真实 Gemini 原生连接、`cli_local` 与会话续轮仍因任务 41 制品和专属接线缺失而已阻塞；取得受审输入后再补实际协议、私有历史与管理员策略对照。
+
+本轮仅静态核对并更新交接证据，复用已有用例。Cargo 检查、编译、测试、红绿灯、Windows 原生回环及真实账户均未执行，实际执行用例数为 0，无运行回执。

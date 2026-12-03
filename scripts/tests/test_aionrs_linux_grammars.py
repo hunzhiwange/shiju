@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+import shutil
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -102,3 +104,27 @@ class AionrsGraphPrepareTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'patched source tree'):
                     graph.prepare(root / 'prepared', 'aarch64-unknown-linux-gnu')
             prepare.assert_not_called()
+
+
+class AionrsGraphPatchSyntaxTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('rustfmt'), 'Rust formatter is not installed')
+    def test_all_added_exec_sources_are_complete_rust_items(self):
+        files = {}
+        current = None
+        for line in (ASSETS / 'linux-rustcodegraph.patch').read_text().splitlines(keepends=True):
+            if line.startswith('+++ b/'):
+                name = line[6:].strip()
+                current = name if Path(name).name.startswith('shiju_exec') else None
+                if current:
+                    files[current] = []
+            elif line.startswith('--- '):
+                current = None
+            elif current and line.startswith('+'):
+                files[current].append(line[1:])
+        self.assertEqual({Path(name).name for name in files}, {'shiju_exec.rs', 'shiju_exec_native.rs', 'shiju_exec_tests.rs'})
+        with tempfile.TemporaryDirectory() as temporary:
+            for name, lines in files.items():
+                path = Path(temporary) / Path(name).name
+                path.write_text(''.join(lines))
+                result = subprocess.run([shutil.which('rustfmt'), '--edition', '2024', '--config', 'skip_children=true', '--emit', 'stdout', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                self.assertEqual(result.returncode, 0, name + ': ' + result.stderr)

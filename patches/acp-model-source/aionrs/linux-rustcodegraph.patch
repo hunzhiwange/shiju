@@ -110,7 +110,8 @@
 +
 +    #[cfg(test)]
 +    #[path = "shiju_exec_tests.rs"]
-+    mod tests;--- /dev/null
++    mod tests;
+--- /dev/null
 +++ b/src/bin/rustcodegraph/shiju_exec_tests.rs
 @@ -0,0 +1,27 @@
 +use super::{ABI, SYSCALLS, instructions};

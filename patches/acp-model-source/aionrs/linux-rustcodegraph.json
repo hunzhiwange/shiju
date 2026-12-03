@@ -5,14 +5,14 @@
   "source_sha256": "02677d6e37950f07cc9ed6d2bbd3d04bad957461ca6be1530642c3b0c0d23dce",
   "lock_sha256": "42dd9850d5c0dffec04a8a1a0bed60bc54c0bb4cdb151748be2ad92d3a65cffc",
   "patched_lock_sha256": "42dd9850d5c0dffec04a8a1a0bed60bc54c0bb4cdb151748be2ad92d3a65cffc",
-  "patch_sha256": "46830d6f06de00dcf169abed95c36eab9809dd6bb374b1788ae33cd2496b16a8",
+  "patch_sha256": "4497624f54746f15cc2f17e30f9bdde92437b21e9a8e97ffe5515cf6b8ea4faf",
   "entry": "rustcodegraph",
   "targets": [
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu"
   ],
-  "prepared_tree_sha256": "beb31ab4abf92e0384608c5a39a9a25c9d329266ff0641f00b230177576464af",
-  "patched_tree_sha256": "98a5928b116c035239e8beb2d987a5732f5a91d1ab20da845119f03cc9495ab8",
+  "prepared_tree_sha256": "fef61af905bc18ae83957490bbcd6cf7efd22c6cf10f8b69224ee0d576edcb68",
+  "patched_tree_sha256": "e48b9505410f7784d3f4fc70b44a1b136674e35e3b461a726e29d97e1c1e319d",
   "submodules": {
     "terraform": {
       "revision": "fad991865fee927dd1de5e172fb3f08ac674d914",

@@ -304,18 +304,16 @@ pub fn validate_agent_profile_patch(patch: &serde_json::Value) -> Result<()> {
 }
 
 fn validate_agent_profiles(config: &Config) -> Result<()> {
+    use acp_agent_registry::agent_registry::{built_in_agent_display_name, built_in_backend_for_profile};
     use config_agent_profile::{AgentDefault, AgentRuntime};
     use config_agent::builtin_agent_spec;
-    let backends = acp_agent_registry::built_in_agent_specs();
     for (key, agent) in &config.agents {
         if key.is_empty()
             || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
         {
             anyhow::bail!("invalid agent ID: {key}");
         }
-        let official_backend =
-            key.strip_prefix("acp-").filter(|backend| backends.contains_key(*backend));
-        if let Some(backend) = official_backend {
+        if let Some(backend) = built_in_backend_for_profile(key) {
             if !agent.builtin {
                 anyhow::bail!("builtin agent {key} source cannot be changed");
             }
@@ -336,7 +334,7 @@ fn validate_agent_profiles(config: &Config) -> Result<()> {
             anyhow::bail!("employee-acp requires its official profile");
         }
         if let AgentRuntime::Acp { backend } = &agent.runtime
-            && !backends.contains_key(backend)
+            && built_in_agent_display_name(backend).is_none()
         {
             anyhow::bail!("unknown agent backend: {backend}");
         }

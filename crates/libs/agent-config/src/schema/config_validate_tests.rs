@@ -487,6 +487,38 @@ fn validate_config_rejects_proxy_errors() {
 }
 
 #[test]
+fn acp_profile_validation_requires_exact_registered_backend_and_official_identity() {
+    use config_agent::AgentDefinitionConfig;
+    use config_agent_profile::AgentRuntime;
+
+    let mut config = Config::default();
+    let auggie = AgentRuntime::Acp { backend: "auggie".into() };
+    config.agents.insert(
+        "acp-auggie".into(),
+        AgentDefinitionConfig { builtin: true, runtime: auggie.clone(), ..Default::default() },
+    );
+    config.agents.insert(
+        "custom-auggie".into(),
+        AgentDefinitionConfig { runtime: auggie, ..Default::default() },
+    );
+    assert!(validate_config(&config).is_ok());
+
+    for backend in ["Auggie", "auggie-cli", "missing-acp-backend"] {
+        let mut invalid = config.clone();
+        invalid.agents.get_mut("custom-auggie").unwrap().runtime =
+            AgentRuntime::Acp { backend: backend.into() };
+        assert_invalid(invalid, &format!("unknown agent backend: {backend}"));
+    }
+    let mut invalid = config.clone();
+    invalid.agents.get_mut("acp-auggie").unwrap().builtin = false;
+    assert_invalid(invalid, "builtin agent acp-auggie source cannot be changed");
+
+    config.agents.get_mut("acp-auggie").unwrap().runtime =
+        AgentRuntime::Acp { backend: "codex".into() };
+    assert_invalid(config, "builtin agent acp-auggie runtime cannot be changed");
+}
+
+#[test]
 fn builtin_document_agent_toggle_preserves_default_skills() {
     use crate::catalog::merged_agent_catalog;
     use config_agent_profile::AgentDefault;

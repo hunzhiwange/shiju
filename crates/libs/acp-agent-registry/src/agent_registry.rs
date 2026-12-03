@@ -723,6 +723,13 @@ pub fn built_in_agent_display_name(name: &str) -> Option<&'static str> {
         .map(|definition| definition.display_name)
 }
 
+/// List official backend keys and labels without probing installed commands.
+pub fn built_in_agent_labels() -> impl Iterator<Item = (&'static str, &'static str)> {
+    built_in_agent_definitions()
+        .iter()
+        .map(|definition| (definition.name, definition.display_name))
+}
+
 /// Return the backend of an official ACP profile without probing installations.
 pub fn built_in_backend_for_profile(key: &str) -> Option<&str> {
     key.strip_prefix("acp-").filter(|backend| built_in_agent_display_name(backend).is_some())

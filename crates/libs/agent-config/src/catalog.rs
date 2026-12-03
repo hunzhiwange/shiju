@@ -9,7 +9,7 @@ pub fn merged_agent_catalog(
     configured: &HashMap<String, AgentDefinitionConfig>,
 ) -> HashMap<String, AgentDefinitionConfig> {
     let mut catalog = merged_agent_configs(configured);
-    for (backend, spec) in acp_agent_registry::built_in_agent_specs() {
+    for (backend, display_name) in acp_agent_registry::agent_registry::built_in_agent_labels() {
         let key = format!("acp-{backend}");
         let mut entry = configured.get(&key).cloned().unwrap_or_else(|| AgentDefinitionConfig {
             defaults: AgentDefaults {
@@ -17,13 +17,12 @@ pub fn merged_agent_catalog(
                 ..AgentDefaults::default()
             },
             enabled: matches!(
-                backend.as_str(),
+                backend,
                 acp_agent_registry::EMPLOYEE_ACP_BACKEND
                     | "claude" | "gemini" | "opencode" | "codex" | "openclaw" | "copilot"
             ),
             recommended_prompts: vec![format!(
-                "请使用 {} 帮我分析当前项目并完成任务。",
-                spec.display_name
+                "请使用 {display_name} 帮我分析当前项目并完成任务。"
             )],
             ..AgentDefinitionConfig::default()
         });
@@ -42,13 +41,13 @@ pub fn merged_agent_catalog(
             }
         }
         if entry.label.is_none() {
-            entry.label = Some(spec.display_name.clone());
+            entry.label = Some(display_name.into());
         }
         if entry.description.is_none() {
-            entry.description = Some(format!("通过 ACP 运行 {}。", spec.display_name));
+            entry.description = Some(format!("通过 ACP 运行 {display_name}。"));
         }
         entry.builtin = true;
-        entry.runtime = AgentRuntime::Acp { backend };
+        entry.runtime = AgentRuntime::Acp { backend: backend.into() };
         entry.mode = "primary".into();
         entry.allow_as_subagent = false;
         catalog.insert(key, entry);

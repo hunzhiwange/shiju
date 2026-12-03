@@ -26,9 +26,14 @@ fn agent_catalog_covers_registered_backends_with_expected_access_defaults() {
             .count(),
         7
     );
-    for backend in acp_agent_registry::built_in_agent_specs().keys() {
+    for (backend, spec) in &specs {
         let entry = &catalog[&format!("acp-{backend}")];
         assert!(entry.builtin);
+        assert_eq!(entry.label.as_deref(), Some(spec.display_name.as_str()));
+        assert_eq!(
+            entry.description.as_deref(),
+            Some(format!("通过 ACP 运行 {}。", spec.display_name).as_str()),
+        );
         assert!(!entry.recommended_prompts.is_empty());
         assert_eq!(
             entry.defaults.full_access,

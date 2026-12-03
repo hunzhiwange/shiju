@@ -17,7 +17,7 @@
 
 ## 统一回归
 
-独立夹具已接入预登记的 `acp_bound_windows_auggie`。两种拒绝预期均发生在启动前，所以夹具省略运行时元数据。当前公用解析器会先返回 `missing reviewed runtime metadata`。任务 136 需接通无制品的连接与选模拒绝场景，并继续要求启动及正向场景使用受审制品。Windows 单测新增 Chat 协议分派与双模型来源门控，复用现有三项历史目录测试。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/auggie.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [公用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [ChatGPT 登录门槛](../../../../../crates/vw-agent/src/provider/connections/chatgpt.rs)
+独立夹具已接入预登记的 `acp_bound_windows_auggie`。两种拒绝预期均发生在启动前，所以夹具省略运行时元数据。共享提交 `20f8c0ed88` 已接通无制品的连接与选模拒绝场景：`parse_card` 调用 `validate_prelaunch_rejections`，仅允许连接或选模阶段拒绝省略制品。启动及正向场景仍必须使用受审制品，旧 `missing reviewed runtime metadata` 阻塞已消除。Windows 单测新增 Chat 协议分派与双模型来源门控，复用现有三项历史目录测试。 [双架构夹具](../../../../../crates/vw-agent/tests/fixtures/acp-model-connections/windows/auggie.json) · [测试入口](../../../../../crates/vw-agent/tests/model_connections_end_to_end.rs) · [公用解析器](../../../../../crates/vw-agent/tests/support/acp_bound.rs) · [ChatGPT 登录门槛](../../../../../crates/vw-agent/src/provider/connections/chatgpt.rs)
 
 ```powershell
 rustc -vV
@@ -25,6 +25,12 @@ py -3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib windows_auggie_
 py -3 scripts/cargo_slot.py cargo test -j 1 -p vw-agent --test model_connections_end_to_end --features model-connection-test-support acp_bound_windows_auggie -- --ignored --exact --nocapture
 ```
 
-公用接线完成后，每种原生架构的端到端命令预期命中 1 项，包含两个独立拒绝场景。待制品与隔离具备后，从正式聊天入口补验 Chat → Chat，核对两轮回复、同一工具 ID 与结果回放、取消断流，以及错来源和撤权后上游零新增请求。真实账户在获授权环境中单独取证。按架构记录 OS、Rust host、源码版本、Node 与 CLI 版本、制品摘要、命令退出码、命中数、请求协议、脱敏认证布尔值和实际分支。确认零推理请求后，实际推理协议与认证布尔值记为不适用。
+当前每种原生架构的端到端命令预期命中 1 项，包含两个独立拒绝场景。待制品与隔离具备后，从正式聊天入口补验 Chat → Chat，核对两轮回复、同一工具 ID 与结果回放、取消断流，以及错来源和撤权后上游零新增请求。真实账户在获授权环境中单独取证。按架构记录 OS、Rust host、源码版本、Node 与 CLI 版本、制品摘要、命令退出码、命中数、请求协议、脱敏认证布尔值和实际分支。确认零推理请求后，实际推理协议与认证布尔值记为不适用。
 
 本轮仅完成静态核对及用例编写。Cargo、单测、红绿灯、Windows 原生回环及真实账户验收均未执行，实际测试数为 0。两个架构均待采集实测回执。
+
+## 2026-12-03 实施边界复核
+
+双架构安装合同仍为 `pending`；当前未提供受审 Node 与补丁包树，Windows 私有启动租约仍只允许 GLM，Auggie Windows 进程隔离尚未接线。因此 Chat 正向分支仍缺实施所需前序产物，并非仅缺回归。已有两项协议/来源门控用例、三项历史目录用例和双架构启动前拒绝夹具完整保留，未重复新增测试。拒绝分支可独立统一回归；任务 6 的测试专用 Windows 登录入口不改变非 Unix 端到端夹具的正式连接拒绝路径。Linux 分支的并行改动未作为 Windows 制品或隔离证据。
+
+下一步由前序任务 29/共享任务 53 交付有适用授权的双架构运行时、安装发现与私有隔离接线，再推进原生 Chat 正向闭环。此次未运行 Cargo、单测或实机验收，实际测试数仍为 0。

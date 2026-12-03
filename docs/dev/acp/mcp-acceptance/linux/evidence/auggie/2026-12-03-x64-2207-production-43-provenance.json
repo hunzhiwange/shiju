@@ -1,0 +1,12 @@
+{
+  "binary_commit": "2207df1a21bd0c74658f1923ac3215f6da6ea0d9",
+  "fixture_base_commit": "9dc3bbdd167d901ee8bd0b62d96e507762b2b43a",
+  "harness_overlay_commit": "ccd2fd03f164b734d3264d7f961bf528df1793e4",
+  "bootstrap_sha256": "4092d3704be78afb18b1a236913c669d6cc4fe66e91a8fcffa4a7acbc1afbaf8",
+  "runtime_preseeded": true,
+  "cold_install_repeated": false,
+  "native_initialize_repeated": false,
+  "cold_install_reference": "2026-12-03-x64-164-production-41.json",
+  "production_policy_modified": false,
+  "api_failure_metadata_contains_no_body_or_ids": true
+}

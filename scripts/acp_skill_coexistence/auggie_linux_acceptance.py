@@ -185,7 +185,8 @@ def body(context, session, prompt):
 def select_session(context, phase, query):
     session = get(context, phase, "/session" + query, {})
     selected = get(context, phase, f"/session/{session['id']}/acp-model-source" + query,
-                   {"agent": "auggie", "selection": {"source": "session_model", "model": MODEL_ID}}, method="PUT")
+                   {"agent": "auggie", "selection": {"source": "session_model", "model": MODEL_ID}},
+                   method="PUT", timeout=180)
     context.check(phase, selected["selected_model"]["source"] == "session_model"
                    and selected["selected_model"]["model"] == MODEL_ID)
     return session

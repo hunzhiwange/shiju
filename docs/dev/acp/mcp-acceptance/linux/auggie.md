@@ -145,3 +145,8 @@ node --test patches/acp-model-source/auggie/linux-http.test.mjs patches/acp-mode
 定位为通用工厂把已批准 HTTP 投影再次传入 ACP mcpServers，而 Auggie Linux 启动器只接受只读 model.json 中的投影并拒绝通用列表。已在 session.rs 的工厂使用 Auggie 专属 protocol_mcp_servers 选择器：仅拥有 Auggie Linux Sandbox 时 SDK 声明为空，源投影不变，严格审批回调继续单独接入；其他适配器/未拥有会话维持原声明。新增两项独立声明边界测试，未运行 Cargo。需下一共同增量包含 f0e911040、2307ba5147 及此工厂修复，恢复默认 umask 正式复验取消恢复与完整 MCP。
 
 工厂修复补充：在 request.rs 工厂调用前仅对 Auggie Linux 执行当前 profile 预检，缺失/撤权/失效审查直接拒绝；验证 SDK 输入声明等于已审 model.json，暂存配置须为所属用户的 0600 单链接普通文件（NOFOLLOW、NONBLOCK、有界读取）且与发布文件逐字节相等，再复核当前审查。随后 session.rs 选择器才省略通用 MCP 声明，严格审批回调与源声明保持原状。新增三项独立 Rust 方法，包含八类拒绝场景；未运行 Cargo。request.rs 当前差异仅本任务六行预检，任务 6 的并行实现已在其提交中。公共 CounterMcpService 未修改，原始脚本直接握手两响应匹配、执行计数 0 的证据已单独归档。
+
+
+AMD64 第四十三轮固定 2207df1a21bd0c74658f1923ac3215f6da6ea0d9 三件套 SHA/版本匹配，在完整 QEMU 默认0002、普通生产发现下复用同一受审37成员，新私有根重新发现及完整SHA核验；未重复第四十一轮冷装或原生initialize，两轮证据分别保留。GET defaults 19.885/20.080秒，PATCH /global/config 实际0.842秒成功，证明配置纯注册修复已消除第四十二轮30.040秒失败；连接创建/选择7.611/0.274秒，能力查询17.803秒成功。随后 PUT /session/{id}/acp-model-source 实际31.430秒返回HTTP408，尚未发送模型请求，不能计模型、多轮或MCP通过。gateway_cleanup=passed，两个网关实际退出0，精确本轮进程复核无存活，QEMU已释放。闭集API阶段/耗时、固定异常类型与函数行号、原始回执、bootstrap摘要及释放记录见 evidence/auggie/2026-12-03-x64-2207-production-43*，不包含请求正文、ID或凭据。
+
+该PUT静态调用链为 gateway-session::acp_options::set_source → llm-runtime::acp::source_selection::select/validate → prepare_launch，选模预检仍必须完整核验受审入口与暂存来源，不能绕过SHA或审批。共享任务2已提交 ca3d2cf39e，去除重复入口探测并仅将精确选模PUT服务端期限设为150秒；本任务仅为对应选模PUT设置客户端180秒，建会话及其他普通调用不变，取消停止仍15秒。独立Python模块实际31例通过；未运行Cargo，等待含该共享修复的新AMD64三件套再继续同一完整后段。任务仍待回归，ARM64第四十轮通过与AMD64第四十一轮冷装成功保持独立，供应商账号授权继续单列。

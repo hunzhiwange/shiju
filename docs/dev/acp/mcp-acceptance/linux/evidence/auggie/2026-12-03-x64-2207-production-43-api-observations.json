@@ -1,0 +1,40 @@
+[
+  {
+    "phase": "installation",
+    "kind": "defaults",
+    "returned": true,
+    "elapsed_seconds": 19.885,
+    "has_auggie": true
+  },
+  {
+    "phase": "session_model",
+    "kind": "defaults",
+    "returned": true,
+    "elapsed_seconds": 20.08,
+    "has_auggie": true
+  },
+  {
+    "phase": "session_model",
+    "kind": "config",
+    "returned": true,
+    "elapsed_seconds": 0.842
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "returned": true,
+    "elapsed_seconds": 7.611
+  },
+  {
+    "phase": "session_model",
+    "kind": "provider_connection",
+    "returned": true,
+    "elapsed_seconds": 0.274
+  },
+  {
+    "phase": "session_model",
+    "kind": "capability",
+    "returned": true,
+    "elapsed_seconds": 17.803
+  }
+]

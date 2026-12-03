@@ -110,6 +110,8 @@ class GatewayAcceptanceTests(unittest.TestCase):
         self.assertEqual(context.request.call_args_list[1].args[1],
                          "/session/reserved/acp-model-source?directory=/workspace")
         self.assertEqual(context.request.call_args_list[1].kwargs["method"], "PUT")
+        self.assertNotIn("timeout", context.request.call_args_list[0].kwargs)
+        self.assertEqual(context.request.call_args_list[1].kwargs["timeout"], 180)
 
     def test_installation_runs_twice_then_binds_the_pinned_native_payload(self):
         with tempfile.TemporaryDirectory() as directory:

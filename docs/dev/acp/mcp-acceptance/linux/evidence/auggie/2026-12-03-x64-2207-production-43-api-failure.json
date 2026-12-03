@@ -1,0 +1,25 @@
+{
+  "phase": "session_model",
+  "kind": "model_selection",
+  "elapsed_seconds": 31.43,
+  "type": "GatewayError",
+  "http_status": 408,
+  "missing_auggie_key": false,
+  "frames": [
+    {
+      "function": "request",
+      "file": "shiju-auggie-production43.py",
+      "line": 110
+    },
+    {
+      "function": "request",
+      "file": "verify_acp_linux_backend.py",
+      "line": 406
+    },
+    {
+      "function": "request",
+      "file": "verify_acp_approval.py",
+      "line": 147
+    }
+  ]
+}

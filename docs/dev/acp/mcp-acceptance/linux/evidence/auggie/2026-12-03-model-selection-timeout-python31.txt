@@ -1,0 +1,4 @@
+Command: python3 -m unittest discover -s scripts/tests -p test_auggie_linux_acceptance.py
+Ran 31 tests in 0.543s
+OK
+Scope: selection PUT client timeout 180; session creation default unchanged; cancellation bound unchanged.

@@ -442,7 +442,7 @@ class Context:
         verify_elf(executable, self.architecture)
         self.check(phase, entry.is_file() and os.access(entry, os.X_OK))
         defaults = json.loads(self.request(phase, "/global/config/acp/defaults"))[self.agent]
-        installed = json.loads(self.request(phase, "/global/config/acp/installed"))
+        installed = json.loads(self.request(phase, "/global/config/acp/installed", timeout=180))
         detected = Path(defaults["command"])
         self.effect(phase, installed.get(self.agent) is True and detected.is_absolute()
                     and detected.resolve() == entry and defaults.get("args", []) == list(arguments))

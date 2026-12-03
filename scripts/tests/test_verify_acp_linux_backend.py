@@ -10,7 +10,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verify_acp_linux_backend as linux
@@ -82,6 +82,24 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(self.context._candidate["installation"], "gateway_install")
         self.assertEqual(self.context._candidate["executable_sha256"], linux.sha256(self.engine))
         self.assertNotIn(str(self.engine), json.dumps(self.context._candidate))
+
+    def test_installed_discovery_get_has_its_own_http_timeout(self):
+        url = "http://127.0.0.1:4567/v1"
+        self.context.gateway_url = url
+        self.phases["installation"]["gateway_requests"] = 0
+        responses = (
+            '{"supported":true}', '{"success":true}',
+            json.dumps({"goose": {"command": str(self.engine), "args": []}}),
+            '{"goose":true}',
+        )
+        with patch.object(linux, "request", side_effect=responses) as request:
+            self.context.discover_candidate(self.engine, self.engine, install=True)
+        self.assertEqual(request.call_args_list, [
+            call(url, "/desktop/acp-install/goose", None, None, extra_headers=None),
+            call(url, "/desktop/acp-install/goose?report=true", None, "POST", extra_headers=None, timeout=180),
+            call(url, "/global/config/acp/defaults", None, None, extra_headers=None),
+            call(url, "/global/config/acp/installed", None, None, extra_headers=None, timeout=180),
+        ])
 
     def test_loopback_model_requires_live_candidate_and_fresh_match(self):
         snapshot = {"requests": [{"authenticated": True, "model": "earlier"},

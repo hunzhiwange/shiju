@@ -168,6 +168,8 @@ pub(super) fn profile(agent: &str) -> Profile {
         "qoder" => super::qoder::PROFILE,
         "qwen" => super::qwen::PROFILE,
         "vibe" => super::vibe::PROFILE,
+        #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        "vtcode" => vtcode::PROFILE,
         _ => Profile::Existing,
     }
 }

@@ -20,3 +20,15 @@ python3 scripts/cargo_slot.py sh -c 'cargo build -j 1 -p vw-cli -p vw-acp --bin 
 本轮仅实施并编写测试。Cargo、单元测试、验收驱动及两架构实机验证留待统一回归。
 
 [Linux 制品合同](../../../../../patches/acp-model-source/vtcode/linux.json) · [候选源码补丁](../../../../../patches/acp-model-source/vtcode/README.md) · [既有 VT Code 验收](../vtcode.md)
+
+## 2026-12-03 制品链接续
+
+已新增 `prepare_linux.py` 和受管安装 profile。非 Cargo 准备命令实际退出 0，产出 `target/acp-vtcode-linux-prepared-v1/source/` 与 `source-receipt.json`；归档、锁文件和五个补丁均按固定摘要核对，补丁后源码树 SHA-256 为 `917a718317a8422bec2d8435105e0d19b89338fe2cb415914127a07929adcdf2`。源码合同现固定该摘要，不能修改收据自报摘要来替换源码。
+
+构建子命令在各自非 root GNU 主机核对 Rust host，通过现有槽位及同一租约复制产物，生成 `vtcode`、构建收据和摘要。该命令本轮未运行。安装消费路径是 ShiJu 可执行文件旁 `vtcode-linux-managed/<GNU triple>/{vtcode,build-receipt.json,isolation-receipt.json}`；核验后原子发布到 `config/acp-runtime/vtcode-0.183.0-linux-managed-v1/`，不覆盖原版目录。系统包可由 root 持有，安装只打开普通文件，复制到用户私有暂存再核验受审摘要与目标身份。
+
+清单中双架构 `executable_sha256`、`build_receipt_sha256`、`isolation_receipt_sha256` 当前均为空。安装继续使用原版，受管能力不发布；构建成功或本地自行编写收据都不构成放行条件。后续须按 [制品说明](../../../../../patches/acp-model-source/vtcode/README.md) 获得两个架构的构建及原生隔离证据，审查后将摘要固定到仓库清单，再走正式安装、发现与来源选择验收。条件驱动复用已有 `spawn_vtcode_linux`、`vtcode_linux_command`、只读模型配置和 Unix relay；技能/MCP 的 Linux 门槛保持不变。
+
+新增 5 项准备脚本单测和 5 项受管身份单测，覆盖源码/补丁篡改、GNU 架构、完整审查、回执损坏、隔离失败、链接、额外文件和可写制品。脚本仅做 AST 读取，Rust 新文件仅格式读取；单元测试、Cargo、适配器执行与实机验收均未运行，实际测试数 0。
+
+本回合未修改仍有其他所有者在收尾的共享驱动表。唯一待整合入口：在 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的 `linux_driver` match 中添加 `"vtcode" => vtcode::linux_driver(),`。VT Code 专属函数、安装 profile 和私有 TOML 已实现；此条目未入表，当前正式模型来源仍拒绝，不能将本文的实现记录解释为已经发布能力。

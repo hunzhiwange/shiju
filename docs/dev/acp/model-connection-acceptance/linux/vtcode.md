@@ -34,3 +34,15 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p llm-runtime --lib acp_linux_vtc
 受管 API key 正向链路和后续协议层拒绝仍为已阻塞。所缺输入是两种 GNU 架构各自可获取的受审补丁可执行文件、SHA-256、与固定源码及五个补丁对应的身份记录，以及非 root 原生宿主的 Bubblewrap、用户命名空间、seccomp 和会话隔离回执。补齐后由前序平台任务登记正式安装发现与驱动，再沿本卡既有入口补正向断言；本轮不放宽门控。无账户授权材料不阻断回环分支，真实账户验收单独留待获授权环境。
 
 本轮未执行 Cargo、测试或原生验收。红灯与绿灯均待回归，本轮实际测试数为 0。两种架构均无退出码、请求协议、认证布尔值或真实账户回执。
+
+## 2026-12-03 前序制品与正式入口实施
+
+前述“缺受管生成与安装路径”已由本次接续消除，非流式夹具也已具备。`prepare_linux.py prepare` 已实际生成固定归档与五个补丁对应的源码副本和收据，退出 0，源码树 SHA-256 为 `917a718317a8422bec2d8435105e0d19b89338fe2cb415914127a07929adcdf2`，并已固定到源码合同。此结果不等同于 GNU 构建或会话验收。
+
+受管 build 子命令及正式安装、发现、身份复核和模型驱动已实施。候选目录包含二进制和构建收据；经过原生隔离取证与审查后，将三项摘要固定到 `linux.json`，安装才消费 ShiJu 旁 `vtcode-linux-managed/<GNU triple>/` 的制品及两类回执，发布到独立受管目录。来源能力以当前架构已装受审身份为条件，模型请求仍走既有只读 TOML、私有 Unix relay 与固定 Bubblewrap。原生技能/MCP 不随本次接线开放。
+
+当前清单未固定任何受管二进制/构建/隔离摘要，生产仍拒绝 `session_model`，既有双架构拒绝夹具继续适用。任务 46 和 56 因共享入口待整合保留已阻塞，独立部分待回归；需在各自原生 GNU 主机执行构建及隔离、模型会话验收，完成审查后再固定摘要和补实际正向回执。未运行的命令、证据合同见 [前序卡片](../../../../../.plans/2026-12-02-ACP-Linux深度接入/46-vtcode-linux.md) 与 [制品说明](../../../../../patches/acp-model-source/vtcode/README.md)。
+
+固定上游源码显示 ACP 开关默认关闭，原候选配置依赖的 `VT_ACP_*` 不会穿过既有清空环境的 Bubblewrap。本次在 Linux 私有 TOML 显式开启 ACP/Zed stdio，并新增配置解析单测，避免在配置与启动边界继续误拒绝。统一回归 `--lib acp_linux_vtcode_` 当前预期 3 项；仍未执行。
+
+本回合未修改仍有其他所有者在收尾的共享驱动表。唯一待整合入口：在 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的 `linux_driver` match 中添加 `"vtcode" => vtcode::linux_driver(),`。VT Code 专属函数、安装 profile 和私有 TOML 已实现；此条目未入表，当前正式模型来源仍拒绝，不能将本文的实现记录解释为已经发布能力。

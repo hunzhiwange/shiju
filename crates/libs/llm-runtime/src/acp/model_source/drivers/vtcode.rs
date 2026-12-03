@@ -1,5 +1,24 @@
 //! Bind the reviewed native VT Code to the request-owned Chat relay.
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
+
+pub(super) fn linux_driver() -> Option<super::LinuxDriver> {
+    if !super::super::LINUX_GNU {
+        return None;
+    }
+    // Discovery requires both pinned build identity and native isolation review.
+    // A source receipt or the stock CLI alone must never enable this slot.
+    acp_agent_registry::reviewed_agent_command("vtcode").ok().flatten()?;
+    Some(super::LinuxDriver {
+        protocol: model_protocols::ModelProtocol::Chat,
+        verify_host: |config| {
+            anyhow::ensure!(config.args == ["acp"], "VT Code requires fixed ACP arguments");
+            acp_agent_registry::verify_reviewed_agent_executable("vtcode", &config.command)
+                .map_err(anyhow::Error::msg)
+        },
+        configure,
+    })
+}
+
 #[cfg(not(target_os = "linux"))]
 use std::collections::HashMap;
 #[cfg(not(target_os = "linux"))]
@@ -74,7 +93,7 @@ pub fn configure(
                 && bearer.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')),
             "Invalid VT Code Linux relay credential"
         );
-        let config = format!("# shiju-relay-bearer = {bearer}\n{config}");
+        let config = linux_request_config(bearer, &config);
         let model_config = profile.write_config("vtcode.toml", config.as_bytes())?;
         profile.vtcode_linux_sandbox = Some(acp_client::VtcodeLinuxSandbox {
             relay_socket,
@@ -86,6 +105,16 @@ pub fn configure(
     }
     #[cfg(not(target_os = "linux"))]
     configure_seatbelt(profile, &config, model, directory, port)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_request_config(bearer: &str, model_config: &str) -> String {
+    // Bubblewrap intentionally clears the environment. ACP must be enabled in
+    // the read-only mount rather than relying on the stock CLI's VT_ACP_* flags.
+    format!(
+        "# shiju-relay-bearer = {bearer}\n{model_config}\n[acp]\nenabled = true\n\
+         [acp.zed]\nenabled = true\ntransport = \"stdio\"\n"
+    )
 }
 
 #[cfg(not(target_os = "linux"))]

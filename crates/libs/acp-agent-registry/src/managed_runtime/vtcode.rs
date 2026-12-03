@@ -80,3 +80,7 @@ pub(super) fn cli_local_command(root: &Path) -> Result<Option<(String, Vec<Strin
 #[cfg(test)]
 #[path = "vtcode_linux_tests.rs"]
 mod tests;
+
+#[path = "vtcode_managed.rs"]
+mod managed;
+pub(super) const PROFILE: super::linux_profiles::Profile = managed::PROFILE;

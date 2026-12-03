@@ -36,3 +36,27 @@ cargo +1.100.0 build --locked -j 1 -p vtcode --bin vtcode
 只读技能补丁复用原生技能元数据扫描、清单解析和相对资源路径校验。受管启动启用后，会话扫描项目与私有 HOME 的 `.agents/skills`，再追加宿主提供的选中技能快照。同名技能沿原生先发现优先。模型先获得元数据，经 ACP 读权限加载正文，再使用已激活技能名读取相对资源。技能激活仅在当前会话记录状态，资源文件受目录边界和大小限制。加载过程不注册技能衍生工具。
 
 两个新增工具以读取类型走 ACP 权限请求和供应商读路径策略。现有四项工作区工具、会话 MCP、首轮工具审批和回环约束沿用原路径。v1 原包和 v2 MCP 制品继续使用各自已审能力。
+
+## GNU Linux 受管制品
+
+`linux.json` 固定原版双架构安装和受管候选源码、锁文件、五个有序补丁及补丁后源码树摘要。源码准备不调用 Cargo，也不执行适配器：
+
+```sh
+python3 patches/acp-model-source/vtcode/prepare_linux.py prepare target/acp-vtcode-linux-prepared-v1
+```
+
+`--archive /absolute/path/source.tar.gz` 可使用已有归档，仍须通过固定摘要。脚本拒绝链接、特殊文件、越界路径、被替换补丁和重复输出目录。准备目录含 `source/` 和 `source-receipt.json`。源码收据中的自报摘要不能替代清单固定的源码树摘要。
+
+以下构建命令留待统一回归，在各自非 root 原生 GNU Linux 主机执行。它核对 Rust host 和工具链，通过现有 `scripts/cargo_slot.py` 获取串行缓存槽位，在同一租约内复制二进制，输出 `vtcode` 和 `build-receipt.json`。构建不执行适配器，不安装、不提升生产支持。
+
+```sh
+python3 patches/acp-model-source/vtcode/prepare_linux.py build target/acp-vtcode-linux-prepared-v1 target/vtcode-linux-candidate
+```
+
+候选收据记录固定源码合同、补丁后源码树摘要、目标、`rustc -vV` 和可执行文件 SHA-256；标准输出给出可执行文件及构建收据摘要。每种架构必须另外获得原生隔离回执 `isolation-receipt.json`，与同一目标、二进制和构建收据摘要绑定。该回执记录 `non_root: true` 以及 `checks` 中实际通过的 `bubblewrap`、`user_namespace`、`seccomp`、`readonly_config`、`unix_relay`、`revocation`、`cleanup`，并附实际命令、退出码和证据位置。不得用构建成功填充隔离成功值。
+
+审核真实回执后，才将该架构的三个 SHA-256 固定到 `linux.json` 的 `managed_runtime.targets`。这些字段当前均为 `null`，因此只发布原版安装，`session_model` 仍拒绝。安装不采信本地收据自行声明的可信摘要。将审查对应的三个文件放到 ShiJu 可执行文件旁的 `vtcode-linux-managed/<GNU triple>/`；正式安装会打开普通文件复制到私有暂存，核验摘要、来源、架构和隔离回执，再原子发布到 `config/acp-runtime/vtcode-0.183.0-linux-managed-v1/` 并回读。已装发现和启动身份校验继续核对该受管目录；原版安装不被覆盖。
+
+来源能力只在完整受审制品已装并复核成功时通过。受管模型启动复用 `spawn_vtcode_linux`、`vtcode_linux_command`、只读虚拟配置和私有 Unix relay，不增加新的沙箱或权限开关。当前 Linux 技能和 MCP 门槛保持不变。原生隔离与模型会话验收仍见 [Linux 记录](../../../docs/dev/acp/mcp-acceptance/linux/vtcode.md)。
+
+本回合未修改仍有其他所有者在收尾的共享驱动表。唯一待整合入口：在 `crates/libs/llm-runtime/src/acp/model_source/drivers/mod.rs` 的 `linux_driver` match 中添加 `"vtcode" => vtcode::linux_driver(),`。VT Code 专属函数、安装 profile 和私有 TOML 已实现；此条目未入表，当前正式模型来源仍拒绝，不能将本文的实现记录解释为已经发布能力。

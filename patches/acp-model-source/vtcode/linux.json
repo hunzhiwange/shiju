@@ -3,7 +3,9 @@
   "directory": "vtcode-0.183.0-linux-cli-v1",
   "bin": "vtcode",
   "archive_entry": "./vtcode",
-  "args": ["acp"],
+  "args": [
+    "acp"
+  ],
   "env": {
     "VT_ACP_ENABLED": "1",
     "VT_ACP_ZED_ENABLED": "1"
@@ -49,6 +51,23 @@
         "file": "vtcode-0.183.0-linux-relay-bearer.patch",
         "sha256": "786acd954a7a2d520c174b9c393714a294d244f887da4c4b41d0082b6cb3b706"
       }
-    ]
+    ],
+    "patched_tree_sha256": "917a718317a8422bec2d8435105e0d19b89338fe2cb415914127a07929adcdf2"
+  },
+  "managed_runtime": {
+    "directory": "vtcode-0.183.0-linux-managed-v1",
+    "packaged_directory": "vtcode-linux-managed",
+    "targets": {
+      "x86_64-unknown-linux-gnu": {
+        "executable_sha256": null,
+        "build_receipt_sha256": null,
+        "isolation_receipt_sha256": null
+      },
+      "aarch64-unknown-linux-gnu": {
+        "executable_sha256": null,
+        "build_receipt_sha256": null,
+        "isolation_receipt_sha256": null
+      }
+    }
   }
 }

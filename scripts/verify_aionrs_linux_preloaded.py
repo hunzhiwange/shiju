@@ -19,10 +19,23 @@ import verify_acp_linux_backend as harness
 
 
 
-def gateway_failure(phase, path, body, method, elapsed, error):
+def request_boundary(phase, path, body, method, elapsed):
     return {'phase': phase, 'method': method or ('POST' if body is not None else 'GET'),
-            'path': path.split('?', 1)[0], 'elapsed_seconds': round(elapsed, 3),
+            'path': path.split('?', 1)[0], 'elapsed_seconds': round(elapsed, 3)}
+
+
+def gateway_failure(phase, path, body, method, elapsed, error):
+    return {**request_boundary(phase, path, body, method, elapsed),
             'http_status': getattr(error, 'status', None), 'error_type': type(error).__name__}
+
+
+def selected_timing(phase, path, body, method, elapsed):
+    row = request_boundary(phase, path, body, method, elapsed)
+    if (row['method'] == 'PATCH' and row['path'] == '/global/config'
+            or row['method'] == 'PUT' and row['path'].endswith('/acp-model-source')
+            or row['path'].startswith('/chat/stream')):
+        return row
+    return None
 
 
 def mark_preloaded_scope(report):
@@ -95,7 +108,11 @@ def main():
         def request(self, phase, path, body=None, method=None, **options):
             started = time.monotonic()
             try:
-                return super().request(phase, path, body, method, **options)
+                result = super().request(phase, path, body, method, **options)
+                timing = selected_timing(phase, path, body, method, time.monotonic() - started)
+                if timing is not None:
+                    self._candidate.setdefault('gateway_transport_timings', []).append(timing)
+                return result
             except Exception as error:
                 self._candidate.setdefault('first_gateway_error', gateway_failure(
                     phase, path, body, method, time.monotonic() - started, error))

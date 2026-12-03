@@ -174,3 +174,15 @@ class PreloadedReadinessTests(unittest.TestCase):
             self.assertTrue(report['configuration_only_diagnostic'])
             self.assertFalse(report['offline']['passed'])
             self.assertFalse(report['full']['passed'])
+
+
+    def test_timings_include_selection_and_stop_without_polling_or_payloads(self):
+        from verify_aionrs_linux_preloaded import selected_timing
+        row = selected_timing('session_model', '/session/generated/acp-model-source?secret=hidden',
+                              {'key': 'sensitive'}, 'PUT', 12.3456)
+        self.assertEqual(row['method'], 'PUT')
+        self.assertEqual(row['elapsed_seconds'], 12.346)
+        self.assertNotIn('hidden', json.dumps(row))
+        self.assertNotIn('sensitive', json.dumps(row))
+        self.assertIsNotNone(selected_timing('cancellation', '/chat/stream/generated/stop', {}, 'POST', .1))
+        self.assertIsNone(selected_timing('approval', '/permission', None, None, .1))

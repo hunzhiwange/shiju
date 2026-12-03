@@ -11,10 +11,12 @@ from acp_skill_coexistence import aionrs_linux_acceptance as driver
 class Context:
     def __init__(self, wrong_model=False):
         self.calls = []
+        self.timeouts = []
         self.wrong_model = wrong_model
 
-    def request(self, phase, route, body=None, *, method=None):
+    def request(self, phase, route, body=None, *, method=None, timeout=None):
         self.calls.append((phase, route, body, method))
+        self.timeouts.append(timeout)
         if len(self.calls) == 1:
             if body != {}:
                 raise AssertionError('A title commits the reservation before source selection')
@@ -39,6 +41,7 @@ class AionrsLinuxSessionSelectionTests(unittest.TestCase):
                 self.assertEqual(context.calls[1][1], '/session/reserved/acp-model-source?directory=%2Fwork')
                 self.assertEqual(context.calls[1][2]['agent'], 'aionrs')
                 self.assertEqual(context.calls[1][3], 'PUT')
+                self.assertEqual(context.timeouts, [None, 180])
 
     def test_rejects_an_unpersisted_model_before_the_first_turn(self):
         with self.assertRaisesRegex(AssertionError, 'did not persist'):

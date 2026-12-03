@@ -115,7 +115,7 @@ def select_session(context, phase, query):
     session = get(context, phase, '/session' + query, {})
     selected = get(context, phase, f"/session/{session['id']}/acp-model-source" + query,
                    {'agent': AGENT, 'selection': {'source': 'session_model',
-                    'model': f'{PROVIDER}/{aionrs.MODEL}'}}, method='PUT')
+                    'model': f'{PROVIDER}/{aionrs.MODEL}'}}, method='PUT', timeout=180)
     context.check(phase, selected['selected_model']['source'] == 'session_model'
                   and selected['selected_model']['model'] == f'{PROVIDER}/{aionrs.MODEL}')
     return session

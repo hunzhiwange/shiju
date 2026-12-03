@@ -7,10 +7,20 @@ pub(super) fn configure(
     config: &mut AcpAgentConfig,
     view: Option<&super::MountedSkills>,
 ) -> Result<(), super::Error> {
-    if [ROOT_ENV, "KIRO_KAS_SERVER_PATH", "KIRO_KAS_NODE_PATH", "KAS_BUNDLE_PATH"]
+    // Windows environment names are case insensitive. Check before adding the
+    // owned view, including overrides that replace the scanner's configuration.
+    if config.env.keys().any(|key| {
+        [
+            ROOT_ENV,
+            "KIRO_KAS_SERVER_PATH",
+            "KIRO_KAS_NODE_PATH",
+            "KAS_BUNDLE_PATH",
+            "KIRO_AGENT_CONFIG_DIR",
+            "ASBX_KIRO_MANDATORY_MCPS",
+        ]
         .iter()
-        .any(|key| config.env.contains_key(*key))
-    {
+        .any(|reserved| key.eq_ignore_ascii_case(reserved))
+    }) {
         return Err(super::super::acp_option_error("conflicting Kiro skill directory environment"));
     }
     let root = if let Some(view) = view {

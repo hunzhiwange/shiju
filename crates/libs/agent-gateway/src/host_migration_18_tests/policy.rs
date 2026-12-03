@@ -338,6 +338,55 @@ async fn acp_installed_timeout_is_extended_only_for_the_exact_get_and_stays_boun
 }
 
 #[test]
+fn acp_model_source_path_does_not_change_the_path_only_default() {
+    assert_eq!(
+        request_timeout_for_path("/v1/session/s1/acp-model-source"),
+        Duration::from_secs(REQUEST_TIMEOUT_SECS),
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn acp_session_model_source_timeout_applies_only_to_the_versioned_put() {
+    let verify = |request: Request<Body>| async move {
+        let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        StatusCode::OK
+    };
+    let selection = "/v1/session/s1/acp-model-source";
+    let siblings = [
+        "/session/s1/acp-model-source",
+        "/v1/session/s1/acp-model-source/extra",
+        "/v1/session/s1/fork/acp-model-source",
+        "/v1/session/s1/acp-options",
+        "/v1/acp-model-source/auggie",
+    ];
+    let mut app = Router::new().route(selection, any(verify));
+    for path in siblings {
+        app = app.route(path, any(verify));
+    }
+    let app = app.layer(from_fn(request_timeout_middleware));
+
+    let request_cases = [
+        ("PUT", selection, 32, StatusCode::OK),
+        ("PUT", selection, 149, StatusCode::OK),
+        ("PUT", selection, 151, StatusCode::REQUEST_TIMEOUT),
+        ("GET", selection, 31, StatusCode::REQUEST_TIMEOUT),
+        ("POST", selection, 31, StatusCode::REQUEST_TIMEOUT),
+    ];
+    for (method, path, wait, expected) in request_cases.into_iter().chain(
+        siblings.into_iter().map(|path| ("PUT", path, 31, StatusCode::REQUEST_TIMEOUT)),
+    ) {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{path}?{wait}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), expected, "{method} {path} after {wait}s");
+    }
+}
+
+#[test]
 fn websocket_initial_history_rejects_invalid_timezone_before_protocol_resolution() {
     let state = auth_state(false, &[]);
     state.config.lock().app_ui.system_settings.timezone = "Mars/Olympus_Mons".into();

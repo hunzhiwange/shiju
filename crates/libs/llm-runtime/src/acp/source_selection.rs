@@ -49,7 +49,7 @@ pub async fn validate<H: SelectionHost>(
     update: &AcpModelSourceUpdate,
 ) -> Result<AcpSessionOptions, String> {
     let config = H::config().await.map_err(|e| e.to_string())?;
-    if acp_agent_registry::resolve_agent_spec(&update.agent).is_none()
+    if acp_agent_registry::agent_registry::built_in_agent_key(&update.agent).is_none()
         && !config.acp.contains_key(&update.agent)
     {
         return Err("Unknown ACP agent".into());

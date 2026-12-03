@@ -461,6 +461,16 @@ fn resolve_agent_command_uses_aliases_and_preserves_unknown_input() {
 }
 
 #[test]
+fn built_in_agent_key_preserves_registered_aliases_without_permission_only_keys() {
+    assert_eq!(built_in_agent_key("  AUGGIE  "), Some("auggie"));
+    assert_eq!(built_in_agent_key("Auggie-CLI"), Some("auggie"));
+    assert_eq!(built_in_agent_key("codex cli"), Some("codex"));
+    assert_eq!(built_in_agent_key("unknown-backend"), None);
+    assert_eq!(built_in_agent_key("claude-legacy"), None);
+    assert_eq!(desktop_permission_agent(" Claude-Legacy "), Some("claude"));
+}
+
+#[test]
 fn resolve_agent_spec_uses_aliases_and_rejects_unknown_names() {
     let codex = resolve_agent_spec("codex cli").expect("codex alias should resolve");
 

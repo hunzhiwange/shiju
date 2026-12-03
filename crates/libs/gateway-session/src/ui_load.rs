@@ -124,12 +124,26 @@ impl GatewaySessionClient {
         directory: Option<&str>,
         update: &vw_api_acp_model::acp_model_source::AcpModelSourceUpdate,
     ) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {
-        self.transport.put_json(
-            &format!("{}/acp-model-source", session_path(session_id)?),
-            &directory_query(directory),
-            update,
-        )
-        .await
+        let path = format!("{}/acp-model-source", session_path(session_id)?);
+        let query = directory_query(directory);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let endpoint = self.transport.endpoint();
+            gateway_http::log_request("PUT", endpoint, &path, &query, Some(update));
+            let request = self.transport.client()
+                .put(format!("{}{}", endpoint.base_url(), path))
+                .query(&query)
+                .json(update)
+                // Allow the gateway's 150-second preflight budget plus transport time.
+                .timeout(std::time::Duration::from_secs(155));
+            let response = gateway_http::apply_request_context(request, endpoint)
+                .send()
+                .await
+                .map_err(|err| gateway_http::transport_error("PUT", endpoint, &path, err))?;
+            gateway_http::parse_json_response("PUT", endpoint, &path, response).await
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.transport.put_json(&path, &query, update).await
     }
 
     pub async fn validate_acp_model_source(

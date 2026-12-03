@@ -19,6 +19,7 @@ pub const WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS: u64 = 3_600;
 
 const ACP_INSTALLED_PATH: &str = "/v1/global/config/acp/installed";
 const ACP_INSTALLED_TIMEOUT_SECS: u64 = 150;
+const ACP_SESSION_MODEL_SOURCE_TIMEOUT_SECS: u64 = 150;
 const AIONRS_INSTALL_PATH: &str = "/v1/desktop/acp-install/aionrs";
 const AIONRS_LINUX_X86_64_INSTALL_TIMEOUT_SECS: u64 = 2_700;
 
@@ -27,6 +28,9 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
     let timeout = if req.method() == Method::GET && path == ACP_INSTALLED_PATH {
         // This read verifies installed artifact trees before returning availability.
         Duration::from_secs(ACP_INSTALLED_TIMEOUT_SECS)
+    } else if req.method() == Method::PUT && is_acp_session_model_source_path(path) {
+        // Model selection prepares and attests an isolated launch before saving.
+        Duration::from_secs(ACP_SESSION_MODEL_SOURCE_TIMEOUT_SECS)
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))
         && req.method() == Method::POST
         && path == AIONRS_INSTALL_PATH
@@ -40,6 +44,12 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
         Ok(response) => response,
         Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),
     }
+}
+
+fn is_acp_session_model_source_path(path: &str) -> bool {
+    path.strip_prefix("/v1/session/")
+        .and_then(|rest| rest.strip_suffix("/acp-model-source"))
+        .is_some_and(|session| !session.is_empty() && !session.contains('/'))
 }
 
 pub fn request_timeout_for_path(path: &str) -> Duration {

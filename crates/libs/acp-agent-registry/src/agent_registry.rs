@@ -704,10 +704,15 @@ fn alias_target(name: &str) -> Option<&'static str> {
 }
 
 pub fn desktop_permission_agent(name: &str) -> Option<&'static str> {
-    let name = normalize_agent_name(name);
-    if name == "claude-legacy" {
+    if name.trim().eq_ignore_ascii_case("claude-legacy") {
         return Some("claude");
     }
+    built_in_agent_key(name)
+}
+
+/// Resolve a registered backend or alias without probing installed commands.
+pub fn built_in_agent_key(name: &str) -> Option<&'static str> {
+    let name = normalize_agent_name(name);
     alias_target(&name).or_else(|| {
         built_in_agent_definitions()
             .iter()

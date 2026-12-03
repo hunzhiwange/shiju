@@ -1,5 +1,6 @@
 use desktop_assets::assets::Icon;
-use desktop_ui_controls::system_settings_common::{icon_svg, rounded_action_btn_style, settings_muted_text_style};
+use desktop_ui_controls::icons::icon_svg;
+use desktop_ui_controls::system_settings_common::{rounded_action_btn_style, settings_muted_text_style};
 use super::message::Message;
 use iced::widget::{Space, button, column, container, progress_bar, row, text};
 use iced::{Alignment, Background, Element, Length, Theme};

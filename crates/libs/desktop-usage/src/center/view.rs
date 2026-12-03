@@ -210,7 +210,7 @@ pub fn view<'a>(
         background(details.into()),
     ]
     .spacing(16);
-    let page = scrollable(container(body).padding([7, 7]).max_width(1280).center_x(Length::Fill))
+    let page = scrollable(container(body).padding([7, 7]).width(Length::Fill))
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new().width(4).scroller_width(4),
         ))

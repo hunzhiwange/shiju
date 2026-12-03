@@ -1,0 +1,21 @@
+[
+  {
+    "success": true,
+    "message": "auggie 安装完成，请测试连接；首次使用可能需要登录",
+    "runtime_root_mode": "0o700",
+    "steps": [
+      "检查网关平台与安装方式",
+      "安装固定版 Auggie Linux 运行时",
+      "python3 -I /tmp/shiju-acp-linux-ku0ab2xp/config/acp-runtime/.install-auggie-56635-1796268107398366064/assets/prepare-linux.py --arch arm64 --output /tmp/shiju-acp-linux-ku0ab2xp/config/acp-runtime/.install-auggie-56635-1796268107398366064/auggie-0.37.1-linux-arm64-unix-v1 --cache /tmp/shiju-acp-linux-ku0ab2xp/config/acp-runtime/.auggie-download-cache",
+      "exit status: 0"
+    ]
+  },
+  {
+    "success": true,
+    "message": "auggie 安装完成，请测试连接；首次使用可能需要登录",
+    "runtime_root_mode": "0o700",
+    "steps": [
+      "检查网关平台与安装方式"
+    ]
+  }
+]

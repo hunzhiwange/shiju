@@ -38,6 +38,10 @@ Auggie 安装入口现显式创建新受管根为 0700，立即复用 ancestry/o
 
 [第六轮原始回执](evidence/auggie/2026-12-03-arm64-attempt-6-host-config-diagnostic.json) 的安装观察为 147 assertions / 9 HTTP / 4 effects，仍未到首个模型 turn、沙箱进程观察或 MCP/恢复阶段，不能宣称这些计数为通过。[同一 ARM64 环境 Python 41 例通过](evidence/auggie/2026-12-03-arm64-python-41.txt)。需要将配置一次发布修复与 202ac141f/40223edce 一起纳入最小下游重编，再以无诊断覆盖的标准入口复验。AMD64 继续保留完整 x86_64 内核入口及 37 成员候选，待同源码二进制；环境声明使用 system_emulation，ARM64 使用 native_host。
 
+ed76be54542bd9f74815b102943dcd2ad5c91fcd 的 ARM64 新三件套再次逐项 sha256sum -c 通过。第七轮使用原始 umask 0002、无预置 runtime/cache、无命令/环境转换覆盖（只追加只读回执观察）：[两次正式安装成功且根均为 0700](evidence/auggie/2026-12-03-arm64-ed76-standard-install-receipts.json)，[37 成员和 native initialize 观察](evidence/auggie/2026-12-03-arm64-ed76-standard-attempt-7.json) 保留。安装根修复已在新二进制真实覆盖；整轮仍在选模被未纳入 ed76 的 builtin 环境预检拦住，没有模型或 MCP 通过声明。后续需包含 202ac141f 与 c0f142462 的最小下游增量，再以标准入口复验。
+
+固定 Node 24.22.3/Ubuntu loader 下实际加载原生执行锁：[x64](evidence/auggie/2026-12-03-x64-guard-negative.json)、[arm64](evidence/auggie/2026-12-03-arm64-guard-negative.json) 均成功解析 N-API，随后在 NoNewPrivs=0/Seccomp=0 时同步抛出 SHIJU_EXEC_LOCK，前后策略状态不变。仅证明双架构 ABI 和缺边界时拒绝；不能替代沙箱内全线程组 TSYNC 正向回执。
+
 ## 来源和完整性
 
 [linux-runtime.json](../../../../../patches/acp-model-source/auggie/linux-runtime.json) 固定 Node 24.22.3、Auggie 0.37.1、node-pty 1.2.0-beta.14，以及双架构的全部 37 个发布成员，覆盖 Node、patched bundle、session-model、linux-http、linux-mcp、launcher、原生执行锁、PTY JavaScript/ELF、许可证及八个系统库/loader。每个文件含 SHA-256 与 executable 位，不接受额外文件、链接或可写成员。

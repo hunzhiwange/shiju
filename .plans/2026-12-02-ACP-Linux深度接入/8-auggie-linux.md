@@ -32,6 +32,8 @@
 
 2026-12-03 第六轮仅诊断（旧 7311106d 二进制，私有 umask、固定下载缓存、受审 host Node/清空 builtin env；差异单独归档）：选模到配置阶段，实报 ACP private config already exists。已修 Auggie 配置两次写 model.json：首次写入前合并受审 MCP 投影，一次发布；挂载只核验当前投影/审查和配置相等，不重写或放宽共享 persist_noclobber。新增独立 Rust 一次发布、重复核验、篡改拒绝测试，未运行 Cargo；ARM64 Python 41 例通过。安装观测 147 assertions/9 HTTP/4 effects，模型 turn、沙箱进程、MCP/撤权、取消恢复均尚未到达，不虚报通过。需最小重编 llm-runtime 与下游网关并在标准入口复验；AMD64 37 成员候选/完整内核入口继续待编保留。
 
+2026-12-03 ed76 ARM64 第七轮：新三件套 SHA-256 均匹配，在原始 umask 0002、无 runtime/cache 预置或命令环境转换覆盖下正式安装两次均成功，根模式两次均 0700，37 成员与 native initialize 有实际观察，安装根修复已新二进制复验。整轮仍被 ed76 尚未包含的预检环境修复拦住；202ac141f 和 c0f142462 均已提交，待最小下游增量后继续模型/沙箱/MCP/恢复。另以固定 Node/loader 实际加载双架构执行锁，均在缺继承 NNP/seccomp 时同步拒绝且不改策略，已证明 ABI/负向拒绝；未宣称 TSYNC 正向通过。原始回执和 AMD64 待编入口继续保留。
+
 目的：打通 `auggie` 的 Linux 正式安装、会话、适用模型来源及工具链路。
 
 来源：内置 key `auggie`，历史受审版本 `0.37.1`，对照 `docs/dev/acp/mcp-acceptance/auggie.md`。

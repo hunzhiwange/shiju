@@ -1,0 +1,12 @@
+{
+  "architecture": "arm64",
+  "node": "v24.22.3",
+  "loaded_addon": true,
+  "denied_without_inherited_boundary": true,
+  "policy_unchanged": true,
+  "before": {
+    "NoNewPrivs": "0",
+    "Seccomp": "0"
+  },
+  "scope": "Native addon ABI and missing-boundary refusal only; not positive sandbox/TSYNC acceptance"
+}

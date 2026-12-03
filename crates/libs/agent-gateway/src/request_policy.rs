@@ -17,8 +17,17 @@ pub const REQUEST_TIMEOUT_SECS: u64 = 30;
 /// 聊天、工作流和任务计划 SSE 请求允许的最长执行秒数。
 pub const WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS: u64 = 3_600;
 
+const ACP_INSTALLED_PATH: &str = "/v1/global/config/acp/installed";
+const ACP_INSTALLED_TIMEOUT_SECS: u64 = 150;
+
 pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Response {
-    let timeout = request_timeout_for_path(req.uri().path());
+    let path = req.uri().path();
+    let timeout = if req.method() == Method::GET && path == ACP_INSTALLED_PATH {
+        // This read verifies installed artifact trees before returning availability.
+        Duration::from_secs(ACP_INSTALLED_TIMEOUT_SECS)
+    } else {
+        request_timeout_for_path(path)
+    };
     match tokio::time::timeout(timeout, next.run(req)).await {
         Ok(response) => response,
         Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),

@@ -257,6 +257,41 @@ fn acp_install_timeout_covers_installer_deadline_only_for_single_agent_routes() 
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn acp_installed_timeout_is_extended_only_for_the_exact_get_and_stays_bounded() {
+    let verify = |request: Request<Body>| async move {
+        let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        StatusCode::OK
+    };
+    let installed = "/v1/global/config/acp/installed";
+    let suffix = "/v1/global/config/acp/installed/extra";
+    let defaults = "/v1/global/config/acp/defaults";
+    let app = Router::new()
+        .route(installed, any(verify))
+        .route(suffix, any(verify))
+        .route(defaults, any(verify))
+        .layer(from_fn(request_timeout_middleware));
+
+    for (method, path, wait, expected) in [
+        ("GET", installed, 31, StatusCode::OK),
+        ("GET", installed, 149, StatusCode::OK),
+        ("GET", installed, 151, StatusCode::REQUEST_TIMEOUT),
+        ("POST", installed, 31, StatusCode::REQUEST_TIMEOUT),
+        ("GET", suffix, 31, StatusCode::REQUEST_TIMEOUT),
+        ("GET", defaults, 31, StatusCode::REQUEST_TIMEOUT),
+    ] {
+        let response = app.clone().oneshot(
+            Request::builder()
+                .method(method)
+                .uri(format!("{path}?{wait}"))
+                .body(Body::empty())
+                .unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), expected, "{method} {path} after {wait}s");
+    }
+}
+
 #[test]
 fn websocket_initial_history_rejects_invalid_timezone_before_protocol_resolution() {
     let state = auth_state(false, &[]);

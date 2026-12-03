@@ -490,7 +490,7 @@ fn open_restricted_socket(path: &Path) -> io::Result<File> {
     if path.components().collect::<PathBuf>().as_os_str() != path.as_os_str() {
         return Err(invalid_restricted_path("relay requires a normalized path"));
     }
-    let directory = open_private_directory(parent)?;
+    let directory = open_private_stdio_directory(parent)?;
     let socket = open_relay_socket_in_directory(&directory, name)?;
     if socket.metadata()?.nlink() != 1 {
         return Err(invalid_restricted_path("restricted relay requires a single socket link"));
@@ -526,7 +526,7 @@ fn open_model_config(path: &Path) -> io::Result<File> {
             "expected a normalized absolute path to the request vtcode.toml",
         ));
     };
-    let directory = open_private_directory(parent)?;
+    let directory = open_private_stdio_directory(parent)?;
     let file = open_child_path(&directory, OsStr::new(VTCODE_MODEL_FILE), 0)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
@@ -547,7 +547,12 @@ fn open_model_config(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-fn open_private_directory(path: &Path) -> io::Result<File> {
+/// Open a normalized absolute 0700 directory owned by the effective user.
+///
+/// Walk the path one component at a time without following links and reject
+/// untrusted ancestors. The returned close-on-exec `O_PATH` descriptor pins the
+/// directory for relative operations.
+pub fn open_private_stdio_directory(path: &Path) -> io::Result<File> {
     if !path.is_absolute()
         || path == Path::new("/")
         || path.components().collect::<PathBuf>().as_os_str() != path.as_os_str()
@@ -597,7 +602,7 @@ fn same_file(first: &File, second: &File) -> io::Result<bool> {
 }
 
 fn open_staged_tree(path: &Path, directories: &mut HashSet<(u64, u64)>) -> io::Result<File> {
-    let root = open_private_directory(path)?;
+    let root = open_private_stdio_directory(path)?;
     let uid = unsafe { libc::geteuid() };
     verify_staged_tree(&root, uid, directories)?;
     Ok(root)

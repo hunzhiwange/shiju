@@ -661,6 +661,28 @@ fn acp_linux_install_contract_rejects_dangling_reviewed_package_before_native_fa
 
 #[cfg(target_os = "linux")]
 #[test]
+fn linux_install_status_defers_source_discovery_only_for_effective_defaults() {
+    let saved = HashMap::from([("aionrs".into(), test_spec("aionrs-acp", &[]))]);
+    let specs = merge_linux_installation_status_specs(&saved);
+    assert!(specs["aionrs"].1);
+    assert!(specs["aionrs"].0.command.is_empty());
+    assert!(!specs["auggie"].1);
+
+    let checks = [
+        test_spec("/external/aionrs-acp", &[]),
+        test_spec("aionrs-acp", &["--custom"]),
+    ];
+    for explicit in checks {
+        let specs = merge_linux_installation_status_specs(&HashMap::from([
+            ("aionrs".into(), explicit.clone()),
+        ]));
+        assert!(!specs["aionrs"].1);
+        assert_eq!(specs["aionrs"].0, explicit);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn acp_linux_install_contract_aionrs_saved_default_ignores_path_bridge() {
     use std::os::unix::fs::PermissionsExt;
 

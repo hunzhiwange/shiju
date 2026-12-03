@@ -38,7 +38,14 @@ async fn merged_global_acp_config() -> HashMap<String, config::AcpAgentConfig> {
 }
 
 fn merge_acp_config(global_cfg: &config::Config) -> HashMap<String, config::AcpAgentConfig> {
-    let overrides = global_cfg
+    acp_agent_registry::merge_agent_specs(Some(&acp_overrides(global_cfg)))
+        .into_iter()
+        .map(|(name, spec)| (name, launch_config(spec)))
+        .collect()
+}
+
+fn acp_overrides(global_cfg: &config::Config) -> HashMap<String, acp_agent_registry::AgentCommandSpec> {
+    global_cfg
         .acp_saved
         .iter()
         .chain(global_cfg.acp.iter())
@@ -53,21 +60,11 @@ fn merge_acp_config(global_cfg: &config::Config) -> HashMap<String, config::AcpA
                 },
             )
         })
-        .collect::<HashMap<_, _>>();
-
-    acp_agent_registry::merge_agent_specs(Some(&overrides))
-        .into_iter()
-        .map(|(name, spec)| {
-            (
-                name,
-                config::AcpAgentConfig {
-                    command: spec.command,
-                    args: spec.args,
-                    env: spec.env,
-                },
-            )
-        })
         .collect()
+}
+
+fn launch_config(spec: acp_agent_registry::AgentCommandSpec) -> config::AcpAgentConfig {
+    config::AcpAgentConfig { command: spec.command, args: spec.args, env: spec.env }
 }
 
 fn settings_acp_catalog(global_cfg: &config::Config) -> HashMap<String, config::AcpAgentConfig> {
@@ -250,17 +247,37 @@ async fn global_acp_installed_get(
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     let installed = tokio::task::spawn_blocking(move || {
-        let catalog = if cfg!(any(target_os = "linux", windows)) {
-            // Rediscover saved official fallbacks with the same rules as session launch.
-            let mut catalog = merge_acp_config(&global_cfg);
-            for (name, config) in &global_cfg.acp_saved {
-                catalog.entry(name.clone()).or_insert_with(|| config.clone());
-            }
-            catalog
+        #[cfg(target_os = "linux")]
+        let mut catalog: HashMap<_, _> =
+            acp_agent_registry::agent_registry::merge_linux_installation_status_specs(
+                &acp_overrides(&global_cfg),
+            )
+            .into_iter()
+            .map(|(name, (spec, discover))| (name, (launch_config(spec), discover)))
+            .collect();
+        #[cfg(not(target_os = "linux"))]
+        let mut catalog: HashMap<_, _> = if cfg!(windows) {
+            merge_acp_config(&global_cfg)
         } else {
             settings_acp_catalog(&global_cfg)
-        };
-        catalog.into_iter().map(|(key, config)| {
+        }
+        .into_iter()
+        .map(|(name, config)| (name, (config, false)))
+        .collect();
+        if cfg!(any(target_os = "linux", windows)) {
+            for (name, config) in &global_cfg.acp_saved {
+                catalog.entry(name.clone()).or_insert_with(|| (config.clone(), false));
+            }
+        }
+        catalog.into_iter().map(|(key, (config, _discover_source_default))| {
+            #[cfg(target_os = "linux")]
+            if _discover_source_default {
+                let installed = acp_agent_registry::agent_registry::discover_linux_source_default_for_status(&key)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|command| acp_command_installed(&command));
+                return (key, installed);
+            }
             #[cfg(windows)]
             let reviewed = acp_agent_registry::agent_registry::desktop_permission_agent(&key)
                 .is_none_or(|backend| acp_agent_registry::verify_windows_acp_installation(

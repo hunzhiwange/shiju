@@ -227,7 +227,11 @@ fn normalize_codex_args(args: &[String]) -> Vec<String> {
     normalized
 }
 
-fn normalize_agent_spec_for_name(name: &str, spec: &AgentCommandSpec) -> AgentCommandSpec {
+fn normalize_agent_spec_for_name(
+    name: &str,
+    spec: &AgentCommandSpec,
+    resolve_builtin: &impl Fn(&BuiltInAgentDefinition) -> (String, Vec<String>),
+) -> AgentCommandSpec {
     let normalized_name = normalize_agent_name(name);
     let mut normalized = AgentCommandSpec {
         display_name: spec.display_name.trim().to_string(),
@@ -247,7 +251,7 @@ fn normalize_agent_spec_for_name(name: &str, spec: &AgentCommandSpec) -> AgentCo
             && normalized.command == definition.command
             && normalized.args == definition.args
     }) {
-        let (command, args) = built_in_agent_command(definition);
+        let (command, args) = resolve_builtin(definition);
         normalized.command = command;
         normalized.args = args;
     }
@@ -755,7 +759,13 @@ pub fn built_in_agent_specs() -> BTreeMap<String, AgentCommandSpec> {
 }
 
 fn built_in_agent_spec(definition: &BuiltInAgentDefinition) -> AgentCommandSpec {
-    let (command, args) = built_in_agent_command(definition);
+    built_in_agent_spec_with_command(definition, built_in_agent_command(definition))
+}
+
+fn built_in_agent_spec_with_command(
+    definition: &BuiltInAgentDefinition,
+    (command, args): (String, Vec<String>),
+) -> AgentCommandSpec {
     // The optional npm postinstall flags are only needed when npx installs the package.
     let env = if cfg!(target_os = "macos") && definition.name == "autohand" && command != "npx" {
         Default::default()
@@ -803,17 +813,67 @@ pub fn built_in_agent_registry() -> BTreeMap<String, String> {
 pub fn merge_agent_specs(
     overrides: Option<&HashMap<String, AgentCommandSpec>>,
 ) -> BTreeMap<String, AgentCommandSpec> {
-    let mut merged = built_in_agent_specs();
+    merge_agent_specs_with(overrides, &built_in_agent_command)
+}
+
+fn merge_agent_specs_with(
+    overrides: Option<&HashMap<String, AgentCommandSpec>>,
+    resolve_builtin: &impl Fn(&BuiltInAgentDefinition) -> (String, Vec<String>),
+) -> BTreeMap<String, AgentCommandSpec> {
+    let mut merged: BTreeMap<_, _> = built_in_agent_definitions()
+        .iter()
+        .map(|definition| {
+            (
+                definition.name.to_owned(),
+                built_in_agent_spec_with_command(definition, resolve_builtin(definition)),
+            )
+        })
+        .collect();
     if let Some(overrides) = overrides {
         for (name, spec) in overrides {
             let normalized = normalize_agent_name(name);
             if normalized.is_empty() || normalized == EMPLOYEE_ACP_BACKEND || spec.command.trim().is_empty() {
                 continue;
             }
-            merged.insert(normalized.clone(), normalize_agent_spec_for_name(&normalized, spec));
+            merged.insert(
+                normalized.clone(),
+                normalize_agent_spec_for_name(&normalized, spec, resolve_builtin),
+            );
         }
     }
     merged
+}
+
+/// Prepare effective specs for a Linux installation-status response.
+/// A true flag means the source-built default still needs fresh discovery.
+#[cfg(target_os = "linux")]
+pub fn merge_linux_installation_status_specs(
+    overrides: &HashMap<String, AgentCommandSpec>,
+) -> BTreeMap<String, (AgentCommandSpec, bool)> {
+    use crate::managed_runtime::requires_reviewed_linux_default;
+
+    // Resolve the effective override before reading source-built launchers.
+    merge_agent_specs_with(Some(overrides), &|definition| {
+        if requires_reviewed_linux_default(definition.name) {
+            return (String::new(), Vec::new());
+        }
+        built_in_agent_command(definition)
+    })
+    .into_iter()
+    .map(|(name, spec)| {
+        let discover_source_default = requires_reviewed_linux_default(&name) && spec.command.is_empty();
+        (name, (spec, discover_source_default))
+    })
+    .collect()
+}
+
+#[cfg(target_os = "linux")]
+pub fn discover_linux_source_default_for_status(agent: &str) -> Result<Option<String>, String> {
+    if !crate::managed_runtime::requires_reviewed_linux_default(agent) {
+        return Ok(None);
+    }
+    crate::managed_runtime::discover_linux_builtin_command(agent)
+        .map(|entry| entry.map(|(command, _)| command))
 }
 
 /// 合并内置代理注册表和用户覆盖项，并返回命令行文本视图。
@@ -830,7 +890,7 @@ pub fn merge_agent_registry(
             if normalized.is_empty() || normalized == EMPLOYEE_ACP_BACKEND || spec.command.trim().is_empty() {
                 continue;
             }
-            let spec = normalize_agent_spec_for_name(&normalized, spec);
+            let spec = normalize_agent_spec_for_name(&normalized, spec, &built_in_agent_command);
             merged.insert(normalized, spec.command_line());
         }
     }
@@ -878,7 +938,7 @@ pub fn resolve_agent_spec_with_overrides(
             .and_then(|overrides| overrides.iter().filter_map(|(name, spec)| {
                 (normalize_agent_name(name) == key && !spec.command.trim().is_empty()).then_some(spec)
             }).last());
-        override_spec.map(|spec| normalize_agent_spec_for_name(key, spec)).or_else(|| {
+        override_spec.map(|spec| normalize_agent_spec_for_name(key, spec, &built_in_agent_command)).or_else(|| {
             built_in_agent_definitions().iter()
                 .find(|definition| definition.name == key)
                 .map(built_in_agent_spec)

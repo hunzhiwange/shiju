@@ -16,7 +16,7 @@
 ## 任务 53 共享接线
 
 1. **认证内部 HTTP 服务是生产启动的首个实现断点。** 固定上游 `acp` 命令在接受 ACP 帧前先监听内部 HTTP，自带 SDK 会复用 `ServerAuth.headers()`。上游从全局设置读取端口、地址和 mDNS，故合约显式固定 `acp --hostname 127.0.0.1 --port 0 --no-mdns`。上游只有设置非空 `OPENCODE_SERVER_PASSWORD` 时才要求认证。Windows 已核验的启动入口在共享 `AcpClient::spawn_child_at` 内构造，需在最终子进程环境注入一次性密码，确保大小写别名或继承值无法覆盖。密码只存在于该子进程环境，避免流入可持久化的 agent 配置、会话记录与诊断。双架构验证请求无认证或凭据错误时被拒，ACP SDK 仍可连接，关闭后监听和子进程均回收。通过后再开放 `cli_local`，沿用现有全访问授权门禁，验证无授权时的拒绝。探针的隔离诊断单独使用临时密码。 [ACP 入口](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/cli/cmd/acp.ts) · [监听参数](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/cli/network.ts) · [上游认证](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/server/auth.ts) · [宿主启动](../../../../crates/libs/acp-client/src/client/process.rs)
-2. **私有模型和登录。** Windows 的共享 `AcpLaunchProfile::new_for_agent` 只给 GLM 建私有目录。OpenCode 驱动仍拒绝非 Unix 私有状态和管理员策略，且只接受裸 `acp` 参数。共享接线复用 Windows 私有 DACL、所有权及重解析点校验，再以已核验的完整参数绑定 OpenCode 驱动。上游从 XDG 根取配置、缓存、凭据数据和状态，通过 `OPENCODE_TEST_HOME` 定位专属扫描 home。Windows 管理员配置位于 `%ProgramData%\opencode`，应用在内联 JSON 之后。按上游顺序处理 `opencode.json` / `opencode.jsonc` 和继承覆盖，管理员配置不能保真或发生模型、账户冲突时拒绝。用授权账户验证 CLI 登录、失效、退出及切换，用私有回环模型验证 `session_model` 读回、跨租户和项目隔离、持久历史恢复及模型选择无静默回退。 [私有启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [OpenCode 驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/opencode.rs) · [上游目录](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/core/src/global.ts) · [管理员配置](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/config/managed.ts) · [加载顺序](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/config/config.ts)
+2. **私有模型和登录。** Windows 的共享 `AcpLaunchProfile::new_for_agent` 只给 GLM 建私有目录。OpenCode 驱动已按固定 Windows 合约校验完整监听参数，私有状态目录复用 Windows 私有 DACL、所有权及重解析点校验；管理员策略仍明确拒绝，生产 profile 也尚未接通，不能据此开放模型来源。上游从 XDG 根取配置、缓存、凭据数据和状态，通过 `OPENCODE_TEST_HOME` 定位专属扫描 home。Windows 管理员配置位于 `%ProgramData%\opencode`，应用在内联 JSON 之后。按上游顺序处理 `opencode.json` / `opencode.jsonc` 和继承覆盖，管理员配置不能保真或发生模型、账户冲突时拒绝。用授权账户验证 CLI 登录、失效、退出及切换，用私有回环模型验证 `session_model` 读回、跨租户和项目隔离、持久历史恢复及模型选择无静默回退。 [私有启动目录](../../../../crates/libs/llm-runtime/src/acp/model_source/profile.rs) · [OpenCode 驱动](../../../../crates/libs/llm-runtime/src/acp/model_source/drivers/opencode.rs) · [上游目录](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/core/src/global.ts) · [管理员配置](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/config/managed.ts) · [加载顺序](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/config/config.ts)
 3. **受限模式、技能和工具。** Darwin v2 用受审扫描补丁追加私有技能根并保留同名原生技能优先，运行依赖 Seatbelt 和逐次审批 HTTP 中继。Windows 的 OpenCode 沙箱和共享请求门禁仍限定 Darwin arm64，通用技能门禁亦拒绝 Windows。现有 Windows Job Object 负责回收进程。需先验证 Windows 受控边界能够限制原生工具与 MCP 子进程，再在 Windows 双架构上核验专用扫描产物、受限桥接和审批撤回，之后才开放对应能力。当前原版 Windows 入口保留上游技能扫描，并显式拒绝宿主选中的技能视图。对照原版和受管版验证项目、私有及全局根的同名优先级，追加基线、挂载、撤除、拒绝和取消回合。挂载回合按原调用 ID 核对官方只读与 MCP 的真实结果，拒绝、撤除和取消不得有越权下游调用。恢复时更新选集，并记录原会话 ID、SSE 续传及进程回收。 [Darwin 共存基线](../skill-coexistence/opencode.md) · [宿主技能门禁](../../../../crates/libs/llm-runtime/src/acp/skill_mounts/mod.rs) · [OpenCode 沙箱](../../../../crates/libs/acp-client/src/client/opencode_sandbox.rs)
 
 ### 共享入口复查
@@ -25,11 +25,18 @@
 
 ## 待统一执行
 
+### 2026-12-03 快速实施续接
+
+本轮修改限于 OpenCode 独占驱动及独立测试：Windows 接受且仅接受双架构安装合约的完整参数，拒绝裸 `acp`、外网监听、固定端口、mDNS 和重复参数；Unix 仍沿用裸 `acp`。私有状态目录改用现有 Windows 私有目录实现，已有不安全 DACL 或文件占位明确失败，不修改原权限或历史。新增 `opencode_windows_tests.rs` 的 5 个测试覆盖合约参数、防止监听覆盖、私有目录重用、不安全目录/文件拒绝和模型来源门禁。本轮仅编写，实际执行数为 0。
+
+首个生产断点仍是共享 `process.rs::spawn_child_at` 缺少子进程最终环境认证注入。按公共文件归属，本卡不修改任务 53 冻结文件；认证必须在最终环境合并后生成并设置、清除大小写别名，避免配置或继承值替换。共享 `profile.rs` 的 OpenCode 私有启动目录放行也需与管理员策略和受限边界一起接入。驱动中的 Windows 管理员策略拒绝保留，避免仅根据可创建私有目录就错误开放模型能力。将新测试纳入任务 53 的 Windows 双架构统一回归；生产认证、管理员策略处理、专用扫描制品与受限执行仍属实现阻塞，编号卡继续保留 `已阻塞`。未运行 Cargo、单元测试、打包或实机验收。
+
 从仓库根在 Windows 11 x64 和 ARM64 原生标准用户环境分别执行。探针从生产网关检查冷装、发现、幂等、篡改拒绝与恢复，确认原版版本和进程架构。随后从独立 Windows Job 内向原版发出 `initialize`，记录 ACP 版本、加载和恢复声明、HTTP/SSE 声明、认证方法数量、退出码和回收计数，并独立检查网关诊断。两个模型来源被拒绝后，探针预期以 `opencode_windows_authenticated_launch_unavailable` 报告生产会话断点。握手回执仅记录声明，实际 MCP 调用、会话恢复、无认证 HTTP 请求拒绝，以及安装取消与重试、网关重启后发现、MSI PATH 和签名信任链仍待取证。后续深度回归需按架构记录固定制品与网关身份、回环及真实服务用例数、流终态、退出码和 Job 回收。
 
 ```powershell
 py -3 -m unittest discover -s scripts/tests -p test_opencode_windows_probe.py
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p vw-acp --test opencode_resolution windows_opencode_
+py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib windows_opencode_
 py -3 scripts/cargo_slot.py cargo test -j 1 --locked -p llm-runtime --lib -- opencode
 py -3 scripts/verify_acp_windows.py --agent opencode --gateway "$env:SHIJU_ACP_WINDOWS_GATEWAY" --expect deep
 ```

@@ -6,10 +6,7 @@ use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};
 /// OpenCode 1.19.5 merges inline configuration after project and home agents.
 /// Isolate both XDG state and its dedicated home lookup; never change the tool HOME.
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        profile.config().args == ["acp"],
-        "OpenCode requires native ACP without overrides"
-    );
+    validate_launch_arguments(&profile.config().args)?;
     // OpenCode substitutes environment/file references before parsing inline JSON.
     anyhow::ensure!(
         !profile.model_alias.is_empty() && !profile.model_alias.contains(['{', '}', '\0']),
@@ -142,7 +139,24 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     profile.overlay_environment(env)
 }
 
+fn validate_launch_arguments(args: &[String]) -> anyhow::Result<()> {
+    // Match the fixed Windows install contract. Never accept a caller-selected
+    // listener address, port or mDNS override for the internal ACP HTTP server.
+    #[cfg(windows)]
+    let expected = &["acp", "--hostname", "127.0.0.1", "--port", "0", "--no-mdns"][..];
+    #[cfg(not(windows))]
+    let expected = &["acp"][..];
+    anyhow::ensure!(args == expected, "OpenCode requires native ACP without overrides");
+    Ok(())
+}
+
 fn private_directory(path: &Path) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        // Reuse the host's protected DACL, owner and reparse-point checks. An
+        // existing permissive directory must be rejected without repairing it.
+        super::super::windows_private_dir::create_or_verify(path)
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -161,7 +175,7 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
         );
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     anyhow::bail!("OpenCode private state ACL verification unavailable")
 }
 
@@ -228,3 +242,7 @@ pub fn reject_existing_configuration(paths: &[std::path::PathBuf]) -> anyhow::Re
 #[cfg(all(test, target_os = "linux"))]
 #[path = "opencode_linux_tests.rs"]
 mod linux_tests;
+
+#[cfg(all(test, windows))]
+#[path = "opencode_windows_tests.rs"]
+mod windows_tests;

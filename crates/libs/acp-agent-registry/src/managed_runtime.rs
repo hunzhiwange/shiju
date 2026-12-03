@@ -610,7 +610,7 @@ pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(Stri
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
         linux_profiles::Profile::Derived { .. } | linux_profiles::Profile::SourceBuiltDerived { .. } => {
-            return linux_session_runtime::discover_native(agent);
+            return linux_session_runtime::discover_builtin(agent);
         }
         linux_profiles::Profile::Reviewed(profile) | linux_profiles::Profile::ReviewedLocal(profile) => {
             return if profile.supports_current_target() {

@@ -303,7 +303,11 @@ pub(super) fn installed(
     contract: &LinuxRuntimeContract,
 ) -> Result<Option<Installation>, String> {
     let discover = reviewed.discover_host.ok_or("Derived Linux runtime requires host discovery")?;
-    let Some((entry, args)) = discover(root)? else { return Ok(None) };
+    if !super::installed_runtime_exists(&root.join(&contract.revision))? {
+        return Ok(None);
+    }
+    let (entry, args) =
+        discover(root)?.ok_or("Installed Linux runtime has no verified host entry")?;
     let directory = root
         .canonicalize()
         .map_err(|_| "Cannot resolve Linux installation root")?
@@ -357,9 +361,21 @@ fn installed_native(
     }
 }
 
-pub(super) fn discover_native(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+fn installed_builtin_command(
+    root: &Path,
+    selected: &Selection,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    if selected.contract.native.is_some() {
+        return installed_native(root, selected);
+    }
+    // The host entry is the model-selection identity. Its discovery does not
+    // authorize running it as a generic/native process.
+    installed_host_command(root, selected)
+}
+
+pub(super) fn discover_builtin(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     let Some(selected) = selected(agent)? else { return Ok(None) };
-    installed_native(&root(agent)?, &selected)
+    installed_builtin_command(&root(agent)?, &selected)
 }
 
 pub(super) fn verify_persistent_launch(
@@ -403,14 +419,21 @@ pub(super) fn verify_persistent_launch(
     (reviewed.verify_launch)(&runtime_root, command, args)
 }
 
-pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
-    let Some(selected) = selected(agent)? else { return Ok(None) };
-    let Some(installation) = selected.installed(&root(agent)?)? else { return Ok(None) };
-    let entry = installation.directory.join(selected.contract.entry);
+fn installed_host_command(
+    root: &Path,
+    selected: &Selection,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some(installation) = selected.installed(root)? else { return Ok(None) };
+    let entry = installation.directory.join(&selected.contract.entry);
     Ok(Some((
         entry.to_str().ok_or("Invalid reviewed Linux entry path")?.into(),
-        selected.contract.args,
+        selected.contract.args.clone(),
     )))
+}
+
+pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
+    let Some(selected) = selected(agent)? else { return Ok(None) };
+    installed_host_command(&root(agent)?, &selected)
 }
 
 /// Verify the host entry for model/session selection without authorizing a

@@ -195,7 +195,7 @@ fn acp_linux_install_contract_native_wrapper_and_derived_node_have_distinct_rout
         args: vec!["--acp".into(), "--native".into()],
     });
     let source = installed(&root, &BOTH_ENTRIES, &contract).unwrap().unwrap();
-    let (wrapper, args) = installed_native(
+    let (wrapper, args) = installed_builtin_command(
         &root,
         &Selection { reviewed: &BOTH_ENTRIES, contract: contract.clone(), source: None },
     )
@@ -231,7 +231,7 @@ fn acp_linux_install_contract_native_wrapper_and_derived_node_have_distinct_rout
 
     contract.native.as_mut().unwrap().args.pop();
     assert!(
-        installed_native(
+        installed_builtin_command(
             &root,
             &Selection { reviewed: &BOTH_ENTRIES, contract: contract.clone(), source: None }
         )
@@ -309,4 +309,48 @@ fn acp_linux_install_contract_stage_creation_rejects_existing_open_parents_and_l
     assert!(create_stage_parents(&stage, Path::new("redirected/nested/file")).is_err());
     assert_eq!(external.metadata().unwrap().mode() & 0o7777, 0o700);
     assert!(!external.join("nested").exists());
+}
+
+#[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn acp_linux_install_contract_default_host_identity_requires_a_complete_installed_tree() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut contract = contract();
+    let receipt = b"reviewed build receipt";
+    contract.files.insert(
+        "build-receipt.json".into(),
+        LinuxRuntimeFile { sha256: hex::encode(Sha256::digest(receipt)), executable: false },
+    );
+    let source_built = Selection { reviewed: &REVIEWED, contract, source: Some([1; 32]) };
+    assert!(installed_builtin_command(&root, &source_built).unwrap().is_none());
+    write_install(&root);
+    assert!(installed_builtin_command(&root, &source_built).is_err());
+
+    let path = root.join(REVISION).join("build-receipt.json");
+    fs::write(&path, receipt).unwrap();
+    let (command, args) = installed_builtin_command(&root, &source_built).unwrap().unwrap();
+    assert_eq!(Path::new(&command), root.join(REVISION).join("node"));
+    assert_eq!(args, ["--acp"]);
+    let source = source_built.installed(&root).unwrap().unwrap();
+    assert!(
+        verify_native_entry(
+            &source,
+            source_built.contract.native.as_ref(),
+            Path::new(&command),
+            &args
+        )
+        .is_err()
+    );
+
+    fs::write(&path, b"").unwrap();
+    assert!(installed_builtin_command(&root, &source_built).is_err());
+    fs::write(&path, b"altered receipt").unwrap();
+    assert!(installed_builtin_command(&root, &source_built).is_err());
+
+    const NO_HOST_ENTRY: Reviewed = Reviewed { discover_host: Some(|_| Ok(None)), ..REVIEWED };
+    fs::write(path, receipt).unwrap();
+    let missing = Selection { reviewed: &NO_HOST_ENTRY, ..source_built };
+    let error = installed_builtin_command(&root, &missing).unwrap_err();
+    assert!(error.contains("no verified host entry"));
 }
